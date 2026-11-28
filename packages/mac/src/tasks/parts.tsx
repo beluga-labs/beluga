@@ -26,6 +26,7 @@ import { useMyAgent } from '../lib/agent-words.js';
 import { agentName } from '@beluga/shared/agent-label.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import t from './tasks.module.css';
+import { PersonButton } from '../network/PersonProfile.js';
 
 const NONE: readonly never[] = [];
 
@@ -182,7 +183,13 @@ export function OnItLine({ issue, self }: { issue: Issue; self: { readonly id: s
         {people.slice(0, 3).map((p) => (
           <Tip key={p.peerId} label={onItTip(p, p.you ? doing : undefined)}>
             <span className={cx(t.onItFace, p.running && t.onItLive)} aria-label={onItTip(p, p.you ? doing : undefined)}>
-              <Avatar name={p.name} id={p.peerId} size={16} />
+              {p.you ? (
+                <Avatar name={p.name} id={p.peerId} size={16} />
+              ) : (
+                <PersonButton peerId={p.peerId} name={p.name}>
+                  <Avatar name={p.name} id={p.peerId} size={16} />
+                </PersonButton>
+              )}
             </span>
           </Tip>
         ))}

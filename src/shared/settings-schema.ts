@@ -192,7 +192,11 @@ export const Settings = z.object({
   shareUsage: z.enum(['trusted', 'everyone', 'off']).default('trusted'),
   /** Tell friends when you've seen their direct messages (BLG-798: Seen, sent only from a screen of yours, never by your Always On itself). */
   readReceipts: z.boolean().default(true),
-  /** Your main channel: a group with all your friends (made the first time you open it). */
+  /** Friends of your friends may find you by name in Add a Friend, through your friends (BLG-1042). */
+  findable: z.boolean().default(true),
+  /** Answer friends looking for friends of yours by name, and pass their friend requests on (BLG-1042). */
+  friendSearch: z.boolean().default(true),
+  /** Retired (BLG-1038): the old main channel ("kay’s friends"), read once to close it if it was never used, then cleared. */
   mainChannel: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   /** People you chose a trust level for (by their key-derived id). */
   people: z.record(peerKey, z.object({ name: z.string().max(32), trust: z.enum(TRUST_LEVELS) })).default({}),

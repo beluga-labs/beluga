@@ -178,6 +178,8 @@ export interface FriendOfferView {
   readonly expiresAt: number;
   /** Asked through a team you're both on, not a room (BLG-510): its repository ("acme/api"). */
   readonly via?: string;
+  /** Passed on by a friend (friends of friends, BLG-1042), said as "a friend of mia". */
+  readonly through?: string;
 }
 
 /** A group you asked to join and that hasn't let you in yet. */
@@ -237,8 +239,6 @@ export interface NetworkState extends NetworkSummary {
   readonly files?: Readonly<Record<string, ChatFileState>>;
   /** Claudes answering, per conversation. */
   readonly live?: Readonly<Record<string, readonly LiveClaude[]>>;
-  /** Your main channel (a group with all your friends), once it exists. */
-  readonly main?: string;
   /** Friend requests with people in your room, both ways (BLG-202). */
   readonly offers?: readonly FriendOfferView[];
   /** Calls going on (or ringing) in your conversations, by conversation (BLG-706). */

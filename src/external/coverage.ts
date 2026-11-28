@@ -261,6 +261,10 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'network.friends.remove': 'covered',
   'network.friends.addFromRoom': 'covered',
   'network.friends.answerOffer': 'covered',
+  'network.friends.ask': 'covered',
+  // Looking through friends' friends stays a person's own (BLG-1042): no agent crawls who knows whom.
+  'network.friends.search': { refused: 'Finding friends of friends is yours to do in Add a Friend' },
+  'network.friends.askThrough': { refused: 'Asking friends of friends is yours to do in Add a Friend' },
   'network.dm.send': 'covered',
   'network.dm.history': 'covered',
   'network.groups.list': 'covered',
@@ -290,7 +294,6 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'network.files.reveal': 'ui_only',
   'network.files.saveTo': 'covered',
   'network.files.preview': 'covered',
-  'network.channels.main': 'covered',
   'network.messages.delete': 'covered',
   'network.messages.edit': 'covered',
   'network.clear': 'covered',

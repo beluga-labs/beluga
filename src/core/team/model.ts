@@ -170,6 +170,11 @@ export interface TeamState {
   readonly knocks?: readonly TeamKnock[];
   /** Your knocks on teammates' worktrees, newest first. */
   readonly myKnocks?: readonly MyKnock[];
+  /**
+   * Project id → friends whose Mac has its repository, for a project with no team yet (BLG-1039):
+   * Team Up With ▸ in its menu, even after you said Not Now to the offer.
+   */
+  readonly teamUp?: Readonly<Record<string, NonNullable<ProjectTeam['invitable']>>>;
 }
 
 export interface TeamSlice {

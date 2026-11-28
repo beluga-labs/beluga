@@ -89,7 +89,6 @@ const KNOWN = {
   net_cleared: true,
   net_files: true,
   net_live: true,
-  net_main: true,
   net_message: true,
   net_messages: true,
   net_mirror: true,

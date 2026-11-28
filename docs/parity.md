@@ -495,6 +495,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.friends.list` | ✓ sidebar Friends, the one people list (presence dots, notes, unread, relayed link; a friend in your room also shows their agent on and Following there) |
 | `network.friends.addFromRoom` | ✓ sidebar Friends › Not friends yet › Add as friend (people in your room who aren't friends; never guests); the room card's Add as Friend; after joining a room by link, “Add <host> as a friend?” |
 | `network.friends.answerOffer` | ✓ sidebar Friends › “kay wants to add you as a friend” › Accept / Not Now (right-click); the phone: a NeedsYou item with Accept / Not now |
+| `network.friends.ask` | ✓ a non-friend's profile card (a channel's members, names in chats) › Add Friend (BLG-1041); the room card's Add as Friend goes the room's way |
+| `network.friends.search` | ✓ Add a Friend sheet › Find Friends of Friends (type two letters or more, BLG-1042) |
+| `network.friends.askThrough` | ✓ Add a Friend sheet › Find Friends of Friends › a person › Add Friend (passed on by your mutual friend) |
 | `network.friends.invite` | ✓ Add a Friend sheet › Create Invitation (code, link, QR, expiry) |
 | `network.friends.accept` | ✓ Add a Friend sheet › Have a code or link? (pasted from the clipboard; `beluga://add…` links open it) |
 | `network.friends.cancelInvite` | ✓ Add a Friend sheet › Cancel Invitation; replacing a group link |
@@ -533,7 +536,6 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.files.reveal` | ✓ a file card's folder button; right-click › Show in Finder |
 | `network.files.saveTo` | ✓ right-click a file › Save As… (the Save panel) |
 | `network.files.preview` | ✓ pictures shown in the chat |
-| `network.channels.main` | ✓ All Friends (the first chat tab, the top of sidebar Channels): made the first time it's opened |
 | `stripe.connect` | ✓ Connect Earnings… (a project's right-click and ⋯ menus, the Overview's hint and Earnings card), then Connect Stripe in the sheet: it checks the key with Stripe and shows the account |
 | `stripe.disconnect` | ✓ the Earnings sheet › Stripe › Disconnect |
 | `stripe.refresh` | ✓ Refresh in the sheet and the Overview's Earnings card (the daemon also looks for new payments every 10 minutes by itself) |
@@ -684,7 +686,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `triage.snooze` | ✓ Remind Me Later (BLG-748, BLG-770), with `chatCategories` on or off: a chat or worktree row's right-click menu › Remind Me Later ▸ In 1 Hour / In 3 Hours / Tomorrow Morning / Next Week / Custom…; with the categories on, also the row's clock and plans' and friends' rows, and it moves to the Later list; off, it moves into a folded Later row at the bottom of its project (or of Chats) with a quiet clock; the line above the message box says when it reminds you; then one reminder notification; the phone's Work tab (categories on), a chat's long-press sheet › Remind Me Later (the same, without Custom…) |
 | `triage.wake` | ✓ Show Again Now, with `chatCategories` on or off: the row's right-click menu and the line above the message box; with the categories on, also the row's eye; the phone's Work tab (categories on), a chat's long-press sheet › Show Again Now |
 | `triage.setAutoSettle` | ✓ the daemon's API, off until `chatCategories` is on: the sidebar's right-click menu › Auto-settle |
-| `team.answer` | ✓ the offer strip on a project's home and at the top of its Tasks (Team Up; ••• › Not Now, or Take Back while you wait for them); project ••• › Invite to Team ▸ (friends with the repository who aren't on the team, BLG-510); the phone's card (Team Up / Not Now) |
+| `team.answer` | ✓ the offer strip on a project's home and at the top of its Tasks (Team Up; ••• › Not Now, or Take Back while you wait for them); project ••• › Invite to Team ▸ (friends with the repository who aren't on the team, BLG-510); project ••• › Team Up With ▸ when it has no team yet (friends with the repository, even after Not Now, BLG-1039); the phone's card (Team Up / Not Now) |
 | `team.ackAssignment` | ✓ Got It on the strip a task a teammate gave you shows on its page; the phone's card (Got It) |
 | `team.sharePlan` | ✓ a plan's ••• › Share Plan with Team / Stop Sharing with Team (only in a project worked on as a team) |
 | `team.reviewPlan` | ✓ a teammate's shared plan (Plans › Shared by Your Team): Approve, Comment, and Suggest a Change… on a task or milestone; the phone's card (Approve, or words as a comment) |

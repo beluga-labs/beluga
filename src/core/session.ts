@@ -1421,8 +1421,9 @@ export class Session {
         receiveRoomCall(this, from, body.p);
         return;
       case 'friend_offer':
-        // Someone in the room wants to be friends on the network (BLG-202): shown, never acted on by itself.
-        return receiveFriendOffer(this, from, body);
+        // Someone in the room wants to be friends on the network (BLG-202): shown, never acted on by
+        // itself, unless they're still your friend here (they removed you): then you pair again (BLG-1040).
+        return receiveFriendOffer(this, from, body, this.meshIfOn());
       case 'room_cleared':
         if (this.store.getState().peers.find((p) => p.peerId === from)?.host) {
           this.store.dispatch({ type: 'clear', channel: 'room' });
@@ -1568,6 +1569,15 @@ export class Session {
     // No window open (a server): said, not thrown.
     const result = await this.opts.zoom(dir).catch((err: unknown) => ({ ok: false, message: err instanceof Error ? err.message : String(err) }));
     this.toast(result.message, result.ok ? 'success' : 'warn');
+  }
+
+  /** The network's mesh while it's on here, else undefined. */
+  private meshIfOn(): ReturnType<typeof networkOf> | undefined {
+    try {
+      return networkOf(this);
+    } catch {
+      return undefined;
+    }
   }
 
   /** Update a display preference and remember it. */

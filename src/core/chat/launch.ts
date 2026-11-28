@@ -15,14 +15,14 @@ import type { Store } from '../store.js';
 import { trustOf } from '../trust.js';
 import { ChatClaude } from './claude.js';
 import { ChatFiles } from './files.js';
-import { MainChannel } from './main-channel.js';
+import { retireMainChannel } from './main-channel.js';
 import { AnswerRequests } from './requests.js';
 import { localMentions } from '../team/mentions.js';
 import { chatNotesOf } from '../calls/launch.js';
 
 /**
- * Chats for the daemon (the Mac app's Beluga), whenever the network is on: files in chats,
- * Claudes called into chats, and your main channel. The demo keeps its files in a temporary
+ * Chats for the daemon (the Mac app's Beluga), whenever the network is on: files in chats and
+ * Claudes called into chats (and, once, retiring the old main channel: BLG-1038). The demo keeps its files in a temporary
  * folder; otherwise they live in ~/.beluga/chat-files/.
  */
 
@@ -30,7 +30,6 @@ export interface Chat {
   readonly mesh: Mesh;
   readonly files: ChatFiles;
   readonly claude: ChatClaude;
-  readonly main: MainChannel;
   readonly requests: AnswerRequests;
   stop(): void;
 }
@@ -50,8 +49,11 @@ export interface ChatHost {
   readonly demo: boolean;
 }
 
-/** Start chats on a mesh: files, Claudes and the main channel, all mirrored into the store. */
-export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; dir: string; loadMain: () => string | undefined; saveMain: (id: string) => void }): Chat {
+/**
+ * Start chats on a mesh: files and Claudes, mirrored into the store. `loadMain`: the old main
+ * channel's id, if one was saved; it's retired now and `clearMain` forgets it (BLG-1038).
+ */
+export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; dir: string; loadMain?: () => string | undefined; clearMain?: () => void }): Chat {
   const { mesh, store, session } = opts;
   const files = new ChatFiles({ mesh, dir: path.join(opts.dir, 'chat-files'), onState: (patch) => store.dispatch({ type: 'net_files', files: patch }) });
   const nameOf = (peerId: string): string => (peerId === mesh.peerId ? (mesh.summary().self?.name ?? 'you') : mesh.nameFor(peerId));
@@ -90,34 +92,21 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     if (known || e.state === 'idle') store.dispatch({ type: 'net_live', conversation: e.conversation, state: e.state, live: { peerId: e.from, name: nameOf(e.from), for: e.for, since: Date.now(), ...(e.agent ? { agent: e.agent } : {}) } });
   };
   mesh.on('live', onLive);
-  const main = new MainChannel(mesh, opts.loadMain, (id) => {
-    opts.saveMain(id);
-    store.dispatch({ type: 'net_main', groupId: id });
-  });
-  // New friends join your main channel; it shows as main once it exists.
-  let friends = mesh.summary().friends.length;
-  const onChange = (): void => {
-    const now = mesh.summary().friends.length;
-    if (now !== friends) {
-      friends = now;
-      main.sync();
-    }
-  };
-  mesh.on('change', onChange);
-  store.dispatch({ type: 'net_main', groupId: main.id });
-  main.sync();
+  const old = opts.loadMain?.();
+  if (old) {
+    retireMainChannel(mesh, old);
+    opts.clearMain?.();
+  }
   return {
     mesh,
     files,
     claude,
-    main,
     requests,
     stop: () => {
       claude.stop();
       requests.stop();
       files.stop();
       mesh.off('live', onLive);
-      mesh.off('change', onChange);
     },
   };
 }
@@ -125,7 +114,6 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
 export function launchChat(host: ChatHost): () => void {
   const { session, store } = host;
   const dir = host.demo ? mkdtempSync(path.join(os.tmpdir(), 'beluga-demo-chat-')) : belugaHome();
-  let demoMain: string | undefined;
   let current: Chat | undefined;
   const off = watchNetwork(session, (service) => {
     if (current) {
@@ -139,11 +127,7 @@ export function launchChat(host: ChatHost): () => void {
       store,
       session,
       dir,
-      loadMain: () => (host.demo ? demoMain : loadSettings().mainChannel),
-      saveMain: (id) => {
-        if (host.demo) demoMain = id;
-        else saveSettings({ mainChannel: id });
-      },
+      ...(host.demo ? {} : { loadMain: () => loadSettings().mainChannel, clearMain: () => saveSettings({ mainChannel: undefined }) }),
     });
     chats.set(session, current);
   });

@@ -6,7 +6,7 @@ import { ChatClaude, type ChatClaudePolicy } from '../../src/core/chat/claude.js
 import { ACT_HISTORY, type ChatAnswerRequest, EARLIER_MAX, HISTORY_CHARS, HISTORY_MESSAGES, SINCE_CHARS, SINCE_MESSAGES, earlierPage, earlierText, historyLines, olderThanWindow, parseRequest, sinceLines, splitAnswer, systemPrompt, userPrompt } from '../../src/core/chat/claude-prompt.js';
 import { parseExtras } from '../../src/net/mesh/extras.js';
 import { ChatFiles } from '../../src/core/chat/files.js';
-import { MainChannel } from '../../src/core/chat/main-channel.js';
+import { retireMainChannel } from '../../src/core/chat/main-channel.js';
 import { NO_NETWORK, reduceNetwork } from '../../src/core/network-store.js';
 import type { TrustLevel } from '../../src/core/trust.js';
 import type { MessageView } from '../../src/net/mesh/views.js';
@@ -328,26 +328,52 @@ describe('what needs the owner’s Mac', () => {
   });
 });
 
-describe('the main channel', () => {
-  it('is made when first opened, with all your friends, and new friends join it', async () => {
+describe('the old main channel (BLG-1038)', () => {
+  it('never used: closed for everyone in it, and shown to nobody; a used one stays as it is', async () => {
     const [ann, bob, cat] = await Promise.all([net.add('ann4'), net.add('bob4'), net.add('cat4')]);
     await befriend(ann, bob);
-    let saved: string | undefined;
-    const main = new MainChannel(ann.mesh, () => saved, (gid) => (saved = gid));
-    expect(main.id).toBeUndefined();
-    const gid = main.ensure();
-    expect(main.ensure()).toBe(gid);
-    expect(ann.group(gid)).toMatchObject({ name: 'ann4’s friends', admin: true });
-    expect(ann.group(gid)?.members.map((m) => m.name).sort()).toEqual(['ann4', 'bob4']);
     await befriend(ann, cat);
-    main.sync();
-    expect(ann.group(gid)?.members.map((m) => m.name).sort()).toEqual(['ann4', 'bob4', 'cat4']);
-    await settle(() => cat.group(gid)?.active);
+    const empty = ann.mesh.createGroup('ann4’s friends', [id(bob), id(cat)]).id;
+    const used = ann.mesh.createGroup('ann4’s friends', [id(bob)]).id;
+    await settle(() => bob.group(empty)?.active && cat.group(empty)?.active && bob.group(used)?.active);
+    ann.mesh.sendGroup(used, 'hi all');
+    await settle(() => bob.group(used)?.last);
+    // Bob and Cat meeting through Ann's channel doesn't make them friends.
+    expect(bob.mesh.isFriend(id(cat))).toBe(false);
+
+    expect(retireMainChannel(ann.mesh, used)).toBe('kept');
+    expect(ann.group(used)?.active).toBe(true);
+    expect(retireMainChannel(ann.mesh, empty)).toBe('closed');
+    expect(ann.group(empty)).toBeUndefined();
+    await settle(() => !bob.group(empty) && !cat.group(empty));
+    expect(bob.group(used)?.active).toBe(true);
+    expect(retireMainChannel(ann.mesh, empty)).toBe('none');
+    expect(retireMainChannel(ann.mesh, undefined)).toBe('none');
+  });
+
+  it('someone away when it closes hears it the next time your Macs meet', async () => {
+    const [fay, gus] = await Promise.all([net.add('fay4'), net.add('gus4')]);
+    await befriend(fay, gus);
+    const gid = fay.mesh.createGroup('fay4’s friends', [id(gus)]).id;
+    await settle(() => gus.group(gid)?.active);
+    await gus.stop();
+    expect(retireMainChannel(fay.mesh, gid)).toBe('closed');
+    await gus.start();
+    await settle(() => !gus.group(gid));
+  });
+
+  it('a channel someone else made is theirs to close: it stays', async () => {
+    const [dan, eve] = await Promise.all([net.add('dan4'), net.add('eve4')]);
+    await befriend(dan, eve);
+    const gid = dan.mesh.createGroup('dan4’s friends', [id(eve)]).id;
+    await settle(() => eve.group(gid)?.active);
+    expect(retireMainChannel(eve.mesh, gid)).toBe('kept');
+    expect(eve.group(gid)?.active).toBe(true);
   });
 });
 
 describe('chat state', () => {
-  it('tracks files, Claudes thinking (until their answer comes) and the main channel', () => {
+  it('tracks files and Claudes thinking (until their answer comes)', () => {
     let st = { network: { ...NO_NETWORK, enabled: true } };
     st = reduceNetwork(st, { type: 'net_files', files: { a: { state: 'coming', received: 1, size: 2 } } });
     st = reduceNetwork(st, { type: 'net_files', files: { a: { state: 'here', path: '/x', size: 2 } } });
@@ -360,11 +386,6 @@ describe('chat state', () => {
     expect(st.network.live?.['group:g']).toHaveLength(1);
     st = reduceNetwork(st, { type: 'net_message', message: { id: 'a1', conversation: 'group:g', from: 'bob', name: 'bob', text: 'yes', ts: 1, mine: false, claude: { for: 'm1' } } });
     expect(st.network.live?.['group:g']).toHaveLength(0);
-    st = reduceNetwork(st, { type: 'net_main', groupId: 'g' });
-    st = reduceNetwork(st, { type: 'net_summary', summary: { enabled: true, friends: [], groups: [], invitations: [], pendingJoins: [] } });
-    expect(st.network.main).toBe('g');
-    st = reduceNetwork(st, { type: 'net_main', groupId: undefined });
-    expect(st.network.main).toBeUndefined();
   });
 });
 

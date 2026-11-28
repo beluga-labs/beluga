@@ -195,6 +195,21 @@ export function notFriendsYet(peers: readonly RoomPerson[], opts: { readonly sel
 /** Friend requests someone in your room sent you, oldest first. */
 export const incomingOffers = (offers: readonly FriendOfferView[] | undefined): FriendOfferView[] => (offers ?? []).filter((o) => o.dir === 'in').sort((a, b) => a.at - b.at);
 
+/** What a friend request's row says: how they know you (a team, a friend of a friend, your room, a channel). */
+export function offerWords(o: Pick<FriendOfferView, 'name' | 'via' | 'through'>, inRoom: boolean): { label: string; detail: string } {
+  if (o.via) return { label: `${o.name} from the ${o.via} team wants to add you as a friend`, detail: `${o.name} is on the ${o.via} team with you and asks to be friends on the Beluga network` };
+  if (o.through) return { label: `${o.name}, ${o.through}, wants to add you as a friend`, detail: `${o.name} is ${o.through} and asks to be friends on the Beluga network` };
+  return { label: `${o.name} wants to add you as a friend`, detail: inRoom ? `${o.name} is in your room and asks to be friends on the Beluga network` : `${o.name} asks to be friends on the Beluga network` };
+}
+
+/** Who a person found by name knows you through: "Friend of Mia", "Friend of Mia and Bob", "Friend of Mia, Bob and 2 others". */
+export function foundLine(via: ReadonlyArray<{ readonly name: string }>): string {
+  const names = via.map((v) => v.name);
+  if (names.length <= 2) return `Friend of ${names.join(' and ')}`;
+  const rest = names.length - 2;
+  return `Friend of ${names.slice(0, 2).join(', ')} and ${rest} other${rest === 1 ? '' : 's'}`;
+}
+
 /** Whether you already asked this person (and they haven't answered yet). */
 export const offerSent = (offers: readonly FriendOfferView[] | undefined, peerId: string, now = Date.now()): boolean => (offers ?? []).some((o) => o.dir === 'out' && o.peerId === peerId && o.expiresAt > now);
 

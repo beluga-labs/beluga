@@ -1,56 +1,26 @@
 import type { Mesh } from '../../net/mesh/mesh.js';
 
 /**
- * Your main channel: one group with all your friends, so there's always a place to talk to
- * everyone at once. It's made the first time you open it (nobody gets a group they didn't
- * expect before that), and from then on every new friend is added to it. It's named after you
- * ("kay’s friends"): your friends see it among their channels next to their own.
+ * The old main channel ("kay’s friends", BLG-1038): Beluga used to make one group with all your
+ * friends and add every new friend to it, so your friends saw each other just because they knew
+ * you. There's no such channel any more: channels are made by hand, with whom you choose.
+ *
+ * One you still have is retired once, when the network starts: nothing ever said in it (no
+ * messages, no files), and it's yours to close (you're an admin in it), it's closed for everyone
+ * (each member is taken out, then you leave, and each of them hears it from your Mac: a channel
+ * you're no longer in, with nothing in it, isn't shown). One that was used stays, as an ordinary channel.
  */
-export class MainChannel {
-  private syncing = false;
 
-  constructor(
-    private readonly mesh: Mesh,
-    private readonly load: () => string | undefined,
-    private readonly save: (groupId: string) => void,
-  ) {}
+/** What retiring it did: closed for everyone, kept as an ordinary channel, or there was none. */
+export type Retired = 'closed' | 'kept' | 'none';
 
-  /** The main channel's group id, if it's here and you're still in it. */
-  get id(): string | undefined {
-    const id = this.load();
-    return id && this.mesh.summary().groups.some((g) => g.id === id && g.active) ? id : undefined;
-  }
+type RetireMesh = Pick<Mesh, 'summary' | 'groupHistory' | 'closeGroup'>;
 
-  /** The main channel, made now if there isn't one (with all your friends in it). */
-  ensure(): string {
-    const known = this.id;
-    if (known) {
-      this.sync();
-      return known;
-    }
-    const { self, friends } = this.mesh.summary();
-    const name = `${self?.name ?? 'My'}’s friends`.slice(0, 64);
-    const group = this.mesh.createGroup(name, friends.map((f) => f.peerId));
-    this.save(group.id);
-    return group.id;
-  }
-
-  /** Friends added since go in too (only an admin can add people: if you aren't one any more, it stays as it is). */
-  sync(): void {
-    const id = this.load();
-    if (!id || this.syncing) return;
-    const { friends, groups } = this.mesh.summary();
-    const group = groups.find((g) => g.id === id);
-    if (!group?.active || !group.admin) return;
-    const missing = friends.filter((f) => !group.members.some((m) => m.peerId === f.peerId));
-    if (!missing.length) return;
-    this.syncing = true;
-    try {
-      for (const f of missing) this.mesh.addMember(id, f.peerId);
-    } catch {
-      // A friend removed meanwhile, or the group is full: the rest waits for the next change.
-    } finally {
-      this.syncing = false;
-    }
-  }
+export function retireMainChannel(mesh: RetireMesh, groupId: string | undefined): Retired {
+  if (!groupId) return 'none';
+  const group = mesh.summary().groups.find((g) => g.id === groupId);
+  if (!group) return 'none';
+  if (!group.active || !group.admin || mesh.groupHistory(groupId, { limit: 1 }).length) return 'kept';
+  mesh.closeGroup(groupId);
+  return 'closed';
 }

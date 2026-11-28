@@ -28,6 +28,8 @@ export function NetworkSettings() {
   const chatClaude = useApp((st) => st.prefs.chatClaude);
   const shareUsage = useApp((st) => st.prefs.shareUsage);
   const readReceipts = useApp((st) => st.prefs.readReceipts);
+  const findable = useApp((st) => st.prefs.findable);
+  const friendSearch = useApp((st) => st.prefs.friendSearch);
   return (
     <Group title="Friends">
       <Row
@@ -89,6 +91,16 @@ export function NetworkSettings() {
       {net.enabled ? (
         <Row label="Say when you’ve seen a message" detail="Friends see Seen under their message once it was on your screen here or on your phone. Off, they only see Delivered.">
           <Switch label="Say when you’ve seen a message" on={readReceipts} onChange={(v) => void client.api.session.setPrefs({ readReceipts: v })} />
+        </Row>
+      ) : null}
+      {net.enabled ? (
+        <Row label="Friends of friends can find you" detail="In Add a Friend, they can type your name and send you a friend request through a friend you share. They see only your name.">
+          <Switch label="Friends of friends can find you" on={findable} onChange={(v) => void client.api.session.setPrefs({ findable: v })} />
+        </Row>
+      ) : null}
+      {net.enabled ? (
+        <Row label="Help friends find your friends" detail="When a friend looks for someone by name, your computer names the friends of yours who match and let themselves be found, and passes their request on. Never your whole list.">
+          <Switch label="Help friends find your friends" on={friendSearch} onChange={(v) => void client.api.session.setPrefs({ friendSearch: v })} />
         </Row>
       ) : null}
     </Group>

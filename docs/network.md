@@ -232,6 +232,38 @@ its host: "Add kay as a friend?".
 Trust is a property of a friend, set in one place: their card (the conversation's Info › Trust). The
 room's menus, Settings › People and a request's sheet say it and link there.
 
+## Friend requests over the network (BLG-1040, BLG-1041, BLG-1042)
+
+Code: `src/net/mesh/friend-asks.ts` (frames, matching, budgets), `src/core/friend-asks.ts` (the daemon's
+side), `src/core/friend-offers.ts` (keeping and answering requests, whichever way they came).
+
+**Anyone whose name you can click.** A name or avatar of someone who isn't your friend yet opens their
+card (`PersonButton`) with one action, Add Friend: in a channel's members, on a chat message, in a task's
+activity and its "working on it" faces. How it travels depends on how you know them:
+
+- in your room: the room's way, as above;
+- in a channel you share: `network.friends.ask` sends a one-time invitation only they may use straight
+  over your link (`fr_ask`). It needs them online; otherwise it says so;
+- on a team you're on: `team.befriend`, passed along the team (BLG-510).
+
+Whichever way, they get the same request: a row in Friends and a NeedsYou item on the phone, with a
+notification. Accept pairs your Macs, and the pairing checks it's really you. **Not Now is said back**
+over the network (`fr_no`), so your Asked ends instead of waiting out the day.
+
+**Asked by someone who's still your friend.** Removing a friend is one-sided: the other Mac still counts
+you. When they ask you again, the request is accepted at once (you were friends already), and both sides are
+friends again. Before, it was dropped without a word and they saw Asked for a day.
+
+**Friends of friends.** Add a Friend › Find friends of friends: type at least two letters, and each of
+your friends' Macs that answers searches (`fr_find`, feature `friend.search`) names the friends of theirs
+who match and said they may be found (feature `friend.findable`): a name and an id each, at most 8, never
+the whole list. Your Mac merges the answers and shows who each person knows you through. Add sends your
+request to that mutual friend (`fr_pass`), whose Mac passes it on (`fr_ask` with `for`) only from one friend
+of theirs to another who may be found, at about one a minute per person. Their name for you is the one
+the mutual friend knows you by, and they see "kay, a friend of mia, wants to add you as a friend". Two
+switches in Settings › Friends, both on by default: **Friends of friends can find you** (`findable`) and
+**Help friends find your friends** (`friendSearch`). Searches and passing on are refused to external agents.
+
 ## Multiple rooms
 
 One person can be in several rooms at once. Each room is its own Beluga: its own core, room client
@@ -331,7 +363,7 @@ Make Always On…, and Make This Mac Always On under You on the Network (BLG-796
 
 ## Chats: channels, files and agents
 
-Code: `src/core/chat/` (files, agents, the main channel, `launch.ts`), `src/net/mesh/extras.ts` (what a
+Code: `src/core/chat/` (files, agents, `launch.ts`), `src/net/mesh/extras.ts` (what a
 message carries), the Mac app's `src/network/` (`ChatTabs`, `ChatFiles`, `NetComposer`). The daemon runs it
 whenever the network is on.
 
@@ -374,9 +406,14 @@ Each person's agent is drawn in that person's color (its mark and its name), her
 conversation with several agents reads as who's who.
 
 **Channels.** Groups are shown as channels, as tabs above the conversation (`chatTabs` in the window's
-preferences). Your **main channel** ("All Friends" to you, "kay’s friends" to the others) is a group with all
-your friends, made the first time you open it (nobody gets a group they didn't expect before that); every
-friend you add later joins it (you're its admin). Its id is `mainChannel` in settings.
+preferences). You make each one with whom you choose; making friends never puts anyone in a channel.
+
+There used to be a **main channel** ("kay’s friends") with all your friends, joined by every new friend, so
+your friends saw each other just because they knew you (BLG-1038). It's gone: once, when the network starts,
+an old one you're an admin of with nothing ever said in it is **closed for everyone** (`Mesh.closeGroup`: each
+member taken out, then you leave, and each of them hears it from your Mac, now or the next time you meet:
+`goodbyes.ts`, `each`), and `mainChannel` is cleared from settings. One that was used stays as an ordinary
+channel. A channel you're no longer in with nothing in it isn't shown.
 
 **Files.** Attaching a file takes it into `~/.beluga/chat-files/<sha>/<name>` (an APFS clone: instant, no space;
 a copy elsewhere), so Send is instant and later edits to the original don't change what friends get. Folders

@@ -260,10 +260,14 @@ export class TeamBoards {
 
   // ------------------------------------------------------------------ teaming up
 
-  /** Team Up (yes) or Not Now (no) on an offer. */
+  /**
+   * Team Up (yes) or Not Now (no) on an offer. Yes works without one too, for a friend whose Mac
+   * has the repository (Team Up With ▸, Invite to Team ▸): Not Now never stops you asking later.
+   */
   answer(peerId: string, projectId: string, yes: boolean): void {
-    const rec = this.offers[keyOf(peerId, projectId)];
     const repo = this.repos.get(projectId);
+    const has = repo && this.theirs.get(peerId)?.has(fingerprint(pairKey(this.self, peerId), repo.key));
+    const rec = this.offers[keyOf(peerId, projectId)] ?? (yes && has ? { peerId, projectId, state: 'found' as const, at: this.now() } : undefined);
     if (!rec || !repo) throw new Error('That offer isn’t here any more');
     const print = this.printFor(peerId, projectId);
     if (!yes) {
@@ -674,7 +678,12 @@ export class TeamBoards {
       const invitable = this.invitable(t.projectId, new Set(all.map((m) => m.peerId)));
       teams[t.projectId] = { ...t, mates: all, ...(invitable.length ? { invitable } : {}) };
     }
-    let state: TeamState = { enabled: true, offers, teams, working: {}, waiting: {}, assigned: [], plans: [], planShares: {}, knocks: [], myKnocks: [] };
+    // Projects with no team yet: friends with the repository can still be asked, offer or not (BLG-1039).
+    const teamUp = Object.fromEntries([...this.repos.keys()].filter((id) => projects.has(id) && !teams[id]).flatMap((id) => {
+      const friends = this.invitable(id, new Set());
+      return friends.length ? [[id, friends]] : [];
+    }));
+    let state: TeamState = { enabled: true, offers, teams, working: {}, waiting: {}, assigned: [], plans: [], planShares: {}, knocks: [], myKnocks: [], ...(Object.keys(teamUp).length ? { teamUp } : {}) };
     for (const p of this.parts) state = { ...state, ...p.view?.() };
     const before = this.deps.store.getState().team;
     if (JSON.stringify(before) !== JSON.stringify(state)) this.deps.store.dispatch({ type: 'team_state', state });

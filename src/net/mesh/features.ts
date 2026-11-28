@@ -41,6 +41,12 @@ export const FEATURE_NAMES = {
   'call.voice': 'calls',
   /** Friends swap their prompt characters, merged PRs and agent time a day for the leaderboard (core/leaderboard, BLG-904). */
   'stats.board': 'the leaderboard',
+  /** Takes friend requests over the network, from people you share a channel with or passed on by a friend (net/mesh/friend-asks.ts, BLG-1041). */
+  'friend.ask': 'friend requests',
+  /** Answers friends looking for friends of friends by name (BLG-1042): only for friends who may be found. */
+  'friend.search': 'finding friends of friends',
+  /** May be found by name by friends of friends, through this Mac's friends (BLG-1042). */
+  'friend.findable': 'being found by friends of friends',
 } as const;
 
 export type Feature = keyof typeof FEATURE_NAMES;
@@ -52,7 +58,10 @@ export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folde
 export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock'];
 
 /** What the network itself always does. */
-export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'stats.board'];
+export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'stats.board', 'friend.ask'];
+
+/** What a Mac says while its friend search settings are on (BLG-1042): both are, unless you turn them off. */
+export const FIND_FEATURES = { answer: 'friend.search', findable: 'friend.findable' } as const satisfies Record<string, Feature>;
 
 /** What a Mac takes while its gateway listens (core/gateway). */
 export const TASK_FEATURES: readonly Feature[] = ['task.ask', 'task.run', 'task.file', 'task.question', 'task.secret'];

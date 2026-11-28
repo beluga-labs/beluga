@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { channelSuggestions, channelWorld, mentionableProjects, mentionedAsk, mergeAsk } from '../packages/mac/src/network/chat-model.js';
+import { channelSuggestions, channelWorld, chatTabs, closeTab, mentionableProjects, mentionedAsk, mergeAsk } from '../packages/mac/src/network/chat-model.js';
 import { resolveMention } from '../packages/mac/src/chat/mentions.js';
 import type { FriendView, MemberView, MessageView } from '../src/net/mesh/views.js';
 import {
@@ -371,5 +371,21 @@ describe('one people list (BLG-202)', () => {
     // You're the host, or you came with a project link: nobody to offer.
     expect(hostToBefriend({ ...base, selfId: id('k') })).toBeUndefined();
     expect(hostToBefriend({ ...base, peers: [peer('kay', { host: true }), peer('ata', { guest: true })] })).toBeUndefined();
+  });
+});
+
+describe('chat tabs', () => {
+  const state = { friends: [{ peerId: 'bob' }], groups: [{ id: 'launch' }, { id: 'design' }] } as unknown as Parameters<typeof chatTabs>[2];
+
+  it('are the chats you opened that still exist, then the one on screen', () => {
+    expect(chatTabs(['group:launch', 'dm:gone'], 'dm:bob', state)).toEqual(['group:launch', 'dm:bob']);
+    expect(chatTabs(['group:launch'], 'group:launch', state)).toEqual(['group:launch']);
+    expect(chatTabs([], undefined, state)).toEqual([]);
+  });
+
+  it('closing one goes to its neighbour, and to nothing when it was the last', () => {
+    expect(closeTab(['group:launch', 'dm:bob', 'group:design'], 'dm:bob')).toEqual({ open: ['group:launch', 'group:design'], next: 'group:design' });
+    expect(closeTab(['group:launch', 'dm:bob'], 'dm:bob')).toEqual({ open: ['group:launch'], next: 'group:launch' });
+    expect(closeTab(['dm:bob'], 'dm:bob')).toEqual({ open: [], next: undefined });
   });
 });

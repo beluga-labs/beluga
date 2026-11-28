@@ -31,7 +31,7 @@ export async function quietly<T>(client: SocketClient, call: Promise<T>): Promis
 /** Go to a conversation with a friend or a group (its chat tab opens too). */
 export function openConversation(client: SocketClient, id: string): void {
   const tabs = getPrefs().chatTabs;
-  if (!tabs.includes(id) && id !== (client.store.getState().network.main ? groupId(client.store.getState().network.main!) : '')) setPrefs({ chatTabs: [...tabs, id] });
+  if (!tabs.includes(id)) setPrefs({ chatTabs: [...tabs, id] });
   client.store.dispatch({ type: 'view', view: { kind: 'conversation', id } });
 }
 

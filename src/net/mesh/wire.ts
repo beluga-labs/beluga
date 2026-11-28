@@ -81,6 +81,16 @@ export const LinkMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('call'), p: z.unknown() }),
   /** The leaderboard (core/leaderboard, BLG-904): a friend's day sums; a frame it checks itself, between friends only. Older Macs ignore it. */
   z.object({ t: z.literal('stats'), p: z.unknown() }),
+  /**
+   * Friend requests over the network (friend-asks.ts, BLG-1041/1042): a one-time invitation only the
+   * receiver may use (`for`, `name`: someone else's, passed on by your friend); not now (`to`: pass it
+   * back to them; `of`: who said it); finding friends of friends by name; passing a request on.
+   */
+  z.object({ t: z.literal('fr_ask'), link: z.string().regex(/^beluga:\/\/add#[\w-]{22}$/), exp: z.number().int().positive(), for: PeerIdSchema.optional(), name: NameSchema.optional() }),
+  z.object({ t: z.literal('fr_no'), to: PeerIdSchema.optional(), of: PeerIdSchema.optional() }),
+  z.object({ t: z.literal('fr_find'), rid: msgId, q: z.string().trim().min(2).max(40) }),
+  z.object({ t: z.literal('fr_found'), rid: msgId, people: z.array(z.object({ peerId: PeerIdSchema, name: NameSchema })).max(8) }),
+  z.object({ t: z.literal('fr_pass'), to: PeerIdSchema, link: z.string().regex(/^beluga:\/\/add#[\w-]{22}$/), exp: z.number().int().positive(), name: NameSchema }),
 ]);
 export type LinkMessage = z.infer<typeof LinkMessage>;
 

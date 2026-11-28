@@ -25,7 +25,7 @@ import { NotesBox } from '../call/NotesBox.js';
 import { MissedCall } from '../call/MissedCall.js';
 import type { CallNotesView, MissedCallView } from '@beluga/shared/calls.js';
 import { addBlobs, addPaths } from './attachments.js';
-import { type RunPlace, askedLine, authorLabel, channelName, isMain, liveIn, liveLine, runPlaces } from './chat-model.js';
+import { type RunPlace, askedLine, authorLabel, liveIn, liveLine, runPlaces } from './chat-model.js';
 import { conversationOf, dayLabel, keepsFollowing, membersLine, mergeMessages, presenceLine, sameDay, shownState, unreadLine, unreadSince } from './net-model.js';
 import { showWaiting, useChatPeople } from './use-chat-people.js';
 import { openNet } from './net-sheets.js';
@@ -398,7 +398,6 @@ function WaitingBand({ waiting }: { waiting: readonly WaitingItem[] }) {
 
 /** The start of a conversation: who it's with, and that it stays between you. */
 function Intro({ friend, group }: { friend?: FriendView; group?: GroupView }) {
-  const net = useNetwork();
   if (friend) {
     return (
       <div className={s.intro}>
@@ -416,8 +415,8 @@ function Intro({ friend, group }: { friend?: FriendView; group?: GroupView }) {
   return (
     <div className={s.intro}>
       <GroupAvatar name={group.name} id={group.id} size={64} />
-      <div className={s.introName}>{channelName(net, group)}</div>
-      <div className={s.introLine}>{isMain(net, group) ? `Your main channel: all your friends, and everyone you add later · ${membersLine(group.members)}` : membersLine(group.members)}</div>
+      <div className={s.introName}>{group.name}</div>
+      <div className={s.introLine}>{membersLine(group.members)}</div>
       <div className={s.introPrivacy}>
         <Icon name="lock" size={12} />
         End-to-end encrypted, kept on each member’s computer
@@ -663,7 +662,7 @@ function Conversation({ id }: { id: string }) {
   // its own message would be the same card again, so it isn't drawn twice.
   const offered = new Set([...Object.values(sentRequests()), ...tasks.filter((t) => t.answer).map((t) => t.id)]);
   const nameOf = (peerId: string): string => net.friends.find((f) => f.peerId === peerId)?.name ?? group?.members.find((m) => m.peerId === peerId)?.name ?? 'someone';
-  const title = group ? channelName(net, group) : (friend?.name ?? '');
+  const title = group ? group.name : (friend?.name ?? '');
   const note = offlineNote(here);
   const firstUnread = messages.find((m) => unread.has(m.id))?.id;
   const lastUnread = messages.findLast((m) => unread.has(m.id))?.id;

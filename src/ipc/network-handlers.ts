@@ -1,6 +1,6 @@
 import type { MessageVia } from '../protocol.js';
 import { chatOf } from '../core/chat/launch.js';
-import { answerFriendOffer, sendFriendOffer } from '../core/friend-offers.js';
+import { answerFriendOffer, askFriend, askFriendThrough, sendFriendOffer } from '../core/friend-offers.js';
 import { networkEnabled, networkOf, networkStatus, networkSwitchOf } from '../core/network.js';
 import { revealInFinder, systemOpen } from '../core/os-open.js';
 import type { ChatFile, MessageView } from '../net/mesh/views.js';
@@ -15,6 +15,13 @@ type NetworkMethod = Extract<Method, `network.${string}`>;
 type NetworkHandlers = { readonly [M in NetworkMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 const net = networkOf;
+const maybeNet = (s: Session): ReturnType<typeof networkOf> | undefined => {
+  try {
+    return networkOf(s);
+  } catch {
+    return undefined;
+  }
+};
 
 /** Turn the network on or off for this Beluga now, and next time. */
 async function setEnabled(s: Session, on: boolean): Promise<ReturnType<typeof networkStatus>> {
@@ -70,7 +77,11 @@ export const NETWORK_HANDLERS = {
   'network.friends.cancelInvite': (s, id) => net(s).cancelInvite(id),
   'network.friends.remove': (s, peerId) => net(s).removeFriend(peerId),
   'network.friends.addFromRoom': (s, peerId) => sendFriendOffer(s, net(s), peerId),
-  'network.friends.answerOffer': (s, peerId, accept) => answerFriendOffer(s, accept ? net(s) : undefined, peerId, accept),
+  // Not Now needs no network (a room's request), but says it back when there is one.
+  'network.friends.answerOffer': (s, peerId, accept) => answerFriendOffer(s, accept ? net(s) : maybeNet(s), peerId, accept),
+  'network.friends.ask': (s, peerId) => askFriend(s, net(s), peerId),
+  'network.friends.search': (s, q) => net(s).asks.find(q),
+  'network.friends.askThrough': (s, peerId, via, name) => askFriendThrough(s, net(s), peerId, via, name),
   'network.dm.send': (s, peerId, text) => net(s).sendDm(peerId, outgoing(s, `dm:${peerId}`, text)),
   'network.dm.history': (s, peerId, page) => incoming(s, net(s).dmHistory(peerId, { ...(page?.before !== undefined ? { before: page.before } : {}), ...(page?.limit !== undefined ? { limit: page.limit } : {}) })),
   'network.groups.list': (s) => net(s).summary().groups,
@@ -109,5 +120,4 @@ export const NETWORK_HANDLERS = {
   'network.files.reveal': (s, sha) => revealInFinder(chatOf(s).files.pathOf(sha)),
   'network.files.saveTo': (s, sha, target) => chatOf(s).files.saveTo(sha, target),
   'network.files.preview': (s, sha) => chatOf(s).files.preview(sha),
-  'network.channels.main': (s) => chatOf(s).main.ensure(),
 } satisfies NetworkHandlers;

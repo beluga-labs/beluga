@@ -297,6 +297,9 @@ export const PHONE: Record<Method, Side> = {
   // Asking someone in your room is the Mac's (the sidebar's Not friends yet); answering a request is a NeedsYou item, on the phone too.
   'network.friends.addFromRoom': 'mac',
   'network.friends.answerOffer': 'phone',
+  'network.friends.ask': 'mac',
+  'network.friends.search': 'mac',
+  'network.friends.askThrough': 'mac',
   'network.dm.send': 'phone',
   'network.dm.history': 'phone',
   'network.groups.list': 'phone',
@@ -328,7 +331,6 @@ export const PHONE: Record<Method, Side> = {
   'network.files.reveal': 'mac',
   'network.files.saveTo': 'mac',
   'network.files.preview': 'phone',
-  'network.channels.main': 'phone',
   'network.read': 'phone',
   'network.messages.delete': 'phone',
   'network.messages.edit': 'phone',

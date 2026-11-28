@@ -56,6 +56,8 @@ export const SYNCED_SETTINGS = [
   'chatClaude',
   'shareUsage',
   'readReceipts',
+  'findable',
+  'friendSearch',
   'claudeArgs',
   'codexArgs',
   'earningsCurrency',
@@ -69,6 +71,8 @@ export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
  */
 export const LOCAL_SETTINGS = [
   'name',
+  // The old main channel, read once on each computer to close it (BLG-1038): nothing to sync any more.
+  'mainChannel',
   'computerName',
   'computerIcon',
   'mouse',
@@ -88,7 +92,6 @@ export const LOCAL_SETTINGS = [
   'autoCompactChosen',
   'policy',
   'people',
-  'mainChannel',
   'network',
   'mailbox',
   'mailboxAfterMin',
@@ -132,6 +135,8 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   chatClaude: 'Who may call your Claude',
   shareUsage: 'Share your usage',
   readReceipts: 'Say when you’ve seen a message',
+  findable: 'Friends of friends can find you',
+  friendSearch: 'Help friends find your friends',
   claudeArgs: 'Claude flags',
   codexArgs: 'Codex flags',
   earningsCurrency: 'Earnings currency',

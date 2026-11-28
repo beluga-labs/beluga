@@ -9,7 +9,8 @@ import { type Dm, DmBook, type DmChange } from './dms.js';
 import { DmReactions } from './dm-reactions.js';
 import { type Reaction, type ReactionEvent, reactionChange, reactionsOf } from '../../shared/reactions.js';
 import { reactNote, splitReactions } from './groups/reactions.js';
-import { type BelugaInfo, type Feature, MESH_FEATURES } from './features.js';
+import { type BelugaInfo, FIND_FEATURES, type Feature, MESH_FEATURES } from './features.js';
+import { type FriendAsk, FriendAsks } from './friend-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { readJson, writeJson } from './files.js';
 import { FriendBook } from './friends.js';
@@ -93,12 +94,18 @@ interface MeshEvents {
   live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef }];
   /** A chat file frame (f_get / f_data / f_err) from someone you're linked to (core/chat-files checks it). */
   file: [string, FileFrame];
+  /** A friend request over the network (friend-asks.ts): from someone you share a channel with, or passed on by a friend. */
+  friendAsk: [FriendAsk];
+  /** Someone you asked to be friends said not now. */
+  friendNo: [string];
 }
 
 /** The frames chat files travel in. */
 export type FileFrame = Extract<LinkMessage, { t: 'f_get' | 'f_data' | 'f_err' }>;
 
 const MAX_FRAME = 2 * 1024 * 1024;
+/** How long a friend request sent over the network lasts (its invitation's link). */
+const ASK_TTL_MS = 24 * 60 * 60_000;
 /** How long leaving waits for the mailbox before it goes anyway. */
 const LEAVING_MS = 4_000;
 const HISTORY_PAGE = 50;
@@ -148,6 +155,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private readonly busyNoted = new Map<string, number>();
   /** Who you're pulling chat files from now (set by core/chat/files.ts). */
   private filesFrom: (peerId: string) => boolean = () => false;
+  /** Friend requests over the network: asking, finding friends of friends, passing on (BLG-1041, BLG-1042). */
+  readonly asks: FriendAsks;
 
   private constructor(
     private readonly opts: MeshOptions,
@@ -185,6 +194,25 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onChange: () => this.contactsChanged(),
       trusted: (peerId) => this.friends.has(peerId),
       onMessages: (groupId, entries) => this.groupEntries(groupId, entries),
+    });
+    this.asks = new FriendAsks({
+      send: (peerId, frame) => {
+        const link = this.links.get(peerId);
+        if (!link?.isOpen) return false;
+        link.send(frame);
+        return true;
+      },
+      isFriend: (peerId) => this.friends.has(peerId),
+      friends: () => this.friends.all().map((f) => ({ peerId: f.peerId, name: f.name })),
+      linkedFriendsWith: (feature) => this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes(feature)),
+      findable: (peerId) => this.theirBeluga.get(peerId)?.can.includes(FIND_FEATURES.findable) === true,
+      nameOf: (peerId) => this.nameFor(peerId),
+      selfName: () => this.opts.name,
+      self: keys.identity.peerId,
+      invite: (peerId) => this.createInvite({ ttlMs: ASK_TTL_MS, for: peerId }),
+      cancel: (id) => this.cancelInvite(id),
+      onAsk: (ask) => this.emit('friendAsk', ask),
+      onNo: (peerId) => this.emit('friendNo', peerId),
     });
     const contacts: Contacts = {
       byAddress: (address) => this.byAddress.get(address),
@@ -509,6 +537,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.groups.leave(groupId);
   }
 
+  /** Close a group for everyone (admins): everyone else is taken out, then you leave (BLG-1038). */
+  closeGroup(groupId: string): void {
+    this.groups.close(groupId);
+  }
+
   /** Delete a group you left (or were removed from) from this Mac; the others keep theirs. */
   deleteGroup(groupId: string): void {
     this.groups.forget(groupId);
@@ -817,8 +850,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return engine ? groupView(this.ctx, engine, this.groupMessages(groupId), this.groups.joins.requestsFor(groupId)) : undefined;
   }
 
+  /** A channel you're no longer in with nothing ever said in it isn't shown (BLG-1038: closed old main channels). */
   private groupViews(): GroupView[] {
-    return this.groups.list().flatMap((g) => this.groupViewOf(g.id) ?? []);
+    return this.groups.list().flatMap((g) => {
+      const view = this.groupViewOf(g.id);
+      return view && (view.active || view.last) ? [view] : [];
+    });
   }
 
   private rebuildContacts(): void {
@@ -856,6 +893,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
       .filter((g) => g.isMember(peerId))
       .flatMap((g) => [...(g.model?.members.keys() ?? [])])
       .filter((p) => p !== peerId && p !== this.peerId);
+  }
+
+  /**
+   * Friend search settings (BLG-1042): `answer`, this Mac answers friends' searches and passes their
+   * requests on; `findable`, friends of your friends may find you by name. Friends hear it at once.
+   */
+  setFinding(opts: { readonly answer: boolean; readonly findable: boolean }): void {
+    this.asks.answering = opts.answer;
+    this.offer([FIND_FEATURES.answer], opts.answer);
+    this.offer([FIND_FEATURES.findable], opts.findable);
   }
 
   /** Say (again) that this Mac does these too, or no longer does: every linked friend hears it at once. */
@@ -977,6 +1024,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
         return;
       case 'stats':
         if (this.friends.has(from)) this.emit('stats', from, msg.p);
+        return;
+      case 'fr_ask':
+      case 'fr_no':
+      case 'fr_find':
+      case 'fr_found':
+      case 'fr_pass':
+        this.asks.handle(from, msg);
         return;
       case 'live': {
         const conversation = msg.g ? groupConversation(msg.g) : dmConversation(from);

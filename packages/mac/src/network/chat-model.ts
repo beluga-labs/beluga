@@ -1,4 +1,4 @@
-import type { ChatFile, GroupView, LiveClaude, MessageView, NetworkState } from '../../../../src/net/mesh/views.js';
+import type { ChatFile, LiveClaude, MessageView, NetworkState } from '../../../../src/net/mesh/views.js';
 import { type SuggestContext, type Suggestion, chatMentions, friendMention, typedMention } from '../../../../src/ui/suggest.js';
 import { MENTION, type MentionWorld } from '../chat/mentions.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
@@ -225,29 +225,19 @@ export function runPlaces(messages: readonly MessageView[]): RunPlace[] {
 
 // ---- chat tabs
 
-/** The main channel's tab: always first, there even before the channel exists. */
-export const MAIN_TAB = 'main';
-
-/** Tabs to show: the main channel first, then the ones you opened (that still exist), and the one on screen. */
-export function chatTabs(open: readonly string[], shown: string | undefined, state: Pick<NetworkState, 'main' | 'friends' | 'groups'>): string[] {
-  const main = state.main ? `group:${state.main}` : undefined;
+/** Tabs to show: the ones you opened (that still exist), and the one on screen. */
+export function chatTabs(open: readonly string[], shown: string | undefined, state: Pick<NetworkState, 'friends' | 'groups'>): string[] {
   const exists = (id: string): boolean => (id.startsWith('dm:') ? state.friends.some((f) => `dm:${f.peerId}` === id) : state.groups.some((g) => `group:${g.id}` === id));
-  const list = [...open, ...(shown && !open.includes(shown) ? [shown] : [])].filter((id) => id !== main && id !== MAIN_TAB && exists(id));
-  return [MAIN_TAB, ...new Set(list)];
+  const list = [...open, ...(shown && !open.includes(shown) ? [shown] : [])].filter(exists);
+  return [...new Set(list)];
 }
 
 /** Open a conversation's tab (at the end, if it isn't open already). */
 export const openTab = (open: readonly string[], id: string): string[] => (open.includes(id) ? [...open] : [...open, id]);
 
-/** Close a tab; → the tabs left and where to go if it was the one on screen (its neighbour, else the main channel). */
-export function closeTab(open: readonly string[], id: string): { open: string[]; next: string } {
+/** Close a tab; → the tabs left and where to go if it was the one on screen (its neighbour, none if it was the last). */
+export function closeTab(open: readonly string[], id: string): { open: string[]; next: string | undefined } {
   const at = open.indexOf(id);
   const left = open.filter((t) => t !== id);
-  return { open: left, next: left[Math.min(Math.max(at, 0), left.length - 1)] ?? MAIN_TAB };
+  return { open: left, next: left[Math.min(Math.max(at, 0), left.length - 1)] };
 }
-
-/** Is this group the main channel (yours)? */
-export const isMain = (state: Pick<NetworkState, 'main'>, g: Pick<GroupView, 'id'> | undefined): boolean => Boolean(g && state.main === g.id);
-
-/** A channel's name as you see it: yours is "All Friends". */
-export const channelName = (state: Pick<NetworkState, 'main'>, g: Pick<GroupView, 'id' | 'name'>): string => (isMain(state, g) ? 'All Friends' : g.name);

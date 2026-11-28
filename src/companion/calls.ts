@@ -110,7 +110,6 @@ export const PhoneCalls = {
   'network.files.download': entry('network.files.download', done),
   'network.files.cancel': entry('network.files.cancel', done),
   'network.files.preview': entry('network.files.preview', z.object({ mime: z.string(), b64: z.string() }).passthrough().optional()),
-  'network.channels.main': entry('network.channels.main', z.string().optional()),
   'network.read': entry('network.read', done),
   // 1.30 (BLG-429): a direct message deleted or your own edited, and a direct chat cleared on the Mac.
   'network.messages.delete': entry('network.messages.delete', done),

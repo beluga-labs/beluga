@@ -114,7 +114,7 @@ export interface UiPrefs {
   readonly visualsWidth: number;
   /** A file open full size wraps its long lines (instead of scrolling sideways). */
   readonly readerWrap: boolean;
-  /** Chats open as tabs above the conversation (`dm:<peerId>` / `group:<id>`; the main channel is always first). */
+  /** Chats open as tabs above the conversation (`dm:<peerId>` / `group:<id>`). */
   readonly chatTabs: readonly string[];
   /** A changed file shows its diff, or the file as itself (Markdown formatted). Pictures and PDFs always as themselves. */
   readonly changeLook: 'diff' | 'file';

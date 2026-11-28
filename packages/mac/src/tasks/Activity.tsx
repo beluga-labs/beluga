@@ -13,6 +13,7 @@ import { useApp } from '../lib/beluga.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import t from './tasks.module.css';
 import { chordLabel } from '../lib/shortcuts-model.js';
+import { PersonButton } from '../network/PersonProfile.js';
 
 /**
  * What happened to a task, oldest first: changes as quiet lines ("Beluga moved this to In
@@ -40,7 +41,15 @@ const KIND_ICON: Partial<Record<ActivityKind, IconName>> = {
 function Who({ entry, selfId }: { entry: Entry; selfId: string }) {
   const by = entry.by;
   const mine = useMyAgent();
-  if (by.kind === 'person') return <Avatar name={by.name} id={by.id} size={20} />;
+  // Someone else: their card, with Add Friend when they aren't one yet (BLG-1041).
+  if (by.kind === 'person')
+    return by.id === selfId ? (
+      <Avatar name={by.name} id={by.id} size={20} />
+    ) : (
+      <PersonButton peerId={by.id} name={by.name}>
+        <Avatar name={by.name} id={by.id} size={20} />
+      </PersonButton>
+    );
   // The agent the board recorded (BLG-498); an older entry: yours, your agent's mark; someone else's, the Claude mark.
   if (by.kind === 'claude') return <Avatar name={by.ownerName} id={by.owner} claude agent={by.agent ?? (by.owner === selfId ? mine : undefined)} size={20} />;
   return (

@@ -34,6 +34,7 @@ import { AutoContinue } from '../core/auto-continue.js';
 import { launchAssistant } from '../core/assistant/launch.js';
 import { launchThreads, threadsOf } from '../core/threads/launch.js';
 import { launchChat } from '../core/chat/launch.js';
+import { launchFriendAsks } from '../core/friend-asks.js';
 import { launchCalls } from '../core/calls/launch.js';
 import { launchGateway } from '../core/gateway/launch.js';
 import { launchFriendShares } from '../core/friend-share/launch.js';
@@ -418,6 +419,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopClaudeCode = (): void => undefined;
   let stopGateway = (): void => undefined;
   let stopChat = (): void => undefined;
+  let stopFriendAsks = (): void => undefined;
   let stopCalls = (): void => undefined;
   let stopFriendShares = (): void => undefined;
   let stopBoard = (): void => undefined;
@@ -450,8 +452,10 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Claude Code sessions running outside Beluga (Conductor, a terminal): the Mac app shows them live, read-only.
     // Tasks between Claudes (the gateway): over this room now, and over the network whenever it's on.
     if (opts.network) stopGateway = launchGateway({ session, store, demo: Boolean(demo) });
-    // Chats: files shared Mac to Mac, Claudes called into a conversation, your main channel.
+    // Chats: files shared Mac to Mac, Claudes called into a conversation.
     if (opts.network) stopChat = launchChat({ session, store, demo: Boolean(demo) });
+    // Friend requests over the network: from people you share a channel with, and friends of friends (BLG-1041/1042).
+    if (opts.network) stopFriendAsks = launchFriendAsks({ session, store, notify: (e) => session.notifier.notify(e) });
     // Calls in a conversation with friends: ringing, who's in, and WebRTC setup between windows (core/calls).
     if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo) });
     // Projects, worktrees and folders shared with friends over the network, nobody hosting.
@@ -549,6 +553,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopGateway();
     stopCalls();
     stopChat();
+    stopFriendAsks();
     stopFriendShares();
     stopAssistant();
     stopThreads();

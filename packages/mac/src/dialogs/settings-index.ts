@@ -267,6 +267,8 @@ export const SETTINGS: readonly Entry[] = [
     ['Who can ask your agent in chats', undefined, 'chats ask agent permission'],
     ['Who sees your usage', undefined, 'usage limits privacy share'],
     ['Say when you’ve seen a message', 'Friends see Seen under their message.', 'seen read receipts delivered privacy'],
+    ['Friends of friends can find you', 'They can find you by name through a friend you share.', 'find search friends of friends discover privacy'],
+    ['Help friends find your friends', 'Your computer answers their searches, never with your whole list.', 'find search friends of friends discover privacy'],
   ]),
   group('people', 'What your friends’ agents can do here', 'What each trust level allows.', 'trust capabilities permissions access folders ask me for'),
   group('people', 'Rules for people’s requests', 'Answers you gave once and for all.', 'rules allow always decline'),
