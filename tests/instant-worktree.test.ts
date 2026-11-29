@@ -39,7 +39,7 @@ beforeEach(async () => {
   git(root, 'config', 'user.name', 'T');
   git(root, 'config', 'filter.count.clean', `sh -c 'printf x >> "${log}"; cat'`);
   write('.gitattributes', '*.bin filter=count\n');
-  write('.gitignore', 'Library/\nTemp/\nLogs/\n.env\nbuild/\n');
+  write('.gitignore', 'Library/\nTemp/\nLogs/\n.env\nbuild/\n.venv/\n');
   write('ProjectSettings/ProjectVersion.txt', 'm_EditorVersion: 6000.0.1f1\n');
   for (let i = 0; i < 30; i++) write(`Assets/Art/t${i}.bin`, `texture ${i}\n`.repeat(100));
   write('Assets/Player.cs', 'class Player {}\n');
@@ -54,6 +54,9 @@ beforeEach(async () => {
   write('Temp/UnityLockfile', '');
   write('Logs/Editor.log', 'log\n');
   write('build/CMakeCache.txt', `CMAKE_HOME_DIRECTORY:INTERNAL=${root}\n`);
+  // A Python venv runs (and installs into) the folder it was made in: it's made again, never copied.
+  write('.venv/pyvenv.cfg', 'home = /usr/bin\n');
+  write('.venv/bin/pip', `#!${root}/.venv/bin/python3\n`);
   await new Promise((r) => setTimeout(r, 1100));
   git(root, 'status', '--porcelain');
   const store = new WorkspaceStore(path.join(base, 'home'));
@@ -82,6 +85,7 @@ describe.skipIf(!clones)('instant copies', () => {
     expect(existsSync(path.join(ws.path, 'Temp'))).toBe(false);
     expect(existsSync(path.join(ws.path, 'Logs'))).toBe(false);
     expect(existsSync(path.join(ws.path, 'build'))).toBe(false);
+    expect(existsSync(path.join(ws.path, '.venv'))).toBe(false);
     expect(readFileSync(path.join(ws.path, 'Assets', 'Player.cs'), 'utf8')).toBe('class Player {}\n');
     expect(existsSync(path.join(ws.path, 'Assets', 'Untracked.cs'))).toBe(false);
     expect(git(ws.path, 'status', '--porcelain')).toBe('');

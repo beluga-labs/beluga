@@ -20,6 +20,7 @@ import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, c
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
 import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
+import { isVenv, leaveOut } from '../workspaces/clone-tree.js';
 import { clonedSetup } from '../workspaces/setup-clone.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
 import type { SetupTools } from '../agent/types.js';
@@ -1743,12 +1744,13 @@ export class Workbench {
 
   /**
    * An instant copy (BLG-1051) came with what its source had installed: setup only matters when a
-   * lockfile in it differs from the source's (its base moved them on, or it's a fork of a worktree that did).
+   * lockfile in it differs from the source's (its base moved them on, or it's a fork of a worktree that did),
+   * or a Python venv was left out of the copy (it named the main folder) and has to be made again.
    */
   private copiedReady(ws: Workspace): boolean {
     if (ws.copy !== 'instant') return false;
     const source = (ws.forkedFrom ? this.manager.find(ws.forkedFrom)?.path : undefined) ?? ws.projectRoot;
-    return Boolean(source) && sameLockfiles(source, ws.path);
+    return Boolean(source) && sameLockfiles(source, ws.path) && !leaveOut(source).some((rel) => isVenv(source, rel));
   }
 
   /**

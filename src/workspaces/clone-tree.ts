@@ -117,11 +117,17 @@ export async function cloneEntries(from: string, to: string, entries: readonly s
   return failed ? undo(failed) : { ok: true };
 }
 
+/** Folders that wrote the main folder's own path into themselves: a copy would build (or install) into the main folder. */
+const BAKED_IN = ['CMakeCache.txt', 'pyvenv.cfg'];
+
+/** A Python virtual environment: its scripts run the main folder's Python and install there. */
+export const isVenv = (root: string, rel: string): boolean => existsSync(path.join(root, rel, 'pyvenv.cfg'));
+
 /**
  * Folders a clone of a checkout leaves out (paths under it, "/"-separated): what only means
- * something while an app has the main folder open, and builds that wrote the main folder's own
- * path into themselves, which would build into the main folder from the copy. Looked for at the
- * top and one level down, where they are.
+ * something while an app has the main folder open, and folders that wrote the main folder's own
+ * path into themselves (a CMake build, a Python venv), which would build or install into the
+ * main folder from the copy. Looked for at the top and one level down, where they are.
  */
 export function leaveOut(root: string): string[] {
   const out: string[] = [];
@@ -130,8 +136,8 @@ export function leaveOut(root: string): string[] {
   if (has('ProjectSettings/ProjectVersion.txt')) out.push(...['Temp', 'Logs', 'UserSettings/Layouts'].filter(has));
   for (const top of safeList(root)) {
     if (top === '.git' || top === '.beluga') continue;
-    if (has(`${top}/CMakeCache.txt`)) out.push(top);
-    for (const sub of safeList(path.join(root, top))) if (has(`${top}/${sub}/CMakeCache.txt`)) out.push(`${top}/${sub}`);
+    if (BAKED_IN.some((f) => has(`${top}/${f}`))) out.push(top);
+    for (const sub of safeList(path.join(root, top))) if (BAKED_IN.some((f) => has(`${top}/${sub}/${f}`))) out.push(`${top}/${sub}`);
   }
   return [...new Set(out)];
 }
