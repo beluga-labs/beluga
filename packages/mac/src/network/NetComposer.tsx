@@ -22,7 +22,8 @@ import { caretAfterDraw, useDraftChips } from '../chat/draft-chips.js';
 import { useChatMentions } from '../chat/Mention.js';
 import type { MentionWorld } from '../chat/mentions.js';
 import { withChatWords } from '@beluga/shared/chat-ref.js';
-import { typedMention } from '@beluga/ui/suggest.js';
+import { caretAfter, suggestAt, typedMention } from '@beluga/ui/suggest.js';
+import { caretOnDraw, useCaret } from '../chat/use-caret.js';
 import { PendingTray } from './ChatFiles.js';
 import { addBlobs, addPaths, restorePending, takePending, usePending } from './attachments.js';
 import { type Ask, type ChannelSuggestion, type ProjectMention, askLabel, askTo, channelSuggestions, channelTasks, channelWorld, mentionedAsk, mergeAsk } from './chat-model.js';
@@ -145,8 +146,13 @@ export function NetComposer({ id, placeholder, people, me, send, addPeople, note
   const tasks = useChannelTasks(people);
   const projects = useChannelProjects();
   // Your chats and worktrees by title, only while an "@" is being typed (each title reads the log).
-  const chats = useChatMentions(id, typedMention(text) !== undefined);
-  const items = useMemo(() => (text ? channelSuggestions(text, { people, admin: Boolean(addPeople), friends, tasks, projects, chats }) : []), [text, people, addPeople, friends, tasks, projects, chats]);
+  // "@" typed in the middle of the words too: what's typed up to the caret.
+  const caret = useCaret(text, ref);
+  const chats = useChatMentions(id, typedMention(typeof caret === 'number' ? text.slice(0, caret) : text) !== undefined);
+  const items = useMemo(
+    () => (text ? suggestAt(text, caret, (head) => channelSuggestions(head, { people, admin: Boolean(addPeople), friends, tasks, projects, chats })) : []),
+    [text, caret, people, addPeople, friends, tasks, projects, chats],
+  );
   const world = useChannelWorld(me, people);
   const write = (next: string): void => {
     setText(next);
@@ -154,7 +160,13 @@ export function NetComposer({ id, placeholder, people, me, send, addPeople, note
   };
   const run = (picked: ChannelSuggestion): void => {
     // A chat picked: its mention written short, a chip with its title (as a dropped row's).
-    if (!picked.command) return write(picked.kind === 'chat' ? boxChats(picked.value) : picked.value);
+    if (!picked.command) {
+      const written = picked.kind === 'chat' ? boxChats(picked.value) : picked.value;
+      write(written);
+      // Picked in the middle of the words: the caret right after it, the rest as it was.
+      if (picked.caret !== undefined) caretOnDraw(ref.current, caretAfter(picked, written));
+      return;
+    }
     write('');
     if (picked.command === 'claude') setAsk({ kind: 'me' });
     else if (picked.command === 'claudes') setAsk({ kind: 'all' });

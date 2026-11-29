@@ -5,7 +5,7 @@ import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
 import { composeState, queueIn } from '@beluga/ui/compose.js';
 import { isRunning } from '@beluga/ui/format.js';
-import { localDirOf, mentionDir, openTarget, suggest, type Suggestion, typedMention } from '@beluga/ui/suggest.js';
+import { caretAfter, localDirOf, mentionDir, openTarget, suggest, suggestAt, type Suggestion, typedMention } from '@beluga/ui/suggest.js';
 import { type NewPick, worktreeMode } from '@beluga/ui/submit.js';
 import { resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { chatChipOf, chatLinksToMentions, chatMentionsIn, isAddressableChannel, parseChatRef, withChatWords } from '@beluga/shared/chat-ref.js';
@@ -52,6 +52,7 @@ import { useSuggestions } from './Suggestions.js';
 import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
 import { useSkills } from './use-skills.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
+import { useCaret } from './use-caret.js';
 import { MentionedChats, MentionedTasks } from './MentionedTasks.js';
 import { DictationStrip, MicButton } from './Dictation.js';
 import { dictatingInto, useDictation, useDictationTarget } from '../lib/dictation.js';
@@ -346,16 +347,19 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const btwOpen = useApp((st) => Boolean(st.btw?.[channel]));
   const canCreate = Boolean(buffer.trim() && !buffer.trim().startsWith('/')) || Boolean(worktree.name.trim());
 
+  // "@" typed in the middle of the words too: what's typed up to the caret.
+  const caret = useCaret(buffer, ref);
+  const typedTo = typeof caret === 'number' ? buffer.slice(0, caret) : buffer;
   // "@src/au" in a worktree: its folders and files (loaded as you type into a folder).
   const wsId = worktreeOf(channel);
-  const atDir = wsId ? mentionDir(buffer) : undefined;
+  const atDir = wsId ? mentionDir(typedTo) : undefined;
   useEffect(() => {
     if (wsId && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share: shareNameOf(wsId), path: atDir });
   }, [wsId, atDir, state.selfId]);
   // "@BLG-24": a task on your board (not in a workspace someone shared with you: their Claude has its own).
   const mentionWorld = useMentionWorld(channel, { tasks: !shared, project: state.project });
   // "@login": a chat of yours, or one shared with you (in a friend's worktree too: a copy of yours can go along, see send).
-  const chats = useChatMentions(channel, typedMention(buffer) !== undefined);
+  const chats = useChatMentions(channel, typedMention(typedTo) !== undefined);
   // "/fron…": Claude's skills and custom commands here, beside Beluga's commands.
   const skills = useSkills(channel, !shared && buffer.startsWith('/') && !buffer.includes(' '));
   // On Codex they're translated: each says what doesn't carry over (BLG-461).
@@ -390,7 +394,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     () =>
       !buffer
         ? []
-        : suggest(buffer, {
+        : suggestAt(buffer, caret, (head) => suggest(head, {
             peers: state.peers,
             selfId: state.selfId,
             dirCache: state.dirCache,
@@ -409,8 +413,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             ...(claudeHere ? { claudeHere } : {}),
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
-          }),
-    [keys.chatKeys, buffer, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint],
+          })),
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 
@@ -699,7 +703,10 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     }
     if (picked.kind === 'key') keys.pop(picked.label.replace(/^\$/, ''));
     // A chat picked: its mention written short, a chip with its title.
-    set(picked.kind === 'chat' ? boxChats(picked.value) : picked.value);
+    const written = picked.kind === 'chat' ? boxChats(picked.value) : picked.value;
+    set(written);
+    // Picked in the middle of the words: the caret right after it, the rest as it was.
+    if (picked.caret !== undefined) caretAfterDraw(ref, caretAfter(picked, written));
   }
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
