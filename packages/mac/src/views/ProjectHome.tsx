@@ -45,7 +45,8 @@ import { type Issue, STATUS_INFO } from "@beluga/core/board/model.js";
 import { StatusIcon } from "../tasks/marks.js";
 import { useTaskActions } from "../tasks/use-tasks.js";
 import { ThenField, branchOptions } from "../chat/WorktreeDraft.js";
-import { CopyField } from "../chat/CopyField.js";
+import { CopyField, useCopyChoice } from "../chat/CopyField.js";
+import { TurnsNote } from "../chat/TurnsNote.js";
 import { useAskDevDriveOnce } from "../chat/dev-drive-ask.js";
 import type { CopyKind } from "@beluga/shared/worktree-copy.js";
 import { liveBaseChoice, pruneBaseChoice, rememberBase } from "../chat/base-choice.js";
@@ -303,6 +304,8 @@ function HomeComposer({ project }: { project: Project }) {
   }, [text]);
   const worktree = mode === "worktree";
   const plan = mode === "plan";
+  // Its tasks take turns in the main folder (BLG-1068): no worktree is made, the box says so.
+  const turns = useCopyChoice(project.id)?.turns === true;
   const task = text.trim();
   // A plan with no goal yet opens the sheet, so the button is always ready.
   const ready = worktree
@@ -371,7 +374,7 @@ function HomeComposer({ project }: { project: Project }) {
     }
     // Runs on one of your computers (BLG-788): the plan, worktree or chat is made there and opens at once.
     const named = name.trim();
-    const straight = (land ?? landChoice(project.id)) ? { land: true } : {};
+    const straight = !turns && (land ?? landChoice(project.id)) ? { land: true } : {};
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
       : worktree
@@ -472,7 +475,7 @@ function HomeComposer({ project }: { project: Project }) {
           name={worktree ? "branch" : plan ? "flag" : "chat"}
           size={12}
         />
-        {worktree ? "Create Worktree" : plan ? `Plan with ${agent}` : "Ask"}
+        {worktree ? (turns ? "Start Task" : "Create Worktree") : plan ? `Plan with ${agent}` : "Ask"}
         <span className={d.createKey}>{sendKeys}</span>
       </button>
     </Tip>
@@ -493,9 +496,9 @@ function HomeComposer({ project }: { project: Project }) {
           options={[
             {
               value: "worktree",
-              label: "New Worktree",
+              label: turns ? "New Task" : "New Worktree",
               icon: "branch",
-              hint: "Your agent works on its own branch and folder, made from the latest origin",
+              hint: turns ? "Your agent works on its own branch, taking its turn in the main folder" : "Your agent works on its own branch and folder, made from the latest origin",
             },
             {
               value: "ask",
@@ -593,8 +596,14 @@ function HomeComposer({ project }: { project: Project }) {
                   }
                 />
               </label>
-              <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
-              <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
+              {turns ? (
+                <TurnsNote projectId={project.id} />
+              ) : (
+                <>
+                  <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
+                  <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
+                </>
+              )}
             </>
           ) : plan ? (
             <span className={s.note}>

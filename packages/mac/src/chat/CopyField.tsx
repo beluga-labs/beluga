@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { type CopyChoice, type CopyKind, copyKindLabel } from '@beluga/shared/worktree-copy.js';
 import { Select } from '../components/Select.js';
 import { Tip } from '../components/ui.js';
-import { useApi } from '../lib/beluga.js';
+import { useApi, useApp } from '../lib/beluga.js';
 import s from './draft.module.css';
 
 /** What each project's new worktrees are (asked once per project while the app runs, again when a box opens). */
@@ -15,6 +15,11 @@ export const makingAs = (ws: { readonly projectId: string; readonly copying?: Co
 export function useCopyChoice(projectId: string | undefined): CopyChoice | undefined {
   const api = useApi();
   const [choice, setChoice] = useState<CopyChoice | undefined>(projectId ? known.get(projectId) : undefined);
+  // Asked again when the project's setting changes (Project Settings, Work in the Main Folder…).
+  const set = useApp((st) => {
+    const copy = st.projects.find((p) => p.id === projectId)?.scripts?.copy;
+    return copy ? `${copy.mode}:${copy.source}` : 'auto';
+  });
   useEffect(() => {
     if (!projectId) return;
     let alive = true;
@@ -30,7 +35,7 @@ export function useCopyChoice(projectId: string | undefined): CopyChoice | undef
     return () => {
       alive = false;
     };
-  }, [projectId]);
+  }, [projectId, set]);
   return choice;
 }
 

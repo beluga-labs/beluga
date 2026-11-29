@@ -4,7 +4,7 @@ import { useCopyChoice } from '../../chat/CopyField.js';
 import { FormSheet } from '../../components/FormSheet.js';
 import { Button } from '../../components/ui.js';
 import { Icon } from '../../components/Icon.js';
-import { useApi, useApp } from '../../lib/beluga.js';
+import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { useActions } from '../../lib/actions.js';
 import { ASSISTANT_TITLE } from '@beluga/shared/assistant.js';
 import s from './dev-drive.module.css';
@@ -21,6 +21,7 @@ const SHOWN = 3;
 export function DevDriveSheet({ projectId, close, back }: { projectId: string; close: () => void; back: () => void }) {
   const api = useApi();
   const actions = useActions();
+  const { client } = useBeluga();
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
   const choice = useCopyChoice(projectId);
   if (!project) return null;
@@ -49,7 +50,17 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
       }}
       footer={
         <span className={s.others}>
-          <Button size="small" variant="plain" icon="rows" onClick={() => void api.projects.setCopy(projectId, 'turns').then(close, () => undefined)}>
+          <Button
+            size="small"
+            variant="plain"
+            icon="rows"
+            onClick={() =>
+              void api.projects.setCopy(projectId, 'turns').then(() => {
+                close();
+                toast(client, `${project.name}’s tasks take turns in its main folder now, one at a time. Change it any time in Project Settings › New worktrees`, 'success');
+              }, () => undefined)
+            }
+          >
             Work in the Main Folder
           </Button>
         </span>

@@ -1884,6 +1884,11 @@ export class Workbench {
    */
   run(wsId: string): PtyProcess | undefined {
     const ws = this.manager.find(wsId);
+    // A task waiting for its turn in the main folder (BLG-1068): the folder is on another task's branch.
+    if (ws?.turn && ws.turnAt !== 'holding') {
+      this.deps.toast(`${ws.name} runs once it has the main folder (Take It Now gives it the folder)`, 'warn');
+      return undefined;
+    }
     const project = ws ? this.manager.list.find((p) => p.id === ws.projectId) : undefined;
     const command = project ? this.manager.scripts(project.id).run?.command : undefined;
     if (!ws || !command) {

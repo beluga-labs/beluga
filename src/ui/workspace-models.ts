@@ -625,7 +625,8 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
         { label: 'Delete', action: 'delete', hint: 'Delete permanently', tone: 'error' },
       ]
     : [
-        ...(scripts?.run ? ([{ label: 'Run', action: 'run', hint: `Start ${scripts.run.command} in the Terminal tab` }] as WorkspaceButton[]) : []),
+        // A task waiting for its turn (BLG-1068): the main folder is on another task's branch, so nothing runs from here yet.
+        ...(scripts?.run ? ([ws.turn && ws.turnAt !== 'holding' ? { label: 'Run', action: 'run', hint: 'It runs once this task has the main folder', disabled: true } : { label: 'Run', action: 'run', hint: `Start ${scripts.run.command} in the Terminal tab` }] as WorkspaceButton[]) : []),
         // A main folder is questions only: a review there would want to fix things.
         ...(ws.askOnly ? [] : ([{ label: 'Review', action: 'review_claude', hint: 'Ask your agent to check everything: bugs, security, tests and quality' }] as WorkspaceButton[])),
         ...(ws.kind === 'worktree'
