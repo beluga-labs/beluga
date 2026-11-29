@@ -1,21 +1,21 @@
 # ACP agents
 
-Beluga runs an ACP agent (an agent with an [Agent Client Protocol](https://agentclientprotocol.com) server) through one core, `src/agent/runtime/acp/`: Antigravity, and any other ACP agent you add.
+Beluga runs an ACP agent (an agent with an [Agent Client Protocol](https://agentclientprotocol.com) server) through one core, `src/agent/runtime/acp/`: any ACP agent you add. (Antigravity's runtime is on it too, but it isn't offered: [Antigravity](antigravity.md).)
 
 ## Your ACP agents
 
 **Settings › Agent › ACP agents.** None is there until you add it. The fixed agents (Claude, Codex, OpenCode, Copilot, local models) stay in Your agents as they are.
 
-- **Beluga's own list** (`catalog.ts`): Antigravity, Cursor, Grok Build, Kiro, Muse Code, Pi, fx, Gemini CLI, Qwen Code, Kimi Code, goose, Droid, Cline, Auggie and Kilo, each started in its ACP mode the way the ACP Registry starts it. **Add** shows once its CLI is on this computer; before that, the row has its install command to copy.
+- **Beluga's own list** (`catalog.ts`): Cursor, Grok Build, Kiro, Muse Code, Pi, fx, Gemini CLI, Qwen Code, Kimi Code, goose, Droid, Cline, Auggie and Kilo, each started in its ACP mode the way the ACP Registry starts it. **Add** shows once its CLI is on this computer; before that, the row has its install command to copy.
 - **The ACP Registry** (`registry.ts`): search, or Browse all of [agentclientprotocol.com](https://agentclientprotocol.com)'s list. **Install…** asks once more before it downloads anything: Registry agents are other people's code.
   - A binary comes over HTTPS only. It's checked against its SHA-256 when the Registry gives one, and unpacked into `~/.beluga/acp/tools/<agent>/<version>/`. Its command must be inside that folder (links followed), and at most 600 MB is downloaded.
   - An npx or uvx package runs at the exact version the Registry names.
-  - A built-in agent installed from the Registry keeps its built-in id. The agents Beluga runs itself (Claude, Codex, Copilot, OpenCode, Antigravity) don't show in a search.
+  - A built-in agent installed from the Registry keeps its built-in id. The agents Beluga runs itself (Claude, Codex, Copilot, OpenCode) don't show in a search, nor does Antigravity, which isn't offered.
 - **A command of yours** (Add Command…): a name, a command, its ACP arguments and its variables. Its id is `acp-<name>`.
 
 Your list is kept in `~/.beluga/acp-agents.json` (0600): built-in ones by id, Registry ones and your commands whole. One you added shows in the agent pickers after the fixed agents, on the phone too. The phone can't add, remove or install one. An external agent sees the list only on a screen (`ui_only`) and can't change it, since that would run a program on this computer.
 
-**Usage.** Each ACP agent's card on the Usage tab shows its week as Beluga counted it: runs, agent time, tokens when the agent reports them, what it said its turns cost, and its last 7 days as bars. Antigravity keeps its quota bars, with its week in a line under them. The phone's usage cards show the same week. These numbers stay on your Mac: friends see only plan quotas, never your ACP agents' weeks.
+**Usage.** Each ACP agent's card on the Usage tab shows its week as Beluga counted it: runs, agent time, tokens when the agent reports them, what it said its turns cost, and its last 7 days as bars. The phone's usage cards show the same week. These numbers stay on your Mac: friends see only plan quotas, never your ACP agents' weeks.
 
 An ACP agent can run some steps without asking Beluga, so friends' tasks and guests stay with Claude (or Codex). It has no Compact, fork or /btw of Beluga's: the screens say so where those are (`acp` in `src/shared/runtime-fallbacks.ts`).
 
@@ -41,7 +41,7 @@ What an agent does past the protocol is its extension (`extension.ts`). Every me
 - models and modes in ACP's older shape too, and never a mode that doesn't ask;
 - a model list that starts with Default.
 
-Antigravity's extension:
+Antigravity's extension (its runtime stays in the code, though it isn't offered):
 
 | Member | What it is | Antigravity's |
 |---|---|---|
