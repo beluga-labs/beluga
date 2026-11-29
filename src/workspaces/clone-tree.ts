@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { copyFile, cp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -69,6 +69,14 @@ async function reflinks(dir: string, dev: number): Promise<boolean> {
 }
 
 /** Whether files under `from` can be cloned into `to`, and in words why not. */
+const realOf = (p: string): string => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return p;
+  }
+};
+
 /** Whether copying a file on the drive at `dir` takes no space (Windows; tried once per drive). */
 export type CloneProbe = (dir: string) => Promise<boolean>;
 
@@ -102,7 +110,8 @@ async function windowsClones(dir: string): Promise<boolean> {
 
 export async function canClone(from: string, to: string, platform: NodeJS.Platform = process.platform, probe: CloneProbe = windowsClones): Promise<{ ok: boolean; why?: string }> {
   if (platform === 'win32') {
-    const drive = (p: string): string => path.win32.parse(path.win32.resolve(p)).root.toLowerCase();
+    // Where the files really are: a project moved onto a Dev Drive keeps its old path as a junction (BLG-1069).
+    const drive = (p: string): string => path.win32.parse(path.win32.resolve(realOf(p))).root.toLowerCase();
     if (drive(from) !== drive(to)) return { ok: false, why: 'the project is on another drive than its worktrees' };
     const key = drive(to);
     if (!winProbes.has(key)) winProbes.set(key, probe(to));

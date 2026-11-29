@@ -471,6 +471,7 @@ export const HANDLERS = {
     await c.refresh();
     return c.manager.copyChoice(projectId);
   },
+  'projects.setUpDevDrive': (s, projectId) => ctl(s)?.setUpDevDrive(projectId),
   'projects.openDevDrive': (s, projectId) => {
     const c = ctl(s);
     if (!c?.manager.list.some((p) => p.id === projectId && p.root)) throw new Error('No such project');

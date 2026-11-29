@@ -561,6 +561,8 @@ export const API = {
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */
   'projects.openDevDrive': args(id),
+  /** Make a Dev Drive and move the project onto it, a link left at its old place (BLG-1069; only where it's switched on). → whether it did. */
+  'projects.setUpDevDrive': args(id),
   // A project's naming rules (BLG-1033): its branch prefix and pull request title rule (null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
   'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional() }).strict(), opt(bool)),
   'projects.addFolder': args(path),

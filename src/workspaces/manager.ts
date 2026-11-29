@@ -38,6 +38,11 @@ import { SPACE_MARGIN, devDriveHelps, pickCopy } from '../shared/copy-choice.js'
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
 import { Turns } from './turns.js';
+import { MIN_GB, devDriveSetupOn, makeDevDrive, windowsHasDevDrive } from './dev-drive.js';
+import { WINDOWS_STEPS, moveWithLink } from './project-move.js';
+import { freeSpace as diskFree } from './clone-tree.js';
+import { folderSize } from './disk.js';
+import { writeJson } from './store.js';
 import { type TurnOwner, cantSwitch, forgetTurn, hand } from './turns-git.js';
 import type { CopyChoice, CopyKind, CopyMode } from '../shared/worktree-copy.js';
 import { formatBytes } from '../shared/format.js';
@@ -1019,7 +1024,8 @@ export class WorkspaceManager {
    */
   private worktreesBase(root: string): string {
     if (this.platform !== 'win32') return this.store.workspacesDir;
-    const drive = path.win32.parse(path.win32.resolve(root)).root;
+    // Its real folder's drive: a project moved onto a Dev Drive is still known by its old path (a junction there, BLG-1069).
+    const drive = path.win32.parse(path.win32.resolve(real(root))).root;
     if (!drive || drive.toLowerCase() === path.win32.parse(path.win32.resolve(this.store.workspacesDir)).root.toLowerCase()) return this.store.workspacesDir;
     const dir = path.win32.join(drive, '.beluga', 'workspaces');
     try {
@@ -1570,7 +1576,56 @@ export class WorkspaceManager {
     const submodules = existsSync(path.join(project.root, '.gitmodules'));
     const known = weight && submodules ? { ...weight, canClone: false, cantClone: 'the project has git submodules' } : weight;
     const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known);
-    return devDriveHelps(this.platform, os.release(), known, submodules) ? { ...choice, devDriveHelps: true } : choice;
+    if (!devDriveHelps(this.platform, os.release(), known, submodules)) return choice;
+    return { ...choice, devDriveHelps: true, ...(devDriveSetupOn(process.env, this.platform) ? { devDriveSetup: true } : {}) };
+  }
+
+  /**
+   * Make a Dev Drive (or use the one Beluga made before) and move the project onto it (BLG-1069):
+   * copied, checked file by file, a junction left at its old path (everything that knows it there
+   * keeps working), the original to the Recycle Bin at the end. Off unless BELUGA_DEV_DRIVE_SETUP=1
+   * (until it's been tried on Windows). `say`: each step, as it starts. → where it is now.
+   */
+  async setUpDevDrive(projectId: string, say: (step: string) => void = () => undefined): Promise<{ letter: string; to: string }> {
+    if (!devDriveSetupOn(process.env, this.platform)) throw new WorkspaceError('Setting up a Dev Drive from Beluga isn’t switched on yet');
+    if (!(await windowsHasDevDrive())) throw new WorkspaceError('Dev Drives need Windows 11 22H2 with its updates (build 22621.2338 or later)');
+    const project = this.repoProject(projectId);
+    const root = project.root;
+    if (this.turns.of(root).holder) throw new WorkspaceError('A task has the main folder now (turns): give it back first');
+    const host = path.win32.parse(path.win32.resolve(real(root))).root;
+    const size = (await folderSize(root, 10 * 60_000)) ?? 0;
+    const free = diskFree(host);
+    const GB = 1024 ** 3;
+    // The copy goes into the new drive, which is a file on this same disk: room for all of it, and some to spare.
+    if (free < size + 10 * GB) throw new WorkspaceError(`Not enough space: moving ${project.name} needs about ${formatBytes(size + 10 * GB)} free on ${host}, and ${formatBytes(free)} is.`);
+    let drive = this.ownDevDrive();
+    if (!drive) {
+      say('Making the Dev Drive (Windows asks for an administrator once)…');
+      const vhdx = path.win32.join(host, 'Beluga', 'DevDrive.vhdx');
+      const maxGB = Math.max(MIN_GB, Math.min(Math.ceil((size * 3) / GB) + 20, Math.floor((free - 10 * GB) / GB)));
+      const made = await makeDevDrive({ vhdx, maxGB, label: 'Beluga Dev Drive' });
+      if (!made.ok) throw new WorkspaceError(made.error);
+      drive = { letter: made.letter, vhdx };
+      writeJson(path.join(this.store.home, 'dev-drive.json'), drive);
+    }
+    say(`Copying ${project.name} onto the Dev Drive and checking every file…`);
+    const moved = await moveWithLink(root, `${drive.letter}:\\Projects`, WINDOWS_STEPS, async (at) => {
+      await g.git(at, ['status', '--porcelain'], 10 * 60_000);
+    });
+    say('Putting the old copy in the Recycle Bin…');
+    await moveToTrash(moved.original).catch(() => undefined);
+    await this.refresh();
+    return { letter: drive.letter, to: moved.to };
+  }
+
+  /** The Dev Drive Beluga made before, while it's there (mounted). */
+  private ownDevDrive(): { letter: string; vhdx: string } | undefined {
+    try {
+      const d = JSON.parse(readFileSync(path.join(this.store.home, 'dev-drive.json'), 'utf8')) as { letter?: string; vhdx?: string };
+      return d.letter && d.vhdx && existsSync(`${d.letter}:\\`) ? { letter: d.letter, vhdx: d.vhdx } : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Open Windows Settings where a Dev Drive is made (Disks & volumes; BLG-1062). */

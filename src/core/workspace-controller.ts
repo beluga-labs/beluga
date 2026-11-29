@@ -2115,6 +2115,25 @@ export class WorkspaceController {
     return true;
   }
 
+  /**
+   * Make a Dev Drive and move a project onto it (BLG-1069), saying each step. Never while an agent
+   * works in the project: for a moment its folder (and the git all its worktrees use) is set aside.
+   */
+  async setUpDevDrive(projectId: string): Promise<boolean> {
+    const project = this.deps.manager.list.find((p) => p.id === projectId && p.root);
+    if (!project) return false;
+    const busy = project.workspaces.find((w) => this.working(w.id));
+    if (busy) {
+      this.deps.toast(`${busy.name}’s agent is working in ${project.name}. Let it finish (or stop it), then set up the Dev Drive`, 'warn');
+      return false;
+    }
+    const done = await this.inLane(project.root, () => this.act("Couldn't set up the Dev Drive", async () => this.deps.manager.setUpDevDrive(projectId, (step) => this.deps.toast(step, 'info'))));
+    if (!done) return false;
+    this.publish();
+    this.deps.toast(`${project.name} is on the Dev Drive (${done.letter}:) now: new worktrees are instant copies. It’s still where you knew it; the old copy is in the Recycle Bin`, 'success');
+    return true;
+  }
+
   /** A worktree whose row shows but git is still making (see newWorktree). */
   isMaking(channel: string): boolean {
     return this.beingMade(channel) !== undefined;

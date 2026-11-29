@@ -25,16 +25,39 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
   const each = w ? duration(choice.fullSeconds) : 'a while';
   const totalToday = w ? formatBytes(w.trackedBytes * (SHOWN + 1)) : undefined;
   const rows = ['Worktree 1', 'Worktree 2', 'Worktree 3'];
+  // Where Beluga can do it itself (BLG-1069): one button, the steps say what it does.
+  const auto = Boolean(choice?.devDriveSetup);
+  const steps = auto
+    ? [
+        ['Beluga makes the Dev Drive.', 'Windows asks for your administrator password once. It’s a file on the disk you have now: no new hardware, and nothing on your disk is erased.'],
+        [`Beluga moves ${project.name} onto it.`, `It copies the project, checks every file, and leaves a link at its old place, so your editor, your engine and Beluga still find it there. The old copy goes to the Recycle Bin.`],
+        ['New worktrees are instant.', 'Nothing else changes in how you work.'],
+      ]
+    : [
+        ['Windows makes the Dev Drive. ', 'In Settings › Disks & volumes, choose Create Dev Drive. It can be a file on the disk you have now: no new hardware, and nothing on your disk is erased.'],
+        [`Move ${project.name} onto it. `, 'Move its folder to the new drive in File Explorer, then add it to Beluga from there.'],
+        ['New worktrees are instant. ', 'Beluga sees the Dev Drive and copies instantly from then on. Nothing else changes in how you work.'],
+      ];
 
   return (
     <FormSheet
       title="Make worktrees instant with a Dev Drive"
       intro={`Each new worktree of ${project.name} is a whole new copy of it today. A Dev Drive is a drive Windows 11 has for developers: on it, worktrees share the files they have in common, so a new one is ready in seconds and takes almost no space.`}
-      submitLabel="Open Windows Settings"
+      submitLabel={auto ? 'Set It Up for Me' : 'Open Windows Settings'}
       onSubmit={async () => {
-        await api.projects.openDevDrive(projectId);
+        if (auto) void api.projects.setUpDevDrive(projectId).catch(() => undefined);
+        else await api.projects.openDevDrive(projectId);
         close();
       }}
+      {...(auto
+        ? {
+            footer: (
+              <button type="button" className={s.myself} onClick={() => void api.projects.openDevDrive(projectId).then(close, () => undefined)}>
+                Do it myself in Windows Settings
+              </button>
+            ),
+          }
+        : {})}
       cancelLabel="Not Now"
       onCancel={back}
       width={600}
@@ -82,27 +105,15 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
         </div>
       </div>
       <ol className={s.steps}>
-        <li className={s.step}>
-          <span className={s.num}>1</span>
-          <span>
-            <span className={s.stepTitle}>Windows makes the Dev Drive. </span>
-            <span className={s.stepText}>In Settings › Disks & volumes, choose Create Dev Drive. It can be a file on the disk you have now: no new hardware, and nothing on your disk is erased.</span>
-          </span>
-        </li>
-        <li className={s.step}>
-          <span className={s.num}>2</span>
-          <span>
-            <span className={s.stepTitle}>Move {project.name} onto it. </span>
-            <span className={s.stepText}>Move its folder to the new drive in File Explorer, then add it to Beluga from there.</span>
-          </span>
-        </li>
-        <li className={s.step}>
-          <span className={s.num}>3</span>
-          <span>
-            <span className={s.stepTitle}>New worktrees are instant. </span>
-            <span className={s.stepText}>Beluga sees the Dev Drive and copies instantly from then on. Nothing else changes in how you work.</span>
-          </span>
-        </li>
+        {steps.map(([title, text], i) => (
+          <li key={title} className={s.step}>
+            <span className={s.num}>{i + 1}</span>
+            <span>
+              <span className={s.stepTitle}>{title.trim()} </span>
+              <span className={s.stepText}>{text}</span>
+            </span>
+          </li>
+        ))}
       </ol>
       <p className={s.needs}>
         <Icon name="info" size={12} />
