@@ -210,7 +210,7 @@ export function launchBoard(host: BoardHost): () => void {
       // A teamed project's missing .env keys, asked of a teammate by name and sent once they say yes (BLG-1071).
       const projectOfId = (id: string) => store.getState().projects.find((p) => p.id === id);
       const teamEnv = new TeamEnv(team, {
-        root: (id) => (host.demo ? undefined : projectOfId(id)?.root),
+        root: (id) => projectOfId(id)?.root,
         projectName: (id) => projectOfId(id)?.name ?? 'this project',
         kept: { vars: (id) => envRecord(session.env.get(id).vars), add: (id, vars) => session.env.merge(id, vars) },
         dir: teamDir,

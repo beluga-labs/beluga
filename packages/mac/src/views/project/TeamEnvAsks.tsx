@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type TeamEnvAsk, type TeamEnvChoice, keyList, teamEnvWords, wantPlace } from '@beluga/shared/team-env.js';
+import { type TeamEnvAsk, type TeamEnvChoice, teamEnvDetail, teamEnvWords, wantPlace } from '@beluga/shared/team-env.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
 import { Button, IconButton, Tip } from '../../components/ui.js';
@@ -9,6 +9,8 @@ import s from './env-asks.module.css';
 import { thisComputer } from '../../lib/os-words.js';
 
 const NO_ASKS: readonly TeamEnvAsk[] = [];
+/** Key names shown on the row; the rest are in the tip. */
+const SHOWN = 3;
 
 /** Whether a project's Environment has a team line to show (an ask, one of yours waiting, or Always on). */
 export function useTeamEnvLines(projectId: string): boolean {
@@ -23,6 +25,7 @@ function TeamEnvRow({ ask }: { ask: TeamEnvAsk }) {
   const api = useApi();
   const { client } = useBeluga();
   const [busy, setBusy] = useState(false);
+  const keys = [...new Set(ask.wants.flatMap((w) => w.keys))];
   const decide = (choice: TeamEnvChoice): void => {
     setBusy(true);
     void api.team
@@ -37,17 +40,21 @@ function TeamEnvRow({ ask }: { ask: TeamEnvAsk }) {
       .finally(() => setBusy(false));
   };
   return (
-    <div className={s.ask} role="status" aria-label={teamEnvWords(ask)}>
+    <div className={s.ask} role="status" aria-label={teamEnvWords(ask)} title={teamEnvDetail(ask.wants)}>
       <Icon name="lock" size={13} className={s.icon} />
       <span className={s.text}>
         <strong>{ask.name}</strong> asks for
-        {ask.wants.map((w) => (
-          <Tip key={w.path} label={`${wantPlace(w)}: ${keyList(w.keys, 12)}`}>
-            <code>{w.keys.length === 1 ? w.keys[0] : `${w.keys.length} keys`}</code>
-          </Tip>
+        {keys.slice(0, SHOWN).map((k) => (
+          <code key={k} className={s.key}>
+            {k}
+          </code>
         ))}
+        {keys.length > SHOWN ? (
+          <Tip label={teamEnvDetail(ask.wants)}>
+            <span className={s.moreKeys}>+{keys.length - SHOWN} more</span>
+          </Tip>
+        ) : null}
         <span className={s.detail}>
-          {' '}
           from {ask.wants.length === 1 ? wantPlace(ask.wants[0]!) : 'your env files'} · their computer lacks {ask.wants.reduce((n, w) => n + w.keys.length, 0) === 1 ? 'it' : 'them'}
         </span>
       </span>
