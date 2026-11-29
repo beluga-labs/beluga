@@ -237,7 +237,7 @@ export function WorktreeInfoPage({ ws, agent, origin }: { ws: Workspace; agent?:
             </Field>
             <Field label="Compared with base">{info ? `${plural(info.ahead, 'commit')} ahead · ${info.behind} behind${info.merged ? ' · all merged' : ''}` : '…'}</Field>
             <Field label="Uncommitted">{info ? (info.changed ? plural(info.changed, 'file') : 'Nothing') : '…'}</Field>
-            <Field label="Size on disk">{size !== undefined ? formatBytes(size) : 'Measuring…'}</Field>
+            <Field label="Size on disk">{size === undefined ? 'Measuring…' : ws.copy ? `${formatBytes(size)} of its own · the rest is shared with ${ws.forkedFrom ? 'the worktree it came from' : 'the main folder'}` : formatBytes(size)}</Field>
             {info?.conductor?.prTitle ? <Field label="Pull request">{info.conductor.prTitle}</Field> : null}
             {info?.creator ? (
               <Field label="Made by">

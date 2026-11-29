@@ -13,7 +13,7 @@ import { tilde } from './paths.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import type { Workspace } from '../workspaces/types.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
-import { formatBytes, measureAll } from '../workspaces/disk.js';
+import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
 import { fetchRemote } from '../workspaces/sync.js';
 import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
@@ -2047,8 +2047,11 @@ export class Workbench {
       .flatMap((p) => p.workspaces)
       .filter((w) => !w.archived && (w.kind === 'worktree' || w.kind === 'main' || (w.kind === 'chat' && !w.projectRoot)))
       .sort((a, b) => Number(a.kind === 'main') - Number(b.kind === 'main'))
-      .map((w) => ({ id: w.id, path: w.path }));
-    await measureAll(dirs, this.deps.measure, (id, size) => this.deps.store.dispatch({ type: 'disk', sizes: { [id]: size } }));
+      .map((w) => ({ id: w.id, path: w.path, since: w.copy ? w.copiedAt : undefined }));
+    // An instant copy counts only the space that's its own, not what it shares with where it came from (BLG-1058).
+    const since = new Map(dirs.filter((d) => d.since).map((d) => [d.path, d.since!]));
+    const measure = this.deps.measure ?? folderSize;
+    await measureAll(dirs, (dir) => (since.has(dir) ? ownSize(dir, since.get(dir)!) : measure(dir)), (id, size) => this.deps.store.dispatch({ type: 'disk', sizes: { [id]: size } }));
   }
 
   /** "1.2 GB · 340k tokens" for a workspace. */

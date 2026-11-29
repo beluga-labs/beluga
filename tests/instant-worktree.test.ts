@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { canClone } from '../src/workspaces/clone-tree.js';
+import { folderSize, ownSize } from '../src/workspaces/disk.js';
 import { addInstantWorktree } from '../src/workspaces/instant-worktree.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { sameLockfiles } from '../src/workspaces/scripts.js';
@@ -117,6 +118,20 @@ describe.skipIf(!clones)('instant copies', () => {
     expect(files(ws.path)).toContain('./Library/keep.txt');
     expect(files(ws.path)).toContain('./.env');
     expect(existsSync(path.join(ws.path, 'Library', 'ArtifactDB'))).toBe(false);
+  });
+
+  it('counts only its own space: next to nothing at first, then what is written in it (BLG-1058)', async () => {
+    mgr.setCopy(project().id, 'cached');
+    write('Library/Big.bin', Buffer.alloc(4 * 1024 * 1024, 7) as unknown as string);
+    const ws = await mgr.createWorktree(project().id, 'measured', 'main');
+    expect(ws.copy).toBe('cached');
+    expect(ws.copiedAt).toBeGreaterThan(0);
+    const whole = (await folderSize(ws.path))!;
+    const own = (await ownSize(ws.path, ws.copiedAt!))!;
+    expect(whole).toBeGreaterThan(4 * 1024 * 1024);
+    expect(own).toBeLessThan(256 * 1024);
+    writeFileSync(path.join(ws.path, 'Library', 'New.bin'), Buffer.alloc(2 * 1024 * 1024, 1));
+    expect((await ownSize(ws.path, ws.copiedAt!))!).toBeGreaterThanOrEqual(2 * 1024 * 1024);
   });
 
   it('starts from its base when the main folder is on something else', async () => {

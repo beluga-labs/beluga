@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readdir, stat } from 'node:fs/promises';
+import { lstat, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 export { formatBytes } from '../shared/format.js';
 
@@ -61,6 +61,44 @@ export async function walkSize(dir: string, timeoutMs = 30_000): Promise<number 
   }
   return total;
 }
+
+/**
+ * The space an instant copy takes of its own (BLG-1058): a clone shares every block with the folder
+ * it came from until one side changes it, so what's its own is what was written into it since it
+ * was made (`since`, epoch ms: before its files were cloned). Clones keep their files' modification
+ * times, so a file changed or added since then is counted whole (allocated blocks, as du does) and
+ * every other file not at all. Symlinks aren't followed. Past the time budget it answers with what
+ * it has counted so far; undefined only when the folder can't be read.
+ */
+export async function ownSize(dir: string, since: number, timeoutMs = 30_000): Promise<number | undefined> {
+  const deadline = Date.now() + timeoutMs;
+  let total = 0;
+  const pending = [dir];
+  let first = true;
+  while (pending.length && Date.now() < deadline) {
+    const folder = pending.pop()!;
+    let entries;
+    try {
+      entries = await readdir(folder, { withFileTypes: true });
+    } catch {
+      if (first) return undefined;
+      continue;
+    }
+    first = false;
+    const files: string[] = [];
+    for (const e of entries) {
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) pending.push(path.join(folder, e.name));
+      else if (e.isFile()) files.push(path.join(folder, e.name));
+    }
+    const sizes = await Promise.all(files.map((f) => lstat(f).then((s) => (s.mtimeMs >= since ? allocated(s) : 0), () => 0)));
+    for (const s of sizes) total += s;
+  }
+  return total;
+}
+
+/** What a file takes on disk: its allocated blocks where the system says (512 bytes each), else its size. */
+const allocated = (s: { blocks?: number; size: number }): number => (typeof s.blocks === 'number' && s.blocks > 0 ? s.blocks * 512 : s.size);
 
 /**
  * Measure folders one at a time (so a dozen worktrees don't hammer the disk at once). `onEach`

@@ -134,6 +134,8 @@ export interface WorkspaceRecord {
    * space (BLG-1051): as clean as a full copy, or `cached` with what git ignores (BLG-1066).
    */
   readonly copy?: 'instant' | 'cached';
+  /** When an instant copy's files were cloned (epoch ms): what's changed since is its own space (BLG-1058). */
+  readonly copiedAt?: number;
   /**
    * Remind Me Later from before BLG-770 (epoch ms): read once at start, carried into triage.json
    * (core/triage/service.ts, which keeps Remind Me Later now, per person), then cleared.
