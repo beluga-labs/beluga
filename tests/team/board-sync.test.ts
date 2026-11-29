@@ -75,13 +75,12 @@ describe('a team board over the network', () => {
     await befriend(ata.person, kay.person);
     await teamUp(ata, 'pa', kay, 'pk');
 
-    // Everything either had is on both boards: same ids, each Mac's own keys.
-    await settle(() => issue(kay, a1.id) && issue(kay, a2.id) && issue(ata, k1.id));
+    // Everything either had is on both boards: same ids, and once a1 and k1's clash on number 1
+    // settles (BLG-1059: a moment after they arrive), a key each.
+    const keys = (m: TeamMac) => new Set(m.board.list().map((i) => i.key)).size;
+    await settle(() => issue(kay, a1.id) && issue(kay, a2.id) && issue(ata, k1.id) && keys(ata) === 3 && keys(kay) === 3);
     expect(issue(kay, a1.id)).toMatchObject({ title: 'Rate limits', projectId: 'pk', brief: { goal: 'Stop abuse' } });
     expect(issue(ata, k1.id)).toMatchObject({ title: 'Login bug', priority: 'urgent', projectId: 'pa' });
-    const keys = (m: TeamMac) => m.board.list().map((i) => i.key);
-    expect(new Set(keys(ata)).size).toBe(3);
-    expect(new Set(keys(kay)).size).toBe(3);
     expect(issue(kay, a1.id)!.key.startsWith('ACM')).toBe(true);
 
     // Kay's edits reach ata, ata's reach kay.
