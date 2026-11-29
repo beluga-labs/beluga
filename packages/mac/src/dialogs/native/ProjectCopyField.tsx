@@ -5,6 +5,7 @@ import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopyS
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
 import { useApi } from '../../lib/beluga.js';
 import r from './room.module.css';
+import { openSheet } from '../../lib/sheets.js';
 
 const SOURCE: Record<CopySource, { label: string; tone: 'team' | 'mine' | 'guess'; detail: string }> = {
   yours: { label: 'Your settings', tone: 'mine', detail: 'Only you have it, for this project' },
@@ -80,11 +81,10 @@ export function useCopyField(project: { readonly id: string } | undefined, team:
       {choice?.devDriveHelps && id ? (
         <>
           <br />
-          {'A Dev Drive would make these instant copies. '}
-          <button type="button" className={r.link} onClick={() => void api.projects.openDevDrive(id).catch(() => undefined)}>
-            Set Up a Dev Drive…
+          {'A Dev Drive would make them instant. '}
+          <button type="button" className={r.link} onClick={() => openSheet({ kind: 'dev_drive', projectId: id })}>
+            What’s a Dev Drive?
           </button>
-          {' In Windows Settings, create one (a virtual disk on this drive is fine, 50 GB or more), move this project onto it, then add it to Beluga from there.'}
         </>
       ) : null}
     </>

@@ -59,3 +59,34 @@ test('a project picks how its worktrees are made, and says why', async ({ page }
   await page.getByRole('option', { name: /Full copy/ }).click();
   await expect(copy).toContainText('Full copy');
 });
+
+test('What’s a Dev Drive? explains it with a picture, in the project’s own sizes, and goes back to its settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  await expect(sidebar).toBeVisible();
+  // Only Windows offers it (Project Settings › New worktrees): opened here the way that link opens it.
+  await sidebar.getByRole('button', { name: 'bob-api', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Project Settings…' }).click();
+  const settings = page.getByRole('dialog', { name: 'bob-api Settings' });
+  await expect(settings).toBeVisible();
+  const id = await settings.evaluate(async () => {
+    const sheets = (await import('/src/lib/sheets.ts')) as typeof import('../src/lib/sheets.js');
+    const current = sheets.currentSheet?.() as { projectId?: string } | undefined;
+    return current?.projectId ?? '';
+  });
+  expect(id).not.toBe('');
+  await page.evaluate(async (projectId) => {
+    const sheets = (await import('/src/lib/sheets.ts')) as typeof import('../src/lib/sheets.js');
+    sheets.openSheet({ kind: 'dev_drive', projectId });
+  }, id);
+  const sheet = page.getByRole('dialog', { name: 'Make worktrees instant with a Dev Drive' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText('Today', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('On a Dev Drive', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('Windows makes the Dev Drive.')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Open Windows Settings' })).toBeVisible();
+  await both(page, sheet, 'dev-drive-explainer');
+  await sheet.getByRole('button', { name: 'Not Now' }).click();
+  await expect(page.getByRole('dialog', { name: 'bob-api Settings' })).toBeVisible();
+});
