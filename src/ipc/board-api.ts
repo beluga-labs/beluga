@@ -22,7 +22,8 @@ const assignee = z.union([z.object({ kind: z.literal('person'), id: peer, name: 
 const labels = z.array(z.string().min(1).max(32)).max(12);
 const provider = z.enum(SYNC_PROVIDERS);
 // The core checks the key's exact shape and says what's wrong.
-const trackerKey = z.string().trim().min(1).max(400);
+// A Linear key, or Jira's site, email and token a line each (tracker-keys.ts).
+const trackerKey = z.string().trim().min(1).max(1200);
 
 export const BOARD_API = {
   // A new task (a sub-task with parent) → the task. With describe instead of a title, your Claude
@@ -110,7 +111,7 @@ export const BOARD_API = {
   'board.removeLabel': { args: z.tuple([projectId, z.string().min(1).max(32)]) },
   // What the project is about, for Claude writing its tasks (empty: none); shared with its teammates (BLG-298).
   'board.setContext': { args: z.tuple([projectId, z.string().max(MAX_PROJECT_CONTEXT)]) },
-  // Sync with another tracker (Linear), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
+  // Sync with another tracker (Linear, Jira), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
   'board.syncTeams': { args: z.tuple([provider, trackerKey]) },
   // Link a project to a team (the key stays on this computer) and sync now → { ok: true, team } or { ok: false, error }.
   'board.syncConnect': { args: z.tuple([projectId, z.object({ provider, key: trackerKey, teamId: z.string().min(1).max(200), auto: z.boolean().optional(), pushExisting: z.boolean().optional() })]) },

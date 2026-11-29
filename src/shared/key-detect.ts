@@ -93,6 +93,7 @@ const FORMATS: readonly Format[] = [
   { product: 'Supabase', what: 'a Supabase access token', name: 'SUPABASE_ACCESS_TOKEN', words: ['SUPABASE_ACCESS'], re: fmt('sbp_[a-f0-9]{40}') },
   { product: 'Supabase', what: 'a Supabase service role key', name: 'SUPABASE_SERVICE_ROLE_KEY', words: ['SUPABASE_SERVICE', 'SERVICE_ROLE'], re: fmt('eyJ[A-Za-z0-9_\\-]{10,}\\.eyJ[A-Za-z0-9_\\-]{20,}\\.[A-Za-z0-9_\\-]{20,}'), accept: (v) => jwtClaims(v)?.role === 'service_role' },
   { product: 'Linear', what: 'a Linear API key', name: 'LINEAR_API_KEY', words: ['LINEAR'], re: fmt('lin_api_[A-Za-z0-9]{40}') },
+  { product: 'Atlassian', what: 'an Atlassian API token', name: 'JIRA_API_TOKEN', words: ['JIRA', 'ATLASSIAN', 'CONFLUENCE'], re: fmt('ATATT[A-Za-z0-9_\\-=]{100,300}') },
   { product: 'Notion', what: 'a Notion token', name: 'NOTION_TOKEN', words: ['NOTION'], re: fmt('ntn_[A-Za-z0-9]{40,}|secret_[A-Za-z0-9]{43}') },
   { product: 'Shopify', what: 'a Shopify access token', name: 'SHOPIFY_ACCESS_TOKEN', words: ['SHOPIFY'], re: fmt('shp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}') },
   { product: 'DigitalOcean', what: 'a DigitalOcean token', name: 'DIGITALOCEAN_TOKEN', words: ['DIGITALOCEAN', 'DO_'], re: fmt('do[por]_v1_[a-f0-9]{64}') },

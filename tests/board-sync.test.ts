@@ -302,7 +302,7 @@ describe('Linear', () => {
   it('sends the key only as the Authorization header, and maps an issue it creates', async () => {
     const sent: Array<{ op: string; variables: Record<string, unknown>; auth: string }> = [];
     const fetch: FetchLike = async (_url, init) => {
-      const body = JSON.parse(init.body) as { operationName: string; variables: Record<string, unknown> };
+      const body = JSON.parse(init.body ?? '{}') as { operationName: string; variables: Record<string, unknown> };
       sent.push({ op: body.operationName, variables: body.variables, auth: init.headers.authorization! });
       const reply = (data: unknown) => ({ status: 200, headers: { get: () => null }, json: async () => ({ data }) });
       if (body.operationName === 'Team') return reply({ team: { issueEstimationType: 'fibonacci', states: { nodes: states }, labels: { nodes: [{ id: 'l-bug', name: 'Bug' }] } }, issueLabels: { nodes: [] } });

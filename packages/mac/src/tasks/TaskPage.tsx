@@ -646,7 +646,7 @@ function DuePicker({ issue, late, text }: { issue: Issue; late: boolean; text: s
   );
 }
 
-/** The same task in Linear (kept in step by sync): its key, opening it there. */
+/** The same task in its tracker (Linear, Jira; kept in step by sync): its key, opening it there. */
 function TrackerLink({ link }: { link: NonNullable<Issue['link']> }) {
   const actions = useActions();
   const name = PROVIDER_INFO[link.provider].label;

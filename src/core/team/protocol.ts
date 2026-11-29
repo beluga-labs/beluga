@@ -79,6 +79,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ids = z.array(taskId).max(100);
 export const FIELD_VALUES: Readonly<Record<string, z.ZodType>> = {
   title: z.string().min(1).max(200),
+  number: z.number().int().positive().max(1_000_000_000),
   status: z.enum(ISSUE_STATUSES),
   priority: z.enum(['urgent', 'high', 'medium', 'low', 'none']),
   labels: z.array(z.string().max(32)).max(12),

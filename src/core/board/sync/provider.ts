@@ -1,7 +1,7 @@
 import type { IssueStatus, Priority, SyncErrorCode, SyncProvider } from '../model.js';
 
 /**
- * What a tracker (Linear today; GitHub Issues or Jira next) does for sync, in the board's own
+ * What a tracker (Linear, Jira; GitHub Issues next) does for sync, in the board's own
  * terms: who you are there, its teams, the issues changed since a moment, and creating or
  * changing one. Each provider maps its states, priorities and labels to the board's.
  */
@@ -82,5 +82,5 @@ export class SyncError extends Error {
 /** The part of fetch providers use (tests pass a fake tracker). */
 export type FetchLike = (
   url: string,
-  init: { readonly method: string; readonly headers: Record<string, string>; readonly body: string; readonly signal: AbortSignal },
+  init: { readonly method: string; readonly headers: Record<string, string>; readonly body?: string; readonly signal: AbortSignal },
 ) => Promise<{ readonly status: number; readonly headers: { get(name: string): string | null }; json(): Promise<unknown> }>;
