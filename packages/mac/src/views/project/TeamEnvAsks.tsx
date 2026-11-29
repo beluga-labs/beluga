@@ -1,0 +1,105 @@
+import { useState } from 'react';
+import { type TeamEnvAsk, type TeamEnvChoice, keyList, teamEnvWords, wantPlace } from '@beluga/shared/team-env.js';
+import { Icon } from '../../components/Icon.js';
+import { ActionsDropdown } from '../../components/SpecMenu.js';
+import { Button, IconButton, Tip } from '../../components/ui.js';
+import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { sameDeep } from '../../lib/stable.js';
+import s from './env-asks.module.css';
+import { thisComputer } from '../../lib/os-words.js';
+
+const NO_ASKS: readonly TeamEnvAsk[] = [];
+
+/** Whether a project's Environment has a team line to show (an ask, one of yours waiting, or Always on). */
+export function useTeamEnvLines(projectId: string): boolean {
+  return useApp((st) => (st.team.envAsks ?? NO_ASKS).some((a) => a.projectId === projectId) || Boolean(st.team.envAsked?.[projectId]) || (Boolean(st.team.teams[projectId]) && (st.team.envAlways ?? []).includes(projectId)));
+}
+
+/**
+ * A teammate's Mac lacks .env keys yours has (BLG-1071): their names, then Send Once, Don't Send,
+ * or behind ••• Always for This Team. Only those keys go, over the encrypted link.
+ */
+function TeamEnvRow({ ask }: { ask: TeamEnvAsk }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const [busy, setBusy] = useState(false);
+  const decide = (choice: TeamEnvChoice): void => {
+    setBusy(true);
+    void api.team
+      .envDecide(ask.id, choice)
+      .then(
+        (r) => {
+          if (choice === 'never') return;
+          toast(client, r.waiting ? `They go to ${ask.name} when their computer is back` : `Sent ${r.sent === 1 ? '1 key' : `${r.sent} keys`} to ${ask.name}`, 'success');
+        },
+        (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className={s.ask} role="status" aria-label={teamEnvWords(ask)}>
+      <Icon name="lock" size={13} className={s.icon} />
+      <span className={s.text}>
+        <strong>{ask.name}</strong> asks for
+        {ask.wants.map((w) => (
+          <Tip key={w.path} label={`${wantPlace(w)}: ${keyList(w.keys, 12)}`}>
+            <code>{w.keys.length === 1 ? w.keys[0] : `${w.keys.length} keys`}</code>
+          </Tip>
+        ))}
+        <span className={s.detail}>
+          {' '}
+          from {ask.wants.length === 1 ? wantPlace(ask.wants[0]!) : 'your env files'} · their computer lacks {ask.wants.reduce((n, w) => n + w.keys.length, 0) === 1 ? 'it' : 'them'}
+        </span>
+      </span>
+      <Tip label="Only these keys go, over your encrypted link. Nothing they already have changes.">
+        <Button size="small" disabled={busy} onClick={() => decide('once')}>
+          Send Once
+        </Button>
+      </Tip>
+      <Button size="small" variant="quiet" disabled={busy} onClick={() => decide('never')}>
+        Don’t Send
+      </Button>
+      <ActionsDropdown items={[{ label: 'Always for This Team', hint: 'Teammates get keys they lack without asking; Ask Each Time takes it back', onSelect: () => decide('always') }]}>
+        <IconButton size="small" icon="more" label="More for sending env keys" disabled={busy} />
+      </ActionsDropdown>
+    </div>
+  );
+}
+
+/** On a project's page: teammates' asks for its env, the ask of yours waiting, and Always for This Team. */
+export function TeamEnvAsks({ projectId }: { projectId: string }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const asks = useApp((st) => (st.team.envAsks ?? NO_ASKS).filter((a) => a.projectId === projectId), sameDeep);
+  const asked = useApp((st) => st.team.envAsked?.[projectId], sameDeep);
+  const always = useApp((st) => Boolean(st.team.teams[projectId]) && (st.team.envAlways ?? []).includes(projectId));
+  if (!asks.length && !asked && !always) return null;
+  const forget = (): void => void api.team.envForget(projectId).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
+  return (
+    <div className={s.list}>
+      {asks.map((a) => (
+        <TeamEnvRow key={a.id} ask={a} />
+      ))}
+      {asked ? (
+        <div className={s.ask} role="status" aria-label={`Asked ${asked.name} for env keys`}>
+          <Icon name="clock" size={13} className={s.icon} />
+          <span className={s.text}>
+            Asked <strong>{asked.name}</strong> for {asked.keys === 1 ? '1 key' : `${asked.keys} keys`} the team has and {thisComputer()} lacks
+            <span className={s.detail}> · added here once they say yes</span>
+          </span>
+        </div>
+      ) : null}
+      {always ? (
+        <div className={s.ask} role="status" aria-label="Env keys go to teammates without asking">
+          <Icon name="people" size={13} className={s.icon} />
+          <span className={s.text}>
+            Teammates get keys they lack from yours without asking
+          </span>
+          <Button size="small" variant="quiet" onClick={forget}>
+            Ask Each Time
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

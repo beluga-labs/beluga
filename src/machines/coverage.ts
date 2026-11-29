@@ -563,6 +563,9 @@ export const MACHINE: Record<Method, MachineSide> = {
   'team.knock': 'drive',
   'team.cancelKnock': 'drive',
   'team.answerKnock': 'drive',
+  // A teammate's ask for that computer's env (BLG-1071): you answer it there as you would a knock.
+  'team.envDecide': 'drive',
+  'team.envForget': 'drive',
   // ---- triage
   'triage.settle': 'drive',
   'triage.unsettle': 'drive',

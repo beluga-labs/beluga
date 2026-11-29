@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ISSUE_STATUSES, MAX_PROJECT_CONTEXT } from '../board/model.js';
 import { AgentRef } from '../../protocol.js';
+import { MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS } from '../../shared/team-env.js';
 
 /**
  * What teammates' Macs say inside the mesh's `team` frame (a Noise link between two friends; see
@@ -35,6 +36,14 @@ import { AgentRef } from '../../protocol.js';
  * - `knock_answer`: let in as `view` or `contribute` (`ws`: the worktree, shared the friend-share
  *   way), `decline` (not now), or `gone` (no worktree does it any more).
  * - `knock_cancel`: you took your knock back.
+ *
+ * A teamed project's env (env-share.ts, BLG-1071), only ever over a live link, never through the
+ * outbox or a mailbox:
+ * - `env_names`: the env files you have and their keys (names only), so a teammate's Mac can tell
+ *   what it lacks. `@beluga` stands for the variables Beluga keeps for the project.
+ * - `env_ask`: the keys your Mac lacks, file by file (names only). The same ask again keeps its id.
+ * - `env_give`: their owner said yes: the values of those keys (only ones the ask named).
+ * - `env_no`: they said Don't Send.
  */
 
 export const hex32 = z.string().regex(/^[0-9a-f]{32}$/);
@@ -121,6 +130,11 @@ export const ReviewSchema = z.object({
 });
 export const SharedPlanSchema = z.object({ id: z.string().regex(/^[\w-]{1,60}$/), title: words(200), body: PlanBodySchema, rev: z.number().int().min(0), status: z.enum(['draft', 'active', 'done']), reviews: z.array(ReviewSchema).max(200) });
 
+const envPath = z.string().min(1).max(400);
+const envKey = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(128);
+const envWants = z.array(z.object({ path: envPath, keys: z.array(envKey).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
+const envAskId = z.string().regex(/^[\w-]{8,40}$/);
+
 export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('repos'), prints: z.array(hex32).max(500) }),
   // `team`: who's on it already, by name (BLG-510: you're asked onto a group, not a pair).
@@ -143,6 +157,10 @@ export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('knock'), link: linkId, id: knockId, task: taskId, note: words(500).optional() }),
   z.object({ k: z.literal('knock_answer'), link: linkId, id: knockId, answer: z.enum(['view', 'contribute', 'decline', 'gone']), ws: z.string().regex(/^[\w:.-]{1,80}$/).optional() }),
   z.object({ k: z.literal('knock_cancel'), link: linkId, id: knockId }),
+  z.object({ k: z.literal('env_names'), link: linkId, files: envWants }),
+  z.object({ k: z.literal('env_ask'), link: linkId, id: envAskId, wants: envWants }),
+  z.object({ k: z.literal('env_give'), link: linkId, id: envAskId, files: z.array(z.object({ path: envPath, vars: z.record(envKey, z.string().max(32_000)) })).max(MAX_TEAM_ENV_FILES) }),
+  z.object({ k: z.literal('env_no'), link: linkId, id: envAskId }),
 ]);
 export type TeamMsg = z.infer<typeof TeamMsg>;
 

@@ -273,6 +273,20 @@ kept as tightly as who may open a terminal on it.
   are written readable only by you. Values never reach an ask or the phone. Keys, certificates,
   `.ssh`, `.aws`, `~/.beluga` and links pointing at them never go, whatever you choose; a file
   dropped on a chat there is checked the same way.
+- **Teammates' env is asked for by name, key by key** (BLG-1071, `src/core/team/env-share.ts`).
+  On a teamed project, each Mac tells its teammates which env files it has and their keys, never
+  a value. A Mac that lacks keys the team has asks one teammate for exactly those; the teammate
+  sees the names (on the Mac and the phone) and says Send Once, Don't Send or Always for This Team
+  (the project page takes it back). Only those values go, only over a live end-to-end link: never
+  through the team outbox on disk, never through a mailbox; one said yes to while their Mac is
+  away waits in memory and is read fresh when it's back. They're added 0600 to the project
+  folder's file (or to the variables Beluga keeps for it), never over a file or a key that's there,
+  with a comment saying who they came from. Nothing goes to someone on the team through others
+  (only to friends you teamed up with), to an outside agent, or to a computer your app drives.
+  Never sent and never written, whoever asks: keys that make programs run other code
+  (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `PYTHONSTARTUP`, `BASH_ENV`, `GIT_*`, `PATH` and the
+  like), direnv's `.envrc` (it's a shell script), values over several lines, and everything the
+  bullet above refuses. Sends and writes are logged with key names only.
 - **Ports go only where you said.** Your app may open a stream to any port on a computer it drives
   (it could run anything there anyway); a computer reaches only the ports of this Mac you shared
   with it, until you Unshare.

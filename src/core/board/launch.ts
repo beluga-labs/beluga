@@ -37,6 +37,8 @@ import { TeamAssign } from '../team/assign.js';
 import { TeamContext } from '../team/context-share.js';
 import { TeamKnocks } from '../team/knock.js';
 import { TeamPlans } from '../team/plan-share.js';
+import { TeamEnv } from '../team/env-share.js';
+import { envRecord } from '../../shared/env-vars.js';
 import { blackbox } from '../blackbox/recorder.js';
 
 /**
@@ -205,7 +207,16 @@ export function launchBoard(host: BoardHost): () => void {
         intend: (intent) => session.intend(intent),
         dir: teamDir,
       });
-      return [teamSync, new TeamAssign(team, { board, sync: teamSync, dir: teamDir }), teamPlans, new TeamContext(team, board), knocks];
+      // A teamed project's missing .env keys, asked of a teammate by name and sent once they say yes (BLG-1071).
+      const projectOfId = (id: string) => store.getState().projects.find((p) => p.id === id);
+      const teamEnv = new TeamEnv(team, {
+        root: (id) => (host.demo ? undefined : projectOfId(id)?.root),
+        projectName: (id) => projectOfId(id)?.name ?? 'this project',
+        kept: { vars: (id) => envRecord(session.env.get(id).vars), add: (id, vars) => session.env.merge(id, vars) },
+        dir: teamDir,
+        log: (line) => blackbox.record('log', line),
+      });
+      return [teamSync, new TeamAssign(team, { board, sync: teamSync, dir: teamDir }), teamPlans, new TeamContext(team, board), knocks, teamEnv];
     },
   });
   let stopSeed = (): void => undefined;

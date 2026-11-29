@@ -6,6 +6,7 @@ import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
 import { sameDeep } from '../../lib/stable.js';
 import { ProjectEnvAsks } from './EnvAsks.js';
+import { TeamEnvAsks, useTeamEnvLines } from './TeamEnvAsks.js';
 import { Section } from './HomeSection.js';
 import s from '../project-home.module.css';
 
@@ -62,6 +63,7 @@ export function EnvSection({ projectId, root }: { projectId: string; root: strin
     const ws = st.projects.find((p) => p.id === projectId)?.workspaces ?? [];
     return ws.some((w) => st.envAsks[w.id]?.length) || (st.envSends ?? []).some((a) => a.projectId === projectId);
   });
+  const hasTeamAsks = useTeamEnvLines(projectId);
   if (!overview) return null;
   const openEnv = (): void => openSheet({ kind: 'project_env', projectId });
   const example = overview.example;
@@ -92,7 +94,7 @@ export function EnvSection({ projectId, root }: { projectId: string; root: strin
     ...overview.worktrees.map((w) => ({ id: `wt:${w.id}`, icon: 'branch' as const, title: `${w.name} sets ${plural(w.keys.length, 'variable')} of its own`, detail: `${names(w.keys)}, over the project’s, in that worktree only`, open: () => openSheet({ kind: 'worktree_env', workspaceId: w.id }) })),
   ];
   const total = overview.own + (overview.dotenvOn ? overview.dotenv : 0);
-  if (!lines.length && !hasAsks && !total) return null;
+  if (!lines.length && !hasAsks && !hasTeamAsks && !total) return null;
   const summary = [
     overview.dotenvOn ? `${plural(overview.dotenv, 'variable')} from ${overview.dotenvFiles.length ? overview.dotenvFiles.join(' and ') : '.env'}` : '.env off',
     overview.own ? `${overview.own} set in Beluga` : '',
@@ -109,8 +111,9 @@ export function EnvSection({ projectId, root }: { projectId: string; root: strin
         </Button>
       }
     >
-      {hasAsks ? (
+      {hasAsks || hasTeamAsks ? (
         <div role="listitem" className={s.envAsks}>
+          <TeamEnvAsks projectId={projectId} />
           <ProjectEnvAsks projectId={projectId} />
         </div>
       ) : null}
@@ -140,7 +143,7 @@ export function EnvSection({ projectId, root }: { projectId: string; root: strin
           {plural(lines.length - HOME_ENV, 'more thing')} in Environment
         </button>
       ) : null}
-      {!lines.length && !hasAsks ? <p className={s.none}>All set.</p> : null}
+      {!lines.length && !hasAsks && !hasTeamAsks ? <p className={s.none}>All set.</p> : null}
     </Section>
   );
 }

@@ -95,6 +95,8 @@ export const PhoneCalls = {
   'team.dismissSuggestion': entry('team.dismissSuggestion', done),
   // A teammate knocking on your worktree (its card): let in as a viewer or an editor, or not now.
   'team.answerKnock': entry('team.answerKnock', done),
+  // A teammate asking for .env keys (its card): Send Once, Always for This Team, or Don't Send.
+  'team.envDecide': entry('team.envDecide', done),
   'network.dm.send': entry('network.dm.send', done),
   'network.dm.history': entry('network.dm.history', done),
   'network.groups.list': entry('network.groups.list', done),

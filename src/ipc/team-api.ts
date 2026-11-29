@@ -35,4 +35,8 @@ export const TEAM_API = {
   'team.cancelKnock': { args: z.tuple([knockId]) },
   // A teammate knocking on your worktree: let them in as a viewer ('view') or an editor ('contribute'), or not now ('decline').
   'team.answerKnock': { args: z.tuple([knockId, z.enum(['view', 'contribute', 'decline'])]) },
+  // A teammate asks for .env keys their Mac lacks (BLG-1071), names only: Send Once, Always for This Team, or Don't Send → { sent, waiting? }.
+  'team.envDecide': { args: z.tuple([z.string().regex(/^[\w-]{8,40}$/), z.enum(['once', 'always', 'never'])]) },
+  // Take Always for This Team back for a project: teammates' asks for its env wait for you again.
+  'team.envForget': { args: z.tuple([projectId]) },
 } as const;

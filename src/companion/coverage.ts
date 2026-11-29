@@ -551,6 +551,9 @@ export const PHONE: Record<Method, Side> = {
   'team.knock': 'mac',
   'team.cancelKnock': 'mac',
   'team.answerKnock': 'phone',
+  // A teammate asking for .env keys their Mac lacks (BLG-1071): answering is the phone's too (its card, names only); taking Always back is the Mac's.
+  'team.envDecide': 'phone',
+  'team.envForget': 'mac',
 
   // ---- git, live views' sources, editing files: the Mac's
   'git.fetch': 'mac',
