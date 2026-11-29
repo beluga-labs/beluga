@@ -466,7 +466,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const land = landsOnBase(worktree, projectId) ? { land: true } : {};
     // Based on: picked here, else as last time in this project (BLG-1034).
     const base = baseOf(worktree, projectId);
-    const opts = { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...mode, ...land };
+    // Instant or full copy (BLG-1051): only when picked here; else the project's setting, on whichever computer makes it.
+    const opts = { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}) };
     // Runs on one of your computers (BLG-788): made there, in the same project, and opened at once.
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay in the box.
     const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'worktree', text, opts });
@@ -482,7 +483,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), asked: text });
     // Keys pasted into this message and kept (BLG-965) are the worktree's own before it starts (held until it's made).
     const vars = heldFor(boxKey, text);
-    void api.workspaces.startWorktree(projectId, text, { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...mode, ...land, ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
+    void api.workspaces.startWorktree(projectId, text, { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}), ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
       ahead?.drop();
       keepWords(text);
       toast(client, `Couldn't create the worktree: ${errorText(err)}`, 'error');

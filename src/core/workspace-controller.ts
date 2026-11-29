@@ -1,4 +1,5 @@
 import { namingFor } from '../shared/naming.js';
+import type { CopyKind } from '../shared/worktree-copy.js';
 import { existsSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
 import { formatBytes } from '../workspaces/disk.js';
@@ -952,15 +953,16 @@ export class WorkspaceController {
    */
   /** `agent`: the agent it runs (unset: your default). */
   /** `id`: the id it gets (from newWorktreeId), else a fresh one. */
-  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean } = {}): Promise<Workspace | undefined> {
+  /** `copy`: make it a full or an instant copy (unset: the project's choice, BLG-1051). */
+  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; copy?: CopyKind } = {}): Promise<Workspace | undefined> {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
     if (project) {
-      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}) }));
+      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}) }));
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}) }), undefined, { later: true });
+    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true });
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
@@ -1131,7 +1133,7 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean } = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; copy?: CopyKind } = {}): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
     const named = opts.name?.trim();
     const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
@@ -1142,7 +1144,7 @@ export class WorkspaceController {
     const quick = named || (text ? slugify(text) : 'worktree');
     // Its agent's card shows under it too, making the worktree as its first step (BLG-1013); a terminal's first message has no card.
     const step = shown && !opts.terminal ? this.deps.beforeRun?.(channel, shown, firstMessage, { tool: 'make_worktree', input: { name: slugify(quick) || quick } }) : undefined;
-    const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}) });
+    const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}) });
     if (!ws) step?.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.');
     if (!ws && shown) this.deps.store.dispatch({ type: 'clear', channel });
     const tasks = Boolean(ws && opts.tasks && this.planHereOrSay(channel));
@@ -1302,7 +1304,7 @@ export class WorkspaceController {
    * makes the copy; the real worktree then takes the row's place under the same id. If it can't be
    * made, the row and page go again and the toast says why.
    */
-  async fork(id: string, name: string): Promise<Workspace | undefined> {
+  async fork(id: string, name: string, opts: { copy?: CopyKind } = {}): Promise<Workspace | undefined> {
     const source = this.deps.manager.find(id);
     const project = source ? this.deps.manager.list.find((p) => p.id === source.projectId && p.root) : undefined;
     const newId = this.deps.manager.newWorktreeId();
@@ -1313,13 +1315,13 @@ export class WorkspaceController {
     this.saver.flush();
     const began = Date.now();
     if (source && project) {
-      this.ahead.making.set(newId, pendingWorktree({ id: newId, project, name: slugify(name) || 'fork', base: source.branch ?? source.base ?? project.base, forkedFrom: id }));
+      this.ahead.making.set(newId, pendingWorktree({ id: newId, project, name: slugify(name) || 'fork', base: source.branch ?? source.base ?? project.base, forkedFrom: id, ...(opts.copy ? { copying: opts.copy } : {}) }));
       const said = this.deps.store.getState().log.filter((l) => l.channel === from);
       if (said.length) this.deps.store.dispatch({ type: 'history', channel: to, items: said.map((l) => settleRun(l)) });
       this.publish();
       this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id: newId, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't fork", () => this.deps.manager.fork(id, name, { id: newId }), undefined, { later: true });
+    const ws = await this.act("Couldn't fork", () => this.deps.manager.fork(id, name, { id: newId, ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true });
     const shown = this.ahead.making.delete(newId);
     this.publish();
     if (!ws) {
@@ -1334,7 +1336,7 @@ export class WorkspaceController {
     // Its page is open already (you may have gone elsewhere since: you stay there).
     if (shown && ws.id === newId) this.ensureLoaded(ws.id);
     else this.open(ws.id);
-    const carried = source?.kind === 'worktree' ? 'its commits, uncommitted changes, Scratch and conversation' : 'its conversation';
+    const carried = source?.kind !== 'worktree' ? 'its conversation' : ws.copy === 'instant' ? 'its commits, uncommitted changes, caches, Scratch and conversation (an instant copy, sharing its space)' : 'its commits, uncommitted changes, Scratch and conversation';
     this.sayMade(`${WS_PREFIX}${ws.id}`, `Forked from “${source?.name ?? 'its parent'}” with ${carried}. “${source?.name ?? 'Its parent'}” stays as it was.`, began);
     this.deps.toast(`Forked into ${ws.name}, with the conversation so far`, 'success');
     this.created(ws, { from: id });

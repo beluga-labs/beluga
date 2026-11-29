@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { COPY_MODES } from '../shared/worktree-copy.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
 import { EmojiSchema } from '../shared/reactions.js';
 import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, THEMES, ThreadLimitsSchema, TRUST_LEVELS } from '../shared/settings-schema.js';
@@ -59,6 +60,8 @@ import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
  * Each entry is the method's arguments as a zod tuple. Results are typed from the handlers.
  */
 
+/** A worktree made as a full or an instant copy (BLG-1051). */
+const CopyKindArg = z.enum(['full', 'instant']);
 const str = z.string().max(64_000);
 const id = z.string().min(1).max(200);
 const channel = z.string().min(1).max(200);
@@ -323,7 +326,7 @@ export const API = {
   // Generate a title from recent chat content. The chat session stays unchanged.
   'workspaces.regenerateTitle': args(id),
   // Remind Me Later: a chat or worktree stays quiet (its news, failing checks, conflicts) until then (epoch ms), then you're reminded once. Null or left out: show it again now.
-  'workspaces.newWorktree': args(id, z.string().max(200), opt(z.object({ base: opt(z.string().min(1).max(250)), agent: opt(AgentRef) }))),
+  'workspaces.newWorktree': args(id, z.string().max(200), opt(z.object({ base: opt(z.string().min(1).max(250)), agent: opt(AgentRef), copy: opt(CopyKindArg) }))),
   'workspaces.newChat': args(id, z.string().max(200), opt(path)),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
   'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool) }))),
@@ -331,10 +334,10 @@ export const API = {
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool) }))),
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), copy: opt(CopyKindArg) }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
-  'workspaces.fork': args(id, z.string().max(200)),
+  'workspaces.fork': args(id, z.string().max(200), opt(z.object({ copy: opt(CopyKindArg) }))),
   // Edit a message you sent (workspace, message id, its new words, how): 'here' rewinds this conversation to it (files too), 'fork' goes on in a new worktree or chat → the conversation it went on in.
   'workspaces.editPrompt': args(id, id, str, z.enum(['here', 'fork'])),
   // Carry a conversation (an ask chat in a main folder, or any chat) into a new worktree and go on there → the new workspace's id.
@@ -546,6 +549,10 @@ export const API = {
   'projects.add': args(path),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).
   'projects.origin': args(id),
+  /** How the project's new worktrees are made, and why in words (BLG-1051). */
+  'projects.copyChoice': args(id),
+  /** How they're made from now on: yours, or the team's in beluga.json (`team`). Automatic clears it. */
+  'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
   // A project's naming rules (BLG-1033): its branch prefix and pull request title rule (null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
   'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional() }).strict(), opt(bool)),
   'projects.addFolder': args(path),

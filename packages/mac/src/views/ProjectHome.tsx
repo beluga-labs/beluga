@@ -45,6 +45,8 @@ import { type Issue, STATUS_INFO } from "@beluga/core/board/model.js";
 import { StatusIcon } from "../tasks/marks.js";
 import { useTaskActions } from "../tasks/use-tasks.js";
 import { ThenField, branchOptions } from "../chat/WorktreeDraft.js";
+import { CopyField } from "../chat/CopyField.js";
+import type { CopyKind } from "@beluga/shared/worktree-copy.js";
 import { liveBaseChoice, pruneBaseChoice, rememberBase } from "../chat/base-choice.js";
 import { landChoice } from "../chat/land-choice.js";
 import { useBoxSuggestions } from "../chat/BoxSuggestions.js";
@@ -258,6 +260,7 @@ function HomeComposer({ project }: { project: Project }) {
   const [name, setName] = useState("");
   // Then (BLG-973): unset, as last time in this project.
   const [land, setLand] = useState<boolean>();
+  const [copy, setCopy] = useState<CopyKind>();
   const [busy, setBusy] = useState(false);
   const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
   const plans = usePlanActions();
@@ -284,6 +287,7 @@ function HomeComposer({ project }: { project: Project }) {
     setName("");
     setBase(undefined);
     setLand(undefined);
+    setCopy(undefined);
     setMode("worktree");
     setAutonomy(DEFAULT_AUTONOMY);
     ref.current?.focus();
@@ -368,7 +372,7 @@ function HomeComposer({ project }: { project: Project }) {
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
       : worktree
-        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...straight } }
+        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...straight, ...(copy ? { copy } : {}) } }
         : { kind: "chat", text: message };
     const sent = sendToComputer(startDeps, project.id, agent?.runtime ?? myRuntime(client.store.getState().prefs), there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
@@ -400,6 +404,7 @@ function HomeComposer({ project }: { project: Project }) {
           ...(named ? { name: named } : {}),
           ...(agent ? { agent } : {}),
           ...straight,
+          ...(copy ? { copy } : {}),
           // Seen as its terminal (Settings › Terminal): the terminal opens on this message (BLG-553).
           ...(message.trim() && sendsToTerminal(client.store.getState(), getPrefs(), "draft", agent?.runtime) ? { terminal: true } : {}),
           ...(ahead ? { id: ahead.id } : {}),
@@ -586,6 +591,7 @@ function HomeComposer({ project }: { project: Project }) {
                 />
               </label>
               <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
+              <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
             </>
           ) : plan ? (
             <span className={s.note}>

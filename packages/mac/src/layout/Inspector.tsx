@@ -207,7 +207,8 @@ function WorkspaceDetails({ id }: { id: string }) {
           </Field>
         ) : null}
         {tokens ? <Field label="Agent">{`${formatTokens(tokens)} tokens${ws.usage?.local ? ` · ${speedWords(ws.usage.local.tps)}` : ws.usage?.cost ? ` · $${ws.usage.cost.toFixed(2)}` : ''}`}</Field> : null}
-        {state.disk !== undefined ? <Field label="Disk">{formatBytes(state.disk)}</Field> : null}
+        {ws.copy === 'instant' ? <Field label="Copy">Instant copy · shares its space with {ws.forkedFrom ? 'the worktree it came from' : 'the main folder'}</Field> : null}
+        {state.disk !== undefined ? <Field label="Disk">{ws.copy === 'instant' ? `${formatBytes(state.disk)}, mostly shared` : formatBytes(state.disk)}</Field> : null}
         {setup ? <Field label="Setup">{setup.status === 'running' ? 'Running…' : setup.status === 'done' ? 'Done' : `Failed${setup.detail ? ` (${setup.detail})` : ''}`}</Field> : null}
         {ws.handedTo ? <Field label="Handed to">{ws.handedTo}</Field> : null}
         {ws.continuedOn ? <Field label="Continued on">{ws.continuedOn}</Field> : null}

@@ -1,0 +1,157 @@
+import { execFile } from 'node:child_process';
+import { existsSync, readdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
+
+/**
+ * Copy-on-write clones of a folder's contents (BLG-1051): the files share their blocks with the
+ * originals until one side changes them, so a clone of gigabytes takes seconds and no space.
+ *
+ * On a Mac each top-level entry is one clonefile(2) of the whole folder (APFS clones a directory
+ * in one call; `cp -c -R`, a call per file, is several times slower), called through osascript,
+ * which every Mac has. On Linux it's `cp --reflink=always` (btrfs, XFS, bcachefs). Windows has no
+ * clones Beluga can make yet.
+ */
+
+/** statfs's type for APFS on macOS. */
+const APFS = 0x1a;
+/** clonefile's flag to clone a symlink itself, not what it points to. */
+const CLONE_NOFOLLOW = 1;
+const PARALLEL = 8;
+const JXA = `ObjC.bindFunction('clonefile', ['int', ['char *', 'char *', 'unsigned int']]);
+function run(argv) { const out = []; for (let i = 0; i < argv.length; i += 2) out.push($.clonefile(argv[i], argv[i + 1], ${CLONE_NOFOLLOW})); return out.join(' '); }`;
+
+const exec = (cmd: string, args: readonly string[], timeoutMs: number): Promise<{ ok: boolean; out: string; err: string }> =>
+  new Promise((resolve) => {
+    execFile(cmd, [...args], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ ok: !error, out: String(stdout ?? ''), err: String(stderr || error?.message || '') }));
+  });
+
+/** The nearest folder of `p` that exists (worktrees' folder may not be made yet). */
+function existing(p: string): string {
+  let at = path.resolve(p);
+  while (!existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  return at;
+}
+
+const devOf = (p: string): number | undefined => {
+  try {
+    return statSync(existing(p)).dev;
+  } catch {
+    return undefined;
+  }
+};
+
+const reflinkProbes = new Map<number, boolean>();
+
+/** Whether `cp --reflink=always` works on the disk `dir` is on (tried once per disk). */
+async function reflinks(dir: string, dev: number): Promise<boolean> {
+  const known = reflinkProbes.get(dev);
+  if (known !== undefined) return known;
+  const at = existing(dir);
+  const probe = path.join(at, `.beluga-clone-probe-${process.pid}`);
+  let ok = false;
+  try {
+    writeFileSync(probe, 'probe');
+    ok = (await exec('cp', ['--reflink=always', probe, `${probe}-2`], 10_000)).ok;
+  } catch {
+    ok = false;
+  } finally {
+    rmSync(probe, { force: true });
+    rmSync(`${probe}-2`, { force: true });
+  }
+  reflinkProbes.set(dev, ok);
+  return ok;
+}
+
+/** Whether files under `from` can be cloned into `to`, and in words why not. */
+export async function canClone(from: string, to: string, platform: NodeJS.Platform = process.platform): Promise<{ ok: boolean; why?: string }> {
+  if (platform === 'win32') return { ok: false, why: 'Windows can’t make instant copies yet' };
+  const a = devOf(from);
+  const b = devOf(to);
+  if (a === undefined || b === undefined) return { ok: false, why: 'the project’s folder can’t be read' };
+  if (a !== b) return { ok: false, why: 'the project is on another disk than Beluga’s worktrees' };
+  if (platform === 'darwin') {
+    try {
+      return statfsSync(existing(from)).type === APFS ? { ok: true } : { ok: false, why: 'the project’s disk isn’t APFS' };
+    } catch {
+      return { ok: false, why: 'the project’s disk can’t be read' };
+    }
+  }
+  return (await reflinks(to, a)) ? { ok: true } : { ok: false, why: 'the project’s disk can’t clone files' };
+}
+
+export interface CloneResult {
+  readonly ok: boolean;
+  readonly error?: string;
+}
+
+/**
+ * Clone `entries` (names in `from`) into `to`, which exists: each lands at the same name there.
+ * Nothing already in `to` by those names. On failure what was made of them is removed again.
+ */
+export async function cloneEntries(from: string, to: string, entries: readonly string[], opts: { platform?: NodeJS.Platform; timeoutMs?: number } = {}): Promise<CloneResult> {
+  const platform = opts.platform ?? process.platform;
+  const timeoutMs = opts.timeoutMs ?? 30 * 60_000;
+  if (!entries.length) return { ok: true };
+  const undo = async (error: string): Promise<CloneResult> => {
+    await Promise.all(entries.map((e) => rm(path.join(to, e), { recursive: true, force: true }).catch(() => undefined)));
+    return { ok: false, error };
+  };
+  if (platform === 'darwin') {
+    const pairs = entries.flatMap((e) => [path.join(from, e), path.join(to, e)]);
+    const r = await exec('osascript', ['-l', 'JavaScript', '-e', JXA, ...pairs], timeoutMs);
+    const codes = r.out.trim().split(/\s+/);
+    if (!r.ok || codes.length !== entries.length || codes.some((c) => c !== '0')) return undo(r.err.trim() || `clonefile said ${r.out.trim() || 'nothing'}`);
+    return { ok: true };
+  }
+  if (platform === 'win32') return { ok: false, error: 'Windows can’t make instant copies yet' };
+  const queue = [...entries];
+  let failed: string | undefined;
+  const worker = async (): Promise<void> => {
+    for (let e = queue.shift(); e !== undefined && !failed; e = queue.shift()) {
+      const r = await exec('cp', ['-R', '-P', '-p', '--reflink=always', path.join(from, e), path.join(to, e)], timeoutMs);
+      if (!r.ok) failed = r.err.trim() || `couldn't clone ${e}`;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, entries.length) }, worker));
+  return failed ? undo(failed) : { ok: true };
+}
+
+/**
+ * Folders a clone of a checkout leaves out (paths under it, "/"-separated): what only means
+ * something while an app has the main folder open, and builds that wrote the main folder's own
+ * path into themselves, which would build into the main folder from the copy. Looked for at the
+ * top and one level down, where they are.
+ */
+export function leaveOut(root: string): string[] {
+  const out: string[] = [];
+  const has = (rel: string): boolean => existsSync(path.join(root, rel));
+  // Unity: Temp/ and its lock exist only while the editor has the project open; Logs/ is its log.
+  if (has('ProjectSettings/ProjectVersion.txt')) out.push(...['Temp', 'Logs', 'UserSettings/Layouts'].filter(has));
+  for (const top of safeList(root)) {
+    if (top === '.git' || top === '.beluga') continue;
+    if (has(`${top}/CMakeCache.txt`)) out.push(top);
+    for (const sub of safeList(path.join(root, top))) if (has(`${top}/${sub}/CMakeCache.txt`)) out.push(`${top}/${sub}`);
+  }
+  return [...new Set(out)];
+}
+
+function safeList(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+/** Free space where `dir` is (or would be), in bytes. */
+export function freeSpace(dir: string): number {
+  try {
+    const st = statfsSync(existing(dir));
+    return st.bavail * st.bsize;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}

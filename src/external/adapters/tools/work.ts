@@ -16,7 +16,7 @@ export const WORK_ROWS: readonly MethodRow[] = [
   { name: 'chat_compact', method: 'session.compact', params: ['channel', 'instructions'], scope: channel, writes: true, description: 'Compact a chat\'s conversation now.' },
   { name: 'chat_btw', method: 'session.btw', params: ['channel', 'question'], scope: channel, writes: true, description: 'Ask a side question beside a chat. It does not become part of the conversation.' },
   { name: 'chat_btw_dismiss', method: 'session.btwDismiss', params: ['channel'], scope: channel, writes: true, description: 'Dismiss a chat\'s side question.' },
-  { name: 'chat_fork', method: 'workspaces.fork', params: ['chat', 'name'], scope: chat, writes: true, description: 'Copy a chat or worktree into a new worktree, with its conversation.' },
+  { name: 'chat_fork', method: 'workspaces.fork', params: ['chat', 'name', 'options'], scope: chat, writes: true, description: 'Copy a chat or worktree into a new worktree, with its conversation. options.copy: "instant" or "full" (unset: as its project says).' },
   { name: 'chat_edit_message', method: 'workspaces.editPrompt', params: ['chat', 'message', 'text', 'how'], scope: chat, writes: true, description: 'Edit a sent message. here rewinds the conversation to it, files too; fork goes on in a new worktree or chat.' },
   { name: 'chat_continue_in_worktree', method: 'workspaces.continueInWorktree', params: ['chat', 'options'], scope: chat, writes: true, description: 'Carry a chat into a new worktree and go on there.' },
   { name: 'chat_remove', method: 'workspaces.remove', params: ['chat', 'options'], scope: chat, writes: true, description: 'Delete a chat or worktree for good. A person is asked each time.' },

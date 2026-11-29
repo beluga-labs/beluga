@@ -19,7 +19,7 @@ import { fetchRemote } from '../workspaces/sync.js';
 import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
-import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, scriptEnv } from '../workspaces/scripts.js';
+import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
 import { clonedSetup } from '../workspaces/setup-clone.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
 import type { SetupTools } from '../agent/types.js';
@@ -1729,11 +1729,26 @@ export class Workbench {
   onWorktreeCreated(ws: Workspace): void {
     // Still there (not deleted while Claude looked): the list, or its folder if the list is mid-refresh.
     const setup = (): void => {
-      if (this.deps.store.getState().prefs.autoSetup && (this.manager.find(ws.id) || existsSync(ws.path))) this.runSetup(ws.id, true, ws);
+      if (!this.deps.store.getState().prefs.autoSetup || !(this.manager.find(ws.id) || existsSync(ws.path))) return;
+      if (this.copiedReady(ws)) {
+        this.deps.toast(`${ws.name} is an instant copy with its dependencies already in it, so setup was skipped. Run it from the Inspector if you need it.`, 'info');
+        return;
+      }
+      this.runSetup(ws.id, true, ws);
     };
     const looking = this.workOut(ws);
     if (looking) void looking.then(setup);
     else setup();
+  }
+
+  /**
+   * An instant copy (BLG-1051) came with what its source had installed: setup only matters when a
+   * lockfile in it differs from the source's (its base moved them on, or it's a fork of a worktree that did).
+   */
+  private copiedReady(ws: Workspace): boolean {
+    if (ws.copy !== 'instant') return false;
+    const source = (ws.forkedFrom ? this.manager.find(ws.forkedFrom)?.path : undefined) ?? ws.projectRoot;
+    return Boolean(source) && sameLockfiles(source, ws.path);
   }
 
   /**

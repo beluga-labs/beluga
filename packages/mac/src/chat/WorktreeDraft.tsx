@@ -7,6 +7,8 @@ import { useApi, useApp } from '../lib/beluga.js';
 import s from './draft.module.css';
 import { baseChoice, liveBaseChoice, pruneBaseChoice, rememberBase } from './base-choice.js';
 import { landChoice, rememberLand } from './land-choice.js';
+import { CopyField } from './CopyField.js';
+import type { CopyKind } from '@beluga/shared/worktree-copy.js';
 
 /** What a new worktree starts from and is called (empty name: Beluga names it from the task). */
 export interface WorktreeChoice {
@@ -17,6 +19,8 @@ export interface WorktreeChoice {
   readonly agent?: AgentRef;
   /** Straight to main (BLG-973): its work lands on its base in the main folder as its agent finishes. Unset: your last pick in this project. */
   readonly land?: boolean;
+  /** An instant or a full copy, picked for this one (BLG-1051). Unset: as the project's setting says. */
+  readonly copy?: CopyKind;
 }
 
 /** Whether this new worktree goes straight to main: picked in its box, else your last pick in the project. */
@@ -98,6 +102,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
         />
       </label>
       <ThenField projectId={projectId} base={base} land={choice.land} onChange={(land) => onChange({ ...choice, land })} />
+      <CopyField projectId={projectId} copy={choice.copy} onChange={(copy) => onChange({ ...choice, copy })} />
     </div>
   );
 }

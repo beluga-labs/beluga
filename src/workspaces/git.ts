@@ -121,10 +121,18 @@ export async function isCommit(repo: string, ref: string): Promise<boolean> {
   return Boolean((await tryGit(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]))?.trim());
 }
 
+/** How long a checkout may take: a big project's is minutes (BLG-1051), never cut off at git's usual minute. */
+export const CHECKOUT_TIMEOUT = 60 * 60_000;
+
+/** Fetch origin first when a worktree starts from one of its branches, so it's the latest. */
+export async function fetchForBase(repo: string, base: string): Promise<void> {
+  if (base.startsWith('origin/') && (await hasRemote(repo))) await tryGit(repo, ['fetch', 'origin', '--prune']);
+}
+
 /** Create a worktree on a new branch from `base` (fetching origin first so it's the latest). */
 export async function addWorktree(repo: string, path: string, branch: string, base: string): Promise<void> {
-  if (base.startsWith('origin/') && (await hasRemote(repo))) await tryGit(repo, ['fetch', 'origin', '--prune']);
-  await git(repo, ['worktree', 'add', '-b', branch, path, base]);
+  await fetchForBase(repo, base);
+  await git(repo, ['worktree', 'add', '-b', branch, path, base], CHECKOUT_TIMEOUT);
 }
 
 export async function removeWorktree(repo: string, path: string, force = false): Promise<void> {
