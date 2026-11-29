@@ -12812,5 +12812,7 @@
   "{0} is not signed in: it asked to sign in in a browser. {1}.": "{0} 未登录：它要求在浏览器中登录。{1}。",
   "{0} stopped reading what Beluga sent.": "{0} 不再读取 Beluga 发送的内容。",
   "{0} exited before the turn ended (stopped by {1})": "{0} 在轮次结束前退出了（被 {1} 终止）",
-  "{0} exited before the turn ended (exit code {1})": "{0} 在轮次结束前退出了（退出码 {1}）"
+  "{0} exited before the turn ended (exit code {1})": "{0} 在轮次结束前退出了（退出码 {1}）",
+  "At work on it: {0}": "正在做它的：{0}",
+  "Will work on it: {0}": "将来做它的：{0}"
 }

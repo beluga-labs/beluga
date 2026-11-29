@@ -31,6 +31,7 @@ import { COMPARE, changeText, deltaOf, formatMetric } from '../core/sentinel/met
 import type { Workspace } from '../workspaces/types.js';
 import { type MilestoneView, type PlanView as PlanProgress, type TaskView, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
 import { taskTimes } from '../core/plans/times.js';
+import { taskAgentSeen } from '../core/plans/task-agent.js';
 import { triageFacts } from '../core/triage/facts.js';
 import { categoryOf, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
@@ -963,6 +964,12 @@ function checkerOfMilestone(state: DomainState, checker: string | undefined): { 
   return topic ? { checker: topic } : {};
 }
 
+/** Who works a plan's task (1.61), as the Mac's task cards say it: its worktree's agent at work, else who will. */
+function taskAgentOf(plan: Plan, t: TaskView, state: DomainState): { readonly agent?: AgentRef; readonly agentAtWork?: true } {
+  const seen = taskAgentSeen(plan, t, { projects: state.projects, prefs: { ...(state.prefs.projectAgents ? { projectAgents: state.prefs.projectAgents } : {}) } });
+  return seen.agent ? { agent: agentRefView(seen.agent), ...(seen.ran ? { agentAtWork: true as const } : {}) } : {};
+}
+
 export function planPageView(state: DomainState, id: string): PlanView | undefined {
   const plan = state.plans.plans.find((p) => p.id === id);
   if (!plan) return undefined;
@@ -998,6 +1005,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
           ...(waits.length ? { blockedBy: waits.slice(0, 20).map((b) => clip(b, 200)) } : {}),
           ...(t.why ? { why: clip(plainLine(t.why, 300), 300) } : {}),
           ...timesOf(t),
+          ...taskAgentOf(plan, t, state),
         };
       }),
       ...(m.dependsOn.length ? { dependsOn: m.dependsOn.slice(0, 20).map((d) => clip(d, 200)) } : {}),

@@ -166,6 +166,15 @@ describe('Advanced Planning on the phone (BLG-69)', () => {
     expect(view.milestones[0]!.tasks[0]).toMatchObject({ id: 'api', goal: 'Endpoints', acceptance: ['Challenges expire'] });
     expect(view.milestones[0]!.tasks[1]!.blockedBy).toEqual(['api']);
     expect(view.milestones[1]!.dependsOn).toEqual(['m1']);
+    // No builder picked: no task names an agent (your default works them). With one, each says it will.
+    expect(view.milestones[0]!.tasks[0]!.agent).toBeUndefined();
+    const codex = { runtime: 'codex', label: 'Codex', model: 'gpt-5.5' };
+    store.dispatch({ type: 'plans_init', state: { enabled: true, style: '', plans: [{ ...plan, agent: codex } as Plan] } });
+    const withAgent = planPageView(store.getState(), 'pl_pk')!;
+    expect(PlanView.safeParse(withAgent).success).toBe(true);
+    expect(withAgent.milestones[0]!.tasks[0]).toMatchObject({ agent: codex });
+    expect(withAgent.milestones[0]!.tasks[0]!.agentAtWork).toBeUndefined();
+    store.dispatch({ type: 'plans_init', state: { enabled: true, style: '', plans: [plan] } });
     // Approve and Discard wait on its page (and Home) as a needs-you item.
     expect(view.needsYou.map((n) => n.actions.map((a) => a.method))).toEqual([['plans.approve', 'plans.verify', 'plans.discard']]);
     expect(PHONE['plans.setAutonomy']).toBe('phone');

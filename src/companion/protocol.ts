@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 60 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 61 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -160,6 +160,9 @@ export const COMPANION_PROTO = { major: 1, minor: 60 } as const;
  * 1.60: an ACP agent's usage card says its week on your Mac (`UsageView.week`): runs, agent time,
  * tokens, what it said it cost, and its agent time on each of the last 7 days. An older Mac sends
  * none; an older phone shows the card as before.
+ * 1.61: a plan's task says who works it (`PlanTaskView.agent`, `agentAtWork`), as the Mac's task
+ * cards do: its worktree's agent once it's at work, else who will. An older Mac sends neither; an
+ * older phone shows neither.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58 } as const;
 
@@ -779,6 +782,10 @@ export const PlanTaskView = z.object({
   /** 1.59: when it reached the state it's in, and when it last changed (ms); none until it's on the board. */
   since: z.number().optional(),
   updatedAt: z.number().optional(),
+  /** 1.61: who works it, with its model (src/core/plans/task-agent.ts); none: your default agent, or it's yours. */
+  agent: AgentRefView.optional(),
+  /** 1.61: `agent` is at work on it now (its worktree's), not only the one it will start on. */
+  agentAtWork: z.boolean().optional(),
 });
 export type PlanTaskView = z.infer<typeof PlanTaskView>;
 /** How a plan runs (1.5): Step by Step (you start each task), Check-ins (waits at each milestone), Autopilot. */

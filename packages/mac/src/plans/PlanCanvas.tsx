@@ -11,13 +11,14 @@ import { layout } from '../components/graph/layout.js';
 import { useSharpZoom } from '../components/graph/sharp-zoom.js';
 import { breath, turn, useLive } from '../lib/live-motion.js';
 import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords } from './plans-model.js';
-import { COMPACT_STATES, FOLDS_KEY, type Folds, MILESTONE, type MilestoneFrame, PLAN_GAPS, arrowHead, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, placeMilestones, readFolds, taskSize, withFold } from './plan-layout.js';
+import { COMPACT_STATES, FOLDS_KEY, type Folds, MILESTONE, type MilestoneFrame, PLAN_GAPS, arrowHead, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, placeMilestones, readFolds, taskSize, taskWidth, withFold } from './plan-layout.js';
 import { measureText } from './measure-text.js';
 import { useCardClock, useCheckerChat, useClock, usePlanActions } from './use-plans.js';
 import { useGlide } from './use-glide.js';
 import { LiveDot, LockMark, TaskChatMark, TaskStateIcon } from './marks.js';
 import p from './plans.module.css';
 import c from './PlanCanvas.module.css';
+import { TaskAgentChip, useTaskAgentWords } from './TaskAgentChip.js';
 import { t as tr } from '../i18n/index.js';
 
 /**
@@ -181,6 +182,28 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
   const slimKey = useMemo(() => JSON.stringify(shape.milestones.flatMap((m) => m.tasks.filter((t) => COMPACT_STATES.has(byTask.get(t)?.state ?? '')))), [shape, byTask]);
   // What folds (a folded milestone is as wide as its title needs): plain math, no ELK.
   const foldKey = useMemo(() => JSON.stringify(Object.fromEntries([...folded].sort().map((id) => [id, byMs.get(id)?.milestone.title ?? '']))), [byMs, folded]);
+  // How wide each milestone's task cards are (a long agent name on one widens them all), in the
+  // window's language: ELK sizes them.
+  const agentWords = useTaskAgentWords();
+  const widthKey = useMemo(
+    () =>
+      JSON.stringify(
+        Object.fromEntries(
+          view.milestones.map((m) => [
+            m.milestone.id,
+            taskWidth(
+              m.tasks.map((t) => {
+                const agent = agentWords(t);
+                const mark = marks.get(t.task.id);
+                return { key: keys.get(t.task.id) ?? t.task.id, ...(mark ? { mark: tr(mark === 'added' ? 'New' : 'Changed') } : {}), ...(agent ? { agent: tr(agent) } : {}), chat: Boolean(t.worktree), points: Boolean(t.task.estimate), forYou: Boolean(t.forYou) };
+              }),
+              measureText,
+            ),
+          ]),
+        ),
+      ),
+    [view, keys, agentWords, marks],
+  );
   // How wide each open milestone's head wants to be, to say all of it on one line (its title, state,
   // count, Auto and its agent at work), in the window's language. Its agent's step and time are left
   // out: they change as it works, and its pill ends them in an ellipsis instead.
@@ -206,13 +229,14 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
   useEffect(() => {
     let live = true;
     const slim = new Set(JSON.parse(slimKey) as string[]);
+    const widths = JSON.parse(widthKey) as Record<string, number>;
     void Promise.all(
       shape.milestones.map((m) => {
         const inside = new Set(m.tasks.map(taskNodeId));
         const input: ElkInput = {
           id: groupId(m.id),
           layoutOptions: INSIDE,
-          children: m.tasks.map((t) => ({ id: taskNodeId(t), ...taskSize(slim.has(t) ? 'done' : 'ready') })),
+          children: m.tasks.map((t) => ({ id: taskNodeId(t), ...taskSize(slim.has(t) ? 'done' : 'ready', widths[m.id]) })),
           edges: shape.edges.filter((e) => e.kind === 'blocks' && inside.has(e.from) && inside.has(e.to)).map((e) => ({ id: e.id, sources: [e.from], targets: [e.to] })),
         };
         return layout(input);
@@ -227,7 +251,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
     return () => {
       live = false;
     };
-  }, [shape.key, slimKey]);
+  }, [shape.key, slimKey, widthKey]);
 
   // Each box around its tasks with its gate at its foot, the boxes in their rows, and their lines between.
   const laid = useMemo<Laid | undefined>(() => {
@@ -523,6 +547,7 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
         <span className={p.taskKey}>{data.key ?? t.task.id}</span>
         {data.mark ? <span className={p.markChip}>{data.mark === 'added' ? 'New' : 'Changed'}</span> : null}
         <span className={p.grow} />
+        <TaskAgentChip t={t} />
         <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} />
         {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}
         {t.forYou ? <Icon name="person" size={12} className={p.forYou} /> : null}
