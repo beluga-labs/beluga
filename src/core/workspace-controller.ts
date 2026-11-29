@@ -147,7 +147,7 @@ export { shareNameOf } from '../shared/share-names.js';
 import { shareNameOf } from '../shared/share-names.js';
 import { FILE_MANAGER, THIS_COMPUTER } from '../shared/assistant.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
-import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, ensureScratch, listScratch, scratchTotal } from '../workspaces/scratch.js';
+import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, ensureScratch, listScratch, scratchTotalSoon } from '../workspaces/scratch.js';
 import { isUnder } from '../shared/path-inside.js';
 import { randomUUID } from 'node:crypto';
 import { type HeldAsk, HeldAsks } from './held-asks.js';
@@ -1858,14 +1858,15 @@ export class WorkspaceController {
   }
 
   /** A workspace's scratch folder and what's in it, newest first (nothing when it's gone). */
-  async scratch(id: string): Promise<{ root: string; dir: string; files: ScratchFile[]; total: ScratchTotal } | undefined> {
+  async scratch(id: string): Promise<{ root: string; dir: string; files: ScratchFile[]; total?: ScratchTotal } | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws || !existsSync(ws.path)) return undefined;
     // Made when you look (kept out of git), so there's a folder to drop things in and show in Finder.
     // (Never in a sub-agent's own worktree: that's Claude Code's, looked at, not written to.)
     if (!ws.askOnly && worktreeOrigin(ws) !== 'agent') await ensureScratch(ws.path);
-    const [files, total] = await Promise.all([listScratch(ws.path), scratchTotal(ws.path)]);
-    return { root: ws.path, dir: path.join(ws.path, SCRATCH_DIR), files, total };
+    // A folder too big to count in a moment is listed now, its total coming with a later look.
+    const [files, total] = await Promise.all([listScratch(ws.path), scratchTotalSoon(ws.path)]);
+    return { root: ws.path, dir: path.join(ws.path, SCRATCH_DIR), files, ...(total ? { total } : {}) };
   }
 
   openInFinder(id: string): void {
