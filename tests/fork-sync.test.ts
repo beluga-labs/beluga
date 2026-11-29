@@ -90,6 +90,9 @@ function mainSync(gh: GhRunner, root = tmp, fork: ForkOf | null = FORK) {
       repoProject: () => ({ id: 'p', root, base: 'origin/main', ...(fork ? { fork } : {}) }),
       setFetchState: () => undefined,
       setFork: (_id: string, f: ForkOf | undefined) => void forks.push(f),
+      // No task holds the main folder (turns, BLG-1068).
+      turnLine: () => ({ waiting: [] }),
+      find: () => undefined,
     } as never,
     refresh: async () => undefined,
     publish: () => undefined,
