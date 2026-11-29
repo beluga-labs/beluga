@@ -243,11 +243,16 @@ export function indexEntries(index: Buffer, hashLen: 20 | 32): Array<{ path: str
 
 const kindOf = (st: BigIntStats): FileStat['kind'] => (st.isFile() ? 'file' : st.isSymbolicLink() ? 'link' : 'other');
 
-/** `stat` for adoptIndex: the files under `root`. */
-export function statUnder(root: string): (rel: string) => FileStat | undefined {
+/**
+ * `stat` for adoptIndex: the files under `root`, as git sees them. Git for Windows records no inode,
+ * device, user or group (all 0) and takes a file's creation time for its ctime (compat/mingw.c,
+ * compat/win32/fscache.c): the same here on Windows (BLG-1061).
+ */
+export function statUnder(root: string, platform: NodeJS.Platform = process.platform): (rel: string) => FileStat | undefined {
   return (rel) => {
     try {
       const st = lstatSync(path.join(root, rel), { bigint: true });
+      if (platform === 'win32') return { size: st.size, mtimeNs: st.mtimeNs, ctimeNs: st.birthtimeNs, ino: 0n, dev: 0n, uid: 0n, gid: 0n, kind: kindOf(st) };
       return { size: st.size, mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, ino: st.ino, dev: st.dev, uid: st.uid, gid: st.gid, kind: kindOf(st) };
     } catch {
       return undefined;

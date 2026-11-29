@@ -172,11 +172,15 @@ export class WorkspaceManager {
   /** What new branches in the project at `root` start with (its naming rule, else Settings › Workspaces; the session points this at your choice). */
   branchPrefix: (root: string) => string = () => BRANCH_PREFIX;
 
-  constructor(readonly store: WorkspaceStore = new WorkspaceStore()) {
+  constructor(
+    readonly store: WorkspaceStore = new WorkspaceStore(),
+    /** The system's (Windows keeps a project's worktrees on its own drive, see worktreesBase). */
+    private readonly platform: NodeJS.Platform = process.platform,
+  ) {
     // No standing main conversation (BLG-70): one from before becomes a chat in its project, once.
     this.records = migrateMainConversations(store, store.loadRecords()).records;
     this.config = store.loadConfig();
-    this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), store.workspacesDir);
+    this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
   }
 
   get list(): readonly Project[] {
@@ -997,8 +1001,35 @@ export class WorkspaceManager {
   }
 
   /** A folder for a new worktree that no live or archived workspace uses (adds -2, -3…). */
+  /**
+   * Where a project's worktrees go: Beluga's own folder, or on Windows a folder on the project's own
+   * drive when that's another one (BLG-1061): a Dev Drive clones only within itself, and a big
+   * project's worktrees don't fill the system drive. Falls back to Beluga's folder when that drive won't take one.
+   */
+  private worktreesBase(root: string): string {
+    if (this.platform !== 'win32') return this.store.workspacesDir;
+    const drive = path.win32.parse(path.win32.resolve(root)).root;
+    if (!drive || drive.toLowerCase() === path.win32.parse(path.win32.resolve(this.store.workspacesDir)).root.toLowerCase()) return this.store.workspacesDir;
+    const dir = path.win32.join(drive, '.beluga', 'workspaces');
+    try {
+      mkdirSync(dir, { recursive: true });
+      return dir;
+    } catch {
+      return this.store.workspacesDir;
+    }
+  }
+
+  /** Whether a folder is one of Beluga's own worktrees' (in its folder, or a drive's own on Windows). */
+  private inOwnFolder(p: string): boolean {
+    const at = real(p);
+    if (at.startsWith(real(this.store.workspacesDir) + path.sep)) return true;
+    if (this.platform !== 'win32') return false;
+    const drive = path.win32.parse(at).root;
+    return Boolean(drive) && at.toLowerCase().startsWith(path.win32.join(drive, '.beluga', 'workspaces').toLowerCase() + '\\');
+  }
+
   private freeDir(project: Project, name: string): string {
-    const parent = path.join(this.store.workspacesDir, `${slug(project.name)}-${project.id.slice(0, 4)}`);
+    const parent = path.join(this.worktreesBase(project.root), `${slug(project.name)}-${project.id.slice(0, 4)}`);
     mkdirSync(parent, { recursive: true });
     const base = real(parent);
     for (let i = 1; ; i++) {
@@ -1216,7 +1247,7 @@ export class WorkspaceManager {
   async deletePlan(id: string, mergedHeads: readonly string[] = []): Promise<DeletePlan | undefined> {
     const ws = this.require(id);
     // Another tool's worktree keeps its branch when deleted (see remove): nothing of it is lost.
-    if (ws.kind !== 'worktree' || !ws.branch || ws.external || !real(ws.path).startsWith(real(this.store.workspacesDir) + path.sep)) return undefined;
+    if (ws.kind !== 'worktree' || !ws.branch || ws.external || !this.inOwnFolder(ws.path)) return undefined;
     const into = ws.base ?? (await this.baseOf(ws.projectRoot));
     const shipped = [...new Set([...mergedHeads, ...shippedOf(ws)])];
     let lost = await g.unpushedCommits(ws.projectRoot, ws.branch, into, shipped);
@@ -1286,11 +1317,11 @@ export class WorkspaceManager {
     // Claude Code's sessions for a folder of ours that's gone for good (BLG-532): another tool's folder keeps its own.
     // Resolved while the folder is still there, so it's filed under the same spelling Claude Code used.
     const sessionsDir = real(ws.path);
-    const ours = scratch || (ws.kind === 'worktree' && !ws.external && sessionsDir.startsWith(real(this.store.workspacesDir) + path.sep));
+    const ours = scratch || (ws.kind === 'worktree' && !ws.external && this.inOwnFolder(sessionsDir));
     if (ws.kind === 'worktree') {
       // Made by another tool (Conductor, Claude Code), even if you've talked in it here: never force-remove it
       // (its uncommitted work isn't ours to discard) and keep its branch.
-      const foreign = ws.external || !sessionsDir.startsWith(real(this.store.workspacesDir) + path.sep);
+      const foreign = ws.external || !this.inOwnFolder(sessionsDir);
       if (!ws.archived) await stopTestProcesses(ws.path, { leaving: true }).catch(() => 0);
       // Set aside and deleted in the background: a big folder deleted in place froze the Mac (see removeWorktreeKeepingBranch).
       if (!ws.archived && existsSync(ws.path) && (await isWorktreeOf(ws.projectRoot, ws.path))) await removeWorktreeKeepingBranch(ws.projectRoot, ws.path, !foreign);

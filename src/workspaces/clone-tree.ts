@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { copyFile, cp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -9,8 +9,10 @@ import path from 'node:path';
  *
  * On a Mac each top-level entry is one clonefile(2) of the whole folder (APFS clones a directory
  * in one call; `cp -c -R`, a call per file, is several times slower), called through osascript,
- * which every Mac has. On Linux it's `cp --reflink=always` (btrfs, XFS, bcachefs). Windows has no
- * clones Beluga can make yet.
+ * which every Mac has. On Linux it's `cp --reflink=always` (btrfs, XFS, bcachefs). On Windows it's
+ * Windows' own file copy, which block-clones on ReFS (a Dev Drive) since Windows 11's Moment 5
+ * update (BLG-1061): it's only used once a probe saw a copy there take no space, so on a drive or
+ * a Windows that doesn't clone, nothing changes.
  */
 
 /** statfs's type for APFS on macOS. */
@@ -64,8 +66,45 @@ async function reflinks(dir: string, dev: number): Promise<boolean> {
 }
 
 /** Whether files under `from` can be cloned into `to`, and in words why not. */
-export async function canClone(from: string, to: string, platform: NodeJS.Platform = process.platform): Promise<{ ok: boolean; why?: string }> {
-  if (platform === 'win32') return { ok: false, why: 'Windows can’t make instant copies yet' };
+/** Whether copying a file on the drive at `dir` takes no space (Windows; tried once per drive). */
+export type CloneProbe = (dir: string) => Promise<boolean>;
+
+const winProbes = new Map<string, Promise<boolean>>();
+const PROBE_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Windows block-clones a copy on ReFS (a Dev Drive): a 32 MB file copied there takes (almost) no
+ * space. Measured with the drive's free space around the copy: another program writing meanwhile
+ * can only make it say no (then full copies are made, as before).
+ */
+async function windowsClones(dir: string): Promise<boolean> {
+  const at = existing(dir);
+  const probe = path.join(at, `.beluga-clone-probe-${process.pid}`);
+  const free = (): number => {
+    const st = statfsSync(at);
+    return st.bavail * st.bsize;
+  };
+  try {
+    writeFileSync(probe, Buffer.alloc(PROBE_BYTES, 1));
+    const before = free();
+    await copyFile(probe, `${probe}-2`);
+    return before - free() < PROBE_BYTES / 8;
+  } catch {
+    return false;
+  } finally {
+    rmSync(probe, { force: true });
+    rmSync(`${probe}-2`, { force: true });
+  }
+}
+
+export async function canClone(from: string, to: string, platform: NodeJS.Platform = process.platform, probe: CloneProbe = windowsClones): Promise<{ ok: boolean; why?: string }> {
+  if (platform === 'win32') {
+    const drive = (p: string): string => path.win32.parse(path.win32.resolve(p)).root.toLowerCase();
+    if (drive(from) !== drive(to)) return { ok: false, why: 'the project is on another drive than its worktrees' };
+    const key = drive(to);
+    if (!winProbes.has(key)) winProbes.set(key, probe(to));
+    return (await winProbes.get(key)) ? { ok: true } : { ok: false, why: 'its drive can’t make instant copies (a Dev Drive can)' };
+  }
   const a = devOf(from);
   const b = devOf(to);
   if (a === undefined || b === undefined) return { ok: false, why: 'the project’s folder can’t be read' };
@@ -104,7 +143,20 @@ export async function cloneEntries(from: string, to: string, entries: readonly s
     if (!r.ok || codes.length !== entries.length || codes.some((c) => c !== '0')) return undo(r.err.trim() || `clonefile said ${r.out.trim() || 'nothing'}`);
     return { ok: true };
   }
-  if (platform === 'win32') return { ok: false, error: 'Windows can’t make instant copies yet' };
+  if (platform === 'win32') {
+    // Windows' own copy, file by file (it block-clones on a Dev Drive and keeps each file's modification time).
+    const queue = [...entries];
+    let failed: string | undefined;
+    const worker = async (): Promise<void> => {
+      for (let e = queue.shift(); e !== undefined && !failed; e = queue.shift()) {
+        await cp(path.join(from, e), path.join(to, e), { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false }).catch((err: unknown) => {
+          failed = err instanceof Error ? err.message : `couldn't copy ${e}`;
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, entries.length) }, worker));
+    return failed ? undo(failed) : { ok: true };
+  }
   const queue = [...entries];
   let failed: string | undefined;
   const worker = async (): Promise<void> => {

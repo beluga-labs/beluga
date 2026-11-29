@@ -63,7 +63,8 @@ export class RepoWeights {
 
   constructor(
     private readonly file: string,
-    private readonly worktreesDir: string,
+    /** Where a project's worktrees go (Beluga's folder, or its own drive on Windows). */
+    private readonly worktreesDir: (root: string) => string,
     private readonly measure: (dir: string) => Promise<number | undefined> = sizeWithoutGit,
   ) {
     try {
@@ -87,14 +88,14 @@ export class RepoWeights {
   async weigh(root: string): Promise<RepoWeight | undefined> {
     const tracked = await trackedOf(root);
     if (!tracked) return undefined;
-    const clone = await canClone(root, this.worktreesDir);
+    const clone = await canClone(root, this.worktreesDir(root));
     const k = this.kept[root] ?? {};
     if (!k.measuredAt || Date.now() - k.measuredAt > DAY) this.measureLater(root, tracked.bytes);
     return {
       trackedFiles: tracked.files,
       trackedBytes: tracked.bytes,
       ...(k.ignoredBytes !== undefined ? { ignoredBytes: k.ignoredBytes } : {}),
-      freeBytes: freeSpace(this.worktreesDir),
+      freeBytes: freeSpace(this.worktreesDir(root)),
       canClone: clone.ok,
       ...(clone.why ? { cantClone: clone.why } : {}),
       ...(k.fullSeconds !== undefined ? { fullSeconds: k.fullSeconds } : {}),
