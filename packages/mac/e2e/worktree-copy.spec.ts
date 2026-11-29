@@ -60,7 +60,7 @@ test('a project picks how its worktrees are made, and says why', async ({ page }
   await expect(copy).toContainText('Full copy');
 });
 
-test('What’s a Dev Drive? explains it with a picture, in the project’s own sizes, and goes back to its settings', async ({ page }) => {
+test('What’s a Dev Drive? explains it with a picture, and each of its three ways does what it says', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
@@ -76,17 +76,33 @@ test('What’s a Dev Drive? explains it with a picture, in the project’s own s
     return current?.projectId ?? '';
   });
   expect(id).not.toBe('');
-  await page.evaluate(async (projectId) => {
-    const sheets = (await import('/src/lib/sheets.ts')) as typeof import('../src/lib/sheets.js');
-    sheets.openSheet({ kind: 'dev_drive', projectId });
-  }, id);
+  const open = (fromSettings: boolean) =>
+    page.evaluate(
+      async ({ projectId, fromSettings }) => {
+        const sheets = (await import('/src/lib/sheets.ts')) as typeof import('../src/lib/sheets.js');
+        sheets.openSheet({ kind: 'dev_drive', projectId, fromSettings });
+      },
+      { projectId: id, fromSettings },
+    );
+  await open(true);
   const sheet = page.getByRole('dialog', { name: 'Make worktrees instant with a Dev Drive' });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByText('Today', { exact: true })).toBeVisible();
   await expect(sheet.getByText('On a Dev Drive', { exact: true })).toBeVisible();
   await expect(sheet.getByText('Windows makes the Dev Drive.')).toBeVisible();
+  await expect(sheet.getByText(/You can change this any time in bob-api’s Project Settings/)).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Open Windows Settings' })).toBeVisible();
   await both(page, sheet, 'dev-drive-explainer');
-  await sheet.getByRole('button', { name: 'Not Now' }).click();
+  await expect(sheet.getByRole('button', { name: 'Keep Separate Copies' })).toBeInViewport();
+  await expect(sheet.getByRole('button', { name: 'Work in the Main Folder' })).toBeInViewport();
+  // Keep Separate Copies changes nothing: back to the settings it was opened from.
+  await sheet.getByRole('button', { name: 'Keep Separate Copies' }).click();
   await expect(page.getByRole('dialog', { name: 'bob-api Settings' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Work in the Main Folder: tasks take turns there from now on.
+  await open(false);
+  await sheet.getByRole('button', { name: 'Work in the Main Folder' }).click();
+  await expect(sheet).toBeHidden();
+  await page.getByRole('button', { name: 'Project Settings…' }).click();
+  await expect(page.getByRole('dialog', { name: 'bob-api Settings' }).getByRole('combobox', { name: 'New worktrees' })).toContainText('Turns in the main folder');
 });

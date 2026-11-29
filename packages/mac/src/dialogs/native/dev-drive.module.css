@@ -114,3 +114,35 @@
   font: inherit;
   cursor: pointer;
 }
+/* Or, without a Dev Drive: the two other ways, said plainly before the buttons that pick them. */
+.otherWays {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-l);
+  color: var(--text-2);
+}
+.otherWays strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.anyTime {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.others {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* The sheet's own scroll (FormSheet `scrolls`): its buttons stay below, never over the words. */
+.body {
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 0 4px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

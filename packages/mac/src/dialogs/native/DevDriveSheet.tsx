@@ -2,6 +2,7 @@ import { duration } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { useCopyChoice } from '../../chat/CopyField.js';
 import { FormSheet } from '../../components/FormSheet.js';
+import { Button } from '../../components/ui.js';
 import { Icon } from '../../components/Icon.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import s from './dev-drive.module.css';
@@ -27,7 +28,7 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
   const rows = ['Worktree 1', 'Worktree 2', 'Worktree 3'];
   // Where Beluga can do it itself (BLG-1069): one button, the steps say what it does.
   const auto = Boolean(choice?.devDriveSetup);
-  const steps = auto
+  const steps: ReadonlyArray<readonly [string, string]> = auto
     ? [
         ['Beluga makes the Dev Drive.', 'Windows asks for your administrator password once. It’s a file on the disk you have now: no new hardware, and nothing on your disk is erased.'],
         [`Beluga moves ${project.name} onto it.`, `It copies the project, checks every file, and leaves a link at its old place, so your editor, your engine and Beluga still find it there. The old copy goes to the Recycle Bin.`],
@@ -49,19 +50,24 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
         else await api.projects.openDevDrive(projectId);
         close();
       }}
-      {...(auto
-        ? {
-            footer: (
-              <button type="button" className={s.myself} onClick={() => void api.projects.openDevDrive(projectId).then(close, () => undefined)}>
-                Do it myself in Windows Settings
-              </button>
-            ),
-          }
-        : {})}
-      cancelLabel="Not Now"
+      footer={
+        <span className={s.others}>
+          <Button size="small" variant="plain" icon="rows" onClick={() => void api.projects.setCopy(projectId, 'turns').then(close, () => undefined)}>
+            Work in the Main Folder
+          </Button>
+          {auto ? (
+            <button type="button" className={s.myself} onClick={() => void api.projects.openDevDrive(projectId).then(close, () => undefined)}>
+              Do it myself in Windows Settings
+            </button>
+          ) : null}
+        </span>
+      }
+      cancelLabel="Keep Separate Copies"
       onCancel={back}
       width={600}
+      scrolls
     >
+      <div className={s.body} data-sheet-scroll>
       <div className={s.compare} role="img" aria-label={`Today each worktree copies ${size}; on a Dev Drive they share it`}>
         <div className={s.side}>
           <span className={s.sideTitle}>
@@ -115,10 +121,21 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
           </li>
         ))}
       </ol>
+      <div className={s.otherWays}>
+        <span className={s.stepTitle}>Or, without a Dev Drive</span>
+        <span>
+          <strong>Work in the Main Folder:</strong> no copies at all. Tasks take turns in {project.name}’s own folder, one at a time, each on its own branch; your own unsaved work there is put aside while a task has it.
+        </span>
+        <span>
+          <strong>Keep Separate Copies:</strong> nothing changes. Each worktree is its own copy{w && choice?.leanPossible ? ', without the heavy asset folders' : ''}, and several can work at once.
+        </span>
+        <span className={s.anyTime}>You can change this any time in {project.name}’s Project Settings › New worktrees.</span>
+      </div>
       <p className={s.needs}>
         <Icon name="info" size={12} />
         <span>It needs Windows 11, your administrator password once, and 50 GB or more free for the drive (it only fills up as files go on it).</span>
       </p>
+      </div>
     </FormSheet>
   );
 }

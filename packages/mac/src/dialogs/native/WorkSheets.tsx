@@ -192,7 +192,7 @@ export function NativeSheets() {
     case 'work':
       return <WorkConfirm key={`${sheet.wsId}:${sheet.action}`} wsId={sheet.wsId} action={sheet.action} close={close} />;
     case 'dev_drive':
-      return <DevDriveSheet key={sheet.projectId} projectId={sheet.projectId} close={close} back={() => openSheet({ kind: 'project_env', projectId: sheet.projectId, tab: 'general' })} />;
+      return <DevDriveSheet key={sheet.projectId} projectId={sheet.projectId} close={close} back={sheet.fromSettings ? () => openSheet({ kind: 'project_env', projectId: sheet.projectId, tab: 'general' }) : close} />;
     case 'clean_up_worktrees':
       return <CleanUpWorktreesAlert key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'delete_project':

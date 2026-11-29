@@ -46,6 +46,7 @@ import { StatusIcon } from "../tasks/marks.js";
 import { useTaskActions } from "../tasks/use-tasks.js";
 import { ThenField, branchOptions } from "../chat/WorktreeDraft.js";
 import { CopyField } from "../chat/CopyField.js";
+import { useAskDevDriveOnce } from "../chat/dev-drive-ask.js";
 import type { CopyKind } from "@beluga/shared/worktree-copy.js";
 import { liveBaseChoice, pruneBaseChoice, rememberBase } from "../chat/base-choice.js";
 import { landChoice } from "../chat/land-choice.js";
@@ -91,6 +92,8 @@ export function ProjectHome({ id }: { id: string }) {
   const project = useApp((st) =>
     st.projects.find((p) => p.id === id && p.root),
   );
+  // Windows, a heavy project, no way picked yet: asked once how its worktrees should be made (BLG-1069).
+  useAskDevDriveOnce(project?.id);
   const log = useApp((st) => st.log);
   const conflicts = useApp((st) => st.conflicts);
   const prs = useApp((st) => st.prs);
