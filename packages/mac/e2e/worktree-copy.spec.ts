@@ -89,8 +89,9 @@ test('What’s a Dev Drive? explains it with a picture, and each of its three wa
   await expect(sheet).toBeVisible();
   await expect(sheet.getByText('Today', { exact: true })).toBeVisible();
   await expect(sheet.getByText('On a Dev Drive', { exact: true })).toBeVisible();
-  await expect(sheet.getByText('Windows makes the Dev Drive.')).toBeVisible();
+  await expect(sheet.getByText(/makes the Dev Drive\./)).toBeVisible();
   await expect(sheet.getByText(/You can change this any time in bob-api’s Project Settings/)).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Set It Up for Me' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Open Windows Settings' })).toBeVisible();
   await both(page, sheet, 'dev-drive-explainer');
   await expect(sheet.getByRole('button', { name: 'Keep Separate Copies' })).toBeInViewport();
@@ -105,4 +106,12 @@ test('What’s a Dev Drive? explains it with a picture, and each of its three wa
   await expect(sheet).toBeHidden();
   await page.getByRole('button', { name: 'Project Settings…' }).click();
   await expect(page.getByRole('dialog', { name: 'bob-api Settings' }).getByRole('combobox', { name: 'New worktrees' })).toContainText('Turns in the main folder');
+  await page.keyboard.press('Escape');
+  // Set It Up for Me: a new chat with this computer's assistant, which does it with you; you see one line.
+  await open(false);
+  await sheet.getByRole('button', { name: 'Set It Up for Me' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText('Set up a Dev Drive and move bob-api onto it').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Never use `clean` in diskpart')).toHaveCount(0);
+  await both(page, page.locator('body'), 'dev-drive-chat');
 });

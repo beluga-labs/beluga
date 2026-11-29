@@ -284,7 +284,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'projects.copyChoice': 'drive',
   'projects.setCopy': 'drive',
   'projects.openDevDrive': 'drive',
-  'projects.setUpDevDrive': 'drive',
+  'projects.devDriveChat': 'drive',
   'projects.addFolder': 'drive',
   'projects.initGit': 'drive',
   'projects.suggest': 'drive',

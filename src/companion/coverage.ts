@@ -206,7 +206,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.copyChoice': 'mac',
   'projects.setCopy': 'mac',
   'projects.openDevDrive': 'mac',
-  'projects.setUpDevDrive': 'mac',
+  'projects.devDriveChat': 'mac',
   'workbench.setModel': 'phone',
   'workbench.setEffort': 'mac',
   'workbench.setAgent': 'phone',

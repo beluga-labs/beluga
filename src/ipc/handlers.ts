@@ -14,6 +14,9 @@ import { testDatabase } from '../core/views/sources.js';
 import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assistantOf } from '../core/assistant/registry.js';
+import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
+import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
@@ -471,7 +474,28 @@ export const HANDLERS = {
     await c.refresh();
     return c.manager.copyChoice(projectId);
   },
-  'projects.setUpDevDrive': (s, projectId) => ctl(s)?.setUpDevDrive(projectId),
+  'projects.devDriveChat': async (s, projectId) => {
+    const c = ctl(s);
+    const project = c?.manager.list.find((p) => p.id === projectId && p.root);
+    const assistant = assistantOf(s);
+    if (!c || !project) throw new Error('No such project');
+    if (!assistant) throw new Error('Your PC’s assistant needs the Beluga app');
+    const choice = await c.manager.copyChoice(projectId);
+    const w = choice.weight;
+    const brief = devDriveBrief({
+      name: project.name,
+      root: project.root,
+      trackedBytes: w?.trackedBytes ?? 0,
+      ...(w?.ignoredBytes !== undefined ? { ignoredBytes: w.ignoredBytes } : {}),
+      freeBytes: w?.freeBytes ?? 0,
+      drive: path.win32.parse(path.win32.resolve(project.root)).root,
+      worktrees: project.workspaces.filter((x) => x.kind === 'worktree' && !x.archived).length,
+    });
+    // A chat of its own; you see one line, Your PC gets the whole brief.
+    const chat = assistant.newChat();
+    s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));
+    return chat;
+  },
   'projects.openDevDrive': (s, projectId) => {
     const c = ctl(s);
     if (!c?.manager.list.some((p) => p.id === projectId && p.root)) throw new Error('No such project');

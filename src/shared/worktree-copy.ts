@@ -67,8 +67,6 @@ export interface CopyChoice {
    * something you'd notice: a Dev Drive would make them instant (BLG-1062).
    */
   readonly devDriveHelps?: boolean;
-  /** And Beluga can set it up itself (BLG-1069; switched on only where it's being tried). */
-  readonly devDriveSetup?: boolean;
   /** About how long a full copy takes, and the space it takes. */
   readonly fullSeconds: number;
   readonly fullBytes: number;

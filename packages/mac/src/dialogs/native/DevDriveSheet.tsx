@@ -5,6 +5,8 @@ import { FormSheet } from '../../components/FormSheet.js';
 import { Button } from '../../components/ui.js';
 import { Icon } from '../../components/Icon.js';
 import { useApi, useApp } from '../../lib/beluga.js';
+import { useActions } from '../../lib/actions.js';
+import { ASSISTANT_TITLE } from '@beluga/shared/assistant.js';
 import s from './dev-drive.module.css';
 
 /** How many worktrees the picture shows (a few at once, as people work). */
@@ -18,6 +20,7 @@ const SHOWN = 3;
  */
 export function DevDriveSheet({ projectId, close, back }: { projectId: string; close: () => void; back: () => void }) {
   const api = useApi();
+  const actions = useActions();
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
   const choice = useCopyChoice(projectId);
   if (!project) return null;
@@ -26,40 +29,29 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
   const each = w ? duration(choice.fullSeconds) : 'a while';
   const totalToday = w ? formatBytes(w.trackedBytes * (SHOWN + 1)) : undefined;
   const rows = ['Worktree 1', 'Worktree 2', 'Worktree 3'];
-  // Where Beluga can do it itself (BLG-1069): one button, the steps say what it does.
-  const auto = Boolean(choice?.devDriveSetup);
-  const steps: ReadonlyArray<readonly [string, string]> = auto
-    ? [
-        ['Beluga makes the Dev Drive.', 'Windows asks for your administrator password once. It’s a file on the disk you have now: no new hardware, and nothing on your disk is erased.'],
-        [`Beluga moves ${project.name} onto it.`, `It copies the project, checks every file, and leaves a link at its old place, so your editor, your engine and Beluga still find it there. The old copy goes to the Recycle Bin.`],
-        ['New worktrees are instant.', 'Nothing else changes in how you work.'],
-      ]
-    : [
-        ['Windows makes the Dev Drive. ', 'In Settings › Disks & volumes, choose Create Dev Drive. It can be a file on the disk you have now: no new hardware, and nothing on your disk is erased.'],
-        [`Move ${project.name} onto it. `, 'Move its folder to the new drive in File Explorer, then add it to Beluga from there.'],
-        ['New worktrees are instant. ', 'Beluga sees the Dev Drive and copies instantly from then on. Nothing else changes in how you work.'],
-      ];
+  // Set It Up for Me (BLG-1069): Your PC does it with you, in a chat of its own; the steps say what it does.
+  const steps: ReadonlyArray<readonly [string, string]> = [
+    [`${ASSISTANT_TITLE} makes the Dev Drive.`, 'Windows asks for your administrator password once. It’s a file on the disk you have now: no new hardware, and nothing on your disk is erased.'],
+    [`It moves ${project.name} onto it.`, 'It copies the project, checks every file, and leaves a link at its old place, so your editor, your engine and Beluga still find it there. The old copy goes to the Recycle Bin.'],
+    ['New worktrees are instant.', 'Nothing else changes in how you work. It tells you what it does at each step and asks before the big ones.'],
+  ];
 
   return (
     <FormSheet
       title="Make worktrees instant with a Dev Drive"
       intro={`Each new worktree of ${project.name} is a whole new copy of it today. A Dev Drive is a drive Windows 11 has for developers: on it, worktrees share the files they have in common, so a new one is ready in seconds and takes almost no space.`}
-      submitLabel={auto ? 'Set It Up for Me' : 'Open Windows Settings'}
+      submitLabel="Set It Up for Me"
       onSubmit={async () => {
-        if (auto) void api.projects.setUpDevDrive(projectId).catch(() => undefined);
-        else await api.projects.openDevDrive(projectId);
+        // A new chat with Your PC, which does it with you; you land in it.
+        const chat = await api.projects.devDriveChat(projectId);
         close();
+        if (chat) actions.run({ type: 'view', view: { kind: 'assistant', chat } });
       }}
       footer={
         <span className={s.others}>
           <Button size="small" variant="plain" icon="rows" onClick={() => void api.projects.setCopy(projectId, 'turns').then(close, () => undefined)}>
             Work in the Main Folder
           </Button>
-          {auto ? (
-            <button type="button" className={s.myself} onClick={() => void api.projects.openDevDrive(projectId).then(close, () => undefined)}>
-              Do it myself in Windows Settings
-            </button>
-          ) : null}
         </span>
       }
       cancelLabel="Keep Separate Copies"
@@ -121,6 +113,12 @@ export function DevDriveSheet({ projectId, close, back }: { projectId: string; c
           </li>
         ))}
       </ol>
+      <p className={s.myselfLine}>
+        {`${ASSISTANT_TITLE} is Beluga’s assistant for this computer: you’ll see each step in a chat with it. Rather do it yourself? `}
+        <button type="button" className={s.myself} onClick={() => void api.projects.openDevDrive(projectId).then(close, () => undefined)}>
+          Open Windows Settings
+        </button>
+      </p>
       <div className={s.otherWays}>
         <span className={s.stepTitle}>Or, without a Dev Drive</span>
         <span>
