@@ -58,6 +58,17 @@ function readJson(file: string): unknown {
   }
 }
 
+/**
+ * The project's own file as it is, to change one field of it: {} when there's none yet. One that's
+ * there but isn't JSON (a stray comma) is never written over: saving says to fix it first.
+ */
+function editableJson(file: string): Record<string, unknown> {
+  if (!existsSync(file)) return {};
+  const parsed = readJson(file);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${path.basename(file)} isn’t valid JSON, so it wasn’t changed. Fix it first, then save again.`);
+  return parsed as Record<string, unknown>;
+}
+
 /** Which of the project's own files it has: beluga.json, else an older klaud.json, else (to make) beluga.json. */
 export const projectFileName = (root: string): ProjectFileName => PROJECT_FILES.find((name) => existsSync(path.join(root, name))) ?? PROJECT_FILES[0];
 
@@ -258,7 +269,7 @@ export function resolveScripts(root: string, yours: ProjectScripts = {}): Resolv
 export function saveProjectFile(root: string, scripts: ProjectScripts): ProjectFileName {
   const name = projectFileName(root);
   const file = path.join(root, name);
-  const current = (readJson(file) as Record<string, unknown> | undefined) ?? {};
+  const current = editableJson(file);
   const merged = { ...current, scripts: { ...((current.scripts as object | undefined) ?? {}), ...scripts } };
   writeFileSync(file, `${JSON.stringify(merged, null, 2)}\n`);
   return name;
@@ -268,7 +279,7 @@ export function saveProjectFile(root: string, scripts: ProjectScripts): ProjectF
 export function saveProjectNaming(root: string, naming: NamingRules | undefined): ProjectFileName {
   const name = projectFileName(root);
   const file = path.join(root, name);
-  const { naming: _old, ...rest } = (readJson(file) as Record<string, unknown> | undefined) ?? {};
+  const { naming: _old, ...rest } = editableJson(file);
   writeFileSync(file, `${JSON.stringify(naming ? { ...rest, naming } : rest, null, 2)}\n`);
   return name;
 }
@@ -277,7 +288,7 @@ export function saveProjectNaming(root: string, naming: NamingRules | undefined)
 export function saveProjectCopy(root: string, mode: CopyMode | undefined): ProjectFileName {
   const name = projectFileName(root);
   const file = path.join(root, name);
-  const { worktreeCopy: _old, ...rest } = (readJson(file) as Record<string, unknown> | undefined) ?? {};
+  const { worktreeCopy: _old, ...rest } = editableJson(file);
   writeFileSync(file, `${JSON.stringify(mode ? { ...rest, worktreeCopy: mode } : rest, null, 2)}\n`);
   return name;
 }

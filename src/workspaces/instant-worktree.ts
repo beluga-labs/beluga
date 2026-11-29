@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { cloneEntries, leaveOut } from './clone-tree.js';
@@ -88,8 +88,9 @@ function nodeModules(dir: string): string[] {
       return [];
     }
   };
+  // Only a real folder: through a symlinked node_modules its caches would be another folder's (a shared store's, another checkout's).
   const at = (d: string): void => {
-    if (existsSync(path.join(d, 'node_modules'))) out.push(path.join(d, 'node_modules'));
+    if (isRealFolder(path.join(d, 'node_modules'))) out.push(path.join(d, 'node_modules'));
   };
   at(dir);
   for (const a of list(dir)) {
@@ -99,17 +100,68 @@ function nodeModules(dir: string): string[] {
   return out;
 }
 
-/** Drop from the copy what mustn't come along (clone-tree.ts leaveOut) and caches that name the main folder. */
+const isRealFolder = (p: string): boolean => {
+  try {
+    return lstatSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Drop from the copy what mustn't come along (clone-tree.ts leaveOut: never a folder with tracked
+ * files in it, which a fork would then lose), caches in node_modules that name the main folder, and
+ * the `.git` files of worktrees nested in it that point outside the copy (git run in one would
+ * change the other checkout's index and HEAD).
+ */
 async function tidy(source: string, dir: string): Promise<void> {
-  const gone = [...leaveOut(source).map((rel) => path.join(dir, ...rel.split('/'))), ...nodeModules(dir).flatMap((nm) => NODE_CACHES.map((c) => path.join(nm, c)))];
+  const left: string[] = [];
+  for (const rel of leaveOut(source)) if ((await tryGit(source, ['ls-files', '-z', '--', `:(literal)${rel}/`])) === '') left.push(rel);
+  const gone = [...left.map((rel) => path.join(dir, ...rel.split('/'))), ...nodeModules(dir).flatMap((nm) => NODE_CACHES.map((c) => path.join(nm, c))), ...nestedLinks(dir)];
   await Promise.all(gone.map((p) => rm(p, { recursive: true, force: true }).catch(() => undefined)));
 }
 
+/** `.git` files (not folders) below the copy's top, down to 4 folders, whose gitdir is outside it. */
+function nestedLinks(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (at: string, depth: number): void => {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = path.join(at, e.name);
+      if (e.name === '.git' && e.isFile() && at !== dir) {
+        const gitdir = /^gitdir:\s*(.+)$/m.exec(readText(p))?.[1]?.trim();
+        if (gitdir && !path.resolve(at, gitdir).startsWith(dir + path.sep)) out.push(p);
+      } else if (e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git') walk(p, depth + 1);
+    }
+  };
+  walk(dir, 0);
+  return out;
+}
+
+const readText = (p: string): string => {
+  try {
+    return readFileSync(p, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
 /** Take the source's index over for the copy; false when it had to be built again from HEAD. */
-async function takeIndex(source: string, dir: string, index: Buffer, writtenNs: bigint, hashLen: 20 | 32): Promise<{ adopted: number; files: number } | undefined> {
+/** Thrown when an exact copy can't have its source's index (it would lose what's staged or skipped): the copy is given up. */
+class NotExact extends Error {}
+
+async function takeIndex(dir: string, index: Buffer, writtenNs: bigint, hashLen: 20 | 32, exact: boolean): Promise<{ adopted: number; files: number } | undefined> {
   const target = abs(dir, await git(dir, ['rev-parse', '--git-path', 'index']));
-  const result = await adoptIndex(index, { hashLen, writtenNs, stat: statUnder(dir), pause: () => new Promise((r) => setImmediate(r)) });
+  // A new task starts as a checkout would: no assume-unchanged marks of the main folder's.
+  const result = await adoptIndex(index, { hashLen, writtenNs, stat: statUnder(dir), clearAssumed: !exact, pause: () => new Promise((r) => setImmediate(r)) });
   if ('cant' in result) {
+    if (exact) throw new NotExact(`its index can’t be copied as it is (${result.cant})`);
     await git(dir, ['read-tree', 'HEAD'], LONG);
     return undefined;
   }
@@ -121,15 +173,23 @@ async function takeIndex(source: string, dir: string, index: Buffer, writtenNs: 
 
 /** Make the worktree as an instant copy, or say why not (nothing left behind then). */
 export async function addInstantWorktree(o: InstantOptions): Promise<InstantResult> {
-  const sourceIndex = abs(o.source, await git(o.source, ['rev-parse', '--git-path', 'index']));
-  if (!existsSync(sourceIndex)) return { made: false, why: 'the folder it copies has no index' };
-  const hashLen = (await tryGit(o.source, ['rev-parse', '--show-object-format']))?.trim() === 'sha256' ? 32 : 20;
-  // Read before the copy: a file changed after this is one git will look at again, as it should.
-  const writtenNs = statSync(sourceIndex, { bigint: true }).mtimeNs;
-  const index = readFileSync(sourceIndex);
-  const all = entriesOf(o.source);
-  const skipped = o.clean && !o.exact ? await ignoredWhole(o.source, all) : new Set<string>();
-  const entries = all.filter((e) => !skipped.has(e));
+  let index: Buffer;
+  let writtenNs: bigint;
+  let hashLen: 20 | 32;
+  let entries: string[];
+  try {
+    const sourceIndex = abs(o.source, await git(o.source, ['rev-parse', '--git-path', 'index']));
+    if (!existsSync(sourceIndex)) return { made: false, why: 'the folder it copies has no index' };
+    hashLen = (await tryGit(o.source, ['rev-parse', '--show-object-format']))?.trim() === 'sha256' ? 32 : 20;
+    // Read before the copy: a file changed after this is one git will look at again, as it should.
+    writtenNs = statSync(sourceIndex, { bigint: true }).mtimeNs;
+    index = readFileSync(sourceIndex);
+    const all = entriesOf(o.source);
+    const skipped = o.clean && !o.exact ? await ignoredWhole(o.source, all) : new Set<string>();
+    entries = all.filter((e) => !skipped.has(e));
+  } catch (err) {
+    return { made: false, why: err instanceof Error ? err.message : String(err) };
+  }
 
   await git(o.repo, ['worktree', 'add', '--no-checkout', ...o.add]);
   const giveUp = async (why: string): Promise<InstantResult> => {
@@ -143,7 +203,7 @@ export async function addInstantWorktree(o: InstantOptions): Promise<InstantResu
     const cloned = await cloneEntries(o.source, o.dir, entries);
     if (!cloned.ok) return await giveUp(cloned.error ?? 'the copy failed');
     await tidy(o.source, o.dir);
-    const taken = await takeIndex(o.source, o.dir, index, writtenNs, hashLen);
+    const taken = await takeIndex(o.dir, index, writtenNs, hashLen, o.exact);
     if (!o.exact) {
       // To its base: only what differs is written; the main folder's uncommitted and untracked work goes.
       await git(o.dir, ['reset', '--hard', '--quiet'], LONG);

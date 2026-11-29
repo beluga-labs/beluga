@@ -1105,7 +1105,8 @@ export class WorkspaceManager {
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     // An instant copy of the worktree itself (BLG-1051): as it is now, uncommitted, untracked and ignored files too.
     // An instant kind: a fork copies the worktree whole, so it's always one with its caches.
-    const forkKind = worktree ? await this.copyKind(project, opts.copy) : 'full';
+    // A code-only source (BLG-1063) has folders it never checked out: its fork is made whole, the full way.
+    const forkKind = worktree && source.copy !== 'lean' ? await this.copyKind(project, opts.copy) : 'full';
     if (forkKind === 'instant' || forkKind === 'cached') {
       const exact = !opts.at && opts.base === undefined;
       const from = exact ? (await g.git(source.path, ['rev-parse', 'HEAD'])).trim() : opts.at ? await snapshotBase(source.path, opts.at) : opts.base!;

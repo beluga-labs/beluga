@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { findMentions, replacePath } from './path-mentions.js';
+import { findMentions, replacePaths } from './path-mentions.js';
 
 /**
  * A Python virtual environment cloned from another checkout, made the new checkout's own
@@ -84,13 +84,13 @@ export async function moveVenv(venv: string, fromRoot: string, toRoot: string, p
     const bytes = await readFile(file);
     // A compiled file (a launcher, a library) can't be rewritten safely: a path of another length breaks it.
     if (bytes.includes(0)) return `${rel} is a compiled file that names the folder it was installed in`;
-    let text = bytes.toString('utf8');
+    const text = bytes.toString('utf8');
     if (Buffer.from(text, 'utf8').compare(bytes) !== 0) return `${rel} isn't text`;
-    for (const [from, to] of pairs) text = replacePath(text, from, to);
-    await writeFile(file, text);
+    await writeFile(file, replacePaths(text, pairs));
   }
   for (const link of found.links) {
-    const [from, to] = pairs.find(([a]) => link.target === a || link.target.startsWith(a + path.sep)) ?? [];
+    // Longest first, as in the files: "/private/tmp/x" before "/tmp/x".
+    const [from, to] = [...pairs].sort(([a], [b]) => b.length - a.length).find(([a]) => link.target === a || link.target.startsWith(a + path.sep)) ?? [];
     if (from === undefined || to === undefined) return `${link.rel} points into the other checkout`;
     const at = path.join(venv, ...link.rel.split('/'));
     await unlink(at);

@@ -5,8 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canClone } from '../src/workspaces/clone-tree.js';
-import { type Copier, reuseDependencies, undoReuse } from '../src/workspaces/dep-reuse.js';
-import { findMentions, mentions, replacePath } from '../src/workspaces/path-mentions.js';
+import { type Copier, reuseDependencies, scrubCopiedDeps, undoReuse } from '../src/workspaces/dep-reuse.js';
+import { findMentions, mentions, replacePath, replacePaths } from '../src/workspaces/path-mentions.js';
 import { installedAsLocked, reuseBanner, setupAfterReuse } from '../src/workspaces/setup-clone.js';
 
 /**
@@ -60,6 +60,17 @@ describe('path mentions', () => {
     expect(mentions(b('"/code/app"'), b('/code/app'))).toBe(true);
     expect(mentions(b('/code/app2/x and /code/app-old/y and /code/app.bak'), b('/code/app'))).toBe(false);
     expect(replacePath('/code/app/x /code/app2 "/code/app"', '/code/app', '/w/t')).toBe('/w/t/x /code/app2 "/w/t"');
+    // Never the tail of a longer path: /tmp/x is not in /private/tmp/x.
+    expect(mentions(b('#!/private/code/app/bin'), b('/code/app'))).toBe(false);
+    expect(mentions(b('file:///code/app/x'), b('/code/app'))).toBe(true);
+  });
+
+  it('rewrites a path written two ways (a symlinked /tmp and its /private/tmp) in one pass, each whole', () => {
+    const pairs: Array<[string, string]> = [
+      ['/tmp/x', '/w/t'],
+      ['/private/tmp/x', '/w/t'],
+    ];
+    expect(replacePaths('#!/private/tmp/x/.venv/bin/python\nhome /tmp/x/src and /tmp/xy', pairs)).toBe('#!/w/t/.venv/bin/python\nhome /w/t/src and /tmp/xy');
   });
 
   it('finds a path in big files, split across what is read at once, and links pointing in', async () => {
@@ -67,7 +78,8 @@ describe('path mentions', () => {
     const root = '/Users/someone/Projects/game';
     // The path straddles the first megabyte.
     const big = Buffer.alloc(1024 * 1024 + 64, 0x61);
-    Buffer.from(`${root}/x`).copy(big, 1024 * 1024 - 10);
+    // After a space (a whole path), straddling the end of the first megabyte.
+    Buffer.from(` ${root}/x`).copy(big, 1024 * 1024 - 11);
     write(path.join(d, 'a', 'big.bin'), big);
     write(path.join(d, 'a', 'end.txt'), `ends with ${root}`);
     write(path.join(d, 'a', 'other.txt'), `${root}2/x and ${root}-old`);
@@ -208,6 +220,18 @@ describe('node_modules reused from a checkout with the same lockfile', () => {
     expect(result.reused[0]?.from).toBe(other);
     await undoReuse(ws, result.reused);
     expect(existsSync(path.join(ws, 'node_modules'))).toBe(false);
+  });
+
+  it('takes out of a copy’s own node_modules anything that names another checkout, and keeps the rest', async () => {
+    const [main, ws] = [tmp(), tmp()];
+    npmPkg(ws);
+    write(path.join(ws, 'packages', 'ui', 'package-lock.json'), LOCK);
+    write(path.join(ws, 'packages', 'ui', 'node_modules', 'x', 'link.json'), JSON.stringify({ to: `${main}/packages/ui` }));
+    expect(await scrubCopiedDeps(ws, [main, ws])).toEqual(['packages/ui/node_modules']);
+    expect(existsSync(path.join(ws, 'packages', 'ui', 'node_modules'))).toBe(false);
+    expect(existsSync(path.join(ws, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
+    // Its caches went with the check.
+    expect(existsSync(path.join(ws, 'node_modules', '.vite'))).toBe(false);
   });
 
   it('copies nothing where the disk can’t clone', async () => {

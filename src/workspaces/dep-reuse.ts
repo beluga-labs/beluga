@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { type CloneResult, LEAVE_OUT_DEPTH, canClone, cloneEntries } from './clone-tree.js';
 import { findMentions } from './path-mentions.js';
 import { installedAsLocked } from './setup-clone.js';
@@ -142,7 +143,7 @@ const APP_BUILD = /^(.*?\/(?:android\/(?:\.cxx|build|\.gradle|\.externalNativeBu
  * or install there): app builds that do are dropped; anything else that does means → why not.
  */
 async function namesCheckout(dir: string, folders: readonly string[], checkouts: readonly string[]): Promise<string | undefined> {
-  const roots = [...new Set(checkouts.flatMap((c) => [c, realOr(c)]))];
+  const roots = [...new Set(checkouts.flatMap(spellingsOf))];
   for (const f of folders) {
     const m = await findMentions(join(dir, f), roots);
     const drop = new Set<string>();
@@ -154,6 +155,20 @@ async function namesCheckout(dir: string, folders: readonly string[], checkouts:
     await remove(join(dir, f), [...drop]);
   }
   return undefined;
+}
+
+/**
+ * How a checkout's path is written down: as it is, resolved, in a file:// URL (a space is %20
+ * there), and on Windows with forward slashes (C:/code/app) too.
+ */
+function spellingsOf(c: string): string[] {
+  const out = [c, realOr(c)];
+  for (const p of [...out]) {
+    const url = pathToFileURL(p).pathname;
+    if (url !== p) out.push(url);
+    if (p.includes('\\')) out.push(p.replace(/\\/g, '/'));
+  }
+  return [...new Set(out)];
 }
 
 function realOr(p: string): string {
@@ -194,19 +209,26 @@ async function reuseNode(dir: string, sources: readonly string[], checkouts: rea
     const others = roots.map((r) => r.rel).filter((r) => r !== rel);
     const folders = nodeModulesOf(source, rel, others).filter((nm) => isRealDir(join(dir, path.posix.dirname(nm))) && !has(join(dir, nm)));
     if (!folders.length) continue;
-    const cloned = await copy(source, dir, folders);
-    if (!cloned.ok) {
-      passed.push(`${what} not reused: the copy failed (${cloned.error ?? 'no reason given'}), so setup installs it`);
-      continue;
+    // Whatever goes wrong from here, what was copied goes again: never anything unchecked left behind.
+    try {
+      const cloned = await copy(source, dir, folders);
+      if (!cloned.ok) {
+        await remove(dir, folders);
+        passed.push(`${what} not reused: the copy failed (${cloned.error ?? 'no reason given'}), so setup installs it`);
+        continue;
+      }
+      await dropNodeCaches(dir, folders);
+      const named = await namesCheckout(dir, folders, checkouts);
+      if (named) {
+        await remove(dir, folders);
+        passed.push(`${what} not reused: ${named}, so setup installs it`);
+        continue;
+      }
+      reused.push({ kind: 'node', at: rel, folders, because: lock.file, manager: lock.manager, from: source });
+    } catch (err) {
+      await remove(dir, folders).catch(() => undefined);
+      passed.push(`${what} not reused: ${err instanceof Error ? err.message : String(err)}, so setup installs it`);
     }
-    await dropNodeCaches(dir, folders);
-    const named = await namesCheckout(dir, folders, checkouts);
-    if (named) {
-      await remove(dir, folders);
-      passed.push(`${what} not reused: ${named}, so setup installs it`);
-      continue;
-    }
-    reused.push({ kind: 'node', at: rel, folders, because: lock.file, manager: lock.manager, from: source });
   }
   return { reused, passed };
 }
@@ -229,14 +251,15 @@ async function reusePython(dir: string, sources: readonly string[], checkouts: r
         if (!want.size || want.size !== there.size || [...want].some(([n, t]) => there.get(n) !== t)) continue;
         if (!baseInterpreterThere(join(source, venv)) || !(await clones(source))) continue;
         done.add(venv);
-        const cloned = await copy(source, dir, [venv]);
+        const cloned = await copy(source, dir, [venv]).catch((err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
         if (!cloned.ok) {
+          await remove(dir, [venv]).catch(() => undefined);
           passed.push(`${venv} not reused: the copy failed (${cloned.error ?? 'no reason given'}), so setup makes it`);
           continue;
         }
         const moved = await moveVenv(join(dir, venv), source, dir, platform).catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
         // Moved from its own checkout, it must not name any other either.
-        const why = moved ?? (await namesCheckout(dir, [venv], checkouts.filter((c) => c !== source)));
+        const why = moved ?? (await namesCheckout(dir, [venv], checkouts.filter((c) => c !== source)).catch((err: unknown) => (err instanceof Error ? err.message : String(err))));
         if (why) {
           await remove(dir, [venv]);
           passed.push(`${venv} not reused: ${why}, so setup makes it`);
@@ -272,6 +295,28 @@ export async function reuseDependencies(dir: string, sources: readonly string[],
   const node = await reuseNode(dir, others, checkouts, clones, copy);
   const python = await reusePython(dir, others, checkouts, clones, copy, platform);
   return { reused: [...node.reused, ...python.reused], passed: [...node.passed, ...python.passed] };
+}
+
+/**
+ * A copy that came with node_modules (an instant copy with caches, a fork): any of them that names
+ * another checkout of the project goes, for setup to install it again (with what's reused checked,
+ * as above). → the folders that went.
+ */
+export async function scrubCopiedDeps(dir: string, checkouts: readonly string[]): Promise<string[]> {
+  const others = checkouts.filter((c) => path.resolve(c) !== path.resolve(dir));
+  const lockRoots = foldersOf(dir).filter((rel) => NODE_LOCKS.some((l) => has(join(dir, rel, l.file))));
+  const gone: string[] = [];
+  for (const rel of lockRoots) {
+    const folders = nodeModulesOf(dir, rel, lockRoots.filter((r) => r !== rel));
+    if (!folders.length) continue;
+    await dropNodeCaches(dir, folders);
+    const named = await namesCheckout(dir, folders, others).catch(() => 'it couldn’t be checked');
+    if (named) {
+      await remove(dir, folders);
+      gone.push(...folders);
+    }
+  }
+  return gone;
 }
 
 /** Take back what was reused (setup failed with it: it runs again from scratch). */

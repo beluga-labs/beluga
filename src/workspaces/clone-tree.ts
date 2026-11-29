@@ -43,12 +43,15 @@ const devOf = (p: string): number | undefined => {
   }
 };
 
-const reflinkProbes = new Map<number, boolean>();
+/** Per disk: it clones (kept), or when it was last found not to (asked again after a while: a probe can fail once). */
+const reflinkProbes = new Map<number, true | number>();
+const PROBE_AGAIN_MS = 10 * 60_000;
 
-/** Whether `cp --reflink=always` works on the disk `dir` is on (tried once per disk). */
+/** Whether `cp --reflink=always` works on the disk `dir` is on. */
 async function reflinks(dir: string, dev: number): Promise<boolean> {
   const known = reflinkProbes.get(dev);
-  if (known !== undefined) return known;
+  if (known === true) return true;
+  if (typeof known === 'number' && Date.now() - known < PROBE_AGAIN_MS) return false;
   const at = existing(dir);
   const probe = path.join(at, `.beluga-clone-probe-${process.pid}`);
   let ok = false;
@@ -61,7 +64,7 @@ async function reflinks(dir: string, dev: number): Promise<boolean> {
     rmSync(probe, { force: true });
     rmSync(`${probe}-2`, { force: true });
   }
-  reflinkProbes.set(dev, ok);
+  reflinkProbes.set(dev, ok ? true : Date.now());
   return ok;
 }
 

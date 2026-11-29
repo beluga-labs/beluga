@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -188,6 +188,35 @@ describe.skipIf(!clones)('instant copies', () => {
     expect((await mgr.createWorktree(project().id, 'subs', 'main')).copy).toBeUndefined();
   });
 
+  it('never reaches through a symlinked node_modules, keeps tracked folders a build would leave out, and unhooks nested worktrees', async () => {
+    mgr.setCopy(project().id, 'cached');
+    // node_modules is a link to a shared store outside the project, with a cache in it.
+    const store = path.join(base, 'store');
+    write('../../store/.cache/keep.txt', 'shared');
+    symlinkSync(store, path.join(root, 'node_modules'));
+    // A committed folder that looks like a venv (a test fixture): tracked, so it's never left out.
+    write('tests/fixtures/env/pyvenv.cfg', 'home = /usr/bin\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'fixture');
+    await mgr.refresh();
+    const src = await mgr.createWorktree(project().id, 'carrier', 'main');
+    expect(src.copy).toBe('cached');
+    expect(readFileSync(path.join(store, '.cache', 'keep.txt'), 'utf8')).toBe('shared');
+    expect(readFileSync(path.join(src.path, 'tests', 'fixtures', 'env', 'pyvenv.cfg'), 'utf8')).toBe('home = /usr/bin\n');
+    // A worktree of another repository nested in it (untracked, so a fork carries it): its .git file points outside.
+    mkdirSync(path.join(src.path, 'tools', 'other'), { recursive: true });
+    writeFileSync(path.join(src.path, 'tools', 'other', '.git'), `gitdir: ${base}/elsewhere/.git/worktrees/other\n`);
+    writeFileSync(path.join(src.path, 'tools', 'other', 'x.txt'), 'x');
+    await mgr.refresh();
+    const fork = await mgr.fork(src.id, 'carrier-fork');
+    expect(fork.copy).toBe('cached');
+    expect(existsSync(path.join(fork.path, 'tests', 'fixtures', 'env', 'pyvenv.cfg'))).toBe(true);
+    expect(existsSync(path.join(fork.path, 'tools', 'other', '.git'))).toBe(false);
+    expect(readFileSync(path.join(fork.path, 'tools', 'other', 'x.txt'), 'utf8')).toBe('x');
+    // The source keeps its own.
+    expect(existsSync(path.join(src.path, 'tools', 'other', '.git'))).toBe(true);
+  });
+
   it('gives up cleanly and says why, leaving no worktree or branch behind', async () => {
     const dir = path.join(base, 'home', 'workspaces', 'nope');
     const made = await addInstantWorktree({ repo: root, dir, add: ['-b', 'beluga/nope', dir, 'main'], newBranch: 'beluga/nope', source: path.join(base, 'not-a-checkout'), exact: false }).catch((e: Error) => ({ made: false as const, why: e.message }));
@@ -210,6 +239,10 @@ describe('copy choice', () => {
     expect(await mgr.copyChoice(id)).toMatchObject({ mode: 'instant', source: 'beluga.json' });
     mgr.setCopy(id, 'auto', { inRepo: true });
     expect(JSON.parse(readFileSync(path.join(root, 'beluga.json'), 'utf8'))).toEqual({});
+    // One that isn't JSON is never written over.
+    writeFileSync(path.join(root, 'beluga.json'), '{ "scripts": { "setup": "npm ci" }, }\n');
+    expect(() => mgr.setCopy(id, 'full', { inRepo: true })).toThrow(/beluga.json isn’t valid JSON, so it wasn’t changed/);
+    expect(readFileSync(path.join(root, 'beluga.json'), 'utf8')).toBe('{ "scripts": { "setup": "npm ci" }, }\n');
     expect((await mgr.copyChoice(id)).mode).toBe('auto');
   });
 });

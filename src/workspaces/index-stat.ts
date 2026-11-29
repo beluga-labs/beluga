@@ -45,6 +45,8 @@ const EXTENDED = 0x4000;
 const STAGE = 0x3000;
 const NAME_MASK = 0x0fff;
 const SKIP_WORKTREE = 0x4000;
+/** CE_VALID: `git update-index --assume-unchanged`. */
+const ASSUME_VALID = 0x8000;
 const MODE_TYPE = 0o170000;
 const MODE_FILE = 0o100000;
 const MODE_LINK = 0o120000;
@@ -56,8 +58,9 @@ const KEPT = new Set(['TREE', 'REUC']);
 const REFUSED: Readonly<Record<string, string>> = { link: 'a split index', sdir: 'a sparse index' };
 
 interface Entry {
-  /** Where its stat fields start. */
+  /** Where its stat fields start, and its flags. */
   readonly at: number;
+  readonly flagsAt: number;
   readonly path: string;
   readonly mode: number;
   readonly staged: boolean;
@@ -127,7 +130,7 @@ function parse(buf: Buffer, hashLen: number): Parsed | Cant {
     }
     if (next > limit) return { cant: 'a cut-off index' };
     if (buf.readUInt32BE(at + 4) !== 0 || buf.readUInt32BE(at + 12) !== 0) nanos = true;
-    entries.push({ at, path: name, mode: buf.readUInt32BE(at + 24), staged: (flags & STAGE) !== 0 });
+    entries.push({ at, flagsAt, path: name, mode: buf.readUInt32BE(at + 24), staged: (flags & STAGE) !== 0 });
     before = name;
     at = next;
   }
@@ -178,6 +181,8 @@ export interface AdoptOptions {
   readonly stat: (rel: string) => FileStat | undefined;
   /** Called every so often, so a long index doesn't hold everything else up. */
   readonly pause?: () => Promise<void>;
+  /** Clear assume-unchanged marks (a new task's copy starts as a checkout would; a fork keeps them). */
+  readonly clearAssumed?: boolean;
 }
 
 const EVERY = 2000;
@@ -200,6 +205,10 @@ export async function adoptIndex(index: Buffer, opts: AdoptOptions): Promise<Ado
   let seen = 0;
   for (const e of parsed.entries) {
     if (opts.pause && ++seen % EVERY === 0) await opts.pause();
+    if (opts.clearAssumed) {
+      const flags = body.readUInt16BE(e.flagsAt);
+      if (flags & ASSUME_VALID) body.writeUInt16BE(flags & ~ASSUME_VALID, e.flagsAt);
+    }
     if (e.staged) continue;
     const mtimeNs = BigInt(body.readUInt32BE(e.at + 8)) * NS + BigInt(body.readUInt32BE(e.at + 12));
     // Changed in the second the index was written, or after: git checks such a file's content

@@ -22,7 +22,7 @@ import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
 import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
 import { isVenv, leaveOut } from '../workspaces/clone-tree.js';
 import { reuseBanner, setupAfterReuse } from '../workspaces/setup-clone.js';
-import { type ReuseResult, reuseDependencies, undoReuse } from '../workspaces/dep-reuse.js';
+import { type ReuseResult, reuseDependencies, scrubCopiedDeps, undoReuse } from '../workspaces/dep-reuse.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
 import type { SetupTools } from '../agent/types.js';
 import { buildSetupAppend } from '../agent/prompt.js';
@@ -1662,7 +1662,12 @@ export class Workbench {
     void (fresh ? Promise.resolve(none) : reuseDependencies(ws.path, sources, { checkouts }).catch(() => none)).then((reuse) => {
       if (!this.manager.find(wsId) && !existsSync(ws.path)) return void this.deps.store.dispatch({ type: 'setup', id: wsId });
       const banner = reuseBanner(reuse, name);
-      const after = setupAfterReuse(command, ws.path, reuse.reused) ?? command;
+      let after = command;
+      try {
+        after = setupAfterReuse(command, ws.path, reuse.reused) ?? command;
+      } catch {
+        // A package.json it can't read: npm's own install runs, as it would have.
+      }
       const session = this.openSession(setupId(wsId), ws, banner ? `${banner} && ${after}` : after);
       if (!session) return void this.deps.store.dispatch({ type: 'setup', id: wsId });
       this.watchExit(setupId(wsId), session, (code) => {
@@ -1674,7 +1679,9 @@ export class Workbench {
         // Never worse than without it: what was reused goes, and setup runs once more from scratch.
         if (reuse.reused.length) {
           this.deps.toast(`Setup failed in ${ws.name} with reused packages. Installing them from scratch…`);
-          void undoReuse(ws.path, reuse.reused).then(() => this.startSetup(ws, command, learn, true));
+          void undoReuse(ws.path, reuse.reused)
+            .catch(() => undefined)
+            .then(() => this.startSetup(ws, command, learn, true));
           return;
         }
         if (learn && this.deps.fixSetup) return void this.retrySetup(ws, command, code, session.backlog(), session.exited?.signal);
@@ -1782,9 +1789,13 @@ export class Workbench {
   private async copiedReady(ws: Workspace): Promise<boolean> {
     const source = (ws.forkedFrom ? this.manager.find(ws.forkedFrom)?.path : undefined) ?? ws.projectRoot;
     if (!source || !sameLockfiles(source, ws.path)) return false;
+    const { checkouts } = this.reuseSources(ws);
+    // Its node_modules came with it: any that names another checkout goes, and setup installs it again.
+    const scrubbed = await scrubCopiedDeps(ws.path, checkouts).catch(() => ['?']);
+    if (scrubbed.length) return false;
     const venvs = leaveOut(source).filter((rel) => isVenv(source, rel));
     if (!venvs.length) return true;
-    await reuseDependencies(ws.path, [source], { checkouts: this.reuseSources(ws).checkouts }).catch(() => undefined);
+    await reuseDependencies(ws.path, [source], { checkouts }).catch(() => undefined);
     return venvs.every((rel) => existsSync(path.join(ws.path, ...rel.split('/'))));
   }
 

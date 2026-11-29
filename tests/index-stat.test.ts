@@ -151,6 +151,26 @@ describe('adoptIndex', () => {
     expect(git(dir, 'status', '--porcelain').trim()).toBe('A  new.txt');
   });
 
+  it('clears the main folder’s assume-unchanged marks for a new copy, so an edit there shows (a fork keeps them)', async () => {
+    const { root } = repo();
+    git(root, 'update-index', '--assume-unchanged', 'README.md');
+    await settle(root);
+    const indexFile = path.join(root, '.git', 'index');
+    const kept = await copyOf(root);
+    if ('cant' in kept.result) throw new Error(kept.result.cant);
+    install(kept.dir, kept.result.index);
+    expect(git(kept.dir, 'ls-files', '-v', 'README.md').trim()).toBe('h README.md');
+    const dir = path.join(path.dirname(root), 'cleared');
+    git(root, 'worktree', 'add', '-q', '--no-checkout', '-b', 'cleared', dir, 'HEAD');
+    for (const e of readdirSync(root).filter((n) => n !== '.git')) execFileSync('cp', ['-R', '-P', '-p', path.join(root, e), path.join(dir, e)]);
+    const cleared = await adoptIndex(readFileSync(indexFile), { hashLen: 20, writtenNs: statSync(indexFile, { bigint: true }).mtimeNs, stat: statUnder(dir), clearAssumed: true });
+    if ('cant' in cleared) throw new Error(cleared.cant);
+    install(dir, cleared.index);
+    expect(git(dir, 'ls-files', '-v', 'README.md').trim()).toBe('H README.md');
+    writeFileSync(path.join(dir, 'README.md'), '# edited\n');
+    expect(git(dir, 'status', '--porcelain').trim()).toBe('M README.md');
+  });
+
   it('keeps what was staged in the main folder', async () => {
     const { root } = repo();
     writeFileSync(path.join(root, 'README.md'), '# staged\n');
