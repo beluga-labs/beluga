@@ -9,6 +9,8 @@ import { VOICE_MODELS, type VoiceModelId } from '@beluga/shared/voice-models.js'
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { CallAvatar } from './CallAvatar.js';
 import { useCallEngine, useCallLive, useCallUnreachable, useConversationCall, useSecond } from './use-call.js';
+import { osName, systemSettingsName } from '../lib/os-words.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
 import c from './call.module.css';
 
 /** "bob", "bob and mia", "bob, mia and 2 more". */
@@ -104,8 +106,10 @@ function DevicesButton() {
     };
   }, [engine]);
   const reload = (): void => void engine.devices().then(setDevices);
+  // Opening the menu is the click that may ask for the microphone, so Windows names the devices.
+  const open = (): void => void engine.devices(true).then(setDevices);
   const choices = (list: AudioDevices['mics'], current: string | undefined, pick: (id: string | undefined) => void): ActionItem[] => [
-    { label: 'Same as macOS', checked: !current || !list.some((d) => d.id === current), onSelect: () => pick(undefined) },
+    { label: `Same as ${osName()}`, checked: !current || !list.some((d) => d.id === current), onSelect: () => pick(undefined) },
     ...list.map((d, i) => ({ label: d.label, checked: d.id === current, ...(i === 0 ? { separate: true } : {}), onSelect: () => pick(d.id) })),
   ];
   const items: ActionItem[] = [
@@ -120,7 +124,7 @@ function DevicesButton() {
           onSelect: () => void engine.setQuiet(live.quiet !== 'on'),
         },
     devices?.canPickSpeaker === false
-      ? { label: 'Speaker', icon: 'speaker', hint: 'As set in macOS (Control Center › Sound)', disabled: true, onSelect: () => undefined }
+      ? { label: 'Speaker', icon: 'speaker', hint: keyPlatform() === 'mac' ? 'As set in macOS (Control Center › Sound)' : `As set in ${systemSettingsName()} › Sound`, disabled: true, onSelect: () => undefined }
       : {
           label: 'Speaker',
           icon: 'speaker',
@@ -133,7 +137,7 @@ function DevicesButton() {
   ];
   return (
     <ActionsDropdown items={items} align="start">
-      <button type="button" className={cx(c.control, c.controlMore)} aria-label="Microphone and Speaker" onPointerDown={reload}>
+      <button type="button" className={cx(c.control, c.controlMore)} aria-label="Microphone and Speaker" onPointerDown={open}>
         <Icon name="chevronDown" size={12} />
       </button>
     </ActionsDropdown>
