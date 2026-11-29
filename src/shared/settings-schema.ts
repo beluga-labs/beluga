@@ -27,6 +27,10 @@ export type TrustLevel = (typeof TRUST_LEVELS)[number];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
 
+/** How new chats and worktrees start (Settings › Agent): acting, planning first, or Advanced Planning (new worktrees; a new chat plans first). */
+export const START_MODES = ['act', 'plan', 'tasks'] as const;
+export type StartMode = (typeof START_MODES)[number];
+
 export { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 
 /** How many days without activity settle a chat (core/triage); 0: never. */
@@ -128,6 +132,8 @@ export const Settings = z.object({
   /** Model for new conversations (unset: Claude Code's default). */
   model: z.string().regex(/^[\w.:[\]-]{1,80}$/).optional(),
   effort: z.enum(EFFORTS).optional(),
+  /** How new chats and worktrees start; a pick on a new one's page is that one's alone. */
+  startMode: z.enum(START_MODES).catch('act').default('act'),
   /** The agent that answers when someone addresses you plainly ("@kay"); published on your peer card. Unset: Claude. */
   defaultAgent: AgentRef.optional(),
   /** A project's own default agent (by project name), over `defaultAgent` for work in that project. */

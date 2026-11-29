@@ -1,4 +1,5 @@
 import type { AgentRef } from '@beluga/protocol.js';
+import type { Effort } from '@beluga/shared/settings-schema.js';
 import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Select, type SelectOption } from '../components/Select.js';
@@ -15,6 +16,9 @@ export interface WorktreeChoice {
   readonly name: string;
   /** Its own agent (the composer's picker, BLG-446); unset: your default. */
   readonly agent?: AgentRef;
+  /** Its own model and effort, picked in its box ('auto': its agent decides); unset: Settings'. Never changes Settings. */
+  readonly model?: string;
+  readonly effort?: Effort | 'auto';
   /** Straight to main (BLG-973): its work lands on its base in the main folder as its agent finishes. Unset: your last pick in this project. */
   readonly land?: boolean;
 }

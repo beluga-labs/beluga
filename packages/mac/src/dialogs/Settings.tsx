@@ -2,7 +2,8 @@ import { baseName } from '@beluga/shared/os-path.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
-import { BRANCH_PREFIX_RE, EFFORTS, type LowPower } from '@beluga/shared/settings-schema.js';
+import { BRANCH_PREFIX_RE, EFFORTS, type LowPower, START_MODES } from '@beluga/shared/settings-schema.js';
+import { MODE_INFO } from '../chat/compose-mode.js';
 import { PR_TITLE_RULE_MAX } from '@beluga/shared/naming.js';
 import { FETCH_EVERY_CHOICES, FETCH_EVERY_DEFAULT, fetchEveryWords } from '@beluga/shared/background-fetch.js';
 import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
@@ -429,6 +430,14 @@ function AgentPane() {
         </Row>
         <Row label="Thinking effort" detail={efforts.size < EFFORTS.length ? 'Only the levels this model takes.' : undefined}>
           <Select label="Effort" value={p.effort ?? ''} onChange={(v) => void api.session.setPrefs({ effort: (v || null) as (typeof EFFORTS)[number] | null })} options={[{ value: '', label: 'Auto', description: 'Your agent decides, case by case' }, ...effortOptions.map((e) => ({ value: e, label: EFFORT_INFO[e].label, description: EFFORT_INFO[e].detail, ...(efforts.has(e) ? {} : { disabled: true }) }))]} />
+        </Row>
+        <Row label="Start new work in" detail="How every new chat and worktree starts. Pick another in the box for that one alone; a chat keeps its own mode.">
+          <Select
+            label="Start new work in"
+            value={p.startMode}
+            onChange={(v) => void api.session.setPrefs({ startMode: v })}
+            options={START_MODES.filter((m) => m !== 'tasks' || state.plans.enabled || p.startMode === 'tasks').map((m) => ({ value: m, label: MODE_INFO[m].label, description: m === 'tasks' ? `${MODE_INFO[m].hint}. A new chat plans first` : MODE_INFO[m].hint }))}
+          />
         </Row>
         <Row label="Ask before running commands" detail="Your own agent. Secrets stay blocked either way.">
           <Switch label="Self approval" on={p.selfApproval === 'ask'} onChange={(v) => void api.session.setPrefs({ selfApproval: v ? 'ask' : 'never' })} />

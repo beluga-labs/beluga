@@ -329,6 +329,8 @@ export interface Prefs {
   /** Default model for new conversations (undefined: Claude Code's default). */
   readonly model?: string;
   readonly effort?: Effort;
+  /** How new chats and worktrees start (Act, Plan First, Advanced Planning); each one keeps its own pick from there. */
+  readonly startMode: Settings['startMode'];
   /** Who answers "@you" (core/settings.ts chosenAgent; undefined: Claude). */
   readonly defaultAgent?: AgentRef;
   /** Per-project defaults over `defaultAgent`, by project name. */
@@ -799,6 +801,7 @@ export const DEFAULT_PREFS: Prefs = {
   lowPower: 'off',
   selfApproval: 'never',
   notify: NotifySchema.parse({}),
+  startMode: 'act',
   autoSetup: true,
   branchPrefix: BRANCH_PREFIX_DEFAULT,
   contextMeter: true,

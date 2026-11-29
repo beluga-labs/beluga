@@ -13,6 +13,8 @@ import { sessionBefore } from '../agent/runtime/claude/session-rewind.js';
 import { promptRef, restoreSnapshot, snapshot, snapshotAt } from '../workspaces/snapshots.js';
 import type { AgentPlace, OpenPr } from '../agent/types.js';
 import type { AgentRef } from '../protocol.js';
+import type { Effort } from '../shared/settings-schema.js';
+import { resetDraftMode } from './draft-mode.js';
 import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
 import { carriedPrompt, transcriptOf } from './agent-switch.js';
@@ -181,6 +183,12 @@ export function archivedText(m: ArchiveManifest | undefined): string {
 
 /** How long a diff worked out ahead answers a pick. */
 const AHEAD_DIFF_MS = 10_000;
+
+/** A new conversation's own model and effort, picked on its page before it was made ('auto': its agent decides). */
+export interface OwnPick {
+  readonly model?: string;
+  readonly effort?: Effort | 'auto';
+}
 
 export class WorkspaceController {
   private readonly worktreeListeners = new Set<(event: WorktreeEvent) => void>();
@@ -1103,11 +1111,14 @@ export class WorkspaceController {
   }
 
   /** Turn a draft into a real chat with your first message, then send it to Claude. */
-  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean } = {}): Promise<void> {
+  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean } & OwnPick = {}): Promise<void> {
     const title = firstMessage.replace(/\s+/g, ' ').trim().slice(0, 40);
     const ws = await this.newChat(projectId, title, inDir);
+    // Its page's mode was this chat's alone: the next new one starts as Settings says.
+    resetDraftMode(this.deps.store);
     if (!ws) return;
     const channel = `${WS_PREFIX}${ws.id}`;
+    this.keepPick(ws.id, opts);
     if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
     this.deps.askClaude(firstMessage, channel, opts.terminal && !opts.plan ? { terminal: true } : undefined);
   }
@@ -1131,8 +1142,10 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean } = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean } & OwnPick = {}): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
+    // Started from a new worktree's page (not the phone, a tool or a plan): its mode was this one's alone.
+    if (!opts.quiet) resetDraftMode(this.deps.store);
     const named = opts.name?.trim();
     const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
     const id = this.freeId(opts.id);
@@ -1145,6 +1158,7 @@ export class WorkspaceController {
     const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}) });
     if (!ws) step?.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.');
     if (!ws && shown) this.deps.store.dispatch({ type: 'clear', channel });
+    if (ws) this.keepPick(ws.id, opts);
     const tasks = Boolean(ws && opts.tasks && this.planHereOrSay(channel));
     // A plan's own conversation has no plan mode; one whose plan couldn't be made plans first.
     if (ws && !tasks && (opts.plan || opts.tasks)) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
@@ -1158,6 +1172,16 @@ export class WorkspaceController {
       else await this.renameWhenNamed(ws.id, proper);
     }
     return ws ? (this.deps.manager.find(ws.id) ?? ws) : undefined;
+  }
+
+  /**
+   * The model and effort picked on a new chat's or worktree's page: that conversation's own, over
+   * Settings' (which keepDefaults gave it). Picking there never changes Settings.
+   */
+  private keepPick(id: string, pick: OwnPick): void {
+    if (pick.model) this.deps.manager.setModel(id, pick.model);
+    if (pick.effort) this.deps.manager.setEffort(id, pick.effort === 'auto' ? null : pick.effort);
+    if (pick.model || pick.effort) this.show();
   }
 
   /** A draft plan in this conversation → whether there is one (else the toast says why). */
