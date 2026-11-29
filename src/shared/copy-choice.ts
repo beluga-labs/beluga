@@ -94,6 +94,15 @@ export function devDriveHelps(platform: string, release: string, weight: RepoWei
   return build >= DEV_DRIVE_BUILD && !submodules && weight !== undefined && !weight.canClone && costs(weight).length > 0;
 }
 
+/**
+ * Heavy enough to ask about, unprompted (BLG-1069): a full copy of a minute or more, or one that
+ * eats into the space left. Lighter costs only get the quiet line in Project Settings.
+ */
+export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>): boolean {
+  if (!choice.weight) return false;
+  return choice.fullSeconds >= LEAN_SECONDS || costs(choice.weight).some((c) => c.startsWith('it would use'));
+}
+
 /** What a project's new worktrees are, from what you chose and what's known of it (`weight`: unknown yet). */
 export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined): CopyChoice {
   const instantPossible = weight?.canClone ?? false;

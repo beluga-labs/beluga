@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { devDriveHelps, duration, fullSeconds, pickCopy } from '../src/shared/copy-choice.js';
+import { devDriveHelps, duration, fullSeconds, pickCopy, worthAsking } from '../src/shared/copy-choice.js';
 import type { RepoWeight } from '../src/shared/worktree-copy.js';
 
 /**
@@ -96,5 +96,15 @@ describe('devDriveHelps (BLG-1062)', () => {
     expect(devDriveHelps('win32', '10.0.22631', { ...heavy, canClone: true }, false)).toBe(false);
     expect(devDriveHelps('win32', '10.0.22631', weight({ canClone: false }), false)).toBe(false);
     expect(devDriveHelps('win32', '10.0.22631', undefined, false)).toBe(false);
+  });
+});
+
+describe('worthAsking (BLG-1069)', () => {
+  it('asks unprompted only for a heavy project: a minute or more, or tight on space', () => {
+    expect(worthAsking(pickCopy('auto', 'default', weight({ trackedBytes: 15 * GB, trackedFiles: 200_000, canClone: false })))).toBe(true);
+    expect(worthAsking(pickCopy('auto', 'default', weight({ trackedBytes: 2 * GB, trackedFiles: 5_000, freeBytes: 12 * GB, canClone: false })))).toBe(true);
+    // A 1.2 GB web monorepo: quick enough, no question (Project Settings still says it).
+    expect(worthAsking(pickCopy('auto', 'default', weight({ trackedBytes: 1.2 * GB, trackedFiles: 30_000, canClone: false })))).toBe(false);
+    expect(worthAsking(pickCopy('auto', 'default', undefined))).toBe(false);
   });
 });

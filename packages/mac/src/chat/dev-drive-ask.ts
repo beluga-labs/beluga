@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { worthAsking } from '@beluga/shared/copy-choice.js';
 import { openSheet } from '../lib/sheets.js';
 import { useCopyChoice } from './CopyField.js';
 
@@ -14,14 +15,15 @@ const asked = (): string[] => {
 };
 
 /**
- * Ask once (BLG-1069): the first time a heavy project's home opens on Windows, where a Dev Drive
- * would make its worktrees instant and nobody has picked how its worktrees are made yet, What's a
+ * Ask once (BLG-1069): the first time a heavy project's home opens on Windows (a full copy of a
+ * minute or more, or tight on space), where a Dev Drive would make its worktrees instant and
+ * nobody has picked how its worktrees are made yet, What's a
  * Dev Drive? opens by itself with the three ways (a Dev Drive, Work in the Main Folder, Keep
  * Separate Copies). Never again for that project, whatever was picked.
  */
 export function useAskDevDriveOnce(projectId: string | undefined): void {
   const choice = useCopyChoice(projectId);
-  const due = Boolean(projectId && choice?.devDriveHelps && choice.mode === 'auto' && choice.source === 'default');
+  const due = Boolean(projectId && choice?.devDriveHelps && choice.mode === 'auto' && choice.source === 'default' && worthAsking(choice));
   useEffect(() => {
     if (!due || !projectId || asked().includes(projectId)) return;
     try {
