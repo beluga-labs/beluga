@@ -7,7 +7,7 @@ import type { Actor, ExternalActor, Issue } from '../board/model.js';
 import type { BoardWork } from '../board/work.js';
 import type { CombineResult } from '../../workspaces/git.js';
 import type { Intent } from '../intents.js';
-import type { LogItem, Store } from '../store.js';
+import { type LogItem, type Store, isRunning } from '../store.js';
 import type { WorkspaceController } from '../workspace-controller.js';
 import { ApplyError, applyDraft } from './apply.js';
 import { coherenceWarnings, warningsText } from './coherence.js';
@@ -100,6 +100,9 @@ export function chatRunsOn(chat: Pick<Workspace, 'agent' | 'model'>, pick: Agent
   if (pick?.model) return chat.model === pick.model;
   return !(chat.model && was?.runtime === pick?.runtime && was?.model === chat.model);
 }
+
+/** How long a send-back's answer is watched for. */
+const SEND_BACK_WATCH_MS = 6 * 60 * 60_000;
 
 /** Whether this Mac runs `agent`'s runtime, as the agent pickers know it (none listed yet: assumed). */
 function runsHere(runtimes: readonly RuntimeChoice[], agent: AgentRef): boolean {
@@ -459,8 +462,34 @@ export class PlansWork {
     const text = note.trim();
     if (!text) throw new Error('Say what’s missing');
     this.plans.note(id, 'failed', `sent “${m.title}” back: ${text}`, this.me());
-    this.deps.askClaude(`Milestone “${m.title}” isn't done yet: ${text}\n\nAdd the tasks that fix it to this milestone with plan_update (the user approves them), or tell me what you need.`, plan.home, true);
+    const requestId = this.deps.askClaude(`Milestone “${m.title}” isn't done yet: ${text}\n\nAdd the tasks that fix it to this milestone with plan_update (the user approves them), or tell me what you need.`, plan.home, true);
+    // Whether the plan's agent took it is in the plan's activity, so a send-back never sits unanswered unseen.
+    if (typeof requestId === 'string') this.followSendBack(id, m.title, requestId);
+    else this.plans.note(id, 'problem', `Couldn’t send “${m.title}” back to the plan’s agent: tell it in the plan’s conversation`, this.me());
     return this.plans.need(id);
+  }
+
+  /** Notes in the plan's activity how the plan's agent took a send-back: its run answered, or why it didn't. */
+  private followSendBack(id: string, title: string, requestId: string): void {
+    const store = this.deps.store;
+    let stop = (): void => undefined;
+    const look = (): void => {
+      const card = store.getState().log.find((i): i is Extract<LogItem, { type: 'agent' }> => i.type === 'agent' && i.requestId === requestId);
+      if (!card || isRunning(card.status)) return;
+      stop();
+      if (card.status === 'error' || card.status === 'interrupted') this.plans.note(id, 'problem', `The plan’s agent didn’t take “${title}” back: ${(card.text || 'its run stopped').replace(/\s+/g, ' ').trim().slice(0, 300)}. Send it back again, or tell it in the plan’s conversation`, this.me());
+      else this.plans.note(id, 'note', `The plan’s agent took “${title}” back`, this.me());
+    };
+    const unsubscribe = store.subscribe(look);
+    // A run that never ends (a stopped Beluga) doesn't keep this alive for good.
+    const timer = setTimeout(() => stop(), SEND_BACK_WATCH_MS);
+    timer.unref?.();
+    stop = () => {
+      unsubscribe();
+      clearTimeout(timer);
+      stop = () => undefined;
+    };
+    look();
   }
 
   /** Ask the head Claude to check a milestone again. */
