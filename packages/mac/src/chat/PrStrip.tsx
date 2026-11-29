@@ -6,6 +6,7 @@ import { CheckList } from '../dialogs/native/PullRequestSheet.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { checksSummary } from '../lib/pr-checks.js';
+import { checksShown, loadChecksFolds, saveChecksFold } from '../lib/pr-checks-fold.js';
 import { conversationCounts, openPrPage, usePrConversation } from '../pr/use-pr-conversation.js';
 import s from './pr-strip.module.css';
 
@@ -29,18 +30,23 @@ function CommentsButton({ workspaceId }: { workspaceId: string }) {
 
 /**
  * Above a worktree's conversation, while its pull request is open: the PR and its CI, live (the
- * checks open by themselves while they run or fail), and how many comments it has (they open
- * its page, BLG-514). Where the
+ * checks open by themselves while they run or fail, and a worktree remembers it when you open or
+ * close them, lib/pr-checks-fold.ts), and how many comments it has (they open its page, BLG-514). Where the
  * branch stands (Merged, Conflicts, Ready to merge) and its steps (Merge, Resolve, Archive…) are
  * at the top, in the toolbar's branch control, so there is one place to see and act on them.
  */
 export function PrStrip({ workspaceId }: { workspaceId: string }) {
   const actions = useActions();
   const pr = useApp((st) => st.prs[workspaceId]);
-  const [open, setOpen] = useState<boolean>();
+  // Bumped when a choice is kept, to draw it (the choices themselves live in lib/pr-checks-fold.ts).
+  const [, setFolded] = useState(0);
   if (!pr || pr.state !== 'OPEN') return null;
   const runs = pr.checkRuns ?? [];
-  const shown = runs.length > 0 && (open ?? (pr.checks === 'pending' || pr.checks === 'failing'));
+  const shown = runs.length > 0 && checksShown(loadChecksFolds()[workspaceId], pr.checks);
+  const toggle = () => {
+    saveChecksFold(workspaceId, { open: !shown, checks: pr.checks });
+    setFolded((n) => n + 1);
+  };
   const tone = pr.checks === 'failing' ? s.bad : pr.checks === 'passing' ? s.ok : pr.checks === 'pending' ? s.wait : undefined;
   return (
     <div className={s.strip} data-pr-strip={pr.state}>
@@ -53,7 +59,7 @@ export function PrStrip({ workspaceId }: { workspaceId: string }) {
             </button>
           </Tip>
           <CommentsButton workspaceId={workspaceId} />
-          <button type="button" className={cx(s.status, s.toggle, tone)} disabled={!runs.length} aria-expanded={shown} onClick={() => setOpen(!shown)}>
+          <button type="button" className={cx(s.status, s.toggle, tone)} disabled={!runs.length} aria-expanded={shown} onClick={toggle}>
             {pr.checks === 'pending' ? <span className={s.spinner} /> : pr.checks === 'passing' ? <Icon name="check" size={11} /> : pr.checks === 'failing' ? <Icon name="x" size={11} /> : null}
             {runs.length ? checksSummary(runs) : CHECKS[pr.checks]}
             {runs.length ? <Icon name={shown ? 'chevronUp' : 'chevronDown'} size={10} /> : null}
