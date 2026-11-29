@@ -23,6 +23,7 @@ import { ExtrasName, Row, type RowExtras } from './sidebar-parts.js';
 import type { RowColor } from '../lib/row-colors.js';
 import { triageItems } from './row-triage-actions.js';
 import { makingAs } from '../chat/CopyField.js';
+import { isInstant } from '@beluga/shared/worktree-copy.js';
 import { copyLinkItems } from './worktree-link.js';
 import { outsideLocation } from './outside-model.js';
 import { useChatSelection } from './chat-selection-view.js';
@@ -150,7 +151,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
         aria-busy
         icon={<Icon name={icon} size={14} />}
         label={ws.name}
-        detail={ws.forkedFrom ? `${ws.name}: forking ${findWorkspace(client.store.getState().projects, ws.forkedFrom)?.name ?? 'its parent'}…` : makingAs(ws) === 'instant' ? `${ws.name}: copying the main folder instantly, from ${ws.base ?? 'the latest origin'}…` : `${ws.name}: making the worktree from ${ws.base ?? 'the latest origin'}…`}
+        detail={ws.forkedFrom ? `${ws.name}: forking ${findWorkspace(client.store.getState().projects, ws.forkedFrom)?.name ?? 'its parent'}…` : isInstant(makingAs(ws)) ? `${ws.name}: copying the main folder instantly, from ${ws.base ?? 'the latest origin'}…` : `${ws.name}: making the worktree from ${ws.base ?? 'the latest origin'}…`}
         onClick={() => client.store.dispatch({ type: 'view', view: { kind: 'workspace', id: ws.id, tab: 'chat' } })}
         trailing={
           <>

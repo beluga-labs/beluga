@@ -1336,7 +1336,7 @@ export class WorkspaceController {
     // Its page is open already (you may have gone elsewhere since: you stay there).
     if (shown && ws.id === newId) this.ensureLoaded(ws.id);
     else this.open(ws.id);
-    const carried = source?.kind !== 'worktree' ? 'its conversation' : ws.copy === 'instant' ? 'its commits, uncommitted changes, caches, Scratch and conversation (an instant copy, sharing its space)' : 'its commits, uncommitted changes, Scratch and conversation';
+    const carried = source?.kind !== 'worktree' ? 'its conversation' : ws.copy === 'cached' ? 'its commits, uncommitted changes, caches, Scratch and conversation (an instant copy, sharing its space)' : 'its commits, uncommitted changes, Scratch and conversation';
     this.sayMade(`${WS_PREFIX}${ws.id}`, `Forked from “${source?.name ?? 'its parent'}” with ${carried}. “${source?.name ?? 'Its parent'}” stays as it was.`, began);
     this.deps.toast(`Forked into ${ws.name}, with the conversation so far`, 'success');
     this.created(ws, { from: id });

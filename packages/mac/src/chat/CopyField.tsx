@@ -35,12 +35,14 @@ export function useCopyChoice(projectId: string | undefined): CopyChoice | undef
 }
 
 const OPTIONS = [
-  { value: 'instant' as const, label: 'Instant copy', icon: 'bolt' as const, description: 'Cloned from the main folder in seconds, caches and all, sharing its space' },
-  { value: 'full' as const, label: 'Full copy', icon: 'branch' as const, description: 'A fresh checkout of every file, without the main folder’s caches' },
+  { value: 'instant' as const, icon: 'bolt' as const, description: 'Cloned from the main folder in seconds, sharing its space, as clean as a full copy' },
+  { value: 'cached' as const, icon: 'archive' as const, short: 'With caches', description: 'Cloned with everything git ignores too: imported assets, builds, data' },
+  { value: 'full' as const, icon: 'branch' as const, description: 'A fresh checkout of every file' },
 ];
 
 /**
- * "Copy": whether this new worktree is an instant copy of the main folder or a full one (BLG-1051).
+ * "Copy": whether this new worktree is an instant copy of the main folder (clean, or with its
+ * caches) or a full one (BLG-1051, BLG-1066).
  * Only where an instant copy can be made and matters (the project gets them, or you set how it's
  * done): elsewhere the box stays as it was. Shows what the project does (its setting, or what Automatic picked and why) and
  * can be switched for this one worktree; the project's setting stays as it is.

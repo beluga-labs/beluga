@@ -12,7 +12,9 @@ import { PROJECT_DIR } from '../shared/scratch-dir.js';
  * copy-on-write, and that folder's index is taken over with each file's stat made the copy's own
  * (index-stat.ts), so git trusts every unchanged file instead of reading it again. Then it is
  * brought to its base: only files that differ there are written, and what was uncommitted in the
- * main folder is dropped (what git ignores, the caches, stays). A fork (`exact`) keeps it all.
+ * main folder is dropped. A `clean` copy (BLG-1066) then drops what git ignores too, so it starts
+ * exactly as a full checkout would (folders that are all ignored aren't even copied); otherwise the
+ * caches stay. A fork (`exact`) keeps it all.
  *
  * Never half made: anything that goes wrong before the worktree is whole takes it away again and
  * says why, so the caller makes a full copy instead.
@@ -35,6 +37,8 @@ export interface InstantOptions {
   readonly source: string;
   /** Keep the source as it is (a fork): its index, its uncommitted and untracked files. */
   readonly exact: boolean;
+  /** Start as clean as a full checkout: nothing git ignores (not with `exact`). */
+  readonly clean?: boolean;
 }
 
 export type InstantResult = { readonly made: true; readonly files: number; readonly adopted: number } | { readonly made: false; readonly why: string };
@@ -43,6 +47,34 @@ const abs = (cwd: string, p: string): string => path.resolve(cwd, fromGit(p.trim
 
 /** What of the source is copied: everything but git's own folder and Beluga's. */
 const entriesOf = (source: string): string[] => readdirSync(source).filter((n) => n !== '.git' && n !== PROJECT_DIR);
+
+const isFolder = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** Of `entries`, the ones git ignores whole with nothing tracked in them: a clean copy doesn't take them at all. */
+async function ignoredWhole(source: string, entries: readonly string[]): Promise<Set<string>> {
+  if (!entries.length) return new Set();
+  // A handful of top-level names: on the command line. None ignored is exit code 1 (undefined here).
+  // Folders with their slash, so patterns like Library/ match them.
+  const asked = entries.map((e) => (isFolder(path.join(source, e)) ? `${e}/` : e));
+  const listed = (await tryGit(source, ['check-ignore', '-z', '--', ...asked])) ?? '';
+  const ignored = listed
+    .split('\0')
+    .filter(Boolean)
+    .map((e) => e.replace(/\/$/, ''));
+  const out = new Set<string>();
+  for (const name of ignored) {
+    // Something tracked inside (added with --force): copied, and its ignored files dropped after.
+    const tracked = await tryGit(source, ['ls-files', '-z', '--', name]);
+    if (tracked === '') out.add(name);
+  }
+  return out;
+}
 
 /** node_modules folders at the top and one level down (a workspace's packages). */
 function nodeModules(dir: string): string[] {
@@ -95,7 +127,9 @@ export async function addInstantWorktree(o: InstantOptions): Promise<InstantResu
   // Read before the copy: a file changed after this is one git will look at again, as it should.
   const writtenNs = statSync(sourceIndex, { bigint: true }).mtimeNs;
   const index = readFileSync(sourceIndex);
-  const entries = entriesOf(o.source);
+  const all = entriesOf(o.source);
+  const skipped = o.clean && !o.exact ? await ignoredWhole(o.source, all) : new Set<string>();
+  const entries = all.filter((e) => !skipped.has(e));
 
   await git(o.repo, ['worktree', 'add', '--no-checkout', ...o.add]);
   const giveUp = async (why: string): Promise<InstantResult> => {
@@ -113,7 +147,8 @@ export async function addInstantWorktree(o: InstantOptions): Promise<InstantResu
     if (!o.exact) {
       // To its base: only what differs is written; the main folder's uncommitted and untracked work goes.
       await git(o.dir, ['reset', '--hard', '--quiet'], LONG);
-      await git(o.dir, ['clean', '-fd', '--quiet'], LONG);
+      // Clean: what git ignores goes too (-x), nested repositories as well (-ff), as a checkout has none.
+      await git(o.dir, o.clean ? ['clean', '-ffdx', '--quiet'] : ['clean', '-fd', '--quiet'], LONG);
     }
     return { made: true, files: taken?.files ?? 0, adopted: taken?.adopted ?? 0 };
   } catch (err) {

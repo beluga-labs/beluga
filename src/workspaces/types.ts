@@ -129,8 +129,11 @@ export interface WorkspaceRecord {
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.
    */
   readonly landOnBase?: boolean;
-  /** Made as an instant copy of the main folder (or of the worktree it was forked from), sharing its space (BLG-1051). */
-  readonly copy?: 'instant';
+  /**
+   * Made as an instant copy of the main folder (or of the worktree it was forked from), sharing its
+   * space (BLG-1051): as clean as a full copy, or `cached` with what git ignores (BLG-1066).
+   */
+  readonly copy?: 'instant' | 'cached';
   /**
    * Remind Me Later from before BLG-770 (epoch ms): read once at start, carried into triage.json
    * (core/triage/service.ts, which keeps Remind Me Later now, per person), then cleared.
@@ -178,7 +181,7 @@ export interface Workspace extends WorkspaceRecord {
   /** Being made: its row and page show at once, while git makes the folder (see core/optimistic.ts). */
   readonly pending?: boolean;
   /** Being made as an instant or a full copy, when that was picked for it (BLG-1051); unset: as its project's setting says. */
-  readonly copying?: 'full' | 'instant';
+  readonly copying?: 'full' | 'instant' | 'cached';
 }
 
 export interface Project {

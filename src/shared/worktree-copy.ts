@@ -1,27 +1,33 @@
 /**
- * How a project's new worktrees are made (BLG-1051): a full copy (git checks every file out again)
- * or an instant copy (the main folder cloned copy-on-write, in seconds, sharing its space, with
- * what git ignores carried along). Types and words only: browser-safe, the Mac shows them.
+ * How a project's new worktrees are made (BLG-1051, BLG-1066): a full copy (git checks every file
+ * out again), an instant copy (the main folder cloned copy-on-write, in seconds, sharing its space,
+ * then made as clean as a full copy) or an instant copy with caches (what git ignores comes along
+ * too: an engine's imported assets, builds, data). Types and words only: browser-safe, the Mac shows them.
  */
 
-/** What you chose for a project: Beluga decides, or always one way. */
-export const COPY_MODES = ['auto', 'full', 'instant'] as const;
-export type CopyMode = (typeof COPY_MODES)[number];
 /** How one worktree is made. */
-export type CopyKind = 'full' | 'instant';
+export const COPY_KINDS = ['full', 'instant', 'cached'] as const;
+export type CopyKind = (typeof COPY_KINDS)[number];
+/** What you chose for a project: Beluga decides, or always one way. */
+export const COPY_MODES = ['auto', ...COPY_KINDS] as const;
+export type CopyMode = (typeof COPY_MODES)[number];
 
 export const COPY_MODE_LABEL: Readonly<Record<CopyMode, string>> = {
   auto: 'Automatic',
   full: 'Full copy',
   instant: 'Instant copy',
+  cached: 'Instant copy with caches',
 };
+
+/** Whether a worktree is (being) made as a clone of another checkout, sharing its space. */
+export const isInstant = (kind: string | undefined): kind is 'instant' | 'cached' => kind === 'instant' || kind === 'cached';
 
 /** What Beluga knows of a project's size and the disk it's on. */
 export interface RepoWeight {
   /** Files git tracks, and their size as checked out (Git LFS files at their real size). */
   readonly trackedFiles: number;
   readonly trackedBytes: number;
-  /** What else is in the main folder (caches, dependencies, builds, data), once measured. */
+  /** What else is in the main folder (caches, builds, data; not dependencies, which are reused on their own), once measured. */
   readonly ignoredBytes?: number;
   /** Space free where worktrees go. */
   readonly freeBytes: number;
@@ -54,4 +60,4 @@ export interface CopyChoice {
 }
 
 /** A per-task override: what this one worktree is made as (unset: the project's choice). */
-export const copyKindLabel = (kind: CopyKind): string => (kind === 'instant' ? 'Instant copy' : 'Full copy');
+export const copyKindLabel = (kind: CopyKind): string => COPY_MODE_LABEL[kind];

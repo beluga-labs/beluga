@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COPY_MODES } from '../shared/worktree-copy.js';
+import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
 import { EmojiSchema } from '../shared/reactions.js';
 import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, THEMES, ThreadLimitsSchema, TRUST_LEVELS } from '../shared/settings-schema.js';
@@ -61,7 +61,7 @@ import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
  */
 
 /** A worktree made as a full or an instant copy (BLG-1051). */
-const CopyKindArg = z.enum(['full', 'instant']);
+const CopyKindArg = z.enum(COPY_KINDS);
 const str = z.string().max(64_000);
 const id = z.string().min(1).max(200);
 const channel = z.string().min(1).max(200);

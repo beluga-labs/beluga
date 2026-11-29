@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { pickCopy } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
-import { COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
+import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
 import { useApi } from '../../lib/beluga.js';
 
@@ -15,9 +15,10 @@ const SOURCE: Record<CopySource, { label: string; tone: 'team' | 'mine' | 'guess
 const DETAIL: Record<CopyMode, string> = {
   auto: 'Beluga picks from its size and the space that’s free',
   full: 'A fresh checkout each time',
-  instant: 'Cloned from the main folder in seconds, sharing its space',
+  instant: 'Cloned from the main folder in seconds, sharing its space, as clean as a full copy',
+  cached: 'Cloned with everything git ignores too: imported assets, builds, data',
 };
-const ICON = { auto: 'sparkles', full: 'branch', instant: 'bolt' } as const;
+const ICON = { auto: 'sparkles', full: 'branch', instant: 'bolt', cached: 'archive' } as const;
 
 export interface CopyFields {
   readonly fields: ReactNode;
@@ -81,7 +82,7 @@ export function useCopyField(project: { readonly id: string } | undefined, team:
 
   const fields = (
     <Field label="New worktrees" htmlFor="worktree-copy" hint={hint} aside={tag()}>
-      <Popup<CopyMode> id="worktree-copy" value={picked} onChange={setMode} options={(['auto', 'full', 'instant'] as const).map((m) => ({ value: m, label: COPY_MODE_LABEL[m], description: DETAIL[m], icon: ICON[m] }))} />
+      <Popup<CopyMode> id="worktree-copy" value={picked} onChange={setMode} options={COPY_MODES.map((m) => ({ value: m, label: COPY_MODE_LABEL[m], description: DETAIL[m], icon: ICON[m] }))} />
     </Field>
   );
   return {

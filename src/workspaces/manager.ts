@@ -766,8 +766,8 @@ export class WorkspaceManager {
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     const copy = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, startPoint], newBranch: branch, from: startPoint, source: project.root, fetch: false });
     await g.excludeProjectDir(dir);
-    if (copy === 'full') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: base ?? project.base, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...(copy === 'instant' ? { copy } : {}) };
+    if (copy !== 'cached') await copyEnvFiles(project.root, dir);
+    const record: WorkspaceRecord = { id: freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: base ?? project.base, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...(copy !== 'full' ? { copy } : {}) };
     this.saveRecord(record);
     await this.refresh();
     return this.require(record.id);
@@ -869,8 +869,8 @@ export class WorkspaceManager {
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     const copy = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
     await g.excludeProjectDir(dir);
-    if (copy === 'full') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...(copy === 'instant' ? { copy } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) };
+    if (copy !== 'cached') await copyEnvFiles(project.root, dir);
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...(copy !== 'full' ? { copy } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) };
     this.saveRecord(record);
     const status = await g.status(dir, from).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
@@ -1053,7 +1053,8 @@ export class WorkspaceManager {
     const base = opts.base ?? source.base ?? project.base;
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     // An instant copy of the worktree itself (BLG-1051): as it is now, uncommitted, untracked and ignored files too.
-    if (worktree && (await this.copyKind(project, opts.copy)) === 'instant') {
+    // Any instant kind: a fork copies the worktree whole, so it's always one with its caches.
+    if (worktree && (await this.copyKind(project, opts.copy)) !== 'full') {
       const exact = !opts.at && opts.base === undefined;
       const from = exact ? (await g.git(source.path, ['rev-parse', 'HEAD'])).trim() : opts.at ? await snapshotBase(source.path, opts.at) : opts.base!;
       if (opts.base !== undefined) await g.fetchForBase(project.root, opts.base);
@@ -1062,7 +1063,7 @@ export class WorkspaceManager {
         await g.excludeProjectDir(dir);
         if (opts.at) await applySnapshot(dir, opts.at);
         await copyScratch(source.path, dir);
-        return this.recordFork(source, { id: newId, name: s, dir, branch, base, root: project.root, copy: 'instant' }, opts);
+        return this.recordFork(source, { id: newId, name: s, dir, branch, base, root: project.root, copy: 'cached' }, opts);
       }
     }
     // As it is now, uncommitted work too (`opts.base`: from there instead, e.g. the latest origin).
@@ -1076,15 +1077,15 @@ export class WorkspaceManager {
       await g.excludeProjectDir(dir);
       if (at) await applySnapshot(dir, at);
       if (worktree) await copyScratch(source.path, dir);
-      if (copy === 'full') await copyEnvFiles(source.kind === 'chat' ? project.root : source.path, dir);
-      return await this.recordFork(source, { id: newId, name: s, dir, branch, base, root: project.root, ...(copy === 'instant' ? { copy } : {}) }, opts);
+      if (copy !== 'cached') await copyEnvFiles(source.kind === 'chat' ? project.root : source.path, dir);
+      return await this.recordFork(source, { id: newId, name: s, dir, branch, base, root: project.root, ...(copy !== 'full' ? { copy } : {}) }, opts);
     } finally {
       if (now) await g.git(source.path, ['update-ref', '-d', ref]).catch(() => undefined);
     }
   }
 
   /** fork's record of the new worktree, its conversation (a copy of the source's, or `opts.history`) and the refreshed list. */
-  private async recordFork(source: Workspace, made: { id: string; name: string; dir: string; branch: string; base: string; root: string; copy?: CopyKind }, opts: { session?: string | null; history?: readonly unknown[] }): Promise<Workspace> {
+  private async recordFork(source: Workspace, made: { id: string; name: string; dir: string; branch: string; base: string; root: string; copy?: 'instant' | 'cached' }, opts: { session?: string | null; history?: readonly unknown[] }): Promise<Workspace> {
     const { dir, branch } = made;
     const record: WorkspaceRecord = {
       id: made.id,
@@ -1096,7 +1097,7 @@ export class WorkspaceManager {
       base: made.base,
       createdAt: Date.now(),
       forkedFrom: source.id,
-      ...(made.copy === 'instant' ? { copy: made.copy } : {}),
+      ...(made.copy ? { copy: made.copy } : {}),
       ...forkSessionOf(source, opts.session),
       envSnapshot: await envSnapshot(dir),
     };
@@ -1147,8 +1148,8 @@ export class WorkspaceManager {
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     const copy = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root });
     await g.excludeProjectDir(dir);
-    if (copy === 'full') await copyEnvFiles(project.root, dir);
-    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: from, envSnapshot: await envSnapshot(dir), ...(copy === 'instant' ? { copy } : {}) });
+    if (copy !== 'cached') await copyEnvFiles(project.root, dir);
+    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: from, envSnapshot: await envSnapshot(dir), ...(copy !== 'full' ? { copy } : {}) });
     await this.refresh();
     return { ws: this.require(id), was: source.path };
   }
@@ -1532,9 +1533,9 @@ export class WorkspaceManager {
   private async makeWorktree(project: Project, o: { dir: string; add: readonly string[]; newBranch?: string; from: string; source: string; want?: CopyKind; fetch?: boolean }): Promise<CopyKind> {
     if (o.fetch !== false) await g.fetchForBase(project.root, o.from);
     const kind = await this.copyKind(project, o.want);
-    if (kind === 'instant') {
-      const made = await addInstantWorktree({ repo: project.root, dir: o.dir, add: o.add, source: o.source, exact: false, ...(o.newBranch ? { newBranch: o.newBranch } : {}) });
-      if (made.made) return 'instant';
+    if (kind !== 'full') {
+      const made = await addInstantWorktree({ repo: project.root, dir: o.dir, add: o.add, source: o.source, exact: false, clean: kind === 'instant', ...(o.newBranch ? { newBranch: o.newBranch } : {}) });
+      if (made.made) return kind;
       console.warn(`[worktrees] instant copy of ${project.name} not made (${made.why}): making a full copy`);
     }
     const weight = await this.weights.weigh(project.root).catch(() => undefined);
@@ -1588,8 +1589,8 @@ export class WorkspaceManager {
     // A friend's or another computer's branch: an instant copy would bring this Mac's own files (.env, caches) along unasked.
     const copy = await this.makeWorktree(project, { dir, add: [dir, branch], from: branch, source: project.root, fetch: false, ...(opts.copyEnv === false ? { want: 'full' as const } : {}) });
     await g.excludeProjectDir(dir);
-    if (opts.copyEnv !== false && copy === 'full') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: freshId(), projectRoot: project.root, name: slug(name), path: dir, kind: 'worktree', branch, base: project.base, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...(copy === 'instant' ? { copy } : {}), ...extra };
+    if (opts.copyEnv !== false && copy !== 'cached') await copyEnvFiles(project.root, dir);
+    const record: WorkspaceRecord = { id: freshId(), projectRoot: project.root, name: slug(name), path: dir, kind: 'worktree', branch, base: project.base, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...(copy !== 'full' ? { copy } : {}), ...extra };
     this.saveRecord(record);
     await this.refresh();
     return this.require(record.id);

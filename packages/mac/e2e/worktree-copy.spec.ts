@@ -36,7 +36,7 @@ test('a project picks how its worktrees are made, and says why', async ({ page }
   await both(page, sheet, 'worktree-copy-auto');
 
   await field.click();
-  await page.getByRole('option', { name: /Instant copy/ }).click();
+  await page.getByRole('option', { name: /^Instant copy(?! with)/ }).click();
   await expect(sheet.getByText('Will be yours').first()).toBeVisible();
   await both(page, sheet, 'worktree-copy-instant');
   await sheet.getByRole('button', { name: 'Save' }).click();

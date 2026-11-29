@@ -1761,7 +1761,8 @@ export class Workbench {
     // Still there (not deleted while Claude looked): the list, or its folder if the list is mid-refresh.
     const setup = (): void => {
       if (!this.deps.store.getState().prefs.autoSetup || !(this.manager.find(ws.id) || existsSync(ws.path))) return;
-      if (ws.copy !== 'instant') return this.runSetup(ws.id, true, ws);
+      // Only a copy with its caches came with what the main folder installed; a clean one is set up (reusing it, BLG-1065).
+      if (ws.copy !== 'cached') return this.runSetup(ws.id, true, ws);
       void this.copiedReady(ws).then((ready) => {
         if (!ready) return this.runSetup(ws.id, true, ws);
         this.deps.toast(`${ws.name} is an instant copy with its dependencies already in it, so setup was skipped. Run it from the Inspector if you need it.`, 'info');
@@ -1773,7 +1774,7 @@ export class Workbench {
   }
 
   /**
-   * An instant copy (BLG-1051) came with what its source had installed: setup only matters when a
+   * An instant copy with caches (BLG-1051, BLG-1066) came with what its source had installed: setup only matters when a
    * lockfile in it differs from the source's (its base moved them on, or it's a fork of a worktree that did).
    * A Python venv is left out of the copy (it names the main folder): it's reused and moved over
    * (BLG-1065), and when that can't be done, setup makes it.

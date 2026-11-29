@@ -23,10 +23,13 @@ interface Kept {
 const DAY = 24 * 60 * 60_000;
 const DU_TIMEOUT = 10 * 60_000;
 
-/** Bytes in `dir` but git's own folder, at the lowest priority (du; Windows: undefined, not measured there). */
+/** Not counted with what git ignores: git's own folder, and dependencies (reused on their own, dep-reuse.ts). */
+const NOT_COUNTED = ['.git', 'node_modules', '.venv', 'venv'];
+
+/** Bytes in `dir` but git's own folder and dependencies, at the lowest priority (du; Windows: undefined, not measured there). */
 function sizeWithoutGit(dir: string): Promise<number | undefined> {
   if (process.platform === 'win32') return Promise.resolve(undefined);
-  const args = process.platform === 'darwin' ? ['-n', '19', 'du', '-sk', '-I', '.git', dir] : ['-n', '19', 'du', '-sk', '--exclude=.git', dir];
+  const args = process.platform === 'darwin' ? ['-n', '19', 'du', '-sk', ...NOT_COUNTED.flatMap((n) => ['-I', n]), dir] : ['-n', '19', 'du', '-sk', ...NOT_COUNTED.map((n) => `--exclude=${n}`), dir];
   return new Promise((resolve) => {
     execFile('nice', args, { timeout: DU_TIMEOUT, maxBuffer: 1024 * 1024 }, (_err, stdout) => {
       const kb = Number(/^(\d+)/.exec(stdout ?? '')?.[1]);

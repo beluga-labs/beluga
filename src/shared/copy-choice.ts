@@ -2,19 +2,23 @@ import { formatBytes } from './format.js';
 import type { CopyChoice, CopyMode, CopySource, RepoWeight } from './worktree-copy.js';
 
 /**
- * Which way a project's new worktrees are made (BLG-1051), and the sentence that says why. Pure.
+ * Which way a project's new worktrees are made (BLG-1051, BLG-1066), and the sentence that says
+ * why. Pure.
  *
- * Automatic makes an instant copy when the full one would cost you something you'd notice, whatever
- * the project is (a game, an engine of your own, a dataset, a monorepo): it would take about a
- * minute or more, eat into the space that's left, or leave behind a lot that git ignores (caches,
- * builds, downloaded data) to be made again. Anything smaller gets a full copy, as always: nothing
- * of the main folder's own state comes along where there's nothing to gain.
+ * Automatic makes an instant copy when a full one would cost something you'd notice, whatever the
+ * project is (a game, an engine of your own, a dataset, a monorepo): it would take 15 s or more,
+ * take a gigabyte or more of space, or eat into the space that's left. An instant copy starts as
+ * clean as a full one, so that's all it takes. It brings the caches too (an instant copy with
+ * caches) only when the main folder holds 5 GB or more that git ignores besides dependencies
+ * (an engine's imported assets, builds, data), which would take long to make again. Anything
+ * smaller gets a full copy, as always.
  */
 
 const GB = 1024 ** 3;
-/** A full copy this slow is worth avoiding. */
-export const SLOW_SECONDS = 60;
-/** What git ignores in the main folder that's worth carrying instead of making again. */
+/** A full copy you'd notice: this slow, or this big. */
+export const NOTICEABLE_SECONDS = 15;
+export const NOTICEABLE_BYTES = GB;
+/** What git ignores in the main folder (besides dependencies) that's worth carrying instead of making again. */
 export const IGNORED_WORTH = 5 * GB;
 /** A full copy that takes this share of the free space, or leaves less than this free, is too much. */
 export const SPACE_SHARE = 0.1;
@@ -42,20 +46,26 @@ export function duration(seconds: number): string {
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
-/** Why a full copy costs too much here; empty when it doesn't. */
-export function reasons(w: RepoWeight): string[] {
+/** What a full copy would cost here that you'd notice; empty when nothing. */
+export function costs(w: RepoWeight): string[] {
   const out: string[] = [];
   const secs = fullSeconds(w);
-  if (secs >= SLOW_SECONDS) out.push(`a full copy takes ${duration(secs)}`);
+  if (secs >= NOTICEABLE_SECONDS) out.push(`a full copy takes ${duration(secs)}`);
   const share = w.freeBytes > 0 ? w.trackedBytes / w.freeBytes : 1;
   if (w.trackedBytes >= SPACE_MIN && (share >= SPACE_SHARE || w.freeBytes - w.trackedBytes < SPACE_LEFT)) out.push(`it would use ${formatBytes(w.trackedBytes)} of the ${formatBytes(w.freeBytes)} free`);
-  if ((w.ignoredBytes ?? 0) >= IGNORED_WORTH) out.push(`${formatBytes(w.ignoredBytes!)} that git ignores (caches, builds, data) would have to be made again`);
+  else if (w.trackedBytes >= NOTICEABLE_BYTES) out.push(`each full copy takes ${formatBytes(w.trackedBytes)} of space`);
   return out;
+}
+
+/** The caches worth bringing along, in words; undefined when there aren't enough to matter. */
+export function cachesWorth(w: RepoWeight): string | undefined {
+  return (w.ignoredBytes ?? 0) >= IGNORED_WORTH ? `${formatBytes(w.ignoredBytes!)} of caches, builds and data that git ignores would have to be made again` : undefined;
 }
 
 const joined = (parts: readonly string[]): string => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
-const SHARES = 'An instant copy takes seconds, brings the caches along and shares its space with the main folder.';
+const CLEAN = 'An instant copy takes seconds, shares its space with the main folder and starts as clean as a full copy.';
+const CACHED = 'It takes seconds, shares its space with the main folder and brings what git ignores along, so nothing is made again.';
 
 /** What a project's new worktrees are, from what you chose and what's known of it (`weight`: unknown yet). */
 export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined): CopyChoice {
@@ -68,14 +78,16 @@ export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight 
   const cant = weight?.cantClone ?? 'this disk can’t make instant copies';
 
   if (mode === 'full') return { ...base, use: 'full', why: weight ? `Each worktree is a fresh checkout of ${size}, ${duration(secs)} each.` : 'Each worktree is a fresh checkout.' };
-  if (mode === 'instant') {
-    if (instantPossible) return { ...base, use: 'instant', why: `Each worktree is cloned from the main folder. ${SHARES}` };
-    return { ...base, use: 'full', why: `Full copies for now: ${cant}.` };
+  if (mode === 'instant' || mode === 'cached') {
+    if (!instantPossible) return { ...base, use: 'full', why: `Full copies for now: ${cant}.` };
+    return { ...base, use: mode, why: mode === 'instant' ? `Each worktree is cloned from the main folder. ${CLEAN}` : `Each worktree is cloned from the main folder with everything in it. ${CACHED}` };
   }
   if (!weight) return { ...base, use: 'full', why: 'Measuring this project. Until then each worktree is a fresh checkout.' };
-  const why = reasons(weight);
-  if (!why.length) return { ...base, use: 'full', why: `Full copy: ${size} is quick to check out (${duration(secs)}).` };
-  const reason = joined(why);
+  const cost = costs(weight);
+  const caches = cachesWorth(weight);
+  if (!cost.length && !caches) return { ...base, use: 'full', why: `Full copy: ${size} is quick to check out (${duration(secs)}).` };
+  const reason = joined([...cost, ...(caches ? [caches] : [])]);
   if (!instantPossible) return { ...base, use: 'full', why: `Full copy, although ${reason}: ${cant}.` };
-  return { ...base, use: 'instant', why: `Instant copy: this project is ${size}, ${reason}. ${SHARES}` };
+  if (caches) return { ...base, use: 'cached', why: `Instant copy with caches: this project is ${size}, ${reason}. ${CACHED}` };
+  return { ...base, use: 'instant', why: `Instant copy: this project is ${size}, ${reason}. ${CLEAN}` };
 }

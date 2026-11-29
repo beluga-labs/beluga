@@ -72,14 +72,14 @@ afterEach(() => {
 const project = () => mgr.list.find((p) => p.root === root)!;
 
 describe.skipIf(!clones)('instant copies', () => {
-  it('copies the main folder in an instant: what git ignores comes along, git reads nothing again', async () => {
-    mgr.setCopy(project().id, 'instant');
+  it('copies the main folder with its caches in an instant: what git ignores comes along, git reads nothing again', async () => {
+    mgr.setCopy(project().id, 'cached');
     // Uncommitted work in the main folder is the main folder's, never a new task's.
     write('Assets/Player.cs', 'class Player { edited in main }\n');
     write('Assets/Untracked.cs', 'new in main\n');
     const before = runs();
     const ws = await mgr.createWorktree(project().id, 'level-two', 'main');
-    expect(ws.copy).toBe('instant');
+    expect(ws.copy).toBe('cached');
     expect(readFileSync(path.join(ws.path, 'Library', 'ArtifactDB'), 'utf8')).toBe('imported assets\n');
     expect(readFileSync(path.join(ws.path, '.env'), 'utf8')).toBe('KEY=1\n');
     expect(existsSync(path.join(ws.path, 'Temp'))).toBe(false);
@@ -93,6 +93,30 @@ describe.skipIf(!clones)('instant copies', () => {
     expect(runs()).toBe(before);
     // The main folder is as it was.
     expect(git(root, 'status', '--porcelain').split('\n').filter(Boolean).sort()).toEqual([' M Assets/Player.cs', '?? Assets/Untracked.cs']);
+  });
+
+  it('makes a clean instant copy: exactly what a full checkout has, plus env files, nothing else of the main folder', async () => {
+    mgr.setCopy(project().id, 'instant');
+    write('Assets/Untracked.cs', 'new in main\n');
+    // Ignored inside a tracked folder, and a file tracked inside an ignored one (added with --force).
+    write('Assets/Art/preview.png.tmp', 'x');
+    write('.gitignore', 'Library/\nTemp/\nLogs/\n.env\nbuild/\n.venv/\n*.tmp\n');
+    write('Library/keep.txt', 'tracked though ignored\n');
+    git(root, 'add', '.gitignore');
+    git(root, 'add', '-f', 'Library/keep.txt');
+    git(root, 'commit', '-q', '-m', 'keep');
+    const before = runs();
+    const ws = await mgr.createWorktree(project().id, 'clean-one', 'main');
+    expect(ws.copy).toBe('instant');
+    expect(git(ws.path, 'status', '--porcelain')).toBe('');
+    // Nothing read again for the instant copy (a full checkout reads what it wrote in the same second).
+    expect(runs()).toBe(before);
+    const full = await mgr.createWorktree(project().id, 'full-one', 'main', { copy: 'full' });
+    const files = (dir: string) => execFileSync('find', ['.', '-path', './.git', '-prune', '-o', '-type', 'f', '-print'], { cwd: dir, encoding: 'utf8' }).split('\n').filter(Boolean).sort();
+    expect(files(ws.path)).toEqual(files(full.path));
+    expect(files(ws.path)).toContain('./Library/keep.txt');
+    expect(files(ws.path)).toContain('./.env');
+    expect(existsSync(path.join(ws.path, 'Library', 'ArtifactDB'))).toBe(false);
   });
 
   it('starts from its base when the main folder is on something else', async () => {
@@ -122,7 +146,7 @@ describe.skipIf(!clones)('instant copies', () => {
   });
 
   it('forks a worktree whole: staged, uncommitted, untracked and ignored, the source untouched', async () => {
-    mgr.setCopy(project().id, 'instant');
+    mgr.setCopy(project().id, 'cached');
     const src = await mgr.createWorktree(project().id, 'src', 'main');
     writeFileSync(path.join(src.path, 'Assets', 'Player.cs'), 'staged\n');
     git(src.path, 'add', 'Assets/Player.cs');
@@ -132,7 +156,7 @@ describe.skipIf(!clones)('instant copies', () => {
     await mgr.refresh();
     const statusBefore = git(src.path, 'status', '--porcelain');
     const fork = await mgr.fork(src.id, 'fork');
-    expect(fork.copy).toBe('instant');
+    expect(fork.copy).toBe('cached');
     expect(git(fork.path, 'status', '--porcelain')).toBe(statusBefore);
     expect(readFileSync(path.join(fork.path, 'Library', 'Cache'), 'utf8')).toBe('ignored\n');
     expect(git(fork.path, 'rev-parse', 'HEAD')).toBe(git(src.path, 'rev-parse', 'HEAD'));
