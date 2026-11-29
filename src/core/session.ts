@@ -714,6 +714,18 @@ export class Session {
    */
   private holdWhileMaking(prompt: string, channel: string, urgent: boolean, terminal: boolean, id: string | undefined): boolean {
     const ctl = this.workspaces;
+    // A task waiting for its turn in the main folder (BLG-1068): held too, with no card (it can wait for hours; its banner says so).
+    const waiting = ctl?.waitingForTurn(channel);
+    if (ctl && waiting) {
+      if (id && this.sentById.has(id)) return true;
+      const requestId = this.showAsk(prompt, channel);
+      if (id) this.sentById.set(id, requestId);
+      ctl.holdAsk(channel, {
+        go: () => void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId)),
+        drop: () => this.toast(`${waiting.name} went before it got the main folder, so your message wasn’t sent`, 'warn'),
+      });
+      return true;
+    }
     const ws = ctl?.beingMade(channel);
     if (!ctl || !ws) return false;
     if (id && this.sentById.has(id)) return true;

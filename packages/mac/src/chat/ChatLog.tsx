@@ -195,7 +195,13 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   // ...and only once the message you sent is in the chat: it shows first, the line under it (BLG-949).
   const lastMine = useMemo(() => lastMineIn(mine, selfId), [mine, selfId]);
   const sentStarting = useClaudeStarting(channel, cards, lastMine);
-  const starting = sentStarting || (startingHere && cards === 0);
+  // A task waiting for its turn in the main folder (BLG-1068): its agent doesn't start until it has it (its banner says so).
+  const waitsForTurn = useApp((st) => {
+    const id = channel.startsWith('ws:') ? channel.slice(3) : '';
+    for (const p of st.projects) for (const w of p.workspaces) if (w.id === id) return Boolean(w.turn && w.turnAt !== 'holding');
+    return false;
+  });
+  const starting = !waitsForTurn && (sentStarting || (startingHere && cards === 0));
 
   // New messages (and Claude's streaming text) keep you at the bottom if that's where you were.
   useLayoutEffect(() => {

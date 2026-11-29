@@ -1469,6 +1469,8 @@ export class WorkspaceController {
       ),
     );
     settle();
+    // A task that waited for its turn: what was written to it meanwhile won't go now.
+    if (done && ws?.turn) this.heldAsks.release(id, false);
     if (done) {
       this.deps.intend({ type: 'close_tab', id });
       // The rows its views fetched go (they're fetched again if it comes back); their scripts stay.
@@ -1672,6 +1674,7 @@ export class WorkspaceController {
       ),
     );
     settle();
+    if (done && ws?.turn) this.heldAsks.release(id, false);
     if (done) {
       this.deps.env?.forgetWorktree?.(id);
       this.loaded.delete(`${WS_PREFIX}${id}`);
@@ -2020,6 +2023,12 @@ export class WorkspaceController {
     return Boolean(ws?.turn && ws.turnAt !== 'holding' && !ws.archived);
   }
 
+  /** The task a conversation is, when it waits for its turn in the main folder (its agent mustn't run: the folder is on another branch). */
+  waitingForTurn(channel: string): Workspace | undefined {
+    const id = workspaceIdOf(channel);
+    return id !== undefined && this.waitsForTurn(id) ? this.deps.manager.find(id) : undefined;
+  }
+
   /** Whether an agent is working in a conversation now (its main folder can't change hands then). */
   private working(id: string): boolean {
     const channel = `${WS_PREFIX}${id}`;
@@ -2047,15 +2056,11 @@ export class WorkspaceController {
     if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id: ws.id, tab: 'chat' } });
     if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
     if (text) {
+      // Shown at once, as yours; no agent card while it waits (it can wait for hours: the banner says so).
       const shown = this.deps.showAsk ? this.deps.showAsk(firstMessage, channel) : undefined;
-      const holder = this.deps.manager.turnLine(ws.projectRoot).holder;
-      const step = shown ? this.deps.beforeRun?.(channel, shown, firstMessage, { tool: 'wait_turn', input: holder ? { holder: this.nameOf(holder) } : {} }) : undefined;
       this.heldAsks.hold(ws.id, {
-        go: () => {
-          if (step && !step.finish()) return;
-          this.deps.askClaude(firstMessage, channel, shown ? { shown } : undefined);
-        },
-        drop: () => step?.fail('Its task went before it got the main folder, so this wasn’t sent to its agent.'),
+        go: () => this.deps.askClaude(firstMessage, channel, shown ? { shown } : undefined),
+        drop: () => this.deps.store.dispatch({ type: 'system', channel, text: 'Its task went before it got the main folder, so this wasn’t sent to its agent.' }),
       });
     }
     // You have the main folder: it's this task's turn now.

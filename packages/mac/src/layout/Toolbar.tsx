@@ -294,7 +294,7 @@ export function Toolbar() {
             <PeopleHere wsId={ws.id} />
             {branch ? <BranchControl wsId={ws.id} branch={branch} fold={fold} /> : null}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}
-            {ws.askOnly && !planForHome(state.plans, `ws:${ws.id}`) ? (
+            {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
               <span className={s.primaryWrap}>
                 <ContinueButton wsId={ws.id} className={s.primary} />
               </span>
