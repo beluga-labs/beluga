@@ -215,6 +215,33 @@ test('your card: a title earned from your stats, and the others to wear from a l
   await expect(title).toHaveText(first!);
 });
 
+// BLG-1048: the canvas would stay blank (a GPU process restarting, a driver reset, as on Windows).
+test('a context the GPU takes back: the 3D pass starts over, then gives way to the flat one', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(e.message));
+  await openUsage(page);
+  const card = page.getByRole('region', { name: 'Your card' });
+  const lose = async (): Promise<void> => {
+    const canvas = card.locator('canvas:not([data-lost])');
+    await expect(canvas).toBeVisible();
+    await canvas.evaluate((c: HTMLCanvasElement) => {
+      c.dataset.lost = 'true';
+      c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    });
+  };
+  // Twice it gets a new canvas and draws again.
+  await lose();
+  await lose();
+  await expect(card.locator('canvas:not([data-lost])')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Your pass' })).toHaveCount(0);
+  // A third time: the flat pass, rather than an empty place.
+  await lose();
+  await expect(card.getByRole('button', { name: 'Your pass' })).toBeVisible();
+  await expect(card.locator('canvas')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('your recap: a slide at a time, keys and clicks, your title at the end', async ({ page }) => {
   await openUsage(page);
   await page.getByRole('button', { name: 'Play Your Recap' }).click();

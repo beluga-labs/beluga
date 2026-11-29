@@ -1,6 +1,12 @@
 import type { CSSProperties, ComponentType } from 'react';
 import Lanyard from './Lanyard.js';
 
+/**
+ * Why the card can't be drawn: the webview gives no WebGL (no GPU it may use), the GPU's driver
+ * won't take a shader, the GPU took the context back, or something else went wrong on the way.
+ */
+export type LanyardFailure = 'no-webgl' | 'shader' | 'context-lost' | 'error';
+
 /** Lanyard's props (Lanyard.tsx is React Bits' JavaScript, kept as published, so its types are here). */
 export interface LanyardProps {
   /** Images (URLs) on the card's faces and along its strap. */
@@ -30,6 +36,8 @@ export interface LanyardProps {
   /** A new number gives the card a small wiggle by itself (0: never). */
   readonly wiggle?: number;
   readonly intro?: boolean;
+  /** The card can't be drawn here (called once; `detail`: the driver's or the error's own words). */
+  readonly onFail?: (reason: LanyardFailure, detail?: string) => void;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
