@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ import { endedWords, runId, setupId } from '../src/core/workbench.js';
 import { ASSISTANT_TITLE, assistantChannel } from '../src/shared/assistant.js';
 import { attach, waitFor } from './helpers.js';
 import { posixSh } from '../src/terminal/pty.js';
+import { canClone } from '../src/workspaces/clone-tree.js';
 
 /** Windows' runners make worktrees and start Git Bash several times slower. */
 const SLOW = process.platform === 'win32' ? 3 : 1;
@@ -149,6 +150,42 @@ describe('setup and run scripts', () => {
     expect(kay.bench.run(ws!.id)).toBe(run); // already running: the same session
     kay.bench.stopRun(ws!.id);
     await waitFor(() => !terminals.get(runId(ws!.id))?.running, 8000);
+  }, 90_000);
+
+  it.skipIf(process.platform === 'win32')('reuses the main folder’s installed packages, and installs from scratch when setup fails with them (BLG-1065)', async () => {
+    hub = await startHub({ keys });
+    const lock = JSON.stringify({ name: 'app', lockfileVersion: 3, packages: { '': { name: 'app' }, 'node_modules/left-pad': { version: '1.3.0' } } });
+    // The first setup in a worktree with the reused packages fails (as if they didn't fit); from scratch it works.
+    const setup = 'if [ -f node_modules/left-pad/index.js ]; then echo "with the reused ones"; exit 4; fi; touch .ready';
+    const dir = repo({ 'package-lock.json': lock, 'package.json': '{"name":"app"}', '.gitignore': 'node_modules/\n', 'klaud.json': JSON.stringify({ scripts: { setup } }) });
+    // Only where the disk clones (a Mac always does; Linux on btrfs or XFS).
+    const clones = (await canClone(dir, path.join(base, 'home', 'workspaces'))).ok;
+    if (process.platform !== 'darwin' && !clones) return;
+    expect(clones).toBe(true);
+    mkdirSync(path.join(dir, 'node_modules', 'left-pad'), { recursive: true });
+    writeFileSync(path.join(dir, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
+    writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { 'node_modules/left-pad': { version: '1.3.0' } } }));
+    const kay = await solo(dir);
+    const ws = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'reuse');
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    kay.session.answerApproval('yes');
+    await waitFor(() => kay.state().setup[ws!.id]?.status === 'done', SLOW * 20_000).catch((err: unknown) => {
+      throw new Error(`${String(err)}: ${JSON.stringify({ setup: kay.state().setup[ws!.id], terminal: terminals.get(setupId(ws!.id))?.backlog().slice(-400) })}`);
+    });
+    expect(existsSync(path.join(ws!.path, '.ready'))).toBe(true);
+    // What was reused went before it ran again.
+    expect(existsSync(path.join(ws!.path, 'node_modules'))).toBe(false);
+    expect(terminals.get(setupId(ws!.id))!.backlog()).not.toContain('Reused node_modules');
+
+    // When it fits, it stays, and the terminal says where it came from.
+    rmSync(path.join(dir, 'klaud.json'));
+    kay.bench.setScript(projectOf(kay.workspaces).id, 'setup', 'test -f node_modules/left-pad/index.js && touch .ready');
+    const next = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'reuse-two');
+    await waitFor(() => kay.state().setup[next!.id]?.status === 'done', SLOW * 20_000).catch((err: unknown) => {
+      throw new Error(`${String(err)}: ${JSON.stringify({ setup: kay.state().setup[next!.id], terminal: terminals.get(setupId(next!.id))?.backlog().slice(-400) })}`);
+    });
+    expect(terminals.get(setupId(next!.id))!.backlog()).toContain('Reused node_modules from the main folder (same package-lock.json)');
+    expect(existsSync(path.join(next!.path, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
   }, 90_000);
 
   it('tells you when setup fails, and can be turned off', async () => {

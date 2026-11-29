@@ -127,20 +127,27 @@ export const isVenv = (root: string, rel: string): boolean => existsSync(path.jo
  * Folders a clone of a checkout leaves out (paths under it, "/"-separated): what only means
  * something while an app has the main folder open, and folders that wrote the main folder's own
  * path into themselves (a CMake build, a Python venv), which would build or install into the
- * main folder from the copy. Looked for at the top and one level down, where they are.
+ * main folder from the copy. Looked for down to LEAVE_OUT_DEPTH folders, as deep as dep-reuse.ts
+ * looks for venvs to bring back.
  */
 export function leaveOut(root: string): string[] {
   const out: string[] = [];
   const has = (rel: string): boolean => existsSync(path.join(root, rel));
   // Unity: Temp/ and its lock exist only while the editor has the project open; Logs/ is its log.
   if (has('ProjectSettings/ProjectVersion.txt')) out.push(...['Temp', 'Logs', 'UserSettings/Layouts'].filter(has));
-  for (const top of safeList(root)) {
-    if (top === '.git' || top === '.beluga') continue;
-    if (BAKED_IN.some((f) => has(`${top}/${f}`))) out.push(top);
-    for (const sub of safeList(path.join(root, top))) if (BAKED_IN.some((f) => has(`${top}/${sub}/${f}`))) out.push(`${top}/${sub}`);
+  let level = [''];
+  for (let depth = 0; depth < LEAVE_OUT_DEPTH; depth++) {
+    level = level.flatMap((rel) => safeList(path.join(root, rel)).filter((n) => !NOT_LOOKED_IN.has(n)).map((n) => (rel ? `${rel}/${n}` : n)));
+    for (const rel of level) if (BAKED_IN.some((f) => has(`${rel}/${f}`))) out.push(rel);
+    // What's left out isn't looked into.
+    level = level.filter((rel) => !out.includes(rel));
   }
   return [...new Set(out)];
 }
+
+/** How deep (in folders) leaveOut looks: a venv at packages/api/.venv is 3 down. */
+export const LEAVE_OUT_DEPTH = 3;
+const NOT_LOOKED_IN = new Set(['.git', '.beluga', 'node_modules', '__pycache__']);
 
 function safeList(dir: string): string[] {
   try {

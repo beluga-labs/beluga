@@ -21,7 +21,8 @@ import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
 import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
 import { isVenv, leaveOut } from '../workspaces/clone-tree.js';
-import { clonedSetup } from '../workspaces/setup-clone.js';
+import { reuseBanner, setupAfterReuse } from '../workspaces/setup-clone.js';
+import { type ReuseResult, reuseDependencies, undoReuse } from '../workspaces/dep-reuse.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
 import type { SetupTools } from '../agent/types.js';
 import { buildSetupAppend } from '../agent/prompt.js';
@@ -1630,26 +1631,55 @@ export class Workbench {
     }
   }
 
-  /** `learn`: if it fails, a small model works out the right setup once, and that runs instead. */
-  private startSetup(ws: Workspace, command: string, learn = true): void {
-    const wsId = ws.id;
-    this.closeTerminal(setupId(wsId));
-    // Its npm installs copied from a checkout that already has them (BLG-366): not from one still setting up.
+  /**
+   * Other checkouts of the worktree's project to reuse installed packages from (BLG-1065): the main
+   * folder first, then worktrees that aren't being made or set up themselves.
+   */
+  private reuseSources(ws: Workspace): { sources: string[]; checkouts: string[]; name: (dir: string) => string } {
     const setups = this.deps.store.getState().setup;
     const project = this.manager.list.find((p) => p.id === ws.projectId);
-    const sources = project ? [project.root, ...project.workspaces.filter((w) => w.id !== wsId && !w.pending && setups[w.id]?.status !== 'running').map((w) => w.path)] : [];
-    const session = this.openSession(setupId(wsId), ws, clonedSetup(command, ws.path, sources) ?? command);
-    if (!session) return;
+    const others = project ? project.workspaces.filter((w) => w.id !== ws.id && w.kind === 'worktree' && !w.pending && !w.archived && setups[w.id]?.status !== 'running') : [];
+    const sources = project?.root ? [project.root, ...others.map((w) => w.path)] : [];
+    const name = (dir: string): string => (dir === project?.root ? 'the main folder' : (others.find((w) => w.path === dir)?.name ?? path.basename(dir)));
+    // Every other checkout of it, set up or not: nothing reused may name one.
+    const checkouts = project ? [project.root, ...project.workspaces.filter((w) => w.id !== ws.id && w.kind === 'worktree' && w.path).map((w) => w.path)] : [];
+    return { sources, checkouts, name };
+  }
+
+  /**
+   * `learn`: if it fails, a small model works out the right setup once, and that runs instead.
+   * `fresh`: nothing is reused (it failed with what was: BLG-1065).
+   */
+  private startSetup(ws: Workspace, command: string, learn = true, fresh = false): void {
+    const wsId = ws.id;
+    this.closeTerminal(setupId(wsId));
+    const project = this.manager.list.find((p) => p.id === ws.projectId);
     // Quiet while it runs (the command is in its Terminal tab): one short toast when it's done.
     this.deps.store.dispatch({ type: 'setup', id: wsId, run: { status: 'running', command } });
-    this.watchExit(setupId(wsId), session, (code) => {
-      if (code === 0) {
-        this.deps.store.dispatch({ type: 'setup', id: wsId, run: { status: 'done', command } });
-        this.deps.toast(`${project?.name ?? ws.name}'s worktree is set up`, 'success');
-        return;
-      }
-      if (learn && this.deps.fixSetup) return void this.retrySetup(ws, command, code, session.backlog(), session.exited?.signal);
-      this.setupFailed(ws, command, code, session.backlog(), session.exited?.signal);
+    // Installed packages reused from a checkout that has them, so nothing is downloaded again (BLG-1065).
+    const { sources, checkouts, name } = this.reuseSources(ws);
+    const none: ReuseResult = { reused: [], passed: [] };
+    void (fresh ? Promise.resolve(none) : reuseDependencies(ws.path, sources, { checkouts }).catch(() => none)).then((reuse) => {
+      if (!this.manager.find(wsId) && !existsSync(ws.path)) return void this.deps.store.dispatch({ type: 'setup', id: wsId });
+      const banner = reuseBanner(reuse, name);
+      const after = setupAfterReuse(command, ws.path, reuse.reused) ?? command;
+      const session = this.openSession(setupId(wsId), ws, banner ? `${banner} && ${after}` : after);
+      if (!session) return void this.deps.store.dispatch({ type: 'setup', id: wsId });
+      this.watchExit(setupId(wsId), session, (code) => {
+        if (code === 0) {
+          this.deps.store.dispatch({ type: 'setup', id: wsId, run: { status: 'done', command } });
+          this.deps.toast(`${project?.name ?? ws.name}'s worktree is set up${reuse.reused.length ? ', with packages reused from another checkout' : ''}`, 'success');
+          return;
+        }
+        // Never worse than without it: what was reused goes, and setup runs once more from scratch.
+        if (reuse.reused.length) {
+          this.deps.toast(`Setup failed in ${ws.name} with reused packages. Installing them from scratch…`);
+          void undoReuse(ws.path, reuse.reused).then(() => this.startSetup(ws, command, learn, true));
+          return;
+        }
+        if (learn && this.deps.fixSetup) return void this.retrySetup(ws, command, code, session.backlog(), session.exited?.signal);
+        this.setupFailed(ws, command, code, session.backlog(), session.exited?.signal);
+      });
     });
   }
 
@@ -1731,11 +1761,11 @@ export class Workbench {
     // Still there (not deleted while Claude looked): the list, or its folder if the list is mid-refresh.
     const setup = (): void => {
       if (!this.deps.store.getState().prefs.autoSetup || !(this.manager.find(ws.id) || existsSync(ws.path))) return;
-      if (this.copiedReady(ws)) {
+      if (ws.copy !== 'instant') return this.runSetup(ws.id, true, ws);
+      void this.copiedReady(ws).then((ready) => {
+        if (!ready) return this.runSetup(ws.id, true, ws);
         this.deps.toast(`${ws.name} is an instant copy with its dependencies already in it, so setup was skipped. Run it from the Inspector if you need it.`, 'info');
-        return;
-      }
-      this.runSetup(ws.id, true, ws);
+      });
     };
     const looking = this.workOut(ws);
     if (looking) void looking.then(setup);
@@ -1744,13 +1774,17 @@ export class Workbench {
 
   /**
    * An instant copy (BLG-1051) came with what its source had installed: setup only matters when a
-   * lockfile in it differs from the source's (its base moved them on, or it's a fork of a worktree that did),
-   * or a Python venv was left out of the copy (it named the main folder) and has to be made again.
+   * lockfile in it differs from the source's (its base moved them on, or it's a fork of a worktree that did).
+   * A Python venv is left out of the copy (it names the main folder): it's reused and moved over
+   * (BLG-1065), and when that can't be done, setup makes it.
    */
-  private copiedReady(ws: Workspace): boolean {
-    if (ws.copy !== 'instant') return false;
+  private async copiedReady(ws: Workspace): Promise<boolean> {
     const source = (ws.forkedFrom ? this.manager.find(ws.forkedFrom)?.path : undefined) ?? ws.projectRoot;
-    return Boolean(source) && sameLockfiles(source, ws.path) && !leaveOut(source).some((rel) => isVenv(source, rel));
+    if (!source || !sameLockfiles(source, ws.path)) return false;
+    const venvs = leaveOut(source).filter((rel) => isVenv(source, rel));
+    if (!venvs.length) return true;
+    await reuseDependencies(ws.path, [source], { checkouts: this.reuseSources(ws).checkouts }).catch(() => undefined);
+    return venvs.every((rel) => existsSync(path.join(ws.path, ...rel.split('/'))));
   }
 
   /**
