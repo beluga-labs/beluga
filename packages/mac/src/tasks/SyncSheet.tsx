@@ -10,6 +10,7 @@ import { openExternal } from '../lib/system.js';
 import { ago } from './tasks-model.js';
 import { useBoard } from './use-tasks.js';
 import s from './SyncSheet.module.css';
+import { TrackerLogo } from './TrackerLogo.js';
 import { thisComputer } from '../lib/os-words.js';
 
 interface Team {
@@ -64,7 +65,7 @@ function ConnectForm({ projectId, name, close, onBack, was }: { projectId: strin
   return (
     <FormSheet
       title={onBack ? `Change how ${name} syncs` : `Sync ${name} with ${label}`}
-      icon="refresh"
+      mark={<TrackerLogo provider={kind} size={20} />}
       intro={<p>Issues in a {label} {words.group.toLowerCase()} show up here as tasks, and tasks made here show up in {label}. A change on either side follows to the other. The {kind === 'jira' ? 'token' : 'key'} stays on {thisComputer()}.</p>}
       submitLabel={found ? 'Connect' : kind === 'jira' ? 'Check Token' : 'Check Key'}
       canSubmit={typed && !problem && (!found || Boolean(team))}
@@ -95,8 +96,8 @@ function ConnectForm({ projectId, name, close, onBack, was }: { projectId: strin
           radio
           value={kind}
           options={[
-            { value: 'linear', label: 'Linear' },
-            { value: 'jira', label: 'Jira' },
+            { value: 'linear', label: 'Linear', mark: <TrackerLogo provider="linear" size={13} /> },
+            { value: 'jira', label: 'Jira', mark: <TrackerLogo provider="jira" size={13} /> },
           ]}
           onChange={(v) => {
             setKind(v);
@@ -216,7 +217,7 @@ function Connected({ projectId, name, sync, onChange, close }: { projectId: stri
   return (
     <FormSheet
       title={`${name} syncs with ${label}`}
-      icon="refresh"
+      mark={<TrackerLogo provider={sync.provider} size={20} />}
       intro={
         <span className={s.team}>
           {sync.workspace ? `${sync.workspace} · ` : ''}

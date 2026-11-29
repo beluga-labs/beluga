@@ -18,6 +18,7 @@ import { BoardMark, RepoStack, ShowingBoardProvider, useDeleteBoard } from './bo
 import { useTaskFileDrop } from './use-task-drop.js';
 import { revealSubTasks, setTasksPrefs, useBoard, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
 import t from './tasks.module.css';
+import { TrackerLogo } from './TrackerLogo.js';
 import g from '../components/graph/graph.module.css';
 import { TeamOffers } from '../team/Team.js';
 import { BoardPeople } from './BoardPeople.js';
@@ -325,7 +326,7 @@ function SyncPill({ sync, onClick }: { sync: ProjectSync; onClick: () => void })
   const text = sync.error?.code === 'auth' ? `${name}: needs a new key` : sync.syncing ? `${name}: syncing…` : sync.syncedAt ? `${name} · ${ago(sync.syncedAt)}` : name;
   return (
     <button type="button" className={cx(t.syncPill, sync.error && t.syncPillProblem)} onClick={onClick} title={sync.error?.message ?? `Synced with ${sync.team} in ${name}${sync.auto ? ' · Autosync on' : ''}`}>
-      <Icon name={sync.error ? 'alert' : 'refresh'} size={11} className={sync.syncing ? t.syncSpin : undefined} />
+      {sync.error ? <Icon name="alert" size={11} /> : sync.syncing ? <Icon name="refresh" size={11} className={t.syncSpin} /> : <TrackerLogo provider={sync.provider} size={12} />}
       {text}
     </button>
   );

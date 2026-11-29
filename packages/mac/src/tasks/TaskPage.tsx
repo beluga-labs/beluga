@@ -32,6 +32,7 @@ import { useSwipeBack } from './use-swipe-back.js';
 import { SwipeBackEdge } from './SwipeBackEdge.js';
 import { FixItButton, GitHubIssueProp, useInvestigated } from '../issues/task-bits.js';
 import t from './tasks.module.css';
+import { TrackerLogo } from './TrackerLogo.js';
 import { AssignedToYou, WaitingFor, WorkingOn } from '../team/Team.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
@@ -654,6 +655,7 @@ function TrackerLink({ link }: { link: NonNullable<Issue['link']> }) {
     <Prop label={name} quiet>
       <Tip label={`Open ${link.key} in ${name}`}>
         <button type="button" className={t.propValue} onClick={() => actions.openLink({ kind: 'url', url: link.url })}>
+          <TrackerLogo provider={link.provider} size={12} />
           <span className={t.mono}>{link.key}</span>
           <Icon name="external" size={11} />
         </button>
