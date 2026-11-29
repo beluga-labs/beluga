@@ -37,6 +37,8 @@ import { RepoWeights } from './repo-weight.js';
 import { SPACE_MARGIN, devDriveHelps, pickCopy } from '../shared/copy-choice.js';
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
+import { Turns } from './turns.js';
+import { type TurnOwner, cantSwitch, forgetTurn, hand } from './turns-git.js';
 import type { CopyChoice, CopyKind, CopyMode } from '../shared/worktree-copy.js';
 import { formatBytes } from '../shared/format.js';
 import { PROJECT_DIR, sentFolder } from '../shared/scratch-dir.js';
@@ -169,6 +171,8 @@ export class WorkspaceManager {
 
   /** Each project's size and disk, to pick how its worktrees are made (BLG-1051). */
   private readonly weights: RepoWeights;
+  /** Who holds each project's main folder, and who waits for it (BLG-1068). */
+  private readonly turns: Turns;
 
   /** What new branches in the project at `root` start with (its naming rule, else Settings › Workspaces; the session points this at your choice). */
   branchPrefix: (root: string) => string = () => BRANCH_PREFIX;
@@ -182,6 +186,7 @@ export class WorkspaceManager {
     this.records = migrateMainConversations(store, store.loadRecords()).records;
     this.config = store.loadConfig();
     this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
+    this.turns = new Turns(path.join(store.home, 'turns.json'));
   }
 
   get list(): readonly Project[] {
@@ -596,7 +601,12 @@ export class WorkspaceManager {
       }
       for (const rec of records) {
         // Chats in the main folder (every project chat, so far) are questions only: work happens in worktrees.
-        if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...(real(rec.path) === real(root) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+        // A turn task (BLG-1068) works there while it holds the turn, on its own branch.
+        if (rec.kind === 'chat') {
+          const at = rec.turn ? this.turns.placeOf(root, rec.id) : undefined;
+          const holds = at === 'holding';
+          workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+        }
         else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false });
       }
       await this.followPullHeads(root, workspaces);
@@ -614,7 +624,7 @@ export class WorkspaceManager {
         const now = this.records.find((r) => r.id === w.id);
         if (!now || now === records.find((r) => r.id === w.id)) return w;
         const branch = w.kind === 'worktree' || w.kind === 'main' ? (trees.find((t) => real(t.path) === real(w.path))?.branch ?? now.branch) : now.branch;
-        return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.status ? { status: w.status } : {}) };
+        return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
       return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}) };
@@ -1629,6 +1639,79 @@ export class WorkspaceManager {
     return { kind: 'full' };
   }
 
+  // ---------------------------------------------------------------- turns in the main folder (BLG-1068)
+
+  /** Whether new tasks in the project take turns in its main folder (its New worktrees setting). */
+  takesTurns(projectId: string): boolean {
+    const project = this.projects.find((p) => p.id === projectId || (p.root !== '' && p.root === projectId));
+    return Boolean(project?.root && resolveScripts(project.root, this.config.scripts?.[project.root]).copy?.mode === 'turns');
+  }
+
+  /** Who holds the project's main folder (a task's id; undefined: you), and who waits. */
+  turnLine(root: string): { holder?: string; waiting: readonly string[] } {
+    return this.turns.of(root);
+  }
+
+  /**
+   * A new task that takes turns in the project's main folder: a chat there, with a branch of its
+   * own made from `base` (fetched first when it's origin's). It joins the end of the line; it works
+   * once it holds the main folder (takeTurn).
+   */
+  async createTurnTask(projectId: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef } = {}): Promise<Workspace> {
+    const project = this.projects.find((p) => p.id === projectId || (p.root !== '' && p.root === projectId));
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    if (base !== undefined && !(await g.isCommit(project.root, base))) throw new WorkspaceError(`There's no branch called ${base}`);
+    const from = base ?? project.base;
+    await g.fetchForBase(project.root, from);
+    const s = slug(name);
+    const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
+    await g.git(project.root, ['branch', '--no-track', branch, from]);
+    const id = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : `chat-${randomUUID().slice(0, 8)}`;
+    const record: WorkspaceRecord = { id, projectRoot: project.root, name: s, path: project.root, kind: 'chat', createdAt: Date.now(), turn: { branch, base: from }, ...agentFields(opts.agent) };
+    this.saveRecord(record);
+    this.turns.join(project.root, id);
+    await this.refresh();
+    return this.require(id);
+  }
+
+  /**
+   * Give the main folder to task `id` (undefined: back to you). Whoever holds it parks their
+   * uncommitted work; it comes back exactly when they get it again. `requeue`: the one giving it
+   * up waits in line again (it still has work), rather than leaving the line.
+   */
+  async giveTurn(root: string, id: string | undefined, opts: { readonly requeue?: boolean } = {}): Promise<void> {
+    const line = this.turns.of(root);
+    if (line.holder === id) return;
+    const to = id ? this.records.find((r) => r.id === id && r.turn && r.projectRoot === root) : undefined;
+    if (id && !to?.turn) throw new WorkspaceError('That task doesn’t take turns in this main folder');
+    const owner = (task?: string): TurnOwner => (task ? { task } : { you: true });
+    await hand(root, { from: owner(line.holder), to: owner(id), ...(to?.turn ? { branch: to.turn.branch, base: to.turn.base } : {}) });
+    this.turns.give(root, id, opts.requeue === true && Boolean(line.holder) && this.records.some((r) => r.id === line.holder));
+    await this.refresh();
+  }
+
+  /**
+   * Task `id` leaves its line for good (deleted or archived): holding the main folder, it hands it
+   * to the next in line, or back to you; its parked work is forgotten (its branch stays).
+   */
+  async leaveTurn(id: string): Promise<void> {
+    const rec = this.records.find((r) => r.id === id);
+    if (!rec?.turn) return;
+    const root = rec.projectRoot;
+    const line = this.turns.of(root);
+    if (line.holder === id) await this.giveTurn(root, line.waiting.find((w) => w !== id), { requeue: false });
+    this.turns.leave(root, id);
+    await forgetTurn(root, { task: id }).catch(() => undefined);
+    // Nothing left of turns: your own work is back, so what was kept of it goes too.
+    const now = this.turns.of(root);
+    if (!now.holder && !now.waiting.length) await forgetTurn(root, { you: true }).catch(() => undefined);
+  }
+
+  /** Why the project's main folder can't change hands now (in words), if it can't. */
+  cantTakeTurn(root: string): Promise<string | undefined> {
+    return cantSwitch(root);
+  }
+
   /**
    * Bring a code-only worktree's left-out folders in (BLG-1063): a whole worktree from then on.
    */
@@ -1837,6 +1920,9 @@ export class WorkspaceManager {
   async land(id: string, message: string): Promise<LandResult> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
+    // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
+    const holder = this.turns.of(ws.projectRoot).holder;
+    if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
     await g.commitAll(ws.path, message);
     const result = await landOnto(ws.projectRoot, ws.path, ws.branch, this.mergeTarget(ws));
     await this.refresh();
@@ -1988,7 +2074,7 @@ export function normalizeRemote(url: string): string {
 }
 
 function stripLive(ws: Workspace): WorkspaceRecord {
-  const { projectId: _p, external: _e, status: _s, askOnly: _a, ...record } = ws;
+  const { projectId: _p, external: _e, status: _s, askOnly: _a, turnAt: _t, ...record } = ws;
   return record;
 }
 

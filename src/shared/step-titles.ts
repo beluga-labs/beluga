@@ -114,6 +114,11 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       const named = str(input.name) ? ` ${clip(str(input.name), 60)}` : '';
       return both(`Made the worktree${named}`, `Making the worktree${named}`);
     }
+    // Beluga's, before a task that takes turns starts (BLG-1068): waiting for the main folder.
+    case 'wait_turn': {
+      const holder = str(input.holder);
+      return both('Got the main folder', holder ? `Waiting for the main folder (${clip(holder, 40)} has it)` : 'Waiting for the main folder');
+    }
     case 'screenshot':
       return both(str(input.app) ? `Looked at ${str(input.app)}` : 'Took a screenshot', 'Taking a screenshot');
     case 'device_info':
@@ -237,6 +242,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
   check: 'task',
   cancel: 'task',
   make_worktree: 'name',
+  wait_turn: 'holder',
   write_report: 'title',
 };
 

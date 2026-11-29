@@ -768,8 +768,9 @@ export class WorkspaceController {
       cwd: ws.path,
       additionalDirectories: also,
       ...(also.length ? { alsoEdit: also } : {}),
-      // Worktrees are disposable sandboxes, so edits there don't need approval.
-      autoEdit: ws.kind === 'worktree',
+      // Worktrees are disposable sandboxes, so edits there don't need approval; so is a task's own turn in the main folder (on its branch).
+      autoEdit: ws.kind === 'worktree' || ws.turnAt === 'holding',
+      ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees.
       ...(ws.askOnly ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}) } } : {}),
       // Only a session its own runtime made: another runtime's id is never fed to this one.
@@ -1136,6 +1137,8 @@ export class WorkspaceController {
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
   async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; copy?: CopyKind } = {}): Promise<Workspace | undefined> {
+    // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
+    if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
     const named = opts.name?.trim();
     const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
@@ -1454,6 +1457,8 @@ export class WorkspaceController {
         "Couldn't archive",
         async () => {
           try {
+            // Holding the main folder (turns): it goes to the next in line, or back to you, first.
+            await this.deps.manager.leaveTurn(id);
             manifest = await this.deps.manager.archive(id, phase);
           } finally {
             phase();
@@ -1659,6 +1664,7 @@ export class WorkspaceController {
       this.act(
         "Couldn't delete",
         async () => {
+          await this.deps.manager.leaveTurn(id);
           await this.deps.manager.remove(id);
           return true;
         },
@@ -2006,6 +2012,104 @@ export class WorkspaceController {
     return id ? this.deps.manager.find(id) : undefined;
   }
 
+  // ---------------------------------------------------------------- turns in the main folder (BLG-1068)
+
+  /** A task waiting for its turn in the main folder: what's written to it waits too (holdAsk). */
+  private waitsForTurn(id: string): boolean {
+    const ws = this.deps.manager.find(id);
+    return Boolean(ws?.turn && ws.turnAt !== 'holding' && !ws.archived);
+  }
+
+  /** Whether an agent is working in a conversation now (its main folder can't change hands then). */
+  private working(id: string): boolean {
+    const channel = `${WS_PREFIX}${id}`;
+    return this.deps.store.getState().log.some((l) => l.type === 'agent' && l.channel === channel && isRunning(l.status));
+  }
+
+  private nameOf(id: string | undefined): string {
+    return id ? (this.deps.manager.find(id)?.name ?? 'A task') : 'You';
+  }
+
+  /**
+   * A new task in a project whose tasks take turns in its main folder: its own branch and row, its
+   * message shown at once and held (with a card saying it waits) until it gets the main folder,
+   * which is at once when you have it.
+   */
+  private async startTurnTask(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string }): Promise<Workspace | undefined> {
+    const text = firstMessage.trim();
+    const named = opts.name?.trim();
+    const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
+    const quick = named || (text ? slugify(text) : 'task');
+    const ws = await this.act("Couldn't start the task", () => this.deps.manager.createTurnTask(projectId, quick, opts.base, { id: this.freeId(opts.id), ...(opts.agent ? { agent: opts.agent } : {}) }), undefined, { later: true });
+    if (!ws) return undefined;
+    const channel = `${WS_PREFIX}${ws.id}`;
+    this.publish();
+    if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id: ws.id, tab: 'chat' } });
+    if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
+    if (text) {
+      const shown = this.deps.showAsk ? this.deps.showAsk(firstMessage, channel) : undefined;
+      const holder = this.deps.manager.turnLine(ws.projectRoot).holder;
+      const step = shown ? this.deps.beforeRun?.(channel, shown, firstMessage, { tool: 'wait_turn', input: holder ? { holder: this.nameOf(holder) } : {} }) : undefined;
+      this.heldAsks.hold(ws.id, {
+        go: () => {
+          if (step && !step.finish()) return;
+          this.deps.askClaude(firstMessage, channel, shown ? { shown } : undefined);
+        },
+        drop: () => step?.fail('Its task went before it got the main folder, so this wasn’t sent to its agent.'),
+      });
+    }
+    // You have the main folder: it's this task's turn now.
+    if (!this.deps.manager.turnLine(ws.projectRoot).holder) await this.takeTurn(ws.id);
+    else this.deps.toast(`${ws.name} waits for the main folder: ${this.nameOf(this.deps.manager.turnLine(ws.projectRoot).holder)} has it`, 'info');
+    if (proper) {
+      if (opts.nameLater) void this.renameWhenNamed(ws.id, proper);
+      else await this.renameWhenNamed(ws.id, proper);
+    }
+    return this.deps.manager.find(ws.id) ?? ws;
+  }
+
+  /**
+   * Give the main folder to task `id` now: whoever has it (you, or another task, which waits again)
+   * parks their uncommitted work first. Never while that one's agent works. → whether it has it.
+   */
+  async takeTurn(id: string, opts: { readonly quiet?: boolean } = {}): Promise<boolean> {
+    const ws = this.deps.manager.find(id);
+    if (!ws?.turn) return false;
+    const root = ws.projectRoot;
+    const holder = this.deps.manager.turnLine(root).holder;
+    if (holder === id) return true;
+    if (holder && this.working(holder)) {
+      this.deps.toast(`${this.nameOf(holder)}’s agent is working in the main folder. Stop it or let it finish, then give ${ws.name} its turn`, 'warn');
+      return false;
+    }
+    const done = await this.inLane(root, () => this.act("Couldn't switch the main folder", async () => (await this.deps.manager.giveTurn(root, id, { requeue: true }), true)));
+    if (!done) return false;
+    this.publish();
+    // From you: your files changed under your editor, so it says where your work went.
+    if (!opts.quiet) this.deps.toast(holder ? `${ws.name} has the main folder now, on ${ws.turn.branch}; ${this.nameOf(holder)} waits` : `${ws.name} has the main folder now, on ${ws.turn.branch}. Your own changes there are put aside and come back when it’s given back`, 'success');
+    this.heldAsks.release(id, true);
+    return true;
+  }
+
+  /**
+   * Task `id` gives the main folder back to you: its uncommitted work is parked (it comes back on
+   * its next turn) and yours comes back. Never while its agent works.
+   */
+  async giveTurnBack(id: string): Promise<boolean> {
+    const ws = this.deps.manager.find(id);
+    if (!ws?.turn || ws.turnAt !== 'holding') return false;
+    if (this.working(id)) {
+      this.deps.toast(`${ws.name}’s agent is working in the main folder. Stop it or let it finish first`, 'warn');
+      return false;
+    }
+    const root = ws.projectRoot;
+    const done = await this.inLane(root, () => this.act("Couldn't switch the main folder", async () => (await this.deps.manager.giveTurn(root, undefined, { requeue: true }), true)));
+    if (!done) return false;
+    this.publish();
+    this.deps.toast(`The main folder is yours again; ${ws.name} waits for its next turn`, 'success');
+    return true;
+  }
+
   /** A worktree whose row shows but git is still making (see newWorktree). */
   isMaking(channel: string): boolean {
     return this.beingMade(channel) !== undefined;
@@ -2023,7 +2127,8 @@ export class WorkspaceController {
    */
   holdAsk(channel: string, ask: HeldAsk): boolean {
     const id = workspaceIdOf(channel);
-    if (id === undefined || !this.ahead.making.has(id)) return false;
+    // Being made, or a task waiting for its turn in the main folder (BLG-1068): it goes when it gets it.
+    if (id === undefined || !(this.ahead.making.has(id) || this.waitsForTurn(id))) return false;
     this.heldAsks.hold(id, ask);
     return true;
   }

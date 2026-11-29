@@ -366,6 +366,10 @@ export const API = {
   'workspaces.freeSpace': args(id),
   /** A code-only worktree gets the folders it left out (BLG-1063). */
   'workspaces.fillIn': args(id),
+  /** Turns in the main folder (BLG-1068): this task gets the main folder now (whoever has it parks their work). → whether it did. */
+  'workspaces.takeTurn': args(id),
+  /** The task holding the main folder gives it back to you (its work parked for its next turn). → whether it did. */
+  'workspaces.giveTurnBack': args(id),
   // `quiet`: as for archive.
   'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
   'workspaces.commit': args(id, opt(z.string().max(2000))),

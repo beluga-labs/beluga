@@ -51,7 +51,8 @@ const OPTIONS = [
 export function CopyField({ projectId, copy, onChange }: { projectId: string; copy: CopyKind | undefined; onChange: (copy: CopyKind) => void }) {
   const choice = useCopyChoice(projectId);
   // Only where it matters: the project gets instant copies, or you chose how it's done. Elsewhere the box stays as it was.
-  if (!choice || !(choice.instantPossible || choice.leanPossible) || (choice.use === 'full' && choice.mode === 'auto' && !copy)) return null;
+  // Turns in the main folder: no worktree to pick a copy for (the box says where it works instead).
+  if (!choice || choice.turns || !(choice.instantPossible || choice.leanPossible) || (choice.use === 'full' && choice.mode === 'auto' && !copy)) return null;
   // What can be made here: instant copies where the disk clones, code only where it's worth it.
   const offered = OPTIONS.filter((o) => (o.value === 'instant' || o.value === 'cached' ? choice.instantPossible : o.value === 'lean' ? choice.leanPossible : true));
   const value = copy ?? choice.use;

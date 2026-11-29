@@ -1,5 +1,5 @@
 import type { ChatRef } from '../shared/chat-ref.js';
-import type { LeanPlace } from './lean-prompt.js';
+import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
@@ -551,6 +551,8 @@ export interface AgentPlace {
   readonly forked?: ForkedPlace;
   /** A code-only worktree (BLG-1063): the folders it leaves out, and the main folder where they are. */
   readonly lean?: LeanPlace;
+  /** A task holding its turn in the main folder (BLG-1068): its branch there. */
+  readonly turn?: TurnPlace;
 }
 
 /** What a fork brought from its owner's computer and what it left there (core/friend-share/carry.ts ForkNote). */

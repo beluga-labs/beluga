@@ -136,7 +136,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
   const now = useNow(family?.state === 'running');
   // Shared with someone (a friend, or someone from your room): a small green dot on its icon says so.
   const shared = useApp((state) => (ws.kind === 'main' ? [] : worktreeSharedWith(state, ws.id)), sameDeep);
-  const icon: IconName = ws.kind === 'chat' ? 'chat' : ws.kind === 'main' ? 'folder' : 'branch';
+  // A task taking turns in the main folder (BLG-1068) has a branch of its own, like a worktree.
+  const icon: IconName = ws.kind === 'chat' && !ws.turn ? 'chat' : ws.kind === 'main' ? 'folder' : 'branch';
   const mark = <HarnessMark ws={ws} />;
   const kindIcon = family ? <FamilyMark row={family} /> : <SharedIcon icon={icon} people={shared} />;
   // Being made: its page opens here (the core has nothing to open yet), with nothing to do on it until it's there.

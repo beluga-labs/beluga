@@ -1,5 +1,5 @@
 import { formatBytes } from './format.js';
-import type { CopyChoice, CopyMode, CopySource, RepoWeight } from './worktree-copy.js';
+import { type CopyChoice, type CopyMode, type CopySource, type RepoWeight, TURNS_WHY } from './worktree-copy.js';
 
 /**
  * Which way a project's new worktrees are made (BLG-1051, BLG-1066), and the sentence that says
@@ -106,6 +106,7 @@ export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight 
   const cant = weight?.cantClone ?? 'this disk can’t make instant copies';
 
   if (mode === 'full') return { ...base, use: 'full', why: weight ? `Each worktree is a fresh checkout of ${size}, ${duration(secs)} each.` : 'Each worktree is a fresh checkout.' };
+  if (mode === 'turns') return { ...base, use: 'full', turns: true, why: TURNS_WHY };
   if (mode === 'lean') {
     if (!lean || !weight) return { ...base, use: 'full', why: 'Full copies: nothing in this project is heavy enough to leave out.' };
     return { ...base, use: 'lean', why: `Each worktree leaves out ${listed(weight, lean.folders)}, so it’s made in seconds. ${LEAN}` };

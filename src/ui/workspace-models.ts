@@ -225,6 +225,8 @@ export function stateOf(state: AppState, ws: Workspace, frame: number, now = Dat
     return { label: `Agent working${act.startedAt ? ` ${formatDuration(now - act.startedAt)}` : ''}${extra}`, color: theme.claude, icon: spin, tone: 'claude' };
   }
   if (ws.archived) return { label: 'Archived', color: theme.muted, icon: glyph.ring, tone: 'muted' };
+  // A task taking turns in the main folder (BLG-1068): whether it has it, or its place in line.
+  if (ws.kind === 'chat' && ws.turn) return ws.turnAt === 'holding' ? { label: 'Has the main folder', color: theme.info, icon: '●', tone: 'info' } : { label: typeof ws.turnAt === 'number' ? `Waiting for the main folder · ${ws.turnAt === 1 ? 'next' : `${ws.turnAt} in line`}` : 'Waiting for the main folder', color: theme.muted, icon: '◇', tone: 'muted' };
   if (ws.kind === 'chat') return { label: act.lastTs ? `Chat · ${ago(act.lastTs, now)}` : 'New chat', color: theme.muted, icon: '◇', tone: 'muted' };
   const st = ws.status;
   // Committed here but not on its open PR (BLG-840): Merge on GitHub would leave it out, so it says so first.

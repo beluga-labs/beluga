@@ -9,6 +9,19 @@ export interface LeanPlace {
   readonly main: string;
 }
 
+/** A task's turn in the main folder (BLG-1068): the branch it works on there. */
+export interface TurnPlace {
+  readonly branch: string;
+}
+
+export function buildTurnAppend(turn: TurnPlace): string {
+  return (
+    `\n\nThis task works in the project's main folder while it's its turn, on its own branch ${turn.branch}; other tasks wait for the main folder. ` +
+    `Stay on ${turn.branch}: don't switch branches, stash, reset or clean (Beluga puts your uncommitted work aside between turns and gives it back exactly). ` +
+    `Commit your work on ${turn.branch}. Files the person keeps in the main folder that git ignores (dependencies, an engine's caches) are theirs: leave them as they are.`
+  );
+}
+
 export function buildLeanAppend(lean: LeanPlace): string {
   const list = lean.folders.map((f) => `${f}/`).join(', ');
   return (

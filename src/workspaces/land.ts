@@ -11,7 +11,9 @@ export type LandResult =
   | { readonly ok: true; readonly landed: number }
   /** `dirty`: the main folder's own changes are in files the work changes (or would be overwritten by it). */
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
-  | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
+  | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string }
+  /** A task holds the main folder (turns, BLG-1068): nothing lands until it's given back. */
+  | { readonly ok: false; readonly reason: 'turn'; readonly files: readonly string[]; readonly holder: string };
 
 /** No editor ever opens: a rebase that would ask for one takes its default message. */
 const QUIET = { GIT_EDITOR: 'true' } as const;

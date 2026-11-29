@@ -150,6 +150,8 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.deletePlan': 'mac',
   'workspaces.freeSpace': 'mac',
   'workspaces.fillIn': 'mac',
+  'workspaces.takeTurn': 'mac',
+  'workspaces.giveTurnBack': 'mac',
   'workspaces.remove': 'mac',
   'workspaces.commit': 'mac',
   'workspaces.merge': 'mac',

@@ -134,6 +134,11 @@ export interface WorkspaceRecord {
    * space (BLG-1051): as clean as a full copy, or `cached` with what git ignores (BLG-1066).
    */
   readonly copy?: 'instant' | 'cached' | 'lean';
+  /**
+   * A task that takes turns in the project's main folder (BLG-1068): a chat there with a branch of
+   * its own, made from `base`, which the main folder is switched to while it holds the turn.
+   */
+  readonly turn?: { readonly branch: string; readonly base: string };
   /** A code-only worktree's (`copy: 'lean'`, BLG-1063): the folders it leaves out, until they're brought in. */
   readonly leftOut?: readonly string[];
   /** When an instant copy's files were cloned (epoch ms): what's changed since is its own space (BLG-1058). */
@@ -182,6 +187,8 @@ export interface Workspace extends WorkspaceRecord {
    * and answer but changes nothing; work moves to a new worktree.
    */
   readonly askOnly?: boolean;
+  /** A turn task's place (BLG-1068): holding the main folder now, or waiting (1 is next). */
+  readonly turnAt?: 'holding' | number;
   /** Being made: its row and page show at once, while git makes the folder (see core/optimistic.ts). */
   readonly pending?: boolean;
   /** Being made as an instant or a full copy, when that was picked for it (BLG-1051); unset: as its project's setting says. */

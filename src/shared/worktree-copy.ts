@@ -10,7 +10,8 @@
 export const COPY_KINDS = ['full', 'instant', 'cached', 'lean'] as const;
 export type CopyKind = (typeof COPY_KINDS)[number];
 /** What you chose for a project: Beluga decides, or always one way. */
-export const COPY_MODES = ['auto', ...COPY_KINDS] as const;
+/** `turns`: no worktrees at all; tasks take turns in the main folder, one at a time (BLG-1068). */
+export const COPY_MODES = ['auto', ...COPY_KINDS, 'turns'] as const;
 export type CopyMode = (typeof COPY_MODES)[number];
 
 export const COPY_MODE_LABEL: Readonly<Record<CopyMode, string>> = {
@@ -19,6 +20,7 @@ export const COPY_MODE_LABEL: Readonly<Record<CopyMode, string>> = {
   instant: 'Instant copy',
   cached: 'Instant copy with caches',
   lean: 'Code only',
+  turns: 'Turns in the main folder',
 };
 
 /** Whether a worktree is (being) made as a clone of another checkout, sharing its space. */
@@ -53,6 +55,8 @@ export interface CopyChoice {
   readonly use: CopyKind;
   /** Whether an instant copy can be made here at all. */
   readonly instantPossible: boolean;
+  /** New tasks take turns in the main folder instead of getting worktrees (BLG-1068). */
+  readonly turns?: boolean;
   /** Whether a code-only worktree is worth it (heavy folders hold most of the project), and what it leaves out. */
   readonly leanPossible: boolean;
   readonly leanFolders: readonly string[];
@@ -73,3 +77,6 @@ export interface CopyChoice {
 
 /** A per-task override: what this one worktree is made as (unset: the project's choice). */
 export const copyKindLabel = (kind: CopyKind): string => COPY_MODE_LABEL[kind];
+
+/** What Turns in the main folder means, in a sentence (Project Settings, the new-worktree box). */
+export const TURNS_WHY = 'New tasks don’t get worktrees: each takes its turn in the main folder, on a branch of its own, while the others wait in line. Your own unsaved work there is put aside while a task has it and comes back exactly.';

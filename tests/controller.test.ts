@@ -659,3 +659,32 @@ describe('WorkspaceController', () => {
     expect(ctl.place(`ws:${a!.id}`)?.cwd).toBe(repo);
   });
 });
+
+describe('turns in the main folder (BLG-1068)', () => {
+  it('starts a task there instead of a worktree, its message going to its agent when it gets the main folder', async () => {
+    ctl.manager.setCopy(projectId(), 'turns');
+    const first = await ctl.startWorktree(projectId(), 'add jumping', async () => 'add-jumping', { name: 'jump' });
+    expect(first).toMatchObject({ kind: 'chat', path: repo, branch: 'beluga/jump', turnAt: 'holding' });
+    expect(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('beluga/jump');
+    await waitFor(() => asked.some((a) => a.channel === `ws:${first!.id}` && a.prompt === 'add jumping'), 4000);
+
+    // A second waits: its message is held until it gets the main folder.
+    const second = await ctl.startWorktree(projectId(), 'add swimming', async () => 'add-swimming', { name: 'swim' });
+    expect(second).toMatchObject({ turnAt: 1, askOnly: true });
+    expect(toasts.at(-1)).toBe('swim waits for the main folder: jump has it');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked.some((a) => a.channel === `ws:${second!.id}`)).toBe(false);
+    // What's written to it meanwhile waits too.
+    expect(ctl.holdAsk(`ws:${second!.id}`, { go: () => void asked.push({ prompt: 'later', channel: `ws:${second!.id}` }), drop: () => undefined })).toBe(true);
+
+    expect(await ctl.takeTurn(second!.id)).toBe(true);
+    expect(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('beluga/swim');
+    await waitFor(() => asked.filter((a) => a.channel === `ws:${second!.id}`).map((a) => a.prompt).join(',') === 'add swimming,later', 4000);
+    expect(ctl.manager.find(first!.id)?.turnAt).toBe(1);
+
+    // Swim gives it back: the main folder is yours, both wait.
+    expect(await ctl.giveTurnBack(second!.id)).toBe(true);
+    expect(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main');
+    expect(ctl.holdAsk(`ws:${first!.id}`, { go: () => undefined, drop: () => undefined })).toBe(true);
+  });
+});

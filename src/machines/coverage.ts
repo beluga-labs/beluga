@@ -151,6 +151,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.deletePlan': 'drive',
   'workspaces.freeSpace': 'drive',
   'workspaces.fillIn': 'drive',
+  'workspaces.takeTurn': 'drive',
+  'workspaces.giveTurnBack': 'drive',
   'workspaces.remove': 'drive',
   'workspaces.commit': 'drive',
   'workspaces.merge': 'drive',
