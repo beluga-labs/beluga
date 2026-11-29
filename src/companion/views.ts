@@ -31,7 +31,7 @@ import { COMPARE, changeText, deltaOf, formatMetric } from '../core/sentinel/met
 import type { Workspace } from '../workspaces/types.js';
 import { type MilestoneView, type PlanView as PlanProgress, type TaskView, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
 import { taskTimes } from '../core/plans/times.js';
-import { taskAgentSeen } from '../core/plans/task-agent.js';
+import { planAgentsQuiet, taskAgentSeen } from '../core/plans/task-agent.js';
 import { triageFacts } from '../core/triage/facts.js';
 import { categoryOf, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
@@ -978,6 +978,8 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
   const home = convTopic(plan.home);
   const goal = (plan.body ?? plan.draft)?.goal;
   const topic = planTopic(plan.id);
+  // Every task on the planning chat's agent: no task names it (as on the Mac).
+  const quietAgents = planAgentsQuiet(plan, progress.milestones.flatMap((m) => m.tasks), { projects: state.projects, prefs: { ...(state.prefs.projectAgents ? { projectAgents: state.prefs.projectAgents } : {}) } });
   return {
     id: clip(plan.id, 200),
     title: clip(planTitle(plan), 300),
@@ -1005,7 +1007,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
           ...(waits.length ? { blockedBy: waits.slice(0, 20).map((b) => clip(b, 200)) } : {}),
           ...(t.why ? { why: clip(plainLine(t.why, 300), 300) } : {}),
           ...timesOf(t),
-          ...taskAgentOf(plan, t, state),
+          ...(quietAgents ? {} : taskAgentOf(plan, t, state)),
         };
       }),
       ...(m.dependsOn.length ? { dependsOn: m.dependsOn.slice(0, 20).map((d) => clip(d, 200)) } : {}),

@@ -50,5 +50,28 @@ export function taskAgentSeen(
   return { ...(own ? { agent: own } : {}), ran: false };
 }
 
+/** The planning chat's agent: the worktree conversation the plan was made in (`plan.home`); none: your default agent. */
+export function homeAgent(plan: { readonly home?: string }, st: TaskAgentState): AgentRef | undefined {
+  const id = plan.home?.startsWith('ws:') ? plan.home.slice(3) : undefined;
+  return id ? workspaceAgent(st.projects.flatMap((p) => p.workspaces).find((w) => w.id === id)) : undefined;
+}
+
+const sameAgent = (a: AgentRef | undefined, b: AgentRef | undefined): boolean => (a && b ? a.runtime === b.runtime && taskAgentWords(a) === taskAgentWords(b) : !a && !b);
+
+/**
+ * Every task names the planning chat's agent (`homeAgent`): the cards would only say it again, so
+ * none of them names an agent (the canvas, the outline and the phone). One task on another agent,
+ * and they all say theirs. Tasks that are yours don't count.
+ */
+export function planAgentsQuiet(
+  plan: { readonly agent?: AgentRef; readonly projectId: string; readonly home?: string },
+  tasks: Iterable<{ readonly worktree?: string; readonly forYou?: boolean; readonly issue?: { readonly agent?: AgentRef } }>,
+  st: TaskAgentState,
+): boolean {
+  const home = homeAgent(plan, st);
+  for (const t of tasks) if (!t.forYou && !sameAgent(taskAgentSeen(plan, t, st).agent, home)) return false;
+  return true;
+}
+
 /** Its words on the card: the agent, with its model when one is known ("Claude (Haiku)"), as a plan's agents are named. */
 export const taskAgentWords = (agent: AgentRef): string => agentName(agent, { model: true });

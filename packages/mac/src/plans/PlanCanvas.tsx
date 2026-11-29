@@ -18,7 +18,7 @@ import { useGlide } from './use-glide.js';
 import { LiveDot, LockMark, TaskChatMark, TaskStateIcon } from './marks.js';
 import p from './plans.module.css';
 import c from './PlanCanvas.module.css';
-import { TaskAgentChip, useTaskAgentWords } from './TaskAgentChip.js';
+import { TaskAgentChip, usePlanAgentsQuiet, useTaskAgentWords } from './TaskAgentChip.js';
 import { t as tr } from '../i18n/index.js';
 
 /**
@@ -46,6 +46,8 @@ interface TaskData extends Record<string, unknown> {
   readonly selected: boolean;
   /** In another milestone, waiting on or waited on by the task you picked. */
   readonly linked: boolean;
+  /** Every task is on the planning chat's agent: no card names it. */
+  readonly quietAgent?: boolean;
 }
 interface MilestoneData extends Record<string, unknown> {
   readonly view: MilestoneView;
@@ -184,7 +186,8 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
   const foldKey = useMemo(() => JSON.stringify(Object.fromEntries([...folded].sort().map((id) => [id, byMs.get(id)?.milestone.title ?? '']))), [byMs, folded]);
   // How wide each milestone's task cards are (a long agent name on one widens them all), in the
   // window's language: ELK sizes them.
-  const agentWords = useTaskAgentWords();
+  const quietAgents = usePlanAgentsQuiet(view);
+  const agentWords = useTaskAgentWords(quietAgents);
   const widthKey = useMemo(
     () =>
       JSON.stringify(
@@ -362,7 +365,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
           measured: { width: at.width, height: at.height },
           draggable: false,
           ...hidden,
-          data: { view: t, ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)) },
+          data: { view: t, ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}) },
         });
       }
       const gate = laid.places.get(gateId(id));
@@ -371,7 +374,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable }: PlanCanv
       }
     }
     return out;
-  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting]);
+  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting, quietAgents]);
 
   const edges = useMemo<PlanEdge[]>(() => {
     if (!laid) return [];
@@ -547,7 +550,7 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
         <span className={p.taskKey}>{data.key ?? t.task.id}</span>
         {data.mark ? <span className={p.markChip}>{data.mark === 'added' ? 'New' : 'Changed'}</span> : null}
         <span className={p.grow} />
-        <TaskAgentChip t={t} />
+        <TaskAgentChip t={t} quiet={Boolean(data.quietAgent)} />
         <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} />
         {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}
         {t.forYou ? <Icon name="person" size={12} className={p.forYou} /> : null}
