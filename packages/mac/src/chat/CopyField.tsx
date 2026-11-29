@@ -55,7 +55,8 @@ export function CopyField({ projectId, copy, onChange }: { projectId: string; co
   // What can be made here: instant copies where the disk clones, code only where it's worth it.
   const offered = OPTIONS.filter((o) => (o.value === 'instant' || o.value === 'cached' ? choice.instantPossible : o.value === 'lean' ? choice.leanPossible : true));
   const value = copy ?? choice.use;
-  const tip = copy && copy !== choice.use ? `Just this worktree. ${choice.why} Change it for every new worktree in Project Settings.` : `${choice.why} Change it for every new worktree in Project Settings.`;
+  const devDrive = choice.devDriveHelps ? ' A Dev Drive would make instant copies here: see Project Settings.' : '';
+  const tip = copy && copy !== choice.use ? `Just this worktree. ${choice.why}${devDrive} Change it for every new worktree in Project Settings.` : `${choice.why}${devDrive} Change it for every new worktree in Project Settings.`;
   return (
     <label className={s.field}>
       <span className={s.fieldLabel}>Copy</span>

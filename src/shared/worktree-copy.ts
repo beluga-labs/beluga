@@ -58,6 +58,11 @@ export interface CopyChoice {
   readonly leanFolders: readonly string[];
   /** One sentence: what happens and why ("14 GB in 210,000 files: a full copy takes about 4 min…"). */
   readonly why: string;
+  /**
+   * On Windows 11, when the project's drive can't make instant copies and its worktrees cost
+   * something you'd notice: a Dev Drive would make them instant (BLG-1062).
+   */
+  readonly devDriveHelps?: boolean;
   /** About how long a full copy takes, and the space it takes. */
   readonly fullSeconds: number;
   readonly fullBytes: number;

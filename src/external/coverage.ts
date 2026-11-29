@@ -669,6 +669,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.setNaming': { refused: NO_TOOL },
   'projects.copyChoice': { refused: NO_TOOL },
   'projects.setCopy': { refused: NO_TOOL },
+  'projects.openDevDrive': { refused: NO_TOOL },
   'projects.myRepos': { refused: NO_TOOL },
   'revenuecat.connect': { refused: SECRET_VALUES },
   'revenuecat.disconnect': { refused: NO_TOOL },

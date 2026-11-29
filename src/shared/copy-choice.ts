@@ -81,6 +81,19 @@ const LEAN = 'Agents work on the code; the engine can’t open it. Bring the fol
 const CLEAN = 'An instant copy takes seconds, shares its space with the main folder and starts as clean as a full copy.';
 const CACHED = 'It takes seconds, shares its space with the main folder and brings what git ignores along, so nothing is made again.';
 
+/** The first Windows build with Dev Drives (Windows 11 22H2, build 22621). */
+export const DEV_DRIVE_BUILD = 22621;
+
+/**
+ * Whether a Dev Drive would make this project's worktrees instant (BLG-1062): Windows 11 with Dev
+ * Drives (`release` as os.release() says it, "10.0.22631"), a drive that can't clone, no
+ * submodules, and worktrees that cost something you'd notice.
+ */
+export function devDriveHelps(platform: string, release: string, weight: RepoWeight | undefined, submodules: boolean): boolean {
+  const build = platform === 'win32' ? Number(release.split('.')[2]) : 0;
+  return build >= DEV_DRIVE_BUILD && !submodules && weight !== undefined && !weight.canClone && costs(weight).length > 0;
+}
+
 /** What a project's new worktrees are, from what you chose and what's known of it (`weight`: unknown yet). */
 export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined): CopyChoice {
   const instantPossible = weight?.canClone ?? false;

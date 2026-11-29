@@ -469,6 +469,11 @@ export const HANDLERS = {
     await c.refresh();
     return c.manager.copyChoice(projectId);
   },
+  'projects.openDevDrive': (s, projectId) => {
+    const c = ctl(s);
+    if (!c?.manager.list.some((p) => p.id === projectId && p.root)) throw new Error('No such project');
+    return c.manager.openDevDriveSettings();
+  },
   'projects.setNaming': async (s, projectId, patch, team) => {
     const project = s.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error('No such project');

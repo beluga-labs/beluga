@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { duration, fullSeconds, pickCopy } from '../src/shared/copy-choice.js';
+import { devDriveHelps, duration, fullSeconds, pickCopy } from '../src/shared/copy-choice.js';
 import type { RepoWeight } from '../src/shared/worktree-copy.js';
 
 /**
@@ -80,5 +80,21 @@ describe('duration', () => {
     expect(duration(44)).toBe('about 40 s');
     expect(duration(250)).toBe('about 4 min');
     expect(duration(5400)).toBe('about 1.5 h');
+  });
+});
+
+describe('devDriveHelps (BLG-1062)', () => {
+  const heavy = weight({ trackedBytes: 14 * GB, trackedFiles: 210_000, canClone: false, cantClone: 'its drive can’t make instant copies (a Dev Drive can)' });
+  it('offers a Dev Drive on Windows 11 for a heavy project on a drive that can’t clone', () => {
+    expect(devDriveHelps('win32', '10.0.22631', heavy, false)).toBe(true);
+    expect(devDriveHelps('win32', '10.0.26100', heavy, false)).toBe(true);
+  });
+  it('not before Windows 11 22H2, off Windows, with submodules, where it clones already, or for a quick project', () => {
+    expect(devDriveHelps('win32', '10.0.19045', heavy, false)).toBe(false);
+    expect(devDriveHelps('darwin', '25.6.0', heavy, false)).toBe(false);
+    expect(devDriveHelps('win32', '10.0.22631', heavy, true)).toBe(false);
+    expect(devDriveHelps('win32', '10.0.22631', { ...heavy, canClone: true }, false)).toBe(false);
+    expect(devDriveHelps('win32', '10.0.22631', weight({ canClone: false }), false)).toBe(false);
+    expect(devDriveHelps('win32', '10.0.22631', undefined, false)).toBe(false);
   });
 });

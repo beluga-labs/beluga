@@ -555,6 +555,8 @@ export const API = {
   'projects.copyChoice': args(id),
   /** How they're made from now on: yours, or the team's in beluga.json (`team`). Automatic clears it. */
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
+  /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */
+  'projects.openDevDrive': args(id),
   // A project's naming rules (BLG-1033): its branch prefix and pull request title rule (null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
   'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional() }).strict(), opt(bool)),
   'projects.addFolder': args(path),

@@ -3,6 +3,7 @@ import { type MergePreview, mergePreview } from './merge-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { systemOpen } from '../core/os-open.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout } from './discovery.js';
@@ -33,7 +34,7 @@ import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, gr
 export type ArrangeTarget = { readonly project: string } | { readonly group: string };
 import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
-import { SPACE_MARGIN, pickCopy } from '../shared/copy-choice.js';
+import { SPACE_MARGIN, devDriveHelps, pickCopy } from '../shared/copy-choice.js';
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
 import type { CopyChoice, CopyKind, CopyMode } from '../shared/worktree-copy.js';
@@ -1557,7 +1558,15 @@ export class WorkspaceManager {
     // A submodule's git folder is the main folder's: a copy would share it, so those get full copies.
     const submodules = existsSync(path.join(project.root, '.gitmodules'));
     const known = weight && submodules ? { ...weight, canClone: false, cantClone: 'the project has git submodules' } : weight;
-    return pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known);
+    const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known);
+    return devDriveHelps(this.platform, os.release(), known, submodules) ? { ...choice, devDriveHelps: true } : choice;
+  }
+
+  /** Open Windows Settings where a Dev Drive is made (Disks & volumes; BLG-1062). */
+  openDevDriveSettings(): boolean {
+    if (this.platform !== 'win32') return false;
+    systemOpen('ms-settings:disksandvolumes');
+    return true;
   }
 
   /** Set how a project's new worktrees are made: just for you, or in its beluga.json for the team (Automatic clears it). */
