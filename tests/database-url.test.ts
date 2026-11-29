@@ -3,6 +3,7 @@ import {
   SUPABASE_REGIONS,
   classifyPgError,
   databaseUrl,
+  hasDatabase,
   hidePassword,
   parsePgUrl,
   poolerCandidates,
@@ -16,6 +17,29 @@ import {
 import { secretIn } from '../src/shared/secret-text.js';
 
 const REF = 'abcdefghijklmnopqrst';
+
+describe('hasDatabase', () => {
+  const cases: ReadonlyArray<readonly [string, Record<string, string>, boolean]> = [
+    ['nothing set', {}, false],
+    ['variables for something else', { API_URL: 'https://api.example.com', STRIPE_KEY: 'sk_test_123', REDIS_URL: 'redis://localhost' }, false],
+    ['a known name left empty', { DATABASE_URL: '  ' }, false],
+    ['a connection string', { DATABASE_URL: 'postgres://u:p@h/db' }, true],
+    ['one under another known name', { POSTGRES_PRISMA_URL: 'postgresql://u:p@h/db' }, true],
+    ['a known name holding something else', { DATABASE_URL: 'db.example.com' }, true],
+    ['a Supabase project with its password', { NEXT_PUBLIC_SUPABASE_URL: `https://${REF}.supabase.co`, SUPABASE_DB_PASSWORD: 'pw' }, true],
+    ['a Supabase project without it', { VITE_SUPABASE_URL: `https://${REF}.supabase.co` }, true],
+    ['a Supabase project named by its ref', { SUPABASE_PROJECT_REF: REF }, true],
+  ];
+
+  for (const [what, env, has] of cases) {
+    it(`${what}: ${has ? 'there is one' : 'none'}`, () => {
+      expect(hasDatabase(env)).toBe(has);
+      // Settings shows Test Connection exactly where the lookup has something to say.
+      const found = databaseUrl(env);
+      expect('problem' in found && found.problem.startsWith('No database found')).toBe(!has);
+    });
+  }
+});
 
 describe('databaseUrl', () => {
   it('uses the variable a view names, and only for a Postgres connection string', () => {

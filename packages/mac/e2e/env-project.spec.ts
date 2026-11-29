@@ -64,6 +64,36 @@ test("a project's Environment… shows its .env, and typing over a value sets it
   await sheet.getByRole('button', { name: 'Done' }).click();
 });
 
+test("the Database row shows only where the project's variables point at a database", async ({ page }) => {
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  await expect(sidebar.getByRole('button', { name: 'bob-api' }).first()).toBeVisible();
+  await sidebar.getByRole('button', { name: 'bob-api', exact: true }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Environment…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'bob-api Settings' });
+  const database = sheet.getByText('Postgres for your agent’s views');
+  // No database here: the agent's own row is there, the database's isn't.
+  await expect(sheet.getByText('Read .env files without asking')).toBeVisible();
+  await expect(database).toHaveCount(0);
+  if (process.env.SHOTS) await sheet.screenshot({ path: `${process.env.SHOTS}/env-sheet-no-database.png` });
+
+  // One is set: the row comes by itself, with its test.
+  await sheet.getByRole('button', { name: 'Add variable' }).click();
+  await page.keyboard.type('DATABASE_URL');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('postgres://app:pw@localhost:5432/app');
+  await sheet.getByLabel('Name', { exact: true }).first().click();
+  await expect(sheet.getByRole('status').getByText('Saved')).toBeVisible();
+  await expect(database).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Test Connection' })).toBeVisible();
+  if (process.env.SHOTS) await sheet.screenshot({ path: `${process.env.SHOTS}/env-sheet-database.png` });
+
+  // And goes with it.
+  await sheet.getByRole('button', { name: 'Remove DATABASE_URL' }).click();
+  await expect(database).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Done' }).click();
+});
+
 test('a project opened from Settings › Environment comes up above Settings, and closing it goes back there (BLG-970)', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'bob-api' }).first()).toBeVisible();

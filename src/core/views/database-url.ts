@@ -127,6 +127,15 @@ export function databaseUrl(env: Env, name?: string): DatabaseUrl {
   return supabaseUrl(env) ?? { problem: `No database found: set DATABASE_URL to its connection string (in ${WHERE})` };
 }
 
+/**
+ * Whether the variables point at a database at all: a value under one of the connection string's
+ * names (right or wrong), or a Supabase project. False exactly where databaseUrl finds none, so
+ * Settings offers its Test Connection only where there is something to try.
+ */
+export function hasDatabase(env: Env): boolean {
+  return DATABASE_URL_NAMES.some((key) => Boolean(env[key]?.trim())) || supabaseRef(env) !== undefined;
+}
+
 /** Why a variable isn't a connection string, without its value. */
 function notAUrl(name: string, value: string): string {
   const hostOnly = HOST_ONLY.test(value);
