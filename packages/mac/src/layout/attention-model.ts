@@ -413,6 +413,14 @@ export function categoriesOf(state: CategorySource): Readonly<Record<ChatCategor
   return out;
 }
 
+/**
+ * The Inbox offers "Talk to your agent about anything" while it holds no chat of yours outside a
+ * project, as the Chats list did: a friend's message or a worktree there never hides the way to start one.
+ */
+export function inboxOffersNewChat(inbox: readonly UnreadEntry[]): boolean {
+  return !inbox.some((e) => e.kind === 'workspace' && !e.project);
+}
+
 /** A worktree made outside Beluga that nobody talked in has no chat to sort: the Projects list has it. With news or a run it still shows. */
 const isQuietOutside = (e: UnreadEntry): boolean => e.kind === 'workspace' && e.ws.kind === 'worktree' && e.ws.external && !e.ws.archived && !counts(e.signal) && !e.signal.working;
 
