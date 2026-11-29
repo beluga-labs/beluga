@@ -73,6 +73,8 @@ export function createDemoFolders(): { mine: string; bob: string } {
   const bob = path.join(base, 'api');
   writeTree(mine, YOUR_FILES);
   writeTree(bob, BOB_FILES);
+  // What bob's Claude saved while it worked, for his shared worktree's Scratch (opened in full there, BLG-1064).
+  writeTree(bob, { '.beluga/scratch/checkout-error.png': demoScreenshot() });
   return { mine, bob };
 }
 

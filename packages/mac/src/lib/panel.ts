@@ -78,6 +78,9 @@ export function filesWsOf(state: PanelState): string | undefined {
   return undefined;
 }
 
+/** The worktree a file or diff in full belongs to where you are: yours, a project's main folder, or a friend's shared with you (BLG-1064). */
+export const focusWsOf = (state: PanelState): string | undefined => filesWsOf(state) ?? (state.view.kind === 'shared' ? state.view.id : undefined);
+
 /** Uncommitted files or commits ahead of its base. */
 export const hasChanges = (ws: Workspace | undefined): boolean => (ws?.status?.changed ?? 0) + (ws?.status?.ahead ?? 0) > 0;
 
@@ -368,7 +371,7 @@ export function useWorkspaceTabBridge(client: SocketClient): void {
   useEffect(
     () =>
       client.store.subscribe(() => {
-        if (runtime.focus && filesWsOf(client.store.getState()) !== runtime.focus.wsId) closeFocus();
+        if (runtime.focus && focusWsOf(client.store.getState()) !== runtime.focus.wsId) closeFocus();
       }),
     [client],
   );

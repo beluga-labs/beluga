@@ -42,10 +42,13 @@ function useEscapeBack(): void {
   }, []);
 }
 
-/** A diff, a file or the terminal across the whole center for a while; the chat is one click (or Esc) away. */
-function FocusView({ kind, wsId }: { kind: FocusKind; wsId: string }) {
+/**
+ * A diff, a file or the terminal across the whole center for a while; the chat is one click (or Esc) away.
+ * `owner`: whose worktree it is, when it isn't yours (a friend's shared one, BLG-1064).
+ */
+function FocusView({ kind, wsId, owner }: { kind: FocusKind; wsId: string; owner?: string }) {
   useEscapeBack();
-  const viewer = useApp((st) => (st.viewer && st.viewer.owner === st.selfId && st.viewer.share === shareNameOf(wsId) ? st.viewer : undefined));
+  const viewer = useApp((st) => (st.viewer && st.viewer.owner === (owner ?? st.selfId) && st.viewer.share === shareNameOf(wsId) ? st.viewer : undefined));
   const path = useApp((st) => (kind === 'diff' ? st.review?.data?.files[st.review.selected]?.path : undefined));
   // The file was closed: nothing left to focus on.
   useEffect(() => {
@@ -85,6 +88,18 @@ export function WorkspaceCenter() {
   const wsId = view.kind === 'workspace' ? view.id : undefined;
   const focus = usePanelRuntime((r) => (wsId && r.focus?.wsId === wsId ? r.focus.kind : undefined));
   return focus && wsId ? <FocusView kind={focus} wsId={wsId} /> : wsId ? <ConvoCenter wsId={wsId} /> : <ChatView />;
+}
+
+/**
+ * A friend's worktree shared with you (its chat, changes or files), or for a while one of its files in
+ * full (Open in Full from its Scratch). Without it, Open in Full put the panel away with nothing in
+ * its place, and the window was stuck (BLG-1064).
+ */
+export function SharedCenter({ children }: { children: ReactNode }) {
+  const id = useApp((st) => (st.view.kind === 'shared' ? st.view.id : undefined));
+  const owner = useApp((st) => (st.view.kind === 'shared' ? st.view.owner : undefined));
+  const file = usePanelRuntime((r) => Boolean(id && r.focus?.wsId === id && r.focus.kind === 'file'));
+  return file && id && owner ? <FocusView kind="file" wsId={id} owner={owner} /> : children;
 }
 
 /** A project's page, or for a while a file of its main folder in full (Open in Full from its Files tab). */
