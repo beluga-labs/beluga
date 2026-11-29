@@ -33,7 +33,7 @@ import { useConversationHeader } from '../network/ConversationHeader.js';
 import { ContextNote } from '../chat/ContextMeter.js';
 import { PeopleHere } from './PeopleHere.js';
 import { ForkToMacButton } from '../dialogs/native/ForkToMacSheet.js';
-import { PrivateMark, shareWithTeamItems } from '../team/Team.js';
+import { shareWithTeamItems } from '../team/Team.js';
 import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -289,8 +289,7 @@ export function Toolbar() {
         center={switchW ? <ConvoSwitch wsId={ws.id} iconOnly={switchW === SWITCH_ICONS_W} /> : undefined}
         right={
           <>
-            {/* Friends you shared it with over the network, each with how they're doing (or that only you see it). */}
-            <PrivateMark wsId={ws.id} projectId={project?.id} />
+            {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {branch ? <BranchControl wsId={ws.id} branch={branch} fold={fold} /> : null}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}

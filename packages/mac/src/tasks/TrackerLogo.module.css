@@ -1,0 +1,11 @@
+/* A tracker's mark (TrackerLogo.tsx), in its brand colour. */
+.logo {
+  display: block;
+  flex: none;
+}
+.logo path {
+  fill: var(--fill);
+}
+:global(:root[data-theme='dark']) .logo path {
+  fill: var(--fill-dark, var(--fill));
+}

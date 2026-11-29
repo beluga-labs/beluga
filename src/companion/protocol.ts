@@ -878,7 +878,7 @@ export const TaskSummary = z.object({
   repo: z.string().max(200).optional(),
   /** The board it's on (its name), when listed on its repo's own board from another (1.37). */
   onBoard: z.string().max(200).optional(),
-  /** Only you see it (BLG-501): it never reaches teammates or Linear. */
+  /** Only you see it (BLG-501): it never reaches teammates, Linear or Jira. */
   private: z.literal(true).optional(),
   /**
    * 1.56 (BLG-952): held for its checks, as the Mac's "Needs its checks": `open` criteria are neither

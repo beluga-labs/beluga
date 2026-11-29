@@ -101,6 +101,7 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('claude', undefined, [
     ['Your agent', 'Runs every new conversation and answers when friends write @you.', 'model runtime claude codex default opus sonnet'],
     ['Thinking effort', 'How hard your agent thinks.', 'reasoning think effort max high low'],
+    ['Start new work in', 'How every new chat and worktree starts: Act, Plan First or Advanced Planning.', 'mode act plan first planning advanced tasks default new chat worktree'],
     ['Ask before running commands', 'Your own agent. Secrets stay blocked either way.', 'approval permission self approval bash'],
   ]),
   ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),

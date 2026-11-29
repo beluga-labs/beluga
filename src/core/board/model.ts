@@ -303,11 +303,12 @@ export function taskForGitHub(board: Pick<BoardState, 'issues'>, projectId: stri
 }
 
 /** Trackers a project's board can sync with. */
-export const SYNC_PROVIDERS = ['linear'] as const;
+export const SYNC_PROVIDERS = ['linear', 'jira'] as const;
 export type SyncProvider = (typeof SYNC_PROVIDERS)[number];
 
 export const PROVIDER_INFO: Readonly<Record<SyncProvider, { readonly label: string }>> = knownOr({
   linear: { label: 'Linear' },
+  jira: { label: 'Jira' },
 }, (v) => ({ label: v }));
 
 /** The fields sync keeps in step, each as a short fingerprint (see sync/fields.ts). */

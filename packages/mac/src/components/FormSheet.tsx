@@ -17,6 +17,8 @@ export interface FormSheetProps {
   /** One or two short sentences under the title: what this does. */
   readonly intro?: ReactNode;
   readonly icon?: IconName;
+  /** A brand's own mark in the head, in place of `icon` (a tracker's logo). */
+  readonly mark?: ReactNode;
   /** The default button (Return). */
   readonly submitLabel: string;
   /** Run it. Return an error to show it and keep the sheet open. */
@@ -46,7 +48,7 @@ export interface FormSheetProps {
  * A Mac sheet with a form: the title, a short intro, labelled fields, then Cancel and the default
  * button on the right. Return in a field (⌘Return in a text area) presses the default button.
  */
-export function FormSheet({ title, intro, icon, submitLabel, onSubmit, onCancel, canSubmit = true, destructive, footer, width = 520, tall, scrolls, cancelLabel = 'Cancel', hideSubmit, children }: FormSheetProps) {
+export function FormSheet({ title, intro, icon, mark, submitLabel, onSubmit, onCancel, canSubmit = true, destructive, footer, width = 520, tall, scrolls, cancelLabel = 'Cancel', hideSubmit, children }: FormSheetProps) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const submit = async (): Promise<void> => {
@@ -102,9 +104,9 @@ export function FormSheet({ title, intro, icon, submitLabel, onSubmit, onCancel,
             }}
           >
             <div className={s.head}>
-              {icon ? (
+              {mark || icon ? (
                 <span className={s.icon} aria-hidden="true">
-                  <Icon name={icon} size={18} />
+                  {mark ?? (icon ? <Icon name={icon} size={18} /> : null)}
                 </span>
               ) : null}
               <div className={s.headText}>

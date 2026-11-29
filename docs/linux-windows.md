@@ -18,6 +18,12 @@ The same Beluga runs on Linux and Windows. Some things stay Mac only.
 | Packages | .dmg | AppImage (updates itself), .deb, .rpm | installer (updates itself) |
 | Sound and media in the window | built in | GStreamer: the AppImage carries its plugins (so it works on Arch, CachyOS and the like); the .deb and .rpm depend on the base and good plugins | built in |
 
+Your pass on the Usage tab is drawn in 3D with WebGL. Where the window has none (a computer
+whose GPU the web view won't use, a remote desktop, a virtual machine), the driver won't take
+its shaders, or the GPU keeps taking the context back, the pass is drawn flat in the same place
+(`views/usage/FlatPass.tsx`), and the console says why once (`[usage] The 3D pass can't be drawn
+here (…)`). Lanyard reports it through `onFail` instead of leaving its place empty.
+
 Mac only: desktop widgets, Focus, the macOS permission steps in the welcome, the Dock badge,
 sleeping only after the outbox is mailed (BLG-277), and notification sounds played from files
 (on Linux and Windows the window plays them).

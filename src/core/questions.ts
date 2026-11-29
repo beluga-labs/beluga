@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BodyInput, BodyOf, ClaudeAnswer, ClaudeQuestion } from '../protocol.js';
 import { autopilotWaitWords } from '../shared/autopilot-wait.js';
-import { type Store, clean } from './store.js';
+import { type PlanMark, type Store, clean, planLineText } from './store.js';
 
 export interface QuestionDeps {
   readonly store: Store;
@@ -138,6 +138,7 @@ export class QuestionBroker {
       return posed(answer);
     }
     this.deps.store.dispatch({ type: 'question_remove', qid });
+    this.keepPlan(q.channel, q.question, answer);
     // Approving Claude's plan ends planning in that conversation: what you send next is acted on.
     if (answer.kind === 'plan' && answer.approve && this.deps.store.getState().planMode[q.channel]) this.deps.store.dispatch({ type: 'plan_mode', channel: q.channel, on: false });
     const self = this.deps.selfId();
@@ -154,6 +155,17 @@ export class QuestionBroker {
   /** Stop waiting on Claude's questions in one conversation (you stopped Claude there). */
   cancelChannel(channel: string): void {
     for (const [qid, w] of [...this.waiting]) if (w.channel === channel) this.settle(qid, w.peer, SKIP);
+  }
+
+  /**
+   * A plan you answered stays in its conversation (approved, or with the changes you asked for),
+   * saved with it, so you can read back what you approved. Its card is gone once answered.
+   */
+  private keepPlan(channel: string, question: ClaudeQuestion, answer: ClaudeAnswer): void {
+    if (question.kind !== 'plan' || answer.kind !== 'plan') return;
+    const feedback = answer.approve ? '' : answer.feedback.trim();
+    const plan: PlanMark = { plan: question.plan, outcome: answer.approve ? 'approved' : 'changes', ...(feedback ? { feedback } : {}) };
+    this.deps.store.dispatch({ type: 'system', channel, text: planLineText(plan), plan });
   }
 
   private settle(qid: string, from: string, answer: ClaudeAnswer): void {

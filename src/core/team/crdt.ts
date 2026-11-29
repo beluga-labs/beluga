@@ -138,6 +138,8 @@ export const isPresence = (name: string): boolean => name.startsWith('working.')
 export function fieldsOf(issue: Issue, self: string, working: boolean, running = false): Record<string, unknown> {
   const out: Record<string, unknown> = {
     title: issue.title,
+    // The key's number (BLG-1059): the same on every Mac, each showing it with its board's prefix.
+    number: issue.number,
     status: issue.status,
     priority: issue.priority,
     labels: [...issue.labels],

@@ -15,7 +15,10 @@
  *   moves, not halfway through its drop; the card moving under a still pointer reuses the canvas's
  *   place instead of measuring the page every frame; and where the GPU can't keep up (a software
  *   renderer, or frames that stay slow while the card moves) it draws at fewer pixels (keepPace)
- *   rather than crawling. A machine that keeps up draws it exactly as before.
+ *   rather than crawling. A machine that keeps up draws it exactly as before;
+ * - `onFail`: where the card can't be drawn (the webview has no WebGL, a shader the GPU's driver
+ *   won't take, a lost context) it says so and why, instead of leaving an empty place and errors
+ *   in the console; and the warm-up can't wait forever on a program that never reports (WARM_UP_MS).
  * Beluga draws the card it holds (views/usage/YourCard.tsx).
  */
 // @ts-nocheck
@@ -73,6 +76,20 @@ const PACE_WINDOW = 600;
 const PACE_MIN_FRAMES = 6;
 const PACE_SETTLE = 1000;
 const STALL_MS = 1000;
+// Beluga: how long the warm-up waits for the shaders at most; then they compile on the first frame.
+const WARM_UP_MS = 20000;
+const WARM_UP_POLL_MS = 16;
+// Beluga: the context three would ask for, asked for here so that none is no error (onFail).
+const CONTEXT = {
+  alpha: true,
+  depth: true,
+  stencil: false,
+  antialias: true,
+  premultipliedAlpha: true,
+  preserveDrawingBuffer: false,
+  powerPreference: 'high-performance',
+  failIfMajorPerformanceCaveat: false
+};
 const SOFTWARE_GL = /llvmpipe|softpipe|lavapipe|swiftshader|software|basic render/i;
 
 /** Beluga: whether WebGL is drawn by the CPU (no GPU, or the webview couldn't reach it). */
@@ -776,10 +793,14 @@ const Lanyard = ({
   passThrough = false,
   wiggle = 0,
   intro = true,
+  onFail,
   className = '',
   style
 }) => {
   const containerRef = useRef(null);
+  // Beluga: who to tell when the card can't be drawn.
+  const failRef = useRef(null);
+  failRef.current = onFail;
   const settingsRef = useRef(null);
   const applyRef = useRef(null);
   // Beluga: wiggles the card by itself (set by the effect below).
@@ -824,17 +845,51 @@ const Lanyard = ({
     const container = containerRef.current;
     if (!container) return undefined;
 
-    let renderer;
+    // Beluga: the card can't be drawn (once): `onFail` hears why, and nothing more is tried here.
+    let failed = false;
+    const fail = (reason, detail) => {
+      if (failed) return;
+      failed = true;
+      failRef.current?.(reason, detail);
+    };
+
+    // Beluga: the context is asked for here, quietly: three logs errors when there is none (a
+    // webview without a GPU it may use), and the card's place would just stay empty.
+    const canvas = document.createElement('canvas');
+    let context = null;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      context = canvas.getContext('webgl2', CONTEXT);
     } catch {
+      context = null;
+    }
+    if (!context) {
+      fail('no-webgl');
       return undefined;
     }
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch (error) {
+      fail('no-webgl', String(error?.message ?? error));
+      return undefined;
+    }
+    // Beluga: a shader the driver won't compile or link: said once (with the driver's own words)
+    // instead of three's errors on every program, and a card with holes in it.
+    renderer.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
+      const logs = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader)];
+      fail('shader', logs.filter(Boolean).join('\n').trim().slice(0, 2000));
+    };
+    // Beluga: the GPU took the context back (its process restarted, the driver reset): the canvas
+    // is blank from here on.
+    const onContextLost = event => {
+      event.preventDefault();
+      fail('context-lost');
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1;
-    const canvas = renderer.domElement;
     canvas.className = 'lanyard-canvas';
     canvas.setAttribute('aria-hidden', 'true');
     container.appendChild(canvas);
@@ -1180,7 +1235,7 @@ const Lanyard = ({
 
     const render = () => {
       // Beluga: before warmUp, a render would compile every shader at once, mid-drop.
-      if (!ready) return;
+      if (!ready || failed) return;
       pose();
       renderer.render(scene, camera);
     };
@@ -1413,13 +1468,21 @@ const Lanyard = ({
       if (!alive) return;
       pose();
       try {
-        // In the background where the webview can; else at once (three warns when it can't).
-        if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(scene, camera);
-        else renderer.compile(scene, camera);
+        // In the background where the webview can; else at once. Asked program by program here
+        // (not three's compileAsync, which never answers if one of them never does), and not forever.
+        const compiling = renderer.compile(scene, camera);
+        if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+          const until = performance.now() + WARM_UP_MS;
+          const pending = () =>
+            [...compiling].some(material => renderer.properties.get(material).currentProgram?.isReady() === false);
+          while (alive && !failed && pending() && performance.now() < until) {
+            await new Promise(resolve => setTimeout(resolve, WARM_UP_POLL_MS));
+          }
+        }
       } catch {
         // It compiles on the first frame instead.
       }
-      if (!alive) return;
+      if (!alive || failed) return;
       [frontTexture, backTexture, strapTexture, grain, weave].forEach(texture => renderer.initTexture(texture));
       ready = true;
       readyAt = performance.now();
@@ -1450,7 +1513,7 @@ const Lanyard = ({
       start();
     };
     resize();
-    warmUp();
+    warmUp().catch(error => fail('error', String(error?.message ?? error)));
 
     return () => {
       alive = false;
@@ -1469,6 +1532,7 @@ const Lanyard = ({
       canvas.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('lostpointercapture', onPointerUp);
       canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
       [bodyMesh, frontMesh, backMesh, ring, clampMesh, eyelet, band].forEach(mesh => mesh.geometry?.dispose());
       [frontMaterial, backMaterial, edgeMaterial, metalMaterial, bandMaterial].forEach(material => material.dispose());
       [frontTexture, backTexture, strapTexture, grain, weave].forEach(texture => texture.dispose());

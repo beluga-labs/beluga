@@ -6,12 +6,13 @@ import type { Action, Store } from '../../store.js';
 import type { Board, IssuePatch } from '../board.js';
 import { type Actor, BRIEF_SECTIONS, type Issue, PROVIDER_INFO, type ProjectSync, SYNC_PROVIDERS, type SyncErrorCode, type SyncProvider, isArchived, isOpen } from '../model.js';
 import { SYNCED, type SyncedField, fieldsOf, markdownToBrief, printsOf } from './fields.js';
+import { JiraProvider, type JiraOptions, jiraKeyProblem } from './jira.js';
 import { LinearProvider, type LinearOptions, linearKeyProblem } from './linear.js';
 import { type IssueFields, type Provider, type RemoteIssue, type RemoteTeam, SyncError } from './provider.js';
 import { paced } from '../../power-saver.js';
 
 /**
- * A project's board kept in step with a team in another tracker (Linear), both ways. Issues there
+ * A project's board kept in step with a team in another tracker (a Linear team, a Jira project), both ways. Issues there
  * become tasks here and tasks here become issues there. For each field, whichever side changed it
  * since the two last agreed wins; when both did, the newer change does. Each link keeps a
  * fingerprint of both sides (sync/fields.ts), so a sync sends only what changed and never loops.
@@ -84,6 +85,7 @@ export interface TaskSyncDeps {
   /** The tracker for a key (tests pass a fake one). */
   readonly provider?: (kind: SyncProvider, key: string) => Provider;
   readonly linear?: LinearOptions;
+  readonly jira?: JiraOptions;
   readonly now?: () => number;
   readonly autoMs?: number;
   readonly soonMs?: number;
@@ -101,6 +103,8 @@ export function keyProblem(kind: SyncProvider, key: string): string | undefined 
   switch (kind) {
     case 'linear':
       return linearKeyProblem(key);
+    case 'jira':
+      return jiraKeyProblem(key);
   }
 }
 
@@ -125,6 +129,8 @@ export class TaskSync {
     switch (kind) {
       case 'linear':
         return new LinearProvider(key, this.deps.linear);
+      case 'jira':
+        return new JiraProvider(key, this.deps.jira);
     }
   }
 

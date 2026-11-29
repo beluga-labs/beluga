@@ -463,6 +463,33 @@ describe('WorkspaceController', () => {
     expect(store.getState().planMode[`ws:${chat.id}`] === true).toBe(plan === true);
   });
 
+  it('a new chat’s page goes back to Settings’ mode once the chat is made, and its model and effort are that chat’s alone', async () => {
+    store.dispatch({ type: 'plan_mode', channel: 'draft', on: true });
+    const args = API['workspaces.startChat'].args.parse(['chats', 'Explain this repo', repo, { plan: true, model: 'opus', effort: 'max' }]);
+    await HANDLERS['workspaces.startChat']({ workspaces: ctl } as Session, ...args);
+    const chat = store.getState().projects.find((p) => p.id === 'chats')!.workspaces[0]!;
+    // This chat plans first; the next new one starts in Act, as Settings says.
+    expect(store.getState().planMode[`ws:${chat.id}`]).toBe(true);
+    expect(store.getState().planMode.draft).toBeUndefined();
+    const made = store.getState().projects.find((p) => p.id === "chats")!.workspaces.find((w) => w.id === chat.id)!;
+    expect({ model: made.model, effort: made.effort }).toEqual({ model: 'opus', effort: 'max' });
+    expect(store.getState().prefs.model).toBeUndefined();
+    expect(store.getState().prefs.effort).toBeUndefined();
+  });
+
+  it('a new worktree’s page goes back to Plan First when Settings starts new work there', async () => {
+    store.dispatch({ type: 'prefs', prefs: { startMode: 'plan' } });
+    const args = API['workspaces.startWorktree'].args.parse([projectId(), 'Fix the login', { name: 'login' }]);
+    const id = await HANDLERS['workspaces.startWorktree']({ workspaces: ctl } as Session, ...args);
+    // Picked Act for this one: it acts, and the page plans first again for the next.
+    expect(store.getState().planMode[`ws:${id}`]).toBeUndefined();
+    expect(store.getState().planMode.draft).toBe(true);
+    // One made by a tool or the phone (quiet) leaves the page as it is.
+    store.dispatch({ type: 'plan_mode', channel: 'draft', on: false });
+    await ctl.startWorktree(projectId(), '', async () => 'w', { name: 'quiet-one', quiet: true });
+    expect(store.getState().planMode.draft).toBeUndefined();
+  });
+
   it('starts a worktree as a plan’s home with Plan with Tasks: the draft plan is there before its agent hears the first message', async () => {
     const work = new PlansWork({ store, plans: new Plans({ store, dir: null }), board: new BoardWork({ store, board: new Board({ store, dir: null, projectName: () => 'app' }), controller: ctl, selfId: () => 'me', selfName: () => 'Kay', askClaude: () => undefined }), git: null, askClaude: () => 'ask', intend: () => undefined, delayMs: 0 });
     const heard: Array<{ prompt: string; channel: string; planned: boolean; plan: boolean; terminal: boolean }> = [];

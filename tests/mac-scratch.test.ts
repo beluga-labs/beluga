@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HTML_SANDBOX, hasRenderedLook, hasText, isHtmlFile, previewVersion } from '../packages/mac/src/views/reader/reader-model.js';
+import { HTML_SANDBOX, hasRenderedLook, hasText, isHtmlFile, givenVersion, visualVersion, WAITING } from '../packages/mac/src/views/reader/reader-model.js';
 import { FRESH_MS, atEnd, fileKind, followed, foldersWithFiles, isFresh, isViewable, scratchPlace, scratchState, sortScratch, stepViewable, timeAgo } from '../packages/mac/src/layout/panel/scratch-model.js';
 
 /** The Scratch tab's small decisions: how long ago, what a file is, which one to show. */
@@ -25,13 +25,22 @@ describe('Scratch tab model', () => {
     expect(fileKind('.beluga/scratch/page.htm')).toBe('html');
   });
 
-  it('a preview reads a picture again by the version its place gives, else when it was last written (BLG-670)', () => {
-    expect(previewVersion(1234, 99)).toBe(1234);
-    expect(previewVersion('v2', undefined)).toBe('v2');
-    // Changes gives none (its list is the same when a picture is written again): the written time is used.
-    expect(previewVersion(undefined, 99)).toBe(99);
-    expect(previewVersion({ files: [] }, 99)).toBe(99);
-    expect(previewVersion(undefined, undefined)).toBeUndefined();
+  it('a preview reads a picture again by the version its place gives, else by the file\'s own (BLG-670, BLG-1064)', () => {
+    expect(givenVersion(1234)).toBe(1234);
+    expect(givenVersion('v2')).toBe('v2');
+    // Changes gives its review data (the same list when a picture is written again): not a version.
+    expect(givenVersion({ files: [] })).toBeUndefined();
+    expect(givenVersion(undefined)).toBeUndefined();
+    // Given one (Scratch's mtime), that one, whatever else is known.
+    expect(visualVersion(1234, '5:6', 99)).toBe(1234);
+    // None given (full size, the panel's Files): nothing is read until the file's stat answers, so
+    // the copy kept under its bare path from before it changed is never shown.
+    expect(visualVersion(undefined, undefined, 99)).toBe(WAITING);
+    expect(visualVersion(undefined, '1700000000000:2048', undefined)).toBe('1700000000000:2048');
+    expect(visualVersion(undefined, '1700000000000:2048', 99)).toBe('1700000000000:2048');
+    // The stat couldn't be told: when Beluga last saw it written, as before.
+    expect(visualVersion(undefined, '', 99)).toBe(99);
+    expect(visualVersion(undefined, '', undefined)).toBeUndefined();
   });
 
   it('can look at pictures, videos, PDFs and web pages; the rest is text', () => {

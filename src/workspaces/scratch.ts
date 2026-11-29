@@ -106,42 +106,83 @@ export interface ScratchTotal {
   readonly bytes: number;
 }
 
+/** How many files of one folder are looked at together (a folder can hold tens of thousands). */
+const STAT_BATCH = 64;
+
 /** Each file under a folder, however deep (no links followed), with its size and when it was last written. */
 async function eachFile(abs: string, seen: (size: number, mtime: number) => void): Promise<void> {
   const entries = await fs.readdir(abs, { withFileTypes: true }).catch(() => []);
-  for (const e of entries) {
-    const child = path.join(abs, e.name);
-    if (e.isDirectory()) await eachFile(child, seen);
-    else if (e.isFile()) {
-      const st = await fs.lstat(child).catch(() => undefined);
-      if (st) seen(st.size, st.mtimeMs);
-    }
+  const files = entries.filter((e) => e.isFile()).map((e) => path.join(abs, e.name));
+  for (let i = 0; i < files.length; i += STAT_BATCH) {
+    const stats = await Promise.all(files.slice(i, i + STAT_BATCH).map((f) => fs.lstat(f).catch(() => undefined)));
+    for (const st of stats) if (st) seen(st.size, st.mtimeMs);
   }
+  for (const e of entries) if (e.isDirectory()) await eachFile(path.join(abs, e.name), seen);
 }
 
-/** A count is kept this long: the tab asks every moment, and a folder can hold thousands of files. */
+/**
+ * A count is kept a while: the tab asks every moment, and a folder can hold hundreds of thousands of
+ * files. One that took long to count is counted less often (20× as long as it took, up to 10 minutes).
+ */
 const TOTAL_TTL_MS = 15_000;
-const totals = new Map<string, { readonly at: number; readonly total: Promise<ScratchTotal> }>();
+const TOTAL_TTL_MAX_MS = 600_000;
+export const totalKeptFor = (tookMs: number): number => Math.min(TOTAL_TTL_MAX_MS, Math.max(TOTAL_TTL_MS, tookMs * 20));
 
-/** Everything in the shown folders, counted (at most every TOTAL_TTL_MS for each workspace). */
+interface Counting {
+  readonly at: number;
+  readonly total: Promise<ScratchTotal>;
+  /** How long it took, once it's done. */
+  readonly took?: number;
+}
+const totals = new Map<string, Counting>();
+/** The last finished count of each workspace's folder: shown while a newer one is still counting. */
+const counted = new Map<string, ScratchTotal>();
+
+async function countAll(dir: string): Promise<ScratchTotal> {
+  let files = 0;
+  let bytes = 0;
+  for (const rel of SHOWN_SCRATCH_DIRS) {
+    if (await noLinks(dir, rel))
+      await eachFile(path.join(dir, rel), (size) => {
+        files += 1;
+        bytes += size;
+      });
+  }
+  return { files, bytes };
+}
+
+/** Everything in the shown folders, counted (again only once the last count is old: see totalKeptFor). */
 export function scratchTotal(dir: string, now = Date.now()): Promise<ScratchTotal> {
   const kept = totals.get(dir);
-  if (kept && now - kept.at < TOTAL_TTL_MS) return kept.total;
-  const total = (async (): Promise<ScratchTotal> => {
-    let files = 0;
-    let bytes = 0;
-    for (const rel of SHOWN_SCRATCH_DIRS) {
-      if (await noLinks(dir, rel))
-        await eachFile(path.join(dir, rel), (size) => {
-          files += 1;
-          bytes += size;
-        });
-    }
-    return { files, bytes };
-  })();
-  totals.set(dir, { at: now, total });
-  total.catch(() => totals.delete(dir));
+  if (kept && (kept.took === undefined || now - kept.at < totalKeptFor(kept.took))) return kept.total;
+  const started = Date.now();
+  const total = countAll(dir);
+  const entry: Counting = { at: now, total };
+  totals.set(dir, entry);
+  total.then(
+    (t) => {
+      counted.set(dir, t);
+      if (totals.get(dir) === entry) totals.set(dir, { ...entry, took: Date.now() - started });
+    },
+    () => {
+      if (totals.get(dir) === entry) totals.delete(dir);
+    },
+  );
   return total;
+}
+
+/**
+ * The count if it's ready within `waitMs`, else the last one finished (undefined before the first):
+ * the list never waits on a folder too big to count in a moment. The count goes on behind it.
+ */
+export async function scratchTotalSoon(dir: string, waitMs = 250, now = Date.now()): Promise<ScratchTotal | undefined> {
+  const total = scratchTotal(dir, now).catch(() => undefined);
+  if (waitMs <= 0) return counted.get(dir);
+  const late = new Promise<undefined>((resolve) => {
+    const timer = setTimeout(resolve, waitMs);
+    void total.then(() => clearTimeout(timer));
+  });
+  return (await Promise.race([total, late])) ?? counted.get(dir);
 }
 
 /**

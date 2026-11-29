@@ -6,7 +6,7 @@ import { useMaking } from '../lib/making.js';
 import { MakingWorktree } from './MakingWorktree.js';
 import { ChatView } from '../views/ChatView.js';
 import { Toolbar } from './Toolbar.js';
-import { ProjectCenter, WorkspaceCenter } from './panel/FocusView.js';
+import { ProjectCenter, SharedCenter, WorkspaceCenter } from './panel/FocusView.js';
 import { CenterDock, usePanelBridges } from './RightPanel.js';
 import { FrameContext } from './frame.js';
 import { WorkFrame } from '../work/WorkNav.js';
@@ -80,7 +80,7 @@ function Route() {
       return <WorkspaceCenter />;
     case 'shared':
       // Its Files tab browses and searches.
-      return view.tab === 'chat' ? <ChatView /> : view.tab === 'diff' ? <DiffView /> : <FilesView />;
+      return <SharedCenter>{view.tab === 'chat' ? <ChatView /> : view.tab === 'diff' ? <DiffView /> : <FilesView />}</SharedCenter>;
     case 'overview':
       return <OverviewView />;
     case 'search':

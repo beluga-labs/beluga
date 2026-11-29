@@ -466,7 +466,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `env.saveEndpoint` | ✓ Settings › Claude › Local models › Add Endpoint / Save |
 | `env.removeEndpoint` | ✓ Settings › Claude › Local models › Remove |
 | `env.checkEndpoints` | ✓ Settings › Claude › Local models › Check Again |
-| `env.testDatabase` | ✓ Settings › Environment › Database (Test Connection) |
+| `env.testDatabase` | ✓ Settings › Environment › Database (Test Connection), shown where the variables point at a database |
 | `env.claudeDotenv` | ✓ Settings › Environment › Your agent (and a .env approval's Always) |
 | `attachments.add` | ✓ |
 | `attachments.addFile` | ✓ a pasted path of an image becomes a waiting thumbnail |
@@ -620,11 +620,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `board.createLabel` | ✓ a task's Labels menu › New Label… (a name, an icon, a color) |
 | `board.removeLabel` | ✓ the New Label sheet: a project label's remove button (under Labels of this project) |
 | `board.setContext` | ✓ Tasks › ⋯ › About This Project… (what the agent reads when it writes a task here; shared with teammates) |
-| `board.syncTeams` | ✓ Tasks › ⋯ › Sync with Linear… (the sheet checks the key and lists its teams) |
-| `board.syncConnect` | ✓ the Sync with Linear sheet › Connect (a team, Autosync, Also Send Open Tasks) |
-| `board.syncDisconnect` | ✓ the Sync with Linear sheet › Disconnect… |
-| `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the Sync with Linear sheet’s Sync Now (the Linear pill in the Tasks bar opens the sheet) |
-| `board.syncAuto` | ✓ the Sync with Linear sheet › Autosync |
+| `board.syncTeams` | ✓ Tasks › ⋯ › Sync with Linear or Jira… (the sheet checks a Linear key, or Jira's site, email and token, and lists its teams or projects) |
+| `board.syncConnect` | ✓ the Sync with Linear or Jira sheet › Connect (a team or project, Autosync, Also Send Open Tasks) |
+| `board.syncDisconnect` | ✓ the sync sheet › Disconnect… |
+| `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the sync sheet’s Sync Now (the Linear or Jira pill in the Tasks bar opens the sheet) |
+| `board.syncAuto` | ✓ the sync sheet › Autosync |
 | `sentinel.create` | ✓ New Sentinel (⌘N on the list, ⌘K › New Sentinel…, the empty list's New Sentinel and Try a Recipe): a recipe from the list (Nightly tests makes its Fix the nightly failure too, after it), Build It Yourself, or Describe It (then `sentinel.ask`); it starts paused · the agent's `sentinel_create` in any of your chats |
 | `sentinel.update` | ✓ a sentinel's page: changes save at once (When, Steps with every kind's fields — an Ask Your Agent step's Agent pop-up picks the agent and model, BLG-497 —, Properties, whose Agent sets every agent step's; unticking the merge step's Ask Me Before Merging asks first) · the agent's `sentinel_update` (a change to what it can do pauses it) |
 | `sentinel.remove` | ✓ a sentinel's ⋯ and right-click › Delete… (confirms) · the agent's `sentinel_remove` (always asks your approval, even when your agent never asks otherwise: the card in the conversation and the phone's needs-you) |

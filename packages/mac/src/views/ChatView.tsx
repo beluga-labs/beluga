@@ -157,7 +157,7 @@ export function ChatView() {
       {view.kind === 'workspace' && !driving ? <LiveStrip workspaceId={view.id} /> : null}
       <ChatLog key={channel} channel={channel === 'draft' ? '__draft__' : channel} empty={empty} />
       {ws?.turn && !ws.archived ? <TurnBanner wsId={ws.id} /> : ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
-      <Attention />
+      <Attention planInChat />
       {channel === 'draft' ? null : <TriageLine channel={channel} />}
       {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : <Composer />}
     </div>

@@ -64,7 +64,7 @@ export function briefPrompt(board: BoardState, issue: Issue): string {
   return [
     '',
     `This worktree is doing task ${issue.key} in Beluga's Tasks: "${issue.title}" (${STATUS_INFO[issue.status].label}${issue.priority !== 'none' ? `, ${PRIORITY_INFO[issue.priority].label} priority` : ''}).`,
-    issue.private ? 'It’s private: only the user sees it (never their teammates or Linear) until they Share with Team. Don’t bring it up in chats with friends or teammates.' : '',
+    issue.private ? 'It’s private: only the user sees it (never their teammates, Linear or Jira) until they Share with Team. Don’t bring it up in chats with friends or teammates.' : '',
     parent ? `It's a sub-task of the epic ${line(parent)}.` : '',
     issue.github ? gitHubLine(issue.github) : '',
     blockers.length ? `It waits on: ${blockers.map(line).join('; ')}.` : '',
@@ -249,7 +249,7 @@ export function describeIssue(board: BoardState, issue: Issue, selfId: string, r
   const facts = [
     `# ${issue.key}: ${issue.title}`,
     kids.length ? 'Epic: a task with sub-tasks (it follows them to Done)' : '',
-    issue.private ? 'Private: only the user sees it (never their teammates or Linear). Don’t bring it up in chats with friends or teammates.' : '',
+    issue.private ? 'Private: only the user sees it (never their teammates, Linear or Jira). Don’t bring it up in chats with friends or teammates.' : '',
     repoName ? `Board: ${boardName(board, boardOf(issue), repoName)} · Runs in the repo: ${repoName(issue.projectId) ?? issue.projectId}` : '',
     `Status: ${STATUS_INFO[issue.status].label} · Priority: ${PRIORITY_INFO[issue.priority].label} · Assigned to: ${assigneeName(issue.assignee, selfId)}`,
     issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '',

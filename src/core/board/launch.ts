@@ -19,7 +19,7 @@ import { attachCi, detachCi } from '../ci/registry.js';
 import { Board } from './board.js';
 import { seedDemoBoard } from './demo.js';
 import { TaskSync, attachSync, detachSync } from './sync/sync.js';
-import { demoLinear } from './sync/demo.js';
+import { demoTracker } from './sync/demo.js';
 import { belugaEnv } from '../beluga-env.js';
 import { attachBoard, detachBoard } from './registry.js';
 import { BoardWork, busyChannels } from './work.js';
@@ -111,11 +111,12 @@ export function launchBoard(host: BoardHost): () => void {
     source: host.demo ? demoCiSource() : ghCiSource(runGhCli),
   });
   attachCi(session, ci);
-  // Two-way sync with Linear, per project. The demo has a pretend Linear and keeps keys in memory only;
-  // BELUGA_LINEAR_API points the real one at a fake Linear.
+  // Two-way sync with Linear or Jira, per project. The demo has pretend ones and keeps keys in memory only;
+  // BELUGA_LINEAR_API and BELUGA_JIRA_API point the real ones at a fake tracker.
   const linearBase = belugaEnv('LINEAR_API');
-  const pretend = host.demo ? demoLinear() : undefined;
-  const sync = new TaskSync({ store, board, ...(pretend ? { file: null, provider: () => pretend } : {}), ...(linearBase ? { linear: { base: linearBase } } : {}) });
+  const jiraBase = belugaEnv('JIRA_API');
+  const pretend = host.demo ? { linear: demoTracker('linear'), jira: demoTracker('jira') } : undefined;
+  const sync = new TaskSync({ store, board, ...(pretend ? { file: null, provider: (kind) => pretend[kind] } : {}), ...(linearBase ? { linear: { base: linearBase } } : {}), ...(jiraBase ? { jira: { base: jiraBase } } : {}) });
   attachSync(session, sync);
   sync.start();
   // Plans: drafted in a conversation, approved onto the board, run milestone by milestone.

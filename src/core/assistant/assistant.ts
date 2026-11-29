@@ -4,7 +4,7 @@ import path from 'node:path';
 import { dropAgentSession } from '../../agent/runtime/drop-session.js';
 import type { AgentPlace, MacTools } from '../../agent/types.js';
 import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, CHAT_ID, FIRST_CHAT, THIS_COMPUTER, type AssistantChats, assistantChannel, assistantChatOf } from '../../shared/assistant.js';
-import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, listScratch, scratchTotal, tidyScratch } from '../../workspaces/scratch.js';
+import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, listScratch, scratchTotalSoon, tidyScratch } from '../../workspaces/scratch.js';
 import { isSentPath, sentFolder } from '../../shared/scratch-dir.js';
 import { moveToTrash } from '../../workspaces/trash.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from '../gateway/device.js';
@@ -410,9 +410,10 @@ export class MacAssistant {
   }
 
   /** Its scratch folder for the Mac's Scratch tab: what's in it, newest first, and how much it holds. */
-  async scratch(): Promise<{ root: string; dir: string; files: ScratchFile[]; total: ScratchTotal }> {
-    const [files, total] = await Promise.all([listScratch(this.workDir), scratchTotal(this.workDir, this.now)]);
-    return { root: this.workDir, dir: path.join(this.workDir, SCRATCH_DIR), files, total };
+  async scratch(): Promise<{ root: string; dir: string; files: ScratchFile[]; total?: ScratchTotal }> {
+    // A folder too big to count in a moment is listed now, its total coming with a later look.
+    const [files, total] = await Promise.all([listScratch(this.workDir), scratchTotalSoon(this.workDir, undefined, this.now)]);
+    return { root: this.workDir, dir: path.join(this.workDir, SCRATCH_DIR), files, ...(total ? { total } : {}) };
   }
 
   /** Its outputs (what's in its scratch folder), newest first: what the phone shows with it. */

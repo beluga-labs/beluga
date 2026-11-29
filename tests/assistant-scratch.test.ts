@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { Store, initialState } from '../src/core/store.js';
-import { SCRATCH_DIR, SCRATCH_KEEP_MS, scratchTotal, tidyScratch } from '../src/workspaces/scratch.js';
+import { SCRATCH_DIR, SCRATCH_KEEP_MS, scratchTotal, scratchTotalSoon, tidyScratch, totalKeptFor } from '../src/workspaces/scratch.js';
 import { scratchBytes, scratchCount } from '../packages/mac/src/layout/panel/scratch-model.js';
 import { waitFor } from './helpers.js';
 
@@ -91,6 +91,26 @@ describe('how much a scratch folder holds', () => {
     put(dir, 'b.txt', 1, 'xy');
     expect(await scratchTotal(dir, 2_000)).toEqual({ files: 2, bytes: 8 });
     expect(await scratchTotal(dir, 60_000)).toEqual({ files: 3, bytes: 10 });
+  });
+
+  it('never holds the list up on a big count: what it last counted, or nothing yet', async () => {
+    const dir = tmp();
+    for (let i = 0; i < 400; i += 1) put(dir, `many/${i}.txt`, 1, 'ab');
+    // A folder this size isn't counted in no time: the listing goes ahead without its total.
+    expect(await scratchTotalSoon(dir, 0, 1_000)).toBeUndefined();
+    expect(await scratchTotal(dir, 1_000)).toEqual({ files: 400, bytes: 800 });
+    expect(await scratchTotalSoon(dir, 0, 2_000)).toEqual({ files: 400, bytes: 800 });
+    // Counting again later, the last count is shown until the new one is done.
+    put(dir, 'new.txt', 1, 'xyz');
+    expect(await scratchTotalSoon(dir, 0, 600_000)).toEqual({ files: 400, bytes: 800 });
+    expect(await scratchTotal(dir, 600_000)).toEqual({ files: 401, bytes: 803 });
+    expect(await scratchTotalSoon(dir, 0, 600_001)).toEqual({ files: 401, bytes: 803 });
+  });
+
+  it('counts a slow folder less often', () => {
+    expect(totalKeptFor(5)).toBe(15_000);
+    expect(totalKeptFor(20_000)).toBe(400_000);
+    expect(totalKeptFor(10 * 60_000)).toBe(600_000);
   });
 
   it('says how many there are, and when the list shows only the newest', () => {

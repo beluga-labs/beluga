@@ -16,9 +16,11 @@ import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
 import { isMergedItem, isShippedItem, withoutDoubleMerge } from './merged-model.js';
 import { DialogueCard, isDialogueItem } from './DialogueCard.js';
+import { AnsweredPlan, PlanBlock } from './PlanBlock.js';
+import { isPlanItem } from './plan-model.js';
 import { useClaudeStarting } from './flight.js';
 import { lastMineIn } from './starting-model.js';
-import { withLiveTails } from './live-tail.js';
+import { type Shown, withLiveTails } from './live-tail.js';
 import { JUMP_LOST_TEXT, JUMP_MARK_MS, JUMP_TTL_MS, chatJumpState } from '@beluga/ui/chat-jump.js';
 import { asSent, steeredMessages } from '@beluga/shared/claude-notices.js';
 import { inYourQueue } from '@beluga/ui/compose.js';
@@ -34,7 +36,9 @@ const GROUP_GAP_MS = 3 * 60_000;
 type TaskRow = { readonly type: 'task'; readonly id: string; readonly ts: number; readonly task: TaskView };
 /** A thread this conversation started, drawn when it started. */
 type ThreadRow = { readonly type: 'thread_start'; readonly id: string; readonly ts: number; readonly thread: ThreadStart };
-type Row = LogItem | TaskRow | ThreadRow;
+/** The plan an agent waits for you to approve here: drawn in full at the end of the chat (approved on the card above the box). */
+type PlanWaitRow = { readonly type: 'plan_wait'; readonly id: string; readonly ts: number; readonly plan: string; readonly title: string };
+type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow;
 
 /**
  * Tasks your Claude sent during one of its turns belong to that turn: drawn inside its card,
@@ -62,6 +66,19 @@ function withTasks(items: readonly LogItem[], tasks: readonly TaskView[]): reado
     rows.splice(at < 0 ? rows.length : at, 0, { type: 'task', id: `task:${task.id}`, ts: task.createdAt, task });
   }
   return rows;
+}
+
+interface WaitingPlan {
+  readonly qid: string;
+  readonly plan: string;
+  readonly title: string;
+}
+
+/** The plan waiting here goes last, after the turn that asked (once answered, core keeps it as a plan line). */
+function withWaitingPlan(shown: readonly Shown<Row>[], waiting: WaitingPlan | undefined): readonly Shown<Row>[] {
+  if (!waiting) return shown;
+  const id = `plan:${waiting.qid}`;
+  return [...shown, { row: { type: 'plan_wait', id, ts: shown.at(-1)?.row.ts ?? 0, plan: waiting.plan, title: waiting.title }, key: id }];
 }
 
 function withThreadStarts(items: readonly Row[], starts: readonly ThreadStart[]): readonly Row[] {
@@ -161,7 +178,14 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const inTurn = useMemo(() => (turnTasks.current = keepSameLists(turnTasks.current, placed.inTurn)), [placed]);
   // A turn you spoke during goes on below what you said: its live part is the chat's last row (BLG-22).
   const starts = useApp((st) => threadStarts(st, channel), sameDeep);
-  const shown = useMemo(() => withLiveTails(withThreadStarts(placed.rows, starts)), [placed, starts]);
+  // Its agent's plan, while it waits for you: in the chat, not clipped in the card above the box.
+  const waiting = useApp((st): WaitingPlan | undefined => {
+    const q = st.questions.find((x) => x.channel === channel && x.question.kind === 'plan');
+    if (!q || q.question.kind !== 'plan') return undefined;
+    const friend = q.owner !== st.selfId ? st.peers.find((p) => p.peerId === q.owner)?.name : undefined;
+    return { qid: q.qid, plan: q.question.plan, title: friend ? `${friend}'s plan` : `${agent}'s plan` };
+  }, sameDeep);
+  const shown = useMemo(() => withWaitingPlan(withLiveTails(withThreadStarts(placed.rows, starts)), waiting), [placed, starts, waiting]);
   const rows = useMemo(() => shown.map((x) => x.row), [shown]);
   const latest = useMemo(() => latestCard(items), [items]);
   const parent = useRef<HTMLDivElement>(null);
@@ -308,7 +332,9 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
             const part = shown[v.index]?.part;
             return (
               <div key={v.key} data-index={v.index} ref={virtualizer.measureElement} className={cx(s.logRow, v.key === marked && s.logRowMarked)} data-jumped={v.key === marked ? 'true' : undefined}>
-                {item.type === 'task' ? (
+                {item.type === 'plan_wait' ? (
+                  <PlanBlock plan={item.plan} state="waiting" title={item.title} />
+                ) : item.type === 'task' ? (
                   <LogTaskCard task={item.task} />
                 ) : item.type === 'thread_start' ? (
                   <ThreadStartLine thread={item.thread} />
@@ -324,6 +350,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <ShippedDivider item={item} />
                 ) : isMergedItem(item) ? (
                   <MergedDivider item={item} />
+                ) : isPlanItem(item) ? (
+                  <AnsweredPlan item={item} />
                 ) : isDialogueItem(item) ? (
                   <DialogueCard item={item} />
                 ) : (

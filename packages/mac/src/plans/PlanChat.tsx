@@ -11,7 +11,8 @@ import { caretAfterDraw, useDraftChips } from "../chat/draft-chips.js";
 import { boxChats } from "../chat/chat-box.js";
 import { withChatWords } from "@beluga/shared/chat-ref.js";
 import { useSuggestions } from "../chat/Suggestions.js";
-import { suggest } from "@beluga/ui/suggest.js";
+import { caretAfter, suggest, suggestAt } from "@beluga/ui/suggest.js";
+import { useCaret } from "../chat/use-caret.js";
 import { MaxFire } from "../chat/MaxFire.js";
 import { effectsOn, fireVars } from "../chat/fire-look.js";
 import { effortIn } from "@beluga/shared/agent-picker.js";
@@ -134,10 +135,12 @@ export function PlanChat({
   const selfId = useApp((st) => st.selfId);
   const friends = useApp((st) => st.network.friends);
   const projects = useApp((st) => st.projects);
+  // "@" typed in the middle of the words too: what's typed up to the caret.
+  const caret = useCaret(text, box);
   const suggestions = useMemo(
     () =>
       text
-        ? suggest(text, {
+        ? suggestAt(text, caret, (head) => suggest(head, {
             peers,
             selfId,
             dirCache: {},
@@ -145,15 +148,16 @@ export function PlanChat({
             projects: projects.filter((x) => x.root),
             ...(world.entries ? { entries: world.entries } : {}),
             ...(world.tasks ? { tasks: world.tasks } : {}),
-          })
+          }))
         : [],
-    [text, world, peers, selfId, friends, projects],
+    [text, caret, world, peers, selfId, friends, projects],
   );
   const sug = useSuggestions(suggestions, text, (picked) => {
     setText(picked.value);
     requestAnimationFrame(() => {
       box.current?.focus();
-      box.current?.setSelectionRange(picked.value.length, picked.value.length);
+      const at = caretAfter(picked, picked.value);
+      box.current?.setSelectionRange(at, at);
     });
   });
   const loading = !useConversationLoaded(channel);

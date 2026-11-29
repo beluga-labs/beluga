@@ -12,7 +12,7 @@ test('connects a project to Linear and brings its issues over', async ({ page })
   await openWork(page, 'Tasks');
   await expect(page.getByRole('tablist', { name: 'Show' })).toBeVisible();
   await page.getByRole('button', { name: 'Tasks Options' }).click();
-  await page.getByRole('menuitem', { name: 'Sync with Linear…' }).click();
+  await page.getByRole('menuitem', { name: 'Sync with Linear or Jira…' }).click();
 
   const sheet = page.getByRole('dialog', { name: /^Sync .+ with Linear$/ });
   await expect(sheet).toBeVisible();
@@ -52,4 +52,38 @@ test('connects a project to Linear and brings its issues over', async ({ page })
   const props = page.getByRole('complementary', { name: 'Properties' });
   await expect(props.getByRole('button', { name: /ENG-\d+/ })).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/05-task-page-link.png` });
+});
+
+test('connects a project to Jira with a site, email and token, and brings its issues over (BLG-1059)', async ({ page }) => {
+  await page.goto('/');
+  await openWork(page, 'Tasks');
+  await page.getByRole('button', { name: 'Tasks Options' }).click();
+  // Connected to Linear already (the test before): switching to Jira is Change Team or Key….
+  await page.getByRole('menuitem', { name: /^(Sync with Linear or Jira…|Linear Sync…)$/ }).click();
+  const change = page.getByRole('dialog').getByRole('button', { name: 'Change Team or Key…' });
+  if (await change.isVisible()) await change.click();
+
+  const sheet = page.getByRole('dialog', { name: /^(Sync .+ with Linear|Change how .+ syncs)$/ });
+  await sheet.getByRole('radio', { name: 'Jira' }).click();
+  const jira = page.getByRole('dialog', { name: /^(Sync .+ with Jira|Change how .+ syncs)$/ });
+  await jira.getByLabel('Site').fill('acme');
+  await jira.getByLabel('Email').fill('kay@acme.com');
+  await jira.getByLabel('API token').fill('short');
+  await jira.getByLabel('API token').blur();
+  await expect(jira.getByText('That doesn’t look like a whole token')).toBeVisible();
+  await expect(jira.getByRole('button', { name: 'Check Token' })).toBeDisabled();
+
+  await jira.getByLabel('API token').fill(`ATATT3xFfGF0${'d'.repeat(160)}`);
+  if (SHOTS) await jira.screenshot({ path: `${SHOTS}/06-sync-sheet-jira.png` });
+  await jira.getByRole('button', { name: 'Check Token' }).click();
+  await expect(jira.getByText('Checked: acme.atlassian.net.')).toBeVisible();
+  await jira.getByRole('button', { name: 'Connect' }).click();
+
+  const connected = page.getByRole('dialog', { name: /syncs with Jira$/ });
+  await expect(connected).toContainText('Platform');
+  // Its two issues, at least (a demo reused from an earlier run may have more).
+  await expect(connected).toContainText(/[2-9]\d* tasks linked/);
+  if (SHOTS) await connected.screenshot({ path: `${SHOTS}/07-sync-sheet-jira-connected.png` });
+  await connected.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: /^Jira · / })).toBeVisible();
 });

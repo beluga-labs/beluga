@@ -6,6 +6,13 @@ import { builtInInstead } from '../shared/skills.js';
 import { answerTyped } from './collab-actions.js';
 import type { UiState } from './keymap.js';
 import type { UiAction } from './workspace-models.js';
+import type { Effort } from '../shared/settings-schema.js';
+
+/** A new chat's own model and effort, picked on its page (unset: Settings'; 'auto': its agent decides). */
+export interface NewPick {
+  readonly model?: string;
+  readonly effort?: Effort | 'auto';
+}
 
 export interface SubmitContext {
   readonly client: BelugaClient;
@@ -31,9 +38,10 @@ export function worktreeMode(picked: { readonly terminal: boolean; readonly plan
 /**
  * Send what was typed in the box, wherever it belongs: an answer to Claude's question, a
  * command for a shared workspace's shell, the first message of a new chat or worktree, a name
- * the box asked for, a search, or a message in the conversation on screen.
+ * the box asked for, a search, or a message in the conversation on screen. `pick`: a new chat's own
+ * model and effort (its page's, never Settings').
  */
-export function submitTyped(c: SubmitContext, typed: string, urgent = false): void {
+export function submitTyped(c: SubmitContext, typed: string, urgent = false, pick: NewPick = {}): void {
   const { client, patchUi } = c;
   const { api, store } = client;
   const toast = (text: string): void => store.dispatch({ type: 'toast', text, level: 'warn' });
@@ -58,7 +66,8 @@ export function submitTyped(c: SubmitContext, typed: string, urgent = false): vo
     const view = latest.view;
     const plan = latest.planMode.draft === true;
     const start = (prompt: string): void => {
-      void (terminal || plan ? api.workspaces.startChat(view.projectId, prompt, view.dir ?? null, { ...(terminal ? { terminal } : {}), ...(plan ? { plan } : {}) }) : api.workspaces.startChat(view.projectId, prompt, view.dir));
+      const opts = { ...(terminal ? { terminal } : {}), ...(plan ? { plan } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
+      void (Object.keys(opts).length ? api.workspaces.startChat(view.projectId, prompt, view.dir ?? null, opts) : api.workspaces.startChat(view.projectId, prompt, view.dir));
     };
     const command = text.startsWith('/') ? parseInput(text, latest.selfId, latest.peers) : undefined;
     if (!command || command.kind === 'chat') return start(command?.kind === 'chat' ? command.text : text);

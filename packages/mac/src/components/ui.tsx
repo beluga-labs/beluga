@@ -76,7 +76,8 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
  */
 /** `radio`: a choice of how to show one thing (a radio group), not tabs of their own. */
 /** `count`: a number after the label, in a quieter tone (`data-count`, so a narrow toolbar can drop it). */
-export function Segmented<T extends string>({ value, options, onChange, label, iconOnly, radio, size = 'regular' }: { value: T; options: ReadonlyArray<{ value: T; label: string; hint?: string; icon?: IconName; keys?: string; count?: number }>; onChange: (v: T) => void; label: string; iconOnly?: boolean; radio?: boolean; size?: ControlSize }) {
+/** `mark`: a brand's own mark before the label, in place of an icon (Linear's, Jira's). */
+export function Segmented<T extends string>({ value, options, onChange, label, iconOnly, radio, size = 'regular' }: { value: T; options: ReadonlyArray<{ value: T; label: string; hint?: string; icon?: IconName; mark?: ReactNode; keys?: string; count?: number }>; onChange: (v: T) => void; label: string; iconOnly?: boolean; radio?: boolean; size?: ControlSize }) {
   return (
     <div className={cx(s.segmented, size === 'small' && s.segmentedSmall, size === 'large' && s.segmentedLarge)} role={radio ? 'radiogroup' : 'tablist'} aria-label={label}>
       {options.map((o) => {
@@ -84,7 +85,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, i
         return (
           <Tip key={o.value} label={bare ? `${o.label}${o.hint ? ` · ${o.hint}` : ''}` : (o.hint ?? o.label)} {...(o.keys ? { keys: o.keys } : {})}>
             <button type="button" role={radio ? 'radio' : 'tab'} aria-label={bare ? o.label : o.count ? `${o.label} ${o.count}` : undefined} {...(radio ? { 'aria-checked': o.value === value } : { 'aria-selected': o.value === value })} className={cx(s.segment, o.value === value && s.segmentOn, bare && s.segmentIcon)} onClick={() => onChange(o.value)}>
-              {o.icon ? <Icon name={o.icon} size={size === 'small' ? 12 : 13} /> : null}
+              {o.mark ?? (o.icon ? <Icon name={o.icon} size={size === 'small' ? 12 : 13} /> : null)}
               {bare ? null : o.label}
               {bare || !o.count ? null : (
                 <span className={s.segmentCount} data-count="">
