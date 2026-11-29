@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,11 +27,11 @@ const write = (file: string, text: string | Buffer): void => {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text);
 };
-/** A plain copy that keeps links and times: the logic, on any disk (clones are their own test below). */
+/** A plain copy that keeps links as written and times: the logic, on any disk and OS (clones are their own test below). */
 const copy: Copier = async (from, to, entries) => {
   for (const e of entries) {
     mkdirSync(path.dirname(path.join(to, e)), { recursive: true });
-    execFileSync('cp', ['-R', '-P', '-p', path.join(from, e), path.join(to, e)]);
+    cpSync(path.join(from, e), path.join(to, e), { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
   }
   return { ok: true };
 };
@@ -87,7 +87,9 @@ describe('path mentions', () => {
     symlinkSync('../a/end.txt', path.join(d, 'rel-link'));
     const found = await findMentions(d, [root]);
     expect(found.files).toEqual(['a/big.bin', 'a/end.txt']);
-    expect(found.links).toEqual([{ rel: 'a/abs-link', target: `${root}/lib` }]);
+    // Windows writes the target its own way (D:\Users\…\lib): it still points into the root.
+    expect(found.links).toEqual([{ rel: 'a/abs-link', target: readlinkSync(path.join(d, 'a', 'abs-link')) }]);
+    expect(path.resolve(found.links[0]!.target)).toBe(path.resolve(`${root}/lib`));
   });
 });
 
@@ -178,7 +180,7 @@ describe('node_modules reused from a checkout with the same lockfile', () => {
     rmSync(path.join(main, 'node_modules', 'lib'));
     symlinkSync('../left-pad', path.join(main, 'node_modules', 'pad'));
     expect((await reuseDependencies(ws, [main], opts)).reused).toHaveLength(1);
-    expect(readlinkSync(path.join(ws, 'node_modules', 'pad'))).toBe('../left-pad');
+    expect(readlinkSync(path.join(ws, 'node_modules', 'pad'))).toBe(readlinkSync(path.join(main, 'node_modules', 'pad')));
   });
 
   it('takes nothing that names any other checkout of the project, not only the one it came from', async () => {
@@ -272,7 +274,8 @@ function pyProject(dir: string, requirements = 'six==1.16.0\n'): void {
   write(path.join(site, 'six', '__pycache__', 'six.cpython.pyc'), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(`${dir}/.venv/lib/six.py`)]));
 }
 
-describe.skipIf(!python)('Python venvs reused and moved over', () => {
+// The venv made here is laid out as on a Mac or Linux (bin/python, #! scripts); Windows makes Scripts\*.exe.
+describe.skipIf(!python || process.platform === 'win32')('Python venvs reused and moved over', () => {
   it('moves a venv to the new checkout: its scripts, its editable install, nothing naming the old one', async () => {
     const [main, ws] = [tmp('reuse main '), tmp()];
     pyProject(main);

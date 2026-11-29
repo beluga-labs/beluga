@@ -85,7 +85,11 @@ export interface Mentions {
   readonly links: ReadonlyArray<{ readonly rel: string; readonly target: string }>;
 }
 
-const within = (p: string, root: string): boolean => p === root || p.startsWith(root + path.sep);
+/** Whether path `p` is `root` or inside it, both resolved (Windows writes a link's target its own way: D:\x for /x). */
+const within = (p: string, root: string): boolean => {
+  const [at, under] = [path.resolve(p), path.resolve(root)];
+  return at === under || at.startsWith(under.endsWith(path.sep) ? under : under + path.sep);
+};
 
 /**
  * What under `dir` names one of `roots` (absolute paths): file contents holding it whole, and

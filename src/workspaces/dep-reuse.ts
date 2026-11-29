@@ -159,14 +159,14 @@ async function namesCheckout(dir: string, folders: readonly string[], checkouts:
 
 /**
  * How a checkout's path is written down: as it is, resolved, in a file:// URL (a space is %20
- * there), and on Windows with forward slashes (C:/code/app) too.
+ * there), and on Windows with forward slashes (C:/code/app) and as JSON writes it (C:\\code\\app) too.
  */
 function spellingsOf(c: string): string[] {
   const out = [c, realOr(c)];
   for (const p of [...out]) {
     const url = pathToFileURL(p).pathname;
     if (url !== p) out.push(url);
-    if (p.includes('\\')) out.push(p.replace(/\\/g, '/'));
+    if (p.includes('\\')) out.push(p.replace(/\\/g, '/'), p.replace(/\\/g, '\\\\'));
   }
   return [...new Set(out)];
 }
