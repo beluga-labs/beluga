@@ -1,12 +1,13 @@
 /**
  * How a project's new worktrees are made (BLG-1051, BLG-1066): a full copy (git checks every file
  * out again), an instant copy (the main folder cloned copy-on-write, in seconds, sharing its space,
- * then made as clean as a full copy) or an instant copy with caches (what git ignores comes along
- * too: an engine's imported assets, builds, data). Types and words only: browser-safe, the Mac shows them.
+ * then made as clean as a full copy), an instant copy with caches (what git ignores comes along
+ * too: an engine's imported assets, builds, data) or, where nothing can clone, code only (the
+ * heavy asset folders left out, BLG-1063). Types and words only: browser-safe, the Mac shows them.
  */
 
 /** How one worktree is made. */
-export const COPY_KINDS = ['full', 'instant', 'cached'] as const;
+export const COPY_KINDS = ['full', 'instant', 'cached', 'lean'] as const;
 export type CopyKind = (typeof COPY_KINDS)[number];
 /** What you chose for a project: Beluga decides, or always one way. */
 export const COPY_MODES = ['auto', ...COPY_KINDS] as const;
@@ -17,6 +18,7 @@ export const COPY_MODE_LABEL: Readonly<Record<CopyMode, string>> = {
   full: 'Full copy',
   instant: 'Instant copy',
   cached: 'Instant copy with caches',
+  lean: 'Code only',
 };
 
 /** Whether a worktree is (being) made as a clone of another checkout, sharing its space. */
@@ -36,6 +38,8 @@ export interface RepoWeight {
   readonly cantClone?: string;
   /** How long this project's last full copy took (learned when one was made). */
   readonly fullSeconds?: number;
+  /** The folders a code-only worktree leaves out (most of the project's bytes, in big files), biggest first. */
+  readonly heavy?: ReadonlyArray<{ readonly path: string; readonly bytes: number; readonly files: number }>;
 }
 
 /** Where the choice for a project comes from. */
@@ -49,6 +53,9 @@ export interface CopyChoice {
   readonly use: CopyKind;
   /** Whether an instant copy can be made here at all. */
   readonly instantPossible: boolean;
+  /** Whether a code-only worktree is worth it (heavy folders hold most of the project), and what it leaves out. */
+  readonly leanPossible: boolean;
+  readonly leanFolders: readonly string[];
   /** One sentence: what happens and why ("14 GB in 210,000 files: a full copy takes about 4 min…"). */
   readonly why: string;
   /** About how long a full copy takes, and the space it takes. */

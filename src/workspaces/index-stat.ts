@@ -234,6 +234,13 @@ export function indexTotals(index: Buffer, hashLen: 20 | 32): { files: number; b
   return { files: parsed.entries.length, bytes };
 }
 
+/** Each tracked file's path and size as checked out (staged conflicts left out), or undefined for an index this can't read. */
+export function indexEntries(index: Buffer, hashLen: 20 | 32): Array<{ path: string; size: number }> | undefined {
+  const parsed = parse(index, hashLen);
+  if ('cant' in parsed) return undefined;
+  return parsed.entries.filter((e) => !e.staged).map((e) => ({ path: e.path, size: index.readUInt32BE(e.at + 36) }));
+}
+
 const kindOf = (st: BigIntStats): FileStat['kind'] => (st.isFile() ? 'file' : st.isSymbolicLink() ? 'link' : 'other');
 
 /** `stat` for adoptIndex: the files under `root`. */

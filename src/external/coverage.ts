@@ -137,6 +137,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.restore': 'covered',
   'workspaces.archivePlan': 'covered',
   'workspaces.freeSpace': 'covered',
+  'workspaces.fillIn': { refused: NO_TOOL },
   'workspaces.remove': 'covered',
   'workspaces.commit': 'covered',
   'workspaces.merge': 'covered',

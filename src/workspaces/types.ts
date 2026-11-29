@@ -133,7 +133,9 @@ export interface WorkspaceRecord {
    * Made as an instant copy of the main folder (or of the worktree it was forked from), sharing its
    * space (BLG-1051): as clean as a full copy, or `cached` with what git ignores (BLG-1066).
    */
-  readonly copy?: 'instant' | 'cached';
+  readonly copy?: 'instant' | 'cached' | 'lean';
+  /** A code-only worktree's (`copy: 'lean'`, BLG-1063): the folders it leaves out, until they're brought in. */
+  readonly leftOut?: readonly string[];
   /** When an instant copy's files were cloned (epoch ms): what's changed since is its own space (BLG-1058). */
   readonly copiedAt?: number;
   /**
@@ -183,7 +185,7 @@ export interface Workspace extends WorkspaceRecord {
   /** Being made: its row and page show at once, while git makes the folder (see core/optimistic.ts). */
   readonly pending?: boolean;
   /** Being made as an instant or a full copy, when that was picked for it (BLG-1051); unset: as its project's setting says. */
-  readonly copying?: 'full' | 'instant' | 'cached';
+  readonly copying?: 'full' | 'instant' | 'cached' | 'lean';
 }
 
 export interface Project {

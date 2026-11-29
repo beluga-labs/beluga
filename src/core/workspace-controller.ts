@@ -780,6 +780,8 @@ export class WorkspaceController {
       ...(ws.effort !== undefined ? { effort: ws.effort } : {}),
       ...(ws.prShipped && ws.kind === 'worktree' ? { shipped: ws.prShipped } : {}),
       ...this.forkedOf(ws),
+      // Code only (BLG-1063): what it leaves out, and where that is.
+      ...(ws.kind === 'worktree' && ws.copy === 'lean' && ws.leftOut?.length ? { lean: { folders: ws.leftOut, main: ws.projectRoot } } : {}),
       ...this.openPrOf(ws),
       ...this.landsOnOf(ws),
       ...this.prTitleRuleOf(ws),
@@ -1594,6 +1596,18 @@ export class WorkspaceController {
     if (!freed) return 0;
     this.deps.toast(`Freed ${formatBytes(freed.bytes)}.${freed.remake.length ? ` Run ${freed.remake.map((r) => `\`${r}\``).join(', then ')} to work in it again.` : ''}`, 'success');
     return freed.bytes;
+  }
+
+  /** A code-only worktree gets the folders it left out (BLG-1063): a whole worktree from then on. */
+  async fillIn(id: string): Promise<boolean> {
+    const ws = this.deps.manager.find(id);
+    const folders = ws?.leftOut ?? [];
+    this.deps.toast(`Bringing ${folders.join(', ') || 'its folders'} into ${ws?.name ?? 'the worktree'}…`, 'info');
+    const done = await this.inLane(ws?.projectRoot || ws?.path || id, () => this.act("Couldn't bring the folders in", async () => (await this.deps.manager.fillIn(id), true)));
+    if (!done) return false;
+    this.publish();
+    this.deps.toast(`${ws?.name ?? 'The worktree'} has the whole project now`, 'success');
+    return true;
   }
 
   /** Bring it back as it was; what was thrown away is made again by the project's setup. */

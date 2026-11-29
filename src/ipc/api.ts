@@ -364,6 +364,8 @@ export const API = {
   'workspaces.deletePlan': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
+  /** A code-only worktree gets the folders it left out (BLG-1063). */
+  'workspaces.fillIn': args(id),
   // `quiet`: as for archive.
   'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
   'workspaces.commit': args(id, opt(z.string().max(2000))),

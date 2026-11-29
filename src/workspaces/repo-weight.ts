@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { canClone, freeSpace } from './clone-tree.js';
 import { fromGit, tryGit } from './git.js';
-import { indexTotals } from './index-stat.js';
+import { indexEntries, indexTotals } from './index-stat.js';
+import { type FolderWeight, heavyFolders } from './lean-worktree.js';
 import { writeJson } from './store.js';
 import type { RepoWeight } from '../shared/worktree-copy.js';
 
@@ -38,13 +39,19 @@ function sizeWithoutGit(dir: string): Promise<number | undefined> {
   });
 }
 
-/** Files and bytes git tracks in `root`, from its index (as checked out). */
-export async function trackedOf(root: string): Promise<{ files: number; bytes: number } | undefined> {
+/**
+ * Files and bytes git tracks in `root`, from its index (as checked out), and the folders a
+ * code-only worktree would leave out (lean-worktree.ts).
+ */
+export async function trackedOf(root: string): Promise<{ files: number; bytes: number; heavy: FolderWeight[] } | undefined> {
   const rel = (await tryGit(root, ['rev-parse', '--git-path', 'index']))?.trim();
   if (!rel) return undefined;
   const hashLen = (await tryGit(root, ['rev-parse', '--show-object-format']))?.trim() === 'sha256' ? 32 : 20;
   try {
-    return indexTotals(readFileSync(path.resolve(root, fromGit(rel))), hashLen);
+    const index = readFileSync(path.resolve(root, fromGit(rel)));
+    const totals = indexTotals(index, hashLen);
+    if (!totals) return undefined;
+    return { ...totals, heavy: heavyFolders(indexEntries(index, hashLen) ?? []) };
   } catch {
     return undefined;
   }
@@ -91,6 +98,7 @@ export class RepoWeights {
       canClone: clone.ok,
       ...(clone.why ? { cantClone: clone.why } : {}),
       ...(k.fullSeconds !== undefined ? { fullSeconds: k.fullSeconds } : {}),
+      ...(tracked.heavy.length ? { heavy: tracked.heavy } : {}),
     };
   }
 

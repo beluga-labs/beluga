@@ -151,7 +151,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
         aria-busy
         icon={<Icon name={icon} size={14} />}
         label={ws.name}
-        detail={ws.forkedFrom ? `${ws.name}: forking ${findWorkspace(client.store.getState().projects, ws.forkedFrom)?.name ?? 'its parent'}…` : isInstant(makingAs(ws)) ? `${ws.name}: copying the main folder instantly, from ${ws.base ?? 'the latest origin'}…` : `${ws.name}: making the worktree from ${ws.base ?? 'the latest origin'}…`}
+        detail={ws.forkedFrom ? `${ws.name}: forking ${findWorkspace(client.store.getState().projects, ws.forkedFrom)?.name ?? 'its parent'}…` : isInstant(makingAs(ws)) ? `${ws.name}: copying the main folder instantly, from ${ws.base ?? 'the latest origin'}…` : makingAs(ws) === 'lean' ? `${ws.name}: making a code-only worktree from ${ws.base ?? 'the latest origin'}…` : `${ws.name}: making the worktree from ${ws.base ?? 'the latest origin'}…`}
         onClick={() => client.store.dispatch({ type: 'view', view: { kind: 'workspace', id: ws.id, tab: 'chat' } })}
         trailing={
           <>

@@ -17,8 +17,9 @@ const DETAIL: Record<CopyMode, string> = {
   full: 'A fresh checkout each time',
   instant: 'Cloned from the main folder in seconds, sharing its space, as clean as a full copy',
   cached: 'Cloned with everything git ignores too: imported assets, builds, data',
+  lean: 'Without the heavy asset folders, made in seconds; the engine can’t open it',
 };
-const ICON = { auto: 'sparkles', full: 'branch', instant: 'bolt', cached: 'archive' } as const;
+const ICON = { auto: 'sparkles', full: 'branch', instant: 'bolt', cached: 'archive', lean: 'outline' } as const;
 
 export interface CopyFields {
   readonly fields: ReactNode;

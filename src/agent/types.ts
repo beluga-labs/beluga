@@ -1,4 +1,5 @@
 import type { ChatRef } from '../shared/chat-ref.js';
+import type { LeanPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
@@ -548,6 +549,8 @@ export interface AgentPlace {
   readonly prTitleRule?: string;
   /** A fork of a friend's worktree (BLG-1017): what came with it, and what stayed on their computer (its `.beluga/fork.json`). */
   readonly forked?: ForkedPlace;
+  /** A code-only worktree (BLG-1063): the folders it leaves out, and the main folder where they are. */
+  readonly lean?: LeanPlace;
 }
 
 /** What a fork brought from its owner's computer and what it left there (core/friend-share/carry.ts ForkNote). */

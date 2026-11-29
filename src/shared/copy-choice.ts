@@ -18,6 +18,10 @@ const GB = 1024 ** 3;
 /** A full copy you'd notice: this slow, or this big. */
 export const NOTICEABLE_SECONDS = 15;
 export const NOTICEABLE_BYTES = GB;
+/** A full copy this slow (or tight on space) is worth leaving the heavy folders out for, where nothing can clone. */
+export const LEAN_SECONDS = 60;
+/** Worth a code-only worktree when what's left out is at least this share of the project. */
+export const LEAN_SHARE = 0.5;
 /** What git ignores in the main folder (besides dependencies) that's worth carrying instead of making again. */
 export const IGNORED_WORTH = 5 * GB;
 /** A full copy that takes this share of the free space, or leaves less than this free, is too much. */
@@ -64,6 +68,16 @@ export function cachesWorth(w: RepoWeight): string | undefined {
 
 const joined = (parts: readonly string[]): string => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
+/** The folders a code-only worktree leaves out, when that's worth it (most of the project's bytes). */
+function leanOf(w: RepoWeight | undefined): { folders: string[]; bytes: number } | undefined {
+  const heavy = w?.heavy ?? [];
+  const bytes = heavy.reduce((n, f) => n + f.bytes, 0);
+  return w && heavy.length && bytes >= w.trackedBytes * LEAN_SHARE ? { folders: heavy.map((f) => f.path), bytes } : undefined;
+}
+
+const listed = (w: RepoWeight, folders: readonly string[]): string => joined(folders.slice(0, 3).map((f) => `${f} (${formatBytes(w.heavy?.find((h) => h.path === f)?.bytes ?? 0)})`)) + (folders.length > 3 ? ` and ${folders.length - 3} more` : '');
+const LEAN = 'Agents work on the code; the engine can’t open it. Bring the folders in from its Inspector when you need them.';
+
 const CLEAN = 'An instant copy takes seconds, shares its space with the main folder and starts as clean as a full copy.';
 const CACHED = 'It takes seconds, shares its space with the main folder and brings what git ignores along, so nothing is made again.';
 
@@ -73,11 +87,16 @@ export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight 
   const secs = weight ? fullSeconds(weight) : 0;
   const bytes = weight?.trackedBytes ?? 0;
   const fullFits = !weight || weight.trackedBytes + SPACE_MARGIN <= weight.freeBytes;
-  const base = { mode, source, instantPossible, fullSeconds: secs, fullBytes: bytes, fullFits, ...(weight ? { weight } : {}) };
+  const lean = leanOf(weight);
+  const base = { mode, source, instantPossible, leanPossible: Boolean(lean), leanFolders: lean?.folders ?? [], fullSeconds: secs, fullBytes: bytes, fullFits, ...(weight ? { weight } : {}) };
   const size = weight ? `${formatBytes(weight.trackedBytes)} in ${count(weight.trackedFiles)} files` : '';
   const cant = weight?.cantClone ?? 'this disk can’t make instant copies';
 
   if (mode === 'full') return { ...base, use: 'full', why: weight ? `Each worktree is a fresh checkout of ${size}, ${duration(secs)} each.` : 'Each worktree is a fresh checkout.' };
+  if (mode === 'lean') {
+    if (!lean || !weight) return { ...base, use: 'full', why: 'Full copies: nothing in this project is heavy enough to leave out.' };
+    return { ...base, use: 'lean', why: `Each worktree leaves out ${listed(weight, lean.folders)}, so it’s made in seconds. ${LEAN}` };
+  }
   if (mode === 'instant' || mode === 'cached') {
     if (!instantPossible) return { ...base, use: 'full', why: `Full copies for now: ${cant}.` };
     return { ...base, use: mode, why: mode === 'instant' ? `Each worktree is cloned from the main folder. ${CLEAN}` : `Each worktree is cloned from the main folder with everything in it. ${CACHED}` };
@@ -87,7 +106,12 @@ export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight 
   const caches = cachesWorth(weight);
   if (!cost.length && !caches) return { ...base, use: 'full', why: `Full copy: ${size} is quick to check out (${duration(secs)}).` };
   const reason = joined([...cost, ...(caches ? [caches] : [])]);
-  if (!instantPossible) return { ...base, use: 'full', why: `Full copy, although ${reason}: ${cant}.` };
+  if (!instantPossible) {
+    // Where nothing can clone: a heavy project leaves its heavy folders out instead (BLG-1063).
+    const heavyEnough = secs >= LEAN_SECONDS || cost.some((c) => c.startsWith('it would use'));
+    if (lean && heavyEnough) return { ...base, use: 'lean', why: `Code only: this project is ${size}, ${reason}, and ${cant}. Each worktree leaves out ${listed(weight, lean.folders)}, so it’s made in seconds. ${LEAN}` };
+    return { ...base, use: 'full', why: `Full copy, although ${reason}: ${cant}.` };
+  }
   if (caches) return { ...base, use: 'cached', why: `Instant copy with caches: this project is ${size}, ${reason}. ${CACHED}` };
   return { ...base, use: 'instant', why: `Instant copy: this project is ${size}, ${reason}. ${CLEAN}` };
 }

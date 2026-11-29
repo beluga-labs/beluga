@@ -45,12 +45,13 @@ export function MakingWorktree() {
   const as = makingAs(ws);
   const instant = as === 'instant' || as === 'cached';
   const brings = as === 'cached' ? 'it brings the caches along and shares the main folder’s space' : 'it shares the main folder’s space and starts as clean as a full copy';
+  const lean = as === 'lean';
   const from = ws.base ?? 'the latest origin';
   const making = <span className={side.making} style={{ width: 18, height: 18 }} aria-hidden="true" />;
   const empty = fork ? (
     <Empty icon="branch" mark={making} title={`Forking ${fork}…`} detail={`${ws.name} gets ${instant ? 'an instant copy of its commits, uncommitted changes, caches, Scratch and conversation, sharing its space' : 'a copy of its commits, uncommitted changes, Scratch and conversation'}. You can write to its agent now: it gets your message once the copy is made.`} />
   ) : (
-    <Empty icon="branch" mark={making} title={`Making ${ws.name}…`} detail={`${instant ? `An instant copy of the main folder, on a new branch from ${from}: ${brings}` : `A new worktree from ${from}`}. You can write to its agent now: it gets your message as soon as the folder is ready.`} />
+    <Empty icon="branch" mark={making} title={`Making ${ws.name}…`} detail={`${instant ? `An instant copy of the main folder, on a new branch from ${from}: ${brings}` : lean ? `A code-only worktree from ${from}, without the project’s heavy asset folders` : `A new worktree from ${from}`}. You can write to its agent now: it gets your message as soon as the folder is ready.`} />
   );
   // One tree whether you've written yet or not, so the box keeps its focus as your first message goes.
   return (

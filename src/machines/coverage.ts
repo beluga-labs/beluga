@@ -150,6 +150,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.archivePlan': 'drive',
   'workspaces.deletePlan': 'drive',
   'workspaces.freeSpace': 'drive',
+  'workspaces.fillIn': 'drive',
   'workspaces.remove': 'drive',
   'workspaces.commit': 'drive',
   'workspaces.merge': 'drive',
