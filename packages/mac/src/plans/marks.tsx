@@ -11,6 +11,7 @@ import { breath, turn, useLive } from '../lib/live-motion.js';
 import { type Need, type Signal, signalOf } from '../layout/attention-model.js';
 import { SignalMark } from '../layout/signal-marks.js';
 import { type Headline, type Tone, type Who, TASK_STATE, prWords } from './plans-model.js';
+import { translated } from '../i18n/index.js';
 import p from './plans.module.css';
 
 /** Small marks shared by the plan's graph, outline and lists: a task's state, a tone pill, progress. */
@@ -150,7 +151,8 @@ export function Said({ line, className }: { line: Headline; className?: string }
       <WhoMark who={line.who} />
       <span className={p.saidText}>
         {line.who === 'you' ? <strong className={p.saidYou}>You: </strong> : null}
-        {line.who === 'you' ? line.text.charAt(0).toLowerCase() + line.text.slice(1) : line.text}
+        {/* After "You: " a sentence goes on in lower case; another language says the whole sentence its own way (the lower case would no longer match its catalog). */}
+        {line.who === 'you' ? (translated(line.text) ?? line.text.charAt(0).toLowerCase() + line.text.slice(1)) : line.text}
       </span>
     </span>
   );

@@ -4,6 +4,7 @@ import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent,
 import { type MilestoneState, type MilestoneView, type NextStep, type PlanView, type TaskState, type TaskView, agentNowWords } from '../../../../src/core/plans/progress.js';
 import { pulseWords } from '../../../../src/core/plans/watchdog.js';
 import { taskTimes } from '../../../../src/core/plans/times.js';
+import { t as tr } from '../i18n/index.js';
 import { ago } from '../tasks/tasks-model.js';
 
 /**
@@ -371,7 +372,8 @@ export function modeChange(view: PlanView, to: Autonomy): { readonly title: stri
     if (starts) nowBits.push(`${count(starts, 'ready task')} ${starts === 1 ? 'starts' : 'start'} now`);
   }
   if (view.plan.body?.milestones.some((m) => m.autonomy && m.autonomy !== to)) nowBits.push('milestones you set their own way follow this too');
-  const now = nowBits.length ? `${nowBits.join('; ')}.` : undefined;
+  // Each part in the window's language on its own: the catalog reads a sentence, not several joined with "; ".
+  const now = nowBits.length ? `${nowBits.map(tr).join('; ')}.` : undefined;
   return { title: `Switch to ${label}`, from, ...(now ? { now: now[0]!.toUpperCase() + now.slice(1) } : {}) };
 }
 

@@ -48,7 +48,7 @@ export function PlanFeed({ plan }: { plan: Plan }) {
           <li key={e.id} className={cx(p.feedItem, p[`feed_${e.kind}`])} data-kind={e.kind} title={e.count > 1 ? e.texts.join('\n') : undefined}>
             <ActorMark by={e.by} />
             <span className={p.feedText}>
-              <span className={p.feedWho}>{actorName(e.by, selfId)}</span> {e.text}
+              <span className={p.feedWho}>{actorName(e.by, selfId)}</span> <FeedText kind={e.kind} text={e.text} />
               {e.count > 1 && e.texts.every((x) => x === e.texts[0]) ? <span className={p.feedCount}> ×{e.count}</span> : null}
             </span>
             <span className={p.feedWhen}>
@@ -63,6 +63,20 @@ export function PlanFeed({ plan }: { plan: Plan }) {
           Show {items.length - SHOWN} earlier
         </button>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * A check's line ends with the first line of what the checker wrote (“checked “API”: 24 tests…”):
+ * the app's words in one part, the checker's in another, so each language reads its own part.
+ */
+function FeedText({ kind, text }: { kind: FeedKind; text: string }) {
+  const at = kind === 'checked' || kind === 'failed' ? text.indexOf('”: ') : -1;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at + 1)}: <span translate="no">{text.slice(at + 3)}</span>
     </>
   );
 }

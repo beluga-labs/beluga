@@ -150,6 +150,34 @@ const plain = (v: string): boolean => /^[a-z][a-z\s’']*$/.test(v.trim());
 const CJK = /([㐀-鿿　-〿＀-￯“”‘’])[ \t]+(?=[㐀-鿿　-〿＀-￯“”‘’])/g;
 const tidy = (s: string): string => s.replace(CJK, '$1');
 
+/** A name people gave, as a sentence puts it: alone or quoted (“Safe payments”). */
+const ownName = (c: Compiled, v: string): boolean => {
+  const s = v.trim();
+  return c.own.has(s) || (/^“[^“”]+”$/.test(s) && c.own.has(s.slice(1, -1).trim()));
+};
+
+/**
+ * Names people gave, alone or as a list (“API” and “UI”), with the list's "and" in the catalog's
+ * words; null when `v` isn't only names. A name may hold "and" itself ("Refunds and launch").
+ */
+function names(c: Compiled, v: string): string | null {
+  if (!c.own.size) return null;
+  const s = v.trim();
+  if (ownName(c, s)) return v;
+  const and = c.exact.get('and') ?? 'and';
+  const split = (rest: string): string[] | null => {
+    if (ownName(c, rest)) return [rest.trim()];
+    for (let i = rest.indexOf(' and '); i > 0; i = rest.indexOf(' and ', i + 1)) {
+      const head = rest.slice(0, i);
+      const tail = ownName(c, head) ? split(rest.slice(i + 5)) : null;
+      if (tail) return [head.trim(), ...tail];
+    }
+    return null;
+  };
+  const list = split(s);
+  return list ? v.replace(s, list.join(` ${and} `)) : null;
+}
+
 function fill(c: Compiled, p: Pattern, m: RegExpExecArray, depth: number): string | null {
   if (p.named) {
     const who = (m[1] ?? '').trim();
@@ -161,6 +189,12 @@ function fill(c: Compiled, p: Pattern, m: RegExpExecArray, depth: number): strin
     const v = m[i + 1] ?? '';
     if (p.endings.has(i) && /^[a-z]{0,3}$/.test(v)) {
       values[p.slots[i]!] = v;
+      continue;
+    }
+    // Names people gave ("Once “Safe payments” passes"): kept as they are, so even a short template may hold them.
+    const named = names(c, v);
+    if (named !== null) {
+      values[p.slots[i]!] = named;
       continue;
     }
     const to = part(c, v, depth);
