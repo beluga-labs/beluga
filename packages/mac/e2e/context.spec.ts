@@ -85,14 +85,18 @@ test('Compact now leaves a divider that opens to show what Claude kept', async (
   const toggle = divider.getByRole('button');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(divider.getByText('What your agent kept')).toBeVisible();
-  await expect(divider.getByText('Open tasks')).toBeVisible();
-  await expect(divider.getByText(/requireUser\(\)/).first()).toBeVisible();
-  // Each divider opens on its own, and closes again.
-  if (already) await expect(dividers(page).first().getByRole('button')).toHaveAttribute('aria-expanded', 'false');
-  await toggle.click();
-  await expect(divider.getByText('What your agent kept')).toHaveCount(0);
+  // The summary opens in a wide sheet that scrolls, not inline in the chat.
+  const sheet = page.getByRole('dialog', { name: 'What your agent kept' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText('Open tasks')).toBeVisible();
+  await expect(sheet.getByText(/requireUser\(\)/).first()).toBeVisible();
+  expect((await sheet.boundingBox())!.width).toBeGreaterThan(700);
+  await expect(divider.getByText('Open tasks')).toHaveCount(0);
+  // Each divider opens on its own (the chat behind the sheet is hidden from roles), and Escape closes it.
+  if (already) await expect(dividers(page).first().locator('button')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('Settings › Claude has auto-compact with its threshold', async ({ page }) => {

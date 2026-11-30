@@ -24,17 +24,19 @@ export interface SheetProps {
   readonly footer?: ReactNode;
   readonly children: ReactNode;
   readonly wide?: boolean;
+  /** Extra class on the sheet (a reader-sized one…). */
+  readonly className?: string;
   /** Return presses this (unless you're in a text box or on a button). */
   readonly onReturn?: () => void;
 }
 
-export function Sheet({ title, subtitle, icon, badge, close, footer, children, wide, onReturn }: SheetProps) {
+export function Sheet({ title, subtitle, icon, badge, close, footer, children, wide, className, onReturn }: SheetProps) {
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content
-          className={cx(s.sheet, wide && s.wide)}
+          className={cx(s.sheet, wide && s.wide, className)}
           aria-describedby={undefined}
           onKeyDown={(e) => {
             const t = e.target as HTMLElement;

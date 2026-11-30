@@ -263,10 +263,7 @@ button.label:focus-visible {
   outline-offset: 1px;
 }
 .chev {
-  transition: transform var(--dur) var(--ease-out);
-}
-.open .chev {
-  transform: rotate(90deg);
+  opacity: 0.7;
 }
 .failed .label {
   color: var(--warn);
@@ -290,26 +287,15 @@ button.label:focus-visible {
     background-position: -100% 0;
   }
 }
+/* The summary opens in a sheet as wide as a reader, scrolling inside (role bumps it over the sheet's own width). */
+.reader[role='dialog'] {
+  width: min(920px, calc(100vw - 64px));
+  max-height: 82vh;
+  top: 8vh;
+}
 .summary {
-  margin: 8px auto 4px;
-  max-width: 44rem;
-  padding: 10px 14px 12px;
-  border-radius: 10px;
-  background: var(--bg-sunken);
-  box-shadow: inset 0 0 0 0.5px var(--hairline);
-  animation: rise var(--dur) var(--ease-out);
-}
-.summaryHead {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 4px;
-  color: var(--text-3);
-  font-size: 0.84rem;
-}
-.summaryHead strong {
-  color: var(--text-2);
-  font-weight: 600;
+  padding: 4px 6px 14px;
+  line-height: 1.55;
 }
 .summaryEmpty {
   color: var(--text-3);
