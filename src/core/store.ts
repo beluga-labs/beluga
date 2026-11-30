@@ -38,6 +38,7 @@ import { READS_AFTER_STEP, STOPPING_FOR } from '../shared/claude-notices.js';
 import { type ChatTriage, triageKey } from './triage/model.js';
 import type { CompanionSlice } from '../companion/protocol.js';
 import type { ReactionEvent } from '../shared/reactions.js';
+import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
 export type { CompactMark, ContextInfo } from './context-log.js';
@@ -390,6 +391,8 @@ export interface Prefs {
   readonly autopilotWait: number;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
+  /** How your agents write their prose (shared/writing-style.ts): what each run is told. */
+  readonly writingStyle: Settings['writingStyle'];
   /** Experimental features that are on (shared/experiments.ts), off until you turn each on. */
   readonly experiments: readonly string[];
   readonly subagents: Settings['subagents'];
@@ -837,6 +840,7 @@ export const DEFAULT_PREFS: Prefs = {
   prOnReview: false,
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
+  writingStyle: WRITING_STYLE_DEFAULT,
   experiments: [],
   subagents: 'full',
   hiddenButtons: [],

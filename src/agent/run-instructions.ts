@@ -35,6 +35,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     buildSystemAppend(ownerName, agent) +
     buildGraphAppend(Boolean(input.terminal)) +
     buildViewAppend(Boolean(input.terminal)) +
+    (input.writingBrief ?? '') +
     (input.chatLink ? buildChatLinkAppend(input.chatLink) : '') +
     (input.chatTools ? buildChatSendAppend() : '') +
     (input.taskBrief ?? '') +
