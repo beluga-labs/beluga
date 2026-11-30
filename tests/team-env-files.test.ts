@@ -83,7 +83,8 @@ describe('reading and writing a project’s env for the team', () => {
     expect(keys).toEqual(['TOKEN', 'URL']);
     const file = path.join(root, 'web/.env.local');
     expect(readFileSync(file, 'utf8')).toBe('# From Ata through Beluga, 2026-11-30\nTOKEN="t"\nURL=https://x\n');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes (it reads 0666).
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it('a file that’s there gets only the keys it lacks, at its end; nothing set changes', async () => {
