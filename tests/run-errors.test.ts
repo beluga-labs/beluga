@@ -79,7 +79,7 @@ describe('how a run ended, in words', () => {
   });
 
   it('a sign-in that expired or was revoked is signed out too (BLG-589), and says it expired', () => {
-    for (const result of ['Failed to authenticate: Auth session expired and could not be refreshed', 'Failed to authenticate: OAuth session expired and could not be refreshed', 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.']) {
+    for (const result of ['Failed to authenticate: Auth session expired and could not be refreshed', 'Failed to authenticate: OAuth session expired and could not be refreshed', 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', 'Failed to authenticate. API Error: 401 OAuth access token has expired. Re-authenticate to continue.']) {
       const f = classifyRun({ result, apiError: 'authentication_failed' });
       expect(f.kind).toBe('signed_out');
       expect(failureTitle(f)).toBe('Claude Code’s sign-in on this Mac expired');
