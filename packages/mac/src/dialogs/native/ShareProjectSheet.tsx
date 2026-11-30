@@ -1,4 +1,4 @@
-import { grantOfLevel, levelOf } from '@beluga/shared/share-levels.js';
+import { type ShareLevel, forksAt, grantOfLevel, levelOf, menuLevel, withSecrets } from '@beluga/shared/share-levels.js';
 import { cannotTake } from '@beluga/net/mesh/features.js';
 import { ProjectIcon } from '../../components/ProjectIcon.js';
 import { Avatar, Button } from '../../components/ui.js';
@@ -6,7 +6,7 @@ import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { presenceOf } from '@beluga/core/friend-share-people.js';
 import { Select } from '../settings-controls.js';
 import { Section, Sheet, Tag } from './parts.js';
-import { type Access, SharePicker, accessOptions } from './SharePicker.js';
+import { type Access, SecretsSwitch, SharePicker, accessOptions } from './SharePicker.js';
 import s from './sharing.module.css';
 import { thisComputer } from '../../lib/os-words.js';
 
@@ -34,7 +34,7 @@ export function ShareProjectSheet({ projectId, close }: { readonly projectId: st
   const none = !network.enabled ? 'Turn on the Beluga network in Settings to share with your friends.' : network.friends.length ? 'All your friends have it.' : 'No friends yet. Add a friend first, then share with them here.';
   // A project with a folder can be forked a worktree at a time (BLG-1019); one of plain chats can't.
   const forks = Boolean(project.root);
-  const set = (peerId: string, access: Access): void => {
+  const set = (peerId: string, access: ShareLevel | 'none'): void => {
     const grant = access === 'none' ? undefined : grantOfLevel(access);
     const done = !grant ? api.sharing.unshareFriend({ peerId, projectId }) : api.sharing.shareWithFriend({ peerId, projectId, role: grant.role, fork: grant.fork });
     void done.catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'warn'));
@@ -62,13 +62,13 @@ export function ShareProjectSheet({ projectId, close }: { readonly projectId: st
         <div className={s.list} role="list" aria-label="Friends with access">
           {friends.map((f) => {
             const grant = grants?.[f.peerId];
-            const access: Access = grant ? levelOf(grant.role, grant.fork) : 'none';
+            const access: ShareLevel | 'none' = grant ? levelOf(grant.role, grant.fork) : 'none';
             // Worktrees removed since don't count: only the ones they can still open.
             const only = grants?.[f.peerId]?.only?.filter((id) => project.workspaces.some((w) => w.id === id && !w.archived));
             const presence = presenceOf({ network, peers }, f.peerId);
             // Only some worktrees: said so, so it never reads as the whole project.
             const where = only ? (only.length === 1 ? 'in that worktree only' : 'in those worktrees only') : 'in all its worktrees, new ones too';
-            const detail = access === 'view' ? `Follows along ${where}, read-only` : access === 'contribute' ? `Talks to your agent ${where}` : `Talks to your agent and can fork ${where}${access === 'secrets' ? ', with the secrets you ticked' : ''}`;
+            const detail = access === 'view' ? `Follows along ${where}, read-only` : access === 'contribute' ? `Talks to your agent ${where}` : `Talks to your agent and can fork ${where}`;
             return (
               <div key={f.peerId} role="listitem" className={s.item}>
                 <Avatar name={f.name} id={f.peerId} size={24} />
@@ -78,7 +78,8 @@ export function ShareProjectSheet({ projectId, close }: { readonly projectId: st
                   </span>
                   <span className={s.itemDetail}>{detail}</span>
                 </div>
-                <Select<Access> label={`Access for ${f.name}`} value={access} options={accessOptions(forks)} onChange={(a) => set(f.peerId, a)} />
+                {access !== 'none' && forksAt(access) ? <SecretsSwitch name={f.name} on={access === 'secrets'} onChange={(on) => set(f.peerId, on ? 'secrets' : 'fork')} /> : null}
+                <Select<Access> label={`Access for ${f.name}`} value={access === 'none' ? 'none' : menuLevel(access)} options={accessOptions(forks)} onChange={(a) => set(f.peerId, a === 'none' ? 'none' : withSecrets(a, access === 'secrets'))} />
               </div>
             );
           })}

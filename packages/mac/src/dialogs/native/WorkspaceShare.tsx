@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { WsRole } from '@beluga/protocol.js';
-import { type ShareLevel, grantOfLevel, levelOf } from '@beluga/shared/share-levels.js';
+import { type ShareLevel, forksAt, grantOfLevel, levelOf, menuLevel, withSecrets } from '@beluga/shared/share-levels.js';
 import { inviteChoice } from '@beluga/ui/invite-menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { handoffPeople, shareRowDetail, worktreeShareRows, type WorktreeShareRow } from '@beluga/ui/worktree-share.js';
@@ -14,7 +14,7 @@ import { openSheet } from '../../lib/sheets.js';
 import { Select } from '../settings-controls.js';
 import type { NativeMenuProps } from './index.js';
 import { Choice, Section, Sheet, Tag } from './parts.js';
-import { type Access, SharePicker, type TakeOver, accessOptions } from './SharePicker.js';
+import { type Access, SecretsSwitch, SharePicker, type TakeOver, accessOptions } from './SharePicker.js';
 import s from './sharing.module.css';
 import { thisComputer } from '../../lib/os-words.js';
 
@@ -22,8 +22,8 @@ import { thisComputer } from '../../lib/os-words.js';
  * Share a workspace with just this one worktree's people (BLG-340): pick a friend and what they can
  * do, Share (BLG-623); friends get it over the Beluga network with nobody in a room. Listed under it:
  * who has it (friends, and anyone from your room), each with their level, changed or removed in place.
- * A worktree can also be taken over (BLG-967, what Hand off was): their agent continues it on their
- * computer. Any share can come with a handoff note your agent writes.
+ * A worktree can also be sent to them (BLG-967, what Hand off was): a copy now, and their agent
+ * carries on with it on their computer. Any share can come with a handoff note your agent writes.
  */
 export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>) {
   const api = useApi();
@@ -44,7 +44,7 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
   const said = (p: Promise<unknown>): void => void p.catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'warn'));
   // A worktree with a branch can be forked to a friend's computer (BLG-1019); a chat can't.
   const forks = ws.kind === 'worktree' && Boolean(ws.branch) && Boolean(project?.root);
-  const set = (row: WorktreeShareRow, access: Access): void => {
+  const set = (row: WorktreeShareRow, access: ShareLevel | 'none'): void => {
     const where = { peerId: row.peerId, workspaceId: ws.id, ...(project ? { projectId: project.id } : {}) };
     const grant = access === 'none' ? undefined : grantOfLevel(access);
     if (row.via === 'room') said(!grant ? api.sharing.remove(ws.id, row.peerId) : api.sharing.invite(ws.id, row.peerId, grant.role));
@@ -91,7 +91,7 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
   return (
     <Sheet
       title={`Share “${ws.name}”`}
-      subtitle={`Only this ${what}: people you add see ${gives}, and can ask your agent here${takeOver ? ', or take it over on their computer' : ''}. Friends get it over the Beluga network, so nobody needs to be in your room.`}
+      subtitle={`Only this ${what}: people you add see ${gives}, and can ask your agent here${takeOver ? ', or you can send them a copy to carry on with' : ''}. Friends get it over the Beluga network, so nobody needs to be in your room.`}
       icon="share"
       close={close}
       footer={
@@ -130,6 +130,9 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
             const friend = network.friends.find((f) => f.peerId === row.peerId);
             const presence = friend ? presenceOf({ network, peers }, row.peerId) : undefined;
             const inRoom = peers.some((p) => p.peerId === row.peerId);
+            const level = row.access === 'none' ? undefined : levelOf(row.access, row.fork);
+            // Picking "Can fork" again keeps its secrets switch as it was.
+            const choose = (a: Access): void => set(row, a === 'none' ? 'none' : withSecrets(a, level === 'secrets'));
             return (
               <div key={row.peerId} role="listitem" className={s.item}>
                 <Avatar name={row.name} id={row.peerId} size={24} />
@@ -139,7 +142,8 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
                   </span>
                   <span className={s.itemDetail}>{shareRowDetail(row, inRoom, what)}</span>
                 </div>
-                <Select<Access> label={`Access for ${row.name}`} value={row.access === 'none' ? 'none' : levelOf(row.access, row.fork)} options={accessOptions(forks && row.via === 'network')} onChange={(a) => set(row, a)} />
+                {level && forksAt(level) ? <SecretsSwitch name={row.name} on={level === 'secrets'} onChange={(on) => set(row, on ? 'secrets' : 'fork')} /> : null}
+                <Select<Access> label={`Access for ${row.name}`} value={level ? menuLevel(level) : 'none'} options={accessOptions(forks && row.via === 'network')} onChange={choose} />
               </div>
             );
           })}
@@ -155,7 +159,7 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
             </Button>
           }
         >
-          <p className={s.hint}>Only people who can fork it see Fork. Their fork gets its commits, changes, conversation and Scratch. Files git ignores, like .context/, stay here unless you pick them. Secrets go only if you tick each one, and only to people who can fork with secrets.</p>
+          <p className={s.hint}>Only people who can fork it see Fork. Their fork gets its commits, changes, conversation and Scratch. Files git ignores, like .context/, stay here unless you pick them. Secrets go only if you tick each one, and only to people whose Include secrets is on.</p>
         </Section>
       ) : null}
       <p className={s.hint}>Your agent runs on your computer. Risky steps still ask you, unless you fully trust the person asking.</p>

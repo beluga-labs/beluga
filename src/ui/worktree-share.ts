@@ -82,7 +82,7 @@ export function sharedWithWords(people: readonly Pick<SharedWithPerson, 'name'>[
 
 /** What one row's line under the name says, about a worktree's sheet or a chat's (`what`). */
 export function shareRowDetail(row: WorktreeShareRow, inRoom: boolean, what: 'worktree' | 'chat' = 'worktree'): string {
-  if (row.access === 'contribute' && row.fork) return `${row.wholeProject ? 'Whole project: chats' : 'Chats'} and forks, ${row.fork === 'secrets' ? 'with secrets' : 'never a secret'}`;
+  if (row.access === 'contribute' && row.fork) return `${row.wholeProject ? 'Whole project: chats' : 'Chats'} and can fork`;
   if (row.access === 'contribute') return row.wholeProject ? 'Works with your agent across the whole project' : 'Chats and asks your agent here';
   if (row.access === 'view') return row.wholeProject ? 'Follows the whole project, read-only' : 'Follows along, read-only';
   if (row.guest) return 'Guest';

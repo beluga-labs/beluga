@@ -54,8 +54,8 @@ function workspaceCommands({ ui, actions, state }: Ctx): PaletteCommand[] {
   ];
   return [
     ...list.filter(([action, , ok]) => ok && !here.has(action)).map(([, c]) => c),
-    // Hand off lives in Share now (BLG-967): typing it opens Share on "Take it over".
-    ...(worktree ? [cmd('handoff', 'handoff', 'Share So Someone Takes It Over…', 'share', () => ui.openMenu({ kind: 'ws_share', id: ws.id, takeOver: true }), 'Their agent continues it on their computer')] : []),
+    // Hand off lives in Share now (BLG-967): typing it opens Share on "Send them a copy".
+    ...(worktree ? [cmd('handoff', 'handoff', 'Send Someone a Copy…', 'share', () => ui.openMenu({ kind: 'ws_share', id: ws.id, takeOver: true }), 'Their agent carries on with it on their computer')] : []),
     ...(project?.root ? [cmd('project', 'scripts', 'Project Settings…', 'terminal', () => ui.openMenu({ kind: 'scripts', projectId: project.id }), 'Setup and Run commands')] : []),
   ];
 }
