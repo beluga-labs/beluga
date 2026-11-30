@@ -125,10 +125,16 @@ A group is a signed, append-only log kept on every member's Mac (`~/.beluga/grou
   `sender_key`, `message`.
 - rules, applied in that order: the creator is the first admin; only admins add or remove people
   and make admins; anyone may leave or rename; entries by non-members change nothing; if the last
-  admin leaves, the longest-standing member becomes admin. Conflicting changes (two admins
-  removing each other) are settled by the order: the first one applied wins. Removal wins over
-  anything the removed person wrote without having seen it, so nobody can write themselves back
-  in from an old copy. Only an admin's add makes a newcomer's entries checkable at all.
+  admin leaves, the longest-standing member becomes admin. Admins have a seniority (BLG-1074): an
+  admin removes or demotes only plain members and admins made after them, the creator first, so
+  closing a channel takes its most senior admin. Two admins removing each other is settled by it:
+  the senior one's stands. Removal wins over anything the removed person wrote without having seen
+  it, and demotion over what the demoted admin did as admin alongside it (neither before nor after
+  it), so nobody can write themselves back in, or strike back, from an old copy or a back-dated
+  entry (the order is only as honest as the parents an author names). Only an admin's add makes a
+  newcomer's entries checkable at all.
+- only messages the model counts (by a member, on their chain, not far ahead of it) are shown or
+  opened, live too (BLG-1075): an ex-member's posts stay in the log, unseen.
 - limits: a sending key belongs to its author (nobody can reuse its id), message numbers may only
   run 1000 ahead of the chain, at most 100 members.
 - sync: on link up and every 30 s each side sends its heads; whoever lacks something sends its
