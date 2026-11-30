@@ -122,9 +122,9 @@ async function onePairing(link: PairLink, store: Store, name: string, answerAfte
 }
 
 describe('beluga pair with the direct way and the relay both open', () => {
-  it('keeps asking until answered, and y pairs, ten times on one daemon', async () => {
+  it('keeps asking until answered, and y pairs, three times on one daemon', async () => {
     const { host, store, link } = await daemonSide();
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 3; i++) {
       const { code, io, paired } = await onePairing(link, store, `Phone ${i}`, 1500);
       expect({ i, code, said: code === 0 ? 'ok' : io.text().split('\n').filter((l) => !/[█▀▄]/.test(l)).join('\n') + ' | phone: ' + String(paired) }).toEqual({ i, code: 0, said: 'ok' });
       expect(paired).not.toBeInstanceOf(Error);

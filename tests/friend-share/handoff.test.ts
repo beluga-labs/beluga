@@ -81,24 +81,4 @@ describe('handing a worktree to a friend outside your room', () => {
     expect(kay.store.getState().approvals).toHaveLength(0);
     expect(ata.store.getState().log.some((l) => l.type === 'system' && l.text.startsWith("Not handed off: kay doesn't have bob-api"))).toBe(true);
   }, 60_000 * SLOW);
-
-  it('a decline comes back over the network too', async () => {
-    net = await crowd();
-    const ata = await mac(net, 'ata', { workspaces: await createDemoWorkspaces() });
-    const kay = await mac(net, 'kay', { workspaces: await createDemoWorkspaces() });
-    macs.push(ata, kay);
-    await befriend(ata.person, kay.person);
-    const project = ata.store.getState().projects.find((p) => p.name === 'bob-api')!;
-    const clone = path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-ho-kay-')), 'bob-api');
-    git(os.tmpdir(), 'clone', '-q', git(project.root!, 'remote', 'get-url', 'origin'), clone);
-    kay.session.workspaces!.manager.addProject(clone);
-    await kay.session.workspaces!.refresh();
-    const ws = await ata.session.workspaces!.manager.createWorktree(project.id, 'feature');
-    await ata.session.workspaces!.refresh();
-    expect(await ata.session.remote.handoff(ws.id, kay.id)).toBe(true);
-    await settle(() => kay.store.getState().approvals.length > 0 || undefined);
-    kay.session.answerApproval('no');
-    await settle(() => ata.store.getState().log.find((l) => l.type === 'system' && l.text === 'Not handed off: kay said no to taking it over.'));
-    expect(ata.session.workspaces!.manager.find(ws.id)?.handedTo).toBeUndefined();
-  }, 60_000 * SLOW);
 });

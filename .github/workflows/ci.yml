@@ -1,8 +1,10 @@
 name: CI
 
-# Every pull request: the types check and the tests pass (the terminal UI and the core), on
-# Linux, macOS and Windows. And every push to main: PRs merge once their tests pass on a Mac, so a
-# test that only fails on Linux or Windows shows on the commit that broke it, not on every PR after.
+# Every pull request: the types check and the tests pass on Linux, in two halves (about 4 minutes).
+# PRs merge on a local pass (the Mac, and Linux in Docker), so a PR doesn't wait on macOS and
+# Windows too. Those run on every push to main, so a test that only fails there shows on the commit
+# that broke it, and on a PR that changes how the tests run (this file, vitest.config.ts, the test
+# scripts and helpers, the dependencies). Run it all on a branch: `gh workflow run CI --ref <branch>`.
 on:
   pull_request:
   push:
@@ -15,19 +17,66 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    name: test (ubuntu-latest, ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/mac/package-lock.json
+      - run: npm ci
+      # The types check covers the Mac app's shared files too (its Markdown pipeline).
+      - run: npm ci
+        working-directory: packages/mac
+      - run: npm run typecheck
+        if: matrix.shard == '1/2'
+      - run: npm test -- --shard=${{ matrix.shard }}
+
+  # Whether a PR changes how the tests run, so macOS and Windows test it too.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      all-os: ${{ steps.files.outputs.all-os }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then echo "all-os=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+          if grep -qE '^(\.github/workflows/ci\.yml|vitest\.config\.ts|scripts/test-[^/]*|scripts/local-pass\.mjs|tests/setup\.ts|tests/helpers\.ts|tests/mesh/helpers\.ts|package(-lock)?\.json)$' <<<"$files"; then
+            echo "all-os=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "all-os=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  other-os:
+    needs: scope
+    if: needs.scope.outputs.all-os == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
           - os: macos-latest
-          # Windows is the slow one (git and starting programs take longer there): two runners
+          # Windows is the slow one (git and starting programs take longer there): three runners
           # share its tests.
           - os: windows-latest
-            shard: 1/2
+            shard: 1/3
           - os: windows-latest
-            shard: 2/2
+            shard: 2/3
+          - os: windows-latest
+            shard: 3/3
+    name: test (${{ matrix.os }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
     steps:
       # A commit ending "Tested-on: macOS <its tree>" passed every test on a Mac with exactly
@@ -53,14 +102,15 @@ jobs:
         if: steps.local.outputs.skip != 'true'
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/mac/package-lock.json
       - run: npm ci
         if: steps.local.outputs.skip != 'true'
-      # The types check covers the Mac app's shared files too (its Markdown pipeline).
       - run: npm ci
         if: steps.local.outputs.skip != 'true'
         working-directory: packages/mac
-      - run: npm run typecheck
-        if: steps.local.outputs.skip != 'true'
       - run: npm test -- ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
         if: steps.local.outputs.skip != 'true'
 

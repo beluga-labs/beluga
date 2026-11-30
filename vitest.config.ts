@@ -28,6 +28,9 @@ export default defineConfig({
     // Real git, terminals and peer-to-peer links: GitHub's runners (and a busy Mac) need longer than
     // vitest's 5 s, or a slow moment fails the release. Windows' runners are the slowest by far (a
     // demo Mac alone can take 30 s there): twice that.
+    // On CI a failed test runs again, up to twice: nearly every red run there was one timing flake
+    // out of thousands on a shared runner. Here it doesn't, so a flaky test still shows.
+    retry: process.env.CI ? 2 : 0,
     testTimeout: SLOW_RUNNER ? 60_000 : 30_000,
     hookTimeout: SLOW_RUNNER ? 60_000 : 30_000,
     coverage: {

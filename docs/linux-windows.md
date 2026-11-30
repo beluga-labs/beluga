@@ -52,9 +52,12 @@ Archive has no key (it's in the menu and ⌘K).
 
 ## Checks and releases
 
-- `ci.yml` runs the tests on Ubuntu, macOS and Windows. Windows doesn't block a merge until it
-  has passed once.
-- `desktop.yml` builds the Rust shell with clippy and runs its tests on Linux and Windows.
+- `ci.yml` runs the types check and the tests on Ubuntu for every pull request. macOS and Windows
+  run on every push to main, and on a PR that changes how the tests run (`ci.yml`,
+  `vitest.config.ts`, the test scripts and helpers, the root dependencies). `gh workflow run CI
+  --ref <branch>` runs all three for any branch. A failed test runs again up to twice on CI.
+- `desktop.yml` builds the Rust shell with clippy and runs its tests on Linux and Windows, for a
+  PR that changes `packages/mac/src-tauri`.
 - `release-desktop.yml` runs when a `-mac` release is published (or by hand for a tag). It
   builds the Linux and Windows packages, uploads them to the same release, and adds
   `linux-x86_64` and `windows-x86_64` to its `latest.json`. `release-mac.mjs` keeps those

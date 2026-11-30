@@ -322,7 +322,8 @@ describe('WorkspaceController', () => {
     expect(readFileSync(path.join(fork.path, '.beluga', 'scratch', 'shot.png'), 'utf8')).toBe('png');
     const lines = store.getState().log.filter((l) => l.channel === `ws:${fork.id}` && l.type === 'system').map((l) => (l.type === 'system' ? l.text : ''));
     expect(lines.filter((t) => t === 'said before the fork')).toHaveLength(1); // shown early, not twice once loaded
-    expect(lines.at(-1)).toMatch(/^Forked from “source” with its commits, uncommitted changes, Scratch and conversation/);
+    // Said once, wherever the loaded conversation lands next to it (on a slow runner it can land after).
+    expect(lines.filter((t) => /^Forked from “source” with its commits, uncommitted changes, Scratch and conversation/.test(t))).toHaveLength(1);
 
     // It can't be made: the row and its page go again, and the toast says why.
     const failing = ctl.fork('missing', 'ghost');
