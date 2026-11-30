@@ -2378,13 +2378,15 @@
   color: white;
 }
 
-/* How the project syncs with Linear, in the bar (TasksView's SyncPill). */
+/* How the project syncs with Linear, in the bar (TasksView's SyncPill): one round icon, its words in the tooltip. */
 .syncPill {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: 24px;
   height: 24px;
-  padding: 0 9px;
+  padding: 0;
   border: 0;
   border-radius: 12px;
   background: var(--bg-sunken);

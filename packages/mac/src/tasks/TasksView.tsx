@@ -320,14 +320,19 @@ function RemoteTasks({ projects }: { projects: readonly string[] }) {
   return <RemoteList title="Tasks on your computers" rows={rows} />;
 }
 
-/** How the project syncs with its tracker (Linear, Jira), in the bar: syncing, when it last did, or that it needs you. */
+/**
+ * How the project syncs with its tracker (Linear, Jira), in the bar: one round icon, so the bar keeps
+ * its room. The tracker's mark when all is well, turning while it syncs, a warning when it needs you;
+ * its words (when it last synced, what went wrong) are in its tooltip and the sheet it opens.
+ */
 function SyncPill({ sync, onClick }: { sync: ProjectSync; onClick: () => void }) {
   const name = PROVIDER_INFO[sync.provider].label;
-  const text = sync.error?.code === 'auth' ? `${name}: needs a new key` : sync.syncing ? `${name}: syncing…` : sync.syncedAt ? `${name} · ${ago(sync.syncedAt)}` : name;
+  const state = sync.error?.code === 'auth' ? 'needs a new key' : sync.syncing ? 'syncing…' : sync.syncedAt ? `synced ${ago(sync.syncedAt)}` : 'not synced yet';
+  const label = `${name} · ${state}`;
+  const detail = sync.error?.message ?? `${sync.team}${sync.auto ? ' · Autosync on' : ''}`;
   return (
-    <button type="button" className={cx(t.syncPill, sync.error && t.syncPillProblem)} onClick={onClick} title={sync.error?.message ?? `Synced with ${sync.team} in ${name}${sync.auto ? ' · Autosync on' : ''}`}>
-      {sync.error ? <Icon name="alert" size={11} /> : sync.syncing ? <Icon name="refresh" size={11} className={t.syncSpin} /> : <TrackerLogo provider={sync.provider} size={12} />}
-      {text}
+    <button type="button" className={cx(t.syncPill, sync.error && t.syncPillProblem)} onClick={onClick} aria-label={label} title={`${label}\n${detail}`}>
+      {sync.error ? <Icon name="alert" size={12} /> : sync.syncing ? <Icon name="refresh" size={12} className={t.syncSpin} /> : <TrackerLogo provider={sync.provider} size={13} />}
     </button>
   );
 }
