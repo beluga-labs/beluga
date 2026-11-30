@@ -124,6 +124,9 @@ export class MainSync {
   /** Run one change to a project's main folder at a time (a double click, or two windows, wait their turn: no). */
   private async alone<T>(projectId: string, job: () => Promise<T>): Promise<T> {
     if (this.exclusive.has(projectId)) throw new Error('Beluga is already updating this project’s main folder');
+    // A task holds the main folder (turns, BLG-1068): it's on that task's branch, not yours.
+    const holder = this.deps.manager.turnLine(this.project(projectId).root).holder;
+    if (holder) throw new Error(`${this.deps.manager.find(holder)?.name ?? 'A task'} has the main folder now (turns): give it back first`);
     this.exclusive.add(projectId);
     try {
       return await job();

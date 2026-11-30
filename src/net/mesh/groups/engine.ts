@@ -33,6 +33,8 @@ interface Plain {
  */
 export class GroupEngine {
   private cached: GroupModel | undefined;
+  /** The ids of the messages `cached` counts. */
+  private acceptedIds: { readonly model: GroupModel; readonly ids: ReadonlySet<string> } | undefined;
   private readonly ratchets = new Ratchets();
   private readonly texts = new Map<string, Plain | null>();
   private readonly chainKeys = new Map<string, Buffer | null>();
@@ -75,6 +77,18 @@ export class GroupEngine {
 
   get me(): string {
     return this.keys.identity.peerId;
+  }
+
+  /**
+   * A message the group counts: by a member, on a chain of theirs, not far ahead of it (the model's
+   * rules). Anything else in the log (an ex-member's post, a number a million ahead) is never shown
+   * or opened: opening it would mean hashing up to its number.
+   */
+  accepted(entry: Entry): boolean {
+    const model = this.model;
+    if (!model) return false;
+    if (this.acceptedIds?.model !== model) this.acceptedIds = { model, ids: new Set(model.messages.map((m) => m.id)) };
+    return this.acceptedIds.ids.has(entry.id);
   }
 
   isMember = (peerId = this.me): boolean => this.model?.members.has(peerId) === true;
@@ -123,12 +137,14 @@ export class GroupEngine {
   removeMember(peerId: string): Entry {
     if (peerId !== this.me) this.mustAdmin();
     if (!this.isMember(peerId)) throw new Error('They are not in the group');
+    if (peerId !== this.me) this.mustOutrank(peerId);
     return this.write('member_remove', { peerId });
   }
 
   setAdmin(peerId: string, admin: boolean): Entry {
     this.mustAdmin();
     if (!this.isMember(peerId)) throw new Error('They are not in the group');
+    if (!admin && peerId !== this.me) this.mustOutrank(peerId);
     return this.write(admin ? 'admin_add' : 'admin_remove', { peerId });
   }
 
@@ -186,6 +202,7 @@ export class GroupEngine {
   }
 
   private open(entry: Entry): Plain | undefined {
+    if (!this.accepted(entry)) return undefined;
     const known = this.texts.get(entry.id);
     if (known !== undefined) return known ?? undefined;
     const body = bodyOf(entry, 'message');
@@ -261,5 +278,12 @@ export class GroupEngine {
 
   private mustAdmin(): void {
     if (!this.isAdmin()) throw new Error('Only admins can do that');
+  }
+
+  /** An admin removes or demotes only plain members and admins made after them (see model.ts). */
+  private mustOutrank(peerId: string): void {
+    const them = this.model?.members.get(peerId);
+    const mine = this.model?.members.get(this.me)?.adminSince ?? Number.POSITIVE_INFINITY;
+    if (them?.admin && mine >= (them.adminSince ?? Number.POSITIVE_INFINITY)) throw new Error(`${them.name} became an admin before you, so only an earlier admin can remove them or take that away`);
   }
 }

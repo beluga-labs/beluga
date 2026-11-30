@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
-import { mentionDir, peopleSuggestions, suggest, type Suggestion } from '@beluga/ui/suggest.js';
+import { caretAfter, mentionDir, peopleSuggestions, suggest, suggestAt, type Suggestion } from '@beluga/ui/suggest.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -9,6 +9,7 @@ import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { handleInvite } from '../lib/invite-command.js';
 import { MAX_LISTED, SuggestionBody, sectionOf } from './Suggestions.js';
+import { caretOnDraw, useCaret } from './use-caret.js';
 import s from './composer.module.css';
 
 /**
@@ -39,7 +40,9 @@ export function useBoxSuggestions({
   const [selected, setSelected] = useState(0);
   const [hidden, setHidden] = useState(false);
   const share = filesOf ? shareNameOf(filesOf) : undefined;
-  const atDir = share ? mentionDir(text) : undefined;
+  // "@" typed in the middle of the words too: what's typed up to the caret.
+  const caret = useCaret(text);
+  const atDir = share ? mentionDir(typeof caret === 'number' ? text.slice(0, caret) : text) : undefined;
   useEffect(() => {
     if (share && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share, path: atDir });
   }, [share, atDir, state.selfId]);
@@ -51,9 +54,9 @@ export function useBoxSuggestions({
     () =>
       hidden || !text
         ? []
-        : people
-          ? peopleSuggestions(text, people)
-          : suggest(text, {
+        : suggestAt(text, caret, (head) => people
+          ? peopleSuggestions(head, people)
+          : suggest(head, {
             peers: state.peers,
             selfId: state.selfId,
             dirCache: state.dirCache,
@@ -62,8 +65,8 @@ export function useBoxSuggestions({
             friends: state.network.friends,
             projects: state.projects.filter((p) => p.root),
             ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`] } : {}),
-          }),
-    [text, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share],
+          })),
+    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share],
   );
   const listed = Math.min(suggestions.length, MAX_LISTED);
   const pick = Math.min(selected, Math.max(0, listed - 1));
@@ -79,7 +82,10 @@ export function useBoxSuggestions({
       if (!handleInvite(client, ui, sug.value)) actions.submit(sug.value);
       return;
     }
+    // Picked in the middle of the words: the caret right after it, the rest as it was.
+    const box = document.activeElement;
     setText(sug.value);
+    if (sug.caret !== undefined && (box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement)) caretOnDraw(box, caretAfter(sug, sug.value));
   };
   const onKey = (e: React.KeyboardEvent): boolean => {
     if (!suggestions.length || e.nativeEvent.isComposing) return false;

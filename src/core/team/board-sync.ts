@@ -4,6 +4,7 @@ import type { Board } from '../board/board.js';
 import { type Activity, type Actor, type Assignee, BRIEF_SECTIONS, type BriefSection, type Issue, isArchived, worktreeDoing } from '../board/model.js';
 import type { Action } from '../store.js';
 import { type Field, LOCAL_ACTS, type SharedTask, canon, digest, fieldsOf, fromBoard, isPresence, maxClock, merge, onBoard } from './crdt.js';
+import type { TeamTracker } from '../board/sync/sync.js';
 import type { TeamState, TeamWaiting } from './model.js';
 import { type TaskDelta, type TeamMsg, fieldValue } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart } from './service.js';
@@ -17,9 +18,14 @@ import type { TeamBoards, TeamLink, TeamPart } from './service.js';
  * lines come with it), and passed on to the other teammates who haven't seen it, so a team of
  * three agrees even where two of them aren't linked to each other.
  *
- * Tasks keep one id on every Mac; each Mac gives them a key of its own project ("BLG-12" here may
- * be "API-40" on Ata's Mac), so keys never clash. Worktrees, branches, pull requests, proof files
- * and run details stay local; teammates see "Ata is working on this".
+ * Tasks keep one id and one number on every Mac (BLG-1059: "BLG-12" here is "BLG-12" on Ata's
+ * Mac too; each Mac writes it with its own board's prefix). A task's number is a field like any
+ * other: whoever made it gave it, and every Mac takes it, its board's next number moving past it.
+ * Two tasks made at once with one number (offline, or two Macs at the same moment): the older
+ * keeps it, and the Mac that gave the other its number finds it a free one, which then goes to
+ * everyone. A task only here (private, archived) makes way for a team task's number. Worktrees,
+ * branches, pull requests, proof files and run details stay local; teammates see "Ata is working
+ * on this".
  *
  * Offline: changes wait in the courier's outbox (7 days). When a link comes up, both send a
  * digest of every field's clock; a different one is answered with a snapshot (everything, in
@@ -74,6 +80,8 @@ export const BRAKE_SENDS = 80;
 /** How soon after a change the team's copy is written. */
 const SAVE_MS = 1000;
 export const BRAKE_WINDOW_MS = 10_000;
+/** The clock of a task's first number: lower than any change made to it. */
+const SEED_CLOCK = 1;
 export const BRAKE_HOLD_MS = 5_000;
 
 export class TeamBoardSync implements TeamPart {
@@ -100,7 +108,7 @@ export class TeamBoardSync implements TeamPart {
     this.load();
   }
 
-  private get self(): string {
+  get self(): string {
     return this.team.self;
   }
 
@@ -118,6 +126,33 @@ export class TeamBoardSync implements TeamPart {
   shared(issueId: string): SharedTask | undefined {
     for (const byId of Object.values(this.tasks)) if (byId[issueId]) return byId[issueId];
     return undefined;
+  }
+
+  // ------------------------------------------------------------------ Linear / Jira (SyncTeam)
+
+  /** Whether a task is on a team board now. */
+  teamedTask(issueId: string): boolean {
+    const issue = this.deps.board.get(issueId);
+    return Boolean(issue && this.team.teamed(issue.projectId) && this.tasks[issue.projectId]?.[issueId]);
+  }
+
+  /** The team's word on a task in the tracker: its issue there, or which Mac is sending it. */
+  trackerOf(issueId: string): TeamTracker | undefined {
+    const v = this.shared(issueId)?.fields.tracker?.v;
+    const parsed = v ? fieldValue('tracker')?.safeParse(v) : undefined;
+    return parsed?.success ? ((parsed.data ?? undefined) as TeamTracker | undefined) : undefined;
+  }
+
+  /** This Mac sends a task to the tracker: the team hears it first, so no teammate sends it too. */
+  claimTracker(issueId: string, claim: Extract<TeamTracker, { claim: string }>): void {
+    const issue = this.deps.board.get(issueId);
+    const byId = issue ? this.tasks[issue.projectId] : undefined;
+    const rec = byId?.[issueId];
+    if (!issue || !byId || !rec || !this.team.teamed(issue.projectId)) return;
+    const f: Field = { v: claim, l: this.tick(issue.projectId), a: this.self };
+    byId[issueId] = { ...rec, fields: { ...rec.fields, tracker: f } };
+    this.save();
+    this.pass(issue.projectId, { id: issueId, fields: { tracker: f }, acts: [] });
   }
 
   // ------------------------------------------------------------------ TeamPart
@@ -294,6 +329,8 @@ export class TeamBoardSync implements TeamPart {
       if (rec && rec.fields.deleted?.v !== true) this.takeBack(issue.projectId, issue.id, rec);
       return;
     }
+    // Archived before the team had it: it stays yours (as teaming up leaves it).
+    if (!rec && isArchived(issue)) return;
     const ws = worktreeDoing(issue, this.deps.live);
     const mine = fieldsOf(issue, this.self, ws !== undefined, ws !== undefined && (this.deps.running?.(ws) ?? false));
     const changed: Record<string, Field> = {};
@@ -304,7 +341,10 @@ export class TeamBoardSync implements TeamPart {
       if (!cur && (value === null || value === false) && isPresence(name)) continue;
       const v = cur ? fromBoard(name, value, cur.v, this.has) : value;
       if (cur && canon(v) === canon(cur.v)) continue;
-      changed[name] = { v, l: this.tick(issue.projectId), a: this.self };
+      // A number given for the first time is the lowest word on it (two Macs that each gave a task
+      // one before numbers travelled settle on the same one); a number changed later wins over it.
+      const l = name === 'number' ? (cur ? Math.max(SEED_CLOCK + 1, this.tick(issue.projectId)) : SEED_CLOCK) : this.tick(issue.projectId);
+      changed[name] = { v, l, a: this.self };
     }
     // New lines (never this Mac's own kinds, never one taken back); a line I took back (folded into the next) goes for everyone.
     const known = new Set([...(rec?.acts ?? []).map((a) => a.id), ...(rec?.gone ?? [])]);
@@ -403,7 +443,8 @@ export class TeamBoardSync implements TeamPart {
         const estimate = value('estimate') as number | null;
         const due = value('due') as string | null;
         const github = value('github') as Issue['github'] | null;
-        return board.adoptTeam({
+        const number = task.fields.number?.v;
+        const adopted = board.adoptTeam({
           id: task.id,
           projectId,
           title,
@@ -422,7 +463,9 @@ export class TeamBoardSync implements TeamPart {
           createdAt: born.at,
           createdBy: born.by,
           origin: born.origin,
-        });
+        }, typeof number === 'number' ? number : undefined);
+        this.settleNumber(projectId, adopted.id);
+        return board.get(adopted.id);
       }
       const patch: Record<string, unknown> = {};
       const brief: Partial<Record<BriefSection, string>> = {};
@@ -433,12 +476,56 @@ export class TeamBoardSync implements TeamPart {
           brief[name.slice(6) as BriefSection] = typeof v === 'string' ? v : '';
           by = { kind: 'person', id: f.a, name: this.team.nameOf(f.a) };
         } else if (name === 'estimate' || name === 'due' || name === 'assignee' || name === 'parent' || name === 'github') patch[name] = v ?? undefined;
-        else if (name !== 'deleted' && !isPresence(name)) patch[name] = v;
+        // The tracker's link is sync's to take (core/board/sync/sync.ts, as it hears this change).
+        else if (name !== 'deleted' && name !== 'number' && name !== 'tracker' && !isPresence(name)) patch[name] = v;
       }
       if (Object.keys(brief).length) patch.brief = brief;
-      if (!Object.keys(patch).length && !added.length && !dropped.length) return existing;
+      const number = won.number ? task.fields.number?.v : undefined;
+      if (typeof number === 'number' && number !== existing.number) {
+        board.renumber(existing.id, number);
+        this.settleNumber(projectId, existing.id);
+      }
+      if (!Object.keys(patch).length && !added.length && !dropped.length) return board.get(existing.id);
       return board.applyTeam(existing.id, patch as Parameters<Board['applyTeam']>[1], added, dropped, by);
     }
+  }
+
+  // ------------------------------------------------------------------ one number per task (BLG-1059)
+
+  /**
+   * A task just took the team's number: another task here holding it too makes way. One only here
+   * (private, archived, never shared) takes a free number at once. Another team task: the older of
+   * the two keeps it, and the newer is renumbered only by the Mac that gave it its number (so one
+   * Mac decides, and its new number reaches everyone); until then both show it.
+   */
+  private settleNumber(projectId: string, id: string): void {
+    const board = this.deps.board;
+    const issue = board.get(id);
+    if (!issue) return;
+    const other = board.holderOf(issue.id, issue.number);
+    if (!other) return;
+    const byId = this.tasks[projectId] ?? {};
+    const shared = (t: SharedTask | undefined): t is SharedTask => Boolean(t) && t!.fields.deleted?.v !== true;
+    const theirs = byId[other.id];
+    if (other.private || other.projectId !== projectId || !shared(theirs)) {
+      board.renumber(other.id, this.freeNumber(projectId, other.id));
+      return;
+    }
+    const mine = byId[issue.id];
+    const bornAt = (t: SharedTask | undefined, i: Issue): number => t?.born?.at ?? i.createdAt;
+    const issueFirst = bornAt(mine, issue) - bornAt(theirs, other) || (issue.id < other.id ? -1 : 1);
+    const [loser, rec] = issueFirst < 0 ? [other, theirs] : [issue, mine];
+    if (rec?.fields.number?.a === this.self) board.renumber(loser.id, this.freeNumber(projectId, loser.id));
+  }
+
+  /** A number no task of the project has, here or on any teammate's board as far as this Mac knows. */
+  private freeNumber(projectId: string, id: string): number {
+    let top = 0;
+    for (const t of Object.values(this.tasks[projectId] ?? {})) {
+      const n = t.fields.number?.v;
+      if (typeof n === 'number' && n > top) top = n;
+    }
+    return Math.max(this.deps.board.nextNumber(id), top + 1);
   }
 
   // ------------------------------------------------------------------ catching up

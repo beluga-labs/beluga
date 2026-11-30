@@ -12,7 +12,7 @@ import { sameDeep } from '../lib/stable.js';
 import { PresenceDot } from './Avatars.js';
 import { belugaLine, presenceLine, shownState } from './net-model.js';
 import { type Known, knownPerson, knownTag, requestWith } from './person-model.js';
-import { answerOffer, errorText, openDm, openFriendCard, quietly } from './use-net.js';
+import { answerOffer, askToBeFriends, openDm, openFriendCard } from './use-net.js';
 import p from '../dialogs/native/person.module.css';
 
 /** Someone you know on the network (a friend, someone in one of your channels, a teammate), by their id. */
@@ -90,11 +90,8 @@ function BefriendAction({ known }: { known: Known }) {
   }
   const add = (): void => {
     setBusy(true);
-    const ask = known.kind === 'team' ? client.api.team.befriend(known.projectId, peerId) : client.api.network['friends.ask'](peerId);
-    quietly(client, ask).then(
-      () => client.store.dispatch({ type: 'toast', text: `Sent ${name} a friend request. You’re friends once they accept`, level: 'success' }),
-      (err: unknown) => client.store.dispatch({ type: 'toast', text: errorText(err), level: 'error' }),
-    ).finally(() => setBusy(false));
+    const ask = known.kind === 'team' ? () => client.api.team.befriend(known.projectId, peerId) : undefined;
+    void askToBeFriends(client, peerId, name, ask).finally(() => setBusy(false));
   };
   return (
     <Button size="small" variant="primary" icon="plus" disabled={busy || request === 'asked'} onClick={add}>

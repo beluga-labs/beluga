@@ -11,6 +11,7 @@ import {
   MILESTONE,
   PLAN_GAPS,
   TASK_CARD,
+  TASK_CARD_MAX,
   TASK_COMPACT,
   arrowHead,
   between,
@@ -31,6 +32,7 @@ import {
   readPlanLayout,
   setChatOpen,
   taskSize,
+  taskWidth,
   withFold,
 } from '../packages/mac/src/plans/plan-layout.js';
 
@@ -90,6 +92,25 @@ describe('the plan graph’s geometry', () => {
     expect(milestoneFrame({ width: 900, height: 170 }, [], false, undefined, '', undefined, want).width).toBe(900);
     // Measured in the screen's font: whatever it says is what the head gets.
     expect(milestoneHeadWidth({ title: 'A', state: 'B', count: 'C' }, () => 10)).toBeLessThan(milestoneHeadWidth({ title: 'A', state: 'B', count: 'C' }, () => 40));
+  });
+
+  it('widens a milestone’s task cards for a long agent name on one, all of them alike', () => {
+    expect(taskWidth([])).toBe(TASK_CARD.width);
+    expect(taskWidth([{ key: 'BOB-3' }])).toBe(TASK_CARD.width);
+    const long = taskWidth([{ key: 'SHP-466', agent: 'Antigravity (Gemini 4 Neon (High))', points: true, chat: true }]);
+    expect(long).toBeGreaterThan(TASK_CARD.width);
+    expect(long).toBeLessThanOrEqual(TASK_CARD_MAX);
+    // The widest card sets the milestone's width.
+    expect(taskWidth([{ key: 'BOB-3' }, { key: 'SHP-466', agent: 'Antigravity (Gemini 4 Neon (High))', points: true, chat: true }])).toBe(long);
+    expect(taskWidth([{ key: 'X', agent: 'y'.repeat(300) }])).toBe(TASK_CARD_MAX);
+    expect(taskSize('ready', long)).toEqual({ width: long, height: TASK_CARD.height });
+    expect(taskSize('done', long)).toEqual({ width: long, height: TASK_COMPACT.height });
+  });
+
+  it('counts a card’s New or Changed chip and its person mark, so its agent isn’t cut short', () => {
+    const top = { key: 'SHP-559', agent: 'Claude (Sonnet 4.6)', chat: true };
+    expect(taskWidth([{ ...top, mark: '已更改' }])).toBeGreaterThan(taskWidth([top]));
+    expect(taskWidth([{ ...top, forYou: true }])).toBeGreaterThan(taskWidth([top]));
   });
 
   it('folds a milestone into one summary row, whatever its tasks and criteria', () => {

@@ -15,6 +15,8 @@ import { AGY_SIGN_IN, agyStatus, modelRows } from '../src/agent/runtime/antigrav
 import { agyCalls, agyInput, agyTool, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
 import { acpAgents } from '../src/agent/runtime/acp/agents.js';
 import { runtimeFor, signInCommand } from '../src/agent/runtime/registry.js';
+import { BUILTIN_ACP_AGENTS } from '../src/agent/runtime/acp/catalog.js';
+import { KNOWN_RUNTIMES } from '../src/shared/agent-runtimes.js';
 import type { AgentPlace, AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
 import { agentMark, modelMark } from '../src/shared/agent-marks.js';
@@ -471,13 +473,14 @@ describe('around a run', () => {
     expect(ids.some((id) => existsSync(path.join(dir, 'conversations', `${id}.db`)))).toBe(false);
   });
 
-  it('is registered, signs in by starting agy, and wears its own mark', () => {
-    // One of your ACP agents: registered once you added it (Settings › Agent › ACP agents).
+  it('is not offered (not in the ACP list, not one of Your agents), and wears its own mark', () => {
+    expect(acpAgents.add('antigravity').ok).toBe(false);
     expect(runtimeFor('antigravity')).toBeUndefined();
-    acpAgents.add('antigravity');
-    expect(runtimeFor('antigravity')?.label).toBe('Antigravity');
+    expect(signInCommand('antigravity')).toBeUndefined();
+    expect(BUILTIN_ACP_AGENTS.some((a) => a.id === 'antigravity')).toBe(false);
+    expect(KNOWN_RUNTIMES.some((r) => r.id === 'antigravity')).toBe(false);
+    // Its runtime stays in the code, for it to be offered again.
     expect(createAntigravityRuntime().capabilities).toBe(ANTIGRAVITY_CAPABILITIES);
-    expect(signInCommand('antigravity')?.at(-1)).toMatch(/agy$/);
     expect(agentMark({ runtime: 'antigravity' })).toBe('antigravity');
     expect(modelMark('gemini-3.8-flash', 'antigravity')).toBe('antigravity');
     expect(modelMark('claude-opus-4-6-thinking', 'antigravity')).toBe('anthropic');

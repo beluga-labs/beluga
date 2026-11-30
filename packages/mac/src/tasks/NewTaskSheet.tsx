@@ -196,7 +196,7 @@ function NewTaskForm({ boardId, projectId, status, parent, close }: NewTaskProps
       <Field label="Priority">
         <PriorityScale value={priority} onChange={setPriority} />
       </Field>
-      {/* Only worth asking when someone else would see it (teammates, Linear), or it's under a private task. */}
+      {/* Only worth asking when someone else would see it (teammates, Linear, Jira), or it's under a private task. */}
       {sharedWith || forced ? (
         <Field label="Who Sees It" hint={forced ? 'Its parent is private, so it is too' : isPrivate ? (only === undefined ? 'Your words asked to keep it to yourself' : undefined) : sharedWith ? `Everyone on the team: ${sharedWith}, and whoever they team up with` : undefined}>
           <div className={n.scale} role="radiogroup" aria-label="Who sees it">

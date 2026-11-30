@@ -33,7 +33,7 @@ import { useConversationHeader } from '../network/ConversationHeader.js';
 import { ContextNote } from '../chat/ContextMeter.js';
 import { PeopleHere } from './PeopleHere.js';
 import { ForkToMacButton } from '../dialogs/native/ForkToMacSheet.js';
-import { PrivateMark, shareWithTeamItems } from '../team/Team.js';
+import { shareWithTeamItems } from '../team/Team.js';
 import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -276,7 +276,7 @@ export function Toolbar() {
                 <span className={s.ellipsis}>{ws.branch}</span>
               </span>
             ) : ws.kind === 'chat' ? (
-              <span className={s.meta}>{ws.askOnly ? (planForHome(state.plans, `ws:${ws.id}`) ? 'The plan’s conversation · main folder' : 'Questions only · main folder') : 'Agent chat'}</span>
+              <span className={s.meta}>{ws.turn ? (ws.turnAt === 'holding' ? `Has the main folder · ${ws.turn.branch}` : 'Waiting for the main folder') : ws.askOnly ? (planForHome(state.plans, `ws:${ws.id}`) ? 'The plan’s conversation · main folder' : 'Questions only · main folder') : 'Agent chat'}</span>
             ) : null}
             {pr && !branch ? (
               <span className={cx(s.meta, s.metaPr, pr.state === 'MERGED' && s.metaMerged)} title={describePr(pr)} data-pr-state={pr.state}>
@@ -289,12 +289,11 @@ export function Toolbar() {
         center={switchW ? <ConvoSwitch wsId={ws.id} iconOnly={switchW === SWITCH_ICONS_W} /> : undefined}
         right={
           <>
-            {/* Friends you shared it with over the network, each with how they're doing (or that only you see it). */}
-            <PrivateMark wsId={ws.id} projectId={project?.id} />
+            {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {branch ? <BranchControl wsId={ws.id} branch={branch} fold={fold} /> : null}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}
-            {ws.askOnly && !planForHome(state.plans, `ws:${ws.id}`) ? (
+            {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
               <span className={s.primaryWrap}>
                 <ContinueButton wsId={ws.id} className={s.primary} />
               </span>
@@ -512,7 +511,7 @@ export function Toolbar() {
         />
       );
     }
-    return <Shell headerRef={headerRef} title={project ? <ProjectName id={project.id} name={project.name} crumb={false} /> : 'Project'} subtitle={<span className={s.meta}>Work happens in worktrees · the main folder is for questions</span>} />;
+    return <Shell headerRef={headerRef} title={project ? <ProjectName id={project.id} name={project.name} crumb={false} /> : 'Project'} subtitle={<span className={s.meta}>{project?.scripts?.copy?.mode === 'turns' ? 'Tasks take turns in the main folder, one at a time' : 'Work happens in worktrees · the main folder is for questions'}</span>} />;
   }
 
   return <Shell headerRef={headerRef} title={TITLES[view.kind] ?? 'Beluga'} />;

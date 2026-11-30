@@ -101,6 +101,8 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('claude', undefined, [
     ['Your agent', 'Runs every new conversation and answers when friends write @you.', 'model runtime claude codex default opus sonnet'],
     ['Thinking effort', 'How hard your agent thinks.', 'reasoning think effort max high low'],
+    ['Start new work in', 'How every new chat and worktree starts: Act, Plan First or Advanced Planning.', 'mode act plan first planning advanced tasks default new chat worktree'],
+    ['Writing style', 'How your agents write their answers, summaries and reports in English: Plain English, Strict or Off.', 'writing style voice tone plain english simplified technical english ste asd-ste100 concise readable prose'],
     ['Ask before running commands', 'Your own agent. Secrets stay blocked either way.', 'approval permission self approval bash'],
   ]),
   ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),
@@ -113,10 +115,10 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   group('claude', 'MCP servers', 'The servers your agent uses.', 'mcp tools servers connectors'),
   ...rows('claude', 'Local models', [['Run on your own models', 'Ollama or another server on your computer.', 'ollama lm studio local llm offline']]),
-  group('claude', 'ACP agents', 'Antigravity, Cursor, Gemini CLI and other Agent Client Protocol agents, added by you.', 'acp agent client protocol antigravity cursor gemini qwen kimi goose grok kiro registry'),
+  group('claude', 'ACP agents', 'Cursor, Gemini CLI and other Agent Client Protocol agents, added by you.', 'acp agent client protocol cursor gemini qwen kimi goose grok kiro registry'),
   ...rows('claude', 'ACP agents', [
-    ['Agents that speak ACP', 'One you add is in the agent box you type in.', 'acp antigravity cursor gemini add'],
-    ['Add an agent', 'Beluga’s own list: Antigravity, Cursor, Gemini CLI, Qwen Code…', 'add antigravity cursor gemini qwen kimi goose install'],
+    ['Agents that speak ACP', 'One you add is in the agent box you type in.', 'acp cursor gemini add'],
+    ['Add an agent', 'Beluga’s own list: Cursor, Gemini CLI, Qwen Code…', 'add cursor gemini qwen kimi goose install'],
     ['ACP Registry', 'Search and install an agent from agentclientprotocol.com.', 'registry install download search browse'],
     ['A command of yours', 'Any program that speaks ACP, by its command.', 'command custom local own add'],
   ]),

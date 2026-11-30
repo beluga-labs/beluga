@@ -3,6 +3,7 @@ import type { AgentRef } from '../protocol.js';
 import { buildGraphAppend } from './graph-prompt.js';
 import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, loginShellSetup } from './prompt.js';
 import { buildForkedAppend } from './fork-prompt.js';
+import { buildLeanAppend, buildTurnAppend } from './lean-prompt.js';
 import { buildSyncMainAppend } from './sync-main.js';
 import { buildTerminalAppend } from './terminal-prompt.js';
 import type { AgentRunInput } from './types.js';
@@ -35,6 +36,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     buildSystemAppend(ownerName, agent) +
     buildGraphAppend(Boolean(input.terminal)) +
     buildViewAppend(Boolean(input.terminal)) +
+    (input.writingBrief ?? '') +
     (input.chatLink ? buildChatLinkAppend(input.chatLink) : '') +
     (input.chatTools ? buildChatSendAppend() : '') +
     (input.taskBrief ?? '') +
@@ -55,6 +57,8 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (worktree && !askOnly && place?.prTitleRule ? `\n${prTitleRuleText(place.prTitleRule)}` : '') +
     (place?.shipped && !askOnly ? buildShippedAppend(place.shipped) : '') +
     (place?.forked && !askOnly ? buildForkedAppend(place.forked) : '') +
+    (place?.lean && !askOnly ? buildLeanAppend(place.lean) : '') +
+    (place?.turn && !askOnly ? buildTurnAppend(place.turn) : '') +
     (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board))) : '') +
     (input.terminal ? buildTerminalAppend() : '') +
     (input.env?.BELUGA_REMOTE_CLIENT ? buildRemoteClientAppend() : '')

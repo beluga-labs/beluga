@@ -1,6 +1,7 @@
 import { isExternalRequester } from '../core/trust.js';
 import type { Approval, DomainState } from '../core/store.js';
 import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
+import { teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -464,6 +465,44 @@ function worktreeKnockItems(state: DomainState): NeedsYou[] {
 }
 
 /**
+ * A teammate asking for .env keys their Mac lacks (BLG-1071): the key names only (never a value),
+ * then Send Once, Don't Send, or Always for This Team.
+ */
+function teamEnvItems(state: DomainState): NeedsYou[] {
+  return (state.team.envAsks ?? []).map((a) => ({
+    id: `team-env:${a.id}`,
+    kind: 'request' as const,
+    title: clip(teamEnvWords(a), 500),
+    detail: clip(`${teamEnvDetail(a.wants)}. Only these go, over your encrypted link, and nothing they already have changes.`, 64_000),
+    from: clip(a.name, 100),
+    askedAt: a.at,
+    actions: [
+      { label: 'Send Once', tone: 'main' as const, method: 'team.envDecide', args: [a.id, 'once'] },
+      { label: 'Don’t Send', tone: 'danger' as const, method: 'team.envDecide', args: [a.id, 'never'] },
+      { label: 'Always for This Team', tone: 'plain' as const, method: 'team.envDecide', args: [a.id, 'always'] },
+    ],
+  }));
+}
+
+/** A teammate shared env values newer than yours (BLG-1071): names only, Use Them or Not Now. */
+function teamShareItems(state: DomainState): NeedsYou[] {
+  return (state.team.envShares ?? [])
+    .filter((s) => !s.accepted)
+    .map((s) => ({
+      id: `team-env-share:${s.id}`,
+      kind: 'request' as const,
+      title: clip(teamShareWords(s), 500),
+      detail: clip(`${teamShareDetail(s.keys)}. It comes over your encrypted link from whoever on the team has it.`, 64_000),
+      from: clip(s.name, 100),
+      askedAt: s.at,
+      actions: [
+        { label: 'Use Them', tone: 'main' as const, method: 'team.envUse', args: [s.id] },
+        { label: 'Not Now', tone: 'plain' as const, method: 'team.envSkip', args: [s.id] },
+      ],
+    }));
+}
+
+/**
  * Shared plans (BLG-225): a plan a teammate shared that you haven't approved (Approve, or words as a
  * comment), and a teammate's suggested change to a plan of yours (Apply / Set Aside).
  */
@@ -594,6 +633,8 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...teamOfferItems(state),
     ...assignedItems(state),
     ...worktreeKnockItems(state),
+    ...teamEnvItems(state),
+    ...teamShareItems(state),
     ...sharedPlanItems(state),
     ...sentinelItems(state),
     ...dialogueItems(state),

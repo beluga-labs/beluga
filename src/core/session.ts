@@ -34,6 +34,7 @@ import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
 import { existsSync } from 'node:fs';
 import { type Attention, type Location, type MyShare, type Prefs, type Store, peerName } from './store.js';
+import { resetDraftMode } from './draft-mode.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { QuestionBroker } from './questions.js';
 import { isPlanHome, planForHome } from './plans/model.js';
@@ -267,6 +268,8 @@ export class Session {
       manager.branchPrefix = (root) => namingFor(opts.store.getState().prefs, manager.list.find((p) => p.root === root)).branchPrefix.value;
     }
     this.bridge = createRoomBridge(this, () => opts.agentCwd);
+    // New chats and worktrees open in Settings' mode.
+    resetDraftMode(opts.store);
     const parts = createSessionParts(this, opts);
     this.workspaces = parts.workspaces;
     this.notifier = parts.notifier;
@@ -714,6 +717,18 @@ export class Session {
    */
   private holdWhileMaking(prompt: string, channel: string, urgent: boolean, terminal: boolean, id: string | undefined): boolean {
     const ctl = this.workspaces;
+    // A task waiting for its turn in the main folder (BLG-1068): held too, with no card (it can wait for hours; its banner says so).
+    const waiting = ctl?.waitingForTurn(channel);
+    if (ctl && waiting) {
+      if (id && this.sentById.has(id)) return true;
+      const requestId = this.showAsk(prompt, channel);
+      if (id) this.sentById.set(id, requestId);
+      ctl.holdAsk(channel, {
+        go: () => void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId)),
+        drop: () => this.toast(`${waiting.name} went before it got the main folder, so your message wasn’t sent`, 'warn'),
+      });
+      return true;
+    }
     const ws = ctl?.beingMade(channel);
     if (!ctl || !ws) return false;
     if (id && this.sentById.has(id)) return true;
@@ -1136,6 +1151,7 @@ export class Session {
     });
     return { kind: 'plan', approve: false, feedback: `The user approved your plan, and ${who} builds it in this conversation from here. Change nothing more: end your turn now with one line saying the plan is handed over.` };
   }
+
 
   /** Plan first in this conversation: Claude investigates read-only, then proposes a plan. */
   setPlanMode(channel: string, on: boolean): void {
@@ -1588,6 +1604,7 @@ export class Session {
     this.store.dispatch({ type: 'prefs', prefs: forScreens });
     this.opts.saveSettings?.(Object.fromEntries(Object.entries(prefs).map(([k, v]) => [k, v === null ? undefined : v])) as Partial<Settings>);
     // Live previews turned off (Settings › Experimental): every one is let go at once.
+    if ('startMode' in prefs) resetDraftMode(this.store);
     if ('experiments' in prefs && !experimentOn(this.store.getState().prefs.experiments, 'previews')) void closePreviews();
     // Your default agent rides on your peer card: friends see the change at once, no reconnect.
     if ('defaultAgent' in prefs || 'projectAgents' in prefs) {

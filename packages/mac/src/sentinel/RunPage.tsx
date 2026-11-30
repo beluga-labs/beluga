@@ -261,7 +261,7 @@ function Session({ channel, live, where, worktree, open }: { channel: string; li
       </div>
       <div className={cx(v.chat, s.sessionLog)}>
         <ChatLog channel={channel} empty={<div className={s.sessionEmpty}>{live ? 'The agent is starting…' : 'This session has nothing to show'}</div>} />
-        <Attention channel={channel} />
+        <Attention channel={channel} planInChat />
       </div>
     </div>
   );

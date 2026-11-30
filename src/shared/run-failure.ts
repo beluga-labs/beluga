@@ -166,8 +166,9 @@ function codexRetryAt(text: string, now: number): number | undefined {
 const CODEX_LIMIT_INFO = 'usageLimitExceeded';
 /** Codex's limit words: "You've hit your usage limit. …" (longer than Claude's notice, so not one of those). */
 const CODEX_LIMIT = /you['’]ve hit your usage limit/i;
-// Claude Code has no login here ("Not logged in · Please run /login"), or the one it had stopped working.
-const SIGNED_OUT = /\bnot logged in\b|please run \/login|oauth token (has )?(expired|been revoked)|oauth token revoked|auth session expired|please log in again/i;
+// Claude Code has no login here ("Not logged in · Please run /login"), or the one it had stopped working
+// ("401 OAuth access token has expired. Re-authenticate to continue.").
+const SIGNED_OUT = /\bnot logged in\b|please run \/login|oauth (access )?token (has )?(expired|been revoked)|oauth token revoked|auth session expired|please log in again|re-?authenticate to continue/i;
 // The login it had stopped working ("Failed to authenticate: OAuth session expired and could not be refreshed").
 const EXPIRED = /expired|could not be refreshed|revoked|log in again/i;
 

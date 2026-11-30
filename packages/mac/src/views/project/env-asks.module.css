@@ -60,3 +60,17 @@
 .pill:hover {
   background: var(--bg-hover);
 }
+
+/* A teammate's ask (BLG-1071): the key names as small soft tags. */
+.key {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8rem;
+}
+.moreKeys {
+  color: var(--text-3);
+  cursor: default;
+}

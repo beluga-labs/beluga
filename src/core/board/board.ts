@@ -137,6 +137,8 @@ export interface NewBoard {
 export type Relation = 'blocked_by' | 'blocks' | 'related';
 
 const MAX_TITLE = 200;
+/** Old keys a task keeps answering to after it was renumbered (the newest). */
+const MAX_ALIASES = 10;
 const MAX_SECTION = 20_000;
 const MAX_COMMENT = 8_000;
 const MAX_LABELS = 12;
@@ -156,7 +158,8 @@ const BoardShape = z.object({
     .record(
       z.string(),
       z.object({
-        prefix: z.string().min(1).max(8),
+        // Up to 10: a Jira project's key (sync makes it the board's, BLG-1082).
+        prefix: z.string().min(1).max(10),
         next: z.number().int().positive(),
         // A label that doesn't read any more is left out, not the board.
         labels: z.array(z.unknown()).optional().transform((list) => list?.flatMap((l) => { const r = SavedLabel.safeParse(l); return r.success ? [r.data as LabelDef] : []; })),
@@ -1045,20 +1048,49 @@ export class Board {
    * A teammate's task, new here: it keeps its id (the same on every Mac in the team) and gets a
    * key of this project's own. Its activity is what the team has of it; nothing is added here.
    */
-  adoptTeam(input: Omit<Issue, 'key' | 'number' | 'rank' | 'revisions' | 'worktrees' | 'proof' | 'updatedAt'>): Issue {
+  adoptTeam(input: Omit<Issue, 'key' | 'number' | 'rank' | 'revisions' | 'worktrees' | 'proof' | 'updatedAt'>, teamNumber?: number): Issue {
     if (this.issues.some((i) => i.id === input.id)) return this.need(input.id);
     // On this repo's own board here (a teammate's boards are theirs).
     const { board: _theirs, ...task } = input as typeof input & { board?: string };
     const boardId = input.projectId;
     const project = this.projectFor(boardId);
-    const number = project.next;
+    // The number the team gave it (the same on every Mac, BLG-1059); none yet: this board's next.
+    const number = teamNumber ?? project.next;
     const issue: Issue = { ...task, key: `${project.prefix}-${number}`, number, rank: this.lastRank(input.status), revisions: [], worktrees: [], proof: [], updatedAt: this.now(), ...(isOpen(input.status) ? {} : { closedAt: input.closedAt ?? this.now() }) };
-    this.projects = { ...this.projects, [boardId]: { ...project, next: number + 1 } };
+    this.projects = { ...this.projects, [boardId]: { ...project, next: Math.max(project.next, number + 1) } };
     this.issues = [...this.issues, issue];
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
     this.deps.store.dispatch({ type: 'board_issue', issue, origin: 'team' });
     this.save();
     return issue;
+  }
+
+  /** The task here that holds `number` on `ref`'s board (its key), other than `ref` itself. */
+  holderOf(ref: string, number: number): Issue | undefined {
+    const issue = this.need(ref);
+    const key = `${this.projectFor(boardOf(issue)).prefix}-${number}`;
+    return this.issues.find((i) => i.id !== issue.id && i.key === key);
+  }
+
+  /** The number past every one in use on `ref`'s board. */
+  nextNumber(ref: string): number {
+    return this.projectFor(boardOf(this.need(ref))).next;
+  }
+
+  /**
+   * A task takes another number (BLG-1059: the one its team gave it, or a free one when two
+   * clashed): its key follows, the old one stays as an alias (links to it still open it), and the
+   * board's next number passes it. Quiet: no activity, its time untouched.
+   */
+  renumber(ref: string, number: number): Issue {
+    const issue = this.need(ref);
+    const boardId = boardOf(issue);
+    const project = this.projectFor(boardId);
+    const key = `${project.prefix}-${number}`;
+    if (issue.key === key) return issue;
+    if (project.next <= number) this.meta({ ...this.projects, [boardId]: { ...project, next: number + 1 } });
+    const aliases = [...new Set([...(issue.aliases ?? []), issue.key])].filter((k) => k !== key).slice(-MAX_ALIASES);
+    return this.change(issue, { key, number, aliases }, [], false);
   }
 
   /**
@@ -1102,9 +1134,9 @@ export class Board {
     this.save();
   }
 
-  /** Keys start with this from now on (tasks keep the keys they have). */
-  setPrefix(projectId: string, prefix: string): void {
-    const clean = this.freePrefix(prefix, projectId);
+  /** Keys start with this from now on (tasks keep the keys they have). `upTo`: longer, as a tracker's own key (a Jira project's) may be. */
+  setPrefix(projectId: string, prefix: string, upTo = 6): void {
+    const clean = this.freePrefix(prefix, projectId, upTo);
     const project = this.projectFor(projectId);
     this.projects = { ...this.projects, [projectId]: { ...project, prefix: clean } };
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
@@ -1269,9 +1301,9 @@ export class Board {
   }
 
   /** A prefix as keys write it, free for this board: no other board has it, and no other board's tasks still use it. */
-  private freePrefix(prefix: string, boardId?: string): string {
-    const clean = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    if (clean.length < 2) throw new Error('A prefix is 2 to 6 letters or digits');
+  private freePrefix(prefix: string, boardId?: string, upTo = 6): string {
+    const clean = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, upTo);
+    if (clean.length < 2) throw new Error(`A prefix is 2 to ${upTo} letters or digits`);
     if (Object.entries(this.projects).some(([id, p]) => id !== boardId && p.prefix === clean) || this.issues.some((i) => boardOf(i) !== boardId && i.key.startsWith(`${clean}-`))) throw new Error(`Another board's keys already start with ${clean}`);
     return clean;
   }

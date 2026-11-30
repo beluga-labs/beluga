@@ -302,7 +302,7 @@ describe('Linear', () => {
   it('sends the key only as the Authorization header, and maps an issue it creates', async () => {
     const sent: Array<{ op: string; variables: Record<string, unknown>; auth: string }> = [];
     const fetch: FetchLike = async (_url, init) => {
-      const body = JSON.parse(init.body) as { operationName: string; variables: Record<string, unknown> };
+      const body = JSON.parse(init.body ?? '{}') as { operationName: string; variables: Record<string, unknown> };
       sent.push({ op: body.operationName, variables: body.variables, auth: init.headers.authorization! });
       const reply = (data: unknown) => ({ status: 200, headers: { get: () => null }, json: async () => ({ data }) });
       if (body.operationName === 'Team') return reply({ team: { issueEstimationType: 'fibonacci', states: { nodes: states }, labels: { nodes: [{ id: 'l-bug', name: 'Bug' }] } }, issueLabels: { nodes: [] } });
@@ -324,5 +324,109 @@ describe('Linear', () => {
     expect(err).toBeInstanceOf(SyncError);
     expect((err as SyncError).code).toBe('auth');
     expect((err as SyncError).message).not.toContain(KEY);
+  });
+});
+
+describe('while it syncs', () => {
+  it('the count of tasks linked climbs during a big first pull, not only at its end', async () => {
+    const { sync, tracker, store } = setup();
+    for (let i = 0; i < 300; i++) tracker.add({ title: `Issue ${i}` });
+    const seen: number[] = [];
+    const off = store.subscribe(() => {
+      const s = store.getState().board.sync?.api;
+      if (s?.syncing) seen.push(s.linked);
+    });
+    // Time moves on as it goes (screens hear how it's doing at most every few hundred ms).
+    const realNow = Date.now;
+    let fake = realNow();
+    Date.now = () => (fake += 50);
+    try {
+      await connect(sync);
+    } finally {
+      Date.now = realNow;
+      off();
+    }
+    expect(store.getState().board.sync?.api?.linked).toBe(300);
+    expect(seen.some((n) => n > 0 && n < 300)).toBe(true);
+  });
+
+  it('Sync Now pressed during a sync is kept: one more sync follows it', async () => {
+    const { sync, tracker, store } = setup();
+    await connect(sync);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = tracker.changed.bind(tracker);
+    tracker.changed = async (team, since) => {
+      await gate;
+      return slow(team, since);
+    };
+    const before = tracker.calls.changed;
+    void sync.syncNow('api');
+    await sync.syncNow('api');
+    expect(store.getState().board.sync?.api).toMatchObject({ syncing: true, again: true });
+    release();
+    await sync.settled();
+    await sync.settled();
+    expect(store.getState().board.sync?.api?.again).toBeUndefined();
+    expect(store.getState().board.sync?.api?.syncing).toBeUndefined();
+    expect(tracker.calls.changed - before).toBe(2);
+  });
+});
+
+describe('one key on both sides (BLG-1082)', () => {
+  it('a task is called here what the tracker calls it: brought over, or sent and numbered there', async () => {
+    const { sync, tracker, board, tick } = setup();
+    const before = board.create({ projectId: 'api', title: 'Made before connecting' }, me);
+    tracker.add({ title: 'Fix login' });
+    tracker.add({ title: 'Rate limits' });
+    await connect(sync);
+    // The board's new keys start like the team's, and each issue keeps its number.
+    expect(board.keysFor('api').prefix).toBe('ENG');
+    expect(board.list().filter((i) => i.link).map((i) => [i.key, i.link!.key])).toEqual([
+      ['ENG-1', 'ENG-1'],
+      ['ENG-2', 'ENG-2'],
+    ]);
+    // What was here before keeps its key (it isn't in Linear).
+    expect(board.get(before.id)!.key).toBe(before.key);
+
+    // Made here: it takes the next number here, then Linear's once it's there, the first key kept as an alias.
+    tracker.add({ title: 'Made in Linear meanwhile' });
+    tracker.add({ title: 'And another' });
+    tick();
+    const made = board.create({ projectId: 'api', title: 'Webhooks' }, me);
+    const first = made.key;
+    await sync.sync('api');
+    const sent = board.get(made.id)!;
+    expect(sent.key).toBe(sent.link!.key);
+    expect(first).toBe('ENG-4');
+    expect(sent.key).toBe('ENG-5');
+    expect(sent.aliases ?? []).toContain(first);
+    expect(board.list().filter((i) => i.link).every((i) => i.key === i.link!.key)).toBe(true);
+  });
+
+  it('a task here holding a number the tracker gives makes way, and tasks linked before take their keys on the next sync', async () => {
+    const { sync, tracker, board } = setup();
+    await connect(sync);
+    // Linked before keys matched (older Beluga): its own key, and a task here already called ENG-1.
+    const holder = board.create({ projectId: 'api', title: 'Local only' }, me);
+    board.renumber(holder.id, 1);
+    expect(board.get(holder.id)!.key).toBe('ENG-1');
+    tracker.add({ title: 'Fix login' });
+    await sync.sync('api');
+    const linked = board.list().find((i) => i.link?.key === 'ENG-1')!;
+    expect(linked.key).toBe('ENG-1');
+    expect(board.get(holder.id)!.key).not.toBe('ENG-1');
+    expect(new Set(board.list().map((i) => i.key)).size).toBe(board.list().length);
+  });
+
+  it('keeps its own prefix when another board already uses the tracker’s, and numbers still match', async () => {
+    const { sync, tracker, board, store } = setup();
+    store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), project('web', 'eng-web')] });
+    board.setPrefix('web', 'ENG');
+    tracker.add({ title: 'Fix login' });
+    await connect(sync);
+    const [issue] = board.list().filter((i) => i.link);
+    expect(board.keysFor('api').prefix).not.toBe('ENG');
+    expect(issue!.number).toBe(1);
   });
 });

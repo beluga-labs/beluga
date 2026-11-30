@@ -1,7 +1,7 @@
 import { type Dirent, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { folderSize } from './disk.js';
+import { folderSize, ownSize } from './disk.js';
 import { parseWorktreeList } from './git.js';
 import { deleteFolderInBackground, removeWorktreeKeepingBranch } from './others.js';
 import { ArchiveError, LONG_MS, RAW_ARGS, RAW_ENV, assertSettled, fingerprint, git, gitLiteral, ignoredByProject, ignoredIn, pack, run, snapshot, submoduleOnlyHere, submodulesIn, tryGit, unpackKeeping, untrackedDirs } from './archive-git.js';
@@ -169,7 +169,8 @@ function sentIn(dir: string, kept: readonly string[]): boolean {
  * ignored is ever thrown away, as git lists it: a folder only when git ignores all of it.
  * `archiving`: the worktree goes, so the copies of what you sent Claude go too (freeing space keeps them).
  */
-export async function planArchive(dir: string, opts: { readonly archiving?: boolean } = {}): Promise<ArchivePlan> {
+/** `opts.since`: an instant copy's (BLG-1058): what's dropped counts only the space that's its own, not what it shares. */
+export async function planArchive(dir: string, opts: { readonly archiving?: boolean; readonly since?: number } = {}): Promise<ArchivePlan> {
   const entries = await ignoredIn(dir);
   const candidates = entries.map((rel) => ({ rel, rule: regenRule(dir, rel) })).filter((c): c is { rel: string; rule: RegenRule } => Boolean(c.rule));
   const theirs = await ignoredByProject(
@@ -191,7 +192,8 @@ export async function planArchive(dir: string, opts: { readonly archiving?: bool
   const sent = opts.archiving === true && sentIn(dir, listed);
   const keep = sent ? listed.flatMap((rel) => (rel.startsWith(SENT) ? [] : SENT.startsWith(rel) ? without(dir, rel, new Set([SENT])) : [rel])) : listed;
   if (sent) drop.push({ rel: SENT, rule: SENT_RULE });
-  const sized = await Promise.all(drop.map(async (d) => ({ path: d.rel, rule: d.rule, bytes: (await folderSize(path.join(dir, d.rel))) ?? 0 })));
+  const size = (at: string): Promise<number | undefined> => (opts.since ? ownSize(at, opts.since) : folderSize(at));
+  const sized = await Promise.all(drop.map(async (d) => ({ path: d.rel, rule: d.rule, bytes: (await size(path.join(dir, d.rel))) ?? 0 })));
   return { drop: sized, keep, dropBytes: sized.reduce((n, d) => n + d.bytes, 0), remake: remakeSteps(sized.map((d) => d.rule)) };
 }
 
@@ -218,6 +220,8 @@ export interface ArchiveOptions {
   readonly id: string;
   readonly archivesDir: string;
   readonly onPhase?: (phase: ArchivePhase) => void;
+  /** An instant copy's: when its files were cloned (what's freed is only its own space, BLG-1058). */
+  readonly since?: number;
 }
 
 /** What's saved of a folder: its snapshot, what's packed and how that was (the same twice in a row: nothing changed meanwhile). */
@@ -290,7 +294,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
       mkdirSync(work, { recursive: true });
       try {
         o.onPhase?.('saving');
-        const plan = await planArchive(o.dir, { archiving: true });
+        const plan = await planArchive(o.dir, { archiving: true, ...(o.since ? { since: o.since } : {}) });
         const branch = await tryGit(o.dir, ['symbolic-ref', '--short', '--quiet', 'HEAD']);
         const snap = await snapshot(o.dir, `Beluga archive of ${path.basename(o.dir)}`);
         const keep = outermost([...plan.keep, ...snap.nested.map((n) => `${n}/`), ...empty]);
@@ -303,7 +307,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
         }
         // Written to meanwhile (an agent, a dev server, you): save it again, so nothing new is lost.
         const again = await snapshot(o.dir, 'check');
-        const againPlan = await planArchive(o.dir, { archiving: true });
+        const againPlan = await planArchive(o.dir, { archiving: true, ...(o.since ? { since: o.since } : {}) });
         const keepAgain = outermost([...againPlan.keep, ...again.nested.map((n) => `${n}/`), ...empty]);
         if (!sameSave({ tree: snap.tree, keep, print }, { tree: again.tree, keep: keepAgain, print: fingerprint(o.dir, keepAgain) })) {
           if (attempt < ATTEMPTS) continue;
@@ -415,8 +419,9 @@ export async function dropArchive(repo: string, archivesDir: string, id: string)
  * Free space in a worktree you keep: throw away only what's made again. Each one is checked
  * again just before it goes: nothing in it tracked or new to git (only ever ignored files).
  */
-export async function freeSpace(dir: string): Promise<{ bytes: number; removed: readonly string[]; remake: readonly string[] }> {
-  const plan = await planArchive(dir);
+/** `since`: an instant copy's (BLG-1058): only its own space counts as freed. */
+export async function freeSpace(dir: string, since?: number): Promise<{ bytes: number; removed: readonly string[]; remake: readonly string[] }> {
+  const plan = await planArchive(dir, since ? { since } : {});
   const removed: string[] = [];
   let bytes = 0;
   for (const d of plan.drop) {

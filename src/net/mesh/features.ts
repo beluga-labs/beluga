@@ -35,6 +35,8 @@ export const FEATURE_NAMES = {
   'team.context': 'project context',
   /** Knocks on a teammate's worktree, let in as a viewer or an editor (core/team/knock.ts, BLG-416). */
   'team.knock': 'knocks on worktrees',
+  /** A teamed project's missing .env keys, asked for by name and sent once its owner says yes (core/team/env-share.ts, BLG-1071). */
+  'team.env': 'env files',
   /** Profile pictures, sent once per change and kept by the Macs that see them (net/mesh/avatars.ts). */
   'profile.avatar': 'profile pictures',
   /** Calls in a conversation: voice, screen sharing and pointing at it (core/calls, BLG-706). */
@@ -55,7 +57,7 @@ export type Feature = keyof typeof FEATURE_NAMES;
 export const SHARE_FEATURES: readonly Feature[] = ['share.project', 'share.folder', 'share.copy', 'share.history', 'share.history.long', 'share.fork', 'share.handoff'];
 
 /** What a Mac takes while its team boards run (core/team). */
-export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock'];
+export const TEAM_FEATURES: readonly Feature[] = ['team.board', 'team.plans', 'team.context', 'team.knock', 'team.env'];
 
 /** What the network itself always does. */
 export const MESH_FEATURES: readonly Feature[] = ['chat.files', 'chat.claude', 'profile.avatar', 'call.voice', 'stats.board', 'friend.ask'];

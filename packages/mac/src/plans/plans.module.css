@@ -746,6 +746,26 @@
 .forYou {
   color: var(--text-2);
 }
+/* The agent and model on a plan's task card (TaskAgentChip.tsx). */
+.taskAgent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 0;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskAgent > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskAgent[data-ran='no'] {
+  opacity: 0.7;
+}
 .markChip {
   padding: 0 6px;
   border-radius: 8px;
@@ -1135,6 +1155,13 @@
   gap: 10px;
   padding: 0 8px 0 4px;
   border-radius: 8px;
+  container-type: inline-size;
+}
+/* A narrow row (the outline in two columns): the agent's mark alone, its name in the tooltip, so the task's title keeps its room. */
+@container (max-width: 560px) {
+  .oTaskMeta .taskAgent > span {
+    display: none;
+  }
 }
 .oTask:hover {
   background: var(--bg-hover);

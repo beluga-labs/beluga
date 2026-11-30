@@ -11,7 +11,8 @@ import { Choice, useFlash } from '../dialogs/native/parts.js';
 import { AvatarStack, GroupAvatar, PersonAvatar } from './Avatars.js';
 import { expiryLabel, openGroupInvitation, presenceLine, shownState, sortMembers } from './net-model.js';
 import { closeNet, openNet, useNetSheet } from './net-sheets.js';
-import { openDm, useSay } from './use-net.js';
+import { requestWith } from './person-model.js';
+import { answerOffer, askToBeFriends, openDm, useSay } from './use-net.js';
 import s from './network.module.css';
 
 type Confirm = { readonly title: string; readonly message: string; readonly confirm: string; readonly run: () => void };
@@ -47,13 +48,34 @@ function Name({ g }: { g: GroupView }) {
   );
 }
 
-function memberItems(g: GroupView, m: MemberView, ctx: { friend: boolean; message: () => void; confirm: (c: Confirm) => void; setAdmin: (on: boolean) => void }): ActionItem[] {
+interface MemberCtx {
+  readonly friend: boolean;
+  /** Where a friend request with them stands (BLG-1080): they asked you, you asked them, or neither. */
+  readonly request: 'theyAsked' | 'asked' | undefined;
+  /** Your request waits on this Mac until you're both online. */
+  readonly waiting: boolean;
+  readonly message: () => void;
+  readonly befriend: () => void;
+  readonly accept: () => void;
+  readonly confirm: (c: Confirm) => void;
+  readonly setAdmin: (on: boolean) => void;
+}
+
+/** A friend: Message. Anyone else: Add Friend (Asked once you have, Accept if they asked you). */
+function personItem(m: MemberView, ctx: MemberCtx): ActionItem {
+  if (ctx.friend) return { label: 'Message', icon: 'chat', onSelect: ctx.message };
+  if (ctx.request === 'theyAsked') return { label: `Accept ${m.name}’s Friend Request`, icon: 'check', onSelect: ctx.accept };
+  if (ctx.request === 'asked') return { label: 'Asked to Be Friends', icon: 'clock', disabled: true, ...(ctx.waiting ? { hint: 'Goes out when you’re both online' } : {}), onSelect: () => undefined };
+  return { label: 'Add Friend', icon: 'plus', onSelect: ctx.befriend };
+}
+
+function memberItems(g: GroupView, m: MemberView, ctx: MemberCtx): ActionItem[] {
   if (m.self) return [];
   return [
-    ...(ctx.friend ? [{ label: 'Message', icon: 'chat' as const, onSelect: ctx.message }] : []),
+    personItem(m, ctx),
     ...(g.admin && g.active
       ? [
-          { label: m.admin ? 'Remove as Admin' : 'Make Admin', icon: 'person' as const, separate: ctx.friend, onSelect: () => ctx.setAdmin(!m.admin) },
+          { label: m.admin ? 'Remove as Admin' : 'Make Admin', icon: 'person' as const, separate: true, onSelect: () => ctx.setAdmin(!m.admin) },
           {
             label: `Remove ${m.name}…`,
             danger: true,
@@ -69,6 +91,7 @@ function memberItems(g: GroupView, m: MemberView, ctx: { friend: boolean; messag
 function Members({ g, confirm }: { g: GroupView; confirm: (c: Confirm) => void }) {
   const { client } = useBeluga();
   const friends = useApp((st) => st.network.friends);
+  const offers = useApp((st) => st.network.offers);
   const api = client.api.network;
   return (
     <div className={s.infoSection}>
@@ -83,10 +106,14 @@ function Members({ g, confirm }: { g: GroupView; confirm: (c: Confirm) => void }
       {sortMembers(g.members).map((m) => {
         const items = memberItems(g, m, {
           friend: friends.some((f) => f.peerId === m.peerId),
+          request: requestWith(offers, m.peerId),
+          waiting: (offers ?? []).some((o) => o.peerId === m.peerId && o.dir === 'out' && o.waiting === true),
           message: () => {
             closeNet();
             openDm(client, m.peerId);
           },
+          befriend: () => void askToBeFriends(client, m.peerId, m.name),
+          accept: () => void answerOffer(client, m.peerId, m.name, true),
           confirm: (c) => confirm({ ...c, run: () => void api['groups.removeMember'](g.id, m.peerId) }),
           setAdmin: (on) => void api['groups.setAdmin'](g.id, m.peerId, on),
         });

@@ -1,0 +1,152 @@
+/* What's a Dev Drive? (BLG-1062): today against a Dev Drive, side by side, then three steps. */
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 4px 0 14px;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 12px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-l);
+  background: var(--bg-raised);
+}
+.sideTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-weight: 600;
+  color: var(--text);
+}
+.row {
+  display: grid;
+  grid-template-columns: 5.6rem 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.bar {
+  position: relative;
+  height: 12px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+/* What's on disk: solid. The main folder in the quiet grey, worktrees in their teal. */
+.main {
+  background: color-mix(in srgb, var(--text-3) 45%, transparent);
+}
+.copy {
+  background: color-mix(in srgb, var(--worktree) 70%, transparent);
+}
+/* Shared with the main folder: only an outline, and a sliver of its own changes. */
+.shared {
+  border: 1px dashed color-mix(in srgb, var(--worktree) 70%, transparent);
+  background: color-mix(in srgb, var(--worktree) 8%, transparent);
+}
+.own {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6%;
+  background: color-mix(in srgb, var(--worktree) 70%, transparent);
+}
+.total {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--hairline);
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.total strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.num {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--worktree) 16%, transparent);
+  color: var(--worktree);
+  font-size: 11px;
+  font-weight: 600;
+}
+.stepTitle {
+  font-weight: 600;
+  color: var(--text);
+}
+.stepText {
+  color: var(--text-2);
+}
+.needs {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+/* Do it myself: the quiet way, beside the button that does it all. */
+.myself {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+/* Or, without a Dev Drive: the two other ways, said plainly before the buttons that pick them. */
+.otherWays {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-l);
+  color: var(--text-2);
+}
+.otherWays strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.anyTime {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.others {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* The sheet's own scroll (FormSheet `scrolls`): its buttons stay below, never over the words. */
+.body {
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 0 4px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.myselfLine {
+  margin: 0 0 12px;
+  color: var(--text-2);
+}

@@ -53,10 +53,10 @@ test('a card per provider, and the chip that makes one your default', async ({ p
   await openUsage(page);
   const claude = page.getByRole('region', { name: 'Claude usage' });
   const codex = page.getByRole('region', { name: 'Codex usage' });
-  const antigravity = page.getByRole('region', { name: 'Antigravity usage' });
   // Quota windows where the plan has them, by group of models where the plan keeps a limit per group.
   await expect(codex.getByRole('meter', { name: /Weekly: 24% used/ })).toBeVisible();
-  await expect(antigravity.getByRole('meter', { name: 'Gemini Models 5-hour: 25% used' })).toBeVisible();
+  // Antigravity isn't offered: no card of its own.
+  await expect(page.getByRole('region', { name: 'Antigravity usage' })).toHaveCount(0);
   // A card only for an agent ready here: the demo's local model has no endpoint, so no card (tokens and speed: tests/usage-providers.test.ts).
   await expect(page.getByRole('region', { name: 'Local usage' })).toHaveCount(0);
   await expect(claude.getByText('Default')).toBeVisible();
@@ -213,6 +213,33 @@ test('your card: a title earned from your stats, and the others to wear from a l
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
   await list.getByRole('button', { name: new RegExp(`^${first}`) }).click();
   await expect(title).toHaveText(first!);
+});
+
+// BLG-1048: the canvas would stay blank (a GPU process restarting, a driver reset, as on Windows).
+test('a context the GPU takes back: the 3D pass starts over, then gives way to the flat one', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(e.message));
+  await openUsage(page);
+  const card = page.getByRole('region', { name: 'Your card' });
+  const lose = async (): Promise<void> => {
+    const canvas = card.locator('canvas:not([data-lost])');
+    await expect(canvas).toBeVisible();
+    await canvas.evaluate((c: HTMLCanvasElement) => {
+      c.dataset.lost = 'true';
+      c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    });
+  };
+  // Twice it gets a new canvas and draws again.
+  await lose();
+  await lose();
+  await expect(card.locator('canvas:not([data-lost])')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Your pass' })).toHaveCount(0);
+  // A third time: the flat pass, rather than an empty place.
+  await lose();
+  await expect(card.getByRole('button', { name: 'Your pass' })).toBeVisible();
+  await expect(card.locator('canvas')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('your recap: a slide at a time, keys and clicks, your title at the end', async ({ page }) => {

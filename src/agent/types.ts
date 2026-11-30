@@ -1,4 +1,5 @@
 import type { ChatRef } from '../shared/chat-ref.js';
+import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
@@ -178,6 +179,8 @@ export interface AgentRunInput {
   readonly chatVars?: readonly string[];
   /** Live previews are on (Settings › Experimental): what Claude is told about showing them. */
   readonly previewBrief?: string;
+  /** How the owner wants the agent to write (Settings › Agent › Writing style; shared/writing-style.ts). */
+  readonly writingBrief?: string;
   /** Your own runs: sentinels (core/sentinel), and what Claude is told (a sentinel run's brief, or a short note). */
   readonly sentinelTools?: SentinelTools;
   readonly sentinelBrief?: string;
@@ -548,6 +551,10 @@ export interface AgentPlace {
   readonly prTitleRule?: string;
   /** A fork of a friend's worktree (BLG-1017): what came with it, and what stayed on their computer (its `.beluga/fork.json`). */
   readonly forked?: ForkedPlace;
+  /** A code-only worktree (BLG-1063): the folders it leaves out, and the main folder where they are. */
+  readonly lean?: LeanPlace;
+  /** A task holding its turn in the main folder (BLG-1068): its branch there. */
+  readonly turn?: TurnPlace;
 }
 
 /** What a fork brought from its owner's computer and what it left there (core/friend-share/carry.ts ForkNote). */

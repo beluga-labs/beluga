@@ -11,13 +11,14 @@ import { type Reaction, type ReactionEvent, reactionChange, reactionsOf } from '
 import { reactNote, splitReactions } from './groups/reactions.js';
 import { type BelugaInfo, FIND_FEATURES, type Feature, MESH_FEATURES } from './features.js';
 import { type FriendAsk, FriendAsks } from './friend-asks.js';
+import { WaitingAsks } from './waiting-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { readJson, writeJson } from './files.js';
 import { FriendBook } from './friends.js';
 import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
 import { GroupHub } from './groups/hub.js';
 import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } from './invitations.js';
-import { type MeshKeys, meshKeys } from './keys.js';
+import { type MeshKeys, meshKeys, proveOwnership } from './keys.js';
 import { type MailChannel, Mailbox, type MailboxOptions } from './mailbox.js';
 import { CLOSE, type MeshLink } from './link.js';
 import { type Contacts, DEFAULT_TIMING, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
@@ -98,6 +99,8 @@ interface MeshEvents {
   friendAsk: [FriendAsk];
   /** Someone you asked to be friends said not now. */
   friendNo: [string];
+  /** A friend request that waited for them to come online went out (BLG-1080): it lasts until then. */
+  friendAskSent: [{ readonly peerId: string; readonly expiresAt: number }];
 }
 
 /** The frames chat files travel in. */
@@ -202,6 +205,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
         link.send(frame);
         return true;
       },
+      canAsk: (peerId) => {
+        const can = this.theirBeluga.get(peerId)?.can;
+        return this.links.get(peerId)?.isOpen === true && (!can || can.includes('friend.ask'));
+      },
+      reachable: (peerId) => this.wanted.has(peerId),
       isFriend: (peerId) => this.friends.has(peerId),
       friends: () => this.friends.all().map((f) => ({ peerId: f.peerId, name: f.name })),
       linkedFriendsWith: (feature) => this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes(feature)),
@@ -213,7 +221,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
       cancel: (id) => this.cancelInvite(id),
       onAsk: (ask) => this.emit('friendAsk', ask),
       onNo: (peerId) => this.emit('friendNo', peerId),
-    });
+      onSent: (peerId, expiresAt) => this.emit('friendAskSent', { peerId, expiresAt }),
+    }, new WaitingAsks(this.file('friend-asks-waiting.json')));
     const contacts: Contacts = {
       byAddress: (address) => this.byAddress.get(address),
       addressOf: (peerId) => this.allowed.get(peerId)?.card.address,
@@ -246,6 +255,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       node,
       book: this.invitations,
       me: () => this.profile,
+      prove: (hh) => proveOwnership(this.keys, hh),
       timeoutMs: this.timing.pairTimeoutMs,
       decide: (record, profile) => {
         if (profile.card.peerId === this.peerId) return { ok: false, reason: "That's your own invitation" };
@@ -346,6 +356,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const result = await pairWith(this.node, this.keys.keyPair, this.profile, ticket, this.timing.pairTimeoutMs);
     if (result.profile.card.peerId === this.peerId) throw new Error("That's your own invitation");
     if (opts.from && (result.kind !== 'friend' || result.profile.card.peerId !== opts.from)) throw new Error('That invitation came from someone else');
+    // A request over the network (taken without a click when they're a friend already, or passed on by
+    // one) must come with proof the card is theirs: whoever made the invitation could send anyone's.
+    if (opts.from && !result.proven) throw new Error(`${result.profile.name}'s Beluga is too old to accept requests over the network. Ask them to update Beluga, or use a link they send you`);
     if (result.kind === 'friend') {
       this.friends.add(result.profile.card, result.profile.name);
       this.contactsChanged();
@@ -951,6 +964,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.helloNames.set(from, msg.name);
         this.takePresence(from, msg.presence, msg.pat);
         this.avatars.announce(from, msg.avatar);
+        // A friend request that waited for them goes now that their Mac said what it takes (BLG-1080).
+        void this.asks.flush(from).catch((err: unknown) => blackbox.record('error', `a waiting friend request to ${this.nameFor(from)} didn't go: ${err instanceof Error ? err.message : String(err)}`));
         if (msg.avatar && !this.avatars.has(msg.avatar) && this.avatarAsked.get(from) !== msg.avatar) {
           this.avatarAsked.set(from, msg.avatar);
           link.send({ t: 'av_get', sha: msg.avatar });

@@ -36,7 +36,8 @@ export const NETWORK_API = {
   'network.friends.addFromRoom': { args: z.tuple([peerId]) },
   // Answer a friend request someone in your room sent you (true: accept it, pairing your Macs): → who you're now friends with.
   'network.friends.answerOffer': { args: z.tuple([peerId, z.boolean()]) },
-  // Ask anyone to be friends (BLG-1041): someone in your room, or someone you share a channel with: → { name }.
+  // Ask anyone to be friends (BLG-1041): someone in your room, or someone you share a channel with: → { name, waiting? }
+  // (waiting, BLG-1080: they're offline, so it goes the next time you're both online).
   'network.friends.ask': { args: z.tuple([peerId]) },
   // Friends of your friends whose names match (BLG-1042), from friends who answer searches: → [{ peerId, name, via: [{ peerId, name }] }].
   'network.friends.search': { args: z.tuple([z.string().trim().min(2).max(40)]) },

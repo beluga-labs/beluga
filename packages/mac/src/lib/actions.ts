@@ -6,7 +6,7 @@ import { shareNameOf } from '@beluga/shared/share-names.js';
 import type { UiState } from '@beluga/ui/keymap.js';
 import { type MenuKind, menuSpec } from '@beluga/ui/menus.js';
 import { type MenuContext, runMenu as runSharedMenu } from '@beluga/ui/menu-actions.js';
-import { submitTyped } from '@beluga/ui/submit.js';
+import { type NewPick, submitTyped } from '@beluga/ui/submit.js';
 import { sendsToTerminal } from './convo-mode.js';
 import { getPrefs } from './prefs.js';
 import { type UiActionContext, runUiActionWith } from '@beluga/ui/ui-actions.js';
@@ -35,7 +35,8 @@ export interface Actions {
    */
   pick(menu: MenuKind, index: number, confirmed?: boolean): void;
   /** Send what's in the composer. */
-  submit(text: string, urgent?: boolean): void;
+  /** `pick`: a new chat's own model and effort, from its page. */
+  submit(text: string, urgent?: boolean, pick?: NewPick): void;
   /** Put text in the composer and focus it (a /command opens its sheet instead). */
   typeInto(text: string): void;
   /** Open a link from the chat. */
@@ -164,7 +165,7 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
       if (id && routeOption(route, menu, id)) return;
       runSharedMenu(menuCtx, menu, index);
     },
-    submit: (text, urgent) => submitTyped({ client, ui: () => ui.get(), patchUi, runUiAction: (a) => actions.run(a), toTerminal: (channel) => sendsToTerminal(client.store.getState(), getPrefs(), channel) }, text, urgent),
+    submit: (text, urgent, pick) => submitTyped({ client, ui: () => ui.get(), patchUi, runUiAction: (a) => actions.run(a), toTerminal: (channel) => sendsToTerminal(client.store.getState(), getPrefs(), channel) }, text, urgent, pick),
     typeInto,
     openLink,
   };

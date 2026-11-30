@@ -40,6 +40,7 @@ const ENTRIES = [
   'src/machines/words.ts',
   'src/machines/look.ts',
   'src/shared/machine-kinds.ts',
+  'src/shared/copy-choice.ts',
 ];
 // Pure packages that run anywhere (string-width measures text the same way in both clients).
 const ALLOWED_PACKAGES = new Set(['zod', 'string-width']);

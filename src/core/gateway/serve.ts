@@ -11,7 +11,7 @@ import type { ClaudeAnswer, ClaudeQuestion } from '../../protocol.js';
 import { isNeverSent, isSecretPath, secretKindOf } from '../shares.js';
 import type { TrustLevel } from '../trust.js';
 import { type AccessDecision, CAP_INFO, type Capabilities, Decision, type RequestFacts, type Rule, capFor, declineReason, ruleKindOf } from './access.js';
-import type { TaskBook } from './book.js';
+import { REQUEST_MAX_AGE_MS, type TaskBook } from './book.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from './device.js';
 import { type TaskOutcome, type TaskView, approvalTitle, isFinal, requestGist, secretLabel, secretNoun } from './model.js';
 import { type FileGet, MAX_FILES, MAX_QUESTIONS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
@@ -228,10 +228,14 @@ export class TaskServer {
       if (known.direction === 'received' && known.peerId === from && known.result) this.sendResult(known, known.result);
       return;
     }
+    const now = ctx.now();
+    // A replay (BLG-1077): older than its sender would still send it, or taken in before and since gone
+    // from the list (after KEEP_TASKS newer ones, or a restart that forgot the frame ids). Never run twice.
+    if (now - req.ts > REQUEST_MAX_AGE_MS || ctx.book.handled(from, req.id)) return;
+    ctx.book.markHandled(from, req.id, now);
     const level = ctx.trustFor(from);
     const name = ctx.nameOf(from);
     const me = ctx.selfName();
-    const now = ctx.now();
     // Blocked people get their answer, and nothing of theirs is kept here.
     if (level === 'blocked') return this.declineUnkept(from, req.id, `${me} doesn't take requests from you`);
     const chat = ctx.chatOf?.(from, req.chat);

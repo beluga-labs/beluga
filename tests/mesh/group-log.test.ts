@@ -72,24 +72,26 @@ describe('group log', () => {
     expect(texts(c)).toEqual(texts(a));
   });
 
-  it('settles conflicting removals by the shared order: the first one wins', async () => {
+  it('settles admins removing each other by seniority, the same on every copy', async () => {
     const [ann, bob, cat] = await Promise.all([person('ann'), person('bob'), person('cat')]);
     const a = GroupEngine.create(ann.keys, 'team', 'ann');
     a.addMember(bob.profile);
     a.addMember(cat.profile);
     a.setAdmin(bob.keys.identity.peerId, true);
     const b = copyOf(bob.keys, a);
+    // bob's Beluga won't strike an earlier admin; an older (or hostile) one writes it anyway.
+    expect(() => b.removeMember(ann.keys.identity.peerId)).toThrow(/became an admin before you/);
     // Two admins remove each other at the same time.
     a.removeMember(bob.keys.identity.peerId);
-    b.removeMember(ann.keys.identity.peerId);
+    b.write('member_remove', { peerId: ann.keys.identity.peerId });
     sync(a, b);
     const c = copyOf(cat.keys, a);
     const members = (g: GroupEngine): string[] => [...g.model!.members.keys()].sort();
     expect(members(a)).toEqual(members(b));
     expect(members(c)).toEqual(members(a));
-    expect(members(a)).toHaveLength(2);
-    // Someone is still an admin.
-    expect([...a.model!.members.values()].some((m) => m.admin)).toBe(true);
+    // ann made bob an admin: hers stands, his doesn't.
+    expect(members(a)).toEqual([ann.keys.identity.peerId, cat.keys.identity.peerId].sort());
+    expect(a.isAdmin(ann.keys.identity.peerId)).toBe(true);
   });
 
   it("ignores what non-admins do to membership, and what outsiders write", async () => {
@@ -210,6 +212,80 @@ describe('group log against a hostile member', () => {
     expect(Object.keys((keyEntry!.body as { keys: object }).keys).sort()).toEqual([ann.keys.identity.peerId, cat.keys.identity.peerId].sort());
     const c = copyOf(cat.keys, a);
     expect([...c.model!.members.keys()].sort()).toEqual([...a.model!.members.keys()].sort());
+  });
+
+  /** An entry written as if right after `parent`, however much later it really is. */
+  const backdate = (keys: MeshKeys, g: GroupEngine, parent: { id: string; lamport: number }, type: 'member_remove' | 'admin_remove' | 'member_add', body: object, ts = Date.now()) =>
+    signEntry(keys.identity, { group: g.id, author: keys.identity.peerId, lamport: parent.lamport + 1, parents: [parent.id], type, ts, body } as never);
+
+  it("a removed admin can't remove the admin who removed them with a back-dated entry (BLG-1074)", async () => {
+    const [ann, bob, cat] = await Promise.all([person('ann'), person('bob'), person('cat')]);
+    const a = GroupEngine.create(ann.keys, 'team', 'ann');
+    a.addMember(bob.profile);
+    a.addMember(cat.profile);
+    const promote = a.setAdmin(bob.keys.identity.peerId, true);
+    a.send('hello');
+    a.removeMember(bob.keys.identity.peerId);
+    // bob has seen his removal, and answers with a removal of ann written as if before it.
+    const b = copyOf(bob.keys, a);
+    expect(a.ingest([backdate(bob.keys, b, promote, 'member_remove', { peerId: ann.keys.identity.peerId })]).added).toHaveLength(1);
+    const c = copyOf(cat.keys, a);
+    for (const g of [a, c]) {
+      expect(g.isMember(ann.keys.identity.peerId)).toBe(true);
+      expect(g.isAdmin(ann.keys.identity.peerId)).toBe(true);
+      expect(g.isMember(bob.keys.identity.peerId)).toBe(false);
+    }
+  });
+
+  it("a demoted admin can't strike back, nor use admin powers alongside the demotion (BLG-1074)", async () => {
+    const [ann, bob, cat] = await Promise.all([person('ann'), person('bob'), person('cat')]);
+    const a = GroupEngine.create(ann.keys, 'team', 'ann');
+    a.addMember(bob.profile);
+    a.addMember(cat.profile);
+    const promote = a.setAdmin(bob.keys.identity.peerId, true);
+    const demote = a.setAdmin(bob.keys.identity.peerId, false);
+    const b = copyOf(bob.keys, a);
+    // Same Lamport clock as the demotion, ts ground until it sorts first.
+    const sortsFirst = (type: 'member_remove', peerId: string) => {
+      for (let ts = 1; ; ts++) {
+        const e = backdate(bob.keys, b, promote, type, { peerId }, ts);
+        if (e.id < demote.id) return e;
+      }
+    };
+    a.ingest([sortsFirst('member_remove', ann.keys.identity.peerId), sortsFirst('member_remove', cat.keys.identity.peerId)]);
+    const c = copyOf(cat.keys, a);
+    for (const g of [a, c]) {
+      expect(g.isMember(ann.keys.identity.peerId)).toBe(true);
+      expect(g.isAdmin(ann.keys.identity.peerId)).toBe(true);
+      expect(g.isMember(cat.keys.identity.peerId)).toBe(true);
+      expect(g.isAdmin(bob.keys.identity.peerId)).toBe(false);
+    }
+  });
+
+  it("an ex-member's new message is never handed on or opened, nor one far ahead of its chain (BLG-1075)", async () => {
+    const [ann, bob] = await Promise.all([person('ann'), person('bob')]);
+    const a = GroupEngine.create(ann.keys, 'team', 'ann');
+    a.addMember(bob.profile);
+    const b = copyOf(bob.keys, a);
+    b.send('before removal');
+    a.ingest(b.log.ordered());
+    a.removeMember(bob.keys.identity.peerId);
+    b.ingest(a.log.ordered());
+    // bob's own Mac still thinks he can write on his old chain (a hostile client would anyway).
+    const late = b.write('message', (b.log.ordered().filter((e) => e.author === bob.keys.identity.peerId && e.type === 'message').at(-1)!.body as { chain: string; n: number; iv: string; ct: string; tag: string }));
+    const [added] = a.ingest([late]).added;
+    expect(added).toBeDefined();
+    expect(a.accepted(added!)).toBe(false);
+    expect(a.readMessage(added!).text).toBeUndefined();
+    // A number a million ahead: not counted, and not hashed up to on the live path.
+    const [keyEntry] = a.send('first');
+    const chain = (keyEntry!.body as { chain: string }).chain;
+    const huge = a.write('message', { chain, n: 999_999, iv: 'AAAAAAAAAAAAAAAA', ct: 'AA==', tag: 'AAAAAAAAAAAAAAAAAAAAAA==' });
+    const copy = copyOf(ann.keys, a);
+    const started = Date.now();
+    expect(copy.accepted(huge)).toBe(false);
+    expect(copy.readMessage(huge).text).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it("a member can't take over someone else's sending key", async () => {

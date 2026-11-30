@@ -78,10 +78,10 @@ interface Mac {
 }
 
 /** A daemon's worth of network, with friend requests over it; nobody in a room. */
-async function mac(name: string): Promise<Mac> {
+async function mac(name: string, again?: { identity: ReturnType<typeof generateIdentity>; dir: string }): Promise<Mac & { identity: ReturnType<typeof generateIdentity>; dir: string }> {
   const store = new Store(initialState('room'));
-  const identity = generateIdentity();
-  const dir = mkdtempSync(path.join(os.tmpdir(), `beluga-ask-${name}-`));
+  const identity = again?.identity ?? generateIdentity();
+  const dir = again?.dir ?? mkdtempSync(path.join(os.tmpdir(), `beluga-ask-${name}-`));
   const service = await startNetwork({ store, identity, name, dir, bootstrap: testnet.bootstrap, host: '127.0.0.1', timing: FAST });
   services.push(service);
   const notices: NoticeEvent[] = [];
@@ -89,7 +89,7 @@ async function mac(name: string): Promise<Mac> {
   attachNetwork(session, service);
   detach.push(attachFriendAsks({ store, notify: (e) => notices.push(e) }, service.mesh));
   store.dispatch({ type: 'welcome', self: { peerId: service.mesh.peerId, name, agent: false, shares: [] } as PeerInfo });
-  return { name, store, service, session, peerId: service.mesh.peerId, notices };
+  return { name, store, service, session, peerId: service.mesh.peerId, notices, identity, dir };
 }
 
 const call = async (m: Mac, method: keyof typeof HANDLERS, ...args: unknown[]): Promise<unknown> => {
@@ -137,6 +137,26 @@ describe('asking someone you share a channel with (BLG-1041)', () => {
     await settle(() => friends(bob, cat) && friends(cat, bob));
     await expect(call(bob, 'network.friends.ask', cat.peerId)).rejects.toThrow(/already your friend/);
   }, 90_000);
+
+  it('waits for someone offline, and reaches them the next time you’re both online (BLG-1080)', async () => {
+    const [ann, bob, cat] = await Promise.all([mac('ann'), mac('bob'), mac('cat')]);
+    await channel(ann, bob, cat);
+    await cat.service.stop();
+    services.splice(services.indexOf(cat.service), 1);
+    await settle(() => !bob.service.mesh.isLinked(cat.peerId));
+
+    expect(await call(bob, 'network.friends.ask', cat.peerId)).toEqual({ name: 'cat', waiting: true });
+    expect(offer(bob, cat.peerId, 'out')).toMatchObject({ waiting: true });
+
+    const back = await mac('cat', cat);
+    await settle(() => offer(back, bob.peerId, 'in'));
+    expect(back.notices).toEqual([expect.objectContaining({ kind: 'needsYou', title: 'bob wants to add you as a friend' })]);
+    // Sent: Asked now lasts as long as its invitation, and nothing waits any more.
+    await settle(() => offer(bob, cat.peerId, 'out') && !offer(bob, cat.peerId, 'out')?.waiting);
+    expect(bob.service.mesh.asks.pending()).toEqual([]);
+    expect(await call(back, 'network.friends.answerOffer', bob.peerId, true)).toMatchObject({ kind: 'friend', peerId: bob.peerId });
+    await settle(() => friends(bob, back) && friends(back, bob));
+  }, 120_000);
 
   it('says so plainly when they can’t be reached', async () => {
     const [ann, bob] = await Promise.all([mac('ann'), mac('bob')]);

@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { folderSize, formatBytes, measureAll, walkSize } from '../src/workspaces/disk.js';
+import { folderSize, formatBytes, measureAll, ownSize, walkSize } from '../src/workspaces/disk.js';
 
 const KB = 1024;
 const MB = 1024 ** 2;
@@ -119,5 +119,28 @@ describe('walkSize', () => {
     mkdirSync(path.join(dir, 'sub'));
     writeFileSync(path.join(dir, 'sub', 'f'), Buffer.alloc(KB, 1));
     expect(await walkSize(dir, 0)).toBe(0);
+  });
+});
+
+describe('ownSize (an instant copy’s own space, BLG-1058)', () => {
+  it('counts only what was changed or added since the copy was made, whole, and follows no links', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'own-size-'));
+    const since = Date.now();
+    const old = new Date(since - 60 * 60_000);
+    // Cloned: as old as in the folder it came from.
+    for (const f of ['a.bin', 'sub/b.bin']) {
+      mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      writeFileSync(path.join(dir, f), Buffer.alloc(MB, 1));
+      utimesSync(path.join(dir, f), old, old);
+    }
+    expect(await ownSize(dir, since)).toBe(0);
+    // Written since: its own.
+    writeFileSync(path.join(dir, 'sub', 'new.bin'), Buffer.alloc(MB, 2));
+    writeFileSync(path.join(dir, 'a.bin'), Buffer.alloc(2 * MB, 3));
+    symlinkSync(path.join(dir, 'sub'), path.join(dir, 'link'));
+    const own = (await ownSize(dir, since))!;
+    expect(own).toBeGreaterThanOrEqual(3 * MB);
+    expect(own).toBeLessThan(3 * MB + 64 * KB);
+    expect(await ownSize(path.join(dir, 'missing'), since)).toBeUndefined();
   });
 });

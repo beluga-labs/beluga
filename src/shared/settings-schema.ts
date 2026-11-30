@@ -10,6 +10,7 @@ import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
 import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from './autopilot-wait.js';
 import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 import { NamingRules, PR_TITLE_RULE_MAX } from './naming.js';
+import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { coercePerKind, coerceSound, DEFAULT_SOUND, DEFAULT_VOLUME, PerKindSounds, SoundChoice } from './notify-sound.js';
 
 // Settings as data (no file access), so the reducer and the clients can use them anywhere.
@@ -26,6 +27,10 @@ export type TrustLevel = (typeof TRUST_LEVELS)[number];
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
+
+/** How new chats and worktrees start (Settings › Agent): acting, planning first, or Advanced Planning (new worktrees; a new chat plans first). */
+export const START_MODES = ['act', 'plan', 'tasks'] as const;
+export type StartMode = (typeof START_MODES)[number];
 
 export { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 
@@ -128,6 +133,8 @@ export const Settings = z.object({
   /** Model for new conversations (unset: Claude Code's default). */
   model: z.string().regex(/^[\w.:[\]-]{1,80}$/).optional(),
   effort: z.enum(EFFORTS).optional(),
+  /** How new chats and worktrees start; a pick on a new one's page is that one's alone. */
+  startMode: z.enum(START_MODES).catch('act').default('act'),
   /** The agent that answers when someone addresses you plainly ("@kay"); published on your peer card. Unset: Claude. */
   defaultAgent: AgentRef.optional(),
   /** A project's own default agent (by project name), over `defaultAgent` for work in that project. */
@@ -180,6 +187,8 @@ export const Settings = z.object({
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
+  /** How your agents write their prose (shared/writing-style.ts, BLG-1083): Plain English until you pick another. */
+  writingStyle: z.enum(WRITING_STYLES).catch(WRITING_STYLE_DEFAULT),
   /** How much of Claude's sub-agent work the chat shows. */
   subagents: z.enum(['full', 'compact', 'hidden']).default('full'),
   /** Workspace buttons you chose to hide from the top bar. */

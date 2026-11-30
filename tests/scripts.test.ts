@@ -236,10 +236,10 @@ describe('saveProjectFile', () => {
     expect(read()).toEqual({ prPrompt: 'p', other: 1, scripts: { setup: 'new', run: 'keep' } });
   });
 
-  it('overwrites an unreadable file', () => {
+  it('never writes over a file that isn’t JSON (the team’s other fields would be lost): it says to fix it first', () => {
     touch('beluga.json', '{nope');
-    saveProjectFile(dir, { run: 'go' });
-    expect(read()).toEqual({ scripts: { run: 'go' } });
+    expect(() => saveProjectFile(dir, { run: 'go' })).toThrow(/beluga.json isn’t valid JSON, so it wasn’t changed/);
+    expect(readFileSync(path.join(dir, 'beluga.json'), 'utf8')).toBe('{nope');
   });
 
   it('keeps writing an old klaud.json while it is the only one there (teammates on klaud still read it)', () => {

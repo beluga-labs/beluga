@@ -30,6 +30,8 @@ export type NativeSheet =
   | { readonly kind: 'share_copy'; readonly titles: readonly string[]; readonly person: string; readonly share: () => void; readonly without: () => void }
   /** What a workspace action that starts Claude or changes git will do, before it does (see work-confirm.ts). */
   | { readonly kind: 'work'; readonly wsId: string; readonly action: AskedWork }
+  /** What's a Dev Drive? (BLG-1062): why a project's worktrees would be instant on one, and how to make one (Windows). */
+  | { readonly kind: 'dev_drive'; readonly projectId: string; readonly fromSettings?: boolean }
   /** A project's worktrees made outside Beluga that can go, ticked, before removing them. */
   | { readonly kind: 'clean_up_worktrees'; readonly projectId: string }
   /** Import from Claude Code…: one had outside Beluga, continued in a new worktree (BLG-321). */

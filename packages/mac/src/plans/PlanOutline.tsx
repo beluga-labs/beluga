@@ -7,6 +7,7 @@ import { IconButton, cx } from '../components/ui.js';
 import { openSheet } from '../lib/sheets.js';
 import { MILESTONE_STATE, TASK_STATE, changeMarks, milestoneLabel, milestoneRows, taskWords } from './plans-model.js';
 import { TaskChatMark, TaskStateIcon } from './marks.js';
+import { TaskAgentChip, usePlanAgentsQuiet } from './TaskAgentChip.js';
 import { openDecision } from './plan-ask-model.js';
 import { useCardClock, useCheckerChat, usePlanActions } from './use-plans.js';
 import { useStartWith } from '../components/agent-options.js';
@@ -57,6 +58,7 @@ function Milestone({ view, plan, m, keys, marks, selected, onSelect, startable }
   const edit = (ops: PlanOp[]): void => void act(() => api.edit(plan.id, ops));
   const info = MILESTONE_STATE[m.state];
   const checker = useCheckerChat(m);
+  const quietAgents = usePlanAgentsQuiet(view);
   const menu: ActionItem[] = [
     ...(checker ? [{ label: m.state === 'checking' ? 'Watch the Check' : 'Open the Check', onSelect: () => openWorktree(checker) }] : []),
     { label: 'Runs', submenu: AUTONOMIES.map((a) => ({ label: AUTONOMY_INFO[a].label, hint: AUTONOMY_INFO[a].hint, checked: m.autonomy === a, onSelect: () => void act(() => api.setAutonomy(plan.id, a, m.milestone.id)) })), onSelect: () => undefined },
@@ -82,7 +84,7 @@ function Milestone({ view, plan, m, keys, marks, selected, onSelect, startable }
       <ul className={p.oTasks}>
         {m.milestone.tasks.map((task) => {
           const t = m.tasks.find((x) => x.task.id === task.id)!;
-          return <TaskRow key={task.id} plan={plan} t={t} k={keys.get(task.id)} mark={marks.get(task.id)} selected={selected === task.id} onSelect={() => onSelect(task.id)} canStart={startable.has(task.id)} />;
+          return <TaskRow key={task.id} plan={plan} t={t} k={keys.get(task.id)} mark={marks.get(task.id)} selected={selected === task.id} onSelect={() => onSelect(task.id)} canStart={startable.has(task.id)} quietAgent={quietAgents} />;
         })}
       </ul>
       {m.milestone.criteria.length ? (
@@ -97,7 +99,7 @@ function Milestone({ view, plan, m, keys, marks, selected, onSelect, startable }
   );
 }
 
-function TaskRow({ plan, t, k, mark, selected, onSelect, canStart }: { plan: Plan; t: TaskView; k?: string; mark?: string; selected: boolean; onSelect: () => void; canStart: boolean }) {
+function TaskRow({ plan, t, k, mark, selected, onSelect, canStart, quietAgent }: { plan: Plan; t: TaskView; k?: string; mark?: string; selected: boolean; onSelect: () => void; canStart: boolean; quietAgent: boolean }) {
   const { api, act, openTask, openWorktree } = usePlanActions();
   const body = plan.draft ?? plan.body;
   const edit = (ops: PlanOp[]): void => void act(() => api.edit(plan.id, ops));
@@ -137,6 +139,7 @@ function TaskRow({ plan, t, k, mark, selected, onSelect, canStart }: { plan: Pla
         </div>
         <span className={p.oTaskMeta}>
           {info.sub && (t.pulse || t.state === 'running') ? <span className={p.oStep}>{info.sub}</span> : info.sub && t.state !== 'later' ? <span className={p.muted}>{info.sub}</span> : null}
+          <TaskAgentChip plan={plan} t={t} quiet={quietAgent} />
           {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}
           {t.forYou ? <Icon name="person" size={12} className={p.forYou} /> : null}
           {canStart ? (

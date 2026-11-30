@@ -5,7 +5,7 @@ import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
 import { needFriendShares } from '../core/friend-share/launch.js';
 import { remoteScratch } from '../core/friend-share/scratch.js';
-import type { AddResult, WorkspaceController } from '../core/workspace-controller.js';
+import type { AddResult, OwnPick, WorkspaceController } from '../core/workspace-controller.js';
 import type { Workbench } from '../core/workbench.js';
 import { browseDir, listLocalDirs, localDirKey, openWithSystem } from '../core/local.js';
 import { ATTACHMENT_SHARE, type FetchShared, attachmentOnDisk, chipText, expandChips, importImageFitting, mediaTypeOf, pathInfo, publishForRoom, reattach, readAttachment, registerAttachment, roomAttachmentsDir, saveImageBytes, savePastedText } from '../core/attachments.js';
@@ -14,6 +14,9 @@ import { testDatabase } from '../core/views/sources.js';
 import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assistantOf } from '../core/assistant/registry.js';
+import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
+import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
@@ -74,6 +77,8 @@ export type Handlers = { readonly [M in Method]: Handler<M> };
 
 // Without projects (some tests, the guest-only mode) these do nothing, as before.
 const ctl = (s: Session): WorkspaceController | undefined => s.workspaces;
+/** The model and effort a new chat or worktree was given on its page (unset: Settings'). */
+const ownPick = (opts: { model?: string; effort?: OwnPick['effort'] } | undefined): OwnPick => ({ ...(opts?.model ? { model: opts.model } : {}), ...(opts?.effort ? { effort: opts.effort } : {}) });
 /** Continue On's part here (BLG-808): it needs the workspaces. */
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
@@ -228,15 +233,15 @@ export const HANDLERS = {
   'workspaces.open': (s, id, tab, o) => ctl(s)?.open(id, tab, o?.req),
   'workspaces.load': (s, id) => void ctl(s)?.ensureLoaded(id),
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
-  'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}) }))?.id,
+  'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
   'workspaces.newChat': async (s, projectId, title, dir) => (await ctl(s)?.newChat(projectId, title, dir))?.id,
-  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}) }))),
+  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...ownPick(opts) }))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
     const preset = vars.length > 0 && Boolean(opts?.id) && s.env.presetWorktree(opts!.id!, vars);
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt) => s.nameTask(prompt), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), nameLater: true })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt) => s.nameTask(prompt), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
       // Made under another id (or not at all): the preset goes.
@@ -248,7 +253,7 @@ export const HANDLERS = {
     }
   },
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
-  'workspaces.fork': async (s, id, name) => (await ctl(s)?.fork(id, name))?.id,
+  'workspaces.fork': async (s, id, name, opts) => (await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
   'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
@@ -265,6 +270,9 @@ export const HANDLERS = {
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
+  'workspaces.fillIn': (s, id) => ctl(s)?.fillIn(id),
+  'workspaces.takeTurn': (s, id) => ctl(s)?.takeTurn(id),
+  'workspaces.giveTurnBack': (s, id) => ctl(s)?.giveTurnBack(id),
   'workspaces.remove': (s, id, opts) => ctl(s)?.remove(id, opts),
   'workspaces.commit': (s, id, message) => ctl(s)?.commit(id, message),
   'workspaces.merge': (s, id) => ctl(s)?.merge(id),
@@ -455,6 +463,45 @@ export const HANDLERS = {
     const root = rootOf(s, projectId);
     if (!root) return null;
     return (await git(root, ['remote', 'get-url', 'origin'], 5_000).catch(() => '')).trim() || null;
+  },
+  'projects.copyChoice': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.copyChoice(projectId);
+  },
+  'projects.setCopy': async (s, projectId, mode, team) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    c.manager.setCopy(projectId, mode, { inRepo: Boolean(team) });
+    await c.refresh();
+    return c.manager.copyChoice(projectId);
+  },
+  'projects.devDriveChat': async (s, projectId) => {
+    const c = ctl(s);
+    const project = c?.manager.list.find((p) => p.id === projectId && p.root);
+    const assistant = assistantOf(s);
+    if (!c || !project) throw new Error('No such project');
+    if (!assistant) throw new Error('Your PC’s assistant needs the Beluga app');
+    const choice = await c.manager.copyChoice(projectId);
+    const w = choice.weight;
+    const brief = devDriveBrief({
+      name: project.name,
+      root: project.root,
+      trackedBytes: w?.trackedBytes ?? 0,
+      ...(w?.ignoredBytes !== undefined ? { ignoredBytes: w.ignoredBytes } : {}),
+      freeBytes: w?.freeBytes ?? 0,
+      drive: path.win32.parse(path.win32.resolve(project.root)).root,
+      worktrees: project.workspaces.filter((x) => x.kind === 'worktree' && !x.archived).length,
+    });
+    // A chat of its own; you see one line, Your PC gets the whole brief.
+    const chat = assistant.newChat();
+    s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));
+    return chat;
+  },
+  'projects.openDevDrive': (s, projectId) => {
+    const c = ctl(s);
+    if (!c?.manager.list.some((p) => p.id === projectId && p.root)) throw new Error('No such project');
+    return c.manager.openDevDriveSettings();
   },
   'projects.setNaming': async (s, projectId, patch, team) => {
     const project = s.store.getState().projects.find((p) => p.id === projectId && p.root);

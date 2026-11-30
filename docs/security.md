@@ -273,6 +273,39 @@ kept as tightly as who may open a terminal on it.
   are written readable only by you. Values never reach an ask or the phone. Keys, certificates,
   `.ssh`, `.aws`, `~/.beluga` and links pointing at them never go, whatever you choose; a file
   dropped on a chat there is checked the same way.
+- **Teammates' env is asked for by name, key by key** (BLG-1071, `src/core/team/env-share.ts`).
+  On a teamed project, each Mac tells its teammates which env files it has and their keys, never
+  a value. A Mac that lacks keys the team has asks one teammate for exactly those; the teammate
+  sees the names (on the Mac and the phone) and says Send Once, Don't Send or Always for This Team
+  (the project page takes it back). Only those values go, only over a live end-to-end link: never
+  through the team outbox on disk, never through a mailbox; one said yes to while their Mac is
+  away waits in memory and is read fresh when it's back. They're added 0600 to the project
+  folder's file (or to the variables Beluga keeps for it), never over a file or a key that's there,
+  with a comment saying who they came from. Nothing goes to someone on the team through others
+  (only to friends you teamed up with), to an outside agent, or to a computer your app drives.
+  Never sent and never written, whoever asks: keys that make programs run other code
+  (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `PYTHONSTARTUP`, `BASH_ENV`, `GIT_*`, `PATH` and the
+  like), direnv's `.envrc` (it's a shell script), values over several lines, and everything the
+  bullet above refuses. Sends and writes are logged with key names only.
+- **Teammates see whether values match, never the values.** For the Environment settings' team
+  marks, each Mac tells a teammate, per key, an HMAC-SHA-256 of its value keyed by the id of the
+  link between the two of them (a secret only those two Macs have), cut to 22 characters, and its
+  version. Equal values match on that link only; nobody else can test a guess against it. A
+  teammate could still test a guess for a short value of yours (`PORT=3000`): a teammate could
+  also simply ask for it. Kept on disk (`~/.beluga/team-env.json`, 0600): each key's version and a
+  SHA-256 of the value it had then (to tell a change made since), teammates' last fingerprints,
+  and shares waiting on you: names, versions and fingerprints, never a value.
+- **Sharing a value with the team is announced, never pushed.** Share with the Team sends names,
+  versions and fingerprints (these may wait in the outbox and the teammate's mailbox); the value
+  still goes only over a live link, from whichever teammate has that version, once the receiver
+  says Use Them. It comes without asking only from a teammate the receiver trusts fully, and
+  never over a change made on the receiver's Mac. A teammate's Mac hands over a value the team
+  already shared, at that version, without asking its owner again; anything else waits for them
+  (or Full Trust, or Always for This Team).
+- **Never older over newer.** Every value has a version every Mac orders the same way (a counter,
+  then the author). A share or a hand-over older than what a Mac has is dropped, wherever it was
+  waiting; a newer share takes over an older one still waiting; nothing shares by itself, so no
+  two Macs can send a value back and forth. Only Use Theirs takes an older value, because you chose it.
 - **Ports go only where you said.** Your app may open a stream to any port on a computer it drives
   (it could run anything there anyway); a computer reaches only the ports of this Mac you shared
   with it, until you Unshare.

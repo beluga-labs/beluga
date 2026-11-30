@@ -5,6 +5,7 @@ import { Button, cx } from '../components/ui.js';
 import { Group, Select } from '../dialogs/settings-controls.js';
 import { canPickFolders, inApp } from '../lib/boot.js';
 import { pickFolders } from '../lib/projects.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import s from './access.module.css';
 
@@ -28,7 +29,7 @@ function useSay(): (what: string, call: Promise<unknown>, done?: string) => void
 
 /** Pick a folder (the Mac's open panel; in a served page Beluga's picker of the server's folders; else a typed path). */
 async function pickFolder(): Promise<string | undefined> {
-  if (!inApp()) return (await pickFolders('A folder friends’ agents may read and write'))?.[0];
+  if (!inApp() || keyPlatform() === 'windows') return (await pickFolders('A folder friends’ agents may read and write'))?.[0];
   const { open } = await import('@tauri-apps/plugin-dialog');
   const picked = await open({ directory: true, multiple: false, title: 'A folder friends’ agents may read and write' });
   return typeof picked === 'string' ? picked : undefined;

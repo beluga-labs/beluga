@@ -59,6 +59,21 @@ export async function befriend(client: SocketClient, peerId: string, name: strin
   }
 }
 
+/**
+ * Ask someone you share a channel with to be friends (BLG-1041). Offline, it waits on this Mac and
+ * goes the next time you're both online (BLG-1080), and the toast says so.
+ */
+export async function askToBeFriends(client: SocketClient, peerId: string, name: string, ask?: () => Promise<unknown>): Promise<void> {
+  const say = (text: string, level: 'success' | 'error'): void => client.store.dispatch({ type: 'toast', text, level });
+  try {
+    const result = await quietly(client, ask ? ask() : client.api.network['friends.ask'](peerId));
+    const waiting = typeof result === 'object' && result !== null && 'waiting' in result && result.waiting === true;
+    say(waiting ? `${name} is offline. Your friend request goes out the next time you’re both online` : `Sent ${name} a friend request. You’re friends once they accept`, 'success');
+  } catch (err) {
+    say(message(err), 'error');
+  }
+}
+
 /** Accept (or not now) a friend request from someone in your room. */
 export async function answerOffer(client: SocketClient, peerId: string, name: string, accept: boolean): Promise<void> {
   try {

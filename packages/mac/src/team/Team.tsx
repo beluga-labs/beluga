@@ -375,16 +375,3 @@ export function shareWithTeamItems(state: Pick<AppState, 'team' | 'members'>, cl
     ...(choices.sharedWith.length ? [{ label: 'Stop Sharing', icon: 'x' as const, onSelect: () => choices.sharedWith.forEach(stop) }] : []),
   ];
 }
-
-/** A team project's conversation nobody else can see: a quiet lock that says so. */
-export function PrivateMark({ wsId, projectId }: { wsId: string; projectId: string | undefined }) {
-  const choices = useApp((st) => teamShareChoices(st.team, st.members[wsId], projectId ?? ''), sameDeep);
-  if (!projectId || !choices.mates.length || choices.sharedWith.length) return null;
-  return (
-    <Tip label="Only you can see this conversation. Your teammates see the board, not your chats. Use More › Share with Team to work on it together.">
-      <span className={s.badge} aria-label="Only you can see this conversation" role="img">
-        <Icon name="lock" size={12} />
-      </span>
-    </Tip>
-  );
-}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PeerInfo } from '../src/protocol.js';
-import { openTarget, peopleSuggestions, suggest } from '../src/ui/suggest.js';
+import { caretAfter, openTarget, peopleSuggestions, suggest, suggestAt } from '../src/ui/suggest.js';
 import { COMMANDS } from '../src/core/commands.js';
 
 const peers: PeerInfo[] = [
@@ -125,5 +125,51 @@ describe('keys kept for this chat (BLG-965)', () => {
     expect(suggest('@str', ctx).filter((s) => s.kind === 'key').map((s) => s.label)).toEqual(['$STRIPE_SECRET_KEY']);
     expect(suggest('@secret', ctx).filter((s) => s.kind === 'key').map((s) => s.label)).toEqual(['$STRIPE_SECRET_KEY']);
     expect(suggest('@cla', ctx).some((s) => s.kind === 'key')).toBe(false);
+  });
+});
+
+describe('an @ typed in the middle of the words', () => {
+  const at = (buffer: string, caret: number | undefined | false) => suggestAt(buffer, caret, (head) => suggest(head, ctx));
+
+  it('offers the same as at the end, for what is typed up to the caret', () => {
+    const text = 'ask @cl about this';
+    const list = at(text, 'ask @cl'.length);
+    expect(list.map((s) => s.label)).toEqual(suggest('ask @cl', ctx).map((s) => s.label));
+    expect(list[0]?.label).toBe('@claude');
+  });
+
+  it('picking one fills it in there and keeps the words after it, the caret after its space', () => {
+    const text = 'ask @cl about this';
+    const pick = at(text, 'ask @cl'.length)[0]!;
+    expect(pick.value).toBe('ask @claude about this');
+    expect(caretAfter(pick, pick.value)).toBe('ask @claude '.length);
+    // Written shorter by the box (a chat's chip): the caret keeps its place before the words after it.
+    expect(caretAfter(pick, 'ask @c about this')).toBe('ask @c '.length);
+  });
+
+  it('a folder picked keeps the caret right after it, to go on into it', () => {
+    const entries = (dir: string) => (dir === '' ? [{ name: 'src', dir: true, size: 0 }] : undefined);
+    const [pick] = suggestAt('see @sr now', 'see @sr'.length, (head) => suggest(head, { ...ctx, entries })).filter((s) => s.kind === 'folder');
+    expect(pick?.value).toBe('see @src/ now');
+    expect(caretAfter(pick!, pick!.value)).toBe('see @src/'.length);
+  });
+
+  it('a line break after it stays a line break', () => {
+    const pick = at('@cl\nmore', 3)[0]!;
+    expect(pick.value).toBe('@claude \nmore');
+    expect(caretAfter(pick, pick.value)).toBe('@claude '.length);
+  });
+
+  it('nothing when the caret is inside a word, not on an @, moved there, or in a command', () => {
+    expect(at('ask @claude now', 'ask @cl'.length)).toEqual([]);
+    expect(at('ask claude now', 'ask cl'.length)).toEqual([]);
+    expect(at('ask @cl now', false)).toEqual([]);
+    expect(at('/follow b now', '/follow b'.length)).toEqual([]);
+  });
+
+  it('at the end (or with no caret known) it is suggest itself', () => {
+    expect(at('hi @cl', undefined)).toEqual(suggest('hi @cl', ctx));
+    expect(at('hi @cl', 6)).toEqual(suggest('hi @cl', ctx));
+    expect(at('/fo', 3)).toEqual(suggest('/fo', ctx));
   });
 });

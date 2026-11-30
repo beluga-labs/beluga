@@ -43,6 +43,18 @@ export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, en
 
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s, () => undefined);
 
+/** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */
+export function gitInput(cwd: string, args: readonly string[], input: string, timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', [...args], { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: env ? { ...GIT_ENV, ...env } : GIT_ENV }, (err, stdout, stderr) => {
+      if (err) reject(new GitError((stderr || err.message).trim()));
+      else resolve(stdout);
+    });
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input);
+  });
+}
+
 export interface WorktreeEntry {
   readonly path: string;
   readonly head?: string;
@@ -121,10 +133,18 @@ export async function isCommit(repo: string, ref: string): Promise<boolean> {
   return Boolean((await tryGit(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]))?.trim());
 }
 
+/** How long a checkout may take: a big project's is minutes (BLG-1051), never cut off at git's usual minute. */
+export const CHECKOUT_TIMEOUT = 60 * 60_000;
+
+/** Fetch origin first when a worktree starts from one of its branches, so it's the latest. */
+export async function fetchForBase(repo: string, base: string): Promise<void> {
+  if (base.startsWith('origin/') && (await hasRemote(repo))) await tryGit(repo, ['fetch', 'origin', '--prune']);
+}
+
 /** Create a worktree on a new branch from `base` (fetching origin first so it's the latest). */
 export async function addWorktree(repo: string, path: string, branch: string, base: string): Promise<void> {
-  if (base.startsWith('origin/') && (await hasRemote(repo))) await tryGit(repo, ['fetch', 'origin', '--prune']);
-  await git(repo, ['worktree', 'add', '-b', branch, path, base]);
+  await fetchForBase(repo, base);
+  await git(repo, ['worktree', 'add', '-b', branch, path, base], CHECKOUT_TIMEOUT);
 }
 
 export async function removeWorktree(repo: string, path: string, force = false): Promise<void> {

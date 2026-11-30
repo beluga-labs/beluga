@@ -33,11 +33,26 @@ export const HTML_SANDBOX = '';
 export const isVisualFile = (path: string): boolean => isImageFile(path) || isPdfFile(path) || isVideoFile(path);
 
 /**
- * Which version of a picture, PDF or video to show: the one the place showing it gives (Scratch: when
- * it was last written), else when Beluga last saw it written. A new one reads the file again.
+ * The version of a picture, PDF or video the place showing it gives (Scratch: when it was last
+ * written), if it gives one. A new one reads the file again.
  */
-export const previewVersion = (version: unknown, written: number | undefined): string | number | undefined =>
-  typeof version === 'string' || typeof version === 'number' ? version : written;
+export const givenVersion = (version: unknown): string | number | undefined => (typeof version === 'string' || typeof version === 'number' ? version : undefined);
+
+/** Still asking which version the file is: nothing is read meanwhile, so a copy kept from before isn't shown. */
+export const WAITING = Symbol('waiting');
+
+/**
+ * Which version of a picture, PDF or video to read, where the place showing it gave none (full size,
+ * the panel's Files): the file's own (its stat, `stamp`), so one rewritten under the same name is
+ * read again whenever it's opened (a write Beluga sees while it's open asks the stat again). While
+ * the stat is asked the first time: WAITING. When it can't be told (''): by when Beluga last saw
+ * it written, as before.
+ */
+export const visualVersion = (given: string | number | undefined, stamp: string | undefined, written: number | undefined): string | number | undefined | typeof WAITING => {
+  if (given !== undefined) return given;
+  if (stamp === undefined) return WAITING;
+  return stamp || written;
+};
 
 /** JSON laid out with two-space indents (a one-line API response becomes readable); undefined when it isn't JSON. */
 export function prettyJson(path: string, content: string): string | undefined {

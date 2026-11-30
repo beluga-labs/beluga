@@ -4,14 +4,15 @@ import { z } from 'zod';
 import { belugaHome } from '../../home.js';
 import type { Action, Store } from '../../store.js';
 import type { Board, IssuePatch } from '../board.js';
-import { type Actor, BRIEF_SECTIONS, type Issue, PROVIDER_INFO, type ProjectSync, SYNC_PROVIDERS, type SyncErrorCode, type SyncProvider, isArchived, isOpen } from '../model.js';
+import { type Actor, BRIEF_SECTIONS, type Issue, PROVIDER_INFO, boardOf, type ProjectSync, SYNC_PROVIDERS, type SyncErrorCode, type SyncProvider, isArchived, isOpen } from '../model.js';
 import { SYNCED, type SyncedField, fieldsOf, markdownToBrief, printsOf } from './fields.js';
+import { JiraProvider, type JiraOptions, jiraKeyProblem } from './jira.js';
 import { LinearProvider, type LinearOptions, linearKeyProblem } from './linear.js';
 import { type IssueFields, type Provider, type RemoteIssue, type RemoteTeam, SyncError } from './provider.js';
 import { paced } from '../../power-saver.js';
 
 /**
- * A project's board kept in step with a team in another tracker (Linear), both ways. Issues there
+ * A project's board kept in step with a team in another tracker (a Linear team, a Jira project), both ways. Issues there
  * become tasks here and tasks here become issues there. For each field, whichever side changed it
  * since the two last agreed wins; when both did, the newer change does. Each link keeps a
  * fingerprint of both sides (sync/fields.ts), so a sync sends only what changed and never loops.
@@ -26,6 +27,45 @@ export const AUTO_MS = 60_000;
 export const SOON_MS = 4_000;
 /** Look back a little before the last change seen, in case two clocks disagree (what didn't change is skipped). */
 const OVERLAP_MS = 2_000;
+/** While a sync runs, screens hear how far it got this often (the count of tasks linked climbs). */
+const PROGRESS_MS = 400;
+/** Tasks handled between letting the rest of Beluga run (a first pull can bring hundreds). */
+const YIELD_EVERY = 20;
+/** A teammate's claim to send a task that hasn't turned into a link for this long is taken over. */
+export const CLAIM_MS = 10 * 60_000;
+
+const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
+
+/** What the team says about a task in the tracker: its issue there, or which Mac is sending it now. */
+export type TeamTracker =
+  | { readonly provider: SyncProvider; readonly team?: string; readonly id: string; readonly key: string; readonly url: string }
+  | { readonly provider: SyncProvider; readonly team?: string; readonly claim: string; readonly at: number };
+
+/**
+ * A team board (core/team/board-sync.ts) as sync needs it. On a team board, every teammate's Mac
+ * may sync the same project with the tracker, so a task's link travels with the task, and sending
+ * a new task there goes through a claim first: one Mac says it sends it, and does so on its next
+ * pass if the claim still stands (the team's last word wins on every Mac alike).
+ */
+export interface SyncTeam {
+  readonly self: string;
+  /** The team's word on a task (undefined: not a team task, or nothing said yet). */
+  trackerOf(issueId: string): TeamTracker | undefined;
+  /** Whether a task is on a team board. */
+  teamedTask(issueId: string): boolean;
+  /** Tell the team this Mac sends the task to the tracker. */
+  claimTracker(issueId: string, claim: Extract<TeamTracker, { claim: string }>): void;
+  /** A teammate's change won here. */
+  onChange(fn: (c: { readonly issue: Issue; readonly won: Readonly<Record<string, unknown>> }) => void): void;
+}
+
+/** The number in a tracker's key ("ENG-12": 12). */
+export function trackerNumber(key: string): number | undefined {
+  const n = Number(/-(\d{1,9})$/.exec(key)?.[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
+const isLinkWord = (t: TeamTracker | undefined): t is Extract<TeamTracker, { id: string }> => Boolean(t && 'id' in t);
 
 const ErrorSchema = z.object({ code: z.enum(['auth', 'offline', 'rate_limited', 'remote', 'unknown']), message: z.string(), at: z.number() });
 const EntrySchema = z.object({
@@ -43,6 +83,8 @@ const EntrySchema = z.object({
   cursor: z.number().optional(),
   syncedAt: z.number().optional(),
   error: ErrorSchema.optional(),
+  /** The board's keys were set to start like the tracker's (its team key), once after connecting. */
+  keys: z.boolean().optional(),
 });
 type Entry = z.infer<typeof EntrySchema>;
 
@@ -84,6 +126,7 @@ export interface TaskSyncDeps {
   /** The tracker for a key (tests pass a fake one). */
   readonly provider?: (kind: SyncProvider, key: string) => Provider;
   readonly linear?: LinearOptions;
+  readonly jira?: JiraOptions;
   readonly now?: () => number;
   readonly autoMs?: number;
   readonly soonMs?: number;
@@ -101,6 +144,8 @@ export function keyProblem(kind: SyncProvider, key: string): string | undefined 
   switch (kind) {
     case 'linear':
       return linearKeyProblem(key);
+    case 'jira':
+      return jiraKeyProblem(key);
   }
 }
 
@@ -108,6 +153,11 @@ export class TaskSync {
   private data: SyncFile;
   private readonly running = new Map<string, Promise<SyncResult | undefined>>();
   private readonly soon = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Sync Now pressed while a sync ran: one more follows it. */
+  private readonly again = new Set<string>();
+  /** When screens last heard how a running sync is doing. */
+  private readonly told = new Map<string, number>();
+  private team?: SyncTeam;
   private timer?: ReturnType<typeof setInterval>;
   private off?: () => void;
 
@@ -125,6 +175,8 @@ export class TaskSync {
     switch (kind) {
       case 'linear':
         return new LinearProvider(key, this.deps.linear);
+      case 'jira':
+        return new JiraProvider(key, this.deps.jira);
     }
   }
 
@@ -150,6 +202,7 @@ export class TaskSync {
       teamKey: e.teamKey,
       auto: e.auto,
       ...(this.running.has(projectId) ? { syncing: true } : {}),
+      ...(this.again.has(projectId) ? { again: true } : {}),
       ...(e.syncedAt ? { syncedAt: e.syncedAt } : {}),
       linked,
       ...(e.error ? { error: e.error } : {}),
@@ -231,11 +284,36 @@ export class TaskSync {
     if (busy) return busy;
     const run = this.run(projectId).finally(() => {
       this.running.delete(projectId);
+      this.told.delete(projectId);
       this.publish(projectId);
+      // Sync Now pressed meanwhile: what changed since this one started goes now.
+      if (this.again.delete(projectId) && this.data.projects[projectId]) void this.sync(projectId).catch(() => undefined);
     });
     this.running.set(projectId, run);
     this.publish(projectId);
     return run;
+  }
+
+  /** Sync Now: a sync starts, or, while one runs, another follows it (a press is never lost). */
+  async syncNow(projectId?: string): Promise<void> {
+    const ids = projectId ? [projectId] : Object.keys(this.data.projects);
+    for (const id of ids) {
+      if (!this.data.projects[id]) throw new Error('This project doesn’t sync with a tracker');
+      if (this.running.has(id)) {
+        this.again.add(id);
+        this.publish(id);
+      } else await this.sync(id);
+    }
+  }
+
+  /** How far a running sync got, for screens: at most every PROGRESS_MS, and a breath for the rest of Beluga. */
+  private async progress(projectId: string, step: number): Promise<void> {
+    const at = Date.now();
+    if (at - (this.told.get(projectId) ?? 0) >= PROGRESS_MS) {
+      this.told.set(projectId, at);
+      this.publish(projectId);
+    }
+    if (step % YIELD_EVERY === YIELD_EVERY - 1) await breathe();
   }
 
   private async run(projectId: string): Promise<SyncResult | undefined> {
@@ -245,25 +323,45 @@ export class TaskSync {
     const counts = { pulled: 0, pushed: 0, created: 0, failed: 0 };
     let cursor = start.cursor;
     let error: Entry['error'];
+    let claimed = false;
+    let step = 0;
     try {
+      // Teammates' links first (a teammate's Mac may have linked or sent these already).
+      this.adoptTeamLinks(projectId, start.provider, start.teamId);
+      this.settleTwins(projectId, start.provider);
+      if (!start.keys) this.followPrefix(projectId, start);
       const pulled = await provider.changed(start.teamId, start.cursor === undefined ? undefined : start.cursor - OVERLAP_MS);
       const seen = new Set<string>();
       // New there: brought over first, so parents are here before their sub-tasks look for them.
-      for (const remote of pulled) if (!this.byRemote(projectId, start.provider, remote.id)) this.each(counts, () => this.bringOver(projectId, start, remote));
+      for (const remote of pulled) {
+        if (this.byRemote(projectId, start.provider, remote.id)) continue;
+        this.each(counts, () => this.bringOver(projectId, start, remote));
+        await this.progress(projectId, step++);
+      }
       for (const remote of pulled) {
         seen.add(remote.id);
         cursor = Math.max(cursor ?? 0, remote.updatedAt);
         const issue = this.byRemote(projectId, start.provider, remote.id);
         // Private here (BLG-501): left alone both ways until it's shared again.
         if (issue && !issue.private) await this.eachAsync(counts, () => this.merge(provider, start, issue, remote, counts));
+        await this.progress(projectId, step++);
       }
-      // New here: sent over, parents first.
-      for (const issue of this.toSend(projectId, start)) await this.eachAsync(counts, () => this.send(provider, start, issue, counts));
+      // New here: sent over, parents first (on a team board, by the one Mac whose claim stands).
+      for (const issue of this.toSend(projectId, start)) {
+        const go = this.maySend(issue, start);
+        if (go === 'claimed') claimed = true;
+        if (go !== 'send') continue;
+        await this.eachAsync(counts, () => this.send(provider, start, issue, counts));
+        await this.progress(projectId, step++);
+      }
       // Changed here only (the tracker's side is as it was).
       for (const issue of this.deps.board.list()) {
         if (issue.projectId !== projectId || issue.link?.provider !== start.provider || seen.has(issue.link.id) || isArchived(issue) || issue.private) continue;
         await this.eachAsync(counts, () => this.merge(provider, start, issue, undefined, counts));
+        await this.progress(projectId, step++);
       }
+      // Every linked task called what the tracker calls it (RAT-163 here as there).
+      this.matchKeys(projectId, start);
       if (counts.failed) error = { code: 'remote', message: `${counts.failed === 1 ? 'A task' : `${counts.failed} tasks`} couldn’t be synced. Beluga tries again next time.`, at: this.now() };
     } catch (err) {
       const e = err instanceof SyncError ? err : new SyncError('unknown');
@@ -275,7 +373,139 @@ export class TaskSync {
     const { error: _old, ...rest } = now;
     const ok = !error || error.code === 'remote';
     this.put(projectId, { ...rest, ...(cursor !== undefined ? { cursor } : {}), ...(ok ? { syncedAt: this.now() } : {}), ...(error ? { error } : {}) });
+    // Tasks this Mac claimed for the team go on the next pass, once teammates have heard (autosync or not).
+    if (claimed) this.later(projectId);
     return counts;
+  }
+
+  /** A sync a few seconds from now (one waiting is moved back). */
+  private later(projectId: string): void {
+    clearTimeout(this.soon.get(projectId));
+    const t = setTimeout(() => {
+      this.soon.delete(projectId);
+      if (this.data.projects[projectId]) void this.sync(projectId).catch(() => undefined);
+    }, this.deps.soonMs ?? SOON_MS);
+    t.unref?.();
+    this.soon.set(projectId, t);
+  }
+
+  // ------------------------------------------------------------------ one key on both sides
+
+  /**
+   * Once after connecting: the board's new keys start like the tracker's (RAT, the Linear team's or
+   * Jira project's key), so a task made here reads like one made there. Tasks keep the keys they
+   * have; one already taken by another board, or one keys here can't be (Jira's longer than ten,
+   * with an underscore), leaves the board's own.
+   */
+  private followPrefix(projectId: string, e: Entry): void {
+    try {
+      if (/^[A-Z][A-Z0-9]{1,9}$/.test(e.teamKey) && this.deps.board.keysFor(projectId).prefix !== e.teamKey) this.deps.board.setPrefix(projectId, e.teamKey, 10);
+    } catch {
+      // Another board's keys start with it: this board keeps its own; numbers still match.
+    }
+    const now = this.data.projects[projectId];
+    if (now) this.put(projectId, { ...now, keys: true });
+  }
+
+  /**
+   * A linked task takes its issue's number there (RAT-163 here as in Linear; its old key stays an
+   * alias, so links to it still open it). A task here holding that number and not linked to it
+   * makes way for it. Only on the repo's own board (a board of several repos numbers its own way).
+   */
+  private matchKeys(projectId: string, e: Entry): void {
+    const board = this.deps.board;
+    const { prefix } = board.keysFor(projectId);
+    for (const issue of board.list()) {
+      if (issue.projectId !== projectId || boardOf(issue) !== projectId || issue.link?.provider !== e.provider) continue;
+      const n = trackerNumber(issue.link.key);
+      if (!n || issue.key === `${prefix}-${n}`) continue;
+      const holder = board.holderOf(issue.id, n);
+      // Two linked to the same number there (an issue moved between teams, not synced again yet): left as they are.
+      if (holder?.link?.provider === e.provider && trackerNumber(holder.link.key) === n) continue;
+      if (holder) board.renumber(holder.id, board.nextNumber(holder.id));
+      board.renumber(issue.id, n);
+    }
+  }
+
+  // ------------------------------------------------------------------ a team board (several Macs syncing it)
+
+  /** Sync on a team board: links come from teammates, and a task new there goes through a claim. */
+  useTeam(team: SyncTeam | undefined): void {
+    this.team = team;
+    team?.onChange((c) => {
+      if (!('tracker' in c.won) || this.team !== team) return;
+      const issue = this.deps.board.get(c.issue.id);
+      if (!issue) return;
+      const word = team.trackerOf(issue.id);
+      if (!isLinkWord(word)) return;
+      // Connected here: only links into the same team there. Not connected: the link still shows on the task.
+      const e = this.data.projects[issue.projectId];
+      if (e && e.provider !== word.provider) return;
+      this.adoptTeamLinks(issue.projectId, word.provider, e?.teamId);
+      this.settleTwins(issue.projectId, word.provider);
+      if (e) this.matchKeys(issue.projectId, e);
+      this.publish(issue.projectId);
+    });
+  }
+
+  /**
+   * Tasks a teammate linked (or sent) take the same link here. What this Mac knew of the issue's
+   * fields is taken as agreed now: what changes later on either side syncs from there.
+   */
+  private adoptTeamLinks(projectId: string, provider: SyncProvider, teamId: string | undefined): void {
+    const team = this.team;
+    if (!team) return;
+    for (const issue of this.deps.board.list()) {
+      if (issue.projectId !== projectId || issue.private) continue;
+      const word = team.trackerOf(issue.id);
+      if (!isLinkWord(word) || word.provider !== provider) continue;
+      if (teamId && word.team && word.team !== teamId) continue;
+      if (issue.link?.provider === provider && issue.link.id === word.id) continue;
+      const prints = printsOf(this.fields(issue, provider));
+      const there = word.team ?? teamId;
+      this.deps.board.setLink(issue.id, { provider, ...(there ? { team: there } : {}), id: word.id, key: word.key, url: word.url, local: prints, remote: prints });
+    }
+  }
+
+  /**
+   * Two tasks linked to one issue there (two teammates' Macs brought it over, or one sent a task while
+   * another brought its issue over): one stays, the same one on every Mac, and the other goes. The one
+   * made here by someone stays over one brought by sync, then the older, then the lower id. A task
+   * someone already works on is never removed.
+   */
+  private settleTwins(projectId: string, provider: SyncProvider): void {
+    if (!this.team) return;
+    const byRemote = new Map<string, Issue[]>();
+    for (const issue of this.deps.board.list()) {
+      if (issue.projectId !== projectId || issue.link?.provider !== provider) continue;
+      byRemote.set(issue.link.id, [...(byRemote.get(issue.link.id) ?? []), issue]);
+    }
+    for (const twins of byRemote.values()) {
+      if (twins.length < 2) continue;
+      const order = [...twins].sort((a, b) => Number(a.origin === 'sync') - Number(b.origin === 'sync') || a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const loser of order.slice(1)) {
+        if (loser.origin !== 'sync' || loser.worktrees.length || loser.private || !this.team.teamedTask(loser.id)) continue;
+        this.deps.board.remove(loser.id);
+      }
+    }
+  }
+
+  /**
+   * Whether this Mac sends a task new here to the tracker now. A task only here: yes. A team task:
+   * only once this Mac's claim to send it has gone round (the team's last word on every Mac), so two
+   * teammates syncing the same board never both send it.
+   */
+  private maySend(issue: Issue, e: Entry): 'send' | 'claimed' | 'wait' {
+    const team = this.team;
+    if (!team?.teamedTask(issue.id)) return 'send';
+    const word = team.trackerOf(issue.id);
+    // Linked by a teammate (taken here at the start of the next sync), maybe into another team there: never sent again.
+    if (isLinkWord(word)) return 'wait';
+    const mine = word?.provider === e.provider && (word.team ?? e.teamId) === e.teamId;
+    if (word && mine && word.claim === team.self) return 'send';
+    if (word && word.claim !== team.self && Math.abs(this.now() - word.at) < CLAIM_MS) return 'wait';
+    team.claimTracker(issue.id, { provider: e.provider, team: e.teamId, claim: team.self, at: this.now() });
+    return 'claimed';
   }
 
   /** One task's part of a sync: a problem with it alone is counted and the rest go on; losing the tracker stops the sync. */
@@ -333,7 +563,7 @@ export class TaskSync {
       'sync',
     );
     // Its parent isn't known here yet: the merge brings it in.
-    this.deps.board.setLink(issue.id, { provider: e.provider, id: remote.id, key: remote.key, url: remote.url, local: printsOf(this.fields(issue, e.provider)), remote: { ...printsOf(remote), parent: '' } }, `linked this to ${PROVIDER_INFO[e.provider].label} ${remote.key}`);
+    this.deps.board.setLink(issue.id, { provider: e.provider, team: e.teamId, id: remote.id, key: remote.key, url: remote.url, local: printsOf(this.fields(issue, e.provider)), remote: { ...printsOf(remote), parent: '' } }, `linked this to ${PROVIDER_INFO[e.provider].label} ${remote.key}`);
   }
 
   /** Tasks here to send over: made since connecting (or open ones from before, when asked), parents first. */
@@ -355,7 +585,7 @@ export class TaskSync {
     const remote = await provider.create(e.teamId, fields);
     const now = this.deps.board.get(issue.id);
     if (!now) return;
-    this.deps.board.setLink(now.id, { provider: e.provider, id: remote.id, key: remote.key, url: remote.url, local: printsOf(fields), remote: printsOf(remote) }, `linked this to ${PROVIDER_INFO[e.provider].label} ${remote.key}`);
+    this.deps.board.setLink(now.id, { provider: e.provider, team: e.teamId, id: remote.id, key: remote.key, url: remote.url, local: printsOf(fields), remote: printsOf(remote) }, `linked this to ${PROVIDER_INFO[e.provider].label} ${remote.key}`);
     counts.created++;
   }
 

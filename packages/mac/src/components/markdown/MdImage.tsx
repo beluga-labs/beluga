@@ -67,8 +67,9 @@ export function useImageUrl(at: Location | undefined, version?: string | number)
  * Which version of the file is there now (its size and when it last changed, a stat, not a read),
  * asked each time the picture shows, so one rewritten under the same name is read again (BLG-749).
  * Undefined while asking; '' when it can't be told (the picture is then kept by its path alone).
+ * A change of `again` (Beluga saw it written) asks again, the last answer kept meanwhile.
  */
-function useFileVersion(at: Location | undefined): string | undefined {
+export function useFileVersion(at: Location | undefined, again?: unknown): string | undefined {
   const { client } = useBeluga();
   const key = at ? keyOf(at) : '';
   const [state, setState] = useState<{ key: string; version: string }>();
@@ -82,7 +83,7 @@ function useFileVersion(at: Location | undefined): string | undefined {
     return () => {
       alive = false;
     };
-  }, [key]);
+  }, [key, again]);
   return state?.key === key ? state.version : undefined;
 }
 

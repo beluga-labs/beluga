@@ -8,6 +8,7 @@ import { copyText } from '../lib/copy.js';
 import { Group, Switch } from './settings-controls.js';
 import { ExampleNote, ImportBox, Lent, tagOf } from './EnvRows.js';
 import e from './env-settings.module.css';
+import { TeamEnvBar, TeamMark, statusFor, useTeamSync } from './TeamEnvSync.js';
 
 interface EnvRow extends EnvVar {
   readonly id: number;
@@ -53,6 +54,8 @@ export function EnvEditor({ projectId, worktreeId }: EnvPlaceProps) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [focusId, setFocusId] = useState<{ id: number; field: 'key' | 'value'; caret?: number } | undefined>(undefined);
   const [reload, setReload] = useState(0);
+  // A teamed project's main list: how each key stands with the team (BLG-1071).
+  const sync = useTeamSync(projectId && !worktreeId ? projectId : undefined);
   const saved = useRef('');
   const editing = useRef(false);
 
@@ -164,6 +167,7 @@ export function EnvEditor({ projectId, worktreeId }: EnvPlaceProps) {
           <Switch label="Use the main folder's .env" on={dotenv} onChange={setDotenvOn} />
         </div>
       ) : null}
+      {sync ? <TeamEnvBar projectId={projectId} sync={sync} /> : null}
       {total > SEARCH_FROM ? (
         <div className={e.searchBar}>
           <Icon name="search" size={12} className={e.sourceIcon} />
@@ -185,7 +189,8 @@ export function EnvEditor({ projectId, worktreeId }: EnvPlaceProps) {
       {visible.map((item) => {
         if (item.kind !== 'own') {
           const key = item.kind === 'lent' ? item.item.key : item.key;
-          return <Lent key={`${item.kind}:${key}`} item={item.kind === 'lent' ? item.item : { key, value: '', from: scope.example?.file ?? '.env.example' }} needed={item.kind === 'needed'} hidden={!isShown(key)} canToggle={!showAll} onToggle={() => toggle(`k:${key}`)} onType={(value, caret) => override(key, value, caret)} onCopy={copy} />;
+          const fromFile = item.kind === 'lent' && item.item.from.startsWith('.env');
+          return <Lent key={`${item.kind}:${key}`} mark={sync && fromFile ? <TeamMark projectId={projectId} status={statusFor(sync, key, false)} /> : null} item={item.kind === 'lent' ? item.item : { key, value: '', from: scope.example?.file ?? '.env.example' }} needed={item.kind === 'needed'} hidden={!isShown(key)} canToggle={!showAll} onToggle={() => toggle(`k:${key}`)} onType={(value, caret) => override(key, value, caret)} onCopy={copy} />;
         }
         const { row: r, index: i, below } = item;
         const masked = !isShown(r.key, r.id);
@@ -193,27 +198,30 @@ export function EnvEditor({ projectId, worktreeId }: EnvPlaceProps) {
         const changed = Boolean(below && below.value !== r.value);
         return (
           <div key={r.id} className={cx(e.row, problems.has(i) && e.bad, changed && e.changed)}>
-            <input
-              className={cx(e.key, below && e.fixedKey)}
-              aria-label="Name"
-              aria-invalid={problems.has(i)}
-              value={r.key}
-              placeholder="NAME"
-              spellCheck={false}
-              autoComplete="off"
-              readOnly={Boolean(below)}
-              tabIndex={below ? -1 : undefined}
-              autoFocus={focusId?.id === r.id && focusId.field === 'key'}
-              onChange={(ev) => change(r.id, { key: ev.target.value.trim() })}
-              onBlur={() => commit(rows)}
-              onPaste={(ev) => {
-                const text = ev.clipboardData.getData('text');
-                const pasted = /[=\n]/.test(text) ? parseEnvText(text).vars : [];
-                if (!pasted.length) return;
-                ev.preventDefault();
-                addAll(pasted);
-              }}
-            />
+            <span className={e.keyCell}>
+              <input
+                className={cx(e.key, below && e.fixedKey)}
+                aria-label="Name"
+                aria-invalid={problems.has(i)}
+                value={r.key}
+                placeholder="NAME"
+                spellCheck={false}
+                autoComplete="off"
+                readOnly={Boolean(below)}
+                tabIndex={below ? -1 : undefined}
+                autoFocus={focusId?.id === r.id && focusId.field === 'key'}
+                onChange={(ev) => change(r.id, { key: ev.target.value.trim() })}
+                onBlur={() => commit(rows)}
+                onPaste={(ev) => {
+                  const text = ev.clipboardData.getData('text');
+                  const pasted = /[=\n]/.test(text) ? parseEnvText(text).vars : [];
+                  if (!pasted.length) return;
+                  ev.preventDefault();
+                  addAll(pasted);
+                }}
+              />
+              {sync && r.key ? <TeamMark projectId={projectId} status={statusFor(sync, r.key, true)} /> : null}
+            </span>
             <span className={e.valueCell}>
               <input
                 className={cx(e.value, masked && r.value && e.masked)}

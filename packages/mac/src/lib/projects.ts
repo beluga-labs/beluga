@@ -3,6 +3,7 @@ import type { BelugaClient } from '@beluga/ipc/client.js';
 import { inApp, webServed } from './boot.js';
 import { useBeluga } from './beluga.js';
 import { t } from '../i18n/index.js';
+import { keyPlatform } from './shortcuts-model.js';
 
 /** A project's icon as an image URL, or null when it has none (it gets its initial instead). */
 type Icon = string | null;
@@ -66,8 +67,11 @@ export async function pickFolders(title: string, opts: { machine?: string | unde
     const picked = await browseFolder(title, { on: { name, browse: (dir) => client.api.local.browse(dir) } });
     return picked ? [picked] : undefined;
   }
-  if (!inApp()) {
-    if (!webServed()) return undefined;
+  // On Windows the system folder window fails silently and never shows (BLG-68): Beluga's own picker.
+  // shortcut: it walks one drive (the home folder's), upgrade if other drives are needed; the path box still takes any.
+  const windows = inApp() && keyPlatform() === 'windows';
+  if (!inApp() || windows) {
+    if (!webServed() && !windows) return undefined;
     const { browseFolder } = await import('../dialogs/FolderBrowser.js');
     const picked = await browseFolder(title);
     return picked ? [picked] : undefined;

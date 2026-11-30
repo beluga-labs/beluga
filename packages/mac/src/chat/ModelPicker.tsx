@@ -82,6 +82,25 @@ export const EFFORT_INFO: Record<Effort, { label: string; detail: string }> = kn
 
 export const samePicker = (a: AgentPicker, b: AgentPicker): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * What a new chat's or worktree's page picked for it before it's made (each unset: Settings').
+ * `agent`: another runtime than yours (a new worktree's only); `model`: your agent's model;
+ * `effort`: how hard it thinks ('auto': it decides). Picking there never changes Settings.
+ */
+export interface DraftPick {
+  readonly agent?: AgentRef;
+  readonly model?: string;
+  readonly effort?: Effort | 'auto';
+}
+
+/** The pick as the picker shows it: another runtime's agent, else your runtime with the model picked. */
+const draftAgent = (pick: DraftPick | undefined, runtime: string): AgentRef | undefined =>
+  pick?.agent ?? (pick?.model ? { runtime, label: '', model: pick.model } : undefined);
+
+/** Its effort as shown: the page's own pick, else Settings'. */
+const draftEffort = (pick: DraftPick | undefined, fallback: Effort | undefined): Effort | undefined =>
+  pick?.effort === undefined ? fallback : pick.effort === 'auto' ? undefined : pick.effort;
+
 /** What a move to another runtime needs to know of a conversation: whose session it holds, and whether its agent is at its plan limit. */
 interface Carried {
   readonly live: boolean;
@@ -111,14 +130,19 @@ interface Move {
  * isn't set up), the shown agent's models on the right, one line each with what they're good at,
  * scrolling inside a popover that never outgrows the window (a long list searchable, under its
  * providers, drawn a page at a time: ModelList, BLG-945); effort below, Auto then Low to Max
- * on one track, what the level means above it. `draft`: a new worktree's pick (it has no conversation yet), kept by the New Worktree box.
+ * on one track, what the level means above it. `draft`: a new chat's or worktree's pick (it has no
+ * conversation yet), kept by its box: there, picking changes that one alone, never Settings (`agents`:
+ * another runtime can be picked too, a new worktree's).
  */
-export function ModelPicker({ channel, draft, onDraft }: { channel: string; draft?: AgentRef; onDraft?: (agent: AgentRef | undefined) => void }) {
+export function ModelPicker({ channel, draft, onDraft, agents = false }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean }) {
   const api = useApi();
   // Only what the picker shows (not the whole state): not drawn again on every streamed event (KLD-48).
-  const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draft), samePicker);
+  const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs))), samePicker);
   // This conversation's own effort (the default for new ones): picking here never changes another chat's.
-  const effort = useApp((st) => effortIn(st, channel));
+  const effort = useApp((st) => (onDraft ? draftEffort(draft, effortIn(st, channel)) : effortIn(st, channel)));
+  // Settings' model and effort: a new one's pick that matches them is no pick of its own.
+  const defaultModel = useApp((st) => myModel(st.prefs));
+  const defaultEffort = useApp((st) => st.prefs.effort ?? 'auto');
   const carried = useApp((st) => carriedOf(st, channel), sameCarried);
   const [seen, setSeen] = useState<string>();
   const [move, setMove] = useState<Move>();
@@ -133,11 +157,10 @@ export function ModelPicker({ channel, draft, onDraft }: { channel: string; draf
   const chip = `${label}${effort ? ` · ${EFFORT_INFO[effort].label}` : ''}`;
   const pick = (g: PickerGroup, value: string): void => {
     if (onDraft && !conversation) {
-      // A new worktree: your default's model is the default for new ones; another runtime is this worktree's own.
-      if (g.isDefault) {
-        onDraft(undefined);
-        setMyAgent(api, g.runtime, g.label, value);
-      } else onDraft({ runtime: g.runtime, label: g.label, ...(value ? { model: value } : {}) });
+      // A new chat or worktree: its own model (Settings' again when you pick that one), or another runtime (a worktree's).
+      const { agent: _agent, model: _model, ...rest } = draft ?? {};
+      if (g.isDefault) onDraft({ ...rest, ...(value && value !== defaultModel ? { model: value } : {}) });
+      else if (agents) onDraft({ ...rest, agent: { runtime: g.runtime, label: g.label, ...(value ? { model: value } : {}) } });
       return;
     }
     const action = pickAction(picker, g, value);
@@ -150,6 +173,12 @@ export function ModelPicker({ channel, draft, onDraft }: { channel: string; draf
       if (carried.live && needsHandoff(live, g.runtime)) setMove({ agent: action.agent, to: g.label, from: groups.find((x) => x.current)?.label ?? 'Your agent' });
       else void api.workbench.setAgent(conversation, action.agent);
     }
+  };
+  /** How hard it thinks: this conversation's, or a new one's own (Settings' again when you pick that one). */
+  const setEffort = (e: Effort | 'auto'): void => {
+    if (!onDraft || conversation) return void api.workbench.setEffort(conversation, e);
+    const { effort: _effort, ...rest } = draft ?? {};
+    onDraft(e === defaultEffort ? rest : { ...rest, effort: e });
   };
   const moveWith = (mode: HandoffMode): void => {
     if (move && conversation) void api.workbench.setAgent(conversation, move.agent, mode);
@@ -196,7 +225,7 @@ export function ModelPicker({ channel, draft, onDraft }: { channel: string; draf
             <>
               <div className={s.heading}>
                 Agent
-                <span className={s.scope}>{conversation ? 'for this conversation' : onDraft ? 'for this worktree' : 'for new conversations'}</span>
+                <span className={s.scope}>{conversation ? 'for this conversation' : onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations'}</span>
               </div>
               <div className={s.body}>
                 <div className={s.rail} role="tablist" aria-label="Agents" aria-orientation="vertical">
@@ -230,11 +259,11 @@ export function ModelPicker({ channel, draft, onDraft }: { channel: string; draf
                 <div className={s.track} role="radiogroup" aria-label="Thinking effort" style={{ '--at': level + 1, '--heat': level < 0 ? 0 : (level + 1) / EFFORTS.length } as CSSProperties}>
                   <span className={s.fill} aria-hidden />
                   <span className={s.thumb} aria-hidden />
-                  <button type="button" role="radio" aria-checked={!effort} className={cx(s.level, !effort && s.levelOn)} title="Your agent decides how much to think, case by case" onClick={() => void api.workbench.setEffort(conversation, 'auto')}>
+                  <button type="button" role="radio" aria-checked={!effort} className={cx(s.level, !effort && s.levelOn)} title="Your agent decides how much to think, case by case" onClick={() => setEffort('auto')}>
                     Auto
                   </button>
                   {EFFORTS.map((e) => (
-                    <button key={e} type="button" role="radio" aria-checked={effort === e} disabled={!allowed.has(e)} title={allowed.has(e) ? EFFORT_INFO[e].detail : 'This model doesn’t take this level'} className={cx(s.level, effort === e && s.levelOn)} onClick={() => void api.workbench.setEffort(conversation, e)}>
+                    <button key={e} type="button" role="radio" aria-checked={effort === e} disabled={!allowed.has(e)} title={allowed.has(e) ? EFFORT_INFO[e].detail : 'This model doesn’t take this level'} className={cx(s.level, effort === e && s.levelOn)} onClick={() => setEffort(e)}>
                       {EFFORT_INFO[e].label}
                     </button>
                   ))}

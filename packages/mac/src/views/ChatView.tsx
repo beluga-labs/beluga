@@ -19,6 +19,7 @@ import { PrStrip } from '../chat/PrStrip.js';
 import { PlanStrip } from '../plans/PlanStrip.js';
 import { useWorktreeFlag } from './worktree-info-state.js';
 import { AskBanner } from '../chat/AskBanner.js';
+import { TurnBanner } from '../chat/TurnBanner.js';
 import { TriageLine } from '../chat/TriageLine.js';
 import { ConnectionStatus } from './room/ConnectionStatus.js';
 import { AssistantTabs } from '../chat/AssistantTabs.js';
@@ -155,8 +156,8 @@ export function ChatView() {
       {/* Its own terminal driving it: the banner below says so (not a Claude Code session beside it). */}
       {view.kind === 'workspace' && !driving ? <LiveStrip workspaceId={view.id} /> : null}
       <ChatLog key={channel} channel={channel === 'draft' ? '__draft__' : channel} empty={empty} />
-      {ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
-      <Attention />
+      {ws?.turn && !ws.archived ? <TurnBanner wsId={ws.id} /> : ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
+      <Attention planInChat />
       {channel === 'draft' ? null : <TriageLine channel={channel} />}
       {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : <Composer />}
     </div>

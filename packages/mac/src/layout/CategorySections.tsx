@@ -6,7 +6,7 @@ import type { ActionItem } from '../components/SpecMenu.js';
 import { useActions } from '../lib/actions.js';
 import { useBeluga } from '../lib/beluga.js';
 import { useClock } from '../lib/window-active.js';
-import { CATEGORY_ORDER, CATEGORY_TITLES, type CategoryEntry, SETTLED_PAGE, categoriesOf, statusWords, visibleRows } from './attention-model.js';
+import { CATEGORY_ORDER, CATEGORY_TITLES, type CategoryEntry, SETTLED_PAGE, categoriesOf, inboxOffersNewChat, statusWords, visibleRows } from './attention-model.js';
 import { type EntryList, EntryRow, useEntryList } from './EntryRow.js';
 import { openEntry } from './entry-open.js';
 import { RowTriageTools, triageItems } from './row-triage-actions.js';
@@ -50,7 +50,7 @@ export function CategorySections() {
           <div key={c} role="region" aria-label={CATEGORY_TITLES[c]} className={m.section}>
             <Section id={c === 'active' ? 'inbox' : c} title={CATEGORY_TITLES[c]} count={shown.length} keep={open.map(row)} action={inbox ? <><ChatsMenu /><IconButton size="small" icon="plus" label="New chat (not tied to a project)" onClick={newChat} /></> : undefined}>
               {limited.map(row)}
-              {inbox && !shown.length ? <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={newChat} /> : null}
+              {inbox && inboxOffersNewChat(shown.map((x) => x.e)) ? <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={newChat} /> : null}
               {limited.length < shown.length ? <Row className={s.hintRow} label="Show more" onClick={() => setSettledShown(settledShown + SETTLED_PAGE)} /> : null}
             </Section>
           </div>

@@ -18,6 +18,7 @@ import { BoardMark, RepoStack, ShowingBoardProvider, useDeleteBoard } from './bo
 import { useTaskFileDrop } from './use-task-drop.js';
 import { revealSubTasks, setTasksPrefs, useBoard, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
 import t from './tasks.module.css';
+import { TrackerLogo } from './TrackerLogo.js';
 import g from '../components/graph/graph.module.css';
 import { TeamOffers } from '../team/Team.js';
 import { BoardPeople } from './BoardPeople.js';
@@ -240,8 +241,8 @@ export function TasksView() {
           items={[
             { label: several ? 'Repos on This Board…' : 'Board Settings…', icon: 'gear', onSelect: () => openSheet({ kind: 'task_board', boardId: here.id }) },
             { label: here.own ? 'About This Board…' : 'About This Project…', icon: 'book', onSelect: () => openSheet({ kind: 'project_context', projectId: here.id }) },
-            ...(here.own ? [] : [{ label: sync ? 'Linear Sync…' : 'Sync with Linear…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
-            ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.syncing), onSelect: () => void act(() => api.syncNow(project)) }] : []),
+            ...(here.own ? [] : [{ label: sync ? `${PROVIDER_INFO[sync.provider].label} Sync…` : 'Sync with Linear or Jira…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
+            ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.again), onSelect: () => void act(() => api.syncNow(project)) }] : []),
             { label: 'Agent Opens a Task for Worktree Work', separate: true, checked: board.autoTasks, onSelect: () => void act(() => api.setAutoTasks(!board.autoTasks)) },
             { label: 'Archive Done Tasks', icon: 'archive', separate: true, disabled: !doneCount(board, project), onSelect: () => void act(() => api.archiveDone(project), 'Done tasks are in the Archive') },
             { label: 'Show Canceled Tasks', separate: true, checked: !prefs.folded.includes('canceled'), onSelect: () => setTasksPrefs({ folded: prefs.folded.includes('canceled') ? prefs.folded.filter((s) => s !== 'canceled') : [...prefs.folded, 'canceled'] }) },
@@ -319,14 +320,19 @@ function RemoteTasks({ projects }: { projects: readonly string[] }) {
   return <RemoteList title="Tasks on your computers" rows={rows} />;
 }
 
-/** How the project syncs with Linear, in the bar: syncing, when it last did, or that it needs you. */
+/**
+ * How the project syncs with its tracker (Linear, Jira), in the bar: one round icon, so the bar keeps
+ * its room. The tracker's mark when all is well, turning while it syncs, a warning when it needs you;
+ * its words (when it last synced, what went wrong) are in its tooltip and the sheet it opens.
+ */
 function SyncPill({ sync, onClick }: { sync: ProjectSync; onClick: () => void }) {
   const name = PROVIDER_INFO[sync.provider].label;
-  const text = sync.error?.code === 'auth' ? `${name}: needs a new key` : sync.syncing ? `${name}: syncing…` : sync.syncedAt ? `${name} · ${ago(sync.syncedAt)}` : name;
+  const state = sync.error?.code === 'auth' ? 'needs a new key' : sync.syncing ? 'syncing…' : sync.syncedAt ? `synced ${ago(sync.syncedAt)}` : 'not synced yet';
+  const label = `${name} · ${state}`;
+  const detail = sync.error?.message ?? `${sync.team}${sync.auto ? ' · Autosync on' : ''}`;
   return (
-    <button type="button" className={cx(t.syncPill, sync.error && t.syncPillProblem)} onClick={onClick} title={sync.error?.message ?? `Synced with ${sync.team} in ${name}${sync.auto ? ' · Autosync on' : ''}`}>
-      <Icon name={sync.error ? 'alert' : 'refresh'} size={11} className={sync.syncing ? t.syncSpin : undefined} />
-      {text}
+    <button type="button" className={cx(t.syncPill, sync.error && t.syncPillProblem)} onClick={onClick} aria-label={label} title={`${label}\n${detail}`}>
+      {sync.error ? <Icon name="alert" size={12} /> : sync.syncing ? <Icon name="refresh" size={12} className={t.syncSpin} /> : <TrackerLogo provider={sync.provider} size={13} />}
     </button>
   );
 }

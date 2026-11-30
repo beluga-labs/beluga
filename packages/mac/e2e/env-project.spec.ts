@@ -64,6 +64,36 @@ test("a project's Environment… shows its .env, and typing over a value sets it
   await sheet.getByRole('button', { name: 'Done' }).click();
 });
 
+test("the Database row shows only where the project's variables point at a database", async ({ page }) => {
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  await expect(sidebar.getByRole('button', { name: 'bob-api' }).first()).toBeVisible();
+  await sidebar.getByRole('button', { name: 'bob-api', exact: true }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Environment…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'bob-api Settings' });
+  const database = sheet.getByText('Postgres for your agent’s views');
+  // No database here: the agent's own row is there, the database's isn't.
+  await expect(sheet.getByText('Read .env files without asking')).toBeVisible();
+  await expect(database).toHaveCount(0);
+  if (process.env.SHOTS) await sheet.screenshot({ path: `${process.env.SHOTS}/env-sheet-no-database.png` });
+
+  // One is set: the row comes by itself, with its test.
+  await sheet.getByRole('button', { name: 'Add variable' }).click();
+  await page.keyboard.type('DATABASE_URL');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('postgres://app:pw@localhost:5432/app');
+  await sheet.getByLabel('Name', { exact: true }).first().click();
+  await expect(sheet.getByRole('status').getByText('Saved')).toBeVisible();
+  await expect(database).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Test Connection' })).toBeVisible();
+  if (process.env.SHOTS) await sheet.screenshot({ path: `${process.env.SHOTS}/env-sheet-database.png` });
+
+  // And goes with it.
+  await sheet.getByRole('button', { name: 'Remove DATABASE_URL' }).click();
+  await expect(database).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Done' }).click();
+});
+
 test('a project opened from Settings › Environment comes up above Settings, and closing it goes back there (BLG-970)', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'bob-api' }).first()).toBeVisible();
@@ -172,4 +202,43 @@ test('a worktree sets its own variables, .env.example gets placeholders, and arc
   if (process.env.SHOTS) await alert.screenshot({ path: `${process.env.SHOTS}/env-archive-carry.png` });
   await alert.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect.poll(() => daemon<string[]>(page, `async (c, id) => (await c.api.env.get(id)).vars.map((v) => v.key)`, projectId)).toContain('FEATURE_FLAG');
+});
+
+test("a project's settings keep their tabs in place from one tab to the next", async ({ page }) => {
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  await expect(sidebar.getByRole('button', { name: 'bob-api' }).first()).toBeVisible();
+  await sidebar.getByRole('button', { name: 'bob-api', exact: true }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Project Settings…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'bob-api Settings' });
+  const tabs = sheet.getByRole('tablist', { name: 'Project settings' });
+  await expect(tabs).toBeVisible();
+  // Once it has dropped in (the sheet's opening animation moves it a few pixels).
+  await page.waitForTimeout(400);
+  const shots = process.env.BELUGA_SHOTS;
+  const frame = await sheet.boundingBox();
+  const shoot = async (name: string): Promise<void> => {
+    if (!shots || !frame) return;
+    const clip = { x: frame.x - 16, y: frame.y - 16, width: frame.width + 32, height: 420 };
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `${shots}/${name}-${theme}.png`, clip });
+    }
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+  };
+  const top = async (): Promise<number> => (await tabs.boundingBox())!.y;
+  const general = await top();
+  await shoot('1-general');
+  for (const [name, own] of [['Environment', 'Use the main folder’s .env'], ['Worktrees', 'New keys go to the main folder']] as const) {
+    await tabs.getByRole('tab', { name, exact: true }).click();
+    await expect(sheet.getByText(own)).toBeVisible();
+    await shoot(name === 'Environment' ? '2-environment' : '3-worktrees');
+    expect(await top(), `${name} tab`).toBe(general);
+  }
+  await tabs.getByRole('tab', { name: 'General', exact: true }).click();
+  await expect(sheet.getByLabel('Setup')).toBeVisible();
+  expect(await top(), 'back on General').toBe(general);
+  // Each tab still says what it's for, under the tabs.
+  await expect(sheet.getByText('The commands and naming rules every workspace of this project uses.')).toBeVisible();
 });

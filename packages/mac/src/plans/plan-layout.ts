@@ -69,12 +69,38 @@ export interface Box extends Point, Size {}
 
 /** A task card: its head, a two-line title and its state line (.task in plans.module.css). */
 export const TASK_CARD: Size = { width: 252, height: 100 };
+/** A task card grows to this for a long agent name on it (taskWidth). */
+export const TASK_CARD_MAX = 360;
 /** A finished task: one slim row, its tick, key and title (.taskCompact in PlanCanvas.module.css). */
 export const TASK_COMPACT: Size = { width: 252, height: 40 };
 /** The task states drawn as a slim row: their work is behind them. */
 export const COMPACT_STATES: ReadonlySet<string> = new Set(['done', 'planned', 'canceled']);
 
-export const taskSize = (state: string): Size => (COMPACT_STATES.has(state) ? TASK_COMPACT : TASK_CARD);
+export const taskSize = (state: string, width: number = TASK_CARD.width): Size => ({ width, height: COMPACT_STATES.has(state) ? TASK_COMPACT.height : TASK_CARD.height });
+
+/** What a task card's top row holds (.taskTop in plans.module.css): its key, its New or Changed chip, the agent at work on it, its chat mark, points and person. */
+export interface TaskTop {
+  readonly key: string;
+  /** Its New or Changed chip's word, as drawn. */
+  readonly mark?: string;
+  readonly agent?: string;
+  readonly chat?: boolean;
+  readonly points?: boolean;
+  readonly forYou?: boolean;
+}
+
+/**
+ * How wide a milestone's task cards are: TASK_CARD.width, or wider (up to TASK_CARD_MAX) when a
+ * card's top row needs it, a long agent name ("Antigravity (Gemini 4 Neon (High))") above all. One
+ * width for all of a milestone's cards, so its columns line up.
+ */
+export function taskWidth(tops: readonly TaskTop[], measure: MeasureText = guessWidth): number {
+  // 12 + 12 padding, the state icon (12) and a 6px gap between each part.
+  const want = (t: TaskTop): number =>
+    24 + 12 + 6 + measure(t.key, 11, 500) + (t.mark ? 6 + 12 + measure(t.mark, 10, 650) : 0) + (t.agent ? 6 + 14 + measure(t.agent, 11) : 0) + (t.chat ? 6 + 18 : 0) + (t.points ? 6 + 17 : 0) + (t.forYou ? 6 + 12 : 0) + 2;
+  const widest = Math.max(TASK_CARD.width, ...tops.map(want));
+  return Math.round(Math.min(TASK_CARD_MAX, widest));
+}
 
 /** A milestone box: its head, its tasks with room around them, its gate inset at its foot. */
 export const MILESTONE = { head: 62, side: 20, minWidth: 340, maxWidth: 640, gateGap: 16, inset: 10, badge: 20 } as const;

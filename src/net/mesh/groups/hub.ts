@@ -133,6 +133,10 @@ export class GroupHub {
     const engine = this.need(id);
     if (!engine.isMember() || !engine.isAdmin()) throw new Error('Only an admin can close a channel');
     const me = this.opts.keys.identity.peerId;
+    // Closing takes everyone out, and an admin can only remove admins made after them (model.ts).
+    const mine = engine.model?.members.get(me)?.adminSince ?? Number.POSITIVE_INFINITY;
+    const senior = [...(engine.model?.members.values() ?? [])].find((m) => m.admin && m.card.peerId !== me && (m.adminSince ?? Number.POSITIVE_INFINITY) < mine);
+    if (senior) throw new Error(`Only ${senior.name} (an admin before you) can close this channel`);
     const others = [...(engine.model?.members.values() ?? [])].filter((m) => m.card.peerId !== me).map((m) => ({ card: m.card, name: m.name }));
     const closing = [...others.map((m) => engine.removeMember(m.card.peerId)), engine.removeMember(me)];
     this.settled(engine, closing);
@@ -356,7 +360,8 @@ export class GroupHub {
   }
 
   private settled(engine: GroupEngine, entries: readonly Entry[]): void {
-    const messages = entries.filter((e) => e.type === 'message');
+    // Only what the group counts: an ex-member's post (or one far ahead of its chain) stays in the log, unseen.
+    const messages = entries.filter((e) => e.type === 'message' && engine.accepted(e));
     if (messages.length) this.opts.onMessages(engine.id, messages);
     if (entries.some((e) => e.type !== 'message' && e.type !== 'sender_key')) this.opts.onChange();
   }

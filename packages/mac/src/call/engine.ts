@@ -164,9 +164,23 @@ export class CallEngine {
     return this.client.store.getState().network.self?.peerId ?? '';
   }
 
-  /** The microphones and speakers on this Mac, and which ones the call uses (BLG-737). */
-  async devices(): Promise<AudioDevices> {
-    const all = await navigator.mediaDevices?.enumerateDevices().catch(() => []) ?? [];
+  /**
+   * The microphones and speakers on this computer, and which ones the call uses (BLG-737). Chromium
+   * (Windows' WebView2) lists them without ids or names until the microphone was allowed: `ask`
+   * (a click) opens it once to get them (BLG-70).
+   */
+  async devices(ask = false): Promise<AudioDevices> {
+    const list = async (): Promise<MediaDeviceInfo[]> => (await navigator.mediaDevices?.enumerateDevices().catch(() => [])) ?? [];
+    let all = await list();
+    if (ask && !this.view?.demo && !all.some((d) => d.kind === 'audioinput' && d.deviceId && d.label)) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+        all = await list();
+      } catch {
+        // Not allowed: the list stays as it is, and the call says where to allow it.
+      }
+    }
     const named = (kind: MediaDeviceKind): AudioDevice[] =>
       all.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, label: d.label || (kind === 'audioinput' ? `Microphone ${i + 1}` : `Speaker ${i + 1}`) }));
     return {
@@ -229,7 +243,7 @@ export class CallEngine {
     this.scribe?.listen(stream);
   }
 
-  /** Use this microphone (undefined: macOS's own) from now on; in a call, the others hear it at once. */
+  /** Use this microphone (undefined: the system's own) from now on; in a call, the others hear it at once. */
   async pickMic(id: string | undefined): Promise<void> {
     this.micId = id;
     writePref(MIC_PREF, id);
@@ -254,7 +268,7 @@ export class CallEngine {
     }
   }
 
-  /** Play everyone's voices on this speaker (undefined: macOS's own). */
+  /** Play everyone's voices on this speaker (undefined: the system's own). */
   pickSpeaker(id: string | undefined): void {
     this.speakerId = id;
     writePref(SPEAKER_PREF, id);

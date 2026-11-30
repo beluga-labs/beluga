@@ -180,6 +180,8 @@ export interface FriendOfferView {
   readonly via?: string;
   /** Passed on by a friend (friends of friends, BLG-1042), said as "a friend of mia". */
   readonly through?: string;
+  /** Yours, to someone offline: it waits on this Mac and goes the next time you're both online (BLG-1080). */
+  readonly waiting?: boolean;
 }
 
 /** A group you asked to join and that hasn't let you in yet. */

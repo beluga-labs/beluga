@@ -207,7 +207,21 @@ function WorkspaceDetails({ id }: { id: string }) {
           </Field>
         ) : null}
         {tokens ? <Field label="Agent">{`${formatTokens(tokens)} tokens${ws.usage?.local ? ` · ${speedWords(ws.usage.local.tps)}` : ws.usage?.cost ? ` · $${ws.usage.cost.toFixed(2)}` : ''}`}</Field> : null}
-        {state.disk !== undefined ? <Field label="Disk">{formatBytes(state.disk)}</Field> : null}
+        {ws.copy === 'lean' ? (
+          <Field label="Copy">
+            Code only · without {(ws.leftOut ?? []).join(', ')}{' '}
+            <Tip label="Bring the left-out folders in: the engine can open it then (Git LFS files are fetched)">
+              <button type="button" className={r.link} onClick={() => void api.workspaces.fillIn(ws.id).catch(() => undefined)}>
+                Bring Them In
+              </button>
+            </Tip>
+          </Field>
+        ) : ws.copy ? (
+          <Field label="Copy">
+            {ws.copy === 'cached' ? 'Instant copy with caches' : 'Instant copy'} · shares its space with {ws.forkedFrom ? 'the worktree it came from' : 'the main folder'}
+          </Field>
+        ) : null}
+        {state.disk !== undefined ? <Field label="Disk">{ws.copy && ws.copy !== 'lean' ? `${formatBytes(state.disk)} of its own` : formatBytes(state.disk)}</Field> : null}
         {setup ? <Field label="Setup">{setup.status === 'running' ? 'Running…' : setup.status === 'done' ? 'Done' : `Failed${setup.detail ? ` (${setup.detail})` : ''}`}</Field> : null}
         {ws.handedTo ? <Field label="Handed to">{ws.handedTo}</Field> : null}
         {ws.continuedOn ? <Field label="Continued on">{ws.continuedOn}</Field> : null}

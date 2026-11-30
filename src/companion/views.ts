@@ -31,6 +31,7 @@ import { COMPARE, changeText, deltaOf, formatMetric } from '../core/sentinel/met
 import type { Workspace } from '../workspaces/types.js';
 import { type MilestoneView, type PlanView as PlanProgress, type TaskView, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
 import { taskTimes } from '../core/plans/times.js';
+import { planAgentsQuiet, taskAgentSeen } from '../core/plans/task-agent.js';
 import { triageFacts } from '../core/triage/facts.js';
 import { categoryOf, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
@@ -497,8 +498,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
       };
     }
     if (item.said) return { id: item.id, who: item.said.byAgent ? 'claude' : item.said.from === me ? 'you' : 'friend', name: clip(item.said.name, 100), prose: proseOf(item.said.text), ts: item.said.ts };
-    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too.
-    if (item.level === 'info' && !item.merged && !item.shipped) return undefined;
+    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so is a plan you answered.
+    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan) return undefined;
     return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts };
   }
   if (item.type === 'shell') {
@@ -963,6 +964,12 @@ function checkerOfMilestone(state: DomainState, checker: string | undefined): { 
   return topic ? { checker: topic } : {};
 }
 
+/** Who works a plan's task (1.61), as the Mac's task cards say it: its worktree's agent at work, else who will. */
+function taskAgentOf(plan: Plan, t: TaskView, state: DomainState): { readonly agent?: AgentRef; readonly agentAtWork?: true } {
+  const seen = taskAgentSeen(plan, t, { projects: state.projects, prefs: { ...(state.prefs.projectAgents ? { projectAgents: state.prefs.projectAgents } : {}) } });
+  return seen.agent ? { agent: agentRefView(seen.agent), ...(seen.ran ? { agentAtWork: true as const } : {}) } : {};
+}
+
 export function planPageView(state: DomainState, id: string): PlanView | undefined {
   const plan = state.plans.plans.find((p) => p.id === id);
   if (!plan) return undefined;
@@ -971,6 +978,8 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
   const home = convTopic(plan.home);
   const goal = (plan.body ?? plan.draft)?.goal;
   const topic = planTopic(plan.id);
+  // Every task on the planning chat's agent: no task names it (as on the Mac).
+  const quietAgents = planAgentsQuiet(plan, progress.milestones.flatMap((m) => m.tasks), { projects: state.projects, prefs: { ...(state.prefs.projectAgents ? { projectAgents: state.prefs.projectAgents } : {}) } });
   return {
     id: clip(plan.id, 200),
     title: clip(planTitle(plan), 300),
@@ -998,6 +1007,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
           ...(waits.length ? { blockedBy: waits.slice(0, 20).map((b) => clip(b, 200)) } : {}),
           ...(t.why ? { why: clip(plainLine(t.why, 300), 300) } : {}),
           ...timesOf(t),
+          ...(quietAgents ? {} : taskAgentOf(plan, t, state)),
         };
       }),
       ...(m.dependsOn.length ? { dependsOn: m.dependsOn.slice(0, 20).map((d) => clip(d, 200)) } : {}),

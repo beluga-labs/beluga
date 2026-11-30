@@ -64,7 +64,7 @@ describe('the CRDT', () => {
 });
 
 describe('a team board over the network', () => {
-  it('shares what each had, then every kind of change both ways, with keys of their own and nothing local', async () => {
+  it('shares what each had, then every kind of change both ways, with each board’s prefix and nothing local', async () => {
     net = await crowd();
     const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
     const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'acme-api', repo: 'acme/api' }], withSync);
@@ -75,13 +75,12 @@ describe('a team board over the network', () => {
     await befriend(ata.person, kay.person);
     await teamUp(ata, 'pa', kay, 'pk');
 
-    // Everything either had is on both boards: same ids, each Mac's own keys.
-    await settle(() => issue(kay, a1.id) && issue(kay, a2.id) && issue(ata, k1.id));
+    // Everything either had is on both boards: same ids, and once a1 and k1's clash on number 1
+    // settles (BLG-1059: a moment after they arrive), a key each.
+    const keys = (m: TeamMac) => new Set(m.board.list().map((i) => i.key)).size;
+    await settle(() => issue(kay, a1.id) && issue(kay, a2.id) && issue(ata, k1.id) && keys(ata) === 3 && keys(kay) === 3);
     expect(issue(kay, a1.id)).toMatchObject({ title: 'Rate limits', projectId: 'pk', brief: { goal: 'Stop abuse' } });
     expect(issue(ata, k1.id)).toMatchObject({ title: 'Login bug', priority: 'urgent', projectId: 'pa' });
-    const keys = (m: TeamMac) => m.board.list().map((i) => i.key);
-    expect(new Set(keys(ata)).size).toBe(3);
-    expect(new Set(keys(kay)).size).toBe(3);
     expect(issue(kay, a1.id)!.key.startsWith('ACM')).toBe(true);
 
     // Kay's edits reach ata, ata's reach kay.
@@ -148,6 +147,48 @@ describe('a team board over the network', () => {
       const bodies = issue(m, t.id)!.activity.map((a) => a.body).filter(Boolean);
       expect(bodies).toEqual(expect.arrayContaining(['ata offline note', 'kay offline note']));
     }
+  }, 90_000);
+
+  it('a task has the same number on every Mac: clashes settle once, a private task makes way, and old keys still open it (BLG-1059)', async () => {
+    net = await crowd();
+    const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
+    const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync);
+    macs.push(ata, kay);
+    // Before teaming up, each board counted on its own: API-1 and API-2 on both.
+    const a1 = ata.board.create({ projectId: 'pa', title: 'Rate limits' }, personOf(ata));
+    const a2 = ata.board.create({ projectId: 'pa', title: 'Docs' }, personOf(ata));
+    // Kay's made a moment later (the older of two keeps the number).
+    await new Promise((r) => setTimeout(r, 10));
+    const k1 = kay.board.create({ projectId: 'pk', title: 'Login bug' }, personOf(kay));
+    const kp = kay.board.create({ projectId: 'pk', title: 'My notes', private: true }, personOf(kay));
+    expect([a1.number, a2.number, k1.number, kp.number]).toEqual([1, 2, 1, 2]);
+    const k1Was = k1.key;
+    await befriend(ata.person, kay.person);
+    await teamUp(ata, 'pa', kay, 'pk');
+
+    const shared = [a1.id, a2.id, k1.id];
+    const agree = (): boolean => shared.every((id) => issue(ata, id) && issue(kay, id) && issue(ata, id)!.key === issue(kay, id)!.key);
+    const unique = (m: TeamMac): boolean => new Set(m.board.list().map((i) => i.key)).size === m.board.list().length;
+    await settle(() => agree() && unique(ata) && unique(kay));
+    // The older tasks kept their numbers; Kay's newer one took a free one, the same on both Macs.
+    expect(issue(kay, a1.id)!.key).toBe(a1.key);
+    expect(issue(kay, a2.id)!.key).toBe(a2.key);
+    expect(issue(ata, k1.id)!.number).toBeGreaterThan(2);
+    // Kay's private task made way, and stays Kay's alone.
+    expect(issue(kay, kp.id)!.number).not.toBe(2);
+    expect(issue(ata, kp.id)).toBeUndefined();
+    // Its old key is kept as an alias (it opens it wherever no task has that key now).
+    expect(issue(kay, k1.id)!.aliases).toContain(k1Was);
+
+    // Made from now on: the next number on both, whoever makes it.
+    const k2 = kay.board.create({ projectId: 'pk', title: 'Made by kay' }, personOf(kay));
+    await settle(() => issue(ata, k2.id));
+    const a3 = ata.board.create({ projectId: 'pa', title: 'Made by ata' }, personOf(ata));
+    await settle(() => issue(kay, a3.id));
+    expect(issue(ata, k2.id)!.key).toBe(k2.key);
+    expect(issue(kay, a3.id)!.key).toBe(a3.key);
+    expect(a3.number).toBeGreaterThan(k2.number);
+    expect(unique(ata) && unique(kay)).toBe(true);
   }, 90_000);
 
   it('private tasks stay home, sharing sends them, and making one private again takes it back (BLG-501)', async () => {
