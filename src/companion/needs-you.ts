@@ -503,27 +503,10 @@ function teamShareItems(state: DomainState): NeedsYou[] {
 }
 
 /**
- * Shared plans (BLG-225): a plan a teammate shared that you haven't approved (Approve, or words as a
- * comment), and a teammate's suggested change to a plan of yours (Apply / Set Aside).
+ * Shared plans (BLG-225): a teammate's suggested change to a plan of yours (Apply / Set Aside). A plan
+ * a teammate shared with you waits on nobody here: its owner approves it; you read it and comment.
  */
 function sharedPlanItems(state: DomainState): NeedsYou[] {
-  const self = myId(state);
-  const theirs = state.team.plans
-    .filter((p) => p.status === 'draft' && !p.reviews.some((r) => r.by === self && r.kind === 'approve' && r.rev === p.rev))
-    .map((p) => ({
-      id: `team-plan:${p.owner}:${p.id}:${p.rev}`,
-      kind: 'decision' as const,
-      title: clip(`${p.ownerName} shared the plan “${p.title}”: approve it?`, 500),
-      detail: clip(
-        [plainLine(p.body.goal, 2000), ...p.body.milestones.map((m, i) => `${i + 1}. ${m.title} (${m.tasks.length} task${m.tasks.length === 1 ? '' : 's'})`)].filter(Boolean).join('\n'),
-        64_000,
-      ),
-      from: clip(p.ownerName, 100),
-      askedAt: p.updatedAt,
-      freeText: true,
-      actions: [{ label: 'Approve', tone: 'main' as const, method: 'team.reviewPlan', args: [p.owner, p.id, { kind: 'approve' }] }],
-      answer: { method: 'team.reviewPlan', args: [p.owner, p.id, { kind: 'comment', text: '' }], slot: [2, 'text'], text: true, picks: false, label: 'Comment' },
-    }));
   const mine = Object.values(state.team.planShares).flatMap((share) => {
     const plan = state.plans.plans.find((p) => p.id === share.planId);
     if (!plan) return [];
@@ -543,7 +526,7 @@ function sharedPlanItems(state: DomainState): NeedsYou[] {
         ],
       }));
   });
-  return [...theirs, ...mine];
+  return mine;
 }
 
 /**

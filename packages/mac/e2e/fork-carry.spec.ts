@@ -17,9 +17,10 @@ test('Share › What Forks Bring: pick a git-ignored folder, tick its key, see w
   await page.keyboard.press('Meta+Alt+4');
   await page.getByRole('button', { name: 'Share this worktree' }).click();
   const share = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
-  await expect(share).toContainText('Files git ignores, like .context/, stay here unless you pick them');
-  if (shots) await share.screenshot({ path: `${shots}/01-share-forks-section.png` });
-  await share.getByRole('button', { name: 'What Forks Bring…' }).click();
+  // Behind the sheet's ••• (BLG-1086).
+  await share.getByRole('button', { name: 'More sharing options' }).click();
+  if (shots) await page.screenshot({ path: `${shots}/01-share-more-menu.png` });
+  await page.getByRole('menuitem', { name: 'What Forks Bring…' }).click();
 
   const sheet = page.getByRole('dialog', { name: /^What Forks of “webhook-retries” Bring/ });
   const ignored = sheet.getByRole('group', { name: 'Git-ignored paths' });
@@ -52,7 +53,8 @@ test('Share › What Forks Bring: pick a git-ignored folder, tick its key, see w
   // Kept: opening it again shows the same picks.
   await page.keyboard.press('Meta+Alt+4');
   await page.getByRole('button', { name: 'Share this worktree' }).click();
-  await page.getByRole('dialog', { name: /^Share “webhook-retries”/ }).getByRole('button', { name: 'What Forks Bring…' }).click();
+  await page.getByRole('dialog', { name: /^Share “webhook-retries”/ }).getByRole('button', { name: 'More sharing options' }).click();
+  await page.getByRole('menuitem', { name: 'What Forks Bring…' }).click();
   const again = page.getByRole('dialog', { name: /^What Forks of “webhook-retries” Bring/ });
   await expect(again.getByRole('group', { name: 'Git-ignored paths' }).getByRole('checkbox', { name: /bench-data\// })).toBeChecked();
   await expect(again.getByRole('group', { name: 'Secret-looking files' }).getByRole('checkbox', { name: /typesafe\.env/ })).toBeChecked();

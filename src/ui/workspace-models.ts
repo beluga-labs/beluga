@@ -583,8 +583,8 @@ function sharedButton(state: AppState, wsId: string): WorkspaceButton {
     action: 'share',
     tone: 'info',
     hint: count
-      ? `${count} ${count === 1 ? 'person is' : 'people are'} in this workspace: invite or remove people, or let someone take it over`
-      : 'Share with a friend: they work here with your agent, or take it over on their computer',
+      ? `${count} ${count === 1 ? 'person is' : 'people are'} in this workspace: invite or remove people, or send someone a copy`
+      : 'Share with a friend: they work here with your agent, or you send them a copy to carry on with',
   };
 }
 

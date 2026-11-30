@@ -48,7 +48,7 @@ import { swappableIdentity } from '../core/identity.js';
 import { identitiesAtStart } from '../machines/identity-load.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
-import { createDemoFolders, createDemoWorkspaces, seedDemoContext, startDemoFriend, startDemoGuest } from '../demo.js';
+import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateSecret } from '../net/crypto.js';
 import { type GuestAccess, type GuestGate, type Hub, startHub } from '../net/hub.js';
 import { P2P_SCHEME, decodeInvite, encodeInvite, findInvite, isDirect, toWsUrl } from '../net/invite.js';
@@ -484,6 +484,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     store.dispatch({ type: 'hosting', hosting: { phase: 'ready', copied: true } });
     session.system('Demo mode: bob, mia and every Claude are simulated. Nothing leaves your computer.');
     seedDemoContext(store);
+    seedDemoTeamPlan(store);
     setTimeout(() => {
       if (belugaEnv('DEMO_STATS') === 'sparse') return void session.updateUsage({ plan: 'pro', week: { pct: 38 } });
       session.updateUsage({ plan: 'max', fiveHour: { pct: 12 }, week: { pct: 38 } });

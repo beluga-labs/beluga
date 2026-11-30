@@ -260,24 +260,54 @@
   gap: 6px;
   align-items: center;
 }
-/* The share sheets' add row: a friend, what they can do, Share (SharePicker). */
-.addWrap {
-  margin-bottom: 4px;
+/* The share sheets (BLG-1086): "Add a friend…" over the people who have it, nothing else. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
 }
-.add {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
+/* "With secrets", beside "Can fork": the switch and its words, clickable as one. */
+.secrets {
+  display: inline-flex;
+  flex: none;
   align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 0.86rem;
+  white-space: nowrap;
+  cursor: default;
 }
-.addWhy {
-  margin: 6px 2px 0;
+/* Send a copy: the people to pick from, one of them picked. */
+.pick {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.pick:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+.pick:disabled {
+  opacity: 0.55;
+}
+.picked,
+.picked:not(:disabled):hover {
+  background: var(--bg-selected, var(--bg-hover));
+}
+.pickMark {
+  flex: none;
+  color: var(--control-accent);
+}
+.itemWarn {
+  color: var(--warn, var(--text-2));
+}
+.sendWhat {
+  margin: 10px 2px 8px;
   color: var(--text-3);
   font-size: 0.86rem;
-}
-.addNote {
-  margin: 10px 2px 2px;
-  font-size: 0.92rem;
 }
 .addNone {
   padding: 2px 2px 4px;

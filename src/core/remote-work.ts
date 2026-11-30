@@ -518,7 +518,7 @@ export class RemoteWork {
   }
 
   /**
-   * Can this worktree go to them? Asked when Share's Take it over is picked, before anything is written or
+   * Can this worktree go to them? Asked when someone is picked in Share's Send a Copy, before anything is written or
    * sent: who they are, and whether their Mac has the same repository (BLG-614). `ok` when their
    * Beluga doesn't answer (older, or offline): the handoff then goes as it always did.
    */

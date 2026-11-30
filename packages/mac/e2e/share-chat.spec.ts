@@ -21,16 +21,17 @@ test('a plain chat is shared with a friend from its Share sheet, in words that f
   await page.keyboard.press('Meta+Alt+4');
   await page.getByRole('button', { name: 'Share this chat' }).click();
   const sheet = page.getByRole('dialog', { name: /^Share “trip plans”/ });
-  await expect(sheet).toContainText('Only this chat: people you add see its conversation and Scratch, and can ask your agent here.');
+  await expect(sheet).toContainText('People you add see this chat and can ask your agent.');
   await expect(sheet).not.toContainText('worktree');
   if (shots) await page.screenshot({ path: `${shots}/01-chat-share-sheet.png` });
 
-  await pick(sheet, 'Friend to share with', 'bob');
-  await pick(sheet, 'What they can do', 'Can see');
-  if (shots) await sheet.screenshot({ path: `${shots}/02-chat-share-picked.png` });
-  await sheet.getByRole('button', { name: 'Share', exact: true }).click();
+  // A chat can't be sent or forked: no Send a Copy, and no Can fork.
+  await expect(sheet.getByRole('button', { name: 'Send a Copy…' })).toHaveCount(0);
+  await pick(sheet, 'Add a friend', 'bob');
   const people = sheet.getByRole('list', { name: 'People with access' });
   await expect(people.getByRole('listitem')).toHaveCount(2);
+  await pick(sheet, 'Access for bob', 'Can see');
+  if (shots) await sheet.screenshot({ path: `${shots}/02-chat-share-picked.png` });
   await expect(sheet.getByRole('combobox', { name: 'Access for bob' })).toContainText('Can see');
   await expect(page.getByRole('status').filter({ hasText: 'can now follow along in trip plans' })).toBeVisible();
   await expect(page.getByText('can’t be shared this way')).toHaveCount(0);

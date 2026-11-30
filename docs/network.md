@@ -875,8 +875,8 @@ state), the Mac app's `layout/SharedProjects.tsx` and `dialogs/native/ShareProje
 the network is on (`launchFriendShares`), and says `share.project` and `share.folder` in its `hello`.
 
 **A project, shared with a friend.** You share it from the project's ••• menu (**Share with…**: each friend gets
-*Can see*, *Can chat*, *Can fork*, *Can fork with secrets* or *Remove access*: one ladder, `shared/share-levels.ts`,
-BLG-1019), or with `sharing.shareWithFriend({ peerId, projectId?, workspaceId?, role, fork? })` (`role`: `contribute` |
+*Can see*, *Can chat*, *Can fork* or *Remove access*, and beside *Can fork* a *With secrets* switch: one ladder,
+`shared/share-levels.ts`, BLG-1019), or with `sharing.shareWithFriend({ peerId, projectId?, workspaceId?, role, fork? })` (`role`: `contribute` |
 `view`; `fork`: `code` | `secrets`, only with `contribute` and a project with a folder; a `workspaceId` alone shares that
 one worktree). The `project` message says `forks` (`none` | `code` | `secrets`) every time; a Mac from before says none,
 and then working there (`contribute`) may fork, as it could then. Only friends; a friend whose Beluga said
@@ -940,8 +940,8 @@ message goes when it's back"; a message sent then shows "Waiting for ata's Mac" 
 Mac took it (`delivery` in the state). The phone lists the worktree in its work view under "ata · bob-api", chats there
 the same way, and its message box says the same (`ConvView.waiting`).
 
-**A fork on your own Mac** (`fork.ts`, BLG-312). In a friend's worktree they let you fork (*Can fork*, or *Can fork
-with secrets*; without it you don't see the button, and their Mac refuses a `fork_request` anyway), **Fork to My
+**A fork on your own Mac** (`fork.ts`, BLG-312). In a friend's worktree they let you fork (*Can fork*, with or without
+*With secrets*; without it you don't see the button, and their Mac refuses a `fork_request` anyway), **Fork to My
 Mac** in its header makes it a worktree of yours: the sheet says what comes over and what stays behind, and asks for a
 name. Your Mac finds the project in your Projects (your copy of a project shared whole, or your own clone of the same
 repository: the `project` message carries `repo`, its https address, for that) and sends `fork_request {ws, have}`,
@@ -954,7 +954,7 @@ answers `fork_ready {ws, share, size}` (or `fork_failed {ws, error}`); it says i
   files replaced by `[secret]`; `scratch/`: its Scratch folder (files up to 50 MB, 120 MB in all).
 - `carry/` (BLG-1017): what git ignores that its owner picked in Share › What Forks Bring (`carry.ts`; never what the
   setup makes again), at most 150 MB and 50 MB a file. A secret-looking file in a pick goes only when the owner ticked
-  it and you have *Can fork with secrets*. The meta's `carried` says what came and what stayed behind; your Mac places
+  it and your *With secrets* is on. The meta's `carried` says what came and what stayed behind; your Mac places
   them never over a file of yours, through a link, or into `.git`, `.beluga`, `.claude` and the like, and writes
   `.beluga/fork.json`, which your agent's instructions include.
 - Nothing else git ignores, and no other secret (`isDenied`).
@@ -966,7 +966,7 @@ and the setup when you trust them fully; otherwise the chat says so, with Termin
 the state's `forks` (asking, copying, ready with your worktree's id, failed with why); the header button follows it
 (Packing…, Waiting for ata's Mac…, Copying…, then Open My Fork). The same trust rule now holds for "Runs on" › This Mac.
 
-**Handing a worktree to a friend (BLG-341).** Share's *Can take it over* (Hand Off until BLG-967) lists your friends as well as the room's people with their
+**Handing a worktree to a friend (BLG-341).** Share's *Send a Copy…* (Hand Off until BLG-967, then *Can take it over*) lists your friends as well as the room's people with their
 agent. To a friend outside your room, the room's own `ws_handoff` (note, chat, branch bundle in a private share for
 them) goes over their link instead (`FriendShares.routeHandoff`), and so does their `ws_handoff_result`; each side
 keeps the `hid` so only that answer is let through, and the bundle's share is fetched the way a fork's pack is (the
@@ -975,7 +975,7 @@ Mac shares the new worktree back to you over the network to follow along. Packs 
 handoffs) are never offered as folders. A Beluga without `share.handoff` is told before anything is sent.
 
 **The handoff note (BLG-967).** Hand Off and Share were one idea in two sheets, so Share is the only one now:
-*Can take it over* is the old handoff, and *Write a handoff note* asks your agent for a note with any share
+*Send a Copy…* is the old handoff (the sheet's other page, one pick and *Send*, BLG-1086: *Can fork* lets them copy it when they like, this sends the copy now and their agent carries on), and ••• › *Write a Handoff Note* asks your agent for a note for whoever it’s shared with
 (`remote.handoffNote`). The prompt (`src/core/handoff-note.ts`) has the agent check git first, read-only, then
 write Goal, Where it stands, Next steps, Decisions and Watch out, with no secrets. The note shows in the chat and is
 kept as `.beluga/scratch/HANDOFF.md` (Scratch, so never committed, and open to whoever it's shared with); a Mac
@@ -985,7 +985,7 @@ code first.
 **Checking first, and saying why (BLG-614).** Before a note is written or anything is committed or sent, the Mac
 handing off asks `ws_handoff_check` (just the origin URL): does their Mac have that repository, and do they take work
 from friends? Nobody approves it; the answer is only yes or a reason. The Share sheet asks it of the friend you pick
-with *Can take it over* (`remote.canHandOff`) and shows who can't take it and why. It goes the same way the handoff would (room,
+in *Send a Copy…* (`remote.canHandOff`) and shows who can't take it and why. It goes the same way the handoff would (room,
 or the friend's link via `FriendShares.routeHandoffCheck`, matched by `reqId`). No answer within 8 seconds (an older
 Beluga, or someone offline) lets the handoff go ahead as before. The receiving Mac also checks for the repository
 before asking you to approve. Its `ws_handoff_result` carries a `reason` (`declined`, `off`, `no_repo`,
