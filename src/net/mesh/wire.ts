@@ -117,6 +117,12 @@ export const PairMessage = z.discriminatedUnion('t', [
     profile: ProfileSchema,
     kind: z.enum(['friend', 'group']),
     group: z.object({ id: groupId, name: NameSchema, status: z.enum(['joined', 'waiting']) }).optional(),
+    /**
+     * BLG-1076: the inviter's signatures over this connection's handshake hash, with the identity key
+     * and the address key of the card it sends, so nobody can hand on someone else's card behind an
+     * invitation they made. A Mac from before it leaves it out.
+     */
+    own: z.object({ id: z.string().max(100), addr: z.string().max(100) }).optional(),
   }),
   z.object({ t: z.literal('pair_refused'), reason: z.string().max(200) }),
 ]);

@@ -38,7 +38,10 @@ inviter → pair_ok    { profile, proof }   (or pair_refused)
 A profile (`PeerInfo`) may carry `agents` and `defaultAgent`: the agents that person runs and the one they use first. Chat and `agent_event` bodies, and a friend-chat message's `claude` extra, may carry an `agent`: whose agent wrote it. An older Mac leaves them out, which means Claude.
 
 The proofs bind both cards to that one connection (no replay, no one in the middle without the
-secret), and the invitee must dial with the address on its card. Friend invitations are
+secret), and the invitee must dial with the address on its card. The inviter (who listens on the
+invitation's key, not its address) signs the handshake hash with its identity and address keys
+(`own`), so it can't pass someone else's card off as its own (BLG-1076). One address is one friend:
+a friend's card never moves to another address, and no card may name another friend's. Friend invitations are
 single-use and last 24 h; five bad proofs in a minute pause an invitation for the rest of it.
 Using an invitation that fails says why. A failed hole-punch (`HOLEPUNCH_*`) means the inviter answered
 (a hole-punch only starts after that), so it says the two networks couldn't connect directly, names the
@@ -253,7 +256,11 @@ activity and its "working on it" faces. How it travels depends on how you know t
 - on a team you're on: `team.befriend`, passed along the team (BLG-510).
 
 Whichever way, they get the same request: a row in Friends and a NeedsYou item on the phone, with a
-notification. Accept pairs your Macs, and the pairing checks it's really you. **Not Now is said back**
+notification. Accept pairs your Macs, and the pairing checks it's really you: the maker of the
+invitation signs that connection with its card's identity key and address key (`pair_ok.own`,
+BLG-1076), since anyone who makes an invitation could otherwise answer it with someone else's public
+card. A request over the network is taken only with that proof (a Mac from before it is asked to
+update); a link pasted by hand still pairs with an older Mac. **Not Now is said back**
 over the network (`fr_no`), so your Asked ends instead of waiting out the day.
 
 **Asked by someone who's still your friend.** Removing a friend is one-sided: the other Mac still counts

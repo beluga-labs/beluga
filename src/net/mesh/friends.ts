@@ -37,6 +37,11 @@ export class FriendBook {
   add(card: Card, name: string): FriendRecord {
     if (!verifyCard(card)) throw new Error("That person's keys don't check out");
     const existing = this.get(card.peerId);
+    // One address, one person (BLG-1076): an address comes from its owner's identity and never changes,
+    // so a card moving a friend to a new address, or naming another friend's, is someone else's doing.
+    if (existing && existing.card.address !== card.address) throw new Error(`That isn't ${existing.name}'s address on the network`);
+    const taken = this.list.find((f) => f.peerId !== card.peerId && f.card.address === card.address);
+    if (taken) throw new Error(`That address on the network is ${taken.name}'s`);
     const record: FriendRecord = { peerId: card.peerId, publicKey: card.publicKey, name, addedAt: existing?.addedAt ?? Date.now(), card };
     this.save(existing ? this.list.map((f) => (f.peerId === card.peerId ? record : f)) : [...this.list, record]);
     return record;
