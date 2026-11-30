@@ -270,6 +270,12 @@
   gap: 8px;
   align-items: center;
 }
+.send {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
 .addWhy {
   margin: 6px 2px 0;
   color: var(--text-3);

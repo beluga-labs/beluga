@@ -12826,13 +12826,14 @@
  "Include secrets": "包含密钥",
  "Include secrets for {0}": "为 {0} 包含密钥",
  "Only the ones you ticked in What Forks Bring": "只包含你在“复刻带上什么”中勾选的",
- "Or, right now": "或者，现在就",
  "Send them a copy": "发给对方一份副本",
- "Their agent carries on from there": "对方的智能体从那里继续",
  "Send Someone a Copy…": "发给某人一份副本…",
  "Their agent carries on with it on their computer": "对方的智能体在对方电脑上继续",
- "Always written when you send them a copy": "发送副本时总会写",
  "Chats and can fork": "可以聊天和复刻",
  "Whole project: chats and can fork": "整个项目：可以聊天和复刻",
- "{0} gets a copy now: the latest branch, this chat and a note. Their agent carries on, and you can follow along.": "{0} 现在会收到一份副本：最新的分支、这段聊天和一份说明。对方的智能体会继续，你可以跟进。"
+ "Send a copy to": "把副本发给",
+ "Choose someone…": "选择一个人…",
+ "They get a copy now, with a handoff note, and their agent carries on from there.": "对方现在会收到一份副本和一份交接说明，对方的智能体从那里继续。",
+ "{0} gets a copy now: the latest branch, this chat and a handoff note. Their agent carries on, and you can follow along.": "{0} 现在会收到一份副本：最新的分支、这段聊天和一份交接说明。对方的智能体会继续，你可以跟进。",
+ "No one to send it to yet: add a friend, or someone with their agent in your room.": "还没有可以发送的人：添加一位朋友，或让带着智能体的人加入你的房间。"
 }

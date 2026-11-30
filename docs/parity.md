@@ -117,7 +117,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `project` | sheet and right-click menu |
 | `archived` | sheet and right-click menu |
 | `agents` | sheet |
-| `ws_share` | Share sheet: everyone in the room with an access popup (Can see / Can chat / Can fork / Remove access: forks only for a friend over the network, in a worktree) and, beside Can fork, an Include secrets switch, Invite by Link…; the add row's What they can do also offers, under “Or, right now”, Send them a copy for a worktree (what Hand off was, BLG-967; `takeOver` opens on it), and Write a handoff note |
+| `ws_share` | Share sheet: everyone in the room with an access popup (Can see / Can chat / Can fork / Remove access: forks only for a friend over the network, in a worktree) and, beside Can fork, an Include secrets switch, Invite by Link…; the add row's Write a handoff note; and for a worktree a Send them a copy section with its own picker and Send (what Hand off was, BLG-967, BLG-1086; `takeOver` opens with its picker focused) |
 | `shared` | sheet (Chat / Files / Changes, who's in it, Leave… with an alert; the people button on its toolbar) and right-click menu |
 | `clear` | sheet |
 | `invite_person` | sheet: workspaces with Invite buttons, Work here / Follow |
@@ -206,8 +206,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `invites.change` | ✓ |
 | `invites.remove` | ✓ |
 | `remote.requestWorktree` | ✓ |
-| `remote.handoff` | ✓ the Share sheet's Send (Send them a copy) |
-| `remote.canHandOff` | ✓ the Share sheet, when Send them a copy and a friend are picked: who can't take it and why |
+| `remote.handoff` | ✓ the Share sheet's Send them a copy › Send |
+| `remote.canHandOff` | ✓ the Share sheet, when someone is picked in Send them a copy: who can't take it and why |
 | `remote.handoffNote` | ✓ the Share sheet's Write a handoff note: in the chat and as `.beluga/scratch/HANDOFF.md` |
 | `diff.load` | ✓ |
 | `diff.select` | ✓ |

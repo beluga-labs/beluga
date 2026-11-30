@@ -81,23 +81,24 @@ test('a shared worktree has a green dot in the sidebar; changing access from the
   await expect(others.first()).toBeVisible();
 });
 
-test('Hand off lives in Share: "Send them a copy" hands a worktree over, and any share can come with a handoff note (BLG-967)', async ({ page }) => {
+test('Hand off lives in Share: "Send them a copy" is its own action, beside sharing, and any share can come with a handoff note (BLG-967, BLG-1086)', async ({ page }) => {
   const row = sidebar(page).getByRole('button', { name: 'webhook-retries', exact: true });
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await row.click();
-  // No Hand Off of its own any more: ⌘K's "handoff" opens Share on "Send them a copy".
+  // No Hand Off of its own any more: ⌘K's "handoff" opens Share at "Send them a copy".
   await page.keyboard.press('Meta+k');
   await page.keyboard.type('handoff');
   await expect(page.getByRole('option', { name: /Hand Off to Someone/ })).toHaveCount(0);
   await page.getByRole('option', { name: /Send Someone a Copy/ }).click();
   const sheet = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
-  await expect(sheet.getByRole('combobox', { name: 'What they can do' })).toContainText('Send them a copy');
-  const note = sheet.getByRole('checkbox', { name: /Write a handoff note/ });
-  await expect(note).toBeChecked();
-  await expect(note).toBeDisabled();
+  // Its own picker and button, not an entry of What they can do; opened from the palette, it starts there.
+  const sendTo = popup(sheet, 'Send a copy to');
+  await expect(sendTo).toBeFocused();
+  await expect(sheet.getByRole('combobox', { name: 'What they can do' })).toContainText('Can chat');
+  await expect(sheet).toContainText('They get a copy now, with a handoff note');
   await expect(sheet.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   // Who can get the copy: the room's people with their agent, and friends, each saying which.
-  await popup(sheet, 'Friend to share with').click();
+  await sendTo.click();
   const inRoom = popupMenu(page).getByRole('option', { name: 'bob', exact: true }).first();
   await expect(inRoom).toContainText('In your room');
   await inRoom.click();
@@ -106,11 +107,11 @@ test('Hand off lives in Share: "Send them a copy" hands a worktree over, and any
   await expect(sheet.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   if (shots) await sheet.screenshot({ path: `${shots}/07-take-over-cannot.png` });
   // bob the friend, over the network: no answer from the demo's network, so it goes ahead as before.
-  await popup(sheet, 'Friend to share with').click();
+  await sendTo.click();
   const friend = popupMenu(page).getByRole('option', { name: 'bob', exact: true }).nth(1);
   await expect(friend).toContainText('Friend');
   await friend.click();
-  await expect(sheet).toContainText('bob gets a copy now: the latest branch, this chat and a note');
+  await expect(sheet).toContainText('bob gets a copy now: the latest branch, this chat and a handoff note');
   await expect(sheet.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   if (shots) {
     await sheet.screenshot({ path: `${shots}/07-take-over-light.png` });
@@ -119,9 +120,8 @@ test('Hand off lives in Share: "Send them a copy" hands a worktree over, and any
     await page.emulateMedia({ colorScheme: 'light' });
   }
 
-  // Back to sharing here: the note is a choice now, off until you tick it.
-  await pick(sheet, 'What they can do', 'Can chat');
-  await expect(sheet.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+  // Sharing beside it: the note is a choice, off until you tick it.
+  const note = sheet.getByRole('checkbox', { name: /Write a handoff note/ });
   await expect(note).toBeEnabled();
   await expect(note).not.toBeChecked();
   await pick(sheet, 'Friend to share with', 'mia');
@@ -141,7 +141,7 @@ test('one ladder of what a friend can do: see, chat, fork, with a switch for sec
   const sheet = page.getByRole('dialog', { name: /^Share “webhook-retries”/ });
   // bob already has it from the test before: mia, the one who doesn't.
   const labels = await optionLabels(popup(sheet, 'What they can do'));
-  expect(labels.map((l) => l.split('\n')[0]!.trim())).toEqual(['Can see', 'Can chat', 'Can fork', 'Send them a copy']);
+  expect(labels.map((l) => l.split('\n')[0]!.trim())).toEqual(['Can see', 'Can chat', 'Can fork']);
   await pick(sheet, 'Friend to share with', 'mia');
   // Secrets are a switch that shows with "Can fork", off until you turn it on.
   await expect(sheet.getByRole('switch', { name: 'Include secrets' })).toHaveCount(0);

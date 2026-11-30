@@ -14,7 +14,8 @@ import { openSheet } from '../../lib/sheets.js';
 import { Select } from '../settings-controls.js';
 import type { NativeMenuProps } from './index.js';
 import { Choice, Section, Sheet, Tag } from './parts.js';
-import { type Access, SecretsSwitch, SharePicker, type TakeOver, accessOptions } from './SharePicker.js';
+import { SendCopy, type TakeOver } from './SendCopy.js';
+import { type Access, SecretsSwitch, SharePicker, accessOptions } from './SharePicker.js';
 import s from './sharing.module.css';
 import { thisComputer } from '../../lib/os-words.js';
 
@@ -112,7 +113,7 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
       }
     >
       <Section title="Share with">
-        <SharePicker candidates={candidates} onShare={add} none={none} forks={forks} canNote {...(takeOver ? { takeOver } : {})} startTakingOver={Boolean(menu.takeOver)} />
+        <SharePicker candidates={candidates} onShare={add} none={none} forks={forks} canNote />
       </Section>
       <Section title="People with access">
         <div className={s.list} role="list" aria-label="People with access">
@@ -150,6 +151,11 @@ export function WorkspaceShareSheet({ menu, close }: NativeMenuProps<'ws_share'>
           {shared.length ? null : <div className={s.empty}>Only you so far.</div>}
         </div>
       </Section>
+      {takeOver ? (
+        <Section title="Send them a copy">
+          <SendCopy takeOver={takeOver} focus={Boolean(menu.takeOver)} />
+        </Section>
+      ) : null}
       {ws.kind === 'worktree' && ws.branch ? (
         <Section
           title="When someone forks it"

@@ -975,7 +975,7 @@ Mac shares the new worktree back to you over the network to follow along. Packs 
 handoffs) are never offered as folders. A Beluga without `share.handoff` is told before anything is sent.
 
 **The handoff note (BLG-967).** Hand Off and Share were one idea in two sheets, so Share is the only one now:
-*Send them a copy* is the old handoff (set apart under “Or, right now”: *Can fork* lets them copy it when they like, this sends the copy now and their agent carries on), and *Write a handoff note* asks your agent for a note with any share
+*Send them a copy* is the old handoff (its own section of the sheet, with its own picker and *Send*, BLG-1086: *Can fork* lets them copy it when they like, this sends the copy now and their agent carries on), and *Write a handoff note* asks your agent for a note with any share
 (`remote.handoffNote`). The prompt (`src/core/handoff-note.ts`) has the agent check git first, read-only, then
 write Goal, Where it stands, Next steps, Decisions and Watch out, with no secrets. The note shows in the chat and is
 kept as `.beluga/scratch/HANDOFF.md` (Scratch, so never committed, and open to whoever it's shared with); a Mac
@@ -985,7 +985,7 @@ code first.
 **Checking first, and saying why (BLG-614).** Before a note is written or anything is committed or sent, the Mac
 handing off asks `ws_handoff_check` (just the origin URL): does their Mac have that repository, and do they take work
 from friends? Nobody approves it; the answer is only yes or a reason. The Share sheet asks it of the friend you pick
-with *Send them a copy* (`remote.canHandOff`) and shows who can't take it and why. It goes the same way the handoff would (room,
+in *Send them a copy* (`remote.canHandOff`) and shows who can't take it and why. It goes the same way the handoff would (room,
 or the friend's link via `FriendShares.routeHandoffCheck`, matched by `reqId`). No answer within 8 seconds (an older
 Beluga, or someone offline) lets the handoff go ahead as before. The receiving Mac also checks for the repository
 before asking you to approve. Its `ws_handoff_result` carries a `reason` (`declined`, `off`, `no_repo`,

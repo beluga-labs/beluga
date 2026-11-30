@@ -43,7 +43,7 @@ export type MenuKind =
   | { readonly kind: 'project'; readonly id: string }
   | { readonly kind: 'archived'; readonly id: string }
   | { readonly kind: 'agents'; readonly projectId: string }
-  /** `takeOver`: open on "Send them a copy" (what Hand off used to be, BLG-967). */
+  /** `takeOver`: open at "Send them a copy", its picker focused (what Hand off used to be, BLG-967). */
   | { readonly kind: 'ws_share'; readonly id: string; readonly takeOver?: boolean }
   | { readonly kind: 'shared'; readonly owner: string; readonly id: string }
   | { readonly kind: 'clear'; readonly channel: string; readonly host: boolean }
