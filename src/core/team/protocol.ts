@@ -37,12 +37,15 @@ import { MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS } from '../../shared/team-env.js'
  *   way), `decline` (not now), or `gone` (no worktree does it any more).
  * - `knock_cancel`: you took your knock back.
  *
- * A teamed project's env (env-share.ts, BLG-1071), only ever over a live link, never through the
- * outbox or a mailbox:
- * - `env_names`: the env files you have and their keys (names only), so a teammate's Mac can tell
- *   what it lacks. `@beluga` stands for the variables Beluga keeps for the project.
- * - `env_ask`: the keys your Mac lacks, file by file (names only). The same ask again keeps its id.
- * - `env_give`: their owner said yes: the values of those keys (only ones the ask named).
+ * A teamed project's env (env-share.ts, BLG-1071). Values only ever over a live link, never
+ * through the outbox or a mailbox; names, versions and fingerprints may wait there:
+ * - `env_state`: every key you have, file by file (`@beluga`: the variables Beluga keeps for the
+ *   project), each with an HMAC of its value keyed by this link's id (equal values match, nothing
+ *   else can be read from it), its version (`l`, `a`, `at`) and `c` when it changed since.
+ * - `env_share`: you shared these keys' values with the team at these versions (names, versions
+ *   and this link's fingerprints): a teammate with an older one is asked to Use Them.
+ * - `env_ask`: keys your Mac wants (it lacks them, or you chose to use theirs), file by file.
+ * - `env_give`: the values of those keys (only ones the ask named), with each one's version.
  * - `env_no`: they said Don't Send.
  */
 
@@ -134,6 +137,9 @@ const envPath = z.string().min(1).max(400);
 const envKey = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(128);
 const envWants = z.array(z.object({ path: envPath, keys: z.array(envKey).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
 const envAskId = z.string().regex(/^[\w-]{8,40}$/);
+const envPrint = z.string().regex(/^[\w-]{1,44}$/);
+const envVersion = { l: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), a: z.union([peerId, z.literal('')]), at: z.number().int().min(0) };
+const envState = z.array(z.object({ path: envPath, keys: z.array(z.object({ k: envKey, h: envPrint, ...envVersion, c: z.literal(true).optional() })).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
 
 export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('repos'), prints: z.array(hex32).max(500) }),
@@ -157,9 +163,10 @@ export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('knock'), link: linkId, id: knockId, task: taskId, note: words(500).optional() }),
   z.object({ k: z.literal('knock_answer'), link: linkId, id: knockId, answer: z.enum(['view', 'contribute', 'decline', 'gone']), ws: z.string().regex(/^[\w:.-]{1,80}$/).optional() }),
   z.object({ k: z.literal('knock_cancel'), link: linkId, id: knockId }),
-  z.object({ k: z.literal('env_names'), link: linkId, files: envWants }),
+  z.object({ k: z.literal('env_state'), link: linkId, files: envState }),
+  z.object({ k: z.literal('env_share'), link: linkId, id: envAskId, keys: z.array(z.object({ path: envPath, k: envKey, h: envPrint, ...envVersion })).max(MAX_TEAM_ENV_KEYS) }),
   z.object({ k: z.literal('env_ask'), link: linkId, id: envAskId, wants: envWants }),
-  z.object({ k: z.literal('env_give'), link: linkId, id: envAskId, files: z.array(z.object({ path: envPath, vars: z.record(envKey, z.string().max(32_000)) })).max(MAX_TEAM_ENV_FILES) }),
+  z.object({ k: z.literal('env_give'), link: linkId, id: envAskId, files: z.array(z.object({ path: envPath, vars: z.record(envKey, z.string().max(32_000)), v: z.record(envKey, z.object(envVersion)).optional() })).max(MAX_TEAM_ENV_FILES) }),
   z.object({ k: z.literal('env_no'), link: linkId, id: envAskId }),
 ]);
 export type TeamMsg = z.infer<typeof TeamMsg>;

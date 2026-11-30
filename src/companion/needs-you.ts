@@ -1,7 +1,7 @@
 import { isExternalRequester } from '../core/trust.js';
 import type { Approval, DomainState } from '../core/store.js';
 import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
-import { teamEnvDetail, teamEnvWords } from '../shared/team-env.js';
+import { teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -484,6 +484,24 @@ function teamEnvItems(state: DomainState): NeedsYou[] {
   }));
 }
 
+/** A teammate shared env values newer than yours (BLG-1071): names only, Use Them or Not Now. */
+function teamShareItems(state: DomainState): NeedsYou[] {
+  return (state.team.envShares ?? [])
+    .filter((s) => !s.accepted)
+    .map((s) => ({
+      id: `team-env-share:${s.id}`,
+      kind: 'request' as const,
+      title: clip(teamShareWords(s), 500),
+      detail: clip(`${teamShareDetail(s.keys)}. It comes over your encrypted link from whoever on the team has it.`, 64_000),
+      from: clip(s.name, 100),
+      askedAt: s.at,
+      actions: [
+        { label: 'Use Them', tone: 'main' as const, method: 'team.envUse', args: [s.id] },
+        { label: 'Not Now', tone: 'plain' as const, method: 'team.envSkip', args: [s.id] },
+      ],
+    }));
+}
+
 /**
  * Shared plans (BLG-225): a plan a teammate shared that you haven't approved (Approve, or words as a
  * comment), and a teammate's suggested change to a plan of yours (Apply / Set Aside).
@@ -616,6 +634,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...assignedItems(state),
     ...worktreeKnockItems(state),
     ...teamEnvItems(state),
+    ...teamShareItems(state),
     ...sharedPlanItems(state),
     ...sentinelItems(state),
     ...dialogueItems(state),

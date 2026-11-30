@@ -1,32 +1,41 @@
 import { randomBytes } from 'node:crypto';
-import path from 'node:path';
-import { readJson, writeJson } from '../../net/mesh/files.js';
-import { MAX_TEAM_ENV_BYTES, MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS, TEAM_ENV_KEPT, type TeamEnvAsk, type TeamEnvChoice, type TeamEnvWant, keyList, missingFrom, teamEnvDetail, teamEnvWords, teamKeyOk, teamValueOk, wantedKeys, wantsPrint } from '../../shared/team-env.js';
+import { MAX_TEAM_ENV_BYTES, MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS, TEAM_ENV_KEPT, type TeamEnvAsk, type TeamEnvChoice, type TeamEnvKeyRef, type TeamEnvKeyStatus, type TeamEnvSharedKey, type TeamEnvVersion, type TeamEnvWant, UNSHARED, keyList, missingFrom, newerVersion, teamEnvDetail, teamEnvWords, teamKeyOk, teamShareDetail, teamShareWords, teamValueOk, wantedKeys, wantsPrint } from '../../shared/team-env.js';
+import { trustOf } from '../trust.js';
 import type { TeamState } from './model.js';
 import type { TeamMsg } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart } from './service.js';
 import { readTeamEnv, teamPathOk, writeTeamKeys } from './env-files.js';
+import { type Book, type BookEntry, type PeerFiles, bookKey, highest, linkHash, localHash, mineOf, teamStatus, wireFiles } from './env-book.js';
+import { type EnvKept, type ShareRec, loadKept, saveKept } from './env-store.js';
 
 /**
- * A teamed project's env between teammates (BLG-1071). Each Mac tells its teammates which env
- * files it has and their keys, names only. A Mac that lacks keys the team has asks one teammate
- * for exactly those; the teammate sees the names and says Send Once, Always for This Team, or
- * Don't Send (the Mac, or a Needs You card on the phone). Only the values asked for travel, and
- * only over a live link (end-to-end, the mesh's Noise): never through the outbox on disk, never
- * through a mailbox. They're written 0600 into the project folder (so every new worktree gets
- * them), never over a file or a key that's there; Beluga's own project variables go into its own.
+ * A teamed project's env between teammates (BLG-1071).
  *
- * Never: keys that make programs run other code (NODE_OPTIONS, DYLD_*…), direnv's .envrc, keys and
- * certificates, anyone on the team through others (only links, which are friends), anything a
- * Mac didn't ask for. Values are never logged, never in an ask, never on a screen.
+ * In step: each Mac tells its teammates every key it has, with its value's fingerprint for that
+ * link (env-book.ts) and its version, so the Environment settings show each key the same for
+ * everyone, newer at a teammate, different, only yours, or only theirs.
  *
- * File: `team-env.json`: projects set to Always for This Team, and the asks said no to (each side's).
+ * Asked: a Mac that lacks keys the team has asks one teammate for exactly those; Use Theirs asks
+ * for theirs over yours. The teammate sees the names and says Send Once, Always for This Team, or
+ * Don't Send, unless they trust you fully, or the value is one the team already shared.
+ *
+ * Shared: Share with the Team gives your values a new version (the highest any Mac has seen, plus
+ * one) and tells every teammate, names and versions only, through the outbox and their mailbox, so
+ * a Mac that was off hears it when it's back: Use Them (or at once, from someone they trust fully,
+ * unless it would replace a change made there), or Not Now. The value comes from whichever
+ * teammate has that version and is online.
+ *
+ * Never a loop, never older over newer: a value is only ever taken when it's newer than yours, or
+ * you chose it (Use Theirs); a share older than what you have is dropped; nothing shares by itself.
+ * Values travel only over a live link, never through the outbox or a mailbox, are written 0600, and
+ * are never logged or on a screen. Never: keys that run code (NODE_OPTIONS, DYLD_*…), .envrc, keys
+ * and certificates, anyone on the team through others, anything a Mac didn't ask for.
  */
 
 export interface TeamEnvDeps {
   readonly root: (projectId: string) => string | undefined;
   readonly projectName: (projectId: string) => string;
-  /** The variables Beluga keeps for a project (env.json), and adding a teammate's (never over one set). */
+  /** The variables Beluga keeps for a project (env.json), and setting a teammate's (`add` replaces a name set). */
   readonly kept: {
     readonly vars: (projectId: string) => Readonly<Record<string, string>>;
     readonly add: (projectId: string, vars: Readonly<Record<string, string>>) => number;
@@ -34,10 +43,9 @@ export interface TeamEnvDeps {
   /** Where team-env.json lives; null: memory only. */
   readonly dir: string | null;
   readonly read?: (root: string) => Promise<Map<string, Map<string, string>>>;
-  readonly write?: (root: string, rel: string, vars: Readonly<Record<string, string>>, from: string) => Promise<string[]>;
   /** Names and counts only. */
   readonly log?: (line: string) => void;
-  /** How often what this Mac has is told again (a key added to a .env since). */
+  /** How often what this Mac has is looked at and told again (a key added to a .env since). */
   readonly retellMs?: number;
 }
 
@@ -46,42 +54,45 @@ interface Asked {
   readonly id: string;
   readonly linkId: string;
   readonly peerId: string;
+  readonly projectId: string;
   readonly wants: readonly TeamEnvWant[];
+  /** Keys (`path\0key`) you chose their value for: yours is replaced. */
+  readonly replace: readonly string[];
+  /** Asked by itself for missing keys (one at a time per project). */
+  readonly auto?: boolean;
+  /** For a share you said Use Them to. */
+  readonly shareId?: string;
   readonly print: string;
   readonly at: number;
 }
 
+type EnvFiles = Map<string, Map<string, string>>;
 const RETELL_MS = 5 * 60_000;
 const newId = (): string => `te_${randomBytes(9).toString('base64url')}`;
-type EnvFiles = Map<string, Map<string, string>>;
-/** Wants as a message carries them. */
 const wire = (wants: readonly TeamEnvWant[]): Array<{ path: string; keys: string[] }> => wants.map((w) => ({ path: w.path, keys: [...w.keys] }));
+const wantsOf = (refs: readonly TeamEnvKeyRef[]): TeamEnvWant[] => {
+  const by = new Map<string, string[]>();
+  for (const r of refs) by.set(r.path, [...new Set([...(by.get(r.path) ?? []), r.key])].sort());
+  return [...by].map(([p, keys]) => ({ path: p, keys })).slice(0, MAX_TEAM_ENV_FILES);
+};
+const fail = (log: TeamEnvDeps['log']) => (err: unknown) => log?.(`team env: ${err instanceof Error ? err.message : String(err)}`);
 
 export class TeamEnv implements TeamPart {
-  /** Link id → what that teammate has (names). */
-  private readonly theirs = new Map<string, readonly TeamEnvWant[]>();
-  /** Teammates asking me, and the link each came on. */
   private asks: TeamEnvAsk[] = [];
   private readonly askLink = new Map<string, string>();
-  /** Said yes while their Mac was away: sent (read fresh) when it's back. */
   private readonly approved = new Map<string, TeamEnvAsk>();
-  /** Project id → what I asked for. */
   private readonly asked = new Map<string, Asked>();
-  /** What each link was last told, so the same names aren't sent again. */
   private readonly told = new Map<string, string>();
-  /** One look at a project at a time. */
-  private readonly checking = new Map<string, Promise<void>>();
-  private always: string[] = [];
-  /** Link id → the ask print they said no to (mine to them), and I said no to (theirs to me). */
-  private declinedByThem: Record<string, string> = {};
-  private declinedByMe: Record<string, string> = {};
+  private readonly status = new Map<string, readonly TeamEnvKeyStatus[]>();
+  private readonly queue = new Map<string, Promise<void>>();
+  private kept: EnvKept;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly team: TeamBoards,
     private readonly deps: TeamEnvDeps,
   ) {
-    this.load();
+    this.kept = loadKept(deps.dir);
     this.timer = setInterval(() => this.retell(), deps.retellMs ?? RETELL_MS);
     this.timer.unref?.();
   }
@@ -90,7 +101,7 @@ export class TeamEnv implements TeamPart {
     clearInterval(this.timer);
   }
 
-  // ------------------------------------------------------------------ what I have
+  // ------------------------------------------------------------------ this Mac's env
 
   private async mine(projectId: string): Promise<EnvFiles> {
     const root = this.deps.root(projectId);
@@ -100,177 +111,388 @@ export class TeamEnv implements TeamPart {
     return files;
   }
 
-  private static names(files: EnvFiles): TeamEnvWant[] {
-    return [...files]
-      .filter(([, vars]) => vars.size)
-      .slice(0, MAX_TEAM_ENV_FILES)
-      .map(([p, vars]) => ({ path: p, keys: [...vars.keys()].sort().slice(0, MAX_TEAM_ENV_KEYS) }))
-      .sort((a, b) => a.path.localeCompare(b.path));
+  private book(projectId: string): Book {
+    return this.kept.book[projectId] ?? {};
+  }
+
+  private setBook(projectId: string, entries: Book): void {
+    this.kept = { ...this.kept, book: { ...this.kept.book, [projectId]: { ...this.book(projectId), ...entries } } };
+  }
+
+  private save(): void {
+    saveKept(this.deps.dir, this.kept);
   }
 
   private live(peerId: string, m: TeamMsg): boolean {
     return this.team.courier.send(peerId, m, { reliable: false });
   }
 
-  /** Tell a teammate what I have (names), unless they heard it already. */
+  /** One thing at a time per project (reading files, then deciding on what was read). */
+  private serial(projectId: string, fn: () => Promise<void>): Promise<void> {
+    const next = (this.queue.get(projectId) ?? Promise.resolve()).then(fn);
+    this.queue.set(projectId, next.catch(() => undefined));
+    return next;
+  }
+
+  private peersOf(projectId: string): PeerFiles[] {
+    return this.team.linksOf(projectId).flatMap((l) => {
+      const s = this.kept.seen[l.id];
+      return s ? [{ peerId: l.peerId, name: this.team.nameOf(l.peerId), linkId: l.id, seen: s.at, files: s.files }] : [];
+    });
+  }
+
+  /** Tell a teammate what I have (fingerprints for our link), unless they heard it already. It waits for their Mac. */
   private async tell(link: TeamLink, force = false): Promise<void> {
     if (this.team.cannot(link.peerId, 'team.env')) return;
-    const files = TeamEnv.names(await this.mine(link.projectId));
-    const print = wantsPrint(files);
+    const files = wireFiles(await this.mine(link.projectId), this.book(link.projectId), link.id).slice(0, MAX_TEAM_ENV_FILES);
+    const print = JSON.stringify(files);
     if (!force && this.told.get(link.id) === print) return;
-    if (this.live(link.peerId, { k: 'env_names', link: link.id, files: wire(files) })) this.told.set(link.id, print);
+    this.told.set(link.id, print);
+    this.team.send(link.peerId, { k: 'env_state', link: link.id, files: files.map((f) => ({ path: f.path, keys: [...f.keys] })) }, `env_state:${link.id}`);
+  }
+
+  private tellAll(projectId: string): void {
+    for (const l of this.team.linksOf(projectId)) void this.tell(l).catch(fail(this.deps.log));
   }
 
   private retell(): void {
-    for (const link of this.team.allLinks()) void this.tell(link).catch(() => undefined);
+    const projects = new Set(this.team.allLinks().map((l) => l.projectId));
+    for (const p of projects) void this.refresh(p).then(() => this.tellAll(p)).catch(fail(this.deps.log));
+  }
+
+  /** Look at the files again: what's told to teammates, and the status screens show. */
+  async refresh(projectId: string): Promise<void> {
+    await this.serial(projectId, async () => {
+      const files = await this.mine(projectId);
+      const names = (id: string): string => (id === this.team.self ? 'you' : this.team.nameOf(id));
+      this.status.set(projectId, teamStatus(files, this.book(projectId), this.peersOf(projectId)).map((s) => (s.sharedBy ? { ...s, sharedBy: names(s.sharedBy) } : s)));
+      this.pruneShares(projectId, files);
+    });
+    this.team.publish();
   }
 
   // ------------------------------------------------------------------ links
 
   joined(link: TeamLink): void {
-    void this.tell(link, true).catch(() => undefined);
+    void this.tell(link, true).catch(fail(this.deps.log));
+    void this.refresh(link.projectId).catch(fail(this.deps.log));
   }
 
   linkUp(peerId: string): void {
     for (const link of this.team.allLinks()) {
       if (link.peerId !== peerId) continue;
-      void this.tell(link, true).catch(() => undefined);
-      const mine = this.asked.get(link.projectId);
-      if (mine?.linkId === link.id) this.live(peerId, { k: 'env_ask', link: link.id, id: mine.id, wants: wire(mine.wants) });
+      void this.tell(link).catch(fail(this.deps.log));
+      for (const a of this.asked.values()) if (a.linkId === link.id) this.live(peerId, { k: 'env_ask', link: link.id, id: a.id, wants: wire(a.wants) });
     }
-    for (const ask of [...this.approved.values()]) if (ask.peerId === peerId) void this.give(ask).catch(() => undefined);
+    for (const ask of [...this.approved.values()]) if (ask.peerId === peerId) void this.give(ask).catch(fail(this.deps.log));
+    for (const s of this.kept.shares) if (s.accepted && ![...this.asked.values()].some((a) => a.shareId === s.id)) void this.fetchShare(s).catch(fail(this.deps.log));
   }
 
   left(link: TeamLink): void {
-    this.theirs.delete(link.id);
     this.told.delete(link.id);
+    const { [link.id]: _gone, ...seen } = this.kept.seen;
+    this.kept = { ...this.kept, seen };
+    this.save();
     this.asks = this.asks.filter((a) => this.askLink.get(a.id) !== link.id);
-    for (const [id, ask] of this.approved) if (this.askLink.get(ask.id) === link.id) this.approved.delete(id);
-    const mine = this.asked.get(link.projectId);
-    if (mine?.linkId === link.id) this.asked.delete(link.projectId);
-    this.team.publish();
+    for (const [id, a] of this.asked) if (a.linkId === link.id) this.asked.delete(id);
+    void this.refresh(link.projectId).catch(fail(this.deps.log));
   }
 
   receive(from: string, m: TeamMsg): boolean {
-    if (m.k !== 'env_names' && m.k !== 'env_ask' && m.k !== 'env_give' && m.k !== 'env_no') return false;
-    const link = this.team.linkById(m.link);
+    if (!m.k.startsWith('env_')) return false;
+    const link = this.team.linkById((m as { link: string }).link);
     if (!link || link.peerId !== from) return true;
-    const done = (p: Promise<unknown>): void => void p.catch((err: unknown) => this.deps.log?.(`team env: ${err instanceof Error ? err.message : String(err)}`));
-    if (m.k === 'env_names') {
-      this.theirs.set(link.id, m.files);
-      done(this.check(link.projectId));
-    } else if (m.k === 'env_ask') done(this.onAsk(link, m.id, m.wants));
-    else if (m.k === 'env_give') done(this.onGive(link, m));
-    else this.onNo(link, m.id);
+    const done = fail(this.deps.log);
+    if (m.k === 'env_state') void this.onState(link, m.files).catch(done);
+    else if (m.k === 'env_share') void this.onShare(link, m).catch(done);
+    else if (m.k === 'env_ask') void this.onAsk(link, m.id, m.wants).catch(done);
+    else if (m.k === 'env_give') void this.onGive(link, m).catch(done);
+    else if (m.k === 'env_no') this.onNo(link, m.id);
     return true;
   }
 
-  // ------------------------------------------------------------------ asking (the Mac that lacks keys)
+  // ------------------------------------------------------------------ in step
 
-  /** What this project lacks that a teammate has: ask the one who has the most (one ask at a time). */
-  check(projectId: string): Promise<void> {
-    const before = this.checking.get(projectId) ?? Promise.resolve();
-    const next = before.then(() => this.checkNow(projectId));
-    this.checking.set(projectId, next.catch(() => undefined));
-    return next;
+  private async onState(link: TeamLink, files: Extract<TeamMsg, { k: 'env_state' }>['files']): Promise<void> {
+    this.kept = { ...this.kept, seen: { ...this.kept.seen, [link.id]: { files, at: this.team.now() } } };
+    await this.serial(link.projectId, async () => {
+      // Their value is the same as mine and a newer version: mine is that version too (nothing travels).
+      const mine = await this.mine(link.projectId);
+      const book = this.book(link.projectId);
+      const adopt: Record<string, ReturnType<typeof mineOf>['v'] & { h: string }> = {};
+      for (const f of files)
+        for (const w of f.keys) {
+          const value = mine.get(f.path)?.get(w.k);
+          if (value === undefined || w.c || linkHash(link.id, value) !== w.h) continue;
+          const m = mineOf(book, f.path, w.k, value);
+          if (!m.changed && newerVersion(w, m.v)) adopt[bookKey(f.path, w.k)] = { l: w.l, a: w.a, at: w.at, h: localHash(value) };
+        }
+      if (Object.keys(adopt).length) this.setBook(link.projectId, adopt);
+    });
+    this.save();
+    if (Object.keys(this.book(link.projectId)).length) this.tellAll(link.projectId);
+    await this.refresh(link.projectId);
+    await this.checkMissing(link.projectId);
+    for (const s of this.kept.shares) if (s.projectId === link.projectId && s.accepted && ![...this.asked.values()].some((a) => a.shareId === s.id)) await this.fetchShare(s);
   }
 
-  private async checkNow(projectId: string): Promise<void> {
+  /** Keys a teammate has that this project lacks: ask the one who has the most, by itself, one ask at a time. */
+  private async checkMissing(projectId: string): Promise<void> {
+    if ([...this.asked.values()].some((a) => a.projectId === projectId && a.auto)) return;
     const have = new Map([...(await this.mine(projectId))].map(([p, vars]) => [p, new Set(vars.keys())] as const));
     let best: { link: TeamLink; wants: TeamEnvWant[]; print: string } | undefined;
     for (const link of this.team.linksOf(projectId)) {
-      const theirs = this.theirs.get(link.id);
-      if (!theirs || this.team.cannot(link.peerId, 'team.env')) continue;
-      const wants = missingFrom(theirs.filter((f) => f.path === TEAM_ENV_KEPT || teamPathOk(f.path)), have);
+      const theirs = this.kept.seen[link.id]?.files;
+      if (!theirs || !this.team.deps.mesh.isLinked(link.peerId)) continue;
+      const wants = missingFrom(theirs.filter((f) => f.path === TEAM_ENV_KEPT || teamPathOk(f.path)).map((f) => ({ path: f.path, keys: f.keys.filter((w) => !w.c).map((w) => w.k) })), have);
       if (!wants.length) continue;
       const print = wantsPrint(wants);
-      if (this.declinedByThem[link.id] === print) continue;
+      if (this.kept.declinedByThem[link.id] === print) continue;
       if (!best || wantedKeys(wants) > wantedKeys(best.wants)) best = { link, wants, print };
     }
-    const was = this.asked.get(projectId);
-    if (!best) {
-      if (was) {
-        this.asked.delete(projectId);
-        this.team.publish();
-      }
-      return;
+    if (best) this.ask(best.link, best.wants, [], { auto: true });
+  }
+
+  private ask(link: TeamLink, wants: readonly TeamEnvWant[], replace: readonly string[], opts: { auto?: boolean; shareId?: string } = {}): Asked {
+    const a: Asked = { id: newId(), linkId: link.id, peerId: link.peerId, projectId: link.projectId, wants, replace, print: wantsPrint(wants), at: this.team.now(), ...opts };
+    this.asked.set(a.id, a);
+    this.live(a.peerId, { k: 'env_ask', link: a.linkId, id: a.id, wants: wire(a.wants) });
+    this.deps.log?.(`team env: asked ${this.team.nameOf(a.peerId)} for ${wantedKeys(wants)} key(s) for ${this.deps.projectName(link.projectId)}`);
+    this.team.publish();
+    return a;
+  }
+
+  /** Use Theirs (or Fetch): ask the teammate with the newest value for these keys; yours are replaced. */
+  async fetch(projectId: string, refs: readonly TeamEnvKeyRef[]): Promise<{ asked: number }> {
+    await this.refresh(projectId);
+    const status = this.status.get(projectId) ?? [];
+    const by = new Map<string, TeamEnvKeyStatus[]>();
+    for (const r of refs) {
+      const s = status.find((x) => x.path === r.path && x.key === r.key);
+      if (s?.from) by.set(s.from.peerId, [...(by.get(s.from.peerId) ?? []), s]);
     }
-    // Asked already (it goes again when their Mac comes back), or someone else still has it in hand.
-    if (was && was.print === best.print && (was.linkId === best.link.id || this.team.deps.mesh.isLinked(was.peerId))) return;
-    const ask: Asked = { id: newId(), linkId: best.link.id, peerId: best.link.peerId, wants: best.wants, print: best.print, at: this.team.now() };
-    this.asked.set(projectId, ask);
-    this.live(ask.peerId, { k: 'env_ask', link: ask.linkId, id: ask.id, wants: wire(ask.wants) });
-    this.deps.log?.(`team env: asked ${this.team.nameOf(ask.peerId)} for ${wantedKeys(ask.wants)} key(s) for ${this.deps.projectName(projectId)}`);
+    if (!by.size) throw new Error('No teammate has a different value for that');
+    let asked = 0;
+    for (const [peerId, keys] of by) {
+      const link = this.team.linksOf(projectId).find((l) => l.peerId === peerId);
+      if (!link || !this.team.deps.mesh.isLinked(peerId)) throw new Error(`${this.team.nameOf(peerId)}’s computer is offline right now: try again when they’re back`);
+      const { [link.id]: _again, ...declinedByThem } = this.kept.declinedByThem;
+      this.kept = { ...this.kept, declinedByThem };
+      this.ask(link, wantsOf(keys), keys.filter((k) => k.state !== 'theirs').map((k) => bookKey(k.path, k.key)));
+      asked += keys.length;
+    }
+    this.save();
+    return { asked };
+  }
+
+  // ------------------------------------------------------------------ sharing
+
+  /** Share with the Team: these values become the newest version, and every teammate hears of it. */
+  async share(projectId: string, refs: readonly TeamEnvKeyRef[]): Promise<{ shared: number }> {
+    const links = this.team.linksOf(projectId);
+    if (!links.length) throw new Error('This project isn’t worked on as a team');
+    let shared: Array<{ path: string; k: string; value: string; v: TeamEnvVersion }> = [];
+    await this.serial(projectId, async () => {
+      const files = await this.mine(projectId);
+      const peers = this.peersOf(projectId);
+      const now = this.team.now();
+      shared = refs.flatMap((r) => {
+        const value = files.get(r.path)?.get(r.key);
+        return value === undefined ? [] : [{ path: r.path, k: r.key, value, v: { l: highest(this.book(projectId), peers, r.path, r.key) + 1, a: this.team.self, at: now } }];
+      });
+      this.setBook(projectId, Object.fromEntries(shared.map((s) => [bookKey(s.path, s.k), { ...s.v, h: localHash(s.value) }])));
+    });
+    if (!shared.length) throw new Error('Nothing here to share');
+    this.save();
+    for (const link of links) {
+      const keys = shared.map((s) => ({ path: s.path, k: s.k, h: linkHash(link.id, s.value), ...s.v })).slice(0, MAX_TEAM_ENV_KEYS);
+      const id = newId();
+      this.team.send(link.peerId, { k: 'env_share', link: link.id, id, keys }, `env_share:${link.id}:${id}`);
+      void this.tell(link).catch(fail(this.deps.log));
+    }
+    this.deps.log?.(`team env: shared ${shared.length} key(s) of ${this.deps.projectName(projectId)} with the team: ${shared.map((s) => s.k).join(', ')}`);
+    await this.refresh(projectId);
+    return { shared: shared.length };
+  }
+
+  private async onShare(link: TeamLink, m: Extract<TeamMsg, { k: 'env_share' }>): Promise<void> {
+    if (this.kept.shares.some((s) => s.id === m.id)) return;
+    const pid = link.projectId;
+    let rec: ShareRec | undefined;
+    await this.serial(pid, async () => {
+      const files = await this.mine(pid);
+      const book = this.book(pid);
+      const skipped = this.kept.skipped[pid] ?? {};
+      const adopt: Record<string, BookEntry> = {};
+      const keys: TeamEnvSharedKey[] = [];
+      const v: Record<string, TeamEnvVersion> = {};
+      for (const k of m.keys) {
+        if (!teamKeyOk(k.k) || (k.path !== TEAM_ENV_KEPT && !teamPathOk(k.path))) continue;
+        const id = bookKey(k.path, k.k);
+        const value = files.get(k.path)?.get(k.k);
+        const here = value === undefined ? undefined : mineOf(book, k.path, k.k, value);
+        // Older than (or the same as) what's here, late from a mailbox: dropped.
+        if (here && !newerVersion(k, here.v)) continue;
+        if (value !== undefined && linkHash(link.id, value) === k.h) {
+          adopt[id] = { l: k.l, a: k.a, at: k.at, h: localHash(value) };
+          continue;
+        }
+        const no = skipped[id];
+        if (no && !newerVersion(k, no)) continue;
+        keys.push({ path: k.path, key: k.k, ...(here ? { replaces: true as const } : {}), ...(here?.changed ? { yoursChanged: true as const } : {}) });
+        v[id] = { l: k.l, a: k.a, at: k.at };
+      }
+      if (Object.keys(adopt).length) this.setBook(pid, adopt);
+      if (!keys.length) return;
+      rec = { id: m.id, peerId: link.peerId, name: this.team.nameOf(link.peerId), projectId: pid, projectName: this.deps.projectName(pid), keys, v, at: this.team.now() };
+      // A newer share of a key takes it from an older one still waiting.
+      const shares = this.kept.shares.map((s) => (s.projectId !== pid ? s : { ...s, keys: s.keys.filter((k) => !v[bookKey(k.path, k.key)]) })).filter((s) => s.keys.length);
+      this.kept = { ...this.kept, shares: [...shares, rec] };
+    });
+    this.save();
+    if (rec) {
+      const trusted = trustOf(this.team.deps.store.getState(), link.peerId) === 'full';
+      // From someone you trust fully it comes at once, unless it would replace a change made here.
+      if (trusted && !rec.keys.some((k) => k.yoursChanged)) await this.use(rec.id);
+      else this.team.deps.notify?.({ kind: 'needsYou', tag: 'invited', title: teamShareWords(rec), body: `${teamShareDetail(rec.keys)}. Use them, or keep yours.`, need: `team-env-share:${rec.id}`, key: `team-env-share:${rec.id}` });
+    }
+    await this.refresh(pid);
+  }
+
+  /** Use Them: the share's values come from whoever has them and is online (now, or when they are). */
+  async use(shareId: string): Promise<{ asked: boolean }> {
+    const rec = this.kept.shares.find((s) => s.id === shareId);
+    if (!rec) throw new Error('That share was already taken care of');
+    const accepted: ShareRec = { ...rec, accepted: true };
+    this.kept = { ...this.kept, shares: this.kept.shares.map((s) => (s.id === shareId ? accepted : s)) };
+    this.save();
+    this.team.publish();
+    return { asked: await this.fetchShare(accepted) };
+  }
+
+  /** Not Now: that version isn't asked about again (a newer one is). */
+  skip(shareId: string): void {
+    const rec = this.kept.shares.find((s) => s.id === shareId);
+    if (!rec) return;
+    this.kept = { ...this.kept, shares: this.kept.shares.filter((s) => s.id !== shareId), skipped: { ...this.kept.skipped, [rec.projectId]: { ...this.kept.skipped[rec.projectId], ...Object.fromEntries(Object.entries(rec.v).map(([k, v]) => [k, { l: v.l, a: v.a }])) } } };
+    this.save();
     this.team.publish();
   }
 
+  private async fetchShare(rec: ShareRec): Promise<boolean> {
+    const holds = (link: TeamLink): boolean =>
+      this.team.deps.mesh.isLinked(link.peerId) &&
+      (link.peerId === rec.peerId || rec.keys.every((k) => this.kept.seen[link.id]?.files.find((f) => f.path === k.path)?.keys.some((w) => !w.c && w.l === rec.v[bookKey(k.path, k.key)]?.l && w.a === rec.v[bookKey(k.path, k.key)]?.a)));
+    const links = this.team.linksOf(rec.projectId);
+    const link = links.find((l) => l.peerId === rec.peerId && holds(l)) ?? links.find(holds);
+    if (!link) return false;
+    this.ask(link, wantsOf(rec.keys), rec.keys.filter((k) => k.replaces).map((k) => bookKey(k.path, k.key)), { shareId: rec.id });
+    return true;
+  }
+
+  /** Shares whose keys this Mac has at that version or newer by now: gone. */
+  private pruneShares(projectId: string, files: EnvFiles): void {
+    const book = this.book(projectId);
+    const shares = this.kept.shares
+      .map((s) => (s.projectId !== projectId ? s : { ...s, keys: s.keys.filter((k) => {
+        const value = files.get(k.path)?.get(k.key);
+        const v = s.v[bookKey(k.path, k.key)];
+        return !v || value === undefined || newerVersion(v, mineOf(book, k.path, k.key, value).v);
+      }) }))
+      .filter((s) => s.keys.length);
+    if (shares.length !== this.kept.shares.length || shares.some((s, i) => s.keys.length !== this.kept.shares[i]?.keys.length)) {
+      this.kept = { ...this.kept, shares };
+      this.save();
+    }
+  }
+
+  // ------------------------------------------------------------------ taking what came
+
   private async onGive(link: TeamLink, m: Extract<TeamMsg, { k: 'env_give' }>): Promise<void> {
-    const mine = this.asked.get(link.projectId);
+    const mine = this.asked.get(m.id);
     // Only what this Mac asked that teammate for, under that ask.
-    if (!mine || mine.id !== m.id || mine.linkId !== link.id) return;
-    this.asked.delete(link.projectId);
+    if (!mine || mine.linkId !== link.id) return;
+    this.asked.delete(m.id);
+    const pid = link.projectId;
     const name = this.team.nameOf(link.peerId);
-    const root = this.deps.root(link.projectId);
     const written: string[] = [];
-    for (const f of m.files) {
-      const want = mine.wants.find((w) => w.path === f.path);
-      if (!want) continue;
-      const vars = Object.fromEntries(want.keys.flatMap((k) => (typeof f.vars[k] === 'string' && teamKeyOk(k) && teamValueOk(f.vars[k]!) ? [[k, f.vars[k]!]] : [])));
-      if (!Object.keys(vars).length) continue;
-      if (f.path === TEAM_ENV_KEPT) {
-        const set = this.deps.kept.vars(link.projectId);
-        const fresh = Object.fromEntries(Object.entries(vars).filter(([k]) => set[k] === undefined));
-        if (Object.keys(fresh).length) this.deps.kept.add(link.projectId, fresh);
-        written.push(...Object.keys(fresh));
-      } else if (root && teamPathOk(f.path)) {
-        written.push(...(await (this.deps.write ?? writeTeamKeys)(root, f.path, vars, name)));
+    await this.serial(pid, async () => {
+      const files = await this.mine(pid);
+      const book = this.book(pid);
+      const root = this.deps.root(pid);
+      const replace = new Set(mine.replace);
+      const entries: Record<string, BookEntry> = {};
+      for (const f of m.files) {
+        const want = mine.wants.find((w) => w.path === f.path);
+        if (!want) continue;
+        const vars: Record<string, string> = {};
+        for (const k of want.keys) {
+          const value = f.vars[k];
+          if (typeof value !== 'string' || !teamKeyOk(k) || !teamValueOk(value)) continue;
+          const v = f.v?.[k] ?? UNSHARED;
+          const here = files.get(f.path)?.get(k);
+          // Yours stays unless you chose theirs; a share's value replaces yours only when it's newer.
+          if (here !== undefined && (!replace.has(bookKey(f.path, k)) || (mine.shareId && !newerVersion(v, mineOf(book, f.path, k, here).v)))) continue;
+          vars[k] = value;
+          entries[bookKey(f.path, k)] = { l: v.l, a: v.a, at: v.at, h: localHash(value) };
+        }
+        if (!Object.keys(vars).length) continue;
+        if (f.path === TEAM_ENV_KEPT) {
+          this.deps.kept.add(pid, vars);
+          written.push(...Object.keys(vars));
+        } else if (root && teamPathOk(f.path)) {
+          written.push(...(await writeTeamKeys(root, f.path, vars, name, new Date(this.team.now()), replace.size ? new Set(Object.keys(vars).filter((k) => replace.has(bookKey(f.path, k)))) : undefined)));
+        }
       }
-    }
-    const project = this.deps.projectName(link.projectId);
+      this.setBook(pid, entries);
+      if (mine.shareId) this.kept = { ...this.kept, shares: this.kept.shares.filter((s) => s.id !== mine.shareId) };
+    });
+    this.save();
+    const project = this.deps.projectName(pid);
     this.deps.log?.(`team env: ${written.length} key(s) from ${name} written for ${project}: ${written.join(', ')}`);
-    if (written.length) {
-      this.team.deps.notify?.({ kind: 'people', tag: 'joined', title: `${name} sent ${written.length === 1 ? '1 key' : `${written.length} keys`} for ${project}`, body: `${keyList(written.sort())}: added where they were missing; nothing already set changed.`, key: `team-env-got:${m.id}` });
-    }
-    this.team.publish();
-    // Now told to everyone: others needn't send these. And anything still missing is asked for.
-    for (const l of this.team.linksOf(link.projectId)) void this.tell(l).catch(() => undefined);
-    await this.check(link.projectId);
+    if (written.length) this.team.deps.notify?.({ kind: 'people', tag: 'joined', title: `${name} sent ${written.length === 1 ? '1 key' : `${written.length} keys`} for ${project}`, body: `${keyList(written.sort())}: in your env now; nothing else changed.`, key: `team-env-got:${m.id}` });
+    this.tellAll(pid);
+    await this.refresh(pid);
+    await this.checkMissing(pid);
   }
 
   private onNo(link: TeamLink, id: string): void {
-    const mine = this.asked.get(link.projectId);
-    if (!mine || mine.id !== id || mine.linkId !== link.id) return;
-    this.asked.delete(link.projectId);
-    this.declinedByThem = { ...this.declinedByThem, [link.id]: mine.print };
+    const mine = this.asked.get(id);
+    if (!mine || mine.linkId !== link.id) return;
+    this.asked.delete(id);
+    if (mine.auto) this.kept = { ...this.kept, declinedByThem: { ...this.kept.declinedByThem, [link.id]: mine.print } };
     this.save();
     this.team.publish();
-    // Someone else on the team may have them.
-    void this.check(link.projectId).catch(() => undefined);
+    if (mine.auto) void this.checkMissing(link.projectId).catch(fail(this.deps.log));
   }
 
   // ------------------------------------------------------------------ asked (the Mac that has them)
 
   private async onAsk(link: TeamLink, id: string, wants: readonly TeamEnvWant[]): Promise<void> {
     if (this.asks.some((a) => a.id === id) || this.approved.has(id)) return;
-    const have = await this.mine(link.projectId);
-    // Only keys this Mac has, from files it would send.
+    const files = await this.mine(link.projectId);
+    const book = this.book(link.projectId);
     const fit = wants
       .filter((w) => w.path === TEAM_ENV_KEPT || teamPathOk(w.path))
-      .map((w) => ({ path: w.path, keys: [...new Set(w.keys)].filter((k) => teamKeyOk(k) && have.get(w.path)?.has(k)).sort() }))
+      .map((w) => ({ path: w.path, keys: [...new Set(w.keys)].filter((k) => teamKeyOk(k) && files.get(w.path)?.has(k)).sort() }))
       .filter((w) => w.keys.length)
       .slice(0, MAX_TEAM_ENV_FILES);
     if (!fit.length) return;
-    if (this.declinedByMe[link.id] === wantsPrint(fit)) {
+    if (this.kept.declinedByMe[link.id] === wantsPrint(fit)) {
       this.live(link.peerId, { k: 'env_no', link: link.id, id });
       return;
     }
     const ask: TeamEnvAsk = { id, peerId: link.peerId, name: this.team.nameOf(link.peerId), projectId: link.projectId, projectName: this.deps.projectName(link.projectId), wants: fit, at: this.team.now() };
     this.askLink.set(id, link.id);
-    if (this.always.includes(link.projectId)) {
+    // Without asking: Always for This Team, someone you trust fully, or values the team already shared.
+    const teamValues = fit.every((w) => w.keys.every((k) => {
+      const m = mineOf(book, w.path, k, files.get(w.path)!.get(k)!);
+      return m.v.a !== '' && !m.changed;
+    }));
+    if (this.kept.always.includes(link.projectId) || trustOf(this.team.deps.store.getState(), link.peerId) === 'full' || teamValues) {
       await this.give(ask);
       return;
     }
-    // A newer ask from the same teammate replaces theirs.
     this.asks = [...this.asks.filter((a) => this.askLink.get(a.id) !== link.id), ask];
     this.team.deps.notify?.({ kind: 'needsYou', tag: 'invited', title: teamEnvWords(ask), body: `${teamEnvDetail(fit)}. Only these go, over your encrypted link.`, need: `team-env:${id}`, key: `team-env:${id}` });
     this.team.publish();
@@ -284,7 +506,7 @@ export class TeamEnv implements TeamPart {
     const linkId = this.askLink.get(id);
     if (choice === 'never') {
       if (linkId) {
-        this.declinedByMe = { ...this.declinedByMe, [linkId]: wantsPrint(ask.wants) };
+        this.kept = { ...this.kept, declinedByMe: { ...this.kept.declinedByMe, [linkId]: wantsPrint(ask.wants) } };
         this.save();
         this.live(ask.peerId, { k: 'env_no', link: linkId, id });
       }
@@ -292,8 +514,8 @@ export class TeamEnv implements TeamPart {
       this.team.publish();
       return { sent: 0 };
     }
-    if (choice === 'always' && !this.always.includes(ask.projectId)) {
-      this.always = [...this.always, ask.projectId];
+    if (choice === 'always' && !this.kept.always.includes(ask.projectId)) {
+      this.kept = { ...this.kept, always: [...this.kept.always, ask.projectId] };
       this.save();
     }
     this.team.publish();
@@ -302,12 +524,12 @@ export class TeamEnv implements TeamPart {
 
   /** Take Always for This Team back: asked each time again. */
   forget(projectId: string): void {
-    this.always = this.always.filter((p) => p !== projectId);
+    this.kept = { ...this.kept, always: this.kept.always.filter((p) => p !== projectId) };
     this.save();
     this.team.publish();
   }
 
-  /** Send an ask's keys, read fresh now; while their Mac is away it waits here (in memory only). */
+  /** Send an ask's keys with their versions, read fresh now; while their Mac is away it waits here (in memory only). */
   private async give(ask: TeamEnvAsk): Promise<{ sent: number; waiting?: true }> {
     const link = this.team.linkById(this.askLink.get(ask.id) ?? '');
     if (!link) throw new Error(`${ask.name} is no longer on this project’s team`);
@@ -316,18 +538,23 @@ export class TeamEnv implements TeamPart {
       return { sent: 0, waiting: true };
     }
     const have = await this.mine(ask.projectId);
+    const book = this.book(ask.projectId);
     let bytes = 0;
-    const files: Array<{ path: string; vars: Record<string, string> }> = [];
+    const files: Array<{ path: string; vars: Record<string, string>; v: Record<string, TeamEnvVersion> }> = [];
     for (const w of ask.wants) {
       const vars: Record<string, string> = {};
+      const v: Record<string, TeamEnvVersion> = {};
       for (const k of w.keys) {
-        const v = have.get(w.path)?.get(k);
-        if (v === undefined || !teamKeyOk(k) || !teamValueOk(v)) continue;
-        bytes += k.length + v.length;
+        const value = have.get(w.path)?.get(k);
+        if (value === undefined || !teamKeyOk(k) || !teamValueOk(value)) continue;
+        bytes += k.length + value.length;
         if (bytes > MAX_TEAM_ENV_BYTES) break;
-        vars[k] = v;
+        vars[k] = value;
+        // A change made here nobody shared goes as a value nobody shared.
+        const m = mineOf(book, w.path, k, value);
+        v[k] = m.changed ? UNSHARED : m.v;
       }
-      if (Object.keys(vars).length) files.push({ path: w.path, vars });
+      if (Object.keys(vars).length) files.push({ path: w.path, vars, v });
     }
     const keys = files.flatMap((f) => Object.keys(f.vars));
     if (keys.length && !this.live(link.peerId, { k: 'env_give', link: link.id, id: ask.id, files })) {
@@ -340,29 +567,12 @@ export class TeamEnv implements TeamPart {
     return { sent: keys.length };
   }
 
-  // ------------------------------------------------------------------ screens and the file
+  // ------------------------------------------------------------------ screens
 
   view(): Partial<TeamState> {
-    const asked = Object.fromEntries([...this.asked].map(([projectId, a]) => [projectId, { peerId: a.peerId, name: this.team.nameOf(a.peerId), keys: wantedKeys(a.wants), at: a.at }]));
-    return { envAsks: this.asks, envAlways: this.always, envAsked: asked };
-  }
-
-  private file(): string | undefined {
-    return this.deps.dir ? path.join(this.deps.dir, 'team-env.json') : undefined;
-  }
-
-  private load(): void {
-    const file = this.file();
-    if (!file) return;
-    const saved = readJson(file) as { always?: unknown; declinedByThem?: unknown; declinedByMe?: unknown } | undefined;
-    const prints = (v: unknown): Record<string, string> => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, p]) => typeof p === 'string')) : {});
-    this.always = Array.isArray(saved?.always) ? saved.always.filter((p): p is string => typeof p === 'string') : [];
-    this.declinedByThem = prints(saved?.declinedByThem);
-    this.declinedByMe = prints(saved?.declinedByMe);
-  }
-
-  private save(): void {
-    const file = this.file();
-    if (file) writeJson(file, { always: this.always, declinedByThem: this.declinedByThem, declinedByMe: this.declinedByMe });
+    const envAsked: Record<string, { peerId: string; name: string; keys: number; at: number }> = {};
+    for (const a of this.asked.values()) envAsked[a.projectId] ??= { peerId: a.peerId, name: this.team.nameOf(a.peerId), keys: wantedKeys(a.wants), at: a.at };
+    const envShares = this.kept.shares.map(({ v: _v, ...s }) => s);
+    return { envAsks: this.asks, envAlways: this.kept.always, envAsked, envShares, envSync: Object.fromEntries(this.status) };
   }
 }

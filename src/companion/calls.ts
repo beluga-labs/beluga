@@ -97,6 +97,9 @@ export const PhoneCalls = {
   'team.answerKnock': entry('team.answerKnock', done),
   // A teammate asking for .env keys (its card): Send Once, Always for This Team, or Don't Send.
   'team.envDecide': entry('team.envDecide', done),
+  // A teammate's share (its card): Use Them, or Not Now.
+  'team.envUse': entry('team.envUse', done),
+  'team.envSkip': entry('team.envSkip', done),
   'network.dm.send': entry('network.dm.send', done),
   'network.dm.history': entry('network.dm.history', done),
   'network.groups.list': entry('network.groups.list', done),

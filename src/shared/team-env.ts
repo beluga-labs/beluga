@@ -89,3 +89,114 @@ export function missingFrom(theirs: readonly TeamEnvWant[], mine: ReadonlyMap<st
 
 /** One string for a set of wants, to tell one from another (asked already, said no to). */
 export const wantsPrint = (wants: readonly TeamEnvWant[]): string => wants.map((w) => `${w.path}:${w.keys.join(',')}`).join('|');
+
+// ---- versions and the team's view of each key (BLG-1071, "in step")
+
+/**
+ * Which team version of a key's value: `l` a counter that only goes up (a Share takes the highest
+ * any Mac has seen, plus one), `a` who shared it (peer id; '' for a value nobody shared), `at`
+ * when. The later of two is the higher `l`, then the higher `a`: every Mac agrees which is newer,
+ * so an older value arriving late is never taken over a newer one.
+ */
+export interface TeamEnvVersion {
+  readonly l: number;
+  readonly a: string;
+  readonly at: number;
+}
+
+export const UNSHARED: TeamEnvVersion = { l: 0, a: '', at: 0 };
+
+/** `x` is newer than `y`. */
+export const newerVersion = (x: Pick<TeamEnvVersion, 'l' | 'a'>, y: Pick<TeamEnvVersion, 'l' | 'a'>): boolean => x.l > y.l || (x.l === y.l && x.a > y.a);
+
+/**
+ * How a key here stands with the team: the same everywhere it's set, a newer value shared by a
+ * teammate, different (a change here or there nobody shared), only on this Mac, or only on theirs.
+ */
+export type TeamEnvKeyState = 'same' | 'newer' | 'differs' | 'only-you' | 'theirs';
+
+/** How one teammate's value compares with yours. */
+export type TeamEnvRelation = 'same' | 'newer' | 'older' | 'differs' | 'missing' | 'theirs';
+
+export interface TeamEnvKeyStatus {
+  readonly path: string;
+  readonly key: string;
+  readonly state: TeamEnvKeyState;
+  /** Your value is a change made here since the version you had (never shared). */
+  readonly changedHere?: true;
+  /** Who shared the version you have, and when (none: nobody shared it). */
+  readonly sharedBy?: string;
+  readonly sharedAt?: number;
+  /** Each teammate who said what they have (as of `seen`). */
+  readonly peers: ReadonlyArray<{ readonly peerId: string; readonly name: string; readonly rel: TeamEnvRelation; readonly seen: number }>;
+  /** The teammate with the newest value, for Use Theirs (state `newer`, `differs` or `theirs`). */
+  readonly from?: { readonly peerId: string; readonly name: string; readonly at?: number };
+}
+
+/** One key of a share. */
+export interface TeamEnvSharedKey {
+  readonly path: string;
+  readonly key: string;
+  /** You have this key now: using the share replaces your value. */
+  readonly replaces?: true;
+  /** …and yours is a change made here nobody shared. */
+  readonly yoursChanged?: true;
+}
+
+/** A teammate shared values with the team that are newer than yours: Use Them, or Not Now. */
+export interface TeamEnvShare {
+  readonly id: string;
+  readonly peerId: string;
+  readonly name: string;
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly keys: readonly TeamEnvSharedKey[];
+  readonly at: number;
+  /** You said Use Them: it comes as soon as a teammate who has it is online. */
+  readonly accepted?: true;
+}
+
+/** A key a screen acts on. */
+export interface TeamEnvKeyRef {
+  readonly path: string;
+  readonly key: string;
+}
+
+/** "bob shared 2 new values for api". */
+export function teamShareWords(share: Pick<TeamEnvShare, 'name' | 'projectName' | 'keys'>): string {
+  const n = share.keys.length;
+  return `${share.name} shared ${n === 1 ? 'a new value' : `${n} new values`} for ${share.projectName}`;
+}
+
+/** "STRIPE_KEY (replaces yours), SENTRY_DSN in .env". */
+export function teamShareDetail(keys: readonly TeamEnvSharedKey[]): string {
+  const byPath = new Map<string, string[]>();
+  for (const k of keys) byPath.set(k.path, [...(byPath.get(k.path) ?? []), `${k.key}${k.yoursChanged ? ' (replaces your change)' : k.replaces ? ' (replaces yours)' : ''}`]);
+  return [...byPath].map(([p, names]) => `${keyList(names, 6)} in ${wantPlace({ path: p })}`).join(' · ');
+}
+
+/** What a project's team view adds up to, for the bar above its variables. */
+export function teamEnvCounts(keys: readonly TeamEnvKeyStatus[]): Readonly<Record<TeamEnvKeyState, number>> {
+  const out: Record<TeamEnvKeyState, number> = { same: 0, newer: 0, differs: 0, 'only-you': 0, theirs: 0 };
+  for (const k of keys) out[k.state] += 1;
+  return out;
+}
+
+/** One key's status in words (a mark's tip). */
+export function teamKeyWords(k: TeamEnvKeyStatus): string {
+  const names = (rel: TeamEnvRelation): string[] => k.peers.filter((p) => p.rel === rel).map((p) => p.name);
+  const lacking = names('missing');
+  const without = lacking.length ? ` ${keyList(lacking)} ${lacking.length === 1 ? 'doesn’t' : 'don’t'} have it.` : '';
+  switch (k.state) {
+    case 'same':
+      return `The same for ${keyList(['you', ...names('same')])}.${without}`;
+    case 'newer':
+      return `${k.from?.name ?? 'A teammate'} shared a newer value${k.changedHere ? '; yours is a change made here' : ''}.`;
+    case 'differs':
+      return `${k.changedHere ? 'Changed here and not shared. ' : ''}Differs from ${keyList([...names('differs'), ...names('older'), ...names('newer')])}’s.${without}`;
+    case 'only-you':
+      return 'Only you have this: share it so your team has it too.';
+    case 'theirs':
+      return `${keyList(names('theirs'))} ${names('theirs').length === 1 ? 'has' : 'have'} it, and you don’t.`;
+  }
+}

@@ -336,3 +336,49 @@
   padding-bottom: 7px;
   line-height: 1.4;
 }
+
+/* A teamed project's key, as the team has it (BLG-1071): a small round mark at the end of its name. */
+.keyCell {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+.keyCell:has(.teamMarkAt) > .key {
+  padding-right: 24px;
+}
+.teamMarkAt {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  transform: translateY(-50%);
+}
+.teamMark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 14%, var(--bg));
+  cursor: default;
+}
+button.teamMark {
+  cursor: pointer;
+}
+button.teamMark:hover {
+  background: color-mix(in srgb, currentColor 24%, var(--bg));
+}
+.teamSame {
+  color: var(--ok);
+}
+.teamNewer {
+  color: var(--accent);
+}
+.teamDiffers {
+  color: var(--warn);
+}
+.teamOnly {
+  color: var(--text-3);
+}

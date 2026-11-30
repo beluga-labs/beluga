@@ -9,6 +9,7 @@ import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
 import { sameDeep } from '../../lib/stable.js';
 import s from './env-asks.module.css';
+import { TeamEnvShares } from './TeamEnvAsks.js';
 import { thisComputer } from '../../lib/os-words.js';
 
 const NONE: readonly EnvChange[] = [];
@@ -101,14 +102,17 @@ export function EnvStrip({ workspaceId }: { workspaceId: string }) {
   const changes = useApp((st) => st.envAsks[workspaceId] ?? NONE);
   const sends = useApp((st) => (st.envSends ?? NO_SENDS).filter((a) => a.workspaceIds.includes(workspaceId)), sameDeep);
   const projectId = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === workspaceId))?.id);
+  // A teammate shared newer values for this project (BLG-1071): asked here too, where you work.
+  const shared = useApp((st) => Boolean(projectId) && (st.team.envShares ?? []).some((x) => x.projectId === projectId && !x.accepted));
   const api = useApi();
   // Opening it looks again (an edit made outside Beluga since).
   useEffect(() => {
     if (projectId) void api.workspaces.checkEnv(projectId).catch(() => undefined);
   }, [workspaceId, projectId]);
-  if (!changes.length && !sends.length) return null;
+  if (!changes.length && !sends.length && !shared) return null;
   return (
     <div className={s.strip}>
+      {shared && projectId ? <TeamEnvShares projectId={projectId} /> : null}
       {sends.map((a) => (
         <EnvSendRow key={a.id} ask={a} />
       ))}

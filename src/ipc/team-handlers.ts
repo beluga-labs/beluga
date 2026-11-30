@@ -25,4 +25,9 @@ export const TEAM_HANDLERS = {
   'team.answerKnock': (s, id, answer) => needTeam(s).part(TeamKnocks).answer(id, answer),
   'team.envDecide': (s, id, choice) => needTeam(s).part(TeamEnv).decide(id, choice),
   'team.envForget': (s, projectId) => needTeam(s).part(TeamEnv).forget(projectId),
+  'team.envShare': (s, projectId, refs) => needTeam(s).part(TeamEnv).share(projectId, refs),
+  'team.envFetch': (s, projectId, refs) => needTeam(s).part(TeamEnv).fetch(projectId, refs),
+  'team.envUse': (s, id) => needTeam(s).part(TeamEnv).use(id),
+  'team.envSkip': (s, id) => needTeam(s).part(TeamEnv).skip(id),
+  'team.envRefresh': (s, projectId) => needTeam(s).part(TeamEnv).refresh(projectId),
 } satisfies TeamHandlers;

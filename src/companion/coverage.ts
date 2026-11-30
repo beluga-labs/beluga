@@ -554,6 +554,12 @@ export const PHONE: Record<Method, Side> = {
   // A teammate asking for .env keys their Mac lacks (BLG-1071): answering is the phone's too (its card, names only); taking Always back is the Mac's.
   'team.envDecide': 'phone',
   'team.envForget': 'mac',
+  // A teammate's share (its card): Use Them / Not Now are the phone's too; sharing and fetching keys start in the Mac's Environment settings.
+  'team.envUse': 'phone',
+  'team.envSkip': 'phone',
+  'team.envShare': 'mac',
+  'team.envFetch': 'mac',
+  'team.envRefresh': 'mac',
 
   // ---- git, live views' sources, editing files: the Mac's
   'git.fetch': 'mac',

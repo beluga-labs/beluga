@@ -2,9 +2,10 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * A teamed project's env (BLG-1071), against the demo's team scene (BELUGA_DEMO_SCENE=team,
- * core/team/demo.ts): bob's Mac lacks keys your bob-api has and asks for them by name (a row in
- * the project's Environment, the bell), and yours asks his for the SENTRY_DSN it lacks (he sends
- * it). SHOTS=<folder>: screenshots there.
+ * core/team/demo.ts): bob's Mac lacks OPENAI_API_KEY and asks for it by name, yours lacks his
+ * SENTRY_DSN and asks for it (he sends it), and he shares his STRIPE_KEY with the team (Use Them,
+ * above a worktree's chat too). The Environment settings show each key with the team: the same,
+ * newer at bob, only yours. SHOTS=<folder>: screenshots there.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -28,44 +29,61 @@ async function daemon<T>(page: Page, fn: string): Promise<T> {
   }, fn) as Promise<T>;
 }
 
-test('a teammate asks for the keys their Mac lacks; yours asks for what it lacks', async ({ page }) => {
-  test.setTimeout(150_000);
+test('asked for by name, shared, and in step: the project page, a worktree, the Environment settings', async ({ page }) => {
+  test.setTimeout(180_000);
   const { readFileSync, writeFileSync } = await import('node:fs');
   const path = await import('node:path');
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   const root = await daemon<string>(page, `(c) => c.store.getState().projects.find((p) => p.name === 'bob-api').root`);
-  writeFileSync(path.join(root, '.env'), 'STRIPE_KEY=sk_test_demo_123\nDATABASE_URL=postgres://localhost/api\nOPENAI_API_KEY=sk-demo\n');
+  const dotenv = path.join(root, '.env');
+  writeFileSync(dotenv, 'STRIPE_KEY=sk_test_demo_123\nDATABASE_URL=postgres://localhost/api\nOPENAI_API_KEY=sk-demo\n');
   const card = sidebar(page).getByRole('group', { name: 'Talk with friends' });
   if (await card.isVisible()) await card.getByRole('button', { name: 'Turn On' }).click();
   await sidebar(page).getByRole('button', { name: 'bob-api', exact: true }).first().click();
   await page.getByRole('button', { name: 'Team Up' }).first().click({ timeout: 60_000 });
 
-  // bob's ask, names only, and yours waiting on him.
-  const ask = page.getByRole('status', { name: /bob asks for 3 keys from \.env/ });
+  // bob's ask (names only), his share, and yours waiting on him: the project's Environment.
+  const ask = page.getByRole('status', { name: /bob asks for 1 key from \.env/ });
+  const share = page.getByRole('status', { name: 'bob shared a new value for bob-api' }).first();
   await expect(ask).toBeVisible({ timeout: 40_000 });
-  const env = page.locator('section').filter({ has: ask }).first();
-  await shot(page, '01-project-page');
-  await expect(page.getByRole('status', { name: 'Asked bob for env keys' })).toBeVisible();
-  await shot(page, '02-environment-section', env);
-  await ask.getByRole('button', { name: 'More for sending env keys' }).click();
-  await shot(page, '03-more-menu', env);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /Notifications|Bell/i }).first().click();
-  await shot(page, '04-bell');
-  await page.keyboard.press('Escape');
+  await expect(share).toBeVisible({ timeout: 20_000 });
+  const section = page.locator('section').filter({ has: ask }).first();
+  await shot(page, '01-project-environment', section);
 
-  // bob sends the DSN: it's in your .env, and the waiting line goes.
+  // bob sends the DSN your Mac asked for.
   await expect(page.getByRole('status', { name: 'Asked bob for env keys' })).toBeHidden({ timeout: 20_000 });
-  expect(readFileSync(path.join(root, '.env'), 'utf8')).toContain('SENTRY_DSN=https://demo@o1.ingest.sentry.io/42');
+  expect(readFileSync(dotenv, 'utf8')).toContain('SENTRY_DSN=');
 
-  // Always for This Team: sent, and the line to take it back.
-  await ask.getByRole('button', { name: 'More for sending env keys' }).click();
-  await page.getByRole('menuitem', { name: /Always for This Team/ }).click();
-  await expect(page.getByText('Sent 3 keys to bob')).toBeVisible();
-  const always = page.getByRole('status', { name: 'Env keys go to teammates without asking' });
-  await expect(always).toBeVisible();
-  await shot(page, '05-always-on', page.locator('section').filter({ has: always }).first());
-  await always.getByRole('button', { name: 'Ask Each Time' }).click();
-  await expect(always).toBeHidden();
+  // The Environment settings: the team bar, and a mark on each key.
+  await section.getByRole('button', { name: 'Open Environment' }).click();
+  const sheet = page.getByRole('dialog', { name: 'bob-api Settings' });
+  const bar = sheet.getByRole('group', { name: 'Your team’s env' });
+  await expect(bar).toContainText('newer at bob', { timeout: 20_000 });
+  await expect(sheet.getByRole('button', { name: 'STRIPE_KEY: Newer at a teammate' })).toBeVisible();
+  await expect(sheet.getByRole('img', { name: 'DATABASE_URL: In step' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'OPENAI_API_KEY: Only you' })).toBeVisible();
+  await shot(page, '02-settings-team-bar', sheet);
+  await sheet.getByRole('button', { name: 'STRIPE_KEY: Newer at a teammate' }).click();
+  await expect(page.getByRole('menuitem', { name: /Use bob’s/ })).toBeVisible();
+  await shot(page, '03-settings-key-menu', sheet);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  // Above a worktree's chat: the share, where you work.
+  await sidebar(page).getByRole('button', { name: 'webhook-retries' }).first().click();
+  const strip = page.getByRole('status', { name: 'bob shared a new value for bob-api' }).first();
+  await expect(strip).toBeVisible({ timeout: 20_000 });
+  await shot(page, '04-worktree-strip');
+  await strip.getByRole('button', { name: 'Use Them' }).click();
+  await expect.poll(() => readFileSync(dotenv, 'utf8'), { timeout: 20_000 }).toContain('STRIPE_KEY=sk_test_bob_456');
+  await expect(strip).toBeHidden();
+
+  // Send bob the key only you had: everything the same.
+  await sidebar(page).getByRole('button', { name: 'bob-api', exact: true }).first().click();
+  await page.getByRole('status', { name: /bob asks for 1 key/ }).getByRole('button', { name: 'Send Once' }).click();
+  await page.getByRole('button', { name: 'Open Environment' }).click();
+  await expect(bar).toContainText('In step with bob', { timeout: 30_000 });
+  await shot(page, '05-settings-in-step', sheet);
 });

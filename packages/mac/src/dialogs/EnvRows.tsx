@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { ExampleInfo, InheritedVar } from '@beluga/core/env-vars.js';
 import { type EnvVar, parseEnvText } from '@beluga/shared/env-vars.js';
 import { Icon } from '../components/Icon.js';
@@ -46,11 +46,14 @@ function tipOf(item: InheritedVar, needed: boolean): string {
  * A row lent from below (the .env, yours, the project's) or one .env.example asks for that
  * nothing sets: its name fixed and greyed, and typing in its value sets it here.
  */
-export function Lent({ item, needed, hidden, canToggle, onToggle, onType, onCopy }: { item: InheritedVar; needed: boolean; hidden: boolean; canToggle: boolean; onToggle: () => void; onType: (value: string, caret: number | null) => void; onCopy: (value: string) => void }) {
+export function Lent({ item, needed, hidden, canToggle, onToggle, onType, onCopy, mark }: { item: InheritedVar; needed: boolean; hidden: boolean; canToggle: boolean; onToggle: () => void; onType: (value: string, caret: number | null) => void; onCopy: (value: string) => void; mark?: ReactNode }) {
   const { key, value } = item;
   return (
     <div className={cx(e.row, e.lent)}>
-      <input className={cx(e.key, e.fixedKey)} aria-label="Name" value={key} readOnly tabIndex={-1} />
+      <span className={e.keyCell}>
+        <input className={cx(e.key, e.fixedKey)} aria-label="Name" value={key} readOnly tabIndex={-1} />
+        {mark}
+      </span>
       <span className={e.valueCell}>
         <input
           className={cx(e.value, hidden && value && e.masked)}

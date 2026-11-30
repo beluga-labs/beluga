@@ -1,4 +1,4 @@
-import { appendFile, chmod, lstat, mkdir, open, readFile, realpath } from 'node:fs/promises';
+import { appendFile, chmod, lstat, mkdir, open, readFile, realpath, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,12 +64,26 @@ function nearestThere(dir: string): string {
   return at;
 }
 
+/** Each line setting one of `vars`' keys gets its new value (its `export`, if any, kept). → the keys changed. */
+function replaceLines(text: string, vars: Readonly<Record<string, string>>): { text: string; keys: string[] } {
+  const done = new Set<string>();
+  const lines = text.split('\n').map((line) => {
+    const m = /^(\s*(?:export\s+)?)([A-Za-z_][\w.-]*)\s*=/.exec(line);
+    const key = m?.[2];
+    if (!m || !key || vars[key] === undefined) return line;
+    done.add(key);
+    return `${m[1]}${key}=${vars[key]}`;
+  });
+  return { text: lines.join('\n'), keys: [...done].sort() };
+}
+
 /**
  * Write a teammate's keys into one env file of the project: a new file (0600) with them, or the
- * file that's there with those it lacks added at its end. A key the file has stays as it is; a
- * refused path or key, a link, or a folder leading out of the project gets nothing. → the keys written.
+ * file that's there with those it lacks added at its end. A key the file has stays as it is unless
+ * it's in `replace` (you chose their value): then its line gets the new one. A refused path or key,
+ * a link, or a folder leading out of the project gets nothing. → the keys written.
  */
-export async function writeTeamKeys(root: string, rel: string, vars: Readonly<Record<string, string>>, from: string, now = new Date()): Promise<string[]> {
+export async function writeTeamKeys(root: string, rel: string, vars: Readonly<Record<string, string>>, from: string, now = new Date(), replace: ReadonlySet<string> = new Set()): Promise<string[]> {
   if (!teamPathOk(rel) || !existsSync(root)) return [];
   const top = await realpath(root);
   const target = path.join(top, rel);
@@ -78,19 +92,24 @@ export async function writeTeamKeys(root: string, rel: string, vars: Readonly<Re
   if (!inside(top, await realpath(path.dirname(target)))) return [];
   const st = await lstat(target).catch(() => undefined);
   if (st && !st.isFile()) return [];
-  const text = st ? await readFile(target, 'utf8') : '';
-  const have = parseDotenv(text);
+  const before = st ? await readFile(target, 'utf8') : '';
+  const have = parseDotenv(before);
+  const ok = (k: string): boolean => teamKeyOk(k) && typeof vars[k] === 'string' && teamValueOk(vars[k]!);
+  const swap = Object.fromEntries(Object.keys(vars).filter((k) => ok(k) && have.has(k) && replace.has(k) && have.get(k) !== vars[k]).map((k) => [k, vars[k]!]));
+  const swapped = st && Object.keys(swap).length ? replaceLines(before, swap) : { text: before, keys: [] as string[] };
+  if (swapped.keys.length) await writeFile(target, swapped.text);
+  const text = swapped.text;
   const keys = Object.keys(vars)
     .filter((k) => teamKeyOk(k) && typeof vars[k] === 'string' && teamValueOk(vars[k]!) && !have.has(k))
     .sort()
     .slice(0, MAX_TEAM_ENV_KEYS);
-  if (!keys.length) return [];
+  if (!keys.length) return swapped.keys;
   // A name of the teammate's own choosing goes in a comment: one line, nothing that ends it.
   const who = from.replace(/[\r\n\0]/g, ' ').slice(0, 80);
   const lines = `# From ${who} through Beluga, ${now.toISOString().slice(0, 10)}\n${keys.map((k) => `${k}=${vars[k]}`).join('\n')}\n`;
   if (st) {
     await appendFile(target, `${text && !text.endsWith('\n') ? '\n' : ''}${text ? '\n' : ''}${lines}`);
-    return keys;
+    return [...swapped.keys, ...keys].sort();
   }
   // 'wx': never over a file (or a link) made meanwhile.
   const handle = await open(target, 'wx', 0o600).catch(() => undefined);

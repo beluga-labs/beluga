@@ -697,6 +697,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `team.answerKnock` | ✓ the knock's card in the worktree's chat (Let In as Editor, Let In as Viewer; ••• › Not Now) and the bell's row; the phone's card (Let In as Editor / Not Now / Let In as Viewer) |
 | `team.envDecide` | ✓ a teamed project's page › Environment: the teammate, the key names their Mac lacks (hover for every name), Send Once, Don't Send, ••• › Always for This Team; the bell's row; the phone's card (Send Once / Don't Send / Always for This Team) |
 | `team.envForget` | ✓ a teamed project's page › Environment › Teammates get keys they lack from yours without asking › Ask Each Time |
+| `team.envShare` | ✓ a teamed project's Environment settings: a key's mark › Share Yours with the Team; the team bar's Share N With the Team, ••• › Share Your Changes / Share N Only You Have |
+| `team.envFetch` | ✓ a teamed project's Environment settings: a key's mark › Use bob's; the team bar's Fetch N / Use Newer (N) |
+| `team.envUse` | ✓ a teammate's share: Use Them on the project page's Environment, in the strip above each of its worktrees' chats, the bell's row; the phone's card (Use Them / Not Now) |
+| `team.envSkip` | ✓ the same rows' Not Now; the phone's card |
+| `team.envRefresh` | ✓ opening a teamed project's Environment settings (no control of its own) |
 | `team.befriend` | ✓ the team badge on a project's row › its card › Add Friend beside someone on the team who isn't a friend (BLG-510); and Tasks › the faces beside Active and Backlog › someone › their card › Add Friend (BLG-906); they Accept like any friend request |
 | `team.leave` | ✓ project ••• › Leave Team with Ata (Leave Team with several teammates: off it for everyone, BLG-510) |
 | `plans.create` | ✓ Plans › New Plan (a goal; the agent plans in a conversation of its own in the project's main folder; How it runs › Autopilot › Never wait for me is Full Autopilot, BLG-981; Agents says “Planned, built and checked by …”, its Mix Agents a picker per part, BLG-982); the phone's Ask › a project › Plan (1.5); Your Mac's `start_plan` (quietly) |

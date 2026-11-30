@@ -16,9 +16,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  * its page; he lets you in as an editor), and knocks on your worktree doing "Idempotent webhook
  * retries" (its card in that worktree's chat, the bell).
  *
- * The team's env (BLG-1071): bob's api has a SENTRY_DSN in its .env and lacks the rest, so his Mac
- * asks yours for keys your bob-api has (an ask on its page, the bell), and yours asks his for the
- * DSN (Asked bob…): he sends it after a few seconds.
+ * The team's env (BLG-1071): bob's api has a SENTRY_DSN, the same DATABASE_URL and his own
+ * STRIPE_KEY, so his Mac asks yours for the keys it lacks (an ask on its page, the bell), yours asks
+ * his for the DSN (Asked bob…, he sends it after a few seconds), and he shares his STRIPE_KEY with
+ * the team (a share: Use Them).
  */
 
 const PROJECT = 'pb-demo';
@@ -38,7 +39,7 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
   const team = new TeamBoards({ store, mesh: bob, dir: null, repoOf: async (id) => (id === PROJECT ? demoRepo('bob-api') : undefined) });
   const root = `${dir}/api`;
   mkdirSync(root, { recursive: true });
-  writeFileSync(`${root}/.env`, 'SENTRY_DSN=https://demo@o1.ingest.sentry.io/42\n');
+  writeFileSync(`${root}/.env`, 'SENTRY_DSN=https://demo@o1.ingest.sentry.io/42\nDATABASE_URL=postgres://localhost/api\nSTRIPE_KEY=sk_test_bob_456\n');
   let kept: Record<string, string> = {};
   const env = new TeamEnv(team, { root: () => root, projectName: () => 'api', kept: { vars: () => kept, add: (_id, vars) => ((kept = { ...kept, ...vars }), Object.keys(vars).length) }, dir: null, retellMs: 5_000 });
   team.use(env);
@@ -55,6 +56,7 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
   let asked = false;
   let working = false;
   let knocked = false;
+  let shared = false;
   const answered = new Set<string>();
   const step = (): void => {
     const st = store.getState();
@@ -75,6 +77,11 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
     if (yours && !knocked && st.team.working[yours.id]?.some((p) => p.peerId === meId)) {
       knocked = true;
       later(1500, () => knocks.knock(yours.id, meId, 'I wrote the Stripe client, happy to pair on retries'));
+    }
+    // He shares his STRIPE_KEY with the team once you're one.
+    if (!shared) {
+      shared = true;
+      later(3000, () => void env.share(PROJECT, [{ path: '.env', key: 'STRIPE_KEY' }]).catch(() => undefined));
     }
     // Your Mac asks his for the env it lacks: he sends it after a few seconds.
     for (const a of st.team.envAsks ?? [])

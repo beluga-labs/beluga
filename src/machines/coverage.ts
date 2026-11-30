@@ -566,6 +566,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   // A teammate's ask for that computer's env (BLG-1071): you answer it there as you would a knock.
   'team.envDecide': 'drive',
   'team.envForget': 'drive',
+  'team.envShare': 'drive',
+  'team.envFetch': 'drive',
+  'team.envUse': 'drive',
+  'team.envSkip': 'drive',
+  'team.envRefresh': 'drive',
   // ---- triage
   'triage.settle': 'drive',
   'triage.unsettle': 'drive',
