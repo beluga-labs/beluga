@@ -13,7 +13,7 @@ import { type FlowStep, MILESTONE_STATE, branchFlow, milestoneNowWords, taskWord
 import { LiveDot, TaskChatMark, TaskStateIcon, TonePill } from './marks.js';
 import { openDecision } from './plan-ask-model.js';
 import { PlanFeed } from './PlanFeed.js';
-import { useCardClock, useCheckerChat, useClock, usePlanActions, usePlanOnGitHub } from './use-plans.js';
+import { useCardClock, useCheckerChat, useClock, usePlanActions, usePlanDone } from './use-plans.js';
 import { useStartWith } from '../components/agent-options.js';
 import { SplitButton } from '../components/SplitButton.js';
 import { useMyAgent } from '../lib/agent-words.js';
@@ -139,7 +139,7 @@ const FLOW_STATE: Record<FlowStep['state'], string> = { done: 'Done', active: 'N
 /** main ← the pull request ← the plan's branch ← each milestone, with where each stands. */
 function BranchFlow({ view }: { view: PlanView }) {
   const projects = useApp((s) => s.projects);
-  const steps = branchFlow(view, (id) => projects.find((x) => x.id === id)?.name, usePlanOnGitHub(view.plan.projectId));
+  const steps = branchFlow(view, (id) => projects.find((x) => x.id === id)?.name, usePlanDone(view.plan.projectId));
   return (
     <ol className={p.flow} aria-label="Where the work goes">
       {steps.map((s) => (
