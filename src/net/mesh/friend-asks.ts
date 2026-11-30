@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Bucket } from './link.js';
+import { type WaitingAsks, waitingUntil } from './waiting-asks.js';
 
 /**
  * Friend requests over the network itself (BLG-1041, BLG-1042), beside the room's (core/friend-offers.ts).
@@ -14,6 +15,9 @@ import { Bucket } from './link.js';
  *   then goes to that friend (`fr_pass`), who passes it on to them (`fr_ask` with `for`): only to
  *   their own friend, from their own friend, and only to someone who may be found.
  * - **Not now** (`fr_no`) tells the sender, so their Asked doesn't hang on; passed back the same way.
+ * - **Someone in your channel who's offline** (BLG-1080): the request waits on your Mac
+ *   (waiting-asks.ts) and goes straight to them, as above, the next time your Macs link and theirs
+ *   says it takes friend requests. Never through anyone else's Mac.
  *
  * What's pure (matching, merging, budgets) is here; the frames go through mesh.ts.
  */
@@ -148,6 +152,10 @@ export type AskFrame =
 export interface AskDeps {
   /** Send a frame on a link that's up now; false when they aren't linked. */
   send(peerId: string, frame: AskFrame): boolean;
+  /** Linked now, and their Beluga takes friend requests (or hasn't said what it does yet). */
+  canAsk(peerId: string): boolean;
+  /** You share a channel, so your Macs link whenever both are online: a request can wait for that. */
+  reachable(peerId: string): boolean;
   isFriend(peerId: string): boolean;
   friends(): ReadonlyArray<{ readonly peerId: string; readonly name: string }>;
   /** Linked friends whose Beluga does this. */
@@ -163,6 +171,14 @@ export interface AskDeps {
   onAsk(ask: FriendAsk): void;
   /** Whoever you asked said not now. */
   onNo(peerId: string): void;
+  /** A request that waited went out (BLG-1080): it lasts until `expiresAt` now. */
+  onSent(peerId: string, expiresAt: number): void;
+}
+
+/** A request you made: sent now, or (`waiting`) kept until you're both online. */
+export interface Asked {
+  readonly expiresAt: number;
+  readonly waiting?: true;
 }
 
 /** Friend requests over the network: asking, finding, passing on, and saying not now. */
@@ -172,19 +188,68 @@ export class FriendAsks {
   /** This Mac answers friends' searches (a setting). */
   answering = true;
 
-  constructor(private readonly deps: AskDeps) {}
+  /** Requests being sent now, so a second hello doesn't send one twice. */
+  private readonly sending = new Set<string>();
 
-  /** Ask someone you're linked with (you share a channel) to be friends: → when it runs out. */
-  async ask(peerId: string): Promise<{ expiresAt: number }> {
+  constructor(
+    private readonly deps: AskDeps,
+    private readonly waiting: WaitingAsks,
+  ) {}
+
+  /**
+   * Ask someone you share a channel with to be friends: → when it runs out. Offline (or on a
+   * Beluga too old to take it), it waits here and goes the next time you're both online.
+   */
+  async ask(peerId: string): Promise<Asked> {
     const { deps } = this;
     if (peerId === deps.self) throw new Error('That’s you');
     if (deps.isFriend(peerId)) throw new Error(`${deps.nameOf(peerId)} is already your friend`);
-    const invite = await deps.invite(peerId);
-    if (!deps.send(peerId, { t: 'fr_ask', link: invite.link, exp: invite.expiresAt })) {
-      await deps.cancel(invite.id).catch(() => undefined);
-      throw new Error(`${deps.nameOf(peerId)} isn’t online right now. Try again once they are, or send them a friend link`);
+    if (deps.canAsk(peerId)) {
+      const sent = await this.sendAsk(peerId);
+      if (sent) return { expiresAt: sent };
     }
-    return { expiresAt: invite.expiresAt };
+    if (!deps.reachable(peerId)) throw new Error(`${deps.nameOf(peerId)} isn’t online right now. Try again once they are, or send them a friend link`);
+    const kept = this.waiting.add(peerId, deps.nameOf(peerId));
+    return { expiresAt: waitingUntil(kept), waiting: true };
+  }
+
+  /** Requests still waiting for their person to come online. */
+  pending(): ReadonlyArray<{ readonly peerId: string; readonly name: string; readonly since: number; readonly expiresAt: number }> {
+    return this.waiting
+      .all()
+      .filter((w) => !this.deps.isFriend(w.peerId))
+      .map((w) => ({ ...w, expiresAt: waitingUntil(w) }));
+  }
+
+  /** A waiting request is no longer wanted (you're friends now, or they said not now). */
+  forget(peerId: string): void {
+    this.waiting.drop(peerId);
+  }
+
+  /** Their Mac said hello: send what waited for them, if it can go now. */
+  async flush(peerId: string): Promise<void> {
+    const { deps } = this;
+    if (!this.waiting.get(peerId) || this.sending.has(peerId)) return;
+    if (deps.isFriend(peerId)) return this.waiting.drop(peerId);
+    if (!deps.canAsk(peerId)) return;
+    const sent = await this.sendAsk(peerId);
+    if (!sent) return;
+    this.waiting.drop(peerId);
+    deps.onSent(peerId, sent);
+  }
+
+  /** A fresh one-time invitation, straight to them: → when it runs out, or undefined if the link went. */
+  private async sendAsk(peerId: string): Promise<number | undefined> {
+    const { deps } = this;
+    this.sending.add(peerId);
+    try {
+      const invite = await deps.invite(peerId);
+      if (deps.send(peerId, { t: 'fr_ask', link: invite.link, exp: invite.expiresAt })) return invite.expiresAt;
+      await deps.cancel(invite.id).catch(() => undefined);
+      return undefined;
+    } finally {
+      this.sending.delete(peerId);
+    }
   }
 
   /** Ask a friend of a friend, passed on by that friend (`via`): → when it runs out. */
@@ -238,7 +303,11 @@ export class FriendAsks {
           if (deps.isFriend(from) && deps.isFriend(m.to)) deps.send(m.to, { t: 'fr_no', of: from });
           return;
         }
-        deps.onNo(m.of && deps.isFriend(from) ? m.of : from);
+        {
+          const who = m.of && deps.isFriend(from) ? m.of : from;
+          this.waiting.drop(who);
+          deps.onNo(who);
+        }
         return;
       case 'fr_find': {
         if (!this.answering || !deps.isFriend(from) || !this.budgets.find(from)) return;

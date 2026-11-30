@@ -495,7 +495,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.friends.list` | ✓ sidebar Friends, the one people list (presence dots, notes, unread, relayed link; a friend in your room also shows their agent on and Following there) |
 | `network.friends.addFromRoom` | ✓ sidebar Friends › Not friends yet › Add as friend (people in your room who aren't friends; never guests); the room card's Add as Friend; after joining a room by link, “Add <host> as a friend?” |
 | `network.friends.answerOffer` | ✓ sidebar Friends › “kay wants to add you as a friend” › Accept / Not Now (right-click); the phone: a NeedsYou item with Accept / Not now |
-| `network.friends.ask` | ✓ a non-friend's profile card (a channel's members, names in chats) › Add Friend (BLG-1041); the room card's Add as Friend goes the room's way |
+| `network.friends.ask` | ✓ a non-friend's profile card (a channel's members, names in chats) › Add Friend (BLG-1041); a channel's member list › someone's ••• › Add Friend, which waits until you're both online when they're offline (BLG-1080); the room card's Add as Friend goes the room's way |
 | `network.friends.search` | ✓ Add a Friend sheet › Find Friends of Friends (type two letters or more, BLG-1042) |
 | `network.friends.askThrough` | ✓ Add a Friend sheet › Find Friends of Friends › a person › Add Friend (passed on by your mutual friend) |
 | `network.friends.invite` | ✓ Add a Friend sheet › Create Invitation (code, link, QR, expiry) |

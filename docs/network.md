@@ -239,11 +239,18 @@ side), `src/core/friend-offers.ts` (keeping and answering requests, whichever wa
 
 **Anyone whose name you can click.** A name or avatar of someone who isn't your friend yet opens their
 card (`PersonButton`) with one action, Add Friend: in a channel's members, on a chat message, in a task's
-activity and its "working on it" faces. How it travels depends on how you know them:
+activity and its "working on it" faces. The channel's member list (the people button in its header) has it
+too, in each non-friend's ••• menu, where a friend's says Message (BLG-1080). How it travels depends on how
+you know them:
 
 - in your room: the room's way, as above;
 - in a channel you share: `network.friends.ask` sends a one-time invitation only they may use straight
-  over your link (`fr_ask`). It needs them online; otherwise it says so;
+  over your link (`fr_ask`). **Offline, it waits** (BLG-1080): kept on your Mac
+  (`src/net/mesh/waiting-asks.ts`, `friend-asks-waiting.json`, up to 14 days) and shown as Asked, it goes
+  the next time your Macs link and theirs says in its hello that it takes friend requests (`friend.ask`),
+  with an invitation made right then, so the wait never hands them a link that already ran out. Never
+  through anyone else's Mac. Not Now from them, or becoming friends, lets it go. Someone you share no
+  channel with can't be reached that way, and it says so;
 - on a team you're on: `team.befriend`, passed along the team (BLG-510).
 
 Whichever way, they get the same request: a row in Friends and a NeedsYou item on the phone, with a

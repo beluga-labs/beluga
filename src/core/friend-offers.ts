@@ -115,18 +115,19 @@ export function friendOfferDeclined(store: Store, peerId: string): void {
 }
 
 /**
- * Ask anyone to be friends (BLG-1041): someone in your room over the room, else someone your Mac is
- * linked with (you share a channel) over the network. → their name.
+ * Ask anyone to be friends (BLG-1041): someone in your room over the room, else someone you share a
+ * channel with over the network, at once or (`waiting`, BLG-1080) the next time you're both online.
+ * → their name.
  */
-export async function askFriend(host: OfferHost, mesh: Pick<Mesh, 'createInvite' | 'cancelInvite' | 'asks' | 'nameFor'>, peerId: string): Promise<{ name: string }> {
+export async function askFriend(host: OfferHost, mesh: Pick<Mesh, 'createInvite' | 'cancelInvite' | 'asks' | 'nameFor'>, peerId: string): Promise<{ name: string; waiting?: true }> {
   const state = host.store.getState();
   const inRoom = state.peers.some((p) => p.peerId === peerId && !p.guest) && !state.guests[peerId];
   if (inRoom) return sendFriendOffer(host, mesh, peerId);
   const name = mesh.nameFor(peerId);
   if (isFriend(host.store, peerId)) throw new Error(`${name} is already your friend`);
-  const { expiresAt } = await mesh.asks.ask(peerId);
-  host.store.dispatch({ type: 'net_offer', offer: { peerId, name: name.slice(0, 64), dir: 'out', at: Date.now(), expiresAt } });
-  return { name };
+  const { expiresAt, waiting } = await mesh.asks.ask(peerId);
+  host.store.dispatch({ type: 'net_offer', offer: { peerId, name: name.slice(0, 64), dir: 'out', at: Date.now(), expiresAt, ...(waiting ? { waiting } : {}) } });
+  return { name, ...(waiting ? { waiting } : {}) };
 }
 
 /** Ask a friend of a friend, passed on by that friend (BLG-1042). → their name. */

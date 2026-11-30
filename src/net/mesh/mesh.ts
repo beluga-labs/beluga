@@ -11,6 +11,7 @@ import { type Reaction, type ReactionEvent, reactionChange, reactionsOf } from '
 import { reactNote, splitReactions } from './groups/reactions.js';
 import { type BelugaInfo, FIND_FEATURES, type Feature, MESH_FEATURES } from './features.js';
 import { type FriendAsk, FriendAsks } from './friend-asks.js';
+import { WaitingAsks } from './waiting-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { readJson, writeJson } from './files.js';
 import { FriendBook } from './friends.js';
@@ -98,6 +99,8 @@ interface MeshEvents {
   friendAsk: [FriendAsk];
   /** Someone you asked to be friends said not now. */
   friendNo: [string];
+  /** A friend request that waited for them to come online went out (BLG-1080): it lasts until then. */
+  friendAskSent: [{ readonly peerId: string; readonly expiresAt: number }];
 }
 
 /** The frames chat files travel in. */
@@ -202,6 +205,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
         link.send(frame);
         return true;
       },
+      canAsk: (peerId) => {
+        const can = this.theirBeluga.get(peerId)?.can;
+        return this.links.get(peerId)?.isOpen === true && (!can || can.includes('friend.ask'));
+      },
+      reachable: (peerId) => this.wanted.has(peerId),
       isFriend: (peerId) => this.friends.has(peerId),
       friends: () => this.friends.all().map((f) => ({ peerId: f.peerId, name: f.name })),
       linkedFriendsWith: (feature) => this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes(feature)),
@@ -213,7 +221,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
       cancel: (id) => this.cancelInvite(id),
       onAsk: (ask) => this.emit('friendAsk', ask),
       onNo: (peerId) => this.emit('friendNo', peerId),
-    });
+      onSent: (peerId, expiresAt) => this.emit('friendAskSent', { peerId, expiresAt }),
+    }, new WaitingAsks(this.file('friend-asks-waiting.json')));
     const contacts: Contacts = {
       byAddress: (address) => this.byAddress.get(address),
       addressOf: (peerId) => this.allowed.get(peerId)?.card.address,
@@ -951,6 +960,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.helloNames.set(from, msg.name);
         this.takePresence(from, msg.presence, msg.pat);
         this.avatars.announce(from, msg.avatar);
+        // A friend request that waited for them goes now that their Mac said what it takes (BLG-1080).
+        void this.asks.flush(from).catch((err: unknown) => blackbox.record('error', `a waiting friend request to ${this.nameFor(from)} didn't go: ${err instanceof Error ? err.message : String(err)}`));
         if (msg.avatar && !this.avatars.has(msg.avatar) && this.avatarAsked.get(from) !== msg.avatar) {
           this.avatarAsked.set(from, msg.avatar);
           link.send({ t: 'av_get', sha: msg.avatar });

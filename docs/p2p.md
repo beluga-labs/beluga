@@ -74,6 +74,9 @@ channel you share). A request carries a one-time invitation only its receiver ma
 pairs the two Macs over the DHT like any invitation, so a friend who passes a request on can't pose as
 the sender. Finding friends of friends asks only your friends' Macs, and each answers with names and ids
 of its own friends who said they may be found, for a query of at least two letters, at most 8 people.
+A request to someone in your channel who's offline waits on your Mac (`waiting-asks.ts`, BLG-1080) and
+goes straight to them over your own link the next time both Macs are online: it's never stored on, or
+passed through, a third Mac.
 
 ## NAT traversal limits
 
