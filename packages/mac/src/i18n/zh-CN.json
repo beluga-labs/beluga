@@ -12835,7 +12835,6 @@
  "Send a copy of “{0}”": "发送“{0}”的副本",
  "Their agent carries on with it on their computer. You can follow along.": "对方的智能体在对方电脑上继续，你可以跟进。",
  "Send to {0}": "发送给 {0}",
- "Checking their Mac…": "正在检查对方的 Mac…",
  "They get the latest branch, this chat and a handoff note.": "对方会收到最新的分支、这段聊天和一份交接说明。",
  "No one to send it to yet. Add a friend, or have someone join your room with their agent.": "还没有可以发送的人。添加一位朋友，或请带着智能体的人加入你的房间。",
  "More sharing options": "更多共享选项",
@@ -12843,5 +12842,6 @@
  "What Forks Bring…": "复刻带上什么…",
  "Turn on the Beluga network in Settings to share with friends.": "在设置中打开 Beluga 网络，即可与朋友共享。",
  "No friends yet.": "还没有朋友。",
- "whole project": "整个项目"
+ "whole project": "整个项目",
+ "Checking {0}’s Mac…": "正在检查 {0} 的 Mac…"
 }

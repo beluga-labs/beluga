@@ -88,23 +88,28 @@ test('Hand off lives in Share: Send a Copy is the sheet’s other page, one pick
   await expect(page.getByRole('option', { name: /Hand Off to Someone/ })).toHaveCount(0);
   await page.getByRole('option', { name: /Send Someone a Copy/ }).click();
   const send = page.getByRole('dialog', { name: /^Send a copy of “webhook-retries”/ });
-  const button = send.getByRole('button', { name: /^Send/ });
+  const button = send.getByRole('button', { name: /^Send|^Checking/ });
   await expect(button).toBeDisabled();
   // Who can get the copy: the room's people with their agent, and friends, each saying which.
   const choices = send.getByRole('radiogroup', { name: 'Send a copy to' });
+  // Everyone's Mac is asked as the page opens: the demo's bob in the room doesn't take work from
+  // friends, so his row says so and can't be picked.
   const inRoom = choices.getByRole('radio', { name: /^bob/ }).first();
-  await expect(inRoom).toContainText('In your room');
-  await inRoom.click();
-  // Their Beluga is asked first whether it could take it: the demo's bob doesn't take work from friends.
   await expect(inRoom).toContainText('bob has turned off work from friends');
-  await expect(button).toBeDisabled();
+  await expect(inRoom).toBeDisabled();
   if (shots) await send.screenshot({ path: `${shots}/07-send-cannot.png` });
-  // bob the friend, over the network: no answer from the demo's network, so it goes ahead as before.
+  // bob the friend, over the network: the demo's network doesn't answer, so the button says it's
+  // still asking (never a grey Send with no reason), then it goes ahead as before.
   const friend = choices.getByRole('radio', { name: /^bob/ }).nth(1);
   await expect(friend).toContainText('Friend');
   await friend.click();
   await expect(friend).toHaveAttribute('aria-checked', 'true');
-  await expect(send.getByRole('button', { name: 'Send to bob' })).toBeEnabled();
+  const asking = send.getByRole('button', { name: 'Checking bob’s Mac…' });
+  if (await asking.isVisible()) {
+    await expect(asking).toBeDisabled();
+    if (shots) await send.screenshot({ path: `${shots}/07-send-asking.png` });
+  }
+  await expect(send.getByRole('button', { name: 'Send to bob' })).toBeEnabled({ timeout: 15_000 });
   if (shots) {
     await send.screenshot({ path: `${shots}/07-send-light.png` });
     await page.emulateMedia({ colorScheme: 'dark' });
