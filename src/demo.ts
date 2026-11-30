@@ -375,3 +375,41 @@ export function seedDemoContext(store: Store, tries = 40): void {
     store.dispatch({ type: 'agent_event', owner: store.getState().selfId, requestId: `demo-context-${ws.id}`, requester: store.getState().selfId, event: 'context', text: JSON.stringify({ used, window: 200_000 }), ts: Date.now(), channel: `ws:${ws.id}` });
   }
 }
+
+/** BELUGA_DEMO_SCENE=team-plan: a teammate's plan shared with you in bob-api (read-only; its owner approves it). */
+export function seedDemoTeamPlan(store: Store, tries = 40): void {
+  if (belugaEnv('DEMO_SCENE') !== 'team-plan') return;
+  const project = store.getState().projects.find((p) => p.name === 'bob-api');
+  if (!project) {
+    if (tries > 0) setTimeout(() => seedDemoTeamPlan(store, tries - 1), 250).unref();
+    return;
+  }
+  const task = (id: string, title: string, goal: string, blockedBy: readonly string[] = []) => ({ id, title, goal, acceptance: [], blockedBy });
+  const plan = {
+    owner: 'demo-teammate-ata',
+    ownerName: 'ata',
+    id: 'demo-shared-plan',
+    projectId: project.id,
+    title: 'Rate limits for the public API',
+    rev: 2,
+    status: 'active' as const,
+    updatedAt: Date.now() - 3_600_000,
+    reviews: [{ id: 'demo-review-1', by: 'demo-teammate-sam', name: 'sam', kind: 'comment' as const, text: 'Per key or per IP? Per key reads fairer to me.', at: Date.now() - 1_800_000, rev: 2 }],
+    body: {
+      title: 'Rate limits for the public API',
+      goal: 'Stop abuse of the public API without slowing down paying customers.',
+      milestones: [
+        { id: 'm1', title: 'Count calls', criteria: ['Every call is counted per API key'], tasks: [task('t1', 'Redis counter', 'A sliding window per key'), task('t2', 'Middleware', 'Count each call before the handler runs', ['t1'])] },
+        { id: 'm2', title: 'Limit and tell', criteria: ['429 after the limit, with Retry-After'], dependsOn: ['m1'], tasks: [task('t3', 'Return 429', 'With a Retry-After header', ['t2']), task('t4', 'Limits per plan', 'Free, Pro and Team get their own limits', ['t2'])] },
+        { id: 'm3', title: 'Show usage', criteria: ['Customers see their usage'], dependsOn: ['m2'], tasks: [task('t5', 'Usage page', 'Calls today against the limit', ['t3'])] },
+      ],
+    },
+  };
+  // The team service publishes its own state as it starts: put the plan back whenever it's dropped.
+  const seed = (): void => {
+    const team = store.getState().team;
+    if (!team.plans.some((x) => x.id === plan.id)) store.dispatch({ type: 'team_state', state: { ...team, plans: [...team.plans, plan] } });
+  };
+  seed();
+  store.subscribe(seed);
+}

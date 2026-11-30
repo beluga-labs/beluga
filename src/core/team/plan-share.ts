@@ -184,7 +184,7 @@ export class TeamPlans implements TeamPart {
     };
     this.save();
     this.team.publish();
-    if (!before) this.team.deps.notify?.({ kind: 'needsYou', tag: 'plan', title: `${ownerName} shared the plan “${clean(p.title)}” with you`, body: 'Read it, comment, suggest changes or approve.', need: `team-plan:${link.peerId}:${p.id}`, key: `team-plan:${link.peerId}:${p.id}` });
+    if (!before) this.team.deps.notify?.({ kind: 'needsYou', tag: 'plan', title: `${ownerName} shared the plan “${clean(p.title)}” with you`, body: 'Read it, comment or suggest changes. Its owner approves it.', need: `team-plan:${link.peerId}:${p.id}`, key: `team-plan:${link.peerId}:${p.id}` });
   }
 
   private forget(owner: string, id: string): void {

@@ -37,6 +37,7 @@ export function PlansView() {
   const project = projectToShow(board, projects, view.kind === 'plans' ? view.projectId : undefined, prefs.project);
   const here = projects.find((x) => x.id === project);
   const plans = plansOf(state, project);
+  const shared = useApp((s) => s.team.plans.some((x) => x.projectId === project));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -75,30 +76,40 @@ export function PlansView() {
           New Plan
         </Button>
       </div>
-      {plans.length ? (
-        <ul className={p.rows} aria-label="Plans">
-          {plans.map((plan) => (
-            <PlanRow key={plan.id} plan={plan} />
-          ))}
-        </ul>
-      ) : (
-        <Empty
-          icon="flag"
-          mark={<ProjectIcon id={here.id} name={here.name} size={28} />}
-          title={`No plans in ${here.name} yet`}
-          detail="Say what you want built. Your agent reads the code and cuts it into milestones and tasks that run side by side, each with what proves it’s done. You talk it through; nothing reaches the board until you approve."
-          action={
-            <EmptyActions>
-              <Button size="small" variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_plan', projectId: here.id })}>
-                {`Plan in ${here.name}`}
-              </Button>
-            </EmptyActions>
-          }
-        />
-      )}
-      <SharedPlansList projectId={here.id} />
-      {/* The same project's plans on your computers (BLG-785). */}
-      <RemotePlans project={here.name} />
+      <div className={v.body}>
+        {plans.length ? (
+          <ul className={p.rows} aria-label="Plans">
+            {plans.map((plan) => (
+              <PlanRow key={plan.id} plan={plan} />
+            ))}
+          </ul>
+        ) : shared ? (
+          // Teammates' plans are here: a short line instead of the big empty state, so theirs sit up top.
+          <div className={v.noneYet}>
+            <span>No plans of yours in {here.name} yet.</span>
+            <Button size="small" icon="plus" onClick={() => openSheet({ kind: 'new_plan', projectId: here.id })}>
+              New Plan
+            </Button>
+          </div>
+        ) : (
+          <Empty
+            icon="flag"
+            mark={<ProjectIcon id={here.id} name={here.name} size={28} />}
+            title={`No plans in ${here.name} yet`}
+            detail="Say what you want built. Your agent reads the code and cuts it into milestones and tasks that run side by side, each with what proves it’s done. You talk it through; nothing reaches the board until you approve."
+            action={
+              <EmptyActions>
+                <Button size="small" variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_plan', projectId: here.id })}>
+                  {`Plan in ${here.name}`}
+                </Button>
+              </EmptyActions>
+            }
+          />
+        )}
+        <SharedPlansList projectId={here.id} />
+        {/* The same project's plans on your computers (BLG-785). */}
+        <RemotePlans project={here.name} />
+      </div>
     </div>
   );
 }
