@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { belugaHome } from '../../home.js';
 import type { Action, Store } from '../../store.js';
 import type { Board, IssuePatch } from '../board.js';
-import { type Actor, BRIEF_SECTIONS, type Issue, PROVIDER_INFO, type ProjectSync, SYNC_PROVIDERS, type SyncErrorCode, type SyncProvider, isArchived, isOpen } from '../model.js';
+import { type Actor, BRIEF_SECTIONS, type Issue, PROVIDER_INFO, boardOf, type ProjectSync, SYNC_PROVIDERS, type SyncErrorCode, type SyncProvider, isArchived, isOpen } from '../model.js';
 import { SYNCED, type SyncedField, fieldsOf, markdownToBrief, printsOf } from './fields.js';
 import { JiraProvider, type JiraOptions, jiraKeyProblem } from './jira.js';
 import { LinearProvider, type LinearOptions, linearKeyProblem } from './linear.js';
@@ -59,6 +59,12 @@ export interface SyncTeam {
   onChange(fn: (c: { readonly issue: Issue; readonly won: Readonly<Record<string, unknown>> }) => void): void;
 }
 
+/** The number in a tracker's key ("ENG-12": 12). */
+export function trackerNumber(key: string): number | undefined {
+  const n = Number(/-(\d{1,9})$/.exec(key)?.[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
 const isLinkWord = (t: TeamTracker | undefined): t is Extract<TeamTracker, { id: string }> => Boolean(t && 'id' in t);
 
 const ErrorSchema = z.object({ code: z.enum(['auth', 'offline', 'rate_limited', 'remote', 'unknown']), message: z.string(), at: z.number() });
@@ -77,6 +83,8 @@ const EntrySchema = z.object({
   cursor: z.number().optional(),
   syncedAt: z.number().optional(),
   error: ErrorSchema.optional(),
+  /** The board's keys were set to start like the tracker's (its team key), once after connecting. */
+  keys: z.boolean().optional(),
 });
 type Entry = z.infer<typeof EntrySchema>;
 
@@ -321,6 +329,7 @@ export class TaskSync {
       // Teammates' links first (a teammate's Mac may have linked or sent these already).
       this.adoptTeamLinks(projectId, start.provider, start.teamId);
       this.settleTwins(projectId, start.provider);
+      if (!start.keys) this.followPrefix(projectId, start);
       const pulled = await provider.changed(start.teamId, start.cursor === undefined ? undefined : start.cursor - OVERLAP_MS);
       const seen = new Set<string>();
       // New there: brought over first, so parents are here before their sub-tasks look for them.
@@ -351,6 +360,8 @@ export class TaskSync {
         await this.eachAsync(counts, () => this.merge(provider, start, issue, undefined, counts));
         await this.progress(projectId, step++);
       }
+      // Every linked task called what the tracker calls it (RAT-163 here as there).
+      this.matchKeys(projectId, start);
       if (counts.failed) error = { code: 'remote', message: `${counts.failed === 1 ? 'A task' : `${counts.failed} tasks`} couldn’t be synced. Beluga tries again next time.`, at: this.now() };
     } catch (err) {
       const e = err instanceof SyncError ? err : new SyncError('unknown');
@@ -378,6 +389,44 @@ export class TaskSync {
     this.soon.set(projectId, t);
   }
 
+  // ------------------------------------------------------------------ one key on both sides
+
+  /**
+   * Once after connecting: the board's new keys start like the tracker's (RAT, the Linear team's or
+   * Jira project's key), so a task made here reads like one made there. Tasks keep the keys they
+   * have; one already taken by another board, or one keys here can't be (Jira's longer than ten,
+   * with an underscore), leaves the board's own.
+   */
+  private followPrefix(projectId: string, e: Entry): void {
+    try {
+      if (/^[A-Z][A-Z0-9]{1,9}$/.test(e.teamKey) && this.deps.board.keysFor(projectId).prefix !== e.teamKey) this.deps.board.setPrefix(projectId, e.teamKey, 10);
+    } catch {
+      // Another board's keys start with it: this board keeps its own; numbers still match.
+    }
+    const now = this.data.projects[projectId];
+    if (now) this.put(projectId, { ...now, keys: true });
+  }
+
+  /**
+   * A linked task takes its issue's number there (RAT-163 here as in Linear; its old key stays an
+   * alias, so links to it still open it). A task here holding that number and not linked to it
+   * makes way for it. Only on the repo's own board (a board of several repos numbers its own way).
+   */
+  private matchKeys(projectId: string, e: Entry): void {
+    const board = this.deps.board;
+    const { prefix } = board.keysFor(projectId);
+    for (const issue of board.list()) {
+      if (issue.projectId !== projectId || boardOf(issue) !== projectId || issue.link?.provider !== e.provider) continue;
+      const n = trackerNumber(issue.link.key);
+      if (!n || issue.key === `${prefix}-${n}`) continue;
+      const holder = board.holderOf(issue.id, n);
+      // Two linked to the same number there (an issue moved between teams, not synced again yet): left as they are.
+      if (holder?.link?.provider === e.provider && trackerNumber(holder.link.key) === n) continue;
+      if (holder) board.renumber(holder.id, board.nextNumber(holder.id));
+      board.renumber(issue.id, n);
+    }
+  }
+
   // ------------------------------------------------------------------ a team board (several Macs syncing it)
 
   /** Sync on a team board: links come from teammates, and a task new there goes through a claim. */
@@ -394,6 +443,7 @@ export class TaskSync {
       if (e && e.provider !== word.provider) return;
       this.adoptTeamLinks(issue.projectId, word.provider, e?.teamId);
       this.settleTwins(issue.projectId, word.provider);
+      if (e) this.matchKeys(issue.projectId, e);
       this.publish(issue.projectId);
     });
   }

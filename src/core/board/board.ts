@@ -158,7 +158,8 @@ const BoardShape = z.object({
     .record(
       z.string(),
       z.object({
-        prefix: z.string().min(1).max(8),
+        // Up to 10: a Jira project's key (sync makes it the board's, BLG-1082).
+        prefix: z.string().min(1).max(10),
         next: z.number().int().positive(),
         // A label that doesn't read any more is left out, not the board.
         labels: z.array(z.unknown()).optional().transform((list) => list?.flatMap((l) => { const r = SavedLabel.safeParse(l); return r.success ? [r.data as LabelDef] : []; })),
@@ -1133,9 +1134,9 @@ export class Board {
     this.save();
   }
 
-  /** Keys start with this from now on (tasks keep the keys they have). */
-  setPrefix(projectId: string, prefix: string): void {
-    const clean = this.freePrefix(prefix, projectId);
+  /** Keys start with this from now on (tasks keep the keys they have). `upTo`: longer, as a tracker's own key (a Jira project's) may be. */
+  setPrefix(projectId: string, prefix: string, upTo = 6): void {
+    const clean = this.freePrefix(prefix, projectId, upTo);
     const project = this.projectFor(projectId);
     this.projects = { ...this.projects, [projectId]: { ...project, prefix: clean } };
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
@@ -1300,9 +1301,9 @@ export class Board {
   }
 
   /** A prefix as keys write it, free for this board: no other board has it, and no other board's tasks still use it. */
-  private freePrefix(prefix: string, boardId?: string): string {
-    const clean = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    if (clean.length < 2) throw new Error('A prefix is 2 to 6 letters or digits');
+  private freePrefix(prefix: string, boardId?: string, upTo = 6): string {
+    const clean = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, upTo);
+    if (clean.length < 2) throw new Error(`A prefix is 2 to ${upTo} letters or digits`);
     if (Object.entries(this.projects).some(([id, p]) => id !== boardId && p.prefix === clean) || this.issues.some((i) => boardOf(i) !== boardId && i.key.startsWith(`${clean}-`))) throw new Error(`Another board's keys already start with ${clean}`);
     return clean;
   }

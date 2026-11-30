@@ -372,3 +372,61 @@ describe('while it syncs', () => {
     expect(tracker.calls.changed - before).toBe(2);
   });
 });
+
+describe('one key on both sides (BLG-1082)', () => {
+  it('a task is called here what the tracker calls it: brought over, or sent and numbered there', async () => {
+    const { sync, tracker, board, tick } = setup();
+    const before = board.create({ projectId: 'api', title: 'Made before connecting' }, me);
+    tracker.add({ title: 'Fix login' });
+    tracker.add({ title: 'Rate limits' });
+    await connect(sync);
+    // The board's new keys start like the team's, and each issue keeps its number.
+    expect(board.keysFor('api').prefix).toBe('ENG');
+    expect(board.list().filter((i) => i.link).map((i) => [i.key, i.link!.key])).toEqual([
+      ['ENG-1', 'ENG-1'],
+      ['ENG-2', 'ENG-2'],
+    ]);
+    // What was here before keeps its key (it isn't in Linear).
+    expect(board.get(before.id)!.key).toBe(before.key);
+
+    // Made here: it takes the next number here, then Linear's once it's there, the first key kept as an alias.
+    tracker.add({ title: 'Made in Linear meanwhile' });
+    tracker.add({ title: 'And another' });
+    tick();
+    const made = board.create({ projectId: 'api', title: 'Webhooks' }, me);
+    const first = made.key;
+    await sync.sync('api');
+    const sent = board.get(made.id)!;
+    expect(sent.key).toBe(sent.link!.key);
+    expect(first).toBe('ENG-4');
+    expect(sent.key).toBe('ENG-5');
+    expect(sent.aliases ?? []).toContain(first);
+    expect(board.list().filter((i) => i.link).every((i) => i.key === i.link!.key)).toBe(true);
+  });
+
+  it('a task here holding a number the tracker gives makes way, and tasks linked before take their keys on the next sync', async () => {
+    const { sync, tracker, board } = setup();
+    await connect(sync);
+    // Linked before keys matched (older Beluga): its own key, and a task here already called ENG-1.
+    const holder = board.create({ projectId: 'api', title: 'Local only' }, me);
+    board.renumber(holder.id, 1);
+    expect(board.get(holder.id)!.key).toBe('ENG-1');
+    tracker.add({ title: 'Fix login' });
+    await sync.sync('api');
+    const linked = board.list().find((i) => i.link?.key === 'ENG-1')!;
+    expect(linked.key).toBe('ENG-1');
+    expect(board.get(holder.id)!.key).not.toBe('ENG-1');
+    expect(new Set(board.list().map((i) => i.key)).size).toBe(board.list().length);
+  });
+
+  it('keeps its own prefix when another board already uses the tracker’s, and numbers still match', async () => {
+    const { sync, tracker, board, store } = setup();
+    store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), project('web', 'eng-web')] });
+    board.setPrefix('web', 'ENG');
+    tracker.add({ title: 'Fix login' });
+    await connect(sync);
+    const [issue] = board.list().filter((i) => i.link);
+    expect(board.keysFor('api').prefix).not.toBe('ENG');
+    expect(issue!.number).toBe(1);
+  });
+});

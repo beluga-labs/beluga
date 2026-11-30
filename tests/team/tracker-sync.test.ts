@@ -110,6 +110,8 @@ describe('Linear on a team board, synced from more than one Mac', () => {
     await syncs.get('kay')!.settled();
     expect(live(kay.board, 'pk')).toHaveLength(3);
     expect(linkedTo(kay.board, 'pk')).toEqual(['r1', 'r2', 'r3']);
+    // Called what Linear calls them, on both Macs (BLG-1082).
+    for (const [m, p] of [[ata, 'pa'], [kay, 'pk']] as const) expect(live(m.board, p).every((i) => i.key === i.link?.key)).toBe(true);
     await new Promise((r) => setTimeout(r, 300));
     expect(live(ata.board, 'pa')).toHaveLength(3);
     expect(linear.creates).toBe(0);
