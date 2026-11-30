@@ -665,7 +665,9 @@ Code: `src/core/gateway/` (protocol, the gateway, the receiving side, files), `s
   sent to one person. Requests, results and cancels wait in `~/.beluga/tasks/outbox.json` until
   acknowledged (resent every 20 s while reachable, 7 days at most); updates and cards are only
   sent to someone reachable now. Over the network only friends are heard; a result is only taken
-  from the person the task went to, and only once. A request to a friend whose Mac is off waits for
+  from the person the task went to, and only once. A request runs once (BLG-1077): one older than 8 days
+  (the outbox's 7, and a day for clocks) is dropped, and the ids of requests taken in are kept that long
+  (`handled` in tasks.json), so a copy a mailbox hands over again never runs twice. A request to a friend whose Mac is off waits for
   them for those 7 days; the ack adds "Reached <name>'s Mac" to its steps, and only from then does
   a day without word fail it (not in the 10 minutes after either Mac wakes, starts or links again,
   so a waiting result arrives first). A request that ends on your Mac without their answer leaves
