@@ -246,8 +246,9 @@ function Connected({ projectId, name, sync, onChange, close }: { projectId: stri
           {sync.linked} {sync.linked === 1 ? 'task' : 'tasks'} linked
         </span>
         <span className={s.meta}>
-          {sync.syncing ? 'Syncing…' : sync.syncedAt ? `Synced ${ago(sync.syncedAt)}` : 'Not synced yet'}
-          <button type="button" className={f.linkButton} disabled={sync.syncing} onClick={() => void api.board.syncNow(projectId)}>
+          {sync.syncing ? (sync.again ? 'Syncing… then once more' : 'Syncing…') : sync.syncedAt ? `Synced ${ago(sync.syncedAt)}` : 'Not synced yet'}
+          {/* While it syncs, a press queues one more sync after this one. */}
+          <button type="button" className={f.linkButton} disabled={Boolean(sync.again)} onClick={() => void api.board.syncNow(projectId)}>
             Sync Now
           </button>
         </span>
@@ -264,7 +265,7 @@ function Connected({ projectId, name, sync, onChange, close }: { projectId: stri
         </div>
       ) : null}
       <Checkbox checked={sync.auto} onChange={(on) => void api.board.syncAuto(projectId, on)} label="Autosync" detail="Every minute, and moments after a change here. Off: only when you press Sync Now." />
-      <div className={s.note}>Kept in step: {words.kept}. When both sides change the same thing, the newer change wins.</div>
+      <div className={s.note}>Kept in step: {words.kept}. When both sides change the same thing, the newer change wins. On a team board, teammates can sync it too: a task goes to {label} once, whoever’s Mac sends it.</div>
     </FormSheet>
   );
 }

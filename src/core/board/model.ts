@@ -317,6 +317,8 @@ export type SyncedPrints = Readonly<Record<string, string>>;
 /** Where a task lives in another tracker, and what both sides looked like when they last agreed. */
 export interface IssueLink {
   readonly provider: SyncProvider;
+  /** The tracker's team (Linear) or project (Jira) it's in; older links leave it out. */
+  readonly team?: string;
   /** The tracker's own id. */
   readonly id: string;
   /** What people call it there ("ENG-12"). */
@@ -338,8 +340,10 @@ export interface ProjectSync {
   /** Syncs by itself: every minute or so, and shortly after a change here. */
   readonly auto: boolean;
   readonly syncing?: boolean;
+  /** Sync Now was pressed while it synced: one more sync follows this one. */
+  readonly again?: boolean;
   readonly syncedAt?: number;
-  /** Tasks linked to the tracker. */
+  /** Tasks linked to the tracker (it climbs while a sync brings issues over). */
   readonly linked: number;
   readonly error?: { readonly code: SyncErrorCode; readonly message: string; readonly at: number };
 }

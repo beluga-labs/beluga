@@ -193,6 +193,8 @@ export function launchBoard(host: BoardHost): () => void {
         blackbox.record('log', `team board: ${board.get(id)?.key ?? id} was sent on ${sends} times in ${BRAKE_WINDOW_MS / 1000} s; held, then sent whole`);
       };
       const teamSync = new TeamBoardSync(team, { board, live, running, dir: teamDir, onBrake });
+      // Linear / Jira on a team board: links travel with tasks, and only one Mac sends a new one there.
+      sync.useTeam(teamSync);
       // Plans you choose to share with the team: teammates review them, you apply what you like.
       const teamPlans = new TeamPlans(team, { edit: (id, ops) => void planWork.edit(id, ops), dir: teamDir });
       // What the project is about (for Claude writing tasks): one text for the whole team.
@@ -215,6 +217,7 @@ export function launchBoard(host: BoardHost): () => void {
   return () => {
     stopSeed();
     stopTeam();
+    sync.useTeam(undefined);
     decisions?.stop();
     standIn.stop();
     detachPlans(session);

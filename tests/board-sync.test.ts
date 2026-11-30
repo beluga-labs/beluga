@@ -326,3 +326,49 @@ describe('Linear', () => {
     expect((err as SyncError).message).not.toContain(KEY);
   });
 });
+
+describe('while it syncs', () => {
+  it('the count of tasks linked climbs during a big first pull, not only at its end', async () => {
+    const { sync, tracker, store } = setup();
+    for (let i = 0; i < 300; i++) tracker.add({ title: `Issue ${i}` });
+    const seen: number[] = [];
+    const off = store.subscribe(() => {
+      const s = store.getState().board.sync?.api;
+      if (s?.syncing) seen.push(s.linked);
+    });
+    // Time moves on as it goes (screens hear how it's doing at most every few hundred ms).
+    const realNow = Date.now;
+    let fake = realNow();
+    Date.now = () => (fake += 50);
+    try {
+      await connect(sync);
+    } finally {
+      Date.now = realNow;
+      off();
+    }
+    expect(store.getState().board.sync?.api?.linked).toBe(300);
+    expect(seen.some((n) => n > 0 && n < 300)).toBe(true);
+  });
+
+  it('Sync Now pressed during a sync is kept: one more sync follows it', async () => {
+    const { sync, tracker, store } = setup();
+    await connect(sync);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = tracker.changed.bind(tracker);
+    tracker.changed = async (team, since) => {
+      await gate;
+      return slow(team, since);
+    };
+    const before = tracker.calls.changed;
+    void sync.syncNow('api');
+    await sync.syncNow('api');
+    expect(store.getState().board.sync?.api).toMatchObject({ syncing: true, again: true });
+    release();
+    await sync.settled();
+    await sync.settled();
+    expect(store.getState().board.sync?.api?.again).toBeUndefined();
+    expect(store.getState().board.sync?.api?.syncing).toBeUndefined();
+    expect(tracker.calls.changed - before).toBe(2);
+  });
+});

@@ -4,6 +4,7 @@ import type { Board } from '../board/board.js';
 import { type Activity, type Actor, type Assignee, BRIEF_SECTIONS, type BriefSection, type Issue, isArchived, worktreeDoing } from '../board/model.js';
 import type { Action } from '../store.js';
 import { type Field, LOCAL_ACTS, type SharedTask, canon, digest, fieldsOf, fromBoard, isPresence, maxClock, merge, onBoard } from './crdt.js';
+import type { TeamTracker } from '../board/sync/sync.js';
 import type { TeamState, TeamWaiting } from './model.js';
 import { type TaskDelta, type TeamMsg, fieldValue } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart } from './service.js';
@@ -107,7 +108,7 @@ export class TeamBoardSync implements TeamPart {
     this.load();
   }
 
-  private get self(): string {
+  get self(): string {
     return this.team.self;
   }
 
@@ -125,6 +126,33 @@ export class TeamBoardSync implements TeamPart {
   shared(issueId: string): SharedTask | undefined {
     for (const byId of Object.values(this.tasks)) if (byId[issueId]) return byId[issueId];
     return undefined;
+  }
+
+  // ------------------------------------------------------------------ Linear / Jira (SyncTeam)
+
+  /** Whether a task is on a team board now. */
+  teamedTask(issueId: string): boolean {
+    const issue = this.deps.board.get(issueId);
+    return Boolean(issue && this.team.teamed(issue.projectId) && this.tasks[issue.projectId]?.[issueId]);
+  }
+
+  /** The team's word on a task in the tracker: its issue there, or which Mac is sending it. */
+  trackerOf(issueId: string): TeamTracker | undefined {
+    const v = this.shared(issueId)?.fields.tracker?.v;
+    const parsed = v ? fieldValue('tracker')?.safeParse(v) : undefined;
+    return parsed?.success ? ((parsed.data ?? undefined) as TeamTracker | undefined) : undefined;
+  }
+
+  /** This Mac sends a task to the tracker: the team hears it first, so no teammate sends it too. */
+  claimTracker(issueId: string, claim: Extract<TeamTracker, { claim: string }>): void {
+    const issue = this.deps.board.get(issueId);
+    const byId = issue ? this.tasks[issue.projectId] : undefined;
+    const rec = byId?.[issueId];
+    if (!issue || !byId || !rec || !this.team.teamed(issue.projectId)) return;
+    const f: Field = { v: claim, l: this.tick(issue.projectId), a: this.self };
+    byId[issueId] = { ...rec, fields: { ...rec.fields, tracker: f } };
+    this.save();
+    this.pass(issue.projectId, { id: issueId, fields: { tracker: f }, acts: [] });
   }
 
   // ------------------------------------------------------------------ TeamPart
@@ -448,7 +476,8 @@ export class TeamBoardSync implements TeamPart {
           brief[name.slice(6) as BriefSection] = typeof v === 'string' ? v : '';
           by = { kind: 'person', id: f.a, name: this.team.nameOf(f.a) };
         } else if (name === 'estimate' || name === 'due' || name === 'assignee' || name === 'parent' || name === 'github') patch[name] = v ?? undefined;
-        else if (name !== 'deleted' && name !== 'number' && !isPresence(name)) patch[name] = v;
+        // The tracker's link is sync's to take (core/board/sync/sync.ts, as it hears this change).
+        else if (name !== 'deleted' && name !== 'number' && name !== 'tracker' && !isPresence(name)) patch[name] = v;
       }
       if (Object.keys(brief).length) patch.brief = brief;
       const number = won.number ? task.fields.number?.v : undefined;

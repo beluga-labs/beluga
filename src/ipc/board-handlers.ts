@@ -105,7 +105,8 @@ export const BOARD_HANDLERS = {
   'board.syncTeams': (s, provider, key) => answer(() => syncOf(s).teams(provider, key)),
   'board.syncConnect': (s, projectId, input) => answer(() => syncOf(s).connect(projectId, input)),
   'board.syncDisconnect': (s, projectId) => syncOf(s).disconnect(projectId),
-  'board.syncNow': async (s, projectId) => void (await syncOf(s).sync(projectId)),
+  // While a sync runs, one more follows it (a press is never lost); the sheet shows it.
+  'board.syncNow': async (s, projectId) => syncOf(s).syncNow(projectId),
   'board.syncAuto': (s, projectId, on) => syncOf(s).setAuto(projectId, on),
 } satisfies BoardHandlers;
 

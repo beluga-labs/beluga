@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ISSUE_STATUSES, MAX_PROJECT_CONTEXT } from '../board/model.js';
+import { ISSUE_STATUSES, MAX_PROJECT_CONTEXT, SYNC_PROVIDERS } from '../board/model.js';
 import { AgentRef } from '../../protocol.js';
 
 /**
@@ -43,8 +43,11 @@ const name = z.string().max(200);
 
 export const peerId = z.string().regex(/^[\w-]{32}$/);
 const words = (max: number) => z.string().max(max);
+/** Linear or Jira writing a task, as sync does (core/board/sync): `sync:linear`, `sync:jira`. */
+const trackerActorId = z.enum(SYNC_PROVIDERS.map((p) => `sync:${p}`) as [string, ...string[]]);
 export const ActorSchema = z.union([
-  z.object({ kind: z.literal('person'), id: peerId, name: words(80) }),
+  // A person, or the tracker a task syncs with (additive: an older Mac turned these down, so tasks brought over from Linear never reached it).
+  z.object({ kind: z.literal('person'), id: z.union([peerId, trackerActorId]), name: words(80) }),
   // BLG-498: which agent (an older Mac leaves it out: Claude; a bad one is dropped, not the line).
   z.object({ kind: z.literal('claude'), owner: peerId, ownerName: words(80), agent: AgentRef.optional().catch(undefined), external: z.object({ id: words(80), name: words(80) }).optional().catch(undefined), for: z.object({ id: peerId, name: words(64) }).optional().catch(undefined) }),
   z.object({ kind: z.literal('beluga') }),
@@ -91,6 +94,13 @@ export const FIELD_VALUES: Readonly<Record<string, z.ZodType>> = {
   related: ids,
   github: z.object({ repo: z.string().max(200), host: z.string().max(200).optional(), number: z.number().int().positive(), url: z.string().max(500), step: z.enum(['investigate', 'fix']).optional(), investigated: z.boolean().optional() }).nullable(),
   deleted: z.boolean(),
+  // The task in Linear or Jira, or which Mac is sending it there now (additive: an older Mac ignores it).
+  tracker: z
+    .union([
+      z.object({ provider: z.enum(SYNC_PROVIDERS), team: z.string().max(200).optional(), id: z.string().min(1).max(200), key: z.string().max(100), url: z.string().max(500) }).strict(),
+      z.object({ provider: z.enum(SYNC_PROVIDERS), team: z.string().max(200).optional(), claim: peerId, at: z.number().int().min(0) }).strict(),
+    ])
+    .nullable(),
 };
 /** A field's value checker: the fixed ones, a brief section, or someone working on it (their Claude running there: additive, BLG-278). */
 export function fieldValue(name: string): z.ZodType | undefined {
