@@ -31,7 +31,7 @@ export const SHARE_LEVELS: readonly ShareLevelInfo[] = [
 ];
 
 /** The words of the secrets switch beside "Can fork". */
-export const SECRETS_SWITCH = { label: 'Include secrets', detail: 'Only the ones you ticked in What Forks Bring' } as const;
+export const SECRETS_SWITCH = { label: 'Include secrets', short: 'With secrets', detail: 'Their forks get the secrets you ticked in What Forks Bring' } as const;
 
 /** The levels a place offers: forks only where there's a project to fork (a worktree, a project with a folder). */
 export const levelsFor = (forks: boolean): readonly ShareLevelInfo[] => (forks ? SHARE_LEVELS : SHARE_LEVELS.slice(0, 2));

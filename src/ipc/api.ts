@@ -286,9 +286,9 @@ export const API = {
 
   // ---- work on a friend's computer
   'remote.requestWorktree': args(id, z.string().max(80), str, opt(bool)),
-  // Send them a copy (BLG-967): their agent carries on with it on their computer, from Share's "Send them a copy".
+  // Send a copy (BLG-967): their agent carries on with it on their computer, from Share's Send a Copy page.
   'remote.handoff': args(id, id),
-  // Can this worktree go to them (who they are, and whether their Mac has the repository)? Asked when someone is picked in Share's "Send them a copy".
+  // Can this worktree go to them (who they are, and whether their Mac has the repository)? Asked when someone is picked in Share's Send a Copy page.
   'remote.canHandOff': args(id, id),
   // Your agent writes a handoff note for whoever you share with (or whoever joins): in the chat and as HANDOFF.md in Scratch.
   'remote.handoffNote': args(id, opt(id)),
