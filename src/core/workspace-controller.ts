@@ -1,3 +1,4 @@
+import { chatTitleFrom, imageLinksAsWords } from '../shared/attachment-links.js';
 import { namingFor } from '../shared/naming.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import { existsSync } from 'node:fs';
@@ -1117,7 +1118,7 @@ export class WorkspaceController {
 
   /** Turn a draft into a real chat with your first message, then send it to Claude. */
   async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean } & OwnPick = {}): Promise<void> {
-    const title = firstMessage.replace(/\s+/g, ' ').trim().slice(0, 40);
+    const title = chatTitleFrom(firstMessage);
     const ws = await this.newChat(projectId, title, inDir);
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
     resetDraftMode(this.deps.store);
@@ -2188,7 +2189,7 @@ function recentChatContent(log: readonly LogItem[], channel: string): string {
     const item = log[i]!;
     if (item.channel !== channel || (item.type !== 'chat' && item.type !== 'agent') || !item.text.trim()) continue;
     const role = item.type === 'agent' || item.byAgent ? 'Assistant' : 'User';
-    const part = `${role}: ${item.text.trim()}`.slice(-remaining);
+    const part = `${role}: ${imageLinksAsWords(item.text).trim()}`.slice(-remaining);
     parts.unshift(part);
     remaining -= part.length + 2;
   }
