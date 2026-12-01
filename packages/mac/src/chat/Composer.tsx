@@ -331,7 +331,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const draftPicker = draftProject
     ? { draft: { ...(worktree.agent ? { agent: worktree.agent } : {}), ...(worktree.model ? { model: worktree.model } : {}), ...(worktree.effort ? { effort: worktree.effort } : {}) }, onDraft: (p: DraftPick) => setWorktree({ ...withoutPick(worktree), ...p }), agents: true }
     : state.view.kind === 'draft'
-      ? { ...(chatPick ? { draft: chatPick } : {}), onDraft: (p: DraftPick) => (chatPicks.set(boxKey, p), repick((n) => n + 1)) }
+      ? { ...(chatPick ? { draft: chatPick } : {}), onDraft: (p: DraftPick) => (chatPicks.set(boxKey, p), repick((n) => n + 1)), agents: true }
       : {};
 
   // A side question (/btw): "/btw " turns the box into one; it's answered in the card above, never in the chat.
@@ -540,13 +540,13 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const v = client.store.getState().view;
     let pick: NewPick | undefined;
     if (v.kind === 'draft' && !text.startsWith('/')) {
-      const sent = sendToComputer(startDeps, v.projectId, myRuntime(client.store.getState().prefs), { kind: 'chat', text }, v.dir || undefined);
-      if (sent === 'held') return keepWords(text);
-      // Its model and effort were this chat's alone: the next new chat starts as Settings says.
+      // Its agent, model and effort were this chat's alone (#686): the next new chat starts as Settings says.
       const own = chatPicks.get(boxKey) ?? {};
+      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'chat', text }, v.dir || undefined);
+      if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
       if (sent === 'sent') return;
-      pick = { ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
+      pick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
     }
     if (to && !text.startsWith('/')) {
       ui.patch({ to: undefined });
