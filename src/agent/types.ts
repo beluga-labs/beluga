@@ -1,3 +1,4 @@
+import type { ReplyLanguage } from '../shared/reply-language.js';
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
@@ -33,6 +34,11 @@ export interface AgentRunInput {
    * Beluga adds to the prompt. Usage statistics send it at level On, masked; nothing else reads it.
    */
   readonly ownWords?: string;
+  /**
+   * You sent this request yourself, from a screen (core/by-hand.ts): not Beluga (a plan, a task's
+   * nudge, Continue), a Sentinel, a dialogue, another agent or another chat.
+   */
+  readonly byYourHand?: boolean;
   readonly context: readonly string[];
   /** 'folder': only the shared folders. 'full': the whole computer (secrets still blocked). */
   readonly scope: AccessScope;
@@ -170,6 +176,8 @@ export interface AgentRunInput {
   /** "Your Mac" (core/assistant): its tools (the screen, device info, starting work) and what Claude is told it is. */
   readonly macTools?: MacTools;
   readonly macBrief?: string;
+  /** The language to answer you in (shared/reply-language.ts): only on runs you asked for. */
+  readonly replyLanguage?: ReplyLanguage;
   /** Asked in a friend's worktree (your "@claude" there): whose it is and how to read it from here. */
   readonly sharedBrief?: string;
   /** Your phone (core/phone): tools to act on your own paired phone, and what Claude is told about it. */
@@ -449,7 +457,7 @@ export interface MacTools {
 }
 
 /** A message sent into a live run: while it waits on its background agents, or steering it. */
-export interface FollowUp extends Pick<AgentRunInput, 'prompt' | 'requesterName' | 'viaAgent' | 'context' | 'onEvent' | 'onStep' | 'promptId'> {
+export interface FollowUp extends Pick<AgentRunInput, 'prompt' | 'requesterName' | 'viaAgent' | 'byYourHand' | 'context' | 'onEvent' | 'onStep' | 'promptId'> {
   /**
    * The model the conversation uses now ('' for Claude Code's default). Picked after the run
    * started, the run switches to it before reading the message; unset: the run keeps its own.

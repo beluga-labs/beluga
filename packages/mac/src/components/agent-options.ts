@@ -15,7 +15,8 @@ export const YOUR_AGENT = '';
 /**
  * Who does a piece of work (BLG-497), as pop-up entries: "Your agent (Claude)" first (value '',
  * following your default), then every agent and model you can pick, a section per runtime, each
- * with its runtime's mark beside the name. One not set up here stays greyed, saying why. Values
+ * with its runtime's mark beside the name. One not set up here stays greyed, saying why; so does
+ * Antigravity on your Google account (only you may drive it: Antigravity (API key) does the work). Values
  * are agentChoices' `runtime:model` (agentForChoice turns one into an AgentRef).
  */
 export function useAgentEntries(): SelectEntry<string>[] {
@@ -75,7 +76,8 @@ export function useStartWith(): (current: AgentRef | undefined, pick: (agent: Ag
 /**
  * Just the agents, one row each with its mark (Claude, Codex, OpenCode…), no models: for a menu
  * that asks who does a part of the work (Build With ▸). The agent runs its
- * default model; its own model picker changes that later. One not set up here is greyed, saying why.
+ * default model; its own model picker changes that later. One not set up here is greyed, saying why
+ * (Antigravity on your Google account too: it doesn't build a plan).
  * `current` is checked by its runtime; `pick` gets the agent.
  */
 export function agentOnlyItems(runtimes: readonly RuntimeChoice[], current: AgentRef | undefined, pick: (agent: AgentRef) => void): ActionItem[] {

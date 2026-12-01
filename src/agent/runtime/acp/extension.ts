@@ -39,6 +39,28 @@ export interface AcpExtension {
   };
   /** True: `/compact` is its own command, its summary kept out of the chat. */
   readonly compact?: boolean;
+  /**
+   * True: a command it runs may go on in the background past its turn (left `in_progress` when the
+   * turn ends), and it's told to end its turn and wait. Its process then stays up until the command
+   * ends, and the run goes on with a turn of its own (see runner.ts `waitForBackground`).
+   */
+  readonly backgroundCommands?: boolean;
+  /**
+   * It takes only so much of a client's tools, in bytes of their definitions (tool-budget.ts):
+   * Beluga's suites are fitted to it, what the run is for first. Unset: every suite.
+   */
+  readonly toolBudget?: number;
+  /**
+   * Your own MCP servers (your Claude Code's, owner-mcp.ts) go to your own runs too, as they go to
+   * your Claude. Returns the names it has of its own already (its config), which aren't sent again.
+   */
+  ownerMcp?(): readonly string[];
+  /**
+   * Resolves once the MCP servers its session was given (`names`) and its own are connected, or its
+   * cap has passed. A turn that starts before has none of them, the whole turn. `since`: when its
+   * process started.
+   */
+  mcpReady?(names: readonly string[], since: number): Promise<unknown>;
   /** What it's told after a turn it ended silently on a declined step (default: declinedNote). */
   declinedNote?(why: readonly string[]): string;
   /** A failed run as its own (default: acpFailure with its id). */
@@ -58,4 +80,6 @@ export interface AcpExtension {
    * runs. Failing to make them ready starts it without them too.
    */
   launch?(): Promise<readonly string[]>;
+  /** The variables it starts with (from the run's own): what picks its sign-in, for one with several (Antigravity's). */
+  environment?(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 }

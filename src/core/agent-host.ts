@@ -47,6 +47,7 @@ import { fromMachine } from './client-context.js';
 import { buildPreviewAppend } from '../agent/preview-prompt.js';
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
+import type { ReplyLanguage } from '../shared/reply-language.js';
 
 /** How an external agent's message goes in, and what happened to it. */
 export type ExternalSendMode = 'auto' | 'queue' | 'steer' | 'restart';
@@ -186,6 +187,8 @@ interface Waiting {
   urgent?: boolean;
   askTo?: string;
   compact?: boolean;
+  /** Compact you asked for from a screen yourself, not an agent through Beluga's tools (AgentRunInput.byYourHand). */
+  yours?: boolean;
 }
 
 /** The queue for one conversation (the room, or a workspace). */
@@ -411,7 +414,7 @@ export class AgentHost {
     const lane = this.lane(channel);
     if (lane.waiting.some((w) => w.compact)) return;
     const body: BodyOf<'agent_request'> = { kind: 'agent_request', requestId: `compact-${randomUUID()}`, prompt: instructions.slice(0, 2000), viaAgent: false, channel, urgent: false, plan: false };
-    lane.waiting.push({ from: this.selfId, body, compact: true });
+    lane.waiting.push({ from: this.selfId, body, compact: true, ...(actingVia() ? {} : { yours: true }) });
     if (lane.current) this.toast('Your agent compacts this conversation when it finishes what it’s doing');
     void this.pump(lane);
   }
@@ -433,12 +436,12 @@ export class AgentHost {
   }
 
   /** Compact in the conversation's queue, as its current run (so a new message waits for it). */
-  private async runCompaction(lane: Lane, auto: boolean, instructions = ''): Promise<void> {
+  private async runCompaction(lane: Lane, auto: boolean, instructions = '', yours = false): Promise<void> {
     const controller = new AbortController();
     lane.current = controller;
     lane.runFrom = this.selfId;
     try {
-      await this.compactor.run(lane.channel, auto ? 'auto' : 'manual', controller.signal, instructions);
+      await this.compactor.run(lane.channel, auto ? 'auto' : 'manual', controller.signal, instructions, !auto && yours);
     } finally {
       if (lane.current === controller) {
         lane.current = undefined;
@@ -1209,6 +1212,7 @@ export class AgentHost {
       ...this.promptIdOf(body),
       requesterName: this.askerOf(body, from),
       viaAgent: body.viaAgent,
+      ...(this.byYourHand(from, body, this.agentOf(from, body)) ? { byYourHand: true } : {}),
       model: this.modelNow(body.channel),
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
@@ -1402,7 +1406,7 @@ export class AgentHost {
           holds = false;
         };
         try {
-          if (!next || next.compact) await this.runCompaction(lane, auto, next?.body.prompt);
+          if (!next || next.compact) await this.runCompaction(lane, auto, next?.body.prompt, next?.yours === true);
           else await this.runAgent(next.from, next.body, lane, next.askTo, release).catch((err: unknown) => this.system(`Agent run failed: ${errorText(err)}`, 'error'));
         } finally {
           release();
@@ -1647,6 +1651,9 @@ export class AgentHost {
         ...(plans?.brief ? { planBrief: plans.brief } : {}),
         ...(threads ? { threadTools: threads } : {}),
         ...(mac ? { macTools: mac.tools, macBrief: mac.brief } : {}),
+        // Your own runs answer you in your Mac's language; a friend's or a guest's in theirs.
+        // Asked from your app on another computer (remote): that window's language isn't known here.
+        ...(from === this.selfId && !external && !remote ? this.replyLanguage() : {}),
         ...(guest ? { sharedBrief: guest.brief } : {}),
         ...(phone ? { phoneTools: phone.tools, phoneBrief: phone.brief } : {}),
         ...(callNotes ? { callNotesTools: callNotes } : {}),
@@ -1659,6 +1666,7 @@ export class AgentHost {
         prompt: withAppContext(this.promptOf(body, from, lane.sent), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
         ...this.promptIdOf(body),
         ...this.ownWordsOf(from, body),
+        ...(this.byYourHand(from, body, external, sentinel?.inRun) ? { byYourHand: true } : {}),
         requesterName: this.askerOf(body, from),
         viaAgent: body.viaAgent,
         context: this.recentChat(body.channel),
@@ -1767,6 +1775,12 @@ export class AgentHost {
     }
   }
 
+  /** The language your own runs answer you in (Settings › General on the Mac; shared/reply-language.ts). */
+  private replyLanguage(): { readonly replyLanguage?: ReplyLanguage } {
+    const language = this.store.getState().prefs.replyLanguage;
+    return language ? { replyLanguage: language } : {};
+  }
+
   /** How you want your agent to write (Settings › Agent › Writing style, BLG-1083): every run here, a friend's too (it is your agent). */
   private writingOf(): { readonly writingBrief?: string } {
     const brief = buildWritingStyleAppend(this.store.getState().prefs.writingStyle);
@@ -1816,6 +1830,7 @@ export class AgentHost {
         ...(phone ? { phoneTools: phone.tools, phoneBrief: phone.brief } : {}),
         ...this.writingOf(),
         ...(setup ? { setup } : {}),
+        ...this.replyLanguage(),
         ...this.modelFor(place.model, place.agent, place.effort),
         ownerMcp: true,
         ...this.launchArgs(),
@@ -1840,6 +1855,8 @@ export class AgentHost {
       requesterName,
       viaAgent: false,
       context: [],
+      // Your own agents' dialogue, in your chat: in your Mac's language.
+      ...this.replyLanguage(),
       ...this.writingOf(),
       ...input,
       scope: input.scope ?? 'full',
@@ -1856,6 +1873,14 @@ export class AgentHost {
       ...this.chromeFor({ from: this.selfId, guest: false, automatic: true, channel, who: 'Your agent (in a dialogue)' }),
     });
     return { text, tokens };
+  }
+
+  /**
+   * Whether this request is one you sent yourself from a screen (see markYours), as you: not an
+   * external agent's, another agent's or another chat's, and not a Sentinel's own run.
+   */
+  private byYourHand(from: string, body: BodyOf<'agent_request'>, external: string | undefined, sentinelRun?: boolean): boolean {
+    return from === this.selfId && this.yourRequests.has(body.requestId) && !external && !sentinelRun && !body.viaAgent && !body.via && !body.origin;
   }
 
   /** A request you sent from a screen yourself (see Session.requestAgent). */

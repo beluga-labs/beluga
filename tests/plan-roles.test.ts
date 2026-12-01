@@ -170,6 +170,19 @@ describe('Full Autopilot on a plan (BLG-981)', () => {
   });
 });
 
+describe('Antigravity on your Google account plays any part of a plan, as any agent', () => {
+  const GOOGLE: AgentRef = { runtime: 'antigravity', label: 'Antigravity' };
+
+  it('is taken for every part', async () => {
+    const t = setup();
+    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', agent: GOOGLE, checker: GOOGLE });
+    expect(roleAgent(t.plans.need(plan.id), 'checker')).toEqual(GOOGLE);
+    for (const role of ['planner', 'builder', 'checker'] as const) t.work.setRoleAgent(plan.id, role, GOOGLE);
+    t.work.setWorkAgent(plan.id, GOOGLE);
+    expect(t.plans.need(plan.id).agent).toEqual(GOOGLE);
+  });
+});
+
 describe('sending a milestone back says, in the plan’s activity, how the plan’s agent took it', () => {
   const answer = (t: ReturnType<typeof setup>, channel: string, requestId: string, event: 'started' | 'answered' | 'error', text = ''): void =>
     t.store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event, text, ts: Date.now(), channel });

@@ -1,8 +1,9 @@
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { isYourRun } from '../../policy.js';
-import { buildPrompt } from '../../prompt.js';
+import { buildPrompt, summarizeTool } from '../../prompt.js';
 import { runInstructions } from '../../run-instructions.js';
 import { runToolSuites } from '../../run-tools.js';
+import { fitToolBudget, leftOutNote } from './tool-budget.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
 import { gateTool } from '../../tool-gate.js';
@@ -10,7 +11,7 @@ import { ToolHost } from '../../tool-host.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import type { UsageUpdate } from '../../usage.js';
 import { ViewShelf } from '../../view-tools.js';
-import { INTERRUPT_TIMEOUT_MS } from '../types.js';
+import { INTERRUPT_TIMEOUT_MS, SHELL_LIMIT_MS } from '../types.js';
 import { type ConfigOption, type ContentBlock, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, permissionAnswer } from '../opencode/acp.js';
 import { OpenCodeEvents as AcpEvents, type TurnSink, contextEvent, usageEvent } from '../opencode/events.js';
 import { promptBlocks } from '../opencode/runner.js';
@@ -22,6 +23,8 @@ import type { AcpExtension } from './extension.js';
 import { GENERIC_TOOLS, mcpServersFor } from './dialect.js';
 import { type AcpSession, acpEnd, acpFailure, acpMode, acpModel, declinedNote, modeValue, settled, withInstructions } from './parts.js';
 import type { AcpAgentSpec, AcpConnect, AcpConnection } from './spec.js';
+import { type OwnerMcpEntry, ownerMcpEntries } from '../claude/owner-mcp.js';
+import { ownerAcpServers } from './owner-servers.js';
 import { acpStatus } from './status.js';
 
 export interface AcpBackendOptions {
@@ -38,6 +41,10 @@ export interface AcpBackendOptions {
   readonly toolHost?: ToolHost;
   /** Reads your quota now (tests: a fake; none with a scripted `connect`, where it's the extension's). */
   readonly readQuota?: () => Promise<UsageUpdate | undefined>;
+  /** Your own MCP servers for a folder (tests: a fake; none with a scripted `connect`, else your Claude Code's, owner-mcp.ts). */
+  readonly ownerServers?: (cwd: string) => readonly OwnerMcpEntry[];
+  /** Waits for the session's MCP servers (tests: a fake; none with a scripted `connect`, else the extension's mcpReady). */
+  readonly mcpReady?: (names: readonly string[], since: number) => Promise<unknown>;
 }
 
 /** A plan sent back for changes this many times: the run ends with the last plan as its answer. */
@@ -100,7 +107,11 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
       const shelf = new ViewShelf();
 
       // Beluga's tools, served for this run alone and gated per call (vetTool, policy, you).
-      const mounted = await host().mount(runToolSuites(input, bridge, shelf, cwd), (name, args) => gateTool(name, args, input, policy));
+      const all = runToolSuites(input, bridge, shelf, cwd);
+      // An agent that takes only so many tools gets what this run is for first, and is told what was left out (tool-budget.ts).
+      const fitted = ext.toolBudget ? fitToolBudget(all, ext.toolBudget, new Set(['beluga_task', 'beluga_plan', 'beluga_board', ...(input.sentinelRun ? ['beluga_sentinel'] : [])])) : undefined;
+      if (fitted?.left.length) input.onEvent('progress', leftOutNote(spec.label, fitted.left));
+      const mounted = await host().mount(fitted?.suites ?? all, (name, args) => gateTool(name, args, input, policy));
       const suites = Object.keys(mounted.http);
       const tools = ext.tools ?? GENERIC_TOOLS;
       const dialect = tools.dialect(mounted.tools);
@@ -135,7 +146,10 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
       let conn: AcpConnection | undefined;
       let failed = true;
       let closed = false;
+      /** It was offered messages while it waited for background commands (onFollowUps): taken back as it ends. */
+      let offered = false;
       try {
+        const started = Date.now();
         conn = await connect({ cwd, env, args: addDirArgs(spec, [...extraDirs, ...(fixup ? [fixup] : [])]), ...(opts.bin ? { bin: opts.bin } : {}) });
         const link = conn;
         input.onProcess?.(link.proc);
@@ -172,6 +186,28 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
         let holdMode: (() => Promise<unknown>) | undefined;
         /** Why Beluga turned this turn's steps down. */
         const declined: string[] = [];
+        /** Its commands running now in this turn, by call: their step as Beluga says it ("Bash npm test"). */
+        const commandsNow = new Map<string, string>();
+        /** Commands a turn left running in the background (it ended while they ran): the run waits for them (waitForBackground). */
+        const background = new Map<string, string>();
+        /** Wakes the wait for background commands (one ended, or a message came). */
+        let wake: (() => void) | undefined;
+        /** A command's updates: running now, or ended. One left in the background ends out of any turn: its words reach the agent itself, its step ended with its turn. */
+        const commandUpdate = (update: SessionUpdate): boolean => {
+          if (!ext.backgroundCommands || (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')) return false;
+          const id = update.toolCallId;
+          const over = update.status === 'completed' || update.status === 'failed';
+          if (background.has(id)) {
+            if (over) background.delete(id), wake?.();
+            return true;
+          }
+          if (over) commandsNow.delete(id);
+          else if (update.kind === 'execute' && !commandsNow.has(id)) {
+            const call = dialect.callsOf(dialect.toolOf(update), dialect.inputOf(update), cwd, suites)[0];
+            commandsNow.set(id, call ? summarizeTool(call.name, call.input, cwd) : 'Bash');
+          }
+          return false;
+        };
         /** When the agent last said anything of a session (its history too). */
         let lastUpdate = 0;
         rpc.onNotification((method, params) => {
@@ -183,6 +219,7 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           // A step announced anew is this run's, even under a history's id (an agent that counts its ids per process).
           if (call && update.sessionUpdate === 'tool_call') replayed.delete(call);
           if (call && replayed.has(call)) return;
+          if (commandUpdate(update)) return;
           const q = ext.questions;
           if (q && (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') && dialect.toolOf(update) === q.tool) asking = q.detect(update.rawInput) ?? asking;
           if (update.sessionUpdate === 'available_commands_update') commands = new Set(update.availableCommands.map((c) => c.name));
@@ -223,7 +260,10 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           return undefined;
         };
 
-        const servers = mcpServersFor(mounted, link.init, ext.mount);
+        // Your own MCP servers too, in your own runs (as your Claude has them), but for ones the run has by that name already.
+        const ownerServers = opts.ownerServers ?? (opts.connect ? () => [] : (folder: string) => ownerMcpEntries([folder]));
+        const yours = ext.ownerMcp && input.ownerMcp && !input.guest ? ownerAcpServers(ownerServers(cwd), new Set([...suites, ...ext.ownerMcp()])) : [];
+        const servers = [...mcpServersFor(mounted, link.init, ext.mount), ...yours];
         const withMeta = meta ? { _meta: meta } : {};
         const resume = place ? place.resume : sessionId;
         let opened: AcpSession | undefined;
@@ -251,6 +291,14 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
         legacy = { ...(opened.models ? { models: opened.models } : {}), ...(opened.modes ? { modes: opened.modes } : {}) };
         remember(sid);
         if (input.signal.aborted) throw new Error('aborted');
+        // Its MCP servers connect after the session opens, and a turn that starts before has none of them: wait (never long).
+        const ready = opts.mcpReady ?? (opts.connect ? undefined : ext.mcpReady?.bind(ext));
+        if (ready) {
+          input.onEvent('progress', 'Connecting its MCP servers');
+          await ready([...suites, ...yours.map((s) => s.name)], started).catch(() => undefined);
+          input.onEvent('progress', '');
+          if (input.signal.aborted) throw new Error('aborted');
+        }
 
         /** Set one of the session's options (model, thinking level, mode) when it offers that value and isn't on it already. */
         const choose = async (id: string, value: string | undefined): Promise<boolean> => {
@@ -338,6 +386,9 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
             replaying = false;
             rpc.request<PromptResponse>('session/prompt', { sessionId: sid, prompt: blocks }).then(done.resolve, (err: unknown) => done.reject(fail(endOf(err))));
             const res = await Promise.race([done.promise, stopped.promise, abort.promise]);
+            // It ended its turn while commands ran: they go on in the background, and it waits for them.
+            if (res.stopReason === 'end_turn') for (const [id, step] of commandsNow) background.set(id, step);
+            commandsNow.clear();
             const text = events.endTurn(res.stopReason !== 'cancelled');
             // This turn's cost: the session's running total less what its earlier turns came to.
             const total = events.cost;
@@ -351,6 +402,7 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
             }
             return { text, res };
           } catch (err) {
+            commandsNow.clear();
             events.endTurn(false);
             throw err;
           } finally {
@@ -440,9 +492,43 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           }
           return answer;
         };
+        /** Messages taken while the run waits for its background commands: each a turn of its own, as Send now's are. */
+        const send = (followUp: FollowUp): boolean => {
+          if (closed || aborted) return false;
+          pending.push(followUp);
+          wake?.();
+          return true;
+        };
+        /**
+         * Commands its turn left in the background (agy says: end your turn, you'll hear when it ends):
+         * only a living process hears them end, so the run stays open, the card showing the command,
+         * and once they've ended it goes on in a turn of its own, told so. Up to SHELL_LIMIT_MS, as
+         * Claude's own run waits for a command it left running. A message meanwhile goes first, as a
+         * turn of its own; the turn after the commands is the request's (its card, its answer).
+         */
+        const waitForBackground = async (sink: TurnSink, answer: string): Promise<string> => {
+          let until: number | undefined;
+          while (background.size && !aborted && !pending.length) {
+            if (until === undefined) {
+              until = Date.now() + SHELL_LIMIT_MS;
+              sink.onEvent('tool', [...background.values()][0]!);
+              if (!offered) input.onFollowUps?.(send), (offered = true);
+            }
+            const left = until - Date.now();
+            if (left <= 0) break;
+            let timer: NodeJS.Timeout | undefined;
+            await Promise.race([new Promise<void>((resolve) => ((wake = resolve), (timer = setTimeout(resolve, left)))), stopped.promise, abort.promise]).finally(() => {
+              clearTimeout(timer);
+              wake = undefined;
+            });
+            if (background.size || aborted || pending.length) continue;
+            answer = await answered(sink, answerOf(await runTurn(sink, [{ type: 'text', text: BACKGROUND_DONE_NOTE }]), sink));
+            until = undefined;
+          }
+          return answer;
+        };
 
         const original: TurnSink = { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) };
-        const answers: string[] = [];
         /** While it plans, a message is asked for a plan (its own Plan mode). */
         const built = (from: Parameters<typeof buildPrompt>[0]) => (p: string): string => (planning ? `${buildPrompt({ ...from, prompt: p })}\n\n${PLAN_NOTE}` : buildPrompt({ ...from, prompt: p }));
         let askedToDefine = false;
@@ -472,14 +558,22 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           }
           return answer;
         };
-        const answer = await approved(await turnFor(original, input.prompt, built(input)), original);
-        answers.push(answer);
-        input.onAnswered?.(answer);
+        let answer = await waitForBackground(original, await approved(await turnFor(original, input.prompt, built(input)), original));
+        // Its answer as soon as it's there; one that still waits for its commands comes once they've ended.
+        const saidEarly = !background.size;
+        if (saidEarly) input.onAnswered?.(answer);
 
-        // Then each message that waits for a turn of its own (one sent with Send now).
+        // Then each message that waits for a turn of its own (one sent with Send now, or while it waited for its commands),
+        // and the commands still running after them.
         while (!aborted) {
           const followUp = pending.shift();
-          if (!followUp) break;
+          if (!followUp) {
+            if (!background.size) break;
+            answer = await waitForBackground(original, answer);
+            // Past the limit, its commands still running: they end with the run.
+            if (background.size && !pending.length) break;
+            continue;
+          }
           const sink: TurnSink = { onEvent: followUp.onEvent, ...(followUp.onStep ? { onStep: followUp.onStep } : {}) };
           followUp.onStart?.();
           try {
@@ -491,11 +585,13 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           }
         }
         if (aborted) throw new Error('aborted');
+        if (!saidEarly) input.onAnswered?.(answer);
         input.signal.removeEventListener('abort', onAbort);
         failed = false;
-        return answers.join('\n\n');
+        return answer;
       } finally {
         closed = true;
+        if (offered) input.onFollowUps?.(undefined);
         input.onSteer?.(undefined);
         events.finish(failed || input.signal.aborted);
         mounted.close();
@@ -532,3 +628,4 @@ const PLAN_NOTE = 'Plan only: look around read-only, change nothing, and answer 
 const DEFINE_NOTE =
   'Before the plan goes to the person for approval, call the beluga_board task_define tool with the task this plan is for (title, goal in your own words, context, acceptance criteria, decisions, open questions, estimate, priority). Then answer with the plan again, in full.';
 const NOT_YET_NOTE = 'The person did not approve the plan yet. Ask them what they would like to change, and change nothing.';
+const BACKGROUND_DONE_NOTE = 'The command you left running in the background has ended (its result is above). Go on from there.';

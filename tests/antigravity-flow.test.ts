@@ -43,7 +43,8 @@ const place = (extra: Partial<AgentPlace> = {}): AgentPlace & { sessions: string
   return { cwd, additionalDirectories: [], autoEdit: true, onSession: (id) => void sessions.push(id), sessions, ...extra };
 };
 
-const backend = (agy: ScriptedAgy, dataDir?: string) => createAgyBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect, ...(dataDir ? { dataDir } : {}) });
+// On a Gemini API key, as on your Google account, Beluga drives it as any agent (sign-in.ts).
+const backend = (agy: ScriptedAgy, dataDir?: string) => createAgyBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect, signIn: 'api-key', ...(dataDir ? { dataDir } : {}) });
 
 /** A path under `/w` as this system resolves it (`D:\w\a.ts` on Windows). */
 const inW = (p: string): string => path.resolve('/w', p);
@@ -371,6 +372,55 @@ describe('a run on Antigravity', () => {
     expect(r.events.filter(([k]) => k === 'text')).toEqual([]);
   });
 
+  it('stays open for a command it left running in the background, then goes on once it has ended', async () => {
+    const agy = new ScriptedAgy();
+    let steer: Steer | undefined;
+    const r = input('background tests', { place: place(), onSteer: (s) => void (s && (steer = s)) });
+    let answer: string | undefined;
+    const run = backend(agy).run(r).then((a) => (answer = a));
+    // Its turn ended saying it waits: the run doesn't, and the card shows the command, not a stop.
+    await waitFor(() => agy.inBackground === 1 && r.events.some(([k, t]) => k === 'tool' && t === 'Bash build tests') && r.events.filter(([k]) => k === 'tool').length === 2);
+    expect(r.events.some(([k, t]) => k === 'text' && t.startsWith('Started build tests in the background'))).toBe(true);
+    expect(answer).toBeUndefined();
+    expect(steer!.status!()).toMatchObject({ between: true, alive: true });
+    expect(agy.endBackground()).toBe(1);
+    expect(await run).toBe('built: tests');
+    const prompts = agy.sent('session/prompt');
+    expect(prompts).toHaveLength(2);
+    expect(JSON.stringify(prompts[1]!.prompt)).toContain('The command you left running in the background has ended');
+  });
+
+  it('answers a message sent while it waits for its background command first, then goes on with the command', async () => {
+    const agy = new ScriptedAgy();
+    let send: ((f: FollowUp) => boolean) | undefined;
+    const offers: Array<unknown> = [];
+    const r = input('background docs', { place: place(), onFollowUps: (s) => void (offers.push(s), s && (send = s)) });
+    const run = backend(agy).run(r);
+    await waitFor(() => send !== undefined && agy.inBackground === 1);
+    const done: string[] = [];
+    const followUp: FollowUp = { prompt: 'hello', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (a) => void done.push(a), onError: (e) => void done.push(`error: ${e}`) };
+    expect(send!(followUp)).toBe(true);
+    await waitFor(() => done.length === 1);
+    expect(done).toEqual(['echo: hello']);
+    // Its command still runs: the run still waits for it.
+    expect(agy.inBackground).toBe(1);
+    agy.endBackground();
+    expect(await run).toBe('built: docs');
+    expect(offers.at(-1)).toBeUndefined();
+  });
+
+  it('stops while it waits for a background command when you stop it, the command with it', async () => {
+    const agy = new ScriptedAgy();
+    const stop = new AbortController();
+    const r = input('background forever', { place: place(), signal: stop.signal });
+    const run = backend(agy).run(r).catch((e: unknown) => e);
+    await waitFor(() => agy.inBackground === 1 && r.events.some(([k, t]) => k === 'tool' && t === 'Bash build forever') && r.events.filter(([k]) => k === 'tool').length === 2);
+    stop.abort();
+    expect(((await run) as Error).message).toBe('aborted');
+    expect(agy.inBackground).toBe(0);
+    expect(agy.sent('session/prompt')).toHaveLength(1);
+  });
+
   it('says a used-up quota as a usage limit', async () => {
     const agy = new ScriptedAgy();
     const err = await backend(agy).run(input('quota', { place: place() })).catch((e: unknown) => e);
@@ -392,7 +442,7 @@ describe('around a run', () => {
   it('makes a side call with only the tools it was given, its small model fast, and drops its conversation', async () => {
     const agy = new ScriptedAgy();
     const drop = vi.fn(async () => true);
-    const answer = await agyComplete({ prompt: 'ask hello', system: 'Name this worktree.', cwd, model: 'haiku', tools: ['Read'], vetTool: () => ({ allow: true, reason: '' }) }, { connect: agy.connect, drop });
+    const answer = await agyComplete({ prompt: 'ask hello', system: 'Name this worktree.', cwd, model: 'haiku', tools: ['Read'], vetTool: () => ({ allow: true, reason: '' }) }, { connect: agy.connect, drop, signIn: 'api-key' });
     // Its command wasn't one of the call's tools: turned down.
     expect(answer).toBe('denied: ask hello');
     expect(agy.sent('session/set_config_option')).toContainEqual(expect.objectContaining({ configId: 'thought_level', value: 'low' }));
@@ -448,7 +498,7 @@ describe('around a run', () => {
     const agy = new ScriptedAgy();
     const folder = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-ws-'));
     const p = place({ cwd: folder });
-    await createAgyBackend({ cwd: folder, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect }).run(input('hello', { place: p }));
+    await createAgyBackend({ cwd: folder, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect, signIn: 'api-key' }).run(input('hello', { place: p }));
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-agy-home-'));
     mkdirSync(path.join(dir, 'conversations'), { recursive: true });
     writeFileSync(path.join(dir, 'conversations', `${p.sessions[0]}.db`), 'x');
@@ -463,7 +513,7 @@ describe('around a run', () => {
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) {
       const p = place({ cwd: folder });
-      await createAgyBackend({ cwd: folder, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect }).run(input('hello', { place: p }));
+      await createAgyBackend({ cwd: folder, autoEdit: true, additionalDirectories: [], bridge: room, connect: agy.connect, signIn: 'api-key' }).run(input('hello', { place: p }));
       ids.push(p.sessions[0]!);
       writeFileSync(path.join(dir, 'conversations', `${p.sessions[0]}.db`), 'x');
     }
