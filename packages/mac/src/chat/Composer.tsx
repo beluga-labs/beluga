@@ -541,12 +541,15 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     let pick: NewPick | undefined;
     if (v.kind === 'draft' && !text.startsWith('/')) {
       // Its agent, model and effort were this chat's alone (#686): the next new chat starts as Settings says.
+      // On another computer (Runs on), they and the Plan mode go along: it starts there as it would here.
       const own = chatPicks.get(boxKey) ?? {};
-      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'chat', text }, v.dir || undefined);
+      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
+      const plan = client.store.getState().planMode.draft === true;
+      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
       if (sent === 'sent') return;
-      pick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
+      pick = picked;
     }
     if (to && !text.startsWith('/')) {
       ui.patch({ to: undefined });
