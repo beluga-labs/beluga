@@ -438,6 +438,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'board.createLabel': 'drive',
   'board.removeLabel': 'drive',
   'board.setContext': 'drive',
+  'board.setPipeline': 'drive',
   'board.syncTeams': 'drive',
   'board.syncConnect': 'drive',
   'board.syncDisconnect': 'drive',
