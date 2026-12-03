@@ -113,10 +113,14 @@ const KEEP_COHERENT = [
 ].join('\n');
 
 /** Under load (other worktrees testing too) a slow moment fails a test: it counts only if it fails alone too. */
-const UNDER_LOAD = 'A failure that looks like load (a timeout, "did not start", a flaky wait while the Mac is busy: see `uptime`) counts only if it fails again when re-run once, alone.';
+const UNDER_LOAD = 'A failure that looks like load (a timeout, "did not start", a flaky wait while the machine is busy) counts only if it fails again when re-run once, alone.';
 
-/** How the e2e suite is run on this Mac: one run at a time, machine-wide; it waits its turn. */
-const E2E_LOCK = 'Run the Mac e2e with `npm run e2e` in packages/mac: one e2e runs at a time on this Mac (it waits, saying whose run it waits for), with its own port and demo home, and stops everything it started when it ends.';
+/**
+ * Which suites a check runs: the project's own, as it says to run them. Plans run in any project, so
+ * nothing here names one project's commands (#695: it named Beluga's own Mac e2e for every project).
+ * A project with a special way to run its suites says so in its CLAUDE.md, which the checker reads.
+ */
+const PROJECT_SUITES = "Use the project's own commands for these: find them in its CLAUDE.md (or AGENTS.md), README, package scripts (or Makefile, CI config), and follow what they say about running them. A suite the project doesn't have is skipped, not a failure: if it has no e2e, say so in the notes.";
 
 /** What a task runs, by the plan's test timing. */
 export function taskTestsNote(plan: Pick<Plan, 'testsAt'>): string {
@@ -152,7 +156,7 @@ export function checkTestsNote(plan: Pick<Plan, 'testsAt'>, last: boolean): stri
     WAIT_IN_TURN,
     last && plan.testsAt === 'end' ? 'This is the final step: run every test now, once, on the plan\'s combined work: typecheck, the full unit suite and the e2e.' : 'Run the full unit suite and the e2e once for this milestone, on its combined work (not per task): typecheck, the full unit suite, the e2e.',
     'Combine the tasks\' branches in one temporary worktree (git worktree add --detach, then merge each branch), run there, and remove it after.',
-    E2E_LOCK,
+    PROJECT_SUITES,
     UNDER_LOAD,
   ].join('\n');
 }
