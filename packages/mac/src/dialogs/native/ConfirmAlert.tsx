@@ -110,6 +110,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   // What it has running (servers, Docker containers, processes, terminals): all of it stops (BLG-1173).
   const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
   if (!ws) return null;
+  // A worktree's lists what closes with it: wide, so its rows and commands read on one line.
+  const wide = ws.kind === 'worktree';
   const closes = ws.kind === 'worktree' ? <WhatCloses open={open} action={menu.action === 'delete' ? 'delete' : 'archive'} /> : null;
   const changed = ws.status?.changed ?? 0;
   const table = env.length
@@ -183,6 +185,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
           confirm={ws.archived ? { label: 'Keep It', onClick: close } : { label: 'Archive Instead', onClick: archiveInstead }}
           alternative={{ label: 'Delete Anyway', destructive: true, onClick: remove }}
           onCancel={close}
+          wide={wide}
         >
           {boxes}
         </Alert>
@@ -213,6 +216,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         confirm={{ label: 'Delete', destructive: true, disabled: asking, onClick: remove }}
         {...(late && !ws.archived ? { alternative: { label: 'Archive Instead', onClick: archiveInstead } } : {})}
         onCancel={close}
+        wide={wide}
       >
         {boxes}
       </Alert>
@@ -255,6 +259,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       confirm={{ label: 'Archive', onClick: archive }}
       {...(changed ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
       onCancel={close}
+      wide={wide}
     >
       {boxes}
     </Alert>
