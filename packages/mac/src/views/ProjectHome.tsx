@@ -534,6 +534,7 @@ function HomeComposer({ project }: { project: Project }) {
             text={text}
             input={ref}
             className={s.input ?? ""}
+            commands={box.commands}
           />
           <textarea
             ref={ref}

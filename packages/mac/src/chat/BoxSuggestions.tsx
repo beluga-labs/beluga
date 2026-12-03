@@ -11,6 +11,7 @@ import { handleInvite } from '../lib/invite-command.js';
 import { MAX_LISTED, SuggestionBody, sectionOf } from './Suggestions.js';
 import { caretOnDraw, useCaret } from './use-caret.js';
 import { useSkills } from './use-skills.js';
+import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import s from './composer.module.css';
 
 /**
@@ -36,7 +37,7 @@ export function useBoxSuggestions({
   skillsIn?: string | undefined;
   /** Where the list sits, when not above the box. */
   className?: string;
-}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean } {
+}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean; commands: readonly string[] } {
   const api = useApi();
   const { client, ui } = useBeluga();
   const actions = useActions();
@@ -48,6 +49,8 @@ export function useBoxSuggestions({
   // "@" typed in the middle of the words too: what's typed up to the caret.
   const caret = useCaret(text);
   const skills = useSkills(skillsIn ? 'draft' : '', Boolean(skillsIn) && text.startsWith('/') && !text.includes(' '), skillsIn);
+  // What a picked "/name " may be, for its chip in the box (BLG-1187).
+  const commands = useMemo(() => (people ? [] : [...BELUGA_COMMAND_NAMES, ...skills.map((k) => k.name)]), [people, skills]);
   const atDir = share ? mentionDir(typeof caret === 'number' ? text.slice(0, caret) : text) : undefined;
   useEffect(() => {
     if (share && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share, path: atDir });
@@ -130,5 +133,5 @@ export function useBoxSuggestions({
       ))}
     </div>
   ) : null;
-  return { list, onKey, open: suggestions.length > 0 };
+  return { list, onKey, open: suggestions.length > 0, commands };
 }
