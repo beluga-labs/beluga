@@ -372,6 +372,11 @@ pub fn run() {
                 // The microphone and camera for calls and dictation (src/media_access.rs).
                 media_access::install(&window);
             }
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                // The microphone, the camera and WebRTC for calls (src/media_access.rs).
+                media_access::install(&window);
+            }
             menu::tray(&handle)?;
             spout::start(&handle);
             // The desktop widgets redraw when the boards' tiles change (BLG-309).

@@ -11,7 +11,7 @@
         "minHeight": 560,
         "decorations": true,
         "dragDropEnabled": false,
-        "additionalBrowserArgs": "--disable-features=msPdfOOUI,msSmartScreenProtection"
+        "additionalBrowserArgs": "--disable-features=msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ]
   },
