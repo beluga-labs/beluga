@@ -13,6 +13,7 @@ mod drop_paths;
 mod export;
 mod focus;
 mod i18n;
+mod media_access;
 mod menu;
 mod native_menu;
 mod call_float;
@@ -368,6 +369,8 @@ pub fn run() {
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 drop_paths::install(&window);
+                // The microphone and camera for calls and dictation (src/media_access.rs).
+                media_access::install(&window);
             }
             menu::tray(&handle)?;
             spout::start(&handle);
