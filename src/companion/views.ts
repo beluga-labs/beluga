@@ -35,7 +35,8 @@ import { planAgentsQuiet, taskAgentSeen } from '../core/plans/task-agent.js';
 import { triageFacts } from '../core/triage/facts.js';
 import { categoryOf, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
-import type { MessageView, PersonView } from '../net/mesh/views.js';
+import type { LiveClaude, MessageView, PersonView } from '../net/mesh/views.js';
+import { liveStepLine } from '../shared/live-step.js';
 import { type Reaction, quickReactions } from '../shared/reactions.js';
 import { chatReactions, reactableChannel } from '../core/chat-reactions.js';
 import { resumeOf } from '../core/auto-continue.js';
@@ -1602,11 +1603,25 @@ export function chatView(state: DomainState, ctx: ViewContext, topic: Topic): Ch
     messages,
     more,
     live: (net.live?.[conversation] ?? []).slice(0, 20).map((l) => clip(`${l.name}'s agent`, 100)),
+    ...answeringIn(net.live?.[conversation], net.self?.peerId ?? myId(state)),
     members: chatMembers(state, dm, group, people),
     ...(waiting.length ? { waiting: waiting.slice(0, 10).map((w) => ({ text: clip(waitingLabel(w), 300), you: w.on === 'you', ...(w.target.kind === 'task' ? { task: clip(w.target.id, 200) } : {}) })) } : {}),
     ...(note ? { note: clip(note, 200) } : {}),
     ...(unread ? { unread } : {}),
     quick: quickRow(state),
+  };
+}
+
+/** BLG-1191: the agents answering in a chat (fresh ones), and the step each is on. */
+function answeringIn(live: readonly LiveClaude[] | undefined, me: string): Pick<ChatView, 'answering'> {
+  const now = Date.now();
+  const fresh = (live ?? []).filter((l) => now - l.since < 3 * 60_000).slice(-20);
+  if (!fresh.length) return {};
+  return {
+    answering: fresh.map((l) => {
+      const step = liveStepLine(l.step, l.steps);
+      return { who: clip(l.peerId === me ? 'Your agent' : `${l.name}'s agent`, 100), ...(step ? { step: clip(step, 100) } : {}) };
+    }),
   };
 }
 

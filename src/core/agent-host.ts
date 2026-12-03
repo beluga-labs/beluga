@@ -351,7 +351,7 @@ export class AgentHost {
   /** The agent behind a friend's request (`<from>:<request id>`), until its final event: every event of it says so. */
   private readonly requestVia = new Map<string, MessageVia>();
   /** Turns in friends' chats waiting for their answer (runChat), by request id. */
-  private readonly chatWaiters = new Map<string, { resolve: (text: string) => void; reject: (err: Error) => void }>();
+  private readonly chatWaiters = new Map<string, { resolve: (text: string) => void; reject: (err: Error) => void; onStep?: (step: string) => void }>();
   /** Waiting for a conversation's current run to end (see idle). */
   private readonly idleWaiters = new Map<string, Array<() => void>>();
   /** Final agent events that could not be sent while disconnected. */
@@ -638,11 +638,11 @@ export class AgentHost {
    * works in Your Mac's folder: see assistant.forChat), and the answer comes back here for the chat.
    * It goes in that chat's lane like any run of yours; a stop or a failure is an error.
    */
-  runChat(channel: string, prompt: string): Promise<string> {
+  runChat(channel: string, prompt: string, onStep?: (step: string) => void): Promise<string> {
     const requestId = randomUUID();
     const body: BodyOf<'agent_request'> = { kind: 'agent_request', requestId, prompt: prompt.slice(0, MAX_TEXT), viaAgent: false, channel, urgent: false, plan: false };
     this.deps.questions.track(requestId, this.selfId, channel);
-    const answer = new Promise<string>((resolve, reject) => this.chatWaiters.set(requestId, { resolve, reject }));
+    const answer = new Promise<string>((resolve, reject) => this.chatWaiters.set(requestId, { resolve, reject, ...(onStep ? { onStep } : {}) }));
     void this.onAgentRequest(this.selfId, body);
     return answer;
   }
@@ -939,6 +939,8 @@ export class AgentHost {
   private emitAgent(requestId: string, requester: string, event: BodyOf<'agent_event'>['event'], text = '', channel = 'room', slotWait?: SlotWait): void {
     const final = event === 'done' || event === 'error' || event === 'denied';
     // A turn in a friends' chat (runChat): its answer goes back for the chat.
+    // Each step of it, as the chat's "answering" line says it (its tool's line; see shared/live-step.ts).
+    if (event === 'tool') this.chatWaiters.get(requestId)?.onStep?.(text);
     const waiter = final ? this.chatWaiters.get(requestId) : undefined;
     if (waiter) {
       this.chatWaiters.delete(requestId);
