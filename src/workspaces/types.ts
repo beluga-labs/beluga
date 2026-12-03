@@ -70,6 +70,8 @@ export interface WorkspaceRecord {
   readonly archived?: boolean;
   /** Archived smartly: how much space it freed, what it kept, and what makes the rest again. */
   readonly archive?: { readonly freedBytes: number; readonly keptBytes: number; readonly remake: readonly string[]; readonly at: number };
+  /** Its own Docker Compose projects whose containers archiving removed: their volumes, networks and images go when it's deleted (BLG-1173). */
+  readonly dockerProjects?: readonly string[];
   /** The conversation to resume in this workspace (its runtime's own id: see sessionRuntime). */
   readonly sessionId?: string;
   /** The runtime sessionId and forkFromSession belong to (unset: 'claude'); another runtime never resumes them. */

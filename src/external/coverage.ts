@@ -568,6 +568,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.rename': 'covered',
   'workspaces.regenerateTitle': 'covered',
   'workspaces.deletePlan': 'covered',
+  'workspaces.leavePreview': { refused: NO_TOOL },
   'workbench.pushPr': 'covered',
   'workbench.rerunChecks': 'covered',
   'projects.initGit': 'covered',

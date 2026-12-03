@@ -12,7 +12,7 @@ import * as sync from './sync.js';
 import { type EnvChange, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync } from './env.js';
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
-import { stopTestProcesses } from './test-procs.js';
+import { type LeavePreview, closeLeftovers, openIn } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
@@ -1235,14 +1235,16 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
     let manifest: ArchiveManifest | undefined;
-    // Its test runs (an e2e's daemon, vite, browser) go first: nothing keeps running for a folder that's gone.
-    if (ws.kind === 'worktree') await stopTestProcesses(ws.path, { leaving: true }).catch(() => 0);
+    // What it has running (test runs, servers, Docker containers) goes first: nothing keeps running for a folder that's gone.
+    const closed = ws.kind === 'worktree' ? await closeLeftovers(ws.path) : undefined;
+    // Its own Compose projects: their volumes (its data) stay while it's archived, and go when it's deleted.
+    const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
     if (ws.kind === 'worktree') {
       // Deleted by hand already: nothing to keep; forget it in git.
       if (!existsSync(ws.path)) await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
       else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
     }
-    this.patchRecord(id, { archived: true, ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    this.patchRecord(id, { archived: true, ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
     await this.refresh();
     return manifest;
   }
@@ -1273,6 +1275,13 @@ export class WorkspaceManager {
       lost = await g.unpushedCommits(ws.projectRoot, ws.branch, into, shipped);
     }
     return lost.count ? { branch: ws.branch, into, unpushed: lost.count, subjects: lost.subjects } : undefined;
+  }
+
+  /** What deleting or archiving a worktree would close: its servers, processes and Docker containers (BLG-1173). */
+  async leavePreview(id: string): Promise<LeavePreview | undefined> {
+    const ws = this.require(id);
+    if (ws.kind !== 'worktree' || !ws.path) return undefined;
+    return openIn(ws.path);
   }
 
   /** Throw away a worktree's dependencies, builds and caches (it stays; they're made again by its setup). */
@@ -1338,7 +1347,8 @@ export class WorkspaceManager {
       // Made by another tool (Conductor, Claude Code), even if you've talked in it here: never force-remove it
       // (its uncommitted work isn't ours to discard) and keep its branch.
       const foreign = ws.external || !this.inOwnFolder(sessionsDir);
-      if (!ws.archived) await stopTestProcesses(ws.path, { leaving: true }).catch(() => 0);
+      // What it has running goes, and for good: its Compose project's volumes, networks and images too (BLG-1173).
+      await closeLeftovers(ws.path, { deleting: true, ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}) });
       // Set aside and deleted in the background: a big folder deleted in place froze the Mac (see removeWorktreeKeepingBranch).
       if (!ws.archived && existsSync(ws.path) && (await isWorktreeOf(ws.projectRoot, ws.path))) await removeWorktreeKeepingBranch(ws.projectRoot, ws.path, !foreign);
       else if (!ws.archived) {

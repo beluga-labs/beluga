@@ -148,6 +148,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.archivePlan': 'mac',
   // The phone's Delete step carries the same warning in its hint (core/branch-state.ts, from status.unpushed).
   'workspaces.deletePlan': 'mac',
+  'workspaces.leavePreview': 'mac',
   'workspaces.freeSpace': 'mac',
   'workspaces.fillIn': 'mac',
   'workspaces.takeTurn': 'mac',

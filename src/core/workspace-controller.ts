@@ -3,6 +3,8 @@ import { namingFor } from '../shared/naming.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import { existsSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
+import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
+import { agentTermId, githubId, runId, setupId, shellId } from '../shared/terminal-keys.js';
 import { formatBytes } from '../workspaces/disk.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
 import { pullOfBranch } from '../workspaces/github.js';
@@ -1618,6 +1620,19 @@ export class WorkspaceController {
 
   archivePlan(id: string): Promise<ArchivePreview | undefined> {
     return this.deps.manager.archivePlan(id).catch(() => undefined);
+  }
+
+  /**
+   * What deleting or archiving it would close (BLG-1173): its servers, processes and Docker containers,
+   * and its terminals still running. Nothing (not a worktree, or the look failed) reads as nothing open.
+   */
+  async leavePreview(id: string): Promise<LeavePreview> {
+    const open = await this.deps.manager.leavePreview(id).catch(() => undefined);
+    if (!open) return NOTHING_OPEN;
+    const { terminals, termExits, termNames } = this.deps.store.getState();
+    const mine = (key: string): boolean => [shellId(id), setupId(id), runId(id), githubId(id), agentTermId(id)].includes(key) || key.startsWith(`${id}:pane:`);
+    const live = Object.entries(terminals).filter(([key]) => mine(key) && !(key in termExits));
+    return { ...open, terminals: live.map(([key, title]) => ({ id: key, title: termNames[key] ?? title })) };
   }
 
   /** What Delete would lose that Archive keeps: commits pushed nowhere (the Delete dialog warns and leads with Archive). */
