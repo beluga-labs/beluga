@@ -177,6 +177,8 @@ export class CallEngine {
         const s = await navigator.mediaDevices.getUserMedia({ audio: true });
         s.getTracks().forEach((t) => t.stop());
         all = await list();
+        // Allowed now, in a call whose microphone didn't open: the others hear you from here on.
+        if (this.view && !this.mic) void this.openMic();
       } catch {
         // Not allowed: the list stays as it is, and the call says where to allow it.
       }
@@ -247,7 +249,9 @@ export class CallEngine {
   async pickMic(id: string | undefined): Promise<void> {
     this.micId = id;
     writePref(MIC_PREF, id);
-    if (!this.view || this.view.demo || !this.mic) return;
+    if (!this.view || this.view.demo) return;
+    // The microphone didn't open when the call began (not allowed then): picking one tries again.
+    if (!this.mic) return void this.openMic();
     const token = this.micToken;
     try {
       const raw = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(id) });
