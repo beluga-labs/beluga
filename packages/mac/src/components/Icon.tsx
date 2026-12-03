@@ -20,6 +20,8 @@ const PATHS = {
   more: 'M4 8h.01 M8 8h.01 M12 8h.01',
   chevronRight: 'M6 4l4 4-4 4',
   arrowRight: 'M2.5 8h11 M9.5 4l4 4-4 4',
+  /** Sort order: an arrow up and an arrow down, side by side. */
+  sort: 'M5 12.5v-9 M2.5 6l2.5-2.5L7.5 6 M11 3.5v9 M8.5 10l2.5 2.5 2.5-2.5',
   chevronDown: 'M4 6l4 4 4-4',
   chevronUp: 'M4 10l4-4 4 4',
   sidebar: 'M2.5 3.5h11v9h-11z M6 3.5v9',
