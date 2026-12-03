@@ -74,6 +74,7 @@ export class BoardWork {
   /** More for a run doing a task (the plan it's part of): see setBriefExtra. */
   private briefExtra: (issue: Issue) => string = () => '';
   /** A run's own instructions (a plan milestone's worktree): see setRunBrief. */
+  private alsoInExtra: (workspaceId: string) => readonly string[] = () => [];
   private runBrief: (channel: string) => { readonly brief: string; readonly current?: Issue } | undefined = () => undefined;
   /** Tasks Claude is writing from a description (by id): starting one waits for its words. */
   private readonly drafts = new Map<string, Promise<void>>();
@@ -457,6 +458,9 @@ export class BoardWork {
    * unfinished sub-tasks in other repos.
    */
   alsoIn(workspaceId: string): Workspace[] {
+    // A plan milestone's worktree (BLG-1184): its worktrees in the plan's other projects.
+    const extra = new Set(this.alsoInExtra(workspaceId));
+    if (extra.size) return this.workspaces().filter((w) => extra.has(w.id) && !w.archived && w.kind === 'worktree');
     const state = this.board.state();
     const epic = issueForWorkspace(state, workspaceId);
     if (!epic || epic.worktrees.at(-1) !== workspaceId) return [];
@@ -501,6 +505,11 @@ export class BoardWork {
     const issue = this.board.need(ref);
     if (!issue.worktrees.includes(ws.id) || issue.worktrees.at(-1) !== ws.id) this.board.linkWorktree(issue.id, ws.id, { branch: ws.branch, name: ws.name, shared: true }, this.me());
     return this.board.need(issue.id);
+  }
+
+  /** Other worktrees a worktree works in too, beyond an epic's (a plan milestone across projects, BLG-1184): their ids. */
+  setAlsoIn(fn: (workspaceId: string) => readonly string[]): void {
+    this.alsoInExtra = fn;
   }
 
   /** Instructions of their own for a run (a plan milestone's worktree): instead of the one task's brief. */

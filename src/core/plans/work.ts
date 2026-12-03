@@ -18,10 +18,10 @@ import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions,
 import { PlanMover } from './move-work.js';
 import { issueForWorkspace } from '../board/model.js';
 import { type PilotDeps, PlanPilot } from './pilot.js';
-import { liveFrom } from './progress.js';
+import { type MilestoneView, liveFrom } from './progress.js';
 import { type PlanGit, planGitOf } from './plan-git.js';
 import { type Plans, UNTITLED } from './plans.js';
-import { checkFailedPrompt, checkerBrief, describePlan, headBrief, milestoneNote, planningBrief, reviewerBrief, sizeWords, workerNote } from './prompt.js';
+import { type AlongPlace, checkFailedPrompt, checkerBrief, describePlan, headBrief, milestoneNote, planningBrief, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { folderNameFor, isProjectless } from './own-folder.js';
 
@@ -204,6 +204,8 @@ export class PlansWork {
     deps.board.setBriefExtra((issue) => this.workerBrief(issue));
     // A milestone's worktree: its one Claude gets the milestone (its tasks in order, where each stands).
     deps.board.setRunBrief((channel) => this.milestoneBrief(channel));
+    // A milestone across projects (BLG-1184): its one agent edits its worktrees there too.
+    deps.board.setAlsoIn((id) => this.alongOf(id));
   }
 
   stop(): void {
@@ -594,7 +596,7 @@ export class PlansWork {
       if (checking.plan.status !== 'active' || !checking.plan.body || checking.plan.movedTo) return undefined;
       const view = this.pilot.view(checking.plan);
       const m = view.milestones.find((x) => x.milestone.id === checking.milestone);
-      return m ? { tools: this.checkerTools(checking.plan.id, m.milestone.id, this.deps.board.myClaude(channel)), brief: checkerBrief(view, m), checker: true } : undefined;
+      return m ? { tools: this.checkerTools(checking.plan.id, m.milestone.id, this.deps.board.myClaude(channel)), brief: checkerBrief(view, m, this.alongPlaces(m)), checker: true } : undefined;
     }
     const plan = planForHome(this.plans.state(), channel);
     if (!plan) return undefined;
@@ -626,9 +628,29 @@ export class PlansWork {
       if (!m) return undefined;
       const mine = m.tasks.filter((t) => t.issue?.worktrees.includes(wsId));
       const current = mine.find((t) => t.state === 'running' || t.state === 'idle' || t.state === 'asking' || t.state === 'stalled') ?? mine.find((t) => t.state === 'ready');
-      return { brief: milestoneNote(view, m, current), ...(current?.issue ? { current: current.issue } : {}) };
+      return { brief: milestoneNote(view, m, current, this.alongPlaces(m)), ...(current?.issue ? { current: current.issue } : {}) };
     }
     return undefined;
+  }
+
+  /** A milestone's worktrees in the plan's other projects (BLG-1184): where they are and its tasks there. */
+  private alongPlaces(m: MilestoneView): AlongPlace[] {
+    const state = this.deps.store.getState();
+    return (m.agent?.along ?? []).flatMap((a) => {
+      const ws = state.projects.flatMap((p) => p.workspaces).find((w) => w.id === a.worktree && !w.archived);
+      if (!ws) return [];
+      const keys = m.tasks.filter((t) => t.issue?.worktrees.includes(a.worktree)).map((t) => t.issue!.key);
+      return [{ project: state.projects.find((p) => p.id === a.project)?.name ?? a.project, path: ws.path, ...(a.branch ? { branch: a.branch } : {}), keys }];
+    });
+  }
+
+  /** A milestone's worktrees elsewhere, by its own worktree (for BoardWork.alsoIn: its agent edits them too). */
+  private alongOf(workspaceId: string): readonly string[] {
+    for (const plan of this.plans.list()) {
+      if (plan.status !== 'active' || plan.movedTo) continue;
+      for (const run of Object.values(plan.runs)) if (run?.agent?.worktree === workspaceId && run.agent.along?.length) return run.agent.along.map((a) => a.worktree);
+    }
+    return [];
   }
 
   /** A task Claude says is an existing board task (its key): that task, adopted into the plan. */
