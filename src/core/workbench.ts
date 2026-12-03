@@ -171,6 +171,8 @@ export function endedWords(code: number | null, signal?: number): string {
 }
 /** PRs with checks running, or a branch just pushed. */
 export const PR_FAST_MS = 15_000;
+/** A PR GitHub is still checking for conflicts (just opened or pushed): it says which in a few seconds. */
+export const PR_CHECKING_MS = 4_000;
 /** Other open PRs, and worktrees with commits but no PR yet. */
 export const PR_SLOW_MS = 60_000;
 /** Checks can take a moment to show up after a push: with none at all, Merge When Ready merges only after this long. */
@@ -244,6 +246,8 @@ export function mergedLineDue(pr: PullRequest | undefined, before: PullRequest |
  * (merged or closed). `pushedAt`: when its branch was last pushed.
  */
 export function prCadence(pr: PullRequest | undefined, pushedAt: number | undefined, now: number): number | undefined {
+  // GitHub still working out whether it conflicts: look again soon, so Checking turns into Ready or Conflicts quickly.
+  if (pr?.state === 'OPEN' && pr.mergeState === 'checking') return PR_CHECKING_MS;
   if (pushedAt !== undefined && now - pushedAt < PR_PUSHED_FOR_MS) return PR_FAST_MS;
   if (!pr) return PR_SLOW_MS;
   if (pr.state !== 'OPEN') return undefined;
@@ -1016,7 +1020,7 @@ export class Workbench {
     if (pr.checks === 'failing') return stop(`Checks failed on PR #${pr.number}: not merging it`);
     if (pr.review === 'CHANGES_REQUESTED') return stop(`Changes were requested on PR #${pr.number}: not merging it`);
     if (pr.draft) return stop(`PR #${pr.number} is a draft: mark it ready, then merge`);
-    if (pr.checks === 'pending') return;
+    if (pr.checks === 'pending' || pr.mergeState === 'checking') return;
     if (pr.checks === 'none' && this.now() - wait.since < NO_CHECKS_GRACE_MS) return;
     // Waiting on a review, or the branch's rules: those can pass later.
     if (pr.review === 'REVIEW_REQUIRED' || pr.mergeState === 'blocked' || pr.mergeState === 'behind') return;

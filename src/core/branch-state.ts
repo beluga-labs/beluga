@@ -25,6 +25,7 @@ export type BranchKind =
   | 'checks_running'
   | 'review'
   | 'blocked'
+  | 'checking'
   | 'ready'
   | 'closed'
   | 'uncommitted'
@@ -344,6 +345,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     }
     if (pr.checks === 'pending') return at('checks_running', 'Checks running', 'wait', `${n}’s checks are running`, [auto, admin, openPr, commit]);
     if (pr.review === 'REVIEW_REQUIRED') return at('review', 'Waiting for review', 'wait', `${n} needs an approving review`, [auto, admin, openPr, commit]);
+    // Just opened or pushed: GitHub hasn't said yet whether it conflicts. A calm Checking, never a
+    // green Squash and Merge that turns into Resolve Conflicts a moment later.
+    if (pr.mergeState === 'checking') return at('checking', 'Checking', 'wait', `GitHub is checking whether ${n} merges cleanly into ${into}`, [auto, openPr, commit]);
     if (pr.mergeState === 'blocked') return at('blocked', 'Blocked', 'warn', `${into}’s rules don’t let ${n} merge yet`, [auto, admin, openPr, commit]);
     return at('ready', 'Ready to merge', 'ok', `${n} can merge into ${into}${changed ? ` · ${plural(changed, 'uncommitted change')} aren’t in it` : ''}`, [
       { id: 'merge_pr', label: 'Squash and Merge', hint: `One commit on ${into}, on GitHub` },

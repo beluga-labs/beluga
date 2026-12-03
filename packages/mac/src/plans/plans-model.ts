@@ -607,6 +607,7 @@ export function prWords(pr: PlanPr): string {
   if (pr.draft) bits.push('a draft');
   if (pr.conflicts) bits.push('conflicts with main');
   else if (pr.mergeState === 'behind') bits.push('behind main');
+  else if (pr.mergeState === 'checking') bits.push('checking for conflicts');
   if (pr.checks === 'failing') bits.push('checks failing');
   else if (pr.checks === 'pending') bits.push('checks running');
   else if (pr.checks === 'passing') bits.push('checks pass');
@@ -642,7 +643,7 @@ export function shipAction(plan: Plan, pr: PlanPr | undefined): ShipAction {
   if (pr.conflicts) return { kind: 'resolve' };
   if (pr.draft) return { kind: 'draft' };
   if (pr.autoMerge) return { kind: 'queued' };
-  if (pr.checks === 'pending' || pr.checks === 'failing' || pr.review === 'REVIEW_REQUIRED' || pr.review === 'CHANGES_REQUESTED' || pr.mergeState === 'blocked') return { kind: 'wait' };
+  if (pr.checks === 'pending' || pr.checks === 'failing' || pr.review === 'REVIEW_REQUIRED' || pr.review === 'CHANGES_REQUESTED' || pr.mergeState === 'blocked' || pr.mergeState === 'checking') return { kind: 'wait' };
   return { kind: 'merge' };
 }
 

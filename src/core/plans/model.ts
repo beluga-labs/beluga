@@ -253,8 +253,8 @@ export interface PlanPr extends IssuePr {
   readonly conflicts?: boolean;
   /** Auto-merge is on: GitHub merges it once its checks and reviews pass. */
   readonly autoMerge?: boolean;
-  /** Behind main (main needs merging in first), or blocked by main's rules. */
-  readonly mergeState?: 'behind' | 'blocked';
+  /** Behind main (main needs merging in first), blocked by main's rules, or GitHub still checking for conflicts. */
+  readonly mergeState?: 'behind' | 'blocked' | 'checking';
 }
 
 /**

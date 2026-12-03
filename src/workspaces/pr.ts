@@ -320,8 +320,21 @@ function toPr(raw: GhPr): PullRequest | undefined {
     ...(typeof raw.headRefOid === 'string' && raw.headRefOid ? { head: raw.headRefOid } : {}),
     ...(Number.isFinite(mergedAt) ? { mergedAt } : {}),
     ...(fork ? { fork } : {}),
-    ...(open && raw.mergeStateStatus === 'BEHIND' ? { mergeState: 'behind' as const } : open && raw.mergeStateStatus === 'BLOCKED' ? { mergeState: 'blocked' as const } : {}),
+    ...(open ? mergeStateOf(raw) : {}),
   };
+}
+
+/**
+ * GitHub's merge state, when it stands in the way. `checking`: GitHub hasn't worked out yet whether
+ * it merges cleanly (mergeable UNKNOWN, as on a PR that was just opened or pushed to), so it is
+ * neither Ready nor Conflicts until the next look says which.
+ */
+function mergeStateOf(raw: GhPr): { mergeState?: 'behind' | 'blocked' | 'checking' } {
+  if (raw.mergeable === 'CONFLICTING') return {};
+  if (raw.mergeStateStatus === 'BEHIND') return { mergeState: 'behind' };
+  if (raw.mergeStateStatus === 'BLOCKED') return { mergeState: 'blocked' };
+  if (raw.mergeable === 'UNKNOWN') return { mergeState: 'checking' };
+  return {};
 }
 
 /** Parse `gh pr view --json …` output. */

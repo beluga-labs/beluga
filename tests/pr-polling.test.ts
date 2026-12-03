@@ -7,7 +7,7 @@ import { Store, initialState } from '../src/core/store.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import type { NoticeEvent } from '../src/core/notify.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
-import { PR_FAST_MS, PR_SLOW_MS, Workbench, mergedLineDue, prCadence, prNews } from '../src/core/workbench.js';
+import { PR_CHECKING_MS, PR_FAST_MS, PR_SLOW_MS, Workbench, mergedLineDue, prCadence, prNews } from '../src/core/workbench.js';
 import { parseChecks, parsePr, parsePrList, remoteRef } from '../src/workspaces/pr.js';
 
 /** Shaped like real `gh pr list --state all --json number,url,state,title,isDraft,statusCheckRollup,reviewDecision,headRefName` output. */
@@ -84,6 +84,11 @@ describe('prCadence', () => {
     expect(prCadence({ ...open, state: 'MERGED' }, undefined, 0)).toBeUndefined();
     expect(prCadence({ ...open, state: 'CLOSED' }, undefined, 0)).toBeUndefined();
     expect([PR_FAST_MS, PR_SLOW_MS]).toEqual([15_000, 60_000]);
+  });
+  it('looks again within seconds while GitHub checks whether it conflicts, even just after a push', () => {
+    expect(prCadence({ ...open, mergeState: 'checking' }, undefined, 0)).toBe(PR_CHECKING_MS);
+    expect(prCadence({ ...open, mergeState: 'checking' }, 0, 1)).toBe(PR_CHECKING_MS);
+    expect(PR_CHECKING_MS).toBeLessThan(PR_FAST_MS);
   });
 
   it('looks every 15s for a few minutes after a push', () => {
