@@ -367,6 +367,8 @@ export const API = {
   'workspaces.archivePlan': args(id),
   // What deleting would lose that archiving keeps → DeletePlan (none: nothing pushed nowhere, or not a worktree of ours).
   'workspaces.deletePlan': args(id),
+  // What deleting or archiving would close → LeavePreview: its servers and ports, processes, Docker containers and terminals (BLG-1173).
+  'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
   /** A code-only worktree gets the folders it left out (BLG-1063). */

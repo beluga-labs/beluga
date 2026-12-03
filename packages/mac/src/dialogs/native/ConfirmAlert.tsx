@@ -10,6 +10,7 @@ import { useApi, useApp } from '../../lib/beluga.js';
 import type { NativeMenuProps } from './index.js';
 import { count, usePick } from './pick.js';
 import { useThreadsChoice } from './ThreadsChoice.js';
+import { WhatCloses, useLeavePreview } from './WhatCloses.js';
 import s from './menus.module.css';
 
 const NO_ENV: readonly EnvChange[] = [];
@@ -106,7 +107,10 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const [removeToo, setRemoveToo] = useState(false);
   const plan = useArchivePlan(menu.id, menu.action !== 'delete' && ws?.kind === 'worktree' && !ws.archived);
   const lose = useDeletePlan(menu.id, menu.action === 'delete' && ws?.kind === 'worktree' && !ws.external);
+  // What it has running (servers, Docker containers, processes, terminals): all of it stops (BLG-1173).
+  const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
   if (!ws) return null;
+  const closes = ws.kind === 'worktree' ? <WhatCloses open={open} action={menu.action === 'delete' ? 'delete' : 'archive'} /> : null;
   const changed = ws.status?.changed ?? 0;
   const table = env.length
     ? {
@@ -128,8 +132,9 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       </>
     ) : null;
   const boxes =
-    envBox || threads.box ? (
+    closes || envBox || threads.box ? (
       <>
+        {closes}
         {threads.box}
         {envBox}
       </>
