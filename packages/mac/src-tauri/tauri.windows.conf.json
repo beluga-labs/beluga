@@ -10,7 +10,8 @@
         "minWidth": 860,
         "minHeight": 560,
         "decorations": true,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "additionalBrowserArgs": "--disable-features=msPdfOOUI,msSmartScreenProtection"
       }
     ]
   },

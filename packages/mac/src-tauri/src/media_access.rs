@@ -1,13 +1,21 @@
-//! The microphone and camera for Beluga's own window, on Windows.
+//! The microphone, the camera and the screen picker for Beluga's windows, on Windows.
 //!
-//! A call, dictation and Settings › Voice open the microphone with `getUserMedia`. WebView2 then
-//! raises PermissionRequested, and with no answer it is left to its own prompt. That prompt is
-//! not reliably shown in Beluga's window (Tauri starts WebView2 with some of Edge's own UI off),
-//! and a "Block" there sticks, so the page gets NotAllowedError and a call has no voice. The Mac
-//! has no such step: macOS asks once for the whole app. So here Beluga answers for its own page:
-//! the microphone and the camera are allowed when Beluga's own page asks. Any other page, and any
-//! other permission, is left to WebView2 as before. Windows' own switch (Settings › Privacy &
-//! security › Microphone) still decides, as for every desktop app.
+//! By default Tauri starts WebView2 with `--disable-features=msWebOOUI,msPdfOOUI,
+//! msSmartScreenProtection`. msWebOOUI is the UI WebView2 draws itself, outside the page (Tauri
+//! turned it off for Edge's text mini menu). With it off, Share Screen did nothing on Windows:
+//! no "choose what to share" picker came up, and the microphone was left to a prompt that didn't
+//! come up either. So every Beluga window starts WebView2 with `WEBVIEW2_ARGS`: the
+//! same as Tauri's, with msWebOOUI on. All windows must pass the same arguments: WebView2 shares
+//! one browser between them and won't make a window that asks for different ones.
+//!
+//! The microphone and the camera don't wait on a prompt at all: Beluga answers for its own page
+//! (`install`), as macOS does once for the whole app on the Mac. Any other page, and any other
+//! permission, is left to WebView2 as before. Windows' own switch (Settings › Privacy & security
+//! › Microphone) still decides, as for every desktop app.
+
+/// WebView2's arguments for every Beluga window: Tauri's own, with msWebOOUI left on (above).
+/// tauri.windows.conf.json gives the main window the same (a test checks).
+pub const WEBVIEW2_ARGS: &str = "--disable-features=msPdfOOUI,msSmartScreenProtection";
 
 /// Whether a request comes from Beluga's own page: the built app (`tauri.localhost`) or the dev
 /// server (`localhost:1420`, tauri.conf.json `devUrl`). Never any other address.
@@ -69,7 +77,17 @@ pub fn install(window: &tauri::WebviewWindow) {
 
 #[cfg(test)]
 mod tests {
-    use super::own_page;
+    use super::{own_page, WEBVIEW2_ARGS};
+
+    #[test]
+    fn main_window_starts_webview2_like_the_others() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+        let main = &config["app"]["windows"][0];
+        assert_eq!(main["label"], "main");
+        assert_eq!(main["additionalBrowserArgs"], WEBVIEW2_ARGS);
+        assert!(!WEBVIEW2_ARGS.contains("msWebOOUI"));
+    }
 
     #[test]
     fn allows_only_belugas_own_page() {

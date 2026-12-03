@@ -12,7 +12,7 @@ import { type NotePhrase, Scribe, type Words, demoPhrases, scribeModels } from '
 import { type ScribeStatus, bestModel, pickScribe } from '@beluga/shared/scribe-plan.js';
 import type { LanguageCount } from '@beluga/shared/call-language.js';
 import type { VoiceModelId } from '@beluga/shared/voice-models.js';
-import { cameraSettings, microphoneSettings, screenShareHint } from '../lib/os-words.js';
+import { cameraSettings, microphoneSettings, screenShareProblem } from '../lib/os-words.js';
 
 /**
  * Your side of a call, made in this window (BLG-706). The daemon says who's in the call
@@ -313,6 +313,7 @@ export class CallEngine {
   async share(): Promise<void> {
     const c = this.live.conversation;
     if (!c) return;
+    const asked = Date.now();
     try {
       // The one you share now keeps going until you pick another (a cancelled picker changes nothing).
       const next = this.view?.demo ? demoScreen('you') : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: false });
@@ -327,8 +328,8 @@ export class CallEngine {
       this.stageSend({ k: 'mode', by: this.me, mode: this.live.mode });
       this.reconcile();
     } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      if (name !== 'NotAllowedError' && name !== 'AbortError') this.patch({ problem: `Couldn’t share your screen.${screenShareHint()}` });
+      const problem = screenShareProblem(err instanceof Error ? err.name : '', Date.now() - asked);
+      if (problem) this.patch({ problem });
     }
   }
 
