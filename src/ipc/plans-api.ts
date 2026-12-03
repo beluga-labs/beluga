@@ -24,6 +24,8 @@ const task = z.object({
   labels: z.array(z.string().max(32)).max(8).optional(),
   touches: z.array(z.string().max(200)).max(20).optional(),
   assignee: z.enum(['claude', 'me']).optional(),
+  // The project it runs in (id or name), when not the plan's own (BLG-1183); null: back to the plan's.
+  project: z.string().min(1).max(200).nullable().optional(),
 });
 const autonomy = z.enum(AUTONOMIES);
 /** The computer a plan moves from or to: its device id (none: the app's own Mac) and name. */

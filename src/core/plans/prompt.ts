@@ -162,7 +162,27 @@ export function checkTestsNote(plan: Pick<Plan, 'testsAt'>, last: boolean): stri
 }
 
 /** Planning (a draft, or changes to an approved plan): in the plan's home conversation. */
-export function planningBrief(plan: Plan, board: BoardState, style: string): string {
+/** One of your projects as the planner sees it: its name and its main folder (to read, never to change). */
+export interface PlanProject {
+  readonly id: string;
+  readonly name: string;
+  readonly root: string;
+}
+
+/** Your other projects (BLG-1183): a plan's task can run in one of them; the planner reads them where it must. */
+function otherProjects(plan: Plan, projects: readonly PlanProject[]): string {
+  const others = projects.filter((p) => p.id !== plan.projectId && p.root).slice(0, 40);
+  if (!others.length) return '';
+  return [
+    '',
+    'A plan can span several of the user\'s projects (one API, one app…). A task that runs in another project names it in `project`',
+    '(by name): its worktree is made there. Leave `project` out for this project. Use another project only when the work is really there;',
+    'read its main folder first (read-only: never change files there). The user\'s other projects:',
+    ...others.map((p) => `- ${p.name}: ${p.root}`),
+  ].join('\n');
+}
+
+export function planningBrief(plan: Plan, board: BoardState, style: string, projects: readonly PlanProject[] = []): string {
   const existing = filterIssues(board, { repos: [plan.projectId], scope: 'all' })
     .filter((i) => i.status !== 'canceled' && i.plan?.id !== plan.id)
     .slice(0, 30)
@@ -189,6 +209,7 @@ export function planningBrief(plan: Plan, board: BoardState, style: string): str
     'This conversation\'s own board task, if it has one, is kept in step with the plan\'s goal and decisions by Beluga: don\'t copy them there by hand.',
     decisionLines(body).length ? `\nThe plan's decisions so far (keep every task in line with the ones in force):\n${decisionLines(body).join('\n')}` : '',
     style.trim() ? `\nThe user's planning style (follow it):\n<planning_style>\n${style.replace(/<\/?planning_style>/gi, '').trim()}\n</planning_style>` : '',
+    otherProjects(plan, projects),
     existing.length ? `\nTasks already on this project's board (don't duplicate them; a plan task can say it builds on one in its context):\n${existing.join('\n')}` : '',
     '</beluga_plan_mode>',
   ]

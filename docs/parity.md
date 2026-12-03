@@ -718,7 +718,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.discard` | ✓ Discard Draft / Discard Changes on a plan's page |
 | `plans.verify` | ✓ Approve Plan's ▾ › Verify, Then Approve on a plan's page and its strip above the conversation; ••• › Verify the Plan; Verify, Then Approve on the findings line once Fix was sent (BLG-772); the phone's approve card |
 | `plans.fixReview` | ✓ Fix on the findings line and the plan page's main button, when verifying found something (BLG-772); the phone's card too |
-| `plans.edit` | ✓ editing a plan's outline (rename, criteria, move, remove, what waits on what) |
+| `plans.edit` | ✓ editing a plan's outline (rename, criteria, move, remove, what waits on what; a task's project, by name or id, for a plan across projects, BLG-1183) |
 | `plans.setAutonomy` | ✓ Step by Step · Check-ins · Autopilot on a plan's page (a milestone's own from its menu), and a plan's ⋯ › Plan Settings… › How it runs (what changes is said before Save); the phone plan page's autonomy chip (1.5) |
 | `plans.setPaused` | ✓ Pause / Resume on a plan's page |
 | `plans.setParallel` | ✓ a plan's ⋯ › Run at Once ▸ |

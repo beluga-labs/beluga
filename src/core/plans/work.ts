@@ -386,7 +386,9 @@ export class PlansWork {
       return this.structure(named.id);
     }
     const direct = Boolean(plan.body) && !plan.draft;
-    const next = this.plans.editDraft(id, ops, this.me());
+    // A task's project by name or id (BLG-1183), as Claude's tools take it.
+    const named = ops.map((o) => (o.op === 'add_task' ? { ...o, task: this.withProject(o.task, plan.projectId) } : o.op === 'update_task' ? { ...o, patch: this.withProject(o.patch, plan.projectId) } : o.op === 'add_milestone' ? { ...o, milestone: { ...o.milestone, tasks: (o.milestone.tasks ?? []).map((t) => this.withProject(t, plan.projectId)) } } : o));
+    const next = this.plans.editDraft(id, named, this.me());
     this.syncHomeTask(next);
     return direct && next.draft ? this.approve(id) : next;
   }
@@ -598,7 +600,9 @@ export class PlansWork {
     if (!plan) return undefined;
     const board = this.deps.store.getState().board;
     const view = this.pilot.view(plan);
-    const brief = plan.body ? headBrief(view) + planningBrief(plan, board, this.plans.planningStyle) : planningBrief(plan, board, this.plans.planningStyle);
+    const projects = this.deps.store.getState().projects.filter((p) => p.root && !p.error);
+    const planning = planningBrief(plan, board, this.plans.planningStyle, projects);
+    const brief = plan.body ? headBrief(view) + planning : planning;
     return { tools: this.toolsFor(plan.id, undefined, chain), brief };
   }
 
@@ -628,15 +632,30 @@ export class PlansWork {
   }
 
   /** A task Claude says is an existing board task (its key): that task, adopted into the plan. */
-  private adopt<T extends Partial<TaskInput> & { readonly issue?: string }>(t: T, planId: string): T {
+  private adopt<T extends Partial<TaskInput> & { readonly issue?: string }>(input: T, planId: string): T {
+    const plan = this.plans.need(planId);
+    const t = this.withProject(input, plan.projectId);
     if (!t.issue) return t;
     const { issue: key, ...rest } = t;
     const issue = this.deps.board.board.get(key);
-    const plan = this.plans.need(planId);
     if (!issue) throw new Error(`There's no task ${key} on the board`);
-    if (issue.projectId !== plan.projectId) throw new Error(`${issue.key} belongs to another project`);
+    if (issue.projectId !== (t.project ?? plan.projectId)) throw new Error(`${issue.key} runs in another project: give the task that project`);
     if (issue.plan && issue.plan.id !== planId) throw new Error(`${issue.key} is already part of another plan`);
     return { ...rest, issueId: issue.id } as T;
+  }
+
+  /**
+   * A task's project as given (a name or an id) → its id (BLG-1183). The plan's own project is left
+   * out (it's the default); one that isn't here is refused, naming the ones that are.
+   */
+  private withProject<T extends Partial<TaskInput>>(t: T, planProject: string): T {
+    if (t.project === undefined || t.project === null) return t;
+    const ref = t.project.trim().toLowerCase();
+    const projects = this.deps.store.getState().projects.filter((p) => p.root);
+    const hit = projects.find((p) => p.id.toLowerCase() === ref) ?? projects.find((p) => p.name.toLowerCase() === ref);
+    if (!hit) throw new Error(`There's no project “${t.project.slice(0, 80)}” here. Projects: ${projects.map((p) => p.name).join(', ') || 'none'}`);
+    const { project: _p, ...rest } = t;
+    return (hit.id === planProject ? { ...rest, project: null } : { ...rest, project: hit.id }) as T;
   }
 
   /**
