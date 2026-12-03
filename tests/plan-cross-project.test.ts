@@ -12,6 +12,9 @@ import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { PLANS_API } from '../src/ipc/plans-api.js';
 import type { PlanGit } from '../src/core/plans/plan-git.js';
 import type { PlanPr } from '../src/core/plans/model.js';
+import { planPageView } from '../src/companion/views.js';
+import { PlanView } from '../src/companion/protocol.js';
+import { branchFlow } from '../packages/mac/src/plans/plans-model.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** BLG-1182: one plan across several projects. BLG-1183: a plan's task names the project it runs in. */
@@ -249,5 +252,51 @@ describe('a milestone across projects (BLG-1184)', () => {
     expect(t.log.merges).toEqual(['api']);
     expect(t.issue('WebAuthn endpoints').status).toBe('done');
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 1 });
+  });
+});
+
+describe('a plan across projects on the Mac and the phone (BLG-1185)', () => {
+  it('the phone gets each task’s project by name and each project’s pull request, never a folder', async () => {
+    const g = fakeGit();
+    const t = setup({ git: g.git });
+    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys', autonomy: 'step' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY({ web: 'bob-web' }));
+    t.work.approve(plan.id);
+    await tick(10);
+    t.plans.setAlong(plan.id, 'web', { pr: { number: 9, url: 'https://github.com/bob/web/pull/9', state: 'OPEN', title: 'Passkeys', draft: false, checks: 'pending' } });
+    const page = planPageView(t.store.getState(), plan.id)!;
+    const tasks = page.milestones[0]!.tasks;
+    expect(tasks.find((x) => x.id === 'client')!.project).toBe('bob-web');
+    expect(tasks.find((x) => x.id === 'server')!.project).toBeUndefined();
+    expect(page.prs).toEqual([
+      { project: 'bob-api', state: 'NONE' },
+      { project: 'bob-web', number: 9, url: 'https://github.com/bob/web/pull/9', state: 'OPEN' },
+    ]);
+    expect(JSON.stringify(page)).not.toContain('/code/');
+    expect(PlanView.safeParse(page).success).toBe(true);
+  });
+
+  it('a plan in one project sends neither', async () => {
+    const t = setup();
+    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY());
+    const page = planPageView(t.store.getState(), plan.id)!;
+    expect(page.prs).toBeUndefined();
+    expect(page.milestones[0]!.tasks.every((x) => x.project === undefined)).toBe(true);
+  });
+
+  it('the Mac’s branch view has a pull request line per project, named', async () => {
+    const t = setup();
+    const plan = await t.work.create({ projectId: 'api', goal: 'Passkeys', autonomy: 'step' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY({ web: 'bob-web' }));
+    t.work.approve(plan.id);
+    t.plans.setBranch(plan.id, 'plan/passkeys', true);
+    t.plans.setAlong(plan.id, 'web', { shipped: { at: 1, how: 'local' } });
+    const names = (id: string) => t.store.getState().projects.find((p) => p.id === id)?.name;
+    const flow = branchFlow(t.work.pilot.view(t.plans.need(plan.id)), names).filter((s) => s.kind === 'pr');
+    expect(flow.map((s) => [s.label, s.state])).toEqual([
+      ['Pull request in bob-api', 'waiting'],
+      ['Pull request in bob-web', 'done'],
+    ]);
   });
 });

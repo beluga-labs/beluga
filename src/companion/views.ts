@@ -16,7 +16,7 @@ import type { PendingQuestion } from '../core/collab-store.js';
 import { chatsWithThreadsWorking } from '../core/threads/model.js';
 import { type TaskView as GwTask, isFinal, requestGist, stateLabel, stateTone, targetLabel } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
-import { type Plan, planForHome, planTitle, reviewState } from '../core/plans/model.js';
+import { type Plan, planForHome, planProjects, planTitle, reviewState } from '../core/plans/model.js';
 import { autopilotIn } from '../core/autopilot/model.js';
 import { verifyProgress } from '../core/plans/verify-progress.js';
 import { planOwnerOf } from '../core/plans/owner.js';
@@ -1008,6 +1008,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
           ...(t.why ? { why: clip(plainLine(t.why, 300), 300) } : {}),
           ...timesOf(t),
           ...(quietAgents ? {} : taskAgentOf(plan, t, state)),
+          ...projectOfTask(state, t),
         };
       }),
       ...(m.dependsOn.length ? { dependsOn: m.dependsOn.slice(0, 20).map((d) => clip(d, 200)) } : {}),
@@ -1030,9 +1031,30 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
     ...(plan.planner ? { planner: agentRefView(plan.planner) } : {}),
     ...(plan.checker ? { checker: agentRefView(plan.checker) } : {}),
     ...(plan.fullAuto ? { fullAuto: true } : {}),
+    ...prsOf(state, plan),
     // 1.45 (BLG-772): its decisions, and its draft's review.
     ...decisionsAndReview(state, plan),
   };
+}
+
+/** 1.62: the project a plan's task runs in, by name, when it isn't the plan's own (never its folder). */
+function projectOfTask(state: DomainState, t: TaskView): Pick<PlanTaskView, 'project'> {
+  const name = t.task.project ? state.projects.find((p) => p.id === t.task.project)?.name : undefined;
+  return name ? { project: clip(name, 80) } : {};
+}
+
+/** 1.62: a plan across projects: each project's pull request (or that it's in main there), by project name. */
+function prsOf(state: DomainState, plan: Plan): Pick<PlanView, 'prs'> {
+  const projects = planProjects(plan);
+  if (projects.length < 2) return {};
+  const prs = projects.slice(0, 20).map((id) => {
+    const along = plan.along?.[id];
+    const pr = id === plan.projectId ? (plan.pr ?? along?.pr) : along?.pr;
+    const shipped = along?.shipped ?? (plan.shipped && id === plan.projectId ? plan.shipped : undefined);
+    const name = clip(state.projects.find((p) => p.id === id)?.name ?? 'project', 80);
+    return { project: name, ...(pr ? { number: pr.number, url: clip(pr.url, 400) } : {}), state: shipped ? 'MERGED' : (pr?.state ?? 'NONE') };
+  });
+  return { prs };
 }
 
 /** 1.59: a plan task's times (on the board only): since it reached its state, and its last change. */

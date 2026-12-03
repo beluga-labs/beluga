@@ -687,3 +687,21 @@ test('New Plan on a short window: the title and the buttons stay put, only the f
   await expect(title).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: '../../.beluga/scratch/blg-37-sheet-buttons-pinned.png' });
 });
+
+test('a plan’s task moves to another project from its menu, and says where it runs (BLG-1185)', async ({ page }) => {
+  await page.goto('/');
+  await sidebar(page).getByRole('button', { name: 'Card checkout for launch', exact: true }).click();
+  await main(page).getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'List' }).click();
+  // A task not started yet (the last milestone's).
+  const row = main(page).locator('li').filter({ has: page.getByRole('button', { name: /^Refund button in the admin,/ }) }).last();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Runs In' }).click();
+  await page.getByRole('menuitem', { name: 'landing' }).click();
+  await expect(row.getByTitle('Runs in landing')).toBeVisible({ timeout: 10_000 });
+  await main(page).screenshot({ path: '../../.beluga/scratch/blg-1185-task-project-chip.png' });
+  // And back to the plan's own project.
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Runs In' }).click();
+  await page.getByRole('menuitem', { name: 'bob-api' }).click();
+  await expect(row.getByTitle('Runs in landing')).toHaveCount(0);
+});
