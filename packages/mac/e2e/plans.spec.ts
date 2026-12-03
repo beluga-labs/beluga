@@ -663,3 +663,27 @@ test('a plan with no project (BLG-37): Beluga makes it a folder of its own, and 
   await expect(sidebar(page).getByText('plan-team-offsite-lisbon', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: '../../.beluga/scratch/blg-37-plan-no-project-drafted.png' });
 });
+
+test('New Plan on a short window: the title and the buttons stay put, only the form scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await page.keyboard.press('Meta+K');
+  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByRole('option', { name: /^New Plan/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: /^Plan in / });
+  const submit = sheet.getByRole('button', { name: 'Plan with Your Agent' });
+  const title = sheet.getByRole('heading', { name: /^Plan in / });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  // The fields scroll inside; the buttons and the title don't move (measured once the sheet has dropped in).
+  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const before = (await submit.boundingBox())!.y;
+  const fields = sheet.locator('form > div').nth(1);
+  expect(await fields.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await fields.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(sheet.getByRole('combobox', { name: 'When to run tests' })).toBeInViewport();
+  expect((await submit.boundingBox())!.y).toBe(before);
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: '../../.beluga/scratch/blg-37-sheet-buttons-pinned.png' });
+});

@@ -68,7 +68,7 @@ export function FormSheet({ title, intro, icon, mark, submitLabel, onSubmit, onC
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
         <Dialog.Content
-          className={cx(s.sheet, tall && s.tall, scrolls && s.scrolls)}
+          className={cx(s.sheet, tall && s.tall, scrolls && s.scrolls, !tall && !scrolls && s.pinned)}
           style={{ width: `min(${width}px, calc(100vw - 48px))` }}
           aria-describedby={undefined}
           // Escape in a field with its suggestions open (New Task's "@") closes them, not the sheet.
