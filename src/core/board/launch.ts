@@ -1,4 +1,5 @@
 import { namingFor } from '../../shared/naming.js';
+import { reportBackOf } from '../chat-work/launch.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +75,8 @@ export function launchBoard(host: BoardHost): () => void {
     ...(session.draftsTasks ? { draftTask: (text: string, ctx: DraftContext) => session.draftTask(text, ctx) } : {}),
     ...(session.describesProjects ? { describeProject: (dir: string, project: string) => session.describeProject(dir, project) } : {}),
     toast: (text: string) => session.toast(text, 'info'),
+    // A task started from a chat reports back there (BLG-1172).
+    startedFrom: (worktree, from) => reportBackOf(session)?.started(worktree, from),
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}

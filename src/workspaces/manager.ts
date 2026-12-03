@@ -25,6 +25,7 @@ import { dropCopilotFolder, dropCopilotSession } from '../agent/runtime/copilot/
 import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sessions.js';
 import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
+import type { AskedFrom } from '../shared/chat-work.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import type { ForkOf } from './github.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -1473,6 +1474,12 @@ export class WorkspaceManager {
   setStartedBy(id: string, agent: { readonly id: string; readonly name: string }): void {
     this.require(id);
     this.patchRecord(id, { startedByAgent: agent });
+  }
+
+  /** Where this worktree's work was asked (BLG-1172): the chat it reports back to. */
+  setAskedFrom(id: string, from: AskedFrom): void {
+    this.require(id);
+    this.patchRecord(id, { askedFrom: from });
   }
 
   /** After a quiet switch, the agent it came from (BLG-592); undefined once its recent conversation went along. */

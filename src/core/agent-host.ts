@@ -1,4 +1,6 @@
 import { actingVia, asActingAgent } from './acting-agent.js';
+import { type OrchestrateOpts, buildOrchestrateAppend, vetChatRun } from '../agent/orchestrate.js';
+import { isWorkChat } from '../shared/chat-work.js';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -1687,7 +1689,7 @@ export class AgentHost {
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
-        ...(external ? this.externalRunGates(external) : {}),
+        ...this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !sentinel?.inRun, ...(from !== this.selfId ? { askedBy: requesterName } : {}) }),
         askUser: (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
@@ -1958,6 +1960,17 @@ export class AgentHost {
   }
 
   /** What an external agent's level asks of your run: re-read at each step, so a revoke or a lower level counts at the next one. */
+  /**
+   * A run answering in a chat (the room, a DM, a group) orchestrates (BLG-1172): it's told to start
+   * code work in a worktree of its own, and a worktree or a clone made by hand is refused. Other
+   * runs keep `gates` as they are; a chat run's check comes before theirs.
+   */
+  private chatRunGates(channel: string, gates: Pick<AgentRunInput, 'asOwner' | 'vetTool' | 'asksFirst' | 'askBeforeCommands'>, opts: OrchestrateOpts): Pick<AgentRunInput, 'asOwner' | 'vetTool' | 'asksFirst' | 'askBeforeCommands' | 'orchestrateBrief'> {
+    if (!isWorkChat(channel)) return gates;
+    const before = gates.vetTool;
+    return { ...gates, orchestrateBrief: buildOrchestrateAppend(opts), vetTool: (tool, input) => vetChatRun(tool, input, opts.canStart) ?? before?.(tool, input) };
+  }
+
   private externalRunGates(requester: string): Pick<AgentRunInput, 'asOwner' | 'vetTool' | 'asksFirst' | 'askBeforeCommands'> {
     const { level } = this.trustIn(requester);
     return {

@@ -241,6 +241,20 @@ export class ChatClaude {
       });
   }
 
+  /**
+   * A short message from your Claude that Beluga writes itself (BLG-1172: a worktree started from
+   * this chat finished, stopped, or waits for an answer). It goes in as your Claude's, under your
+   * latest message there; nothing runs for it.
+   */
+  report(conversation: string, text: string): boolean {
+    const { mesh } = this.opts;
+    if (this.stopped || !mesh.conversations().includes(conversation)) return false;
+    const all = mesh.conversation(conversation);
+    const about = [...all].reverse().find((m) => m.mine && !m.claude)?.id ?? all.at(-1)?.id ?? 'beluga';
+    for (const part of splitAnswer(text)) mesh.post(conversation, part, { claude: { for: about, agent: this.agentRef() } });
+    return true;
+  }
+
   /** The history, the files and the question, as your Claude will read them. */
   private async request(asked: MessageView, signal: AbortSignal, tools = false): Promise<ChatAnswerRequest> {
     const { mesh } = this.opts;

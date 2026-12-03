@@ -8,6 +8,7 @@ import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-c
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { createBoardToolDefs, BOARD_TOOL_NAMES } from '../src/agent/board-tools.js';
 import { decideTool } from '../src/agent/policy.js';
+import type { AskedFrom } from '../src/shared/chat-work.js';
 
 /** The board at work: worktrees open tasks, pull requests move them, Claude keeps them true. */
 
@@ -16,7 +17,7 @@ const project = (id: string, name: string, workspaces: Workspace[] = []): Projec
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void } = {}) {
+function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void; readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined } = {}) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), project('land', 'landing')] });
   const listeners: Array<(e: WorktreeEvent) => void> = [];
@@ -40,7 +41,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void asked.push([prompt, channel]), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}) });
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void asked.push([prompt, channel]), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}) });
   if (opts.autoTasks) board.setAutoTasks(true);
   /** A worktree opened doing a task (as Start or Claude's task_define leave it). */
   const doing = (w: Workspace, title = w.name): void => {
@@ -383,13 +384,44 @@ describe('Claude and the board', () => {
     await expect(work.forRun('room', 'p-me')!.tools!.start('LND-1')).rejects.toThrow(/already being worked on in lnd-1-hero-copy/);
   });
 
-  it('task_start is never a friend’s: starting work runs an agent on this Mac', async () => {
-    const { board, work, open } = setup();
+  it('a friend’s run starts a task on its repo’s board; the worktree remembers their chat and who asked (BLG-1172)', async () => {
+    const started: Array<[string, AskedFrom]> = [];
+    const { board, work, open } = setup({ startedFrom: (w, from) => (started.push([w, from]), 'Bob can follow it as a viewer.') });
     open(ws('w1', 'api', 'add-auth'));
     board.create({ projectId: 'api', title: 'Retries', status: 'todo' }, work.me());
-    const friend = work.forRun('ws:w1', 'p-bob', { friend: { id: 'p-bob', name: 'Bob' } })!;
-    await expect(friend.tools!.start('BOB-1')).rejects.toThrow(/starting work is the owner’s/);
+    // A friend's request in one of your projects (core/gateway): the chat its card is in.
+    const asked = work.forFriendIn('bob-api', { id: 'p-bob', name: 'Bob' }, 'dm:p-bob')!;
+    expect(asked.brief).toContain('task_create, then task_start');
+    const said = await asked.tools!.start('BOB-1');
+    const wsId = board.need('BOB-1').worktrees.at(-1)!;
+    expect(said).toContain('It reports back into this chat when it finishes, fails or needs input. Bob can follow it as a viewer.');
+    expect(started).toEqual([[wsId, { chat: 'dm:p-bob', key: 'BOB-1', by: { id: 'p-bob', name: 'Bob' } }]]);
+    expect(board.need('BOB-1').status).toBe('in_progress');
+    // Only its own repo's board.
+    board.create({ projectId: 'land', title: 'Hero', status: 'todo' }, work.me());
+    await expect(asked.tools!.start('LND-1')).rejects.toThrow(/may only use this repo's board/);
+  });
+
+  it('a friend’s task_start is refused while Friends may start work here is off', async () => {
+    const { store, board, work } = setup();
+    store.dispatch({ type: 'prefs', prefs: { friendWorktrees: 'off' } });
+    board.create({ projectId: 'api', title: 'Retries', status: 'todo' }, work.me());
+    const friend = work.forFriendIn('bob-api', { id: 'p-bob', name: 'Bob' }, 'dm:p-bob')!;
+    await expect(friend.tools!.start('BOB-1')).rejects.toThrow(/starting work here is turned off/);
     expect(board.need('BOB-1').status).toBe('todo');
+  });
+
+  it('your own run in a chat starts a task that reports back there; one in a worktree remembers no chat', async () => {
+    const started: Array<[string, AskedFrom]> = [];
+    const { board, work, open } = setup({ startedFrom: (w, from) => void started.push([w, from]) });
+    board.create({ projectId: 'api', title: 'Retries', status: 'todo' }, work.me());
+    board.create({ projectId: 'api', title: 'Timeouts', status: 'todo' }, work.me());
+    const said = await work.forRun('group:team', 'p-me')!.tools!.start('BOB-1');
+    expect(said).toContain('It reports back into this chat');
+    expect(started).toEqual([[board.need('BOB-1').worktrees.at(-1)!, { chat: 'group:team', key: 'BOB-1' }]]);
+    open(ws('wa', 'api', 'add-auth'));
+    expect(await work.forRun('ws:wa', 'p-me')!.tools!.start('BOB-2')).not.toContain('reports back');
+    expect(started).toHaveLength(1);
   });
 
   it('elsewhere: a note that the board is there, and tools that need a key', () => {
