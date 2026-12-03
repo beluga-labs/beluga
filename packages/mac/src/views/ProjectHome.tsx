@@ -326,7 +326,7 @@ function HomeComposer({ project }: { project: Project }) {
   const sendKeys = prefs.sendWith === "enter" ? "↩" : chordLabel('Cmd+Enter');
   // "@src/…" offers the main folder's files (the new worktree starts with the same ones), "/" the commands.
   const mainId = project.workspaces.find((w) => w.kind === "main")?.id;
-  const box = useBoxSuggestions({ text, setText, filesOf: mainId });
+  const box = useBoxSuggestions({ text, setText, filesOf: mainId, skillsIn: project.root || undefined });
   // Create Worktree's ▾ (BLG-506): the same worktree, worked by another agent.
   const startWith = useStartWith();
   const startDeps = useStartDeps();
