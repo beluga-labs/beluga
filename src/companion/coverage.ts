@@ -365,6 +365,9 @@ export const PHONE: Record<Method, Side> = {
   'acp.search': 'mac',
   'acp.install': 'mac',
   'telemetry.choose': 'phone',
+  'chrome.access': 'mac',
+  'chrome.revoke': 'mac',
+  'chrome.clearLog': 'mac',
   'telemetry.answer': 'mac',
   // A project's Settings sheet is the Mac's.
   'telemetry.exclude': 'mac',

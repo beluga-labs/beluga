@@ -571,6 +571,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `traces.save` | ✓ Settings › Traces › Connect… / Edit… › Connect / Save, with Send what you and your agent wrote; a connected tool's switch turns it on or off (Mac only) |
 | `traces.remove` | ✓ Settings › Traces › Edit… › Disconnect: its keys are forgotten (Mac only) |
 | `traces.test` | ✓ Settings › Traces › Connect… / Edit… › Send Test: one small trace named Beluga test, with what's typed and nothing saved; says whether the tool took it (Mac only) |
+| `chrome.access` | ✓ Settings › People & access › Your Chrome: the projects where your agent uses Chrome without asking (Always for <project> on its Chrome card writes one), and your last 100 answers on Chrome cards: who, what, project, Allowed / Always / Allowed (project) / Declined, when (Mac only) |
+| `chrome.revoke` | ✓ Settings › People & access › Your Chrome › Ask Again beside a project (Mac only) |
+| `chrome.clearLog` | ✓ Settings › People & access › Your Chrome › Clear Answers (Mac only) |
 | `telemetry.mark` | ✓ by itself: the onboarding's steps and its end, the ask shown (names only), at a level that sends |
 | `chats.snapshot` | ✓ the composer in a chat another person shares with you, at Send when the words name a chat of yours: “Share a copy of <title> with <person>?” › Share Copy adds a copy of its messages (no tool output, at most 200 messages and 48 KB, secrets redacted) to the message; Send Without It and Cancel send none (`src/core/chat-links/transcript.ts`) · Mac only |
 | `chats.resolve` | ✓ a chat's chip (`chat:<owner>/<channel>` in an answer) and link: its current title, its state and where it opens (`src/core/chat-links/resolve.ts`) · the phone too |

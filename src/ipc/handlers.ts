@@ -29,6 +29,7 @@ import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
+import { CHROME_ACCESS_HANDLERS } from './chrome-access-handlers.js';
 import { ACP_HANDLERS } from './acp-handlers.js';
 import { TRACES_HANDLERS } from './traces-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
@@ -549,6 +550,7 @@ export const HANDLERS = {
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,
+  ...CHROME_ACCESS_HANDLERS,
   ...ACP_HANDLERS,
   ...TRACES_HANDLERS,
   ...STATS_HANDLERS,

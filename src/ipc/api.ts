@@ -18,6 +18,7 @@ import { REVENUECAT_API } from './revenuecat-api.js';
 import { TRIAGE_API } from './triage-api.js';
 import { SUPPORT_API } from './support-api.js';
 import { TELEMETRY_API } from './telemetry-api.js';
+import { CHROME_ACCESS_API } from './chrome-access-api.js';
 import { ACP_API } from './acp-api.js';
 import { TRACES_API } from './traces-api.js';
 import { STATS_API } from './stats-api.js';
@@ -168,7 +169,7 @@ const EnvRows = z.array(z.object({ key: z.union([z.literal(''), z.string().regex
 
 const WorkspaceTab = z.enum(['chat', 'files', 'review', 'terminal']);
 const Policy = z.enum(['ask', 'auto', 'deny']);
-/** 'project': always, for this project (only a .env approval offers it). */
+/** 'project': always, for this project (a .env approval, and your agent's Chrome in a project). */
 const Answer = z.enum(['yes', 'no', 'always', 'project']);
 const LinkOptions = z.object({ scope: id, can: GuestCan, knock: bool, singleUse: bool, expiresInMs: z.number().int().min(0) });
 const GuestPatch = z.object({ addProject: opt(id), room: opt(bool), can: opt(GuestCan) });
@@ -607,6 +608,8 @@ export const API = {
   ...SUPPORT_API,
   // ---- usage statistics: your level (Off, Essential, On), the ask after an update, what's sent (telemetry-api.ts)
   ...TELEMETRY_API,
+  // ---- Claude in Chrome: the projects your agent uses it in without asking, your last answers (chrome-access-api.ts)
+  ...CHROME_ACCESS_API,
   ...ACP_API,
   // ---- your own traces: the observability tools you connect, apart from usage statistics (traces-api.ts)
   ...TRACES_API,

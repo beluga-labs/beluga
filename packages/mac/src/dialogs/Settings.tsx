@@ -24,6 +24,7 @@ import { themeFor } from '../lib/themes.js';
 import { useDocTheme } from '../components/markdown/use-doc-theme.js';
 import { ThemeGroups } from './ThemePicker.js';
 import { foldsForCategories } from '../layout/attention-model.js';
+import { ChromeAccessSettings } from '../gateway/ChromeAccessSettings.js';
 import { EnvironmentSettings } from './EnvironmentSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
@@ -637,6 +638,7 @@ function People() {
     <>
       <NetworkSettings />
       <AccessSettings />
+      <ChromeAccessSettings />
       {/* Trust is shown here and set on each friend's card (BLG-202). */}
       <Group title="In the room">
         {others.length ? (

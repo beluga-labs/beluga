@@ -7,7 +7,8 @@ import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
 import { ALWAYS_ASK_YOU, writesCode } from '../agent/policy.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
-import { type ChromeAccess, chromeCard, chromeOffByFlags } from '../agent/chrome.js';
+import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
+import { ChromeAccessBook } from './chrome-access.js';
 import { outsideYourHand } from './by-hand.js';
 import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, MAX_TEXT, type MessageVia } from '../protocol.js';
 import { mcpSignInTools } from './mcp-sign-in.js';
@@ -85,6 +86,8 @@ export interface AgentHostDeps {
   readonly envFor?: (channel: string, dir?: string) => Record<string, string>;
   /** Whether your own Claude may read .env files there without asking, and remembering when you said always (env-vars.ts). */
   readonly dotenvAccess?: DotenvAccess;
+  /** Claude in Chrome's Always for a project and your answers (default: ~/.beluga/chrome-access.json). */
+  readonly chromeAccess?: ChromeAccessBook;
   /** Stop the test runs a worktree's Claude started and left behind (see workspaces/test-procs.ts). */
   readonly stopTests?: (dir: string) => Promise<unknown>;
   /** A short worktree name for a task (a small model names it). */
@@ -318,6 +321,8 @@ export class AgentHost {
   private readonly yourRequests = new Set<string>();
   /** "person:project" pairs you said Always to (this session). */
   private readonly alwaysProjects = new Set<string>();
+  /** Claude in Chrome: the projects you said Always for, and your last answers (Settings › People & access). */
+  readonly chromeAccess: ChromeAccessBook;
   /**
    * One queue per conversation: each workspace's Claude works on its own, at the same time as
    * the others, while messages within one conversation run in order (urgent ones jump the line).
@@ -365,6 +370,7 @@ export class AgentHost {
 
   constructor(private readonly deps: AgentHostDeps) {
     this.steps = deps.steps ?? new StepBook();
+    this.chromeAccess = deps.chromeAccess ?? new ChromeAccessBook();
     this.beforeRuns = new BeforeRuns({ emit: (requestId, event, text, channel) => this.emitAgent(requestId, this.selfId, event, text, channel), put: (requestId, record) => this.steps.put(runKey(requestId), record) });
     this.compactor = new Compactor({
       store: deps.store,
@@ -1717,7 +1723,7 @@ export class AgentHost {
         // Sentinel run's report, an external agent or another chat's agent, who read only the answer.
         ...(yours && !external && !sentinel?.inRun && !body.viaAgent ? { appsShown: true } : {}),
         // Claude in Chrome: as usual on what you sent yourself, asking you on anything else (a Sentinel run included).
-        ...this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun), channel: body.channel, who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) }),
+        ...this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun), channel: body.channel, ...(place?.cwd ? { dir: place.cwd } : {}), who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) }),
         // Your own flags for `claude` and `codex` (Settings › Agents), never on a friend's run or an agent's below full.
         ...(yours ? this.launchArgs() : {}),
         // Your variables can hold secrets: only runs you asked for get them, never a friend's.
@@ -1855,7 +1861,7 @@ export class AgentHost {
       askUser: (question) => this.deps.questions.ask(this.selfId, requestId, channel, question),
       ...(opts.defaultModel ? this.modelFor(opts.place?.model, opts.place?.agent, opts.place?.effort) : {}),
       // A dialogue's turn is your agents talking: Chrome asks you first.
-      ...this.chromeFor({ from: this.selfId, guest: false, automatic: true, channel, who: 'Your agent (in a dialogue)' }),
+      ...this.chromeFor({ from: this.selfId, guest: false, automatic: true, channel, ...(opts.place?.cwd ? { dir: opts.place.cwd } : {}), who: 'Your agent (in a dialogue)' }),
     });
     return { text, tokens };
   }
@@ -1870,18 +1876,44 @@ export class AgentHost {
    * Claude in Chrome for a run (agent/chrome.ts). Off for a guest, and for every run when your
    * launch flags say `--no-chrome`. As usual when you sent this request yourself; anything else (a
    * Sentinel firing, a friend, an external agent, a thread, a plan's step, a dialogue) asks you
-   * first, once per request, with no Always: even a fully trusted friend's, as your Chrome is signed in as you.
+   * first, once per request. Your own agent's runs in a project also offer Always for that project
+   * (kept in chromeAccess); a friend's or an external agent's never do, as your Chrome is signed in as you.
+   * Every answer is kept for Settings › People & access.
    */
-  private chromeFor(run: { readonly requestId?: string; readonly from: string; readonly external?: string; readonly guest: boolean; readonly automatic: boolean; readonly channel: string; readonly who: string }): { chrome?: ChromeAccess } {
+  private chromeFor(run: { readonly requestId?: string; readonly from: string; readonly external?: string; readonly guest: boolean; readonly automatic: boolean; readonly channel: string; readonly dir?: string; readonly who: string }): { chrome?: ChromeAccess } {
     if (run.guest || chromeOffByFlags(this.store.getState().prefs.claudeArgs)) return {};
     const typed = run.requestId !== undefined && this.yourRequests.has(run.requestId);
     if (typed && run.from === this.selfId && !run.external && !run.automatic) return { chrome: {} };
     const requester = run.external ?? run.from;
+    const own = requester === this.selfId;
     const ask = async (toolName: string, input: Record<string, unknown>): Promise<boolean> => {
-      const card = chromeCard(run.who, toolName, input);
-      return (await this.askTool(requester, card.title, card.detail, run.channel, { once: true })) !== 'no';
+      const project = own ? this.projectAt(run.dir, run.channel) : undefined;
+      const step = chromeStep(toolName, input);
+      const note = { who: run.who, step, ...(project ? { project: project.name } : {}) };
+      if (project && this.chromeAccess.allowed(project.root)) {
+        this.chromeAccess.record({ ...note, answer: 'auto' });
+        return true;
+      }
+      const card = chromeCard(run.who, toolName, input, Boolean(project));
+      const answer = own ? await this.pose('tool', card.title, card.detail, requester, run.channel, { once: true, ...(project ? { project: project.name } : {}) }) : await this.askTool(requester, card.title, card.detail, run.channel, { once: true });
+      if (answer === 'project' && project) this.chromeAccess.allow(project.root, project.name);
+      this.chromeAccess.record({ ...note, answer: answer === 'no' ? 'declined' : answer === 'project' && project ? 'always' : 'allowed' });
+      return answer !== 'no';
     };
     return { chrome: { ask } };
+  }
+
+  /** The project a run works in: by its folder (the project's own or one of its worktrees), else its worktree's conversation. */
+  private projectAt(dir: string | undefined, channel: string): { root: string; name: string } | undefined {
+    const projects = this.deps.workspaces?.manager.list ?? [];
+    const within = (d: string, root: string): boolean => {
+      const rel = path.relative(root, d);
+      return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    };
+    const abs = dir ? path.resolve(dir) : undefined;
+    const wsId = channel.startsWith('ws:') ? channel.slice(3) : undefined;
+    const found = projects.find((p) => p.root && ((abs && (within(abs, p.root) || p.workspaces.some((w) => within(abs, w.path)))) || (wsId && p.workspaces.some((w) => w.id === wsId))));
+    return found ? { root: found.root, name: found.name } : undefined;
   }
 
   /** Your launch flags per runtime (Settings › Agents › Launch flags), when you set any. */
