@@ -27,7 +27,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
-import type { ForkOf } from './github.js';
+import { type ForkOf, ghHosts, originRepo } from './github.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
 
@@ -554,7 +554,8 @@ export class WorkspaceManager {
     const roots = [...new Set([...findProjects(this.config.roots), ...this.config.projects].map(real))].filter(
       (r) => !this.config.hidden.includes(r) && !this.config.removed?.includes(r) && existsSync(r),
     );
-    const read = await Promise.all(roots.map((root) => this.loadProject(root)));
+    const hosts = ghHosts(); // hosts.yml once per listing, not once per project
+    const read = await Promise.all(roots.map((root) => this.loadProject(root, hosts)));
     // Projects added while this ran (it read the config before them) stay until the next scan finds them.
     const scanned = new Set(roots);
     const loaded = [...read, ...this.projects.filter((p) => p.root && !scanned.has(p.root) && this.wanted(p.root))];
@@ -578,7 +579,7 @@ export class WorkspaceManager {
     return { id: CHATS_PROJECT, name: 'Chats', root: '', base: '', workspaces };
   }
 
-  private async loadProject(root: string): Promise<Project> {
+  private async loadProject(root: string, hosts = ghHosts()): Promise<Project> {
     const id = projectId(root);
     const name = path.basename(root);
     try {
@@ -630,7 +631,7 @@ export class WorkspaceManager {
         return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }

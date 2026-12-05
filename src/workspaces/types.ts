@@ -213,6 +213,8 @@ export interface Project {
   readonly sync?: ProjectSync;
   /** Origin is a GitHub fork: the original repository, and how far behind it the fork is (learned with gh after a fetch). */
   readonly fork?: ForkOf;
+  /** Origin is on GitHub (read from the git config): pull requests can be opened. */
+  readonly github?: boolean;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */
