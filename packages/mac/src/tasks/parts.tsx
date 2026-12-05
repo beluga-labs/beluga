@@ -2,7 +2,7 @@ import { activityOf } from '@beluga/ui/workspace-models.js';
 import { liveFrom } from '@beluga/core/plans/progress.js';
 import { planEpicOf, planTitle } from '@beluga/core/plans/model.js';
 import { pulseOf, pulseWords } from '@beluga/core/plans/watchdog.js';
-import { type Issue, ISSUE_STATUSES, PRIORITIES, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, boardOf, childrenOf, isArchived, isOpen, isStartable, issueById, openBlockers, progressOf, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITIES, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, boardOf, childrenOf, stageOf, stagesOf, isArchived, isOpen, isStartable, issueById, openBlockers, progressOf, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Dot, IconButton, Tip, cx } from '../components/ui.js';
@@ -360,7 +360,8 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       {
         label: 'Status',
         separate: true,
-        submenu: ISSUE_STATUSES.map((s) => ({ label: STATUS_INFO[s].label, checked: issue.status === s, onSelect: () => void act(() => api.update(issue.id, { status: s })) })),
+        // Read when the menu opens: a hook on the whole board would draw every row again on any change.
+        submenu: stagesOf(client.store.getState().board, boardOf(issue)).map((s, _n, stages) => ({ label: s.name, checked: stageOf(issue, stages).id === s.id, onSelect: () => void act(() => api.move(issue.id, s.id)) })),
         onSelect: () => undefined,
       },
       {
