@@ -1,5 +1,5 @@
 import type { Assignee, BoardState, Issue, IssueStatus } from '../../../../src/core/board/model.js';
-import { ISSUE_STATUSES, PRIORITY_INFO, STATUS_INFO, boardName, byRank, isStatus, boardOf, childrenOf, filterIssues, isOpen, isOwnBoard, openBlockers, reposOf, showsOn } from '../../../../src/core/board/model.js';
+import { ISSUE_STATUSES, PRIORITY_INFO, STAGE_ID, STATUS_INFO, boardName, byRank, isStatus, boardOf, childrenOf, filterIssues, isOpen, isOwnBoard, openBlockers, reposOf, showsOn } from '../../../../src/core/board/model.js';
 import { type Tally, parseCriterion, tally } from '../../../../src/core/board/criteria.js';
 import type { Graph, GraphNode, GraphEdge } from '../../../../src/shared/graph-spec.js';
 
@@ -84,7 +84,7 @@ export function readTasksPrefs(raw: string | null): TasksPrefs {
       board: typeof p.board === 'string' ? p.board : '',
       repos: Array.isArray(p.repos) ? p.repos.filter((r): r is string => typeof r === 'string') : [],
       who: typeof p.who === 'string' ? p.who : '',
-      folded: Array.isArray(p.folded) ? p.folded.filter((s): s is string => typeof s === 'string' && (isStatus(s) || /^st_[A-Za-z0-9_-]{1,30}$/.test(s))) : DEFAULT_TASKS_PREFS.folded,
+      folded: Array.isArray(p.folded) ? p.folded.filter((s): s is string => typeof s === 'string' && (isStatus(s) || STAGE_ID.test(s))) : DEFAULT_TASKS_PREFS.folded,
       opened: Array.isArray(p.opened) ? p.opened.filter((id): id is string => typeof id === 'string') : DEFAULT_TASKS_PREFS.opened,
       sort: TASK_SORTS.some((s) => s.value === p.sort) ? p.sort! : DEFAULT_TASKS_PREFS.sort,
     };

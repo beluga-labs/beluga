@@ -77,8 +77,8 @@ export class BoardWork {
   private alsoInExtra: (workspaceId: string) => readonly string[] = () => [];
   private runBrief: (channel: string) => { readonly brief: string; readonly current?: Issue } | undefined = () => undefined;
   /** Tasks Claude is writing from a description (by id): starting one waits for its words. */
-  /** Drafts still being written, by task → the tasks the draft added after it. */
-  private readonly drafts = new Map<string, Promise<Issue[]>>();
+  /** Drafts still being written, by task → the tasks the draft added after it (under it: an epic). */
+  private readonly drafts = new Map<string, Promise<{ readonly epic: boolean; readonly made: readonly Issue[] }>>();
 
   constructor(private readonly deps: BoardWorkDeps) {
     this.board = deps.board;
@@ -311,11 +311,11 @@ export class BoardWork {
       .then((d) => {
         try {
           this.board.finishDraft(issue.id, d, this.myClaude(), text);
-          if (d && opts.several) return this.addTheRest(issue, input, d);
+          if (d && opts.several) return { epic: Boolean(d.epic), made: this.addTheRest(issue, input, d) };
         } catch {
           // Deleted meanwhile.
         }
-        return [];
+        return { epic: false, made: [] };
       })
       .finally(() => this.drafts.delete(issue.id));
     this.drafts.set(issue.id, done);
@@ -336,17 +336,16 @@ export class BoardWork {
   }
 
   /**
-   * New Task's "Start with your agent" (B2-14): once its draft is in, every task the message made
+   * New Task's "Start with your agent": once its draft is in, every task the message made
    * gets its own worktree and agent, one after another (each makes a worktree in the same repo). An
    * epic's parts start, not the epic: it follows them. Call it right after creating `first`, while
-   * its draft is still pending. A start that fails is said at the end; the others still start.
+   * its draft is still pending. A start that fails is a toast naming the task; the others still start.
    */
   async startMade(first: Issue): Promise<void> {
-    const rest = (await this.drafts.get(first.id)) ?? [];
-    const epic = rest.length > 0 && rest.every((i) => i.parent === first.id);
-    const failed: string[] = [];
-    for (const i of epic ? rest : [first, ...rest]) await this.start(i.id, { claude: true }).catch((err: Error) => failed.push(err.message));
-    if (failed.length) throw new Error(failed.join('\n'));
+    const { epic, made } = (await this.drafts.get(first.id)) ?? { epic: false, made: [] };
+    for (const i of epic && made.length ? made : [first, ...made]) {
+      await this.start(i.id, { claude: true }).catch((err: unknown) => this.deps.toast?.(`${i.key}: ${err instanceof Error ? err.message : String(err)}`));
+    }
   }
 
   /** A draft's `more`: beside the first (or under it, an epic), in its column, each for whom it names. */
@@ -359,6 +358,7 @@ export class BoardWork {
           board: boardOf(first),
           title: m.title,
           status: first.status,
+          ...(first.stage ? { stage: first.stage } : {}),
           labels: [...new Set([...(input.labels ?? []), ...m.labels])],
           ...(m.priority ? { priority: m.priority } : input.priority ? { priority: input.priority } : {}),
           ...(who ? { assignee: who } : {}),
