@@ -4,7 +4,7 @@ import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent,
 import { type MilestoneState, type MilestoneView, type NextStep, type PlanView, type TaskState, type TaskView, agentNowWords } from '../../../../src/core/plans/progress.js';
 import { pulseWords } from '../../../../src/core/plans/watchdog.js';
 import { taskTimes } from '../../../../src/core/plans/times.js';
-import type { PlanDone } from '../../../../src/shared/plan-done.js';
+import { type PlanDone, lastStepRan } from '../../../../src/shared/plan-done.js';
 import { t as tr } from '../i18n/index.js';
 import { ago } from '../tasks/tasks-model.js';
 
@@ -409,6 +409,8 @@ function feedKind(e: PlanEvent): FeedKind | undefined {
     case 'done':
     case 'problem':
       return e.kind;
+    case 'ran':
+      return 'done';
     case 'passed':
       return /^merged\b/.test(e.text) ? 'merged' : 'passed';
     case 'gate':
@@ -628,6 +630,7 @@ export type ShipAction =
   | { readonly kind: 'local' }
   | { readonly kind: 'status'; readonly status: 'in_review' | 'done' }
   | { readonly kind: 'agent' }
+  | { readonly kind: 'ran' }
   | { readonly kind: 'catching_up'; readonly main: string }
   | { readonly kind: 'fixing'; readonly files: readonly string[] }
   | { readonly kind: 'stuck'; readonly files: readonly string[] }
@@ -645,7 +648,7 @@ export function shipAction(plan: Plan, pr: PlanPr | undefined, done: PlanDone = 
   const main = plan.mainMerge;
   if (main?.conflict) return { kind: main.conflict.stuck ? 'stuck' : 'fixing', files: main.conflict.files };
   if (main) return { kind: 'catching_up', main: main.main };
-  if (done.do !== 'pr' && (!pr || pr.state === 'CLOSED')) return done.do === 'merge' ? { kind: 'local' } : done.do === 'status' ? { kind: 'status', status: done.status } : { kind: 'agent' };
+  if (done.do !== 'pr' && (!pr || pr.state === 'CLOSED')) return done.do !== 'merge' && lastStepRan(plan.activity) ? { kind: 'ran' } : done.do === 'merge' ? { kind: 'local' } : done.do === 'status' ? { kind: 'status', status: done.status } : { kind: 'agent' };
   if (!pr || pr.state === 'CLOSED') return { kind: 'open', again: pr?.state === 'CLOSED' };
   if (pr.state === 'MERGED') return { kind: 'merged' };
   if (pr.conflicts) return { kind: 'resolve' };
@@ -667,6 +670,8 @@ function shipHeadline(plan: Plan, branch: string, pr: PlanPr | undefined, done: 
       return { who: 'you', text: `Every milestone passed: move the plan’s tasks to ${a.status === 'done' ? 'Done' : 'In Review'}` };
     case 'agent':
       return { who: 'you', text: `Every milestone passed: ask your agent to do this project’s next steps for ${branch}` };
+    case 'ran':
+      return { who: 'beluga', text: `T${plan.activity.at(-1)!.text.slice(1)}` };
     case 'open':
       return a.again ? { who: 'you', text: `${n} was closed without merging: open it again, or merge locally` } : { who: 'you', text: `Open the plan’s pull request: ${branch} → main` };
     case 'catching_up':

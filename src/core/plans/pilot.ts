@@ -14,6 +14,7 @@ import { checkFailedPrompt, checkNudgePrompt, checkPrompt, criteriaNeedCheck, fi
 import { TaskWatchdog } from './watchdog.js';
 import { PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
 import { pace } from '../power-saver.js';
+import { lastStepRan } from '../../shared/plan-done.js';
 
 /**
  * The scheduler: runs approved plans as far as their autonomy allows. It starts what's ready
@@ -1775,22 +1776,26 @@ export class PlanPilot {
   }
 
   /**
-   * The project's own last step (beluga.json "planDone", B2-7): its tasks move to a status (a tracker
-   * like Jira follows through the board's sync), or the plan's agent is asked to do the project's steps
-   * with the branch and tasks named. A pull request or a merge here have their own actions.
+   * The project's own last step (beluga.json "planDone"): its tasks move to a status (a tracker like
+   * Jira follows through the board's sync), or the plan's agent is asked to do the project's steps
+   * with the branch and tasks named. A pull request or a merge here have their own actions. It runs
+   * once: again only after something else happened on the plan.
    */
   finish(planId: string): Plan {
     const plan = this.deps.plans.need(planId);
     if (!plan.branch) throw new Error('This plan has no branch of its own');
     const step = this.deps.store.getState().projects.find((p) => p.id === plan.projectId)?.scripts?.planDone;
+    if (lastStepRan(plan.activity)) throw new Error('The project’s last step ran already, and nothing changed since');
     const tasks = this.deps.store.getState().board.issues.filter((i) => i.plan?.id === plan.id && i.status === 'in_plan');
     if (step?.do === 'status') {
       const words = step.status === 'done' ? 'Done' : 'In Review';
       for (const i of tasks) this.deps.work.board.planMoved(i.id, step.status, `every milestone passed: moved to ${words}, as the project’s plans do`);
-      this.deps.system(plan.home, `Every milestone passed: the plan’s tasks are ${words}. ${plan.branch} is not merged into main.`);
+      this.deps.plans.note(plan.id, 'ran', tasks.length ? `the project’s last step ran: its tasks moved to ${words}` : `the project’s last step ran: no task was left to move to ${words}`, { kind: 'beluga' });
+      if (tasks.length) this.deps.system(plan.home, `Every milestone passed: the plan’s tasks are ${words}. ${plan.branch} is not merged into main.`);
     } else if (step?.do === 'agent') {
       const keys = tasks.map((i) => i.key).join(', ');
       this.deps.askClaude(`Every milestone of this plan passed: its work is on the branch ${plan.branch}${keys ? ` (tasks ${keys})` : ''}. Do what this project does next, as its beluga.json says:\n\n${step.prompt}`, plan.home, true);
+      this.deps.plans.note(plan.id, 'ran', 'the project’s last step ran: the agent was asked to do the project’s next steps', { kind: 'beluga' });
     } else {
       throw new Error('This project’s plans open a pull request or merge into main here: use that step');
     }

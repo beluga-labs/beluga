@@ -574,8 +574,8 @@ export const API = {
   'projects.devDriveChat': args(id),
   // A project's naming rules (BLG-1033): its branch prefix and pull request title rule (null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
   'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional() }).strict(), opt(bool)),
-  // What the project's plans do once every milestone passed (B2-7), in its beluga.json; null: back to the default (a PR on GitHub, else merge here) → the file's name.
-  'projects.setPlanDone': args(id, PlanDone.nullable()),
+  // What the project's plans do once every milestone passed, in its beluga.json; null: back to the default (a PR on GitHub, else merge here) → the file's name.
+  'projects.setPlanDone': args(id, PlanDone.nullish()),
   'projects.addFolder': args(path),
   // Make a folder that isn't a git project one (git, a .gitignore, a first commit), then add it.
   'projects.initGit': args(path),

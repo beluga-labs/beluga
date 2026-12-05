@@ -98,11 +98,12 @@ export interface BranchOptions {
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
 
-/** Its project pushes somewhere and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
+/** Its project pushes to GitHub and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
 export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
-  return state.gh !== false && (!sync || Boolean(sync.upstream));
+  // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
+  return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;

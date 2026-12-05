@@ -230,7 +230,7 @@ describe('hasGh / findPr (gh mocked)', () => {
     vi.resetModules();
     return import('../src/workspaces/pr.js');
   };
-  // A checkout whose origin is on GitHub: gh is only asked about those (B2-7).
+  // A checkout whose origin is on GitHub: gh is only asked about those.
   let repo: string;
 
   beforeEach(() => {
