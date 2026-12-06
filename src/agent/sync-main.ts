@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { HARMLESS_REDIRECT, isReadOnlyCommand, segments, words } from './read-only.js';
 
@@ -18,6 +18,10 @@ export interface SyncScope {
   readonly midOperation?: () => boolean;
   /** This file (absolute path) has unresolved conflicts: Claude may edit it. */
   readonly conflicted?: (absPath: string) => boolean;
+  /** The main folder is a Plastic workspace: Plastic's sync commands too, and committing what came in. */
+  readonly plastic?: boolean;
+  /** Whether a path names a folder of the main folder (a Plastic sync run names files only). */
+  readonly folder?: (p: string) => boolean;
 }
 
 /** Environment settings that only keep git from opening an editor or prompting. */
@@ -128,13 +132,20 @@ function syncGit(args: readonly string[], scope: SyncScope): boolean {
     }
     case 'add': {
       const f = flagsOk(rest, ADD_FLAGS);
+      // A Plastic workspace's main folder holds your own edits too: only the files named, never all of them.
+      if (scope.plastic) return f.ok && f.positional.length > 0 && f.positional.every(namedPath(scope)) && !rest.some((a) => ['-A', '--all', '-u', '--update'].includes(a));
       return f.ok && (f.positional.length > 0 || rest.some((a) => a === '-A' || a === '--all' || a === '-u' || a === '--update'));
     }
     case 'commit': {
       // Only to conclude a merge or rebase (never to commit your own changes for you).
-      if (!scope.midOperation?.()) return false;
-      const f = flagsOk(rest, COMMIT_FLAGS, { message: true });
-      return f.ok && f.positional.length === 0;
+      if (scope.midOperation?.()) {
+        const f = flagsOk(rest, COMMIT_FLAGS, { message: true });
+        return f.ok && f.positional.length === 0;
+      }
+      // In a Plastic workspace, also to commit what Plastic brought in: named paths only, so the user's other edits stay out.
+      if (!scope.plastic) return false;
+      const f = flagsOk(rest, new Set([...COMMIT_FLAGS, '--']), { message: true });
+      return f.ok && f.positional.length > 0 && f.positional.every(namedPath(scope));
     }
     default:
       return false;
@@ -147,11 +158,56 @@ function syncSegment(segment: string, scope: SyncScope): boolean {
   if (start < 0) return false;
   if (!all.slice(0, start).every((w) => ENV_OK.test(w))) return false;
   const [program, ...args] = all.slice(start);
+  if (program === 'cm') return syncCm(args, scope);
   return program === 'git' && syncGit(args, scope);
 }
 
+/** Plastic's commands a sync run in a Plastic workspace may use: looking, updating and checking in (never merge, undo, remove or delete). */
+const PLASTIC_SYNC = new Set(['status', 'update', 'checkin', 'ci', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
+const CHECKIN_FLAGS = new Set(['--all', '-a', '--private']);
+
+/** A file named on its own: not a folder (the whole one or one in it), not a path out of it or from a root, not a pattern or pathspec trick. */
+const namedPath = (scope: SyncScope) => (p: string): boolean =>
+  !/^\.?[\\/]?$/.test(p) && !p.startsWith(':') && !/[*?[]/.test(p) && !p.split(/[\\/]/).includes('..') && !path.isAbsolute(p) && !/^[A-Za-z]:/.test(p) && !/[\\/]$/.test(p) && !scope.folder?.(p);
+
+/** A cm command a sync run may use. A check-in names its files: without them cm checks in everything pending, your own edits too. */
+function syncCm(args: readonly string[], scope: SyncScope): boolean {
+  const [sub = '', ...rest] = args;
+  if (scope.plastic !== true || !PLASTIC_SYNC.has(sub)) return false;
+  if (sub !== 'checkin' && sub !== 'ci') return true;
+  const paths: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a === '-c') i++;
+    else if (a.startsWith('-c=')) continue;
+    // "-" (paths on stdin) is a flag here, so it's refused: the paths must be on the command line.
+    else if (a.startsWith('-')) {
+      if (!CHECKIN_FLAGS.has(a)) return false;
+    } else paths.push(a);
+  }
+  return paths.length > 0 && paths.every(namedPath(scope));
+}
+
+/**
+ * The task your agent gets when Plastic and main both moved on: in the main folder, which is
+ * the Plastic workspace, it brings Plastic's new changesets in and checks main's own commits in.
+ */
+export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situation: string; dirty?: readonly string[] }): string {
+  const dirty = ctx.dirty?.length ? `\nUncommitted changes in the main folder (keep them): ${ctx.dirty.slice(0, 30).join(', ')}${ctx.dirty.length > 30 ? ` and ${ctx.dirty.length - 30} more` : ''}.` : '';
+  return [
+    `Bring ${ctx.branch} and ${ctx.plastic} together. The main folder is a Plastic SCM workspace and a local git repository at once: Beluga keeps worktrees in git, and Plastic is where the work is shared. ${ctx.branch}'s commits since Plastic last matched are \`git log refs/beluga/plastic..${ctx.branch}\`.`,
+    `What Beluga found: ${ctx.situation}${dirty}`,
+    '',
+    '1. Look first: git status, git log --oneline -10, cm status.',
+    `2. Bring Plastic's new changesets into the workspace (cm update; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make), then commit the result on ${ctx.branch}: git add with the files the update brought in (never -A or ., so what I'm editing stays out), then git commit -m "<message>" -- <those files>. Beluga refuses a commit that names no files unless a merge is in progress.`,
+    `3. Check in to Plastic the files ${ctx.branch}'s own commits changed (cm checkin <paths> --all --private -c "<their subjects>"), and nothing else I'm editing.`,
+    '4. Never discard anything (no cm undo, git reset --hard, clean, checkout -- <file>, stash drop), and never delete branches or changesets.',
+    `5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where ${ctx.branch} and Plastic stand now (git status, cm status).`,
+  ].join('\n');
+}
+
 /** Commit messages may say anything: their text is set aside before the syntax check. */
-const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
+const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|-c|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
 
 /**
  * True when `command` only syncs git in the main folder (or reads): fetch, pull, merge, rebase
@@ -171,13 +227,16 @@ export function isSyncMainCommand(command: string, scope: SyncScope = {}): boole
 }
 
 /** Where Claude may write in a sync run: files that have conflict markers right now (for ctx.syncMain). */
-export function syncProbes(cwd: string, target: { branch: string; upstream: string }): SyncScope {
+export function syncProbes(cwd: string, target: { branch: string; upstream: string; plastic?: boolean }): SyncScope {
   const gitDir = path.join(cwd, '.git');
   return {
     branch: target.branch,
     upstream: target.upstream,
+    ...(target.plastic ? { plastic: true, folder: (p: string) => statSync(path.resolve(cwd, p), { throwIfNoEntry: false })?.isDirectory() === true } : {}),
     midOperation: () => ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(path.join(gitDir, f))),
     conflicted: (absPath) => {
+      // Plastic's conflicts aren't git's: a file of the main folder with conflict markers in it.
+      if (target.plastic && path.resolve(absPath).startsWith(path.resolve(cwd) + path.sep) && hasMarkers(absPath)) return true;
       try {
         // -z: a name git would quote (non-ASCII, core.quotepath) comes as it is.
         const out = execFileSync('git', ['diff', '--name-only', '-z', '--diff-filter=U'], { cwd, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -191,6 +250,15 @@ export function syncProbes(cwd: string, target: { branch: string; upstream: stri
     },
   };
 }
+
+const hasMarkers = (file: string): boolean => {
+  try {
+    const text = readFileSync(file, 'utf8');
+    return /^<{7} /m.test(text) && /^>{7} /m.test(text);
+  } catch {
+    return false;
+  }
+};
 
 /** Why a sync run can't do it, and what to do instead. */
 export const SYNC_MAIN_REASON =

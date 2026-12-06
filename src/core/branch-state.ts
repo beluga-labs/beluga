@@ -1,7 +1,7 @@
 import type { DomainState } from './store.js';
 import type { PrCheck, PullRequest } from './work-store.js';
 import type { ForkOf } from '../workspaces/github.js';
-import type { ProjectSync, Workspace } from '../workspaces/types.js';
+import type { PlasticLine, ProjectSync, Workspace } from '../workspaces/types.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -102,9 +102,20 @@ const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remote
 export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
+  // A Plastic project with no git remote merges into main here, then checks in to Plastic.
+  if (project && onPlastic(project)) return false;
   // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
   return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
+
+/** Shared on Plastic, not on a git remote: its main folder is a Plastic workspace and git has no upstream. A project with both keeps git's flows. */
+export const onPlastic = (p: { readonly plastic?: unknown; readonly sync?: Pick<ProjectSync, 'upstream'> }): boolean => Boolean(p.plastic) && !p.sync?.upstream;
+
+/** The worktree's project is shared on Plastic only: no PR to ask for, it merges into main here. */
+export const plasticOnly = (state: Pick<DomainState, 'projects'>, ws: Pick<Workspace, 'projectId'>): boolean => {
+  const project = state.projects.find((p) => p.id === ws.projectId);
+  return Boolean(project && onPlastic(project));
+};
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -177,7 +188,14 @@ export function prOnOriginal(fork: ForkOf | undefined, pr: Pick<PullRequest, 'ur
  * Push main (Straight to main's next step): the main folder's `into` has commits its remote doesn't.
  * Undefined: nothing to push, no remote, or `into` isn't the branch the project tracks.
  */
-export function pushMainStep(sync: ProjectSync | undefined, into: string): { readonly step: BranchStep; readonly count: number; readonly upstream: string } | undefined {
+export function pushMainStep(sync: ProjectSync | undefined, into: string, plastic?: PlasticLine): { readonly step: BranchStep; readonly count: number; readonly upstream: string } | undefined {
+  // A Plastic project: Push main checks main's commits in to Plastic.
+  if (plastic && !sync?.upstream) {
+    if (!sync || sync.branch !== into || plastic.toCheckIn <= 0) return undefined;
+    const count = plastic.toCheckIn;
+    const upstream = `Plastic ${plastic.branch ?? ''}`.trim();
+    return { count, upstream, step: { id: 'push_main', label: `Check In ${into} to Plastic`, hint: `Checks in to ${upstream} the files the ${plural(count, 'commit')} on ${into} changed, with their subjects as the comment` } };
+  }
   if (!sync?.upstream || !sync.local || sync.branch !== into || sync.ahead <= 0) return undefined;
   const remote = sync.remote ?? 'origin';
   const count = sync.ahead;
@@ -243,9 +261,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   if (ws.landOnBase && pr?.state !== 'OPEN' && !planned) {
     const ahead = st?.ahead ?? 0;
     const off: BranchStep = { id: 'land_off', label: 'Keep on Its Branch', hint: `Stop landing on ${into}: what’s next stays on ${ws.branch}, for a PR or a merge` };
-    const push = pushMainStep(project?.sync, into);
+    const push = pushMainStep(project?.sync, into, project?.plastic);
     if (!changed && !ahead) {
-      if (push) return at('not_pushed', `${plural(push.count, 'commit')} not pushed`, 'info', `Everything here is on ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet`, [push.step, archive, off]);
+      if (push) return at('not_pushed', `${plural(push.count, 'commit')} not ${project?.plastic ? 'checked in' : 'pushed'}`, 'info', `Everything here is on ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet`, [push.step, archive, off]);
       return at('clean', `On ${into}`, 'ok', `Everything here is on ${into} in the main folder: what your agent does next lands there too`, [archive, off]);
     }
     const what = [changed && plural(changed, 'change'), ahead && plural(ahead, 'commit')].filter(Boolean).join(' and ');
@@ -257,7 +275,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   }
   // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand).
   if (st?.landed && pr?.state !== 'OPEN' && !changed) {
-    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : finish);
+    // Merged into main on a Plastic project: checking main in to Plastic is what's left to share it.
+    const checkIn = project?.plastic && !planned ? pushMainStep(project.sync, into, project.plastic) : undefined;
+    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here${checkIn ? `. ${plural(checkIn.count, 'commit')} on ${into} ${checkIn.count === 1 ? 'isn’t' : 'aren’t'} on ${checkIn.upstream} yet` : ''}`, planned ? [] : checkIn ? [checkIn.step, ...finish] : finish);
   }
 
   if (pr?.state === 'OPEN') {

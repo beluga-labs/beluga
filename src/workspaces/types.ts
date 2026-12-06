@@ -7,6 +7,21 @@ import type { ForkOf } from './github.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
 import type { ProjectScripts, ResolvedScripts } from './scripts.js';
 
+/** How the main folder stands with Plastic (from `cm status --header`), as last asked. */
+export interface PlasticLine {
+  /** The Plastic branch the workspace is on ("/main"). */
+  readonly branch?: string;
+  /** The changeset the workspace has. */
+  readonly changeset?: number;
+  /** false: the branch has newer changesets than the workspace (Update main brings them). */
+  readonly atHead?: boolean;
+  /** Commits on main that aren't checked in to Plastic yet. */
+  readonly toCheckIn: number;
+  readonly checkedAt?: number;
+  /** Why the last `cm status` failed (cm missing, signed out, the server unreachable). */
+  readonly error?: string;
+}
+
 /** Claude usage in one workspace, summed over every run. */
 export interface WorkspaceUsage {
   readonly input: number;
@@ -215,6 +230,8 @@ export interface Project {
   readonly fork?: ForkOf;
   /** Origin is on GitHub (read from the git config): pull requests can be opened. */
   readonly github?: boolean;
+  /** The main folder is a Plastic SCM workspace too: Plastic is where main is shared (see plastic.ts). */
+  readonly plastic?: PlasticLine;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */
