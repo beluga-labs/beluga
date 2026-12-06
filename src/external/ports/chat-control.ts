@@ -1,4 +1,5 @@
 import type { ExternalDelivery, ExternalInterrupt, ExternalSendMode } from '../../core/agent-host.js';
+import type { Effort } from '../../shared/settings-schema.js';
 
 /**
  * What the control tools may do to this Beluga. It has no way to answer an approval, change trust or
@@ -24,11 +25,20 @@ export interface LaunchRequest {
   /** With existing_worktree: the chat to go on in. */
   readonly chatId?: string;
   readonly model?: string;
+  readonly effort?: Effort | 'auto';
   /** A runtime this computer has. */
   readonly runtime?: string;
 }
 
-export interface SendRequest {
+/** The model and effort an agent asks for its chat's runs. Left out: the chat's own, else Settings'. */
+export interface AgentPick {
+  readonly model?: string;
+  /** auto: the agent decides, whatever Settings says. */
+  readonly effort?: Effort | 'auto';
+}
+
+/** A checked pick goes on the chat only once the run is accepted: a refused send changes nothing. */
+export interface SendRequest extends AgentPick {
   readonly by: AgentId;
   readonly chatId: string;
   readonly message: string;
@@ -78,4 +88,6 @@ export interface ChatControl {
   /** Open questions from the runs this agent started. A plan to approve is the owner's and is not here. */
   questions(agentId: string): readonly QuestionRef[];
   answerQuestion(agentId: string, questionId: string, answers: Readonly<Record<string, string>>): boolean;
+  /** Refuses (invalid_request) a model the runtime doesn't list. Runtime left out: your default agent's. */
+  checkPick(pick: AgentPick, runtime?: string): Promise<void>;
 }

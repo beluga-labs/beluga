@@ -478,14 +478,18 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `attachments.open` | ✓ image full size › Open (in Preview) |
 | `daemon.stop` | ✓ |
 | `local.listDirs` | ✓ |
-| `local.browse` | ✓ in a browser the web port served: the folder picker (Add Project › Choose Folders…, New Project › Change…, Share a Folder, Settings › People & access › Add Folder…; `dialogs/FolderBrowser.tsx`) |
+| `local.browse` | ✓ in a browser the web port served: the folder picker (Add Project › Choose Folders…, New Project › Change…, Share a Folder, Settings › People & access › Add Folder…; `dialogs/FolderBrowser.tsx`); in the app on Windows too, where its path bar lists the places to jump to: Home, Documents and every disk |
 | `local.openFolder` | ✓ |
 | `local.statFiles` | ✓ ⌘V of file paths attaches the files (⌘⇧V keeps the words) |
 | `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar |
+| `projects.setPlanDone` | ✓ Project Settings › General: When a Plan Is Ready, saved to beluga.json |
 | `projects.setNaming` | ✓ Project Settings › General: Branch prefix and PR titles, yours or “Save to beluga.json” (BLG-1033) |
 | `projects.copyChoice` | ✓ Project Settings › General: New worktrees, the sentence under it (what Automatic does here and why) and the new-worktree box's Instant copy chip (BLG-1051) |
-| `projects.devDriveChat` | ✓ What’s a Dev Drive? › Set It Up for Me: a new Your PC chat that makes the Dev Drive and moves the project with you (BLG-1069) |
-| `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: Set Up a Dev Drive… opens Windows Settings › Disks & volumes (BLG-1062) |
+| `projects.devDriveChat` | ✓ What’s a Dev Drive? › Do It with Your PC: a new Your PC chat that makes the Dev Drive and moves the project with you, step by step (BLG-1069) |
+| `projects.devDrivePlan` | ✓ What’s a Dev Drive?: what Beluga would do on this computer (make one: on which drive, which letter, how big; use the one there is; or why it can’t) |
+| `projects.makeDevDrive` | ✓ What’s a Dev Drive? › Make a Dev Drive: Windows asks for an administrator’s approval once; declined, nothing is changed and the sheet says so |
+| `projects.moveToDevDrive` | ✓ What’s a Dev Drive? › Move *project* to *E:*: copied, checked, a link left at its old place, the old copy to the Recycle Bin (kept when too big for it or changed meanwhile); refused while an agent works in the main folder |
+| `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: What’s a Dev Drive? › Open Windows Settings opens Windows Settings › Disks & volumes (BLG-1062) |
 | `projects.setCopy` | ✓ Project Settings › General: New worktrees, Automatic, Full copy, Instant copy or Instant copy with caches, yours or “Save to beluga.json” (BLG-1051, BLG-1066) |
 | `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |
@@ -735,6 +739,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.openPr` | ✓ Open PR on a plan whose every milestone passed (plan/<slug> → main) |
 | `plans.mergePr` | ✓ Merge on GitHub (or Merge When Checks Pass, ⋯ › Merge Now) once the plan's pull request is open |
 | `plans.mergeLocal` | ✓ ⋯ › Merge into Main Locally on a plan ready to ship |
+| `plans.finish` | ✓ Move Tasks to In Review / Done, or Ask Your Agent, on a plan ready to ship whose project's beluga.json says so |
 | `plans.bringInMain` | ✓ Resolve Conflicts on a plan whose pull request conflicts with main |
 | `plans.retryConflicts` | ✓ Ask Claude Again on a plan's conflict that waits for you |
 | `plans.showConflict` | ✓ Show in Finder on a plan's conflict that waits for you |
@@ -880,6 +885,7 @@ The same scenarios run on every runtime (`tests/runtime-conformance.ts`, `npx vi
 | What | Where |
 |---|---|
 | Window vibrancy, menu bar, menu-bar icon, `beluga://` links, Settings window, ⌘K palette, drag-and-drop images | Mac |
+| Windows: no menu bar or title bar; the Menu button (the beluga with three dots, top left, or F10) opens the menu bar's menus, and minimize, maximize and close sit at the top right | Mac on Windows (`layout/AppMenu.tsx`, `layout/WindowControls.tsx`) |
 | A workspace's screen: the conversation always in the center; a right panel (⌥⌘0, resizable, its tab remembered per workspace; a dock (Dockview) whose tabs sit in groups you arrange: to start with what the agent made on top (Changes, Files, Scratch, Info) and what runs in a dock below (Terminal, Background; it folds to its tabs); drag a tab onto another group or to an edge to split there, drag the dividers, or right-click › Move to Bottom / Top, Split to the Right, Reset Panel Layout; the center is a dock too, with the chat as its one tab: drag a panel tab beside the chat or into its group (right-click › Move Beside the Chat / Move to the Panel), where it shows whether the panel does or not; the arrangements are kept per set of tabs; the window's frame (sidebar, center, panel) is Dockview's Gridview, with a divider to drag on each side; tabs always named; History is Changes' second view; a dot on Scratch when the agent saves something new) with Changes (files with +/−, the diff inline or the file as itself; a line's + comments on it, Shift for a range, and the comment waits above the message box as a card (where, the line, what you said; × takes it away), its lines marked, until Send takes it after your words; the full-size diff says how many wait, with Go to Chat (`views/DiffComment.tsx`, `chat/CommentCards.tsx`) — Markdown formatted, pictures and PDFs always as themselves — Show in Files, Commit / PR / Review), Files (a tree you filter by name, a preview with PDFs drawn page by page, Show Changes on a changed file), Terminal (the workspace's shells, setup and run) and Info (the inspector); a calm toolbar (what the workspace needs next, Run, ⋯ in sections: git steps, the conversation, the folder, putting it away; then Search, the bell, the panel); ⌘J types in the terminal, and puts it away when you're already typing there; the agent's steps fold away once it answers (Show Steps on the answer, Settings › Chat to keep them); ⌘J's terminal in that panel or under the chat (a tab in the center's dock, across it, as tall as you drag it; ⌘J or its ✕ puts it away); in Files, Changes and Scratch the preview is under the list in a narrow tab and beside it with room for both; a diff, file or the terminal in full for a while (⌘↩, Esc back) | Mac (`layout/Workbench.tsx`, `layout/RightPanel.tsx`, `layout/panel/*`, `lib/panel.ts`, `styles/dock.css`) |
 | Dock badge, clicking a desktop notification to go where it's about | Mac |
 | Marking one notification unread again | Mac (hover a notification) |

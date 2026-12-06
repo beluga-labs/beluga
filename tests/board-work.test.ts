@@ -3,7 +3,7 @@ import { Board } from '../src/core/board/board.js';
 import { isOwnBoard, isStartable, issueForWorkspace, reposOf, worktreeDoing } from '../src/core/board/model.js';
 import { boardNote, briefPrompt, describeIssue, describeList } from '../src/core/board/prompt.js';
 import { BoardWork, startPrompt } from '../src/core/board/work.js';
-import { Store, initialState } from '../src/core/store.js';
+import { type Approval, Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { createBoardToolDefs, BOARD_TOOL_NAMES } from '../src/agent/board-tools.js';
@@ -39,6 +39,11 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
       open(w);
       return w;
     },
+    // The worktree record (WorkspaceManager.setStartedInChat): kept in the store here, as the real one keeps it on disk.
+    manager: {
+      setStartedInChat: (id: string, channel: string) =>
+        store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, startedInChat: channel } : w)) })) }),
+    },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
   const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void asked.push([prompt, channel]), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}) });
@@ -49,7 +54,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     const t = board.create({ projectId: w.projectId, title, status: 'in_progress', assignee: work.me() }, work.me());
     board.linkWorktree(t.id, w.id, { branch: w.branch, name: w.name }, work.me());
   };
-  return { store, board, work, open, doing, emit, asked };
+  return { store, board, work, open, doing, emit, asked, controller };
 }
 
 describe('Claude writes what a project is about, in the background (BLG-298)', () => {
@@ -377,7 +382,7 @@ describe('Claude and the board', () => {
     const said = await run.tools!.start('lnd-1');
     const issue = board.need('LND-1');
     const wsId = issue.worktrees.at(-1)!;
-    expect(said).toBe(`Started LND-1 in the worktree "lnd-1-hero-copy" in landing: its agent is working it from its brief now. Name both in your answer: \`task:LND-1\` and \`worktree:${wsId}\`.`);
+    expect(said).toBe(`Started LND-1 in the worktree "lnd-1-hero-copy" in landing: its agent is working it from its brief now. Name both in your answer: \`task:LND-1\` and \`worktree:${wsId}\`. Beluga sends this chat a message when its run ends or it asks a question: don’t watch it another way.`);
     expect(issue).toMatchObject({ status: 'in_progress', assignee: { kind: 'person', id: 'p-me' } });
     expect(asked.at(-1)![1]).toBe(`ws:${wsId}`);
     // A chat not in any project can start one too; a task already started points at its worktree.
@@ -558,6 +563,78 @@ describe('tasks in words', () => {
     expect(text).toContain('## Notes for the next agent\nH');
     expect(text).toContain('You commented: hello');
     expect(briefPrompt(store.getState().board, board.need(t.key))).toContain('<task_brief>');
+  });
+});
+
+describe('a chat that starts tasks hears when each one ends or asks', () => {
+  it('by its channel, so it still arrives after a restart; one message per run end and per question, for each task', async () => {
+    const { store, board, work, open, controller } = setup();
+    open(ws('wc', 'api', 'coordinate'));
+    const a = board.create({ projectId: 'api', title: 'Alpha' }, work.me());
+    const b = board.create({ projectId: 'api', title: 'Beta' }, work.me());
+    const run = work.forRun('ws:wc', 'p-me')!;
+    const said = await Promise.all([run.tools!.start(a.key), run.tools!.start(b.key)]);
+    expect(said[0]).toContain('Beluga sends this chat a message when its run ends or it asks a question');
+    const [wa, wb] = [board.need(a.key).worktrees[0]!, board.need(b.key).worktrees[0]!];
+
+    // Beluga restarts (and the coordinating chat with it, under a new session): only the record is left.
+    work.stop();
+    const told: Array<[string, string, string | undefined]> = [];
+    const again = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel, shown) => void told.push([prompt, channel, shown]) });
+
+    const event = (channel: string, ev: 'done' | 'error', text: string, owner = 'p-me'): void => store.dispatch({ type: 'agent_event', owner, requestId: `r-${channel}-${ev}`, requester: owner, event: ev, text, ts: 1, channel });
+    event(`ws:${wa}`, 'done', 'Alpha is built and tested.');
+    store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'q1', owner: 'p-me', channel: `ws:${wb}`, question: { kind: 'question', questions: [{ question: 'Which colour?', header: 'Colour', options: [], multiSelect: false }] }, picked: {} } });
+    event(`ws:${wb}`, 'error', 'Stopped by you');
+    // Not a task's run: the coordinating chat's own turn, a friend's turn, a progress event.
+    event('ws:wc', 'done', 'I started both.');
+    event(`ws:${wa}`, 'done', 'Their turn.', 'p-bob');
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r-x', requester: 'p-me', event: 'started', text: '', ts: 1, channel: `ws:${wa}` } as never);
+    await tick();
+
+    expect(told.map(([, channel, shown]) => [channel, shown])).toEqual([
+      ['ws:wc', `${a.key} finished its run`],
+      ['ws:wc', `${b.key} asks a question`],
+      ['ws:wc', `${b.key} was stopped`],
+    ]);
+    expect(told[0]![0]).toContain('Alpha is built and tested.');
+    expect(told[1]![0]).toContain('Which colour?');
+    again.stop();
+  });
+
+  it('an archived starting chat is not woken, and a task nobody started with task_start tells no one', async () => {
+    const { store, board, work, open, asked } = setup();
+    const t = board.create({ projectId: 'api', title: 'Alpha' }, work.me());
+    const id = await work.start(t.key, { claude: true });
+    asked.length = 0;
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r1', requester: 'p-me', event: 'done', text: 'done', ts: 1, channel: `ws:${id}` });
+    open({ ...ws('wc', 'api', 'coordinate'), archived: true } as Workspace);
+    store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, startedInChat: 'ws:wc' } : w)) })) });
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r2', requester: 'p-me', event: 'done', text: 'done', ts: 1, channel: `ws:${id}` });
+    await tick();
+    expect(asked).toEqual([]);
+  });
+
+  it('an approval wakes it once per run, and only for your own agent’s tool or secret', async () => {
+    const { store, board, work, open, asked } = setup();
+    open(ws('wc', 'api', 'coordinate'));
+    const t = board.create({ projectId: 'api', title: 'Alpha' }, work.me());
+    await work.forRun('ws:wc', 'p-me')!.tools!.start(t.key);
+    const channel = `ws:${board.need(t.key).worktrees[0]!}`;
+    asked.length = 0;
+    const approve = (id: string, more: Partial<Approval> = {}): void => void store.dispatch({ type: 'approval_add', approval: { id, kind: 'tool', title: `Run ${id}`, detail: '', channel, ...more } });
+    approve('peer', { kind: 'request', peer: 'p-bob' });
+    approve('chain', { kind: 'chain' });
+    approve('a1');
+    approve('a2');
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r1', requester: 'p-me', event: 'done', text: 'done', ts: 1, channel });
+    approve('a3', { kind: 'secret' });
+    await tick();
+    expect(asked.map(([prompt, to]) => [to, /Run a\d|finished/.exec(prompt)?.[0]])).toEqual([
+      ['ws:wc', 'Run a1'],
+      ['ws:wc', 'finished'],
+      ['ws:wc', 'Run a3'],
+    ]);
   });
 });
 

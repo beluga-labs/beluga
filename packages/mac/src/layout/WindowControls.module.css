@@ -1,0 +1,44 @@
+/* Windows: the window's own three buttons, in its top right corner, over whatever is there. */
+.controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 2000;
+  display: flex;
+  width: var(--window-controls-w);
+  /* As tall as the strip under them: the panel's tabs (--tab-h in styles/dock.css)… */
+  height: 36px;
+  /* They sit over drag regions, and WebView2 hands a click there to the title bar, not the button. */
+  -webkit-app-region: no-drag;
+}
+/* …or the toolbar, while the panel is closed. */
+:global(:root:has([data-panel='closed'])) .controls {
+  height: var(--titlebar-h);
+}
+.button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  transition: background var(--dur-fast);
+}
+.button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+.button:hover {
+  background: var(--bg-hover);
+}
+.button:active {
+  background: var(--bg-press);
+}
+.button:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+.close:hover,
+.close:active {
+  background: #c42b1c;
+  color: white;
+}

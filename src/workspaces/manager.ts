@@ -27,7 +27,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
-import type { ForkOf } from './github.js';
+import { type ForkOf, ghHosts, originRepo } from './github.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
 
@@ -35,6 +35,8 @@ import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, gr
 export type ArrangeTarget = { readonly project: string } | { readonly group: string };
 import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
+import { makeDevDrive, moveOnto, readVolumes } from './dev-drive.js';
+import { type DevDriveMade, type DevDriveMoved, type DevDrivePlan, planDevDrive } from '../shared/dev-drive.js';
 import { SPACE_MARGIN, devDriveHelps, pickCopy } from '../shared/copy-choice.js';
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
@@ -554,7 +556,8 @@ export class WorkspaceManager {
     const roots = [...new Set([...findProjects(this.config.roots), ...this.config.projects].map(real))].filter(
       (r) => !this.config.hidden.includes(r) && !this.config.removed?.includes(r) && existsSync(r),
     );
-    const read = await Promise.all(roots.map((root) => this.loadProject(root)));
+    const hosts = ghHosts(); // hosts.yml once per listing, not once per project
+    const read = await Promise.all(roots.map((root) => this.loadProject(root, hosts)));
     // Projects added while this ran (it read the config before them) stay until the next scan finds them.
     const scanned = new Set(roots);
     const loaded = [...read, ...this.projects.filter((p) => p.root && !scanned.has(p.root) && this.wanted(p.root))];
@@ -578,7 +581,7 @@ export class WorkspaceManager {
     return { id: CHATS_PROJECT, name: 'Chats', root: '', base: '', workspaces };
   }
 
-  private async loadProject(root: string): Promise<Project> {
+  private async loadProject(root: string, hosts = ghHosts()): Promise<Project> {
     const id = projectId(root);
     const name = path.basename(root);
     try {
@@ -630,7 +633,7 @@ export class WorkspaceManager {
         return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -1492,6 +1495,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { askedFrom: from });
   }
 
+  /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
+  setStartedInChat(id: string, channel: string): void {
+    this.require(id);
+    this.patchRecord(id, { startedInChat: channel });
+  }
+
   /** After a quiet switch, the agent it came from (BLG-592); undefined once its recent conversation went along. */
   setCarry(id: string, from: string | undefined): void {
     this.require(id);
@@ -1596,6 +1605,36 @@ export class WorkspaceManager {
     const known = weight && submodules ? { ...weight, canClone: false, cantClone: 'the project has git submodules' } : weight;
     const choice = pickCopy(set?.mode ?? 'auto', set?.source ?? 'default', known);
     return devDriveHelps(this.platform, os.release(), known, submodules) ? { ...choice, devDriveHelps: true } : choice;
+  }
+
+  /** A Dev Drive's disk work (tests give their own: none is done there). */
+  devDrive: { readonly volumes: typeof readVolumes; readonly make: typeof makeDevDrive; readonly move: typeof moveOnto } = { volumes: readVolumes, make: makeDevDrive, move: moveOnto };
+
+  /** What Beluga would do to give this project a Dev Drive: use the one there is, make one, or why it can't. */
+  async devDrivePlan(projectId: string): Promise<DevDrivePlan> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const facts = { platform: this.platform, release: os.release(), projectDrive: path.win32.parse(path.win32.resolve(real(project.root))).root.slice(0, 1) };
+    if (this.platform !== 'win32') return planDevDrive({ ...facts, volumes: [], letters: [], projectBytes: 0 });
+    const weight = await this.weights.weigh(project.root).catch(() => undefined);
+    const projectBytes = (weight?.trackedBytes ?? 0) + (weight?.ignoredBytes ?? 0);
+    return planDevDrive({ ...facts, ...(await this.devDrive.volumes()), projectBytes });
+  }
+
+  /** Make the Dev Drive: Windows asks for an administrator’s approval once; declined, nothing is changed. */
+  async makeDevDrive(projectId: string): Promise<DevDriveMade> {
+    const plan = await this.devDrivePlan(projectId);
+    if (plan.kind === 'use') return { ok: true, drive: plan.drive };
+    return plan.kind === 'cant' ? { ok: false, why: plan.why } : this.devDrive.make(plan);
+  }
+
+  /** Move the project onto the Dev Drive there is; it keeps its path (a link there), so its worktrees still find it. */
+  async moveToDevDrive(projectId: string): Promise<DevDriveMoved> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const plan = await this.devDrivePlan(projectId);
+    if (plan.kind !== 'use') throw new WorkspaceError(plan.kind === 'cant' ? plan.why : 'Make the Dev Drive first.');
+    return this.devDrive.move(project.root, plan.drive);
   }
 
   /** Open Windows Settings where a Dev Drive is made (Disks & volumes; BLG-1062). */

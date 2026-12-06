@@ -1,4 +1,5 @@
 import { setProjectNaming } from '../core/naming-rules.js';
+import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
@@ -16,6 +17,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
+import { runningIn } from '../workspaces/dev-drive.js';
+import { busyChannels } from '../core/store.js';
+import { closePreviews } from '../preview/off.js';
 import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
@@ -500,6 +504,30 @@ export const HANDLERS = {
     s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));
     return chat;
   },
+  'projects.devDrivePlan': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.devDrivePlan(projectId);
+  },
+  'projects.makeDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.makeDevDrive(projectId);
+  },
+  'projects.moveToDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    const project = c?.manager.list.find((p) => p.id === projectId && p.root);
+    if (!c || !project) throw new Error('No such project');
+    // A run in the main folder is waited for; Beluga's own terminals and file watchers there let go, so the folder can be renamed.
+    const running = runningIn(project, busyChannels(s.store.getState().log));
+    if (running) throw new Error(`An agent is working in ${running}. Try again when it’s done. Nothing was changed.`);
+    for (const w of project.workspaces) if (w.path === project.root) bench(s)?.closeTerminals(w.id);
+    s.shareService.unwatchUnder(project.root);
+    await closePreviews();
+    const moved = await c.manager.moveToDevDrive(projectId);
+    await c.refresh();
+    return moved;
+  },
   'projects.openDevDrive': (s, projectId) => {
     const c = ctl(s);
     if (!c?.manager.list.some((p) => p.id === projectId && p.root)) throw new Error('No such project');
@@ -512,6 +540,14 @@ export const HANDLERS = {
     // beluga.json changed: the project reads it again, so its rule shows (and counts) at once.
     if (where !== 'yours') await ctl(s)?.refresh();
     return where;
+  },
+  'projects.setPlanDone': async (s, projectId, planDone) => {
+    const project = s.store.getState().projects.find((p) => p.id === projectId && p.root);
+    if (!project) throw new Error('No such project');
+    const name = saveProjectPlanDone(project.root, planDone ?? undefined);
+    // beluga.json changed: the project reads it again, so its plans follow it at once.
+    await ctl(s)?.refresh();
+    return name;
   },
   'projects.iconAt': (_s, dir) => readProjectIcon(expandHome(dir)),
   // Every repo found (the sheet shows the newest, and its Filter searches them all).
