@@ -510,6 +510,8 @@ export const PHONE: Record<Method, Side> = {
   'plans.openPr': 'mac',
   'plans.mergePr': 'mac',
   'plans.mergeLocal': 'mac',
+  'plans.finish': 'mac',
+  'projects.setPlanDone': 'mac',
   'plans.bringInMain': 'mac',
   'plans.retryConflicts': 'phone',
   'plans.showConflict': 'mac',
