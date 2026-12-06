@@ -1,8 +1,9 @@
 import { type ReactNode, useState } from 'react';
 import { BRANCH_PREFIX_RE } from '@beluga/shared/branch-prefix.js';
-import { type NamingSource, PR_TITLE_RULE_MAX, TASK_NAME_DEFAULT, TASK_NAME_MAX, TASK_NAME_RE, namingFor } from '@beluga/shared/naming.js';
+import { type NamingSource, PR_TITLE_RULE_MAX, TASK_NAME_RE, namingFor } from '@beluga/shared/naming.js';
 import type { ResolvedScripts } from '@beluga/workspaces/scripts.js';
 import { Field, SourceTag, TextInput } from '../../components/FormSheet.js';
+import { TaskNameInput } from './TaskNameInput.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 
 type Key = 'branchPrefix' | 'prTitle' | 'taskName';
@@ -68,14 +69,8 @@ export function useNamingFields(project: { readonly id: string; readonly name: s
       <Field label="PR titles" htmlFor="naming-pr" hint={`Your agent follows it when it titles a pull request. Empty: ${fallback.prTitle ? 'Settings’ rule' : 'no rule'}.`} aside={tag('prTitle')}>
         <TextInput id="naming-pr" value={values.prTitle} onChange={set('prTitle')} placeholder={fallback.prTitle?.value ?? 'feat(scope): summary, under 70 characters'} maxLength={PR_TITLE_RULE_MAX} />
       </Field>
-      <Field
-        label="Task worktree names"
-        htmlFor="naming-task"
-        error={taskNameOk ? undefined : 'Put {key} or {title} in it.'}
-        hint={`A task’s worktree and branch are named from its {key} and the first words of its {title}. Empty: ${TASK_NAME_DEFAULT}.`}
-        aside={tag('taskName')}
-      >
-        <TextInput id="naming-task" value={values.taskName} onChange={set('taskName')} mono invalid={!taskNameOk} placeholder={TASK_NAME_DEFAULT} maxLength={TASK_NAME_MAX} />
+      <Field label="Task worktree names" htmlFor="naming-task">
+        <TaskNameInput value={values.taskName} onChange={set('taskName')} invalid={!taskNameOk} aside={tag('taskName')} />
       </Field>
     </>
   );
