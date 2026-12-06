@@ -1450,6 +1450,16 @@ export class WorkspaceManager {
     return true;
   }
 
+  /**
+   * Merged with no pull request (into the main folder, or into main on GitHub): remember the commit, so a
+   * branch that's all in main then reads Merged with Archive, not "No changes" (BLG-1201).
+   */
+  async markMerged(id: string): Promise<void> {
+    const ws = this.find(id);
+    const head = ws ? (await g.tryGit(ws.path, ['rev-parse', 'HEAD']))?.trim() : undefined;
+    if (head) this.setMergedHead(id, head);
+  }
+
   /** Merge When Ready is waiting on this worktree's PR (undefined: not anymore). See Workbench.mergeWhenReady. */
   setMergeWait(id: string, wait: MergeWait | undefined): void {
     this.require(id);

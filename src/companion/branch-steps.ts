@@ -1,5 +1,6 @@
 import type { Session } from '../core/session.js';
 import { pushWords } from '../workspaces/push-main.js';
+import { updateWords } from '../shared/update-words.js';
 import { worktreeOf } from './merge.js';
 import type { ThreadChildren } from '../shared/threads.js';
 import type { PhoneBranchStep } from './protocol.js';
@@ -89,6 +90,13 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       const projectId = ws.manager.find(id)?.projectId;
       if (!projectId) return { ok: false, message: 'Couldn’t find its project' };
       const words = pushWords(await ws.mainSync.push(projectId));
+      return { ok: words.ok, message: words.text };
+    }
+    case 'update_main': {
+      // After a merge on GitHub: main in the main folder catches up (BLG-1201).
+      const projectId = ws.manager.find(id)?.projectId;
+      if (!projectId) return { ok: false, message: 'Couldn’t find its project' };
+      const words = updateWords(await ws.mainSync.update(projectId, { quiet: true }));
       return { ok: words.ok, message: words.text };
     }
     case 'continue_after_merge':
