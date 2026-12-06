@@ -87,8 +87,8 @@ describe('a project shared only on Plastic', () => {
     const live = project().workspaces.find((w) => w.id === tree.id)!;
     const state = { projects: mgr.list, gh: true, prs: {}, conflicts: {} };
     expect(onGitHub(state, live)).toBe(false);
-    // The branch control (Mac and phone) offers merge, never a pull request.
-    expect(branchState(state, live)!.steps.map((s) => s.id)).toEqual(['merge', 'land_on']);
+    // The branch control (Mac and phone) offers merge and a Plastic review, never a pull request.
+    expect(branchState(state, live)!.steps.map((s) => s.id)).toEqual(['merge', 'plastic_review', 'land_on']);
 
     const merged = await mgr.mergeBranchIntoMain(project().id, tree.branch!);
     expect(merged).toMatchObject({ ok: true });

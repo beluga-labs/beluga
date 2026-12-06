@@ -8,6 +8,7 @@ import { PrefsPatch } from '../src/ipc/api.js';
 import { BRANCH_PREFIX_RE, Settings } from '../src/shared/settings-schema.js';
 import { isOwnBranch, WorkspaceManager } from '../src/workspaces/manager.js';
 import { plasticPrefix } from '../src/shared/naming.js';
+import { reviewBranchName } from '../src/workspaces/plastic.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 /** What new worktrees' branches start with is yours to pick (Settings › Workspaces), beluga/ until you do. */
@@ -61,6 +62,7 @@ describe('branch prefix', () => {
     const { mgr, root } = await manager(true);
     const branch = await mgr.freeBranchName(root, 'ABC-3 Name worktrees');
     expect(branch).toBe('abc-3-name-worktrees');
+    expect(reviewBranchName('/main', branch)).toBe(`/main/${branch}`);
     mgr.branchPrefix = () => 'team/alex/';
     expect(await mgr.freeBranchName(root, 'Fix login')).toBe('team-alex-fix-login');
     expect(plasticPrefix('alex-')).toBe('alex-');

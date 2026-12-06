@@ -22,6 +22,27 @@ export interface PlasticLine {
   readonly error?: string;
 }
 
+/**
+ * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
+ * workspace stays on main, so the review's child branch lives in a second, partial (Gluon) Plastic
+ * workspace that Beluga keeps for the project (`dir`): only the files the worktree's commits changed load there, are
+ * checked in to the child branch, and `cm codereview` opens the review on that branch.
+ */
+export interface PlasticReview {
+  /** The review's number in Plastic. */
+  readonly id: number;
+  /** Its Plastic branch ("/main/beluga-task"). */
+  readonly branch: string;
+  /** The worktree commit last checked in to it: commits after it aren't in the review yet. */
+  readonly head: string;
+  readonly changeset?: number;
+  /** As Plastic says it: "Under review", "Reviewed", "Rework required". */
+  readonly status?: string;
+  readonly checkedAt?: number;
+  /** Why the last status check failed. */
+  readonly error?: string;
+}
+
 /** Claude usage in one workspace, summed over every run. */
 export interface WorkspaceUsage {
   readonly input: number;
@@ -144,6 +165,8 @@ export interface WorkspaceRecord {
    * if they fail or it conflicts). Not GitHub's auto-merge: that merges at once when no check is required.
    */
   readonly mergeWhenReady?: MergeWait;
+  /** Its Plastic code review, a Plastic project's pull request: see plastic.ts. */
+  readonly plasticReview?: PlasticReview;
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.

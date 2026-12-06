@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { git, tryGit } from './git.js';
+import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
 import type { PushMainOutcome } from './push-main.js';
-import type { PlasticLine } from './types.js';
+import type { PlasticLine, PlasticReview } from './types.js';
 import { type UpdateOutcome, defaultBranch, dirtyFiles } from './sync.js';
 
-export type { PlasticLine };
+export type { PlasticLine, PlasticReview };
 
 /**
  * Plastic SCM (Unity Version Control) as a project's host, in GitHub's place. The project's
@@ -218,6 +218,143 @@ export async function plasticCheckin(root: string, base: string, plasticBranch?:
   await git(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
   const at = checkedInAs(out);
   return { kind: 'pushed', branch, upstream: at ? `${upstream} as cs:${at}` : upstream, commits, rebased: 0, plastic: true };
+}
+
+export type PlasticReviewOutcome =
+  | { readonly kind: 'opened' | 'updated'; readonly review: PlasticReview }
+  | { readonly kind: 'nothing'; readonly message: string }
+  | { readonly kind: 'failed'; readonly message: string };
+
+/**
+ * "beluga/abc-5 task" under "/main" → "/main/beluga-abc-5-task": Plastic branch names keep to one level
+ * each. Whatever the worktree's name is (any language, any naming rule), the result is one valid level.
+ */
+export const reviewBranchName = (parent: string, gitBranch: string): string =>
+  `${parent.replace(/\/+$/, '')}/${gitBranch.replace(/[^\p{L}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '') || 'beluga-review'}`;
+
+/** The repository spec ("game@cloud") from `cm status`'s line: "/main@game@cloud (cs:57 - head)" or "cs:50@game@cloud (…)". */
+export const repSpecOf = (out: string): string | undefined => {
+  const line = out.split('\n').map((l) => l.trim()).find((l) => /cs:\d+/.test(l)) ?? '';
+  // Unity Cloud names have spaces ("Cloud Repositories/game@org@unity"): up to the " (cs:…" part.
+  return /^(?:\/[^@\s]*|cs:\d+)@(.+?)\s+\(/.exec(line)?.[1] ?? /^(?:\/[^@\s]*|cs:\d+)@(\S+)/.exec(line)?.[1];
+};
+
+/** The review number in `cm codereview`'s answer: a line that is only the new review's id. */
+export const reviewIdOf = (out: string): number | undefined => {
+  const n = /^\s*(\d+)\s*$/m.exec(out)?.[1];
+  return n ? Number(n) : undefined;
+};
+
+/** cm's words when a name is taken (a branch create); "does not exist" never matches. */
+export const ALREADY_EXISTS = /already exists/i;
+/** cm's words when a check-in finds nothing changed. */
+const NOTHING_TO_CHECK_IN = /nothing to check ?in|no changes to check ?in/i;
+
+/** Take away a project's review workspace: unregistered in Plastic, its folder deleted (Remove project). */
+export async function dropReviewWorkspace(dir: string, cm: CmRunner = runCm): Promise<void> {
+  if (!existsSync(dir)) return;
+  if (isPlasticWorkspace(dir)) await cm(path.dirname(dir), ['workspace', 'delete', dir]).catch(() => undefined);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+/** Paths per `cm partial configure` call: a long list stays under Windows' command line limit. */
+const LOAD_CHUNK = 200;
+
+/**
+ * Check in what a worktree's commits changed to its Plastic child branch, and open its review the
+ * first time (`review`: the one it has). `ws`: the worktree; `into`: what it merges into (main);
+ * `dir`: the project's review workspace, made on first use.
+ */
+export async function requestPlasticReview(opts: { root: string; ws: string; gitBranch: string; into: string; title: string; dir: string; review?: PlasticReview }, cm: CmRunner = runCm): Promise<PlasticReviewOutcome> {
+  const { root, ws, dir, review } = opts;
+  const head = (await git(ws, ['rev-parse', 'HEAD'])).trim();
+  if (review?.head === head) return { kind: 'nothing', message: `Plastic review #${review.id} already has every commit here` };
+  // A new review: what changed since main. An update: what changed since the last check-in, on top of what the review's branch has.
+  const from = review ? review.head : (await tryGit(ws, ['merge-base', 'HEAD', opts.into]))?.trim();
+  if (!from) return { kind: 'failed', message: `${opts.gitBranch} shares no history with ${opts.into}` };
+  if (review && (await tryGit(ws, ['cat-file', '-e', `${review.head}^{commit}`])) === undefined) return { kind: 'failed', message: `${opts.gitBranch}’s history changed since Plastic review #${review.id}: ask for a new review` };
+  const files = (await git(ws, ['diff', '--name-only', '--no-renames', '-z', `${from}..${head}`])).split('\0').filter(Boolean);
+  if (!files.length) return { kind: 'nothing', message: `${opts.gitBranch} changes nothing ${opts.into} doesn’t have` };
+  try {
+    const status = await cm(root, ['status']);
+    const rep = repSpecOf(status);
+    if (!rep) return { kind: 'failed', message: 'Couldn’t read the Plastic repository from cm status' };
+    let branch = review?.branch ?? reviewBranchName(parseStatusHeader(status).branch ?? '/main', opts.gitBranch);
+    if (!isPlasticWorkspace(dir)) {
+      mkdirSync(path.dirname(dir), { recursive: true });
+      await cm(path.dirname(dir), ['workspace', 'create', path.basename(dir), dir, `rep:${rep}`]);
+    }
+    // Beluga's own workspace: anything a failed try left there goes, then it moves to the review's branch.
+    await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
+    // Undo keeps files Plastic never had (a failed try's new files), and the patch would stop on them.
+    for (const m of (await cm(dir, ['status', '--private', '--machinereadable'])).matchAll(/^PR (.+) (?:True|False) \S+\r?$/gm)) {
+      const p = path.resolve(dir, m[1]!);
+      const rel = path.relative(dir, p);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) rmSync(p, { recursive: true, force: true });
+    }
+    // A new review gets a branch of its own: a worktree named like an existing Plastic branch (someone's,
+    // or a task's) never checks in onto it; the name gets "-2", "-3"… instead.
+    for (let n = 1; !review; n++) {
+      const name = n === 1 ? branch : `${branch}-${n}`;
+      const made = await cm(dir, ['branch', 'create', `br:${name}`, `-c=${opts.title}`]).then(
+        () => true,
+        (err: unknown) => {
+          if (n < 20 && ALREADY_EXISTS.test(errText(err))) return false;
+          throw err;
+        },
+      );
+      if (made) {
+        branch = name;
+        break;
+      }
+    }
+    // A new branch starts at Plastic's newest changeset on its parent, which may be newer than this worktree's base.
+    // A partial (Gluon) workspace: "-/" unloads what earlier reviews loaded, then only the files this one
+    // changes load, so the workspace never downloads the whole branch. New files aren't on Plastic yet (--ignorefailed).
+    const load = files.map((f) => `+/${f}`);
+    await cm(dir, ['partial', 'switch', `br:${branch}`, '--configure', '-/', ...load.slice(0, LOAD_CHUNK), '--ignorefailed']);
+    for (let i = LOAD_CHUNK; i < load.length; i += LOAD_CHUNK) await cm(dir, ['partial', 'configure', ...load.slice(i, i + LOAD_CHUNK), '--ignorefailed']);
+    // Checked out first: Plastic spots a change by size and time, so a same-size edit written a moment after the download looks unchanged.
+    const loaded = files.filter((f) => existsSync(path.join(dir, f))).map((f) => path.join(dir, f));
+    for (let i = 0; i < loaded.length; i += LOAD_CHUNK) await cm(dir, ['partial', 'checkout', ...loaded.slice(i, i + LOAD_CHUNK), '--ignorefailed']);
+    // So the worktree's changes go in as a patch, never as whole files: what teammates changed since stays.
+    // Lines they changed too don't apply, and nothing is checked in. The worktree and its index stay as they are.
+    const patch = await git(ws, ['diff', '--binary', '--no-renames', '--full-index', `${from}..${head}`]);
+    const gitDir = path.resolve(ws, (await git(ws, ['rev-parse', '--git-dir'])).trim());
+    try {
+      await gitInput(dir, [`--git-dir=${gitDir}`, `--work-tree=${dir}`, 'apply', '--whitespace=nowarn', '-'], patch);
+    } catch (err) {
+      await cm(dir, ['partial', 'undo', '.', '-r']).catch(() => undefined);
+      return { kind: 'failed', message: `Plastic ${branch} changed the same lines since ${opts.gitBranch} began (${lastLine(errText(err)).replace(/^error:\s*/, '')}): update ${opts.into} from Plastic, bring it into this worktree, then try again` };
+    }
+    // --dependencies: a new file in a new folder needs the folder checked in with it.
+    const paths = cmPaths(files.map((f) => path.join(dir, f)));
+    const out = await cm(dir, ['partial', 'checkin', ...paths.args, '--all', '--private', '--dependencies', `-c=${opts.title}`], paths.input).catch((err: unknown) => {
+      if (NOTHING_TO_CHECK_IN.test(errText(err))) return undefined;
+      throw err;
+    });
+    // The branch has these files as they are already: the review is up to date, or a new one has nothing to show.
+    if (out === undefined) return review ? { kind: 'updated', review: { ...review, head } } : { kind: 'nothing', message: `Plastic ${branch} already has every change here` };
+    const changeset = checkedInAs(out) ?? review?.changeset;
+    if (review) return { kind: 'updated', review: { ...review, head, ...(changeset ? { changeset } : {}) } };
+    const id = reviewIdOf(await cm(dir, ['codereview', `br:${branch}`, opts.title]));
+    if (!id) return { kind: 'failed', message: `Checked in to ${branch}, but Plastic didn’t say the review’s number` };
+    return { kind: 'opened', review: { id, branch, head, ...(changeset ? { changeset } : {}), status: 'Under review', checkedAt: Date.now() } };
+  } catch (err) {
+    return { kind: 'failed', message: lastLine(errText(err)) };
+  }
+}
+
+/** A review's state now (`cm find review`): "Under review", "Reviewed" or "Rework required". */
+export async function plasticReviewStatus(dir: string, review: PlasticReview, cm: CmRunner = runCm): Promise<PlasticReview> {
+  try {
+    const out = (await cm(dir, ['find', 'review', `where id=${review.id}`, '--format={status}', '--nototal'])).trim();
+    const { error: _e, ...rest } = review;
+    // cm 11 answers "Status Under review"; older ones the bare value.
+    return out ? { ...rest, status: lastLine(out).trim().replace(/^Status\s+/i, ''), checkedAt: Date.now() } : { ...review, error: `Plastic has no review #${review.id}`, checkedAt: Date.now() };
+  } catch (err) {
+    return { ...review, error: lastLine(errText(err)), checkedAt: Date.now() };
+  }
 }
 
 /** Lines a file should have, added when missing (git's .gitignore, Plastic's ignore.conf). */
