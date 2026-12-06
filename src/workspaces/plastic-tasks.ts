@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
 import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
+import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
 import { ALREADY_EXISTS, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
@@ -52,6 +53,29 @@ export async function headOf(cm: CmRunner, dir: string): Promise<PlasticHead> {
  */
 const IDENTITY = 'plastic:';
 export const plasticIdentity = (rep: string): string => `${IDENTITY}${rep}`;
+/** A Plastic-mode folder's identity (cm status --header); undefined for any other folder, so callers fall back to git. */
+export async function identityAt(cm: CmRunner, root: string): Promise<string | undefined> {
+  if (!isPlasticProject(root)) return undefined;
+  const rep = (await headOf(cm, root).catch(() => ({}) as PlasticHead)).rep;
+  return rep ? plasticIdentity(rep) : undefined;
+}
+
+/**
+ * The repository's GUID on its server (`cm repo list`): the same for every seat and server alias,
+ * so friends match on it whatever their client calls the server. Undefined when cm can't say.
+ */
+export async function repoGuid(cm: CmRunner, dir: string, rep: string): Promise<string | undefined> {
+  const at = rep.indexOf('@');
+  if (at < 0) return undefined;
+  const name = rep.slice(0, at).toLowerCase();
+  const out = await cm(dir, ['repo', 'list', rep.slice(at + 1), '--format={1}|{4}']).catch(() => '');
+  for (const line of out.split(/\r?\n/)) {
+    const [n, guid] = line.trim().split('|');
+    if (n?.toLowerCase() === name && guid && /^[0-9a-f-]{36}$/i.test(guid)) return guid.toLowerCase();
+  }
+  return undefined;
+}
+
 /** The repository spec in an identity; undefined for a git URL. */
 export const repOfIdentity = (remote: string | undefined): string | undefined => (remote?.startsWith(IDENTITY) ? remote.slice(IDENTITY.length) || undefined : undefined);
 
