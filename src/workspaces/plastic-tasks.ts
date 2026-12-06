@@ -7,7 +7,7 @@ import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Re
 import { isPlasticProject } from './discovery.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import type { UpdateOutcome } from './sync.js';
-import { ALREADY_EXISTS, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
+import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf } from './plastic.js';
 
 /** `fn` over `items`, at most `n` at once, the results in `items`' order. */
 export async function mapLimit<T, R>(items: readonly T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -401,7 +401,7 @@ export function patchCounts(patch: string): Map<string, { added: number; removed
   return counts;
 }
 
-const DIFF_STATE: Readonly<Record<string, ChangedFile['state']>> = { A: 'added', C: 'modified', D: 'deleted', M: 'renamed' };
+export const DIFF_STATE: Readonly<Record<string, ChangedFile['state']>> = { A: 'added', C: 'modified', D: 'deleted', M: 'renamed' };
 
 /** The task's changesets, newest first, with their comments' first line. */
 async function commitsOf(cm: CmRunner, dir: string, branch: string): Promise<MergeCommit[]> {
@@ -621,6 +621,45 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
     conflicts: await realConflicts(cm, t.dir, t.rep, bothChanged(out)),
     plastic: { ...(t.mainOn !== undefined ? { mainOn: t.mainOn } : {}), ...(t.workedOn ? { workedOn: t.workedOn } : {}) },
   };
+}
+
+/** Where the agent's review reads a task's change, in its folder (`.beluga` is never checked in). */
+export const REVIEW_PATCH = path.join('.beluga', 'review', 'change.patch');
+/** The most of a change the agent reviews (binaries left out); over it, the review is a hold. */
+export const PATCH_CAP = 1_500_000;
+
+/** A patch with each binary file's part cut to its header (cm writes their bytes raw). */
+export function withoutBinaries(patch: string): string {
+  return patch
+    .split(/^(?=diff -)/m)
+    .map((part) => {
+      if (!part.startsWith('diff -')) return part;
+      const head = part.slice(0, part.indexOf('\n') + 1 || part.length);
+      // cm heads every file "diff -rauN --binary" (text too); a binary shows as raw bytes. A NUL tells it, as git tells one;
+      // a U+FFFD doesn't: a text file can hold one.
+      return part.includes('\0') || /^GIT binary patch$/m.test(part) ? `${head.trimEnd()}\n(a binary file: not shown)\n` : part;
+    })
+    .join('');
+}
+
+/**
+ * The task branch's own change (`cm patch --integration`: what merging it brings, like a pull
+ * request's diff) written to REVIEW_PATCH in its folder, binaries left out. → the file, or
+ * `tooBig` over PATCH_CAP (the file is then removed).
+ */
+export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string): Promise<{ readonly file: string } | { readonly tooBig: true }> {
+  const file = path.join(dir, REVIEW_PATCH);
+  // Read from cm's output, never its --output file: cm writes binaries raw, and past CM_OUTPUT_CAP it is stopped.
+  // shortcut: binaries count toward that cap, so a task with more art than it is too big even if its code is small; patch only its text files if that bites.
+  const raw = await cm(dir, ['patch', `br:${branch}`, '--integration']).catch((err: unknown) => {
+    if (err instanceof Error && err.message === CM_TOO_MUCH) return undefined;
+    throw err;
+  });
+  const text = raw === undefined ? undefined : withoutBinaries(raw);
+  if (text === undefined || Buffer.byteLength(text) > PATCH_CAP) return (rmSync(file, { force: true }), { tooBig: true });
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return { file };
 }
 
 /**

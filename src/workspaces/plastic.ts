@@ -39,7 +39,22 @@ function cmPath(): string {
   return process.platform === 'win32' && existsSync(win) ? win : 'cm';
 }
 
-export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, args, input, opts);
+/**
+ * The diff `cm patch` runs: on PATH, else the one Git for Windows ships (cm refuses with "Diff not
+ * found" otherwise). Undefined: leave it to cm.
+ */
+export function patchDiffTool(): string | undefined {
+  if (process.platform !== 'win32' || findTool('diff')) return undefined;
+  const gitExe = findTool('git');
+  const candidates = [...(gitExe ? [path.join(path.dirname(gitExe), '..', 'usr', 'bin', 'diff.exe')] : []), path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin', 'diff.exe')];
+  return candidates.find((p) => existsSync(p));
+}
+
+/** cm's arguments with the diff tool added to a `cm patch` that makes a patch and names none. */
+export const withPatchTool = (args: readonly string[], tool: string | undefined): readonly string[] =>
+  tool && args[0] === 'patch' && !args.includes('--apply') && !args.some((a) => a.startsWith('--tool')) ? [...args, `--tool=${tool}`] : args;
+
+export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, withPatchTool(args, args[0] === 'patch' ? patchDiffTool() : undefined), input, opts);
 /** Whether cm is installed here (not whether it's signed in). */
 export const hasCm = (): boolean => cmPath() !== 'cm';
 
@@ -50,11 +65,12 @@ export const cmRunner =
   new Promise((resolve, reject) => {
     let said = '';
     let stopped = false;
-    const child = execFile(bin, [...pre, ...args], { cwd, timeout: opts.timeoutMs ?? (CM_READS.has(args[0] ?? '') ? READ_MS : 10 * 60_000), maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    const child = execFile(bin, [...pre, ...args], { cwd, timeout: opts.timeoutMs ?? (CM_READS.has(args[0] ?? '') ? READ_MS : 10 * 60_000), maxBuffer: CM_OUTPUT_CAP, windowsHide: true }, (err, stdout, stderr) => {
       if (stopped) return;
       if (!err) return resolve(stdout);
       const code = (err as NodeJS.ErrnoException).code;
-      reject(new Error(code === 'ENOENT' ? CM_MISSING : (stderr || stdout || err.message).trim()));
+      // Past the buffer cm is stopped, and what it printed is dropped (it can be a patch's raw binaries).
+      reject(new Error(code === 'ENOENT' ? CM_MISSING : code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? CM_TOO_MUCH : (stderr || stdout || err.message).trim()));
     });
     if (opts.stopOn) {
       const stopOn = opts.stopOn;
@@ -73,6 +89,10 @@ export const cmRunner =
 /** A cm read (where a workspace stands, a query) gets this long: past it the server isn't answering. Anything else gets 10 minutes unless told. */
 export const READ_MS = 60_000;
 const CM_READS = new Set(['status', 'find', 'wi', 'workspaceinfo', 'getstatus']);
+
+/** The most of cm's output Beluga reads; past it cm is stopped and the call fails with CM_TOO_MUCH. */
+export const CM_OUTPUT_CAP = 32 * 1024 * 1024;
+export const CM_TOO_MUCH = 'Plastic’s answer is over 32 MB, more than Beluga reads';
 
 export const CM_MISSING = 'Plastic’s cm command isn’t on this computer: install the Plastic SCM (Unity Version Control) client, then try again';
 

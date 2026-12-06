@@ -86,6 +86,7 @@ Renaming a task renames its branch too (`cm branch rename br:<task> <new last le
 - **Preview:** `cm merge br:<task> --to=br:<P>` without `--merge`. A file both sides changed counts as a conflict only when the same lines changed (Beluga's own 3-way merge on `cm cat` of base, ours and theirs). It reads the first 50 such files, 3 at a time; past them, the merge itself still stops on a real conflict.
 - **Merge:** `cm merge br:<task> --to=br:<P> --merge --nointeractiveresolution`, on the server, with a 10-minute timeout. The line "There are pending file conflicts" means a conflict: Beluga stops cm there and shows the files.
 - **The main folder** is updated (`cm update`) after the merge when it is on `P` with nothing of its own pending.
+- **The agent's review:** the Merge sheet's Ask Your Agent to Review shows the agent's ship-or-hold line on the branch. Beluga reads the change from `cm patch br:<task> --integration` and writes it, binaries left out, to `<task>/.beluga/review/change.patch`; the agent reads the file with no shell. Over 1.5 MB (binaries left out), or cm printing over 32 MB, is a hold. A sentinel's "Merge if acceptable" step uses the same review (docs/sentinel.md §5). The merge itself never waits for it.
 - **Moved branch:** when the main folder is on another branch now, the merge sheet names both and the merge still goes to the branch the task began from.
 - **Conflicts:** Solve Conflicts brings `P` into the task's workspace (`cm merge … --keepdestination`, so Plastic records the merge), writes `<<<<<<<` markers in each file both sides changed on the same lines, and asks the agent to resolve them and check in. Merge then goes cleanly. Refused, for the Plastic client, before anything changes: a binary file both sides changed; a clash that isn't a text file both changed (a change against a delete or a move, two new files at one path): cm 11 stops on a change or move against a delete even with `--keepdestination`, and anything else odd it would settle with the task's side without a word. A code-only task merges too: cm loads the cloaked art it merges, and the check-in carries it (checked with cm 11). It is also refused while the task's agent is in a turn. cm 11 has no `--conflict-markers`, hence Beluga's own markers.
 
@@ -167,7 +168,8 @@ Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspa
 
 ## Limits
 
-- Hidden in Plastic mode: Turns in the main folder. History shows nothing yet.
+- Hidden in Plastic mode: Turns in the main folder.
+- History lists changesets as a straight line per branch (no merge links), with no path search and no tags. Start a Worktree Here makes a task under the changeset's branch, at that changeset (`src/workspaces/history-plastic.ts`).
 - A plan leaves its branch and one per task in the Branch Explorer for good (Plastic keeps branches with changesets).
 - A plan's final merge into `P` that conflicts is refused with the files named: bring `P` into the plan's branch in the Plastic client, then merge again.
 - A task built on several unfinished tasks takes all of them, even one already in another (each merge-to of that one brings nothing).
