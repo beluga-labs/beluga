@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
@@ -25,7 +25,11 @@ export const PLASTIC_MARK = 'refs/beluga/plastic';
 /** A folder is a Plastic workspace when it has Plastic's `.plastic` folder. */
 export const isPlasticWorkspace = (dir: string): boolean => existsSync(path.join(dir, '.plastic'));
 
-export type CmRunner = (cwd: string, args: readonly string[], input?: string) => Promise<string>;
+/**
+ * Runs cm. `stopOn`: output that means cm now waits for an answer it will never get (merge-to with
+ * a conflict prints a line and never exits): it is stopped there, and what it printed comes back.
+ */
+export type CmRunner = (cwd: string, args: readonly string[], input?: string, opts?: { readonly stopOn?: RegExp; readonly timeoutMs?: number }) => Promise<string>;
 
 /** Where cm is: on PATH, or the Windows installer's folder. */
 function cmPath(): string {
@@ -35,18 +39,36 @@ function cmPath(): string {
   return process.platform === 'win32' && existsSync(win) ? win : 'cm';
 }
 
-export const runCm: CmRunner = (cwd, args, input) =>
+export const runCm: CmRunner = (cwd, args, input, opts) => cmRunner(cmPath())(cwd, args, input, opts);
+
+/** A cm runner for the program `bin`, `pre` before cm's own arguments (tests: node and a script standing in for cm). */
+export const cmRunner =
+  (bin: string, pre: readonly string[] = []): CmRunner =>
+  (cwd, args, input, opts = {}) =>
   new Promise((resolve, reject) => {
-    const child = execFile(cmPath(), [...args], { cwd, timeout: CM_READS.has(args[0] ?? '') ? READ_MS : 10 * 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    let said = '';
+    let stopped = false;
+    const child = execFile(bin, [...pre, ...args], { cwd, timeout: opts.timeoutMs ?? (CM_READS.has(args[0] ?? '') ? READ_MS : 10 * 60_000), maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      if (stopped) return;
       if (!err) return resolve(stdout);
       const code = (err as NodeJS.ErrnoException).code;
       reject(new Error(code === 'ENOENT' ? CM_MISSING : (stderr || stdout || err.message).trim()));
     });
+    if (opts.stopOn) {
+      const stopOn = opts.stopOn;
+      child.stdout?.on('data', (chunk: Buffer | string) => {
+        said += String(chunk);
+        if (stopped || !stopOn.test(said)) return;
+        stopped = true;
+        child.kill();
+        resolve(said);
+      });
+    }
     child.stdin?.on('error', () => undefined);
     child.stdin?.end(input ?? '');
   });
 
-/** A cm read (where a workspace stands, a query) gets this long: past it the server isn't answering. Anything else gets 10 minutes. */
+/** A cm read (where a workspace stands, a query) gets this long: past it the server isn't answering. Anything else gets 10 minutes unless told. */
 export const READ_MS = 60_000;
 const CM_READS = new Set(['status', 'find', 'wi', 'workspaceinfo', 'getstatus']);
 
@@ -62,7 +84,8 @@ export function parseStatusHeader(out: string): Pick<PlasticLine, 'branch' | 'ch
   const branch = /^(\/[^@\s]*)@/.exec(line)?.[1];
   const changeset = Number(/cs:(\d+)/.exec(line)?.[1]);
   const head = /head:(\d+)/.exec(line)?.[1];
-  const atHead = /-\s*head\b/.test(line) ? true : head !== undefined ? Number(head) === changeset : /\(cs:\d+\)/.test(line) ? false : undefined;
+  // "(cs:7 - head)" is at head; "(cs:3 - head:4)" is behind it (cm 11).
+  const atHead = /-\s*head(?![:\w])/.test(line) ? true : head !== undefined ? Number(head) === changeset : /\(cs:\d+\)/.test(line) ? false : undefined;
   return { ...(branch ? { branch } : {}), ...(Number.isFinite(changeset) ? { changeset } : {}), ...(atHead !== undefined ? { atHead } : {}) };
 }
 
@@ -104,25 +127,28 @@ async function offBranch(root: string, status: string, then: string): Promise<st
   return undefined;
 }
 
-/** How many changed items `cm status` lists under its status line (0: the workspace matches its changeset). Section names ("Changed") and the column header aren't items. */
-export const pendingInPlastic = (out: string): number => out.split('\n').map((l) => l.trim()).filter((l) => !/cs:\d+/.test(l) && !/^status\s/i.test(l) && l.split(/\s+/).length >= 2).length;
-
 /**
- * Ask Plastic where the main folder stands (a "fetch": no files change). When Plastic and git both
- * have nothing pending and the workspace is at head, main is exactly what Plastic has: the mark
- * moves there (so main and Plastic brought together by hand, or by your agent, count as matching).
+ * Ask Plastic where the main folder stands (a "fetch": no files change). When the workspace is at
+ * head on the project's branch, git has nothing pending and `cm status --short` lists nothing, main
+ * is exactly what Plastic has: the mark moves there (main and Plastic brought together by hand, or
+ * by your agent, count as matching). Anything not read for sure leaves the mark where it was.
  */
 export async function plasticStatus(root: string, branch: string, cm: CmRunner = runCm): Promise<PlasticLine> {
   let out: string;
   try {
-    out = await cm(root, ['status']);
+    out = await cm(root, ['status', '--header']);
   } catch (err) {
     return { toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now(), error: errText(err) };
   }
   const head = parseStatusHeader(out);
-  const line = await defaultBranch(root, branch);
-  if (head.atHead === true && line.onDefault && !line.dirty && !line.operation && !pendingInPlastic(out)) await tryGit(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
-  return { ...head, toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now() };
+  const off = await offBranch(root, out, 'check');
+  if (head.atHead === true && !off && (await toCheckIn(root, branch))) {
+    const line = await defaultBranch(root, branch);
+    // Only paths, one a line: an empty answer is the one sure "nothing changed here".
+    const changed = line.onDefault && !line.dirty && !line.operation ? await cm(root, ['status', '--short']).catch(() => undefined) : undefined;
+    if (changed !== undefined && !changed.split('\n').some((l) => l.trim() && !/cs:\d+/.test(l))) await tryGit(root, ['update-ref', PLASTIC_MARK, `refs/heads/${branch}`]);
+  }
+  return { ...head, toCheckIn: await toCheckIn(root, branch), checkedAt: Date.now(), ...(off ? { error: off } : {}) };
 }
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -289,8 +315,7 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     // Undo keeps files Plastic never had (a failed try's new files), and the patch would stop on them.
     for (const m of (await cm(dir, ['status', '--private', '--machinereadable'])).matchAll(/^PR (.+) (?:True|False) \S+\r?$/gm)) {
       const p = path.resolve(dir, m[1]!);
-      const rel = path.relative(dir, p);
-      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) rmSync(p, { recursive: true, force: true });
+      if (path.relative(dir, p) && !path.relative(dir, p).startsWith('..') && !path.isAbsolute(path.relative(dir, p))) rmSync(p, { recursive: true, force: true });
     }
     // A new review gets a branch of its own: a worktree named like an existing Plastic branch (someone's,
     // or a task's) never checks in onto it; the name gets "-2", "-3"… instead.
@@ -355,18 +380,4 @@ export async function plasticReviewStatus(dir: string, review: PlasticReview, cm
   } catch (err) {
     return { ...review, error: lastLine(errText(err)), checkedAt: Date.now() };
   }
-}
-
-/** Lines a file should have, added when missing (git's .gitignore, Plastic's ignore.conf). */
-function ensureLines(file: string, lines: readonly string[]): void {
-  const had = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  const have = new Set(had.split(/\r?\n/).map((l) => l.trim()));
-  const missing = lines.filter((l) => !have.has(l));
-  if (missing.length) appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
-}
-
-/** git leaves Plastic's folder alone, and Plastic leaves git's (before git's first commit in a Plastic workspace). */
-export function ignoreEachOther(root: string): void {
-  ensureLines(path.join(root, '.gitignore'), ['.plastic/']);
-  ensureLines(path.join(root, 'ignore.conf'), ['.git', '.beluga']);
 }

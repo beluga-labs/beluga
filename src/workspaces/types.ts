@@ -20,6 +20,8 @@ export interface PlasticLine {
   readonly checkedAt?: number;
   /** Why the last `cm status` failed (cm missing, signed out, the server unreachable). */
   readonly error?: string;
+  /** Tasks use Plastic (no git anywhere): each one a Plastic workspace on its own branch (plastic-tasks.ts). */
+  readonly native?: true;
 }
 
 /**
@@ -168,6 +170,22 @@ export interface WorkspaceRecord {
   /** Its Plastic code review, a Plastic project's pull request: see plastic.ts. */
   readonly plasticReview?: PlasticReview;
   /**
+   * A Plastic project's task (plastic-tasks.ts): its folder is a Plastic workspace (`workspace`, its
+   * name there) on its own branch (`branch`) under the one it merges into (`base`), in repository
+   * `rep`. `baseCs`: the changeset of `base` it has (where it began, or what was last brought in).
+   */
+  readonly plasticTask?: {
+    readonly rep: string;
+    readonly baseCs: number;
+    readonly workspace: string;
+    /** Each message's restore point (its request id → the changeset the folder was on as it went). */
+    readonly points?: Readonly<Record<string, number>>;
+    /** Its branch's changeset Beluga last merged: a rewind can't go back past it. */
+    readonly merged?: number;
+    /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
+    readonly from?: string;
+  };
+  /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.
    */
@@ -255,6 +273,8 @@ export interface Project {
   readonly github?: boolean;
   /** The main folder is a Plastic SCM workspace too: Plastic is where main is shared (see plastic.ts). */
   readonly plastic?: PlasticLine;
+  /** Its git is kept outside its folder, in Beluga's (side-git.ts): nothing of git's is in the project folder. */
+  readonly gitOutside?: true;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */
@@ -294,4 +314,6 @@ export interface ProjectsConfig {
   readonly scripts?: Readonly<Record<string, ProjectScripts>>;
   /** Setup commands from a project's own beluga.json/conductor.json you allowed to run (by root → command hashes). */
   readonly approvedScripts?: Readonly<Record<string, readonly string[]>>;
+  /** Projects whose git folder Beluga keeps outside them (side-git.ts): root → git folder. */
+  readonly gitDirs?: Readonly<Record<string, string>>;
 }

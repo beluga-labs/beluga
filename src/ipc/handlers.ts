@@ -18,7 +18,7 @@ import path from 'node:path';
 import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
 import { assistantChannel } from '../shared/assistant.js';
-import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
+import { findProjects, isMainCheckout, isPlasticProject } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
 import { listMyReposHere } from '../workspaces/github-repos.js';
@@ -454,17 +454,45 @@ export const HANDLERS = {
   // → what it did, or why it couldn't (the Add projects sheet shows it on the folder's row).
   'projects.add': async (s, dir): Promise<AddResult> => {
     const abs = expandHome(dir);
-    if (isMainCheckout(abs)) return (await ctl(s)?.addProject(abs)) ?? {};
+    const c = ctl(s);
+    // A Plastic workspace with no git: its tasks use Plastic (plastic-tasks.ts), once cm answers there.
+    if (c && isPlasticProject(abs)) {
+      const cant = await c.manager.plasticCantAdd(abs);
+      if (cant) {
+        s.toast(cant.error, 'warn');
+        return cant;
+      }
+      const added = await c.addProject(abs);
+      const choice = added.project ? await c.manager.copyChoice(added.project.id).catch(() => undefined) : undefined;
+      return choice ? { ...added, tasks: { use: choice.use, via: 'plastic' } } : added;
+    }
+    if (isMainCheckout(abs)) {
+      const added = (await c?.addProject(abs)) ?? {};
+      // A Plastic workspace whose folder has git of its own: its tasks use that git.
+      return added.project && isPlasticWorkspace(abs) && existsSync(path.join(abs, '.git')) ? { ...added, tasks: { use: 'full', via: 'folder_git' } } : added;
+    }
     if (findProjects([abs]).length) return (await ctl(s)?.addFolder(abs)) ?? {};
     const plain = existsSync(abs);
-    // A Plastic workspace: Beluga keeps git beside Plastic, on this computer only.
-    const error = !plain ? `${abs} isn't there` : isPlasticWorkspace(abs) ? `${path.basename(abs)} is on Plastic SCM: Beluga sets up git beside it on this computer for its worktrees, and Plastic stays where you share work` : `${path.basename(abs)} isn't a git project yet`;
+    const error = plain ? `${path.basename(abs)} isn't a git project yet` : `${abs} isn't there`;
     s.toast(error, 'warn');
     // A plain folder: the Add projects sheet offers to set up git there (projects.initGit).
     return plain ? { error, canInit: true } : { error };
   },
+  'projects.plasticToAdd': (_s, dir) => {
+    const abs = expandHome(dir);
+    return isPlasticProject(abs);
+  },
   // Make a plain folder a git project (git, a .gitignore, a first commit), then add it.
-  'projects.initGit': async (s, dir): Promise<AddResult> => (await ctl(s)?.addProject(await initProject(expandHome(dir)))) ?? {},
+  // A Plastic workspace (no cm here, or by choice): git kept in Beluga's folder for its tasks (side-git.ts), nothing written into it.
+  'projects.initGit': async (s, dir): Promise<AddResult> => {
+    const abs = expandHome(dir);
+    const c = ctl(s);
+    if (!c) return {};
+    if (!isPlasticProject(abs)) return c.addProject(await initProject(abs));
+    const added = await c.addProject(await c.manager.setUpSideGit(abs));
+    const choice = added.project ? await c.manager.copyChoice(added.project.id).catch(() => undefined) : undefined;
+    return choice ? { ...added, tasks: { use: choice.use, via: 'side_git' } } : added;
+  },
   'projects.addFolder': (s, dir) => ctl(s)?.addFolder(expandHome(dir)),
   'projects.origin': async (s, projectId) => {
     const root = rootOf(s, projectId);
@@ -482,6 +510,13 @@ export const HANDLERS = {
     c.manager.setCopy(projectId, mode, { inRepo: Boolean(team) });
     await c.refresh();
     return c.manager.copyChoice(projectId);
+  },
+  // A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder.
+  'projects.setTasksUse': async (s, projectId, use) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    await c.manager.setTasksUse(projectId, use);
+    await c.refresh();
   },
   'projects.devDriveChat': async (s, projectId) => {
     const c = ctl(s);

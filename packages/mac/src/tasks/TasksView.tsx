@@ -56,6 +56,9 @@ export function TasksView() {
   // `project` is the board shown: a repo's own board has the repo's id, so most of what follows reads the same.
   const project = boardToShow(board, boards, asked0, prefs.project, prefs.board);
   const here = boards.find((b) => b.id === project);
+  // A Plastic project's board: what its finished tasks do (merge, or a Plastic code review).
+  const plastic = allProjects.find((p) => p.id === project)?.plastic?.native === true;
+  const finish = (project && board.projects[project]?.plasticFinish) || 'merge';
   // A board of several repos: the ones its tasks run in, and the ones you picked to see (none: all).
   const repos = useMemo(() => boardRepos(board, project, projects), [board, project, projects]);
   const several = repos.length > 1;
@@ -244,6 +247,12 @@ export function TasksView() {
             ...(here.own ? [] : [{ label: sync ? `${PROVIDER_INFO[sync.provider].label} Sync…` : 'Sync with Linear or Jira…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
             ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.again), onSelect: () => void act(() => api.syncNow(project)) }] : []),
             { label: 'Agent Opens a Task for Worktree Work', separate: true, checked: board.autoTasks, onSelect: () => void act(() => api.setAutoTasks(!board.autoTasks)) },
+            ...(plastic
+              ? [{ label: 'Finished Tasks', icon: 'merge' as const, submenu: [
+                  { label: 'Merge into Their Branch', checked: finish === 'merge', onSelect: () => void act(() => api.setFinish(here.id, 'merge')) },
+                  { label: 'Request a Plastic Review', checked: finish === 'review', onSelect: () => void act(() => api.setFinish(here.id, 'review')) },
+                ], onSelect: () => undefined }]
+              : []),
             { label: 'Archive Done Tasks', icon: 'archive', separate: true, disabled: !doneCount(board, project), onSelect: () => void act(() => api.archiveDone(project), 'Done tasks are in the Archive') },
             ...(display === 'graph' ? [] : [{ label: 'Sort', icon: 'sort' as const, separate: true, submenu: TASK_SORTS.map((o) => ({ label: o.label, checked: prefs.sort === o.value, onSelect: () => setTasksPrefs({ sort: o.value }) })), onSelect: () => undefined }]),
             { label: 'Show Canceled Tasks', separate: true, checked: !prefs.folded.includes('canceled'), onSelect: () => setTasksPrefs({ folded: prefs.folded.includes('canceled') ? prefs.folded.filter((s) => s !== 'canceled') : [...prefs.folded, 'canceled'] }) },

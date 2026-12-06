@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { canClone } from '../src/workspaces/clone-tree.js';
 import { addInstantWorktree } from '../src/workspaces/instant-worktree.js';
 
@@ -25,20 +25,28 @@ const write = (dir: string, rel: string, text: string): void => {
   writeFileSync(path.join(dir, rel), text);
 };
 
+/** Made once and copied for each test: git on Windows takes a tenth of a second a call. */
+let template: string;
+beforeAll(() => {
+  template = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'instant-plastic-tpl-')));
+  git(template, 'init', '-q', '-b', 'main');
+  git(template, 'config', 'user.email', 't@example.com');
+  git(template, 'config', 'user.name', 'T');
+  git(template, 'config', 'maintenance.auto', 'false');
+  // git ignores Plastic's folder there.
+  write(template, '.gitignore', '.plastic/\nLibrary/\n');
+  write(template, 'Assets/Player.cs', 'class Player {}\n');
+  git(template, 'add', '-A');
+  git(template, 'commit', '-q', '-m', 'game');
+  write(template, '.plastic/plastic.workspace', 'game\n00000000-0000-0000-0000-000000000000\n');
+  write(template, 'Library/ArtifactDB', 'cache\n');
+});
+afterAll(() => rmSync(template, { recursive: true, force: true }));
+
 beforeEach(() => {
   base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'instant-plastic-')));
   root = path.join(base, 'game');
-  mkdirSync(root);
-  git(root, 'init', '-q', '-b', 'main');
-  git(root, 'config', 'user.email', 't@example.com');
-  git(root, 'config', 'user.name', 'T');
-  // As ignoreEachOther leaves it: git ignores Plastic's folder.
-  write(root, '.gitignore', '.plastic/\nLibrary/\n');
-  write(root, 'Assets/Player.cs', 'class Player {}\n');
-  git(root, 'add', '-A');
-  git(root, 'commit', '-q', '-m', 'game');
-  write(root, '.plastic/plastic.workspace', 'game\n00000000-0000-0000-0000-000000000000\n');
-  write(root, 'Library/ArtifactDB', 'cache\n');
+  cpSync(template, root, { recursive: true });
 });
 
 afterEach(() => rmSync(base, { recursive: true, force: true }));

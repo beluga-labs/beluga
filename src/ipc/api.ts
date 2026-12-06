@@ -564,12 +564,16 @@ export const API = {
   'projects.icon': args(id),
   'projects.setIcon': args(id, opt(path)),
   'projects.add': args(path),
+  // A Plastic workspace with no git yet: adding it reads it once, so the Add projects row says "Getting ready…".
+  'projects.plasticToAdd': args(path),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).
   'projects.origin': args(id),
   /** How the project's new worktrees are made, and why in words (BLG-1051). */
   'projects.copyChoice': args(id),
   /** How they're made from now on: yours, or the team's in beluga.json (`team`). Automatic clears it. */
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
+  /** A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder. */
+  'projects.setTasksUse': args(id, z.enum(['plastic', 'git'])),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */
   'projects.openDevDrive': args(id),
   /** Set It Up for Me (BLG-1069): a new Your PC chat that makes a Dev Drive and moves the project onto it, with you. → its chat id. */

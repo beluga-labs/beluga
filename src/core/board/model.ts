@@ -374,6 +374,8 @@ export interface BoardProject {
   readonly name?: string;
   /** The repos it covers (project ids): a repo's own board covers its repo first, then these. */
   readonly repos?: readonly string[];
+  /** A Plastic project's finished tasks go to a Plastic code review instead of merging (left out: they merge). */
+  readonly plasticFinish?: 'review';
 }
 
 /** A board of its own (made in Tasks, covering the repos it names), not one repo's. */
