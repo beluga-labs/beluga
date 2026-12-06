@@ -105,6 +105,8 @@ export interface WorkspaceRecord {
   readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
+  readonly startedInChat?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */
