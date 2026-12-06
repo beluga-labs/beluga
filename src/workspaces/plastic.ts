@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { git, gitInput, tryGit } from './git.js';
 import { findTool } from './pr.js';
@@ -337,7 +337,7 @@ export async function requestPlasticReview(opts: { root: string; ws: string; git
     // Undo keeps files Plastic never had (a failed try's new files), and the patch would stop on them.
     for (const m of (await cm(dir, ['status', '--private', '--machinereadable'])).matchAll(/^PR (.+) (?:True|False) \S+\r?$/gm)) {
       const p = path.resolve(dir, m[1]!);
-      if (path.relative(dir, p) && !path.relative(dir, p).startsWith('..') && !path.isAbsolute(path.relative(dir, p))) rmSync(p, { recursive: true, force: true });
+      if (within(dir)(p)) rmSync(p, { recursive: true, force: true });
     }
     // A new review gets a branch of its own: a worktree named like an existing Plastic branch (someone's,
     // or a task's) never checks in onto it; the name gets "-2", "-3"… instead.
@@ -402,4 +402,18 @@ export async function plasticReviewStatus(dir: string, review: PlasticReview, cm
   } catch (err) {
     return { ...review, error: lastLine(errText(err)), checkedAt: Date.now() };
   }
+}
+
+/**
+ * A path cm gave, from `dir`; undefined when it isn't inside. cm says where the files really are: a
+ * project moved onto a Dev Drive is still known by its old path, a link to there.
+ */
+export function within(dir: string): (abs: string) => string | undefined {
+  let real = dir;
+  try {
+    real = realpathSync.native(dir);
+  } catch {
+    // Not there (yet): its own path is all there is.
+  }
+  return (abs) => [dir, real].map((base) => path.relative(base, abs)).find((rel) => rel && !rel.startsWith('..') && !path.isAbsolute(rel));
 }

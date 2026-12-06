@@ -32,7 +32,7 @@ import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSyn
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, MERGE_MS, NOT_MERGED, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, CLOAK, downloadMs, MERGE_MS, NOT_MERGED, ON_CHANGESET, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, combineOnPlastic, createTask, type FolderCloner, headOf, ignoreScratch, layPending, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -42,7 +42,8 @@ import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, gr
 export type ArrangeTarget = { readonly project: string } | { readonly group: string };
 import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
-import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, pickCopy, plasticCopy } from '../shared/copy-choice.js';
+import { canClone, cloneEntries } from './clone-tree.js';
+import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, hasDevDrives, pickCopy, plasticCopy } from '../shared/copy-choice.js';
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
 import { Turns } from './turns.js';
@@ -194,6 +195,8 @@ export class WorkspaceManager {
   cm: CmRunner = runCm;
   /** The user's Plastic ignore.conf, where Beluga's scratch folder is ignored (tests: one of their own). */
   plasticIgnore: string = userIgnoreConf();
+  /** A Plastic task's instant copy: whether the main folder's disk clones into the tasks' folder, and the copy itself (tests give their own). */
+  plasticClone: { readonly can: (from: string, to: string) => Promise<{ readonly ok: boolean }>; readonly copy: FolderCloner } = { can: (from, to) => canClone(from, to, this.platform), copy: (from, to, entries) => cloneEntries(from, to, entries, { platform: this.platform }) };
   /** A Plastic task's numbers as cm last gave them, by id: asked again after its own events and on Check, never on every refresh. */
   private readonly taskStatuses = new Map<string, g.Status>();
   /** What a Plastic project's files weigh (by root), read once: a heavy one's tasks are code only. */
@@ -1826,7 +1829,12 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId || p.root === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
     const set = resolveScripts(project.root, this.config.scripts?.[project.root]).copy;
-    if (project.plastic?.native) return plasticCopy(set?.mode ?? 'auto', set?.source ?? 'default', await this.artWeightOf(project.root));
+    if (project.plastic?.native) {
+      const clones = (await this.plasticClone.can(project.root, this.worktreesBase(project.root))).ok;
+      const choice = plasticCopy(set?.mode ?? 'auto', set?.source ?? 'default', await this.artWeightOf(project.root), clones);
+      // A Plastic task on a disk that can't clone is a whole workspace downloaded again: on a Dev Drive it's a copy of seconds.
+      return !clones && hasDevDrives(this.platform, os.release()) ? { ...choice, devDriveHelps: true } : choice;
+    }
     const weight = await this.weights.weigh(project.root);
     // A submodule's git folder is the main folder's: a copy would share it, so those get full copies.
     const submodules = existsSync(path.join(project.root, '.gitmodules'));
@@ -2391,12 +2399,16 @@ export class WorkspaceManager {
 
   /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
   private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly copy?: CopyKind; readonly base?: string }): Promise<Workspace> {
-    const { s, dir, id, workspace, codeOnly } = await this.plasticSlot(project, name, { ...(opts.id ? { id: opts.id } : {}), ...(opts.copy ? { kind: opts.copy } : {}) });
+    const kind = await this.copyKind(project, opts.copy);
+    const instant = kind === 'instant' || kind === 'cached';
+    const { s, dir, id, workspace, codeOnly } = await this.plasticSlot(project, name, { ...(opts.id ? { id: opts.id } : {}), kind });
     const on = opts.base ?? (await this.workedOn(project));
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, timeoutMs: await this.downloadMs(project.root, codeOnly) }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, timeoutMs: await this.downloadMs(project.root, codeOnly), ...(instant ? { instant: this.plasticClone.copy } : {}) }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
-    return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly, made }, { ...(await this.copyPlasticEnv(project.root, id, dir)), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
+    if (made.notInstant) console.warn(`[plastic] instant copy of ${project.name} not made (${made.notInstant}): making a ${codeOnly ? 'code-only' : 'full'} workspace`);
+    return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made }, {
+      ...(made.instant ? { copy: 'instant' as const } : {}), ...(await this.copyPlasticEnv(project.root, id, dir)), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
   }
 
   /**
@@ -2449,11 +2461,20 @@ export class WorkspaceManager {
     return this.adopt(project, { ...record, projectId: project.id, external: false, status });
   }
 
+  /**
+   * Whether a Plastic workspace made the normal way leaves the art out. Where instant copies are
+   * made, that's one made without a copy (the copy failed, a hand-off, a fork): what a disk that
+   * can't clone gets, code only for a heavy project.
+   */
+  private async plasticCodeOnly(project: Project, kind: CopyKind | undefined): Promise<boolean> {
+    return kind === 'lean' || ((kind === 'instant' || kind === 'cached') && plasticCopy('auto', 'default', await this.artWeightOf(project.root)).use === 'lean');
+  }
+
   /** Where a new Plastic task goes: its folder, id (`want.id` when free), workspace name and whether code only (`want.kind`, else this project's choice). */
   private async plasticSlot(project: Project, name: string, want: { readonly id?: string; readonly kind?: CopyKind } = {}): Promise<{ readonly s: string; readonly dir: string; readonly id: string; readonly workspace: string; readonly codeOnly: boolean }> {
     const s = slug(name);
     const id = want.id && !this.records.some((r) => r.id === want.id) ? want.id : freshId();
-    const codeOnly = (want.kind ?? (await this.copyChoice(project.id)).use) === 'lean';
+    const codeOnly = await this.plasticCodeOnly(project, want.kind ?? (await this.copyChoice(project.id)).use);
     try {
       ignoreScratch(this.plasticIgnore);
     } catch {
@@ -2583,7 +2604,7 @@ export class WorkspaceManager {
     const cs = opts.atCs ?? (live ? (await headOf(this.cm, source.path)).changeset : undefined);
     if (cs === undefined || !source.base) throw new WorkspaceError('Couldn’t read which changeset this task is on');
     const pending = opts.atCs === undefined && live ? await pendingFiles(this.cm, source.path) : [];
-    const codeOnly = (opts.copy ?? source.copy) === 'lean';
+    const codeOnly = await this.plasticCodeOnly(project, opts.copy ?? source.copy);
     const workspace = `beluga-${s}-${newId.replace(/^wt-/, '').slice(0, 6)}`;
     const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, timeoutMs: await this.downloadMs(project.root, codeOnly), from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs } }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));

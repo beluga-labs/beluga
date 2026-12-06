@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { branchState, plasticOnly, pushMainStep } from '../src/core/branch-state.js';
 import { defaultLineOf } from '../packages/mac/src/views/project/home-model.js';
 import { isSyncMainCommand } from '../src/agent/sync-main.js';
-import { type CmRunner, PLASTIC_MARK, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn } from '../src/workspaces/plastic.js';
+import { type CmRunner, PLASTIC_MARK, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, within } from '../src/workspaces/plastic.js';
 import { pushWords } from '../src/workspaces/push-main.js';
 import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
 
@@ -442,5 +442,21 @@ describe('Plastic code reviews', () => {
       expect([behind.kind, behind.steps[0]?.label]).toEqual(['not_pushed', 'Update Plastic Review']);
       expect(at(ws({ plasticReview: review(), status: { changed: 0, ahead: 2, behind: 0, landed: true } })).kind).toBe('merged');
     });
+  });
+});
+
+describe('a Plastic project moved onto another disk, its old path a link', () => {
+  it('reads the paths cm gives by the real place as inside the project, and nothing outside it', () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-moved-')));
+    const real = path.join(base, 'drive', 'game');
+    mkdirSync(path.join(real, 'Assets'), { recursive: true });
+    const link = path.join(base, 'game');
+    symlinkSync(real, link, 'junction');
+    const inside = within(link);
+    expect(inside(path.join(real, 'Assets', 'a.cs'))).toBe(path.join('Assets', 'a.cs'));
+    expect(inside(path.join(link, 'Assets', 'a.cs'))).toBe(path.join('Assets', 'a.cs'));
+    expect(inside(path.join(base, 'drive', 'other', 'b.cs'))).toBeUndefined();
+    expect(inside(real)).toBeUndefined();
+    rmSync(base, { recursive: true, force: true });
   });
 });
