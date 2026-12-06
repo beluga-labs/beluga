@@ -39,6 +39,7 @@ A project counts as "on Plastic" when its main folder has a `.plastic` folder an
 | Issues page | `issues.*` | No equivalent. The page says the project has no GitHub repository; tasks live on the board. |
 | Pull Requests page | `issues.pulls`, `issues.openPull` | No equivalent. The page says the project has no GitHub repository. |
 | Actions (CI) page | `ci.*` | No equivalent. The page says the project has no GitHub repository. |
+| Sentinel GitHub trigger | `sentinel` trigger `github` | The `plastic` trigger: a new changeset on the project's Plastic branch starts the sentinel (see [sentinel.md](sentinel.md)). |
 | Sync fork, Create PR on the original | `git.syncFork` | No equivalent (Plastic has no forks). Hidden. |
 | GitHub row on the project home, Open on GitHub | `git.github`, `git.githubRepo` | Hidden. |
 | Clone tab: your GitHub repositories | `projects.myRepos` | No equivalent. Make the Plastic workspace with the Plastic client, then add its folder. |
