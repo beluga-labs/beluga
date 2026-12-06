@@ -1,0 +1,192 @@
+# Plastic SCM (Unity Version Control) projects
+
+How Beluga works with a project shared on Plastic SCM instead of GitHub (updated 2026-12-06).
+
+> [!TIP]
+> A Plastic project (a folder with `.plastic` and no `.git`) uses Plastic for everything: each task is its own Plastic workspace on a child branch, merges run on the Plastic server, and there is no git anywhere. Git worktrees are an opt-in in Project Settings › General › **Tasks use**. Beluga never asks for a password: it runs `cm` with the login the Plastic client already has.
+
+## Contents
+
+- [Which mode, and why](#which-mode-and-why)
+- [Adding a Plastic project](#adding-a-plastic-project)
+- [A task in Plastic mode](#a-task-in-plastic-mode)
+- [The board](#the-board)
+- [Plans](#plans)
+- [Code reviews](#code-reviews)
+- [Sharing](#sharing)
+- [Git worktrees (the opt-in)](#git-worktrees-the-opt-in)
+- [Limits](#limits)
+
+## Which mode, and why
+
+| Project folder | Tasks use | Where the work goes |
+|---|---|---|
+| `.plastic`, no `.git` | <b style="color:#4ade80">Plastic</b> (default) | Each task's own branch on the Plastic server, merged there |
+| `.plastic`, no `.git`, and Tasks use › Git worktrees | <b style="color:#fbbf24">Git worktrees</b> | Git kept in Beluga's folder; main is checked in to Plastic |
+| `.plastic` and `.git` | <b style="color:#fbbf24">Git</b> (the folder's own) | As a git project; Check In shares main on Plastic |
+| `.git` with a GitHub remote | <b style="color:#9ca3af">GitHub</b> | Unchanged: pull requests |
+
+**Why Plastic by default:** teammates see each task's branch and changesets in the Plastic client as the agent works, merges and code reviews happen where the team already looks, and nothing copies a large Unity workspace into git.
+
+Beluga finds a Plastic-mode project with `isPlasticProject` (`src/workspaces/discovery.ts`): a `.plastic` folder, no `.git`, and not inside Beluga's own folders. The project's main folder is the owner's Plastic workspace. Beluga reads it (`cm status --header`) and updates it after a merge, and never checks in there.
+
+## Adding a Plastic project
+
+Add the folder in the Add projects sheet (`projects.add`). No git repository is made. The row says what happened:
+
+| Situation at add | Tasks use | What the Add row says |
+|---|---|---|
+| `.plastic`, no `.git`, `cm` found and signed in | <b style="color:#4ade80">Plastic</b>, full workspace per task | "Each task gets its own Plastic workspace and branch." |
+| Same, heavy project (1 GB or more, at least half of it art) | <b style="color:#4ade80">Plastic</b>, code only | "…code only: art files are left out, so Unity can't open a task folder. Full copies: Project Settings." |
+| Same, on a disk that clones (a Dev Drive, APFS), light or heavy | <b style="color:#4ade80">Plastic</b>, instant copy | "…workspace and branch, copied in seconds." |
+| `cm` not installed | <b style="color:#f87171">Not added</b> | "Install Unity Version Control (cm), then Add again. Or use git worktrees (a full git copy)." |
+| `cm` not signed in, or the server can't be reached | <b style="color:#f87171">Not added</b> | "Sign in to Unity Version Control, then Add again." |
+| `.plastic` and `.git` both there | <b style="color:#fbbf24">Git</b> | "Tasks use this folder's git. To use Plastic instead, open Project Settings." |
+| The owner picks Git worktrees | <b style="color:#fbbf24">Git</b>, kept outside the folder | "…The first add takes a while." |
+
+The texts live in `addedLine` (`src/shared/copy-choice.ts`); for a Plastic-mode project the row also names the branch ("…workspace and branch, from /main/dev.").
+
+**Worked on branch.** Before a Plastic-mode folder is added, its row asks which branch its tasks start from and merge into (`projects.plasticBranches`: the main folder's branch and the server's, newest first, at most 200, one `cm find branch "order by date desc limit 200"`). **Current branch** (the default) follows the main folder, as before. A fixed branch is kept in your own settings (`projects.json`, not `beluga.json`) and the Add row sets it (`projects.setWorkedOn`) as soon as `projects.add` answers. The added row's ••• › Worked on Branch and Project Settings › General › **Worked on branch** change it later (`projects.setWorkedOn`; a branch the server lacks, or a name with a space, is refused). The manager's `workedOn(project)` gives the branch to new tasks, plans and their merges: the fixed one (asked fresh: gone from the server, a new task says "Plastic has no branch … now"), else the main folder's. With a fixed branch, where the main folder is (another branch, a changeset) doesn't matter. Open tasks keep the branch they began from; the merge sheet names both. The project's `base` is the worked-on branch; the main folder's row and Update from Plastic keep its own. The New task draft's Based on lists the server's branches (`workspaces.branches`), the worked-on one first: a pick applies to that task only.
+
+Project Settings › General › **Tasks use** (`projects.setTasksUse`) switches between Plastic and Git worktrees. It is offered only for a project with no git remote (one shared through GitHub keeps its own `.git`), and refused while the project has tasks of the other kind, or while git's main has commits Plastic doesn't have. Switching back to Plastic puts the git copy aside (renamed, never deleted).
+
+## A task in Plastic mode
+
+All of it is in `src/workspaces/plastic-tasks.ts`, driven by the workspace manager. Tests use an in-process fake `cm` (`tests/fake-cm.ts`).
+
+### Making a task
+
+1. Take the worked-on branch `P` (above): the fixed one, else the main folder's (`cm status --header`). With no fixed branch and the main folder on a changeset, Beluga refuses: "Switch the main folder to a branch in Plastic first." A branch picked in Based on stands in for `P`.
+2. Make the child branch `<P>/beluga-<task>` (`-2`, `-3`… when the name is taken).
+3. Make a workspace for it in Beluga's tasks folder (`cm workspace create`) and switch it to the branch.
+4. Code only: a root `cloaked.conf` with the art types is written before the first switch, so art isn't downloaded, and it stays, so later updates (a rewind) bring no art either. Bring Them In deletes it and updates, and the task is a full one from then on. It is never checked in: `/cloaked.conf` goes into the user's Plastic `ignore.conf` beside `.beluga` (so the agent's `cm checkin --all --private` leaves it out; ignore rules don't touch a file Plastic already has), Beluga's own check-ins also move it out of the folder for the `cm checkin` and back after, and it never counts as pending. Once on a shared branch, it would leave the art out of every teammate's folder on their next update, so a check-in that changes a `cloaked.conf` Plastic has, or a merge of a branch whose changes include one, is refused.
+5. Instant copy (`cloneWorkspace`), where the main folder's disk clones into the tasks folder (`canClone`; Automatic picks it there, Project Settings › New worktrees › Instant copy asks for it): step 3 is replaced. `cloneEntries` copies every top-level entry of the main folder except `.plastic` and `.beluga` (and what `leaveOut` names: Unity's `Temp`, `Logs`), keeping modification times. `cm workspace create` then runs in that folder, so the copy is a workspace of its own (its own name and ID). `cm switch br:<task>` keeps each file that is what the branch has, downloads the ones that differ and renames what was there to `<name>.private.N`. Beluga deletes what `cm status` then lists as private (those, and the main folder's own new files); what Plastic ignores (Unity's `Library`) stays, so Unity opens the task without a full import. A last `cm status` must list nothing. A step that fails, or a status that isn't empty, takes the folder and its workspace away and the task is made by step 3 (code only for a heavy project), with one line in the log saying why. The main folder's workspace is never touched. A hand-off, a fork and Restore still make a normal workspace. Checked with cm 11.
+
+The task records the branch it started from and its changeset. `.beluga` and `/cloaked.conf` are added once to the user's Plastic `ignore.conf`, so a task's scratch folder and its own cloak file never show as a change.
+
+Env files (`src/workspaces/env.ts`, `plasticEnvFiles`): a new task gets the main folder's env files, and what `.worktreeinclude` names, only when Plastic itself ignores them. Beluga asks `cm status --ignored --cutignored --machinereadable` (an ignored folder such as Unity's `Library` is one line), and only when there is a name to check. A file Plastic doesn't ignore is never copied, because the agent's `cm checkin --all --private` would check it in; the task's chat says "`.env` isn't in Plastic's ignore list, so it wasn't copied." Later env checks and Restore use the same list. A received hand-off copies none unless the sender chose a full copy.
+
+A Claude Code conversation from outside Beluga (`workspaces.importOutside`) comes in as a normal new task on `P`: there is no commit to start from, and no git runs. The conversation is copied to the task's folder and the original stays. Files it changed in the main folder and didn't check in stay in the main folder; the task's chat says so.
+
+### Renaming a task
+
+Renaming a task renames its branch too (`cm branch rename br:<task> <new last level>`; the workspace follows the new name, and so does the board task it does, so a plan merges the branch by its new name), with `-2`, `-3`… when the name is taken. The branch keeps its name, and only the label changes, when any of these is true:
+
+- Beluga didn't name the branch after the task, or a task was started under it.
+- The task was handed over, or continued on another computer.
+- A code review targets the branch (asked each time with `cm find review`, so a teammate's review counts).
+- cm can't be reached.
+
+### Working, checking in, numbers
+
+- The agent checks in to the task's branch at the end of every turn that changed files (`cm checkin --all --private`). It may run `cm status`, `diff`, `add`, `mv`, `rm` and `find`; Beluga runs switch, update, merge and branch commands. It never runs git.
+- The task's numbers come from cm: pending files (`cm status`), changesets on its branch (ahead), changesets on `P` since it started (behind). It counts as merged when its branch has changesets and `cm diff --integration` lists nothing, so a teammate's merge in Plastic shows here too. Check asks two tasks at a time (four cm calls each), and a branch's head is one `cm find changeset … order by changesetid desc limit 1`.
+- The Changes tab joins what is checked in (`cm diff br:<task>` with counts from `cm patch`) and what is pending.
+
+### Merging
+
+- **Preview:** `cm merge br:<task> --to=br:<P>` without `--merge`. A file both sides changed counts as a conflict only when the same lines changed (Beluga's own 3-way merge on `cm cat` of base, ours and theirs). It reads the first 50 such files, 3 at a time; past them, the merge itself still stops on a real conflict.
+- **Merge:** `cm merge br:<task> --to=br:<P> --merge --nointeractiveresolution`, on the server, with a 10-minute timeout. The line "There are pending file conflicts" means a conflict: Beluga stops cm there and shows the files.
+- **The main folder** is updated (`cm update`) after the merge when it is on `P` with nothing of its own pending.
+- **The agent's review:** the Merge sheet's Ask Your Agent to Review shows the agent's ship-or-hold line on the branch. Beluga reads the change from `cm patch br:<task> --integration` and writes it, binaries left out, to `<task>/.beluga/review/change.patch`; the agent reads the file with no shell. Over 1.5 MB (binaries left out), or cm printing over 32 MB, is a hold. A sentinel's "Merge if acceptable" step uses the same review (docs/sentinel.md §5). The merge itself never waits for it.
+- **Moved branch:** when the main folder is on another branch now, the merge sheet names both and the merge still goes to the branch the task began from.
+- **Conflicts:** Solve Conflicts brings `P` into the task's workspace (`cm merge … --keepdestination`, so Plastic records the merge), writes `<<<<<<<` markers in each file both sides changed on the same lines, and asks the agent to resolve them and check in. Merge then goes cleanly. Refused, for the Plastic client, before anything changes: a binary file both sides changed; a clash that isn't a text file both changed (a change against a delete or a move, two new files at one path): cm 11 stops on a change or move against a delete even with `--keepdestination`, and anything else odd it would settle with the task's side without a word. A code-only task merges too: cm loads the cloaked art it merges, and the check-in carries it (checked with cm 11). It is also refused while the task's agent is in a turn. cm 11 has no `--conflict-markers`, hence Beluga's own markers.
+
+### Updating the main folder
+
+Update from Plastic on the project's home runs `cm update` in the main folder with your changes left in place. cm 11 waits for good on a file you changed that also changed on the server, so Beluga first lists what the update brings (`cm diff cs:<yours> br:<P> --format={path}`). When one of your changed files is in that list, it refuses and names the files: check in or undo them in Plastic, or Let Your Agent Handle It (the agent sets your version aside, undoes only that file, updates, and puts your change back on top, still pending). If cm stops on such a file anyway, Beluga stops cm and says which file.
+
+### Rewind and fork
+
+- **Restore points:** as you send a message in a task, Beluga keeps the changeset its folder is on (`taskPoint`). The agent checks in every turn, so that is the last turn's. Nothing is checked in for it: what you changed by hand since goes in with that message's turn. A message sent while a turn runs (queued, or steering) gets no restore point.
+- **Rewind here** (edit a message › Rewind Here): what came after that changeset moves to a branch of its own, `<task branch>-undone-1` (`cm changeset move`, checked on Unity Cloud), and the folder updates to it. The task keeps its branch and its review. The undone branch stays on the server. It is refused when work after that point was merged, by anyone: the task has landed, or `cm find merge "where srcchangeset > <point>"` lists a merge from the task's branch. Fork from there instead. A code-only task updates with its `cloaked.conf` in place, so no art comes.
+- **Fork** (and New Fork from a message): a new task on `<P>/beluga-<name>` made at the task's changeset (`cm branch create --changeset`), with its pending files copied over, Scratch and conversation. The source task is not touched.
+
+### Archive and delete
+
+Archive deletes the task's workspace and keeps its branch; it is refused while files are pending. Restore makes the workspace again on the same branch. Delete removes the workspace, and the branch too when it has no changesets.
+
+## The board
+
+In Tasks › ⋯ › Pipeline… › **Finished tasks**, a Plastic project picks where its finished tasks go (`board.setFinish`):
+
+- **Merge into their branch** (default): the branch control leads with Merge into `P`. The task goes Done when the branch merges.
+- **Request a Plastic review**: the branch control leads with Request Plastic Review. The task moves to In Review when the review opens, and goes Done when Plastic shows the branch merged, by anyone.
+
+## Plans
+
+A plan on a Plastic-mode project runs on the Plastic server (`src/core/plans/plan-plastic.ts`, chosen per project in `planGitOf`; tests: `tests/plan-plastic.test.ts`).
+
+| Step | What Beluga does |
+|---|---|
+| The plan's branch | `cm branch create br:<P>/beluga-plan-<name>` at `P`'s head. One that is there already is the plan's. |
+| Its tasks | Each on a child of the plan's branch, `<P>/beluga-plan-<name>/beluga-<task>`: two levels under `P`. |
+| A task built on several unfinished tasks | A branch `<under>/beluga-<key>-base` made at the first one's newest changeset (`--changeset`), then `cm merge br:<next> --to=br:<that branch> --merge` for each other one. |
+| A passed milestone | `cm merge br:<task> --to=br:<plan branch> --merge` for each finished task, with the merge timeout. One already in says "No merges detected". |
+| A conflict there | The task's branch is brought into a hidden workspace (art included) on the plan's branch (`cm merge … --keepdestination`), with Beluga's markers in each file both sides changed on the same lines. The plan's agent fixes them; then Beluga checks the merge in, merges the rest and passes the milestone. A binary file both sides changed stops the merge with its name: merge it in the Plastic client, then Pass again. |
+| Merged tasks | Their folders are archived. Plastic keeps their branches. |
+| The last step | Merge into `P` on the server (`cm merge br:<plan branch> --to=br:<P>`), and the main folder updates when it is on `P` with nothing pending. With **Finished tasks: Request a Plastic review**, it opens `cm codereview br:<plan branch>` instead, and the plan's tasks go Done once Plastic shows its branch in `P`. |
+
+Nothing is pushed: what is checked in is on the server. There are no pull requests, so Open PR says the project isn't on GitHub and the plan finishes here. Checked with `cm` 11.0.16.10371 on a throwaway Unity Cloud repository: merge-to into a new empty branch works, a second merge-to of the same branch says "No merges detected" (exit 0), a merge checked in from a workspace makes the next merge-to find nothing, and `cm find review "where target='br:<branch>'"` finds the plan's review.
+
+## Code reviews
+
+In Plastic mode a review is one `cm codereview br:<task> <title>` on the task's own branch: every check-in there, now and later, is in it. Its status (Under review, Reviewed, Rework required) is read with `cm find review` on the Check timer.
+
+With git worktrees, Beluga keeps a partial (Gluon) review workspace per project in `~/.beluga/plastic-reviews/`. Request Plastic Review makes a child branch there, loads only the changed files, applies the worktree's commits as a patch and checks them in, then opens the review (`requestPlasticReview`, `src/workspaces/plastic.ts`). Removing the project from Beluga deletes that workspace (`cm workspace delete`, then its folder).
+
+## Sharing
+
+A task's branch is on the Plastic server after every turn, so no code travels between computers: the sender sends the repository, the branch and the changeset, and the other computer makes its own folder from the server (with its own code-only setting).
+
+**The same project elsewhere.** A Plastic project's identity is `plastic:<repository spec>` from `cm status --header` (for example `plastic:Cloud Repositories/game@team@unity`). It stands where a git project's origin URL stands: `remoteOf`, `projectForRemote`, a friend's shared project, a computer's info list (`src/machines/info.ts`), `projects.origin`, `.env` send and a sentinel's move. Each reads it with `identityAt` (`plastic-tasks.ts`) before its git call. A git URL never finds a Plastic project.
+
+Two identities match on the repository's name and its organisation, in any case; Unity Cloud's `team@unity` and `team@cloud` are one organisation (`repoKey`, `src/shared/repo-key.ts`). When nothing matches, both sides' identities go to the log. Team boards key a Plastic project on its repository's GUID from `cm repo list` (the same through every server name), else on the name key (`WorkspaceManager.plasticTeamRepo`). Run New Work On picks a computer without the project only when it has cm installed (`MachineInfo.cm`).
+
+| Flow | Sender | Receiver |
+|---|---|---|
+| Hand off to a peer (`remote.handoff`) | Checks in what's pending ("Work in progress: hand off to <name>"), sends the branch, the changeset it began at (`baseCs`, so "behind" counts the same there) and the conversation, no bundle | `cm workspace create`, `cm switch br:<branch>`: it takes the branch over, no new branch. The sender's folder is archived when the answer comes |
+| Continue on another computer (`workspaces.move*`) | The same check-in, asked first as for git. `sendBranches` answers "via origin": the server is the origin | `takeBranches` only checks the server has the branch (`cm find branch`), then the same folder. The old folder is archived only once the new one is there |
+| Your copy of a friend's project | Its identity, its main folder's branch, and whether its tasks are code only | The project you have with that identity; else a Plastic workspace from the server on that branch, code only when theirs is |
+| Get Ready on one of your computers (`machines.ready.start`) | Its identity, its main folder's branch, and whether its tasks are code only | The project there with that identity; else `cm workspace create` and `cm switch` in its projects folder (the cloak file first for code only), added and set to code only when the sender's is. cm missing, not signed in or no access fails the step with what to do (`plasticTrouble`) and takes the workspace back. Move To uses the branch the project is on where it comes from |
+| Run your agent on a friend's task | Nothing | A task of yours on a new branch at their task's newest changeset (`plasticTask.from` finds it again) |
+| Fork a friend's task | Nothing is checked in. The pack: the changeset, and the pending files (new and changed copied, deleted and a move's old path listed; never secrets nor `.beluga/`), Scratch, conversation, session. At most 200 MB | A new branch `<P>/beluga-<name>` at that changeset (`cm branch create --changeset`), the pending files laid on it |
+
+Only one folder per branch: cm refuses a check-in from a folder that's behind, so hand off and Continue On archive the sender's folder, and a fork or Run Here gets a branch of its own.
+
+The code: `src/workspaces/plastic-tasks.ts` (identity, `openOnBranch`, `branchOnServer`, `branchHead`), `src/core/friend-share/plastic-pack.ts` (the pending pack), and the Plastic branches in `remote-work.ts`, `worktree-move.ts`, `plans/move-git.ts`, `friend-share/fork.ts` and `friend-share/service.ts`. Tests: `tests/plastic-share.test.ts`, and the main path in `tests/plastic-native-project.test.ts` (no git, no gh).
+
+## Git worktrees (the opt-in)
+
+Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspaces/side-git.ts`). Adding the project writes no `.git`, no `.gitignore` and no `ignore.conf` line into the workspace, so nothing waits to be checked in. A chat in the main folder makes `.beluga/scratch/` there for its screenshots and logs; Plastic lists it as private until `.beluga` is in `ignore.conf`.
+
+- **Where:** `<Beluga's worktrees folder>/../git/<project id>`, listed as `gitDirs` in `projects.json`. Every git run in the project folder gets `GIT_DIR` and `GIT_WORK_TREE` (`gitEnv`, `src/workspaces/git.ts`).
+- **What git leaves out:** `.plastic/`, `.beluga/` and the rules in Plastic's `ignore.conf`.
+- **Flows:** tasks are git worktrees merged into main on this computer; **Check In main to Plastic** (`push_main`) checks in only the files main's commits changed, and **Update from Plastic** runs `cm update` and commits what came in. The ref `refs/beluga/plastic` marks the last commit Plastic has.
+- **Cost:** the first add reads every file (a 4 GB workspace takes about 50 s), and each task then costs its worktree mode.
+
+> [!IMPORTANT]
+> The git opt-in does not bring back Turns in the main folder (a turn commits there, and the main folder has no git) or sending a task to a friend or another computer (git needs an origin remote there; Plastic mode sends tasks through the server, see [Sharing](#sharing)). Rewind, fork and plans do work with it.
+
+## Limits
+
+- Hidden in Plastic mode: Turns in the main folder.
+- History lists changesets as a straight line per branch (no merge links), with no path search and no tags. Start a Worktree Here makes a task under the changeset's branch, at that changeset (`src/workspaces/history-plastic.ts`).
+- A plan leaves its branch and one per task in the Branch Explorer for good (Plastic keeps branches with changesets).
+- A plan's final merge into `P` that conflicts is refused with the files named: bring `P` into the plan's branch in the Plastic client, then merge again.
+- A task built on several unfinished tasks takes all of them, even one already in another (each merge-to of that one brings nothing).
+- A friend who can't read the repository gets no copy: "Ask <owner> for access to <repository>". Sending them the code itself (a code-only pack) isn't built.
+- A branch name with a space (or a sign `cm status --header` can't be read back with) can't be handed off, continued or forked: rename it in Plastic first.
+- A fork carries no ignored files (What Forks Bring lists none): only the pending files, Scratch and the conversation.
+- Env files deeper than three folders are copied into a task only when `.worktreeinclude` names them, and `.worktreeinclude` reads `*`, `**` and `?` only (no `!` lines).
+- Changeset numbers are sent as numbers: fine on one Unity Cloud repository, not across replicated servers.
+- A fork shows "No changes" until its agent checks in: the changesets it started from are its source's.
+- An instant copy is made only for a new task, and only where the main folder's disk clones into the tasks folder (a Dev Drive, APFS). A hand-off, a fork and Restore download a normal workspace. A file an open editor holds locked in the main folder (Unity's `Library` while Unity runs) can make the copy fail; the task is then a normal workspace.
+- On Windows 11, a Plastic project on a disk that can't clone is offered a Dev Drive (the Add row's ••• › Set Up a Dev Drive…, and Project Settings › New worktrees › What’s a Dev Drive?). A project moved onto one keeps its path through a link; `cm` then names files by where they really are, and Beluga reads them against both paths (`within`, `src/workspaces/plastic.ts`).
+- A code-only task folder has no art, so Unity can't open it. Full copies: Project Settings.
+- A code-only task in a repository that shares its own `cloaked.conf` can't check in: Beluga's cloak file is a change to it. Use full copies there. If the user's `ignore.conf` can't be written, the agent's own check-in can carry the cloak file to its branch; Merge is then refused until it is deleted there.
+- A fork pack this Beluga can't read (from a newer one) says "update Beluga on both computers". A Beluga from before this check still shows the schema error.
+- Merge and the main folder's update need the server; a timeout or a lost connection shows cm's error and changes nothing here.
+- `cm status` output differs between Plastic versions. Beluga reads the branch, the changeset and "head" from the header, and the machine-readable lines for files. Checked with `cm` 11.0.16.10371 on Unity Cloud.
+- `cm` 11 answers `cm find review --format={status}` with `Status Under review`. Beluga drops the `Status ` part.
+- A project with both git and Plastic in its folder (set up by an older Beluga) keeps its git flows. To go Plastic only, remove its `.git` (or pick Tasks use › Plastic, which moves it aside) once no task is open.

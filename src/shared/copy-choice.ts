@@ -1,5 +1,5 @@
 import { formatBytes } from './format.js';
-import { type CopyChoice, type CopyMode, type CopySource, type RepoWeight, TURNS_WHY } from './worktree-copy.js';
+import { type CopyChoice, type CopyKind, type CopyMode, type CopySource, type RepoWeight, TURNS_WHY } from './worktree-copy.js';
 
 /**
  * Which way a project's new worktrees are made (BLG-1051, BLG-1066), and the sentence that says
@@ -105,14 +105,72 @@ export function worthAsking(choice: Pick<CopyChoice, 'fullSeconds' | 'weight'>):
   return choice.fullSeconds >= LEAN_SECONDS || costs(choice.weight).some((c) => c.startsWith('it would use'));
 }
 
-/** What a project's new worktrees are, from what you chose and what's known of it (`weight`: unknown yet). */
-export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined): CopyChoice {
+/** How tasks will work in a project just added, said on its row: which way (`way`, for tests) and in words. `via`: a Plastic project's tasks, on Plastic or on git kept outside its folder; `branch`: the Plastic branch they start from. */
+export function addedLine(use: CopyKind, via?: 'plastic' | 'side_git' | 'folder_git', branch?: string): { readonly way: 'instant' | 'full' | 'lean'; readonly text: string } {
+  const way = use === 'cached' ? 'instant' : use;
+  if (via === 'folder_git') return { way, text: 'Tasks use this folder’s git. To use Plastic instead, open Project Settings.' };
+  const tasks = branch ? `${PLASTIC_TASKS}, from ${branch}` : PLASTIC_TASKS;
+  if (via === 'plastic') return { way, text: way === 'lean' ? `${tasks}, code only: art files are left out, so Unity can’t open a task folder. Full copies: Project Settings.` : way === 'instant' ? `${tasks}, copied in seconds.` : `${tasks}.` };
+  const text = { instant: 'Each task works in an instant copy. It takes seconds and almost no space.', full: 'Each task works in its own copy on a new branch.', lean: 'Each task works in a copy of the code. The big asset folders are left out.' }[way];
+  return { way, text: via === 'side_git' ? `${text} The first add takes a while.` : text };
+}
+
+const PLASTIC_TASKS = 'Each task gets its own Plastic workspace and branch';
+/** A Plastic task's instant copy, said where it's picked. */
+export const PLASTIC_INSTANT = 'Copied from the main folder in seconds, sharing its space, with what Plastic ignores';
+
+/** What a Plastic-mode project can't do, said where each would be (Turns, rewind, fork, sharing). */
+export const NEEDS_GIT_WORKTREES = 'Needs git worktrees (Project Settings)';
+
+/**
+ * A Plastic-mode project's task folders (plastic-tasks.ts). Where the disk clones (`canClone`: a Dev
+ * Drive, APFS), an instant copy of the main folder made into its own workspace, with every file and
+ * what Plastic ignores. Elsewhere a full workspace, or code only (art types left out) when the
+ * project is heavy, a gigabyte or more and most of it art. `full` and `lean` pick one; an instant
+ * copy asked for where none can be made gets what Automatic gives there.
+ */
+export function plasticCopy(mode: CopyMode, source: CopySource, w: { readonly bytes: number; readonly art: number; readonly files: number }, canClone = false): CopyChoice {
+  const heavy = w.bytes >= GB && w.art >= w.bytes / 2;
+  const instant = canClone && mode !== 'full' && mode !== 'lean';
+  const lean = !instant && (mode === 'lean' || (mode !== 'full' && heavy));
+  const size = `${formatBytes(w.bytes)} in ${count(w.files)} files, ${formatBytes(w.art)} of it art`;
+  return {
+    mode,
+    source,
+    use: instant ? 'instant' : lean ? 'lean' : 'full',
+    plastic: true,
+    instantPossible: canClone,
+    leanPossible: true,
+    leanFolders: [],
+    fullSeconds: 0,
+    fullBytes: w.bytes,
+    fullFits: true,
+    why: instant
+      ? `${PLASTIC_TASKS}, copied from the main folder in seconds (${size}). It shares the main folder’s space and brings what Plastic ignores along.`
+      : lean
+        ? `${PLASTIC_TASKS}, code only: art files are left out (${size}), so Unity can’t open a task folder.`
+        : `${PLASTIC_TASKS}, with every file (${size}).`,
+  };
+}
+
+/** Why Turns isn't used for a project with its git outside its folder: a task's turn commits in the main folder. */
+export const TURNS_NEED_GIT = 'Turns in the main folder needs git in the project folder, so tasks get worktrees.';
+
+/**
+ * What a project's new worktrees are, from what you chose and what's known of it (`weight`: unknown
+ * yet). `gitOutside`: its git is kept outside its folder (side-git.ts), so Turns isn't possible.
+ */
+export function pickCopy(mode: CopyMode, source: CopySource, weight: RepoWeight | undefined, opts: { readonly gitOutside?: boolean } = {}): CopyChoice {
+  if (mode === 'turns' && opts.gitOutside) {
+    const auto = pickCopy('auto', source, weight, opts);
+    return { ...auto, mode, why: `${TURNS_NEED_GIT} ${auto.why}` };
+  }
   const instantPossible = weight?.canClone ?? false;
   const secs = weight ? fullSeconds(weight) : 0;
   const bytes = weight?.trackedBytes ?? 0;
   const fullFits = !weight || weight.trackedBytes + SPACE_MARGIN <= weight.freeBytes;
   const lean = leanOf(weight);
-  const base = { mode, source, instantPossible, leanPossible: Boolean(lean), leanFolders: lean?.folders ?? [], fullSeconds: secs, fullBytes: bytes, fullFits, ...(weight ? { weight } : {}) };
+  const base = { mode, source, instantPossible, leanPossible: Boolean(lean), leanFolders: lean?.folders ?? [], fullSeconds: secs, fullBytes: bytes, fullFits, ...(weight ? { weight } : {}), ...(opts.gitOutside ? { gitOutside: true } : {}) };
   const size = weight ? `${formatBytes(weight.trackedBytes)} in ${count(weight.trackedFiles)} files` : '';
   const cant = weight?.cantClone ?? 'this disk can’t make instant copies';
 

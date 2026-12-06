@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
+import { onPlastic } from '@beluga/core/branch-state.js';
 import { BRANCH_PREFIX_RE } from '@beluga/shared/branch-prefix.js';
-import { type NamingSource, PR_TITLE_RULE_MAX, TASK_NAME_RE, namingFor } from '@beluga/shared/naming.js';
+import { type NamingSource, PR_TITLE_RULE_MAX, TASK_NAME_RE, namingFor, plasticPrefix } from '@beluga/shared/naming.js';
 import type { ResolvedScripts } from '@beluga/workspaces/scripts.js';
 import { Field, SourceTag, TextInput } from '../../components/FormSheet.js';
 import { TaskNameInput } from './TaskNameInput.js';
@@ -27,7 +28,7 @@ export interface NamingFields {
  * A project's naming rules in Project Settings › General (BLG-1033): its branch prefix and how its
  * pull requests are titled. Empty: the next rule counts (beluga.json, then Settings), shown greyed in the field.
  */
-export function useNamingFields(project: { readonly id: string; readonly name: string; readonly scripts?: ResolvedScripts } | undefined, team: boolean): NamingFields {
+export function useNamingFields(project: { readonly id: string; readonly name: string; readonly scripts?: ResolvedScripts; readonly plastic?: unknown; readonly sync?: Parameters<typeof onPlastic>[0]['sync'] } | undefined, team: boolean): NamingFields {
   const api = useApi();
   const prefs = useApp((st) => st.prefs);
   const yours = project ? prefs.projectNaming?.[project.name] : undefined;
@@ -42,6 +43,9 @@ export function useNamingFields(project: { readonly id: string; readonly name: s
   const prefixOk = BRANCH_PREFIX_RE.test(values.branchPrefix.trim());
   const taskNameOk = !values.taskName.trim() || TASK_NAME_RE.test(values.taskName);
   const hasOwn = Boolean(yours || teamRules);
+  // A project on Plastic: its prefix as one level, and a task's child branch by its key alone. With a git remote too, it keeps git's names.
+  const plastic = Boolean(project && onPlastic(project));
+  const shownPrefix = (p: string): string => (plastic ? plasticPrefix(p) : p);
 
   const tag = (key: Key): ReactNode => {
     if (edited(key)) return <SourceTag tone={team ? 'team' : 'mine'}>{team ? 'Will go in beluga.json' : 'Will be yours'}</SourceTag>;
@@ -61,7 +65,7 @@ export function useNamingFields(project: { readonly id: string; readonly name: s
         label="Branch prefix"
         htmlFor="naming-branch"
         error={prefixOk ? undefined : 'Use letters, digits and . _ - / only.'}
-        hint={`New worktrees get branches like ${values.branchPrefix.trim() || fallback.branchPrefix.value}fix-login. Empty: ${fallback.branchPrefix.value ? `Settings’ (${fallback.branchPrefix.value})` : 'Settings’ (no prefix)'}.`}
+        hint={`New worktrees get branches like ${shownPrefix(values.branchPrefix.trim() || fallback.branchPrefix.value)}fix-login. Empty: ${fallback.branchPrefix.value ? `Settings’ (${fallback.branchPrefix.value})` : 'Settings’ (no prefix)'}.`}
         aside={tag('branchPrefix')}
       >
         <TextInput id="naming-branch" value={values.branchPrefix} onChange={set('branchPrefix')} mono invalid={!prefixOk} placeholder={fallback.branchPrefix.value || 'none'} maxLength={40} />
@@ -70,7 +74,7 @@ export function useNamingFields(project: { readonly id: string; readonly name: s
         <TextInput id="naming-pr" value={values.prTitle} onChange={set('prTitle')} placeholder={fallback.prTitle?.value ?? 'feat(scope): summary, under 70 characters'} maxLength={PR_TITLE_RULE_MAX} />
       </Field>
       <Field label="Task worktree names" htmlFor="naming-task">
-        <TaskNameInput value={values.taskName} onChange={set('taskName')} invalid={!taskNameOk} aside={tag('taskName')} />
+        <TaskNameInput value={values.taskName} onChange={set('taskName')} invalid={!taskNameOk} aside={tag('taskName')} plastic={plastic} />
       </Field>
     </>
   );

@@ -5,6 +5,7 @@ import { personMentions } from '../person-mentions.js';
 import { teammatesOf } from '../team/model.js';
 import { slugify } from '../../agent/namer.js';
 import { namingFor, taskNameText } from '../../shared/naming.js';
+import { onPlastic } from '../branch-state.js';
 import { isSecretPath } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
@@ -397,9 +398,10 @@ export class BoardWork {
     const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
     const live = doing ? this.workspaces().find((w) => w.id === doing) : undefined;
     if (live) throw new Error(`${issue.key} is already being worked on in ${live.name}: open it there`);
-    // The project's task name rule, else `{key} {title}`.
-    const rule = namingFor(this.deps.store.getState().prefs, controller.manager?.list?.find((p) => p.id === issue.projectId)).taskName?.value;
-    const name = slugify(taskNameText(rule, issue)).slice(0, 48) || issue.key.toLowerCase();
+    // The project's task name rule, else `{key} {title}` (on Plastic, `{key}`).
+    const project = controller.manager?.list?.find((p) => p.id === issue.projectId);
+    const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;
+    const name = slugify(taskNameText(rule, issue, Boolean(project && onPlastic(project)))).slice(0, 48) || issue.key.toLowerCase();
     const ticket = { projectId: issue.projectId, name, issueId: issue.id };
     this.expecting.push(ticket);
     let ws: Workspace | undefined;
@@ -699,6 +701,8 @@ export class BoardWork {
         return this.opened(event.ws, event.from);
       case 'merged':
         return this.board.worktreeMerged(event.id);
+      case 'in_review':
+        return this.board.worktreeInReview(event.id);
       case 'archived':
         this.board.keepProofs();
         return this.board.worktreeGone(event.id, true, 'archived');
@@ -813,9 +817,10 @@ export class BoardWork {
     this.deps.askClaude(startedTaskPrompt(key, id, what, detail), from, `${key} ${what}`);
   }
 
-  /** Worktrees renamed (a small model named them): tasks titled after them follow. */
+  /** Worktrees renamed (a small model named them): tasks titled after them follow, and a Plastic task's tasks its branch. */
   private renamed(): void {
     for (const ws of this.workspaces()) {
+      if (ws.plasticTask && ws.branch) this.board.worktreeBranch(ws.id, ws.branch);
       const before = this.names.get(ws.id);
       this.names.set(ws.id, ws.name);
       if (before === undefined || before === ws.name) continue;

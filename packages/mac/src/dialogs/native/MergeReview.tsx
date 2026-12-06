@@ -44,6 +44,31 @@ function usePreview(wsId: string): { preview?: MergePreview; error?: string } {
   return state;
 }
 
+type AgentSays = { verdict: 'ship' | 'hold'; line: string } | null | 'asking';
+
+/** A Plastic task's Merge sheet: the agent's ship or hold on its branch, when you ask (git's sheet has none). */
+function AgentLine({ wsId }: { wsId: string }) {
+  const api = useApi();
+  const [said, setSaid] = useState<AgentSays | undefined>(undefined);
+  const ask = (): void => {
+    setSaid('asking');
+    api.git.agentReview(wsId).then(setSaid, () => setSaid(null));
+  };
+  const tone: CheckTone = said === undefined || said === 'asking' || said === null ? 'info' : said.verdict === 'ship' ? 'ok' : 'block';
+  const text = said === undefined ? 'Your agent can review this branch before you merge.' : said === 'asking' ? 'The agent is reviewing this branch…' : said === null ? 'The agent couldn’t review this branch.' : `The agent says ${said.verdict}: ${said.line}`;
+  return (
+    <li className={cx(s.check, s[tone])} data-check="agent" data-tone={tone}>
+      <Icon name={TONE_ICON[tone]} size={13} className={s.checkIcon} />
+      <span className={s.checkText}>{text}</span>
+      {said === undefined ? (
+        <Button size="small" onClick={ask}>
+          Ask Your Agent to Review
+        </Button>
+      ) : null}
+    </li>
+  );
+}
+
 function Flow({ preview, home }: { preview: MergePreview; home: string }) {
   const folder = home && preview.folder.startsWith(home) ? `~${preview.folder.slice(home.length)}` : preview.folder;
   return (
@@ -59,7 +84,7 @@ function Flow({ preview, home }: { preview: MergePreview; home: string }) {
         <Icon name="arrowRight" size={14} />
       </span>
       <div className={s.end}>
-        <span className={s.endLabel}>Into your main folder</span>
+        <span className={s.endLabel}>{preview.plastic ? 'Into Plastic' : 'Into your main folder'}</span>
         <span className={cx(s.branch, s.target)} title={`${preview.into} in ${folder}`}>
           <Icon name="branch" size={12} />
           <span className={s.branchName}>{preview.into}</span>
@@ -147,6 +172,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
             ) : null}
           </li>
         ))}
+        {ws.plasticTask ? <AgentLine wsId={ws.id} /> : null}
       </ul>
       {ownVars.length ? (
         <div className={s.vars} data-merge-vars>
@@ -169,7 +195,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
         </div>
       ) : null}
       <p className={s.note}>
-        A merge commit is made in your main folder, so its files change. Nothing is pushed{hasRemote ? `: afterwards this button offers Push ${into}, for whenever you’re ready` : ''}.
+        {preview.plastic ? `A merge changeset is made on ${preview.into} on the Plastic server, where your teammates see it.` : `A merge commit is made in your main folder, so its files change. Nothing is pushed${hasRemote ? `: afterwards this button offers Push ${into}, for whenever you’re ready` : ''}.`}
       </p>
     </>
   );

@@ -7,6 +7,46 @@ import type { ForkOf } from './github.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
 import type { ProjectScripts, ResolvedScripts } from './scripts.js';
 
+/** How the main folder stands with Plastic (from `cm status --header`), as last asked. */
+export interface PlasticLine {
+  /** The Plastic branch the workspace is on ("/main"). */
+  readonly branch?: string;
+  /** The changeset the workspace has. */
+  readonly changeset?: number;
+  /** false: the branch has newer changesets than the workspace (Update main brings them). */
+  readonly atHead?: boolean;
+  /** Commits on main that aren't checked in to Plastic yet. */
+  readonly toCheckIn: number;
+  readonly checkedAt?: number;
+  /** Why the last `cm status` failed (cm missing, signed out, the server unreachable). */
+  readonly error?: string;
+  /** Tasks use Plastic (no git anywhere): each one a Plastic workspace on its own branch (plastic-tasks.ts). */
+  readonly native?: true;
+  /** The branch new tasks start from and merge into, when one is set (Project Settings); unset: the main folder's. */
+  readonly workedOn?: string;
+}
+
+/**
+ * A worktree's Plastic code review, in GitHub's pull request's place. The main folder's one
+ * workspace stays on main, so the review's child branch lives in a second, partial (Gluon) Plastic
+ * workspace that Beluga keeps for the project (`dir`): only the files the worktree's commits changed load there, are
+ * checked in to the child branch, and `cm codereview` opens the review on that branch.
+ */
+export interface PlasticReview {
+  /** The review's number in Plastic. */
+  readonly id: number;
+  /** Its Plastic branch ("/main/beluga-task"). */
+  readonly branch: string;
+  /** The worktree commit last checked in to it: commits after it aren't in the review yet. */
+  readonly head: string;
+  readonly changeset?: number;
+  /** As Plastic says it: "Under review", "Reviewed", "Rework required". */
+  readonly status?: string;
+  readonly checkedAt?: number;
+  /** Why the last status check failed. */
+  readonly error?: string;
+}
+
 /** Claude usage in one workspace, summed over every run. */
 export interface WorkspaceUsage {
   readonly input: number;
@@ -52,7 +92,7 @@ export interface PullHead {
 export interface RenameResult {
   readonly name: string;
   readonly branch?: string;
-  readonly branchKept?: 'pushed';
+  readonly branchKept?: 'pushed' | 'plastic';
 }
 
 /** What we remember about a workspace between runs. */
@@ -131,6 +171,24 @@ export interface WorkspaceRecord {
    * if they fail or it conflicts). Not GitHub's auto-merge: that merges at once when no check is required.
    */
   readonly mergeWhenReady?: MergeWait;
+  /** Its Plastic code review, a Plastic project's pull request: see plastic.ts. */
+  readonly plasticReview?: PlasticReview;
+  /**
+   * A Plastic project's task (plastic-tasks.ts): its folder is a Plastic workspace (`workspace`, its
+   * name there) on its own branch (`branch`) under the one it merges into (`base`), in repository
+   * `rep`. `baseCs`: the changeset of `base` it has (where it began, or what was last brought in).
+   */
+  readonly plasticTask?: {
+    readonly rep: string;
+    readonly baseCs: number;
+    readonly workspace: string;
+    /** Each message's restore point (its request id → the changeset the folder was on as it went). */
+    readonly points?: Readonly<Record<string, number>>;
+    /** Its branch's changeset Beluga last merged: a rewind can't go back past it. */
+    readonly merged?: number;
+    /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
+    readonly from?: string;
+  };
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.
@@ -215,6 +273,10 @@ export interface Project {
   readonly sync?: ProjectSync;
   /** Origin is a GitHub fork: the original repository, and how far behind it the fork is (learned with gh after a fetch). */
   readonly fork?: ForkOf;
+  /** The main folder is a Plastic SCM workspace too: Plastic is where main is shared (see plastic.ts). */
+  readonly plastic?: PlasticLine;
+  /** Its git is kept outside its folder, in Beluga's (side-git.ts): nothing of git's is in the project folder. */
+  readonly gitOutside?: true;
   /** Origin is on GitHub (read from the git config): pull requests can be opened. */
   readonly github?: boolean;
 }
@@ -256,4 +318,6 @@ export interface ProjectsConfig {
   readonly scripts?: Readonly<Record<string, ProjectScripts>>;
   /** Setup commands from a project's own beluga.json/conductor.json you allowed to run (by root → command hashes). */
   readonly approvedScripts?: Readonly<Record<string, readonly string[]>>;
+  /** Projects whose git folder Beluga keeps outside them (side-git.ts): root → git folder. */
+  readonly gitDirs?: Readonly<Record<string, string>>;
 }

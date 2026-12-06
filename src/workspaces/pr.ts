@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { PrCheck, PrFork, PullRequest } from '../core/work-store.js';
-import { GIT_IN_ENGLISH, pullHeadRef } from './git.js';
+import { GIT_IN_ENGLISH, gitEnv, pullHeadRef } from './git.js';
 import { belugaHome } from './store.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
@@ -137,7 +137,7 @@ export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists:
   const win = platform === 'win32';
   const join = win ? path.win32.join : path.posix.join;
   const dirs = [...pathDirs(pathEnv, platform), ...(win ? [] : HOMEBREW_BINS)];
-  const endings = win && !/\.\w+$/.test(name) ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e) => e.toLowerCase()) : [''];
+  const endings = win && !/\.\w+$/.test(name) ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e: string) => e.toLowerCase()) : [''];
   for (const dir of [...new Set(dirs)]) {
     for (const ending of endings) {
       const file = join(dir, `${name}${ending}`);
@@ -524,7 +524,7 @@ async function mergeToBaseOnce(dir: string, head: string, base: string, opts: { 
 /** Run git and keep its exit code and both outputs (merge-tree says "conflicts" with exit 1 on stdout). */
 const gitOut = (args: readonly string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> =>
   new Promise((resolve) => {
-    execFile('git', [...args], { cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...QUIET_ENV } }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr }));
+    execFile('git', [...args], { cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...QUIET_ENV, ...gitEnv(cwd) } }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr }));
   });
 
 /** A failed push: git's reason in a line, and all it said (to tell SSH or login trouble from the rest). */

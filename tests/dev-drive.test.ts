@@ -263,3 +263,25 @@ describe('before a project moves', () => {
     expect(runningIn(project, new Set(['ws:w', 'ws:m']))).toBe('game');
   });
 });
+
+describe('a moved Plastic project', () => {
+  it('still knows its files: cm names them where they really are, Beluga by the old path', async () => {
+    const { within } = await import('../src/workspaces/plastic.js');
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-devdrive-test-')));
+    try {
+      const root = path.join(base, 'code', 'game');
+      const drive = path.join(base, 'drive');
+      mkdirSync(path.join(root, 'Assets'), { recursive: true });
+      mkdirSync(drive);
+      writeFileSync(path.join(root, 'Assets', 'hero.png'), 'pixels');
+      const { to } = await moveOnto(root, drive, { copy: async (a, b) => cpSync(a, b, { recursive: true }), trash: async (d) => rmSync(d, { recursive: true }), free: () => 500 * GB, binTakes: () => true });
+      const inside = within(root);
+      expect(inside(path.join(to, 'Assets', 'hero.png'))).toBe(path.join('Assets', 'hero.png'));
+      expect(inside(path.join(root, 'Assets', 'hero.png'))).toBe(path.join('Assets', 'hero.png'));
+      expect(inside(path.join(base, 'elsewhere', 'x.png'))).toBeUndefined();
+      expect(inside(to)).toBeUndefined();
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});

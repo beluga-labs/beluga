@@ -1,11 +1,14 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { pickCopy } from '@beluga/shared/copy-choice.js';
+import { PLASTIC_INSTANT, pickCopy } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
-import { useApi } from '../../lib/beluga.js';
+import { toast, useApi, useBeluga } from '../../lib/beluga.js';
+import { onPlastic } from '@beluga/core/branch-state.js';
+import type { ProjectSync } from '@beluga/workspaces/types.js';
 import r from './room.module.css';
 import { openSheet } from '../../lib/sheets.js';
+import { CURRENT, WorkedOnSelect } from './WorkedOnSelect.js';
 
 const SOURCE: Record<CopySource, { label: string; tone: 'team' | 'mine' | 'guess'; detail: string }> = {
   yours: { label: 'Your settings', tone: 'mine', detail: 'Only you have it, for this project' },
@@ -22,6 +25,13 @@ const DETAIL: Record<CopyMode, string> = {
   lean: 'Without the heavy asset folders, made in seconds; the engine can’t open it',
   turns: 'No worktrees: tasks take turns in the main folder, one at a time',
 };
+type TasksUse = 'plastic' | 'git';
+const TASKS_USE: ReadonlyArray<{ value: TasksUse; label: string; description: string; icon: 'branch' | 'archive' }> = [
+  { value: 'plastic', label: 'Plastic', description: 'Each task gets its own Plastic workspace and branch.', icon: 'branch' },
+  { value: 'git', label: 'Git worktrees', description: 'Each task is a git worktree. The first switch takes a while. Turns and sending a task to a friend still aren’t available.', icon: 'archive' },
+];
+/** What a Plastic project's tasks can be made as (an instant copy where the disk makes them): the rest need git. */
+const PLASTIC_MODES: readonly CopyMode[] = ['auto', 'instant', 'full', 'lean'];
 const ICON = { auto: 'sparkles', full: 'branch', instant: 'bolt', cached: 'archive', lean: 'outline', turns: 'rows' } as const;
 
 export interface CopyFields {
@@ -35,11 +45,20 @@ export interface CopyFields {
  * full copy or an instant copy, with one sentence under it saying what that does for this project
  * and why (its size, how long a full copy takes, the space that's free), worked out as you pick.
  */
-export function useCopyField(project: { readonly id: string } | undefined, team: boolean): CopyFields {
+export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true; readonly workedOn?: string }; readonly gitOutside?: true; readonly github?: boolean; readonly sync?: Pick<ProjectSync, 'upstream' | 'branch'> } | undefined, team: boolean): CopyFields {
   const api = useApi();
+  const { client } = useBeluga();
+  // A Plastic workspace: its tasks on Plastic, or on git worktrees (git kept in Beluga's folder).
+  const useNow: TasksUse = project?.plastic?.native ? 'plastic' : 'git';
+  const [tasksUse, setTasksUse] = useState<TasksUse>(useNow);
   const [choice, setChoice] = useState<CopyChoice | undefined>();
   const [mode, setMode] = useState<CopyMode | undefined>();
+  // A Plastic project's worked-on branch: Current branch (""), or one from the server's list.
+  const workedOnNow = project?.plastic?.workedOn ?? CURRENT;
+  const [workedOn, setWorkedOn] = useState(workedOnNow);
+  const [serverBranches, setServerBranches] = useState<readonly string[]>([]);
   const id = project?.id;
+  const native = Boolean(project?.plastic?.native);
   useEffect(() => {
     if (!id) return;
     let alive = true;
@@ -47,15 +66,20 @@ export function useCopyField(project: { readonly id: string } | undefined, team:
       (c) => alive && c && (setChoice(c), setMode((m) => m ?? c.mode)),
       () => undefined,
     );
+    if (native)
+      api.workspaces.branches(id).then(
+        (b) => alive && b && setServerBranches(b.branches),
+        () => undefined,
+      );
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, native]);
 
   const picked = mode ?? choice?.mode ?? 'auto';
   const edited = Boolean(choice && picked !== choice.mode);
   // What the pick does here, said before it's saved.
-  const preview = choice ? (edited ? pickCopy(picked, team ? 'beluga.json' : 'yours', choice.weight) : choice) : undefined;
+  const preview = choice ? (edited && !choice.plastic ? pickCopy(picked, team ? 'beluga.json' : 'yours', choice.weight, { gitOutside: Boolean(choice.gitOutside) }) : choice) : undefined;
   const tag = (): ReactNode => {
     if (edited) return <SourceTag tone={team ? 'team' : 'mine'}>{team ? 'Will go in beluga.json' : 'Will be yours'}</SourceTag>;
     if (!choice) return null;
@@ -84,7 +108,7 @@ export function useCopyField(project: { readonly id: string } | undefined, team:
           <br />
           {'A Dev Drive would make them instant. '}
           <button type="button" className={r.link} onClick={() => openSheet({ kind: 'dev_drive', projectId: id, fromSettings: true })}>
-            What’s a Dev Drive?
+            Make a Dev Drive…
           </button>
         </>
       ) : null}
@@ -94,14 +118,29 @@ export function useCopyField(project: { readonly id: string } | undefined, team:
   );
 
   const fields = (
-    <Field label="New worktrees" htmlFor="worktree-copy" hint={hint} aside={tag()}>
-      <Popup<CopyMode> id="worktree-copy" value={picked} onChange={setMode} options={COPY_MODES.map((m) => ({ value: m, label: COPY_MODE_LABEL[m], description: DETAIL[m], icon: ICON[m] }))} />
-    </Field>
+    <>
+      <Field label="New worktrees" htmlFor="worktree-copy" hint={hint} aside={tag()}>
+        <Popup<CopyMode> id="worktree-copy" value={picked} onChange={setMode} options={(choice?.plastic ? PLASTIC_MODES.filter((m) => m !== 'instant' || choice.instantPossible) : COPY_MODES).map((m) => ({ value: m, label: COPY_MODE_LABEL[m], description: m === 'turns' && choice?.gitOutside ? `${DETAIL[m]}. Needs git in the project folder.` : m === 'instant' && choice?.plastic ? PLASTIC_INSTANT : DETAIL[m], icon: ICON[m] }))} />
+      </Field>
+      {project && onPlastic(project) && (project.plastic?.native || !project.github) ? (
+        <Field label="Tasks use" htmlFor="tasks-use">
+          <Popup<TasksUse> id="tasks-use" value={tasksUse} onChange={setTasksUse} options={TASKS_USE} />
+        </Field>
+      ) : null}
+      {native ? (
+        <Field label="Worked on branch" htmlFor="worked-on" hint="New tasks start from this branch and merge into it. Open tasks keep the branch they began from.">
+          <WorkedOnSelect id="worked-on" current={project?.sync?.branch} branches={serverBranches} value={workedOn} onChange={setWorkedOn} />
+        </Field>
+      ) : null}
+    </>
   );
+  const failed = (err: unknown): void => toast(client, err instanceof Error ? err.message : String(err), 'error');
   return {
     fields,
-    changed: edited,
+    changed: edited || tasksUse !== useNow || workedOn !== workedOnNow,
     save: (toTeam) => {
+      if (id && tasksUse !== useNow) api.projects.setTasksUse(id, tasksUse).catch(failed);
+      if (id && workedOn !== workedOnNow) api.projects.setWorkedOn(id, workedOn || null).catch(failed);
       if (!id || !choice) return;
       // Saving for the team moves a choice of yours into beluga.json too.
       if (edited || (toTeam && choice.source === 'yours')) void api.projects.setCopy(id, picked, toTeam);

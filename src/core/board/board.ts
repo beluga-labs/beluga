@@ -869,6 +869,11 @@ export class Board {
     return next === 'keep' ? settled : this.update(settled.id, { status: next }, by);
   }
 
+  /** The worktree's branch was renamed (a Plastic task's, with the task): its tasks follow, so a plan merges it by its new name. */
+  worktreeBranch(workspaceId: string, branch: string): void {
+    for (const issue of this.issues) if (issue.worktrees.at(-1) === workspaceId && issue.branch && issue.branch !== branch) this.change(issue, { branch }, [], false);
+  }
+
   /** The worktree went away (archived or deleted) — or came back. */
   worktreeGone(workspaceId: string, gone: boolean, how: 'archived' | 'deleted' | 'restored'): void {
     for (const issue of this.issues) {
@@ -970,6 +975,14 @@ export class Board {
     if (!issue.mergedHeld || !isOpen(issue.status) || isArchived(issue)) return issue;
     const done = this.mergedAndGone(issue, 'its work is merged and its worktree is gone');
     return this.shipping(() => this.change(issue, done.patch, done.notes));
+  }
+
+  /** Its worktree's work went to a review (a Plastic code review): its tasks still being worked on move to In Review. */
+  worktreeInReview(workspaceId: string): void {
+    for (const issue of this.issues) {
+      if (!shipsWith(issue, workspaceId) || (issue.status !== 'in_progress' && issue.status !== 'todo')) continue;
+      this.change(issue, { status: 'in_review', rank: this.lastRank('in_review') }, [this.entry({ kind: 'beluga' }, 'status', `its work went to a code review: ${statusText(STATUS_INFO[issue.status].label, STATUS_INFO.in_review.label)}`)]);
+    }
   }
 
   /** The worktree was merged into the project's main folder here. */
@@ -1265,6 +1278,12 @@ export class Board {
       if (stage !== issue.stage) this.change(issue, { stage }, [], false);
     }
     return kept;
+  }
+
+  /** What a Plastic project's finished tasks do: merge into the branch they began from, or go to a Plastic code review. */
+  setFinish(projectId: string, finish: 'merge' | 'review'): void {
+    const { plasticFinish: _old, ...rest } = this.projectFor(projectId);
+    this.meta({ ...this.projects, [projectId]: finish === 'review' ? { ...rest, plasticFinish: 'review' } : rest });
   }
 
   // ------------------------------------------------------------------ boards (many to many with repos)

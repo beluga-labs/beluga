@@ -30,6 +30,8 @@ Beluga is a core and the Mac app on top of it. The core (rooms, projects, agents
   - It uses git's skip-worktree marks in the worktree's own index, so nothing in the repository's config changes and git treats what's left out as unchanged.
   - Its agent is told which folders aren't there and where to read them.
   - The engine can't open it. The Inspector's Bring Them In makes it whole.
+- **Plastic projects.** A Plastic SCM workspace with no git is added in one step and uses Plastic for everything: each task is its own Plastic workspace on a child branch of the main folder's, its agent checks in every turn, and Merge runs on the Plastic server ([src/workspaces/plastic-tasks.ts](../src/workspaces/plastic-tasks.ts), [docs/plastic.md](plastic.md)). Project Settings › General › Tasks use › Git worktrees keeps a git copy in Beluga's folder instead, with ordinary worktrees ([src/workspaces/side-git.ts](../src/workspaces/side-git.ts)).
+
 - **Turns in the main folder.** A project can do without worktrees: New worktrees › Turns in the main folder ([src/workspaces/turns.ts](../src/workspaces/turns.ts), [turns-git.ts](../src/workspaces/turns-git.ts)). This is for a game kept open in its engine, or a huge project on a drive that can't clone.
   - Each new task still gets its own branch and its own row, but works in the main folder, one at a time, while the others wait in line.
   - Whoever has the main folder, you or a task, has their uncommitted work put aside first. It's kept under Beluga's refs, exactly as it was, staged files staged. Their branch is switched, and the next one's work comes back. What git ignores, such as dependencies and an engine's caches, is never touched, so a switch only rewrites the files that differ.
