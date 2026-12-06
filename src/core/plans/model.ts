@@ -334,8 +334,9 @@ export interface PlanShipped {
  * `gate`: Claude was asked to check a milestone, `checked`: its check passed (`failed`: it didn't);
  * `merged`: a milestone's work went into the plan's branch; `autonomy`: the run mode changed.
  */
-export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'note' | 'problem';
+export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'note' | 'problem' | 'ran';
 
+/** 'ran': the project's own last step ran (beluga.json "planDone"). */
 export interface PlanEvent {
   readonly id: string;
   readonly at: number;

@@ -166,9 +166,14 @@ export const runGh = (args: readonly string[], dir: string, timeoutMs = 30_000):
 
 export type GhState = 'ok' | 'logged_out' | 'missing';
 let ghReady: Promise<GhState> | undefined;
-/** The GitHub CLI: installed and logged in, installed but logged out, or missing (checked once; forgetGh asks again). */
+/**
+ * The GitHub CLI: installed and logged in, installed but logged out, or missing (checked once; forgetGh asks again).
+ * `gh auth token` reads the saved login on this Mac (what it prints is dropped). Not `gh auth status`: that asks
+ * github.com, so a daemon started offline (after wake, a bad network) read as logged out until a restart, and every
+ * project looked "not on GitHub" (BLG-1199).
+ */
 export function ghState(): Promise<GhState> {
-  ghReady ??= run(gh(), ['auth', 'status'], process.cwd(), 8000).then(
+  ghReady ??= run(gh(), ['auth', 'token'], process.cwd(), 8000).then(
     (): GhState => 'ok',
     (err: unknown): GhState => (/ENOENT/.test(err instanceof Error ? err.message : String(err)) ? 'missing' : 'logged_out'),
   );
@@ -582,7 +587,8 @@ export async function setPrTarget(dir: string, branch: string, to: Pick<GitHubRe
 
 /** The pull request for a branch, if there is one. Throws when gh couldn't tell (offline, rate limit…). */
 export async function findPr(dir: string, branch: string): Promise<PullRequest | undefined> {
-  if (!(await hasGh())) return undefined;
+  // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked.
+  if (!originRepo(dir) || !(await hasGh())) return undefined;
   try {
     // A fork's pull request checked out here: whose fork, and whether it lets maintainers push (BLG-948).
     const fields = pullOfBranch(dir, branch) !== undefined ? `${PR_FIELDS},${FORK_FIELDS}` : PR_FIELDS;
@@ -598,7 +604,7 @@ export async function findPr(dir: string, branch: string): Promise<PullRequest |
  * `gh pr view` per worktree. Throws when gh couldn't tell.
  */
 export async function listPrs(dir: string): Promise<{ prs: Map<string, PullRequest>; full: boolean }> {
-  if (!(await hasGh())) return { prs: new Map(), full: false };
+  if (!originRepo(dir) || !(await hasGh())) return { prs: new Map(), full: false };
   // Origin's, whatever the branch checked out in `dir` sends its own PR to (a PR on the original is looked up by itself).
   const out = await run(gh(), ['pr', 'list', '--state', 'all', '--limit', String(PR_LIST_LIMIT), '--json', `${PR_FIELDS},headRefName`], dir, 30_000, originRepoEnv(dir));
   const prs = parsePrList(out);

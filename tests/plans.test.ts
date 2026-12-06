@@ -9,6 +9,7 @@ import { PlansWork, type PlansWorkDeps } from '../src/core/plans/work.js';
 import type { CombineResult } from '../src/workspaces/git.js';
 import type { PlanGit } from '../src/core/plans/plan-git.js';
 import type { PlanPr } from '../src/core/plans/model.js';
+import type { PlanDone } from '../src/shared/plan-done.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -1548,6 +1549,32 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.issue('Auth on payment routes').status).toBe('done');
     expect(t.issue('Auth on payment routes').activity.map((a) => a.text)).toContain('merged into main here, with the plan');
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'local' });
+  });
+
+  it('the project’s own last step (beluga.json planDone): tasks move to its status, or its agent is asked; nothing is merged', async () => {
+    const t = await running();
+    await t.passSafe();
+    const planDone = (step: PlanDone): void => t.store.dispatch({ type: 'projects', projects: t.store.getState().projects.map((p) => (p.id === 'api' ? { ...p, scripts: { planDone: step } } : p)) });
+    // Opening a PR or merging here is their own step.
+    expect(() => t.work.finish(t.plan.id)).toThrow(/pull request or merge/);
+    planDone({ do: 'agent', prompt: 'Move the Jira epic to QA' });
+    const before = t.asked.length;
+    t.work.finish(t.plan.id);
+    expect(t.asked.slice(before)).toEqual([expect.objectContaining({ channel: t.plans.need(t.plan.id).home, prompt: expect.stringContaining('Move the Jira epic to QA') })]);
+    expect(t.issue('Auth on payment routes').status).toBe('in_plan');
+    // It ran: the agent isn't asked again until something else happens on the plan.
+    expect(() => t.work.finish(t.plan.id)).toThrow(/ran already/);
+    expect(t.asked.length).toBe(before + 1);
+    t.plans.note(t.plan.id, 'note', 'something else', { kind: 'beluga' });
+    planDone({ do: 'status', status: 'in_review' });
+    t.work.finish(t.plan.id);
+    expect(t.issue('Auth on payment routes').status).toBe('in_review');
+    expect(() => t.work.finish(t.plan.id)).toThrow(/ran already/);
+    // Nothing left in the plan to move (a first click too): it still runs, and says so.
+    t.plans.note(t.plan.id, 'note', 'something else', { kind: 'beluga' });
+    t.work.finish(t.plan.id);
+    expect(t.plans.need(t.plan.id).activity.at(-1)?.text).toMatch(/no task was left/);
+    expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
   });
 
   it('a plan adopting a branch offers to tidy up, and only on Yes: a passed milestone still in review is merged (not passed again); tasks in main go to Done', async () => {

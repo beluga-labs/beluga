@@ -168,6 +168,8 @@ const AGENT_FIRST_CHECK_MS = 60_000;
 const AGENT_CHECK_EVERY_MS = 6 * 60 * 60_000;
 /** How often to see which PRs are due a look (cheap: no gh unless one is). */
 const PR_TICK_MS = 5_000;
+/** gh read as not ready (logged out, not installed): asked again this often, so signing in later is seen without a restart (BLG-1199). */
+const GH_RECHECK_MS = 60_000;
 
 /** How a command ended, in words: its exit code, or the signal that stopped it ("stopped by SIGHUP"). */
 export function endedWords(code: number | null, signal?: number): string {
@@ -323,6 +325,8 @@ export class Workbench {
   /** The round of measuring under way: a second ask joins it rather than walking every folder again. */
   private measuring?: Promise<void>;
   private prTimer?: NodeJS.Timeout;
+  /** When gh was last asked about while it read as not ready (pollPrs asks again every GH_RECHECK_MS). */
+  private ghAskedAt = 0;
   private runtimeTimer?: NodeJS.Timeout;
   /** What the runtimes last said about themselves, kept so a new list (a local endpoint answering) doesn't wipe it. */
   private runtimeFound: ReadonlyArray<{ readonly id: string } & RuntimeStatus> = [];
@@ -1236,6 +1240,17 @@ export class Workbench {
    * Look up PRs for your worktrees with commits (and notice when one you asked for opens, or
    * checks finish). Worktrees other tools made (Claude Code sub-agents, Conductor…) are theirs to watch.
    */
+  /**
+   * gh read as not ready: ask again on its own, every GH_RECHECK_MS (or when you come back to the window), so
+   * signing in, installing gh or a check that once failed fixes itself. The check is local (`gh auth token`): cheap.
+   */
+  private async recheckGh(focus: boolean): Promise<void> {
+    const now = this.now();
+    if (!focus && now - this.ghAskedAt < GH_RECHECK_MS) return;
+    this.ghAskedAt = now;
+    await this.refreshPrs(undefined, true);
+  }
+
   async refreshPrs(only?: string, recheckGh = false): Promise<void> {
     if (this.deps.store.getState().gh === false) {
       // "Check Again" (the Mac's Connect GitHub sheet): maybe gh was installed or signed in to since.
@@ -1260,7 +1275,9 @@ export class Workbench {
    * at in the last few seconds is; `push`: a branch was pushed (`id`, or any).
    */
   async pollPrs(reason: 'tick' | 'focus' | 'push' = 'tick', id?: string): Promise<void> {
-    if (this.deps.store.getState().gh !== true) return;
+    const gh = this.deps.store.getState().gh;
+    if (gh === false) return this.recheckGh(reason === 'focus');
+    if (gh !== true) return;
     if (!this.prsSeeded || this.polling) {
       // Another tick comes in a few seconds; focus and push are asked once, so they wait their turn.
       if (reason !== 'tick' && !this.pollQueue.some((q) => q.reason === reason && q.id === id)) this.pollQueue.push({ reason, ...(id ? { id } : {}) });

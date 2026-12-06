@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
-import { askEverything, runConfig } from '../src/agent/runtime/opencode/config.js';
-import { findOpenCode } from '../src/agent/runtime/opencode/connection.js';
+import { askEverything, configContent, fromSources, runConfig } from '../src/agent/runtime/opencode/config.js';
+import { acpArgs, findOpenCode, generationOf, openCodeGeneration } from '../src/agent/runtime/opencode/connection.js';
 import { OPENCODE_CAPABILITIES, createOpenCodeRuntime } from '../src/agent/runtime/opencode/index.js';
-import { parseModels } from '../src/agent/runtime/opencode/models.js';
+import { apiModels, parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
 import { providerErrorOf } from '../src/agent/runtime/opencode/provider.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { createOpenCodeBackend } from '../src/agent/runtime/opencode/runner.js';
@@ -61,6 +61,44 @@ describe('Beluga’s config for an OpenCode run', () => {
     expect(agents.plan!.permission.edit).toBe('deny');
     expect(config.experimental).toEqual({ continue_loop_on_deny: true });
     expect(config.instructions).toEqual(['/tmp/beluga.md']);
+  });
+
+  it('reads OpenCode 2’s config sources, so a tool you turned off stays off', () => {
+    const resolved = fromSources([
+      { origin: 'global', info: { permissions: [{ action: 'glob', resource: '*', effect: 'deny' }, { action: 'bash', resource: 'rm *', effect: 'deny' }], agents: { reviewer: { permissions: { action: 'web*', resource: '*', effect: 'deny' } }, quiet: null } } },
+      { origin: 'project', info: { permissions: { action: 'read', resource: '*', effect: 'allow' } } },
+    ]);
+    const config = runConfig(resolved);
+    const top = config.permission as Record<string, unknown>;
+    expect(Object.keys(top)[0]).toBe('*');
+    expect(top.glob).toBe('deny');
+    expect(top.bash).toEqual({ 'rm *': 'deny' });
+    expect(top.read).toBe('ask');
+    const agents = config.agent as Record<string, { permission: Record<string, unknown> }>;
+    expect(agents.reviewer!.permission['web*']).toBe('deny');
+    expect(agents.quiet!.permission['*']).toBe('ask');
+    expect(agents.build!.permission.glob).toBe('deny');
+    expect(agents.build!.permission.bash).toMatchObject({ 'rm *': 'deny' });
+    expect(agents.reviewer!.permission.glob).toBe('deny');
+    expect(fromSources({})).toBeUndefined();
+  });
+
+  it('keeps your own OPENCODE_CONFIG_CONTENT under Beluga’s', () => {
+    const out = JSON.parse(configContent({ agent: { build: { permission: { '*': 'ask' } } }, instructions: ['/tmp/b.md'] }, JSON.stringify({ agent: { compaction: { model: 'anthropic/claude-sonnet' }, build: { color: '#fff' } }, instructions: ['/tmp/mine.md'] })));
+    expect(out.agent.compaction).toEqual({ model: 'anthropic/claude-sonnet' });
+    expect(out.agent.build).toEqual({ color: '#fff', permission: { '*': 'ask' } });
+    expect(out.instructions).toEqual(['/tmp/mine.md', '/tmp/b.md']);
+    // Your permissions give way to Beluga's whole (one of yours it doesn't list would go unasked), and only instructions add up.
+    const yours = JSON.stringify({ permission: { 'mcp_*': 'allow' }, agent: { build: { permission: { 'mcp_*': 'allow' } } }, plugin: ['a', 'b'] });
+    const ours = JSON.parse(configContent({ permission: { '*': 'ask' }, agent: { build: { permission: { '*': 'ask' } } }, plugin: ['b'] }, yours));
+    expect(ours.permission).toEqual({ '*': 'ask' });
+    expect(ours.agent.build.permission).toEqual({ '*': 'ask' });
+    expect(ours.plugin).toEqual(['b']);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(JSON.parse(configContent({ a: 1 }, 'not json'))).toEqual({ a: 1 });
+    expect(console.warn).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
+    expect(JSON.parse(configContent({ a: 1 }, undefined))).toEqual({ a: 1 });
   });
 });
 
@@ -318,10 +356,50 @@ describe('OpenCode on this Mac', () => {
       'anthropic/claude-sonnet-4-5',
       JSON.stringify({ id: 'claude-sonnet-4-5', providerID: 'anthropic', name: 'Claude Sonnet 4.5', status: 'active', variants: { low: {}, high: {}, max: {}, none: {} }, limit: { context: 1048576 } }, null, 2),
     ].join('\n');
+    expect(parseModels(out.replace(/\n/g, '\r\n'))).toHaveLength(2);
+    const spaced = ['custom/My Model', JSON.stringify({ id: 'My Model', providerID: 'custom', name: 'My Model', status: 'active' })].join('\n');
+    expect(parseModels(spaced)).toEqual([{ value: 'custom/My Model', label: 'My Model', description: 'custom' }]);
     expect(parseModels(out)).toEqual([
       { value: 'opencode/big-pickle', label: 'Big Pickle', description: 'opencode · 200K context' },
       { value: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5', description: 'anthropic · 1M context', efforts: ['low', 'high', 'max'] },
     ]);
+  });
+
+  it('reads OpenCode 2’s models from its API', () => {
+    const out = JSON.stringify({ location: { directory: '/x' }, data: [
+      { id: 'claude-sonnet-4-5', providerID: 'anthropic', name: 'Claude Sonnet 4.5', status: 'active', enabled: true, variants: [{ id: 'low' }, { id: 'high' }, { id: 'none' }], limit: { context: 1048576 } },
+      { id: 'old', providerID: 'anthropic', name: 'Old', status: 'deprecated', enabled: true, variants: [], limit: {} },
+      { id: 'off', providerID: 'anthropic', name: 'Off', status: 'active', enabled: false, variants: [], limit: {} },
+    ] });
+    expect(parseApiModels(out)).toEqual([{ value: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5', description: 'anthropic · 1M context', efforts: ['low', 'high'] }]);
+    expect(parseApiModels('USAGE\n  opencode api')).toBeUndefined();
+  });
+
+  it('starts OpenCode 1 and 2 each with the arguments it takes', () => {
+    expect(generationOf('      --pure         run without external plugins')).toBe(1);
+    expect(generationOf('')).toBe(1);
+    expect(generationOf('FLAGS\n  --login    Run auth login instead of starting the server')).toBe(2);
+    expect(acpArgs(1, true)).toEqual(['acp', '--print-logs', '--log-level', 'WARN', '--pure']);
+    expect(acpArgs(2, true)).toEqual(['acp', '--print-logs', '--log-level', 'warn']);
+  });
+
+  it('asks which OpenCode it is once, and again after a failed ask', async () => {
+    const help = vi.fn(async () => 'FLAGS\n  --login');
+    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
+    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
+    expect(help).toHaveBeenCalledOnce();
+    const failing = vi.fn(async () => undefined);
+    expect(await openCodeGeneration('/x/oc-b', failing)).toBe(1);
+    expect(await openCodeGeneration('/x/oc-b', help)).toBe(2);
+  });
+
+  it('asks OpenCode 2 for its models again while its service starts', async () => {
+    const answer = JSON.stringify({ data: [{ id: 'm', providerID: 'p', name: 'M' }] });
+    const answers = [undefined, JSON.stringify({ data: [] }), answer];
+    const wait = vi.fn(async () => {});
+    expect(await apiModels('/x/oc', async () => answers.shift(), wait)).toEqual([{ value: 'p/m', label: 'M', description: 'p' }]);
+    expect(wait).toHaveBeenCalledTimes(2);
+    expect(await apiModels('/x/oc', async () => JSON.stringify({ data: [] }), wait, 2)).toEqual([]);
   });
 
   it('says whether it is installed and ready, with its models', async () => {

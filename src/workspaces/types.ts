@@ -105,6 +105,8 @@ export interface WorkspaceRecord {
   readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
+  readonly startedInChat?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */
@@ -213,6 +215,8 @@ export interface Project {
   readonly sync?: ProjectSync;
   /** Origin is a GitHub fork: the original repository, and how far behind it the fork is (learned with gh after a fetch). */
   readonly fork?: ForkOf;
+  /** Origin is on GitHub (read from the git config): pull requests can be opened. */
+  readonly github?: boolean;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */

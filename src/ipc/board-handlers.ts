@@ -21,12 +21,14 @@ export const BOARD_HANDLERS = {
   'board.create': (s, input) => {
     const work = needBoard(s);
     onTeam(s, input.projectId, input.assignee);
-    const { goal, describe, title, private: only, ...given } = input;
+    const { goal, describe, title, private: only, start, ...given } = input;
     // Words asking for it to stay yours make it private, unless the sheet said otherwise (BLG-501).
     const rest = { ...given, private: only ?? Boolean(describe && asksPrivate(describe)) };
     // New Task's words may ask for several tasks and say who each is for (BLG-319).
-    if (!title?.trim() && describe) return work.createDescribed(rest, describe, { several: true });
-    return work.board.create({ ...rest, title: title ?? '', ...(goal?.trim() ? { brief: { goal } } : {}) }, work.me());
+    const issue = !title?.trim() && describe ? work.createDescribed(rest, describe, { several: true }) : work.board.create({ ...rest, title: title ?? '', ...(goal?.trim() ? { brief: { goal } } : {}) }, work.me());
+    // Drafting and making worktrees outlast a call's timeout: it answers now; a start that fails is a toast.
+    if (start) void work.startMade(issue);
+    return issue;
   },
   'board.update': (s, ref, patch) => {
     const work = needBoard(s);
@@ -98,6 +100,7 @@ export const BOARD_HANDLERS = {
   'board.setPrefix': (s, projectId, prefix) => needBoard(s).board.setPrefix(projectId, prefix),
   'board.createLabel': (s, projectId, label) => needBoard(s).board.createLabel(projectId, label),
   'board.removeLabel': (s, projectId, name) => needBoard(s).board.removeLabel(projectId, name),
+  'board.setPipeline': (s, boardId, stages) => needBoard(s).board.setPipeline(boardId, stages),
   'board.setContext': (s, projectId, text) => {
     const work = needBoard(s);
     work.board.setContext(projectId, text, work.me().name);

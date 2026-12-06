@@ -98,10 +98,12 @@ export interface BranchOptions {
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
 
-/** Its project pushes somewhere and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
-export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Workspace): boolean {
-  const sync = state.projects.find((p) => p.id === ws.projectId)?.sync;
-  return state.gh !== false && (!sync || Boolean(sync.upstream));
+/** Its project pushes to GitHub and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
+export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
+  const project = state.projects.find((p) => p.id === ws.projectId);
+  const sync = project?.sync;
+  // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
+  return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -255,6 +257,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   }
   // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand).
   if (st?.landed && pr?.state !== 'OPEN' && !changed) {
+    // Merged into the main folder and not pushed yet: pushing leads, whenever you're ready (archiving is next to it).
+    const push = planned ? undefined : pushMainStep(project?.sync, into);
+    if (push) return at('merged', 'Merged, not pushed', 'merged', `Its commits are in ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet: push when you’re ready`, [push.step, ...finish]);
     return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : finish);
   }
 

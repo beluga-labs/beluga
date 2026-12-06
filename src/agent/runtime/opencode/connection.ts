@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,6 +64,38 @@ export function findOpenCode(env: Readonly<Record<string, string | undefined>> =
 
 export const OPENCODE_MISSING_WORDS = (where = process.platform === 'darwin' ? 'Mac' : 'computer'): string => `OpenCode isn’t installed on this ${where}. Install it (brew install sst/tap/opencode, or npm i -g opencode-ai), then try again.`;
 
+/** OpenCode 1 (`acp --pure`, upper-case log levels) or 2 (neither, `api` instead of `models --verbose`). */
+export type OpenCodeGeneration = 1 | 2;
+
+/** Which OpenCode `acp --help` describes: 1 when it offers `--pure` (or says nothing), else 2. */
+export const generationOf = (help: string): OpenCodeGeneration => (help.trim() && !/--pure\b/.test(help) ? 2 : 1);
+
+const generations = new Map<string, Promise<OpenCodeGeneration>>();
+
+/** `bin acp --help`'s output; undefined when it failed or timed out. */
+const acpHelp = (bin: string): Promise<string | undefined> =>
+  new Promise((resolve) => {
+    const how = codexCommand(bin, ['acp', '--help']);
+    execFile(how.command, [...how.args], { timeout: INIT_TIMEOUT_MS, shell: how.shell, windowsHide: true }, (err, stdout, stderr) => resolve(err ? undefined : `${stdout}${stderr}`));
+  });
+
+/** Which OpenCode `bin` is, asked once per executable; a failed ask counts as 1 and is asked again next time. */
+export function openCodeGeneration(bin: string, help: (bin: string) => Promise<string | undefined> = acpHelp): Promise<OpenCodeGeneration> {
+  let known = generations.get(bin);
+  if (!known) {
+    known = help(bin).then((out) => {
+      if (!out?.trim()) generations.delete(bin);
+      return generationOf(out ?? '');
+    });
+    generations.set(bin, known);
+  }
+  return known;
+}
+
+/** `opencode acp`'s arguments: OpenCode 2 has no `--pure` and takes its log levels in lower case. */
+export const acpArgs = (generation: OpenCodeGeneration, pure = false): string[] =>
+  generation === 1 ? ['acp', '--print-logs', '--log-level', 'WARN', ...(pure ? ['--pure'] : [])] : ['acp', '--print-logs', '--log-level', 'warn'];
+
 /** Say hello as Beluga: required before any other request. No file or terminal access is offered: OpenCode uses its own tools, each one asked about. */
 export async function acpHandshake(rpc: CodexRpc, version = '0'): Promise<InitializeResponse> {
   return rpc.request<InitializeResponse>('initialize', { protocolVersion: ACP_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'beluga', title: 'Beluga', version } }, INIT_TIMEOUT_MS);
@@ -74,7 +106,7 @@ export const spawnOpenCode: OpenCodeConnect = async ({ cwd, env, bin, pure }) =>
   const command = bin ?? findOpenCode(env ?? process.env);
   if (!command) throw new Error(OPENCODE_MISSING_WORDS());
   // Its log on stderr (warnings and errors): over ACP, a provider that keeps failing is only retried, never said.
-  const how = codexCommand(command, ['acp', '--print-logs', '--log-level', 'WARN', ...(pure ? ['--pure'] : [])]);
+  const how = codexCommand(command, acpArgs(await openCodeGeneration(command), pure));
   const child = spawn(how.command, [...how.args], { cwd, env: { ...(env ?? process.env) }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: how.shell });
   const lines: string[] = [];
   const watchers: Array<(line: string) => void> = [];
