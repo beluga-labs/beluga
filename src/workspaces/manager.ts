@@ -898,18 +898,21 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
     if (!project) throw new WorkspaceError('Project not found');
     if (base !== undefined && !(await g.isCommit(project.root, base))) throw new WorkspaceError(`There's no branch called ${base}`);
-    const from = base ?? project.base;
+    const onto = base ?? project.base;
+    await g.fetchForBase(project.root, onto);
+    // Only the project default may start at a local main that's ahead; the record keeps `onto` so later checks still follow origin.
+    const from = base ?? (await g.freshestBase(project.root, onto));
     const s = slug(name);
     const dir = this.freeDir(project, s);
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, fetch: false, ...(opts.copy ? { want: opts.copy } : {}) });
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: onto, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) };
     this.saveRecord(record);
-    const status = await g.status(dir, from).catch(() => undefined);
+    const status = await g.status(dir, onto).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
   }
 
@@ -1214,14 +1217,16 @@ export class WorkspaceManager {
     const project = this.projectOf(source);
     const s = slug(name);
     const dir = this.freeDir(project, s);
-    const from = opts.base ?? project.base;
+    const onto = opts.base ?? project.base;
+    await g.fetchForBase(project.root, onto);
+    const from = opts.base ?? (await g.freshestBase(project.root, onto));
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root });
+    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, fetch: false });
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: from, envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt) });
+    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: onto, envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt) });
     await this.refresh();
     return { ws: this.require(id), was: source.path };
   }
@@ -1686,13 +1691,15 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId || (p.root !== '' && p.root === projectId));
     if (!project?.root) throw new WorkspaceError('Project not found');
     if (base !== undefined && !(await g.isCommit(project.root, base))) throw new WorkspaceError(`There's no branch called ${base}`);
-    const from = base ?? project.base;
-    await g.fetchForBase(project.root, from);
+    const onto = base ?? project.base;
+    await g.fetchForBase(project.root, onto);
+    // Only the project default may start at a local main that's ahead; the record keeps `onto` so later checks still follow origin.
+    const from = base ?? (await g.freshestBase(project.root, onto));
     const s = slug(name);
     const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     await g.git(project.root, ['branch', '--no-track', branch, from]);
     const id = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : `chat-${randomUUID().slice(0, 8)}`;
-    const record: WorkspaceRecord = { id, projectRoot: project.root, name: s, path: project.root, kind: 'chat', createdAt: Date.now(), turn: { branch, base: from }, ...agentFields(opts.agent) };
+    const record: WorkspaceRecord = { id, projectRoot: project.root, name: s, path: project.root, kind: 'chat', createdAt: Date.now(), turn: { branch, base: onto }, ...agentFields(opts.agent) };
     this.saveRecord(record);
     this.turns.join(project.root, id);
     await this.refresh();
