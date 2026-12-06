@@ -284,6 +284,8 @@ export const PHONE: Record<Method, Side> = {
   'projects.setIcon': 'mac',
   'projects.add': 'mac',
   'projects.plasticToAdd': 'mac',
+  'projects.plasticBranches': 'mac',
+  'projects.setWorkedOn': 'mac',
   'projects.origin': 'mac',
   'projects.addFolder': 'mac',
   'projects.initGit': 'mac',

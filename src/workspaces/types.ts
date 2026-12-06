@@ -22,6 +22,8 @@ export interface PlasticLine {
   readonly error?: string;
   /** Tasks use Plastic (no git anywhere): each one a Plastic workspace on its own branch (plastic-tasks.ts). */
   readonly native?: true;
+  /** The branch new tasks start from and merge into, when one is set (Project Settings); unset: the main folder's. */
+  readonly workedOn?: string;
 }
 
 /**
@@ -90,7 +92,7 @@ export interface PullHead {
 export interface RenameResult {
   readonly name: string;
   readonly branch?: string;
-  readonly branchKept?: 'pushed';
+  readonly branchKept?: 'pushed' | 'plastic';
 }
 
 /** What we remember about a workspace between runs. */
