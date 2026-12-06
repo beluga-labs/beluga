@@ -1685,8 +1685,8 @@ export class Session {
     const wanted = agentName(asked.agent);
     const answered = agentName(by);
     if (mine) this.system(`Your ${wanted} isn’t set up on ${THIS_COMPUTER}, so your ${answered} answers`, 'warn');
-    else if (body.fallback) this.system(`${name}’s ${wanted} isn’t set up on their Mac, so their ${answered} answers`, 'warn');
-    else this.system(`${name}’s Mac can’t pick an agent by name yet (an older Beluga), so their ${answered} answers`, 'warn');
+    else if (body.fallback) this.system(`${name}’s ${wanted} isn’t set up on their computer, so their ${answered} answers`, 'warn');
+    else this.system(`${name}’s computer can’t pick an agent by name yet (an older Beluga), so their ${answered} answers`, 'warn');
   }
 
   private onAgentEvent(from: string, ts: number, body: BodyOf<'agent_event'>): void {

@@ -161,7 +161,7 @@ export function scribingWords(call: CallView, scribing: { readonly writers: Read
     if (!p) continue;
     byModel.set(model, [...(byModel.get(model) ?? []), p.me ? 'yours' : `${p.name}’s`]);
   }
-  const who = [...byModel].map(([model, names]) => `${VOICE_MODELS[model].label} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} Macs` : `${names[0]} Mac`}`);
+  const who = [...byModel].map(([model, names]) => `${VOICE_MODELS[model].label} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} computers` : `${names[0]} computer`}`);
   const lang = scribing.language ? `in ${languageName(scribing.language)}` : 'the language is settled once a few phrases were heard';
   return [...who, lang].join(' · ');
 }

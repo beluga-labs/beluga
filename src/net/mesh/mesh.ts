@@ -185,7 +185,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.busyNoted.set(peerId, now);
         blackbox.record('log', `${this.nameFor(peerId)}'s Beluga is sending more than its share of ${THIS_COMPUTER}'s time: theirs are handled in turn (${waiting} waiting${dropped ? ', more let go until it eases' : ''})`);
       },
-      onError: (err) => blackbox.record('error', `a frame from a linked Mac failed: ${err instanceof Error ? err.message : String(err)}`),
+      onError: (err) => blackbox.record('error', `a frame from a linked computer failed: ${err instanceof Error ? err.message : String(err)}`),
     });
     this.friends = new FriendBook(path.join(opts.dir, 'friends.json'));
     this.invitations = new InvitationBook(path.join(opts.dir, 'invitations.json'));
