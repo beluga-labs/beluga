@@ -606,6 +606,9 @@ function Workspaces() {
         <BranchPrefixRow />
         <PrTitleRow />
         <FetchEveryRow />
+        <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
+          <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
+        </Row>
         <Row label="Keep open pull requests current" detail="When your agent commits in a worktree whose pull request is open, it pushes there as its turn ends. Off: it commits here, and you push from the toolbar.">
           <Switch label="Keep open pull requests current" on={p.pushToPr} onChange={(v) => void api.session.setPrefs({ pushToPr: v })} />
         </Row>

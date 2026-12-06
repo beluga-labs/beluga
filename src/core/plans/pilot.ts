@@ -1759,26 +1759,24 @@ export class PlanPilot {
   /** Merge the plan's branch into main here, or (a Plastic project whose board says so) ask for a Plastic review of it. */
   async mergeLocal(planId: string): Promise<Plan> {
     const { git, plan, branch } = this.shippable(planId);
+    if (git.review && this.deps.store.getState().board.projects[plan.projectId]?.plasticFinish === 'review') {
+      const review = await git.review(plan.projectId, branch, this.view(plan).body?.title ?? branch);
+      if (review) {
+        this.deps.plans.note(planId, 'passed', `asked for Plastic review #${review.number} of ${branch}: its tasks are Done once it’s merged`, { kind: 'beluga' });
+        this.prSeen(planId, review);
+        return this.deps.plans.need(planId);
+      }
+    }
     // Across projects (BLG-1184): into main in each project where it isn't yet; one that can't stops
     // there (the ones merged stay merged, and trying again goes on from it).
     const projects = this.unshipped(plan);
     for (const project of projects) {
       const where = projects.length > 1 ? ` in ${this.projectName(project)}` : '';
-      // A Plastic project whose board says so gets a Plastic review of the branch instead.
-      if (git.review && this.deps.store.getState().board.projects[project]?.plasticFinish === 'review') {
-        const review = await git.review(project, branch, this.view(plan).body?.title ?? branch);
-        if (review) {
-          this.deps.plans.note(planId, 'passed', `asked for Plastic review #${review.number} of ${branch}${where}: its tasks are Done once it’s merged`, { kind: 'beluga' });
-          this.prSeen(planId, review, project);
-          continue;
-        }
-      }
       const res = await git.mergeLocal(project, branch);
       if (!res.ok) {
         if (res.reason === 'wrong_branch') throw new Error(`The main folder${where} is on ${res.current}, not ${res.expected}: switch it to ${res.expected} first`);
         if (res.reason === 'dirty') throw new Error(`The main folder${where} has uncommitted changes (${res.files.slice(0, 3).join(', ')}): commit or stash them first`);
-        const into = this.deps.store.getState().projects.find((p) => p.id === project)?.plastic?.native ? branch.slice(0, branch.lastIndexOf('/')) : 'main';
-        throw new Error(`Merging ${branch} into ${into}${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
+        throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
     }

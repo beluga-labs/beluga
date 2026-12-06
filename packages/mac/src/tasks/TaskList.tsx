@@ -1,5 +1,5 @@
 import { type CSSProperties, type KeyboardEvent, memo, useEffect, useRef, useState } from 'react';
-import { type Issue, type IssueStatus, PRIORITY_INFO, STATUS_INFO, isEpic } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITY_INFO, STATUS_INFO, type Stage, isEpic, stageName, stageOf } from '@beluga/core/board/model.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsContext } from '../components/SpecMenu.js';
 import { IconButton, Tip, cx } from '../components/ui.js';
@@ -15,18 +15,18 @@ import t from './tasks.module.css';
 import { WaitingMark, WorkingMark } from '../team/Team.js';
 
 /**
- * Tasks as a list, grouped by status (each group folds, and its + adds a task there). A row's
+ * Tasks as a list, grouped by stage of the board's pipeline, a status each on the built-in one (each group folds, and its + adds a task there). A row's
  * status, priority and assignee change from their own menus; the rest of the row opens the task.
  * ↑↓ move, Return opens, right-click for everything else.
  */
 /** `projectId`: the board shown; `repo`: the one repo you're looking at on a board of several (new tasks run there). */
-export function TaskList({ issues, statuses, projectId, repo, emptyGroups, archived = false }: { issues: readonly Issue[]; statuses: readonly IssueStatus[]; projectId?: string; repo?: string; emptyGroups: boolean; archived?: boolean }) {
+export function TaskList({ issues, stages, pipeline, projectId, repo, emptyGroups, archived = false }: { issues: readonly Issue[]; stages: readonly Stage[]; pipeline: readonly Stage[]; projectId?: string; repo?: string; emptyGroups: boolean; archived?: boolean }) {
   const prefs = useTasksPrefs();
   const { open } = useTaskActions();
   const [cursor, setCursor] = useState<string>();
   const order = taskOrder(prefs.sort, 'list');
-  const groups = statuses
-    .map((status) => ({ status, items: issues.filter((i) => i.status === status).sort(order) }))
+  const groups = stages
+    .map((stage) => ({ stage, status: stage.id, items: issues.filter((i) => stageOf(i, pipeline).id === stage.id).sort(order) }))
     .filter((g) => g.items.length || emptyGroups);
   const visible = groups.flatMap((g) => (prefs.folded.includes(g.status) ? [] : g.items));
   const list = useRef<HTMLDivElement>(null);
@@ -49,7 +49,7 @@ export function TaskList({ issues, statuses, projectId, repo, emptyGroups, archi
     }
   };
 
-  const fold = (status: IssueStatus): void => setTasksPrefs({ folded: prefs.folded.includes(status) ? prefs.folded.filter((s) => s !== status) : [...prefs.folded, status] });
+  const fold = (status: string): void => setTasksPrefs({ folded: prefs.folded.includes(status) ? prefs.folded.filter((s) => s !== status) : [...prefs.folded, status] });
 
   // Sub-tasks just opened out pop in one after another, top to bottom; tucked back, bottom to top.
   let pop = 0;
@@ -59,16 +59,16 @@ export function TaskList({ issues, statuses, projectId, repo, emptyGroups, archi
       {groups.map((g) => {
         const folded = prefs.folded.includes(g.status);
         return (
-          <section key={g.status} className={t.group} aria-label={STATUS_INFO[g.status].label}>
+          <section key={g.status} className={t.group} aria-label={g.stage.name}>
             <header className={t.groupHead}>
               <button type="button" className={t.groupToggle} onClick={() => fold(g.status)} aria-expanded={!folded}>
                 <Icon name={folded ? 'chevronRight' : 'chevronDown'} size={11} />
-                <StatusIcon status={g.status} />
-                <span className={t.groupName}>{STATUS_INFO[g.status].label}</span>
+                <StatusIcon status={g.stage.status} />
+                <span className={t.groupName}>{g.stage.name}</span>
                 <span className={t.groupCount}>{g.items.length}</span>
               </button>
-              {g.status === 'done' && !archived ? <ArchiveDoneButton projectId={projectId} /> : null}
-              {archived ? null : <IconButton size="small" icon="plus" label={`New Task in ${STATUS_INFO[g.status].label}`} onClick={() => openSheet({ kind: 'new_task', status: g.status, ...(projectId ? { boardId: projectId } : {}), ...(repo ? { projectId: repo } : {}) })} />}
+              {g.stage.status === 'done' && !archived ? <ArchiveDoneButton projectId={projectId} /> : null}
+              {archived ? null : <IconButton size="small" icon="plus" label={`New Task in ${g.stage.name}`} onClick={() => openSheet({ kind: 'new_task', status: g.stage.status, ...(g.stage.id !== g.stage.status ? { stage: g.stage.id } : {}), ...(projectId ? { boardId: projectId } : {}), ...(repo ? { projectId: repo } : {}) })} />}
             </header>
             {folded ? null : g.items.map((issue) => <Row key={issue.id} issue={issue} {...(revealing(issue.parent) ? { pop: pop++ } : {})} {...(outs?.has(issue.id) ? { out: outs.get(issue.id)! } : {})} cursor={cursor === issue.id} onCursor={() => setCursor(issue.id)} />)}
             {!folded && !g.items.length ? <div className={t.groupEmpty}>Nothing here</div> : null}
@@ -86,6 +86,7 @@ const Row = memo(function Row({ issue, pop, out, cursor, onCursor }: { issue: Is
   const menu = useIssueMenu();
   const stop = (e: { stopPropagation: () => void }): void => e.stopPropagation();
   const epic = useApp((s) => isEpic(s.board, issue));
+  const stage = useApp((s) => stageName(s.board, issue));
   return (
     <ActionsContext items={() => menu(issue)}>
       <div
@@ -97,7 +98,7 @@ const Row = memo(function Row({ issue, pop, out, cursor, onCursor }: { issue: Is
         style={(out ?? pop) !== undefined ? ({ '--pop': out ?? pop } as CSSProperties) : undefined}
         onClick={() => open(issue)}
         onMouseDown={onCursor}
-        aria-label={`${issue.key} ${issue.title}, ${STATUS_INFO[issue.status].label}${issue.private ? ', private' : ''}`}
+        aria-label={`${issue.key} ${issue.title}, ${stage}${issue.private ? ', private' : ''}`}
       >
         <span className={t.rowCell} onClick={stop}>
           <PriorityPicker issue={issue}>
@@ -109,7 +110,7 @@ const Row = memo(function Row({ issue, pop, out, cursor, onCursor }: { issue: Is
         <span className={t.key}>{issue.key}</span>
         <span className={t.rowCell} onClick={stop}>
           <StatusPicker issue={issue}>
-            <button type="button" className={t.iconHit} aria-label={`Status: ${STATUS_INFO[issue.status].label}`}>
+            <button type="button" className={t.iconHit} aria-label={`Status: ${stage}`}>
               <StatusIcon status={issue.status} />
             </button>
           </StatusPicker>

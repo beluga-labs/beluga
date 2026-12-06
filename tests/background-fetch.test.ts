@@ -102,7 +102,7 @@ describe('background fetches (#479)', () => {
     expect(fetched).toHaveLength(3);
   });
 
-  it('a Plastic server that never answers doesnâ€™t hold up a git projectâ€™s fetch', async () => {
+  it('a Plastic server that never answers doesn’t hold up a git project’s fetch', async () => {
     const plastic = { id: 'p2', root: '/code/game', base: '/main', plastic: { native: true }, workspaces: [] };
     const { sync } = make({ list: [plastic, project], checkPlastic: () => new Promise(() => undefined) });
     void sync.backgroundPass();

@@ -293,10 +293,12 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   }
   // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand).
   if (st?.landed && pr?.state !== 'OPEN' && !changed) {
-    // Merged into main on a Plastic project: checking main in to Plastic is what's left to share it.
-    const checkIn = project?.plastic && !planned ? pushMainStep(project.sync, into, project.plastic) : undefined;
     if (ws.plasticTask) return at('merged', 'Merged', 'merged', `Its changesets are in ${into} on Plastic, so this task is done: archive it`, planned ? [] : finish);
-    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here${checkIn ? `. ${plural(checkIn.count, 'commit')} on ${into} ${checkIn.count === 1 ? 'isn’t' : 'aren’t'} on ${checkIn.upstream} yet` : ''}`, planned ? [] : checkIn ? [checkIn.step, ...finish] : finish);
+    // Merged into the main folder and not pushed yet (on a Plastic project: not checked in): that leads, whenever you're ready (archiving is next to it).
+    const push = planned ? undefined : pushMainStep(project?.sync, into, project?.plastic);
+    const checkIn = Boolean(project && onPlastic(project));
+    if (push) return at('merged', `Merged, not ${checkIn ? 'checked in' : 'pushed'}`, 'merged', `Its commits are in ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet: ${checkIn ? 'check in' : 'push'} when you’re ready`, [push.step, ...finish]);
+    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : finish);
   }
 
   if (pr?.state === 'OPEN') {

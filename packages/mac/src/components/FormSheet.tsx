@@ -157,7 +157,7 @@ export function Field({ label, hint, error, children, htmlFor, aside }: { label:
   );
 }
 
-type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { readonly value: string; readonly onChange: (v: string) => void; readonly mono?: boolean; readonly invalid?: boolean };
+type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { readonly value: string; readonly onChange: (v: string) => void; readonly mono?: boolean; readonly invalid?: boolean; readonly ref?: Ref<HTMLInputElement> };
 
 export function TextInput({ value, onChange, mono, invalid, className, ...rest }: TextProps) {
   return <input {...rest} className={cx(s.input, mono && s.mono, invalid && s.invalid, className)} value={value} spellCheck={mono ? false : rest.spellCheck} autoComplete="off" onChange={(e) => onChange(e.target.value)} />;

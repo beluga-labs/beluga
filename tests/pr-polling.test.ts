@@ -422,3 +422,32 @@ describe('the merged line in the chat', () => {
     expect(b.notices).toEqual([]);
   });
 });
+
+describe('gh that read as not ready is asked about again on its own (BLG-1199)', () => {
+  it('a tick asks again once a minute, coming back to the window at once, and PRs show once it is ready', async () => {
+    let ready = false;
+    let asked = 0;
+    const b = bench([{ id: 'a', branch: 'klaud/a' }], { hasGh: async () => (asked++, ready) });
+    b.store.dispatch({ type: 'gh', ok: false });
+    b.gh.set('klaud/a', pr(4));
+
+    await b.wb.pollPrs('tick');
+    expect(asked).toBe(1);
+    // A few seconds later: not asked again yet.
+    b.clock.now += 5_000;
+    await b.wb.pollPrs('tick');
+    expect(asked).toBe(1);
+    expect(b.store.getState().gh).toBe(false);
+    // Coming back to the window asks at once.
+    await b.wb.pollPrs('focus');
+    expect(asked).toBe(2);
+
+    // The network is back (or gh signed in): the next minute's tick sees it, and the PR shows.
+    ready = true;
+    b.clock.now += 60_000;
+    await b.wb.pollPrs('tick');
+    expect(asked).toBe(3);
+    expect(b.store.getState().gh).toBe(true);
+    expect(b.prs().a?.number).toBe(4);
+  });
+});

@@ -4,12 +4,13 @@ import { createPhoneToolDefs } from '../../../agent/phone-tools.js';
 import type { MacTools, PhoneTools } from '../../../agent/types.js';
 import { isSecretPath } from '../../../core/shares.js';
 import { ToolRefusal } from '../../domain/decide.js';
-import { reachesProject, type Grant } from '../../domain/grant.js';
+import { STANDALONE_CHATS, reachesProject, type Grant } from '../../domain/grant.js';
 import type { AgentId, ChatControl } from '../../ports/chat-control.js';
 import type { ChatRead } from '../../ports/chat-read.js';
 import type { WorkspacePort } from '../../ports/workspace.js';
 import type { ExternalToolDef, Resolved } from '../mcp-tools.js';
 import { type Run, adapt, call } from './adapt.js';
+import { PICK_SHAPE, pickOf } from './control.js';
 import { DATA_NOTICE, chatInScope, untrusted } from './read.js';
 import { THIS_COMPUTER } from '../../../shared/assistant.js';
 
@@ -32,12 +33,17 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     const project = projectOf(name);
     return project ? { target: `project:${project.id}`, inScope: has(grant, project.id) } : { denial: 'not_found', message: 'No such project.' };
   };
-  const worktreeTarget = (ref: unknown, grant: Grant, wants: 'open' | 'archived'): Resolved => {
+  const worktreeTarget = (ref: unknown, grant: Grant, wants: 'open' | 'archived', merging = false): Resolved => {
     const found = port.worktree(String(ref));
     if (!found) return { denial: 'not_found', message: 'No such worktree.' };
+    if (merging && found.kind !== 'worktree') return { denial: 'invalid_request', message: 'A chat has no branch to merge.' };
     if (found.archived !== (wants === 'archived')) return { denial: 'invalid_request', message: wants === 'archived' ? 'This worktree is not archived.' : 'This worktree is archived.' };
     const busy = reads.chats().find((c) => c.id === found.id)?.status === 'running';
-    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), detail: `Worktree ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    const projectName = reads.projects().find((p) => p.id === found.projectId)?.name ?? 'this project';
+    // Standalone chats share one project id: an Always there would cover every one of them, so they ask once.
+    const project = found.projectId === STANDALONE_CHATS ? {} : { project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text } };
+    // An agent of yours at work there: each stop gets its own card.
+    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
   };
 
   const macDefs = createMacToolDefs({} as MacTools); // Only names and schemas: each call makes its own.
@@ -81,10 +87,12 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         message: z.string().min(1).max(MESSAGE_MAX).describe('The first message: the task, complete and self-contained.'),
         name: z.string().min(1).max(60).optional().describe('A short branch-style name. Left out, the message names it.'),
         baseRef: z.string().max(200).optional(),
+        ...PICK_SHAPE,
       },
       resolve: (args, grant) => projectTarget(args.project, grant),
       run: (args, grant) =>
         control.launch({
+          ...pickOf(args),
           by: agent(grant),
           projectId: projectOf(args.project)!.id,
           message: args.message as string,
@@ -96,15 +104,18 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     {
       name: 'start_task',
       description: 'Start a task from the board: a worktree of its own, with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
-      inputSchema: { key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.') },
+      inputSchema: { key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'), ...PICK_SHAPE },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         return task ? { target: `task:${task.key}`, inScope: has(grant, task.projectId) } : { denial: 'not_found', message: 'No such task.' };
       },
       run: async (args, grant) => {
         const by = agent(grant);
+        const pick = pickOf(args);
+        // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
+        if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
         const { chatId, message } = await port.startTask(String(args.key), by);
-        return { chatId, ...(await control.send({ by, chatId, message, mode: 'auto' })) };
+        return { chatId, ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
       },
     },
     {
@@ -116,7 +127,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. A person is asked each time. An agent working there stops.',
+      description: 'Archive a worktree or a chat: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
       run: async (args) => {
@@ -126,7 +137,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'restore_worktree',
-      description: 'Bring back an archived worktree, with its branch and conversation.',
+      description: 'Bring back an archived worktree or chat, with its branch and conversation.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'archived'),
       run: async (args) => {
@@ -136,9 +147,9 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. A person is asked each time. The result says merged, or why not: dirty, conflict or wrong_branch.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. A person is asked, at Full once per project if they choose Always. The result says merged, or why not: dirty, conflict or wrong_branch.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
-      resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
+      resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open', true),
       run: async (args) => {
         const result = await port.merge(String(args.worktree));
         if (!result) throw new Error('Beluga could not merge it.');

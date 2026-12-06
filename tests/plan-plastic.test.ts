@@ -237,7 +237,8 @@ describe('a plan on a Plastic-mode project', () => {
     expect(existsSync(conflict.dir)).toBe(false);
     expect(t.issue('Idempotent webhooks').status).toBe('in_plan');
     // Their folders go; Plastic keeps their branches.
-    await waitFor(() => [auth, retries].every((i) => t.mgr.find(i.worktrees[0]!)?.archived));
+    // Archiving first stops what runs in each folder (processes, containers), which takes seconds on Windows.
+    await waitFor(() => [auth, retries].every((i) => t.mgr.find(i.worktrees[0]!)?.archived), 10_000);
     expect(t.calls.some((c) => c.args[0] === 'branch' && c.args[1] === 'delete')).toBe(false);
 
     // The last step: the plan's branch merges into /main on the server, and the main folder follows.

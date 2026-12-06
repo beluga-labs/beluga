@@ -17,6 +17,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
+import { runningIn } from '../workspaces/dev-drive.js';
+import { busyChannels } from '../core/store.js';
+import { closePreviews } from '../preview/off.js';
 import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout, isPlasticProject } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
@@ -554,6 +557,30 @@ export const HANDLERS = {
     const chat = assistant.newChat();
     s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));
     return chat;
+  },
+  'projects.devDrivePlan': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.devDrivePlan(projectId);
+  },
+  'projects.makeDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.makeDevDrive(projectId);
+  },
+  'projects.moveToDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    const project = c?.manager.list.find((p) => p.id === projectId && p.root);
+    if (!c || !project) throw new Error('No such project');
+    // A run in the main folder is waited for; Beluga's own terminals and file watchers there let go, so the folder can be renamed.
+    const running = runningIn(project, busyChannels(s.store.getState().log));
+    if (running) throw new Error(`An agent is working in ${running}. Try again when it’s done. Nothing was changed.`);
+    for (const w of project.workspaces) if (w.path === project.root) bench(s)?.closeTerminals(w.id);
+    s.shareService.unwatchUnder(project.root);
+    await closePreviews();
+    const moved = await c.manager.moveToDevDrive(projectId);
+    await c.refresh();
+    return moved;
   },
   'projects.openDevDrive': (s, projectId) => {
     const c = ctl(s);

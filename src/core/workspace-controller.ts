@@ -344,6 +344,7 @@ export class WorkspaceController {
       askClaude: (prompt, channel) => deps.askClaude(prompt, channel),
       saving: () => deps.store.getState().powerSaving,
       fetchEvery: () => deps.store.getState().prefs.fetchEvery,
+      autoUpdate: () => deps.store.getState().prefs.autoUpdateMain,
       open: (wsId) => this.open(wsId),
       merged: (wsId) => this.emit({ kind: 'merged', id: wsId }),
       inReview: (wsId) => this.emit({ kind: 'in_review', id: wsId }),
@@ -1788,9 +1789,10 @@ export class WorkspaceController {
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {
+      const into = this.deps.manager.mergeTarget(ws) ?? 'main';
+      const remote = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       // A Plastic task merges on the server: its branch's changes are on the branch it began from.
-      const into = ws.plasticTask ? `${ws.base} on Plastic` : 'the main folder';
-      this.deps.toast(`Merged ${ws.branch} into ${into}`, 'success');
+      this.deps.toast(ws.plasticTask ? `Merged ${ws.branch} into ${ws.base} on Plastic` : `Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
       // A line across its chat: what's above it is in the main folder now.
       this.ensureLoaded(id);
       const mark = { into };

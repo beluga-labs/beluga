@@ -385,6 +385,8 @@ export interface Prefs {
   readonly pushToPr: boolean;
   /** Minutes between Beluga's own fetches of each project (core/main-sync.ts); 0: never on its own. */
   readonly fetchEvery: number;
+  /** After a fetch finds new commits, main fast-forwards on its own (core/main-sync.ts); off: only Update main does. */
+  readonly autoUpdateMain: boolean;
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   readonly prOnReview: boolean;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
@@ -837,6 +839,7 @@ export const DEFAULT_PREFS: Prefs = {
   archiveSettledDays: ARCHIVE_SETTLED_DAYS_DEFAULT,
   pushToPr: true,
   fetchEvery: FETCH_EVERY_DEFAULT,
+  autoUpdateMain: false,
   prOnReview: false,
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,

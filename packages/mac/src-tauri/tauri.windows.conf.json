@@ -9,7 +9,7 @@
         "height": 860,
         "minWidth": 860,
         "minHeight": 560,
-        "decorations": true,
+        "decorations": false,
         "dragDropEnabled": false,
         "additionalBrowserArgs": "--disable-features=msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }

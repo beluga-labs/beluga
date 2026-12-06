@@ -211,6 +211,9 @@ export const PHONE: Record<Method, Side> = {
   'projects.setTasksUse': 'mac',
   'projects.openDevDrive': 'mac',
   'projects.devDriveChat': 'mac',
+  'projects.devDrivePlan': 'mac',
+  'projects.makeDevDrive': 'mac',
+  'projects.moveToDevDrive': 'mac',
   'workbench.setModel': 'phone',
   'workbench.setEffort': 'mac',
   'workbench.setAgent': 'phone',
@@ -473,6 +476,7 @@ export const PHONE: Record<Method, Side> = {
   'board.setPrefix': 'mac',
   'board.createLabel': 'mac',
   'board.setContext': 'mac',
+  'board.setPipeline': 'mac',
   'board.setFinish': 'mac',
   'board.removeLabel': 'mac',
   // Connecting a tracker is a key and settings: the Mac's.

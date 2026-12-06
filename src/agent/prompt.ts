@@ -208,7 +208,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string)
     '`cm checkin --all --private -c="<what you did>"` (run `cm status` first). It checks in every change Plastic sees: only what Plastic ignores',
     'stays out, so never write secrets into files here.',
     'You may also run cm status, diff, add, mv, rm, find, cat, log, history and ls. Beluga refuses every other cm command (switch, update,',
-    'undo, merge, branches and the rest): it does those. Never delete branches, changesets, or files you didnâ€™t make or change for this task.',
+    'undo, merge, branches and the rest): it does those. Never delete branches, changesets, or files you didn’t make or change for this task.',
     'If a check-in fails because someone locked a file, stop and say which file.',
     'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
     ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
