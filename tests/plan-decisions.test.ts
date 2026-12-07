@@ -80,18 +80,33 @@ function setup() {
   });
   const questions = new QuestionBroker({ store, selfId: () => 'p-me', send: () => true, timeoutMs: () => 60_000, toast: () => undefined });
   let scheduled = 0;
+  // The head Claude's line: what it was told and hasn't started on yet, by request id.
+  const told: Array<{ id: string; prompt: string; channel: string }> = [];
+  const inLine = new Set<string>();
   decisions = new PlanDecisions({
     store,
     plans,
     board: boardWork,
     questions,
-    askClaude: (prompt, channel) => void asked.push({ prompt, channel }),
+    askClaude: (prompt, channel) => {
+      asked.push({ prompt, channel });
+      const id = `r${told.length + 1}`;
+      told.push({ id, prompt, channel });
+      inLine.add(id);
+      return id;
+    },
+    rewriteQueued: (id, prompt) => {
+      const at = told.findIndex((m) => m.id === id);
+      if (at < 0 || !inLine.has(id)) return false;
+      told[at] = { ...told[at]!, prompt };
+      return true;
+    },
     schedule: () => {
       scheduled++;
       work.pilot.schedule();
     },
   });
-  return { store, board, plans, work, questions, decisions: decisions!, asked, made, forYou, scheduled: () => scheduled };
+  return { store, board, plans, work, questions, decisions: decisions!, asked, told, inLine, made, forYou, scheduled: () => scheduled };
 }
 
 async function approved(t: ReturnType<typeof setup>) {
@@ -198,6 +213,30 @@ describe('a task of yours in a running plan', () => {
     // The checkout task waited on it: now it's Claude's to start, in a worktree.
     await tick(20);
     expect(t.made.length).toBe(1);
+  });
+
+  it('answers given while the head Claude works wait as one message, not one each (and a new one starts once it reads them)', async () => {
+    const t = setup();
+    const plan = await approved(t);
+    t.questions.answer(decisionQid(plan.id, 'providers'), { kind: 'answers', answers: { 'Which providers at launch?': 'Stripe' } });
+    t.questions.answer(decisionQid(plan.id, 'keys'), { kind: 'answers', answers: { 'Live keys': 'Done' } });
+    const toHead = t.told.filter((m) => m.channel === plan.home);
+    expect(toHead).toHaveLength(1);
+    expect(toHead[0]!.prompt).toContain('decided 2 tasks');
+    expect(toHead[0]!.prompt).toContain('“Pick the providers”: Stripe');
+    expect(toHead[0]!.prompt).toContain('“Live keys”: Done');
+  });
+
+  it('an answer after the head Claude started on the last notice is a message of its own', async () => {
+    const t = setup();
+    const plan = await approved(t);
+    t.questions.answer(decisionQid(plan.id, 'providers'), { kind: 'answers', answers: { 'Which providers at launch?': 'Stripe' } });
+    t.inLine.clear();
+    t.questions.answer(decisionQid(plan.id, 'keys'), { kind: 'answers', answers: { 'Live keys': 'Done' } });
+    const toHead = t.told.filter((m) => m.channel === plan.home);
+    expect(toHead).toHaveLength(2);
+    expect(toHead[1]!.prompt).toContain('“Live keys” (a task of theirs in the plan');
+    expect(toHead[1]!.prompt).not.toContain('Stripe');
   });
 
   it('a card nobody needs any more is taken back (the task was done on the board)', async () => {

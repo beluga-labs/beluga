@@ -173,7 +173,9 @@ export function launchBoard(host: BoardHost): () => void {
     plans,
     board: work,
     questions: session.questions,
-    askClaude: (prompt, channel) => void session.askOwnClaude(prompt, channel, false, false),
+    askClaude: (prompt, channel) => session.askOwnClaude(prompt, channel, false, false),
+    // Decided while its head Claude works: the next answer joins the notice already waiting.
+    rewriteQueued: (requestId, prompt) => session.host.rewriteQueued(requestId, prompt),
     schedule: () => planWork.pilot.schedule(),
   });
   // Full Autopilot (BLG-981): a stand-in agent (a plan's planner, else your default) answers what would wait on you.
