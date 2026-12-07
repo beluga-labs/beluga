@@ -107,8 +107,30 @@ kbd {
 [data-tauri-drag-region] {
   -webkit-app-region: drag;
 }
-/* Windows (WebView2) hands a click in a drag region to the title bar: what you click in one stays clickable (other webviews ignore it). */
-[data-tauri-drag-region] :is(button, a, input, select, textarea, [role='button'], [role='tab']) {
+/*
+ * Windows (WebView2) hands a click in a drag region to the title bar: what you click in one stays
+ * clickable (other webviews ignore it). The same list Tauri's drag script treats as clickable.
+ */
+[data-tauri-drag-region]
+  :is(
+    button,
+    a,
+    input,
+    select,
+    textarea,
+    label,
+    summary,
+    [contenteditable]:not([contenteditable='false']),
+    [tabindex]:not([tabindex='-1']),
+    [role='button'],
+    [role='link'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='checkbox'],
+    [role='radio'],
+    [role='switch'],
+    [role='option']
+  ) {
   -webkit-app-region: no-drag;
 }
 
