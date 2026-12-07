@@ -239,6 +239,40 @@ describe('a task of yours in a running plan', () => {
     expect(toHead[1]!.prompt).not.toContain('Stripe');
   });
 
+  it('a board task assigned to you that the plan gives Claude gets a worktree, not a card (RAT-1046)', async () => {
+    const t = setup();
+    // A worktree's task is assigned to you as its owner: that alone must not make it yours to click Done on.
+    const me = { kind: 'person' as const, id: 'p-me', name: 'Kay' };
+    const taken = t.board.create({ projectId: 'api', title: 'Write the guide', status: 'todo', assignee: me }, me);
+    const friend = t.board.create({ projectId: 'api', title: 'Sign the contract', status: 'todo', assignee: { kind: 'person', id: 'p-mia', name: 'Mia' } }, me);
+    const plan = await t.work.create({ projectId: 'api', goal: 'Docs' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write({
+      title: 'Docs',
+      goal: 'Docs',
+      milestones: [
+        {
+          id: 'docs',
+          title: 'Docs',
+          criteria: [],
+          tasks: [
+            { id: 'guide', title: 'Write the guide', issueId: taken.id },
+            { id: 'contract', title: 'Sign the contract', issueId: friend.id },
+            { id: 'domain', title: 'Pick a domain', assignee: 'me', issueId: t.board.create({ projectId: 'api', title: 'Pick a domain', status: 'todo' }, me).id },
+          ],
+        },
+      ],
+    });
+    t.work.approve(plan.id);
+    await tick(20);
+    expect(t.board.get(taken.id)!.assignee).toBeUndefined();
+    expect(t.board.get(friend.id)!.assignee?.id).toBe('p-mia');
+    const cards = t.store.getState().questions.map((q) => q.qid);
+    expect(cards).not.toContain(decisionQid(plan.id, 'guide'));
+    expect(cards).toContain(decisionQid(plan.id, 'domain'));
+    expect(t.board.get(t.plans.need(plan.id).body!.milestones[0]!.tasks[2]!.issueId!)!.assignee?.id).toBe('p-me');
+    expect(t.made).toHaveLength(1);
+  });
+
   it('a card nobody needs any more is taken back (the task was done on the board)', async () => {
     const t = setup();
     const plan = await approved(t);
