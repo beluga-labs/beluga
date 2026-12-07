@@ -611,7 +611,9 @@ export class PlanPilot {
     const units: Array<{ readonly id: string; readonly m?: MilestoneView; readonly kind: StallKind }> = [];
     for (const m of view.open) {
       const kind = stallOf(view, m);
-      if (kind) units.push({ id: m.milestone.id, m, kind });
+      // Waiting for a free place under the plan's limit is queued, not stuck: it starts when one frees up.
+      if (kind === 'working' && this.waitsForRoom(plan, view, m)) this.quietSince.delete(`${plan.id}:${m.milestone.id}`);
+      else if (kind) units.push({ id: m.milestone.id, m, kind });
     }
     // Nothing open is stuck, yet the plan waits on Claude's work (a blocker nobody moves).
     if (!units.length && view.next.kind === 'waiting' && !waitingOnYou(view).length && view.open.length) units.push({ id: PLAN_UNIT, kind: 'waiting' });
@@ -779,9 +781,8 @@ export class PlanPilot {
       const last = todo.map((t) => (t.issue ? this.startFailure.get(t.issue.id) : undefined)).find(Boolean);
       for (const t of todo) if (t.issue) this.startFailure.delete(t.issue.id);
       const lastWords = last ? ` (its last start failed: ${last})` : '';
-      const room = plan.maxParallel - (this.byMilestone ? agentsAtWork(view).length + this.launchingIn(plan) : view.active.length + this.startingIn(plan));
       const unit = this.byMilestone ? 'milestone' : 'task';
-      if (room <= 0) return `couldn’t start “${m.milestone.title}” again: ${plan.maxParallel} ${unit}${plan.maxParallel === 1 ? ' is' : 's are'} already at work (the plan’s limit)${lastWords}`;
+      if (this.roomLeft(plan, view) <= 0) return `couldn’t start “${m.milestone.title}” again: ${plan.maxParallel} ${unit}${plan.maxParallel === 1 ? ' is' : 's are'} already at work (the plan’s limit)${lastWords}`;
       this.schedule();
       return `started “${m.milestone.title}” again${lastWords}`;
     }
@@ -794,6 +795,18 @@ export class PlanPilot {
     if (fresh && this.deps.takeOver) void this.deps.takeOver(channel).then(send, send);
     else send();
     return `sent the Claude doing “${m.milestone.title}” on`;
+  }
+
+  /** How many more milestones (or tasks, with a Claude per task) the plan's limit lets start now. */
+  private roomLeft(plan: Plan, view: PlanView): number {
+    return plan.maxParallel - (this.byMilestone ? agentsAtWork(view).length + this.launchingIn(plan) : view.active.length + this.startingIn(plan));
+  }
+
+  /** A milestone with work to start but no Claude on it yet, while the plan's limit is full: it waits its turn. */
+  private waitsForRoom(plan: Plan, view: PlanView, m: MilestoneView): boolean {
+    if (m.agent && this.byMilestone) return false;
+    if (agentTasks(m).some((t) => t.state === 'running' || t.state === 'idle')) return false;
+    return this.roomLeft(plan, view) <= 0;
   }
 
   /** Stalled tasks started over: what's left of their turn stopped, then woken. */
