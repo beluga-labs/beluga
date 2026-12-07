@@ -7,6 +7,8 @@ import type { ActionItem } from '../components/SpecMenu.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Dot, IconButton, Tip, cx } from '../components/ui.js';
 import { copyText } from '../lib/copy.js';
+import { taskAsMarkdown } from '@beluga/core/board/task-copy.js';
+import { taskLink } from '@beluga/shared/task-link.js';
 import { useApp, useBeluga, toast } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import { useClock } from '../plans/use-plans.js';
@@ -331,6 +333,24 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       },
     ];
   };
+  /** Copy ▸: the whole task as Markdown, its title, key, both, or its link (BLG-1209). */
+  const copyMenu = (issue: Issue): ActionItem => {
+    const copy = (text: string, said: string): void => void copyText(text).then(() => toast(client, said, 'success'));
+    const link = taskLink(issue.key);
+    return {
+      label: 'Copy',
+      icon: 'copy',
+      separate: true,
+      submenu: [
+        { label: 'Task as Markdown', hint: 'Title, details and the whole brief', onSelect: () => copy(taskAsMarkdown(issue), `Copied ${issue.key}`) },
+        { label: 'Title', onSelect: () => copy(issue.title, 'Title copied') },
+        { label: 'Key', hint: issue.key, onSelect: () => copy(issue.key, `Copied ${issue.key}`) },
+        { label: 'Title and Key', onSelect: () => copy(`${issue.key} ${issue.title}`, 'Copied') },
+        ...(link ? [{ label: 'Link', icon: 'link' as const, hint: 'Opens it in Beluga', onSelect: () => copy(link, 'Link copied') }] : []),
+      ],
+      onSelect: () => undefined,
+    };
+  };
   return (issue) => {
     // Only a worktree that's still here (an archived one can be restored from its page): its own, or one carrying its work.
     const worktree = worktreeDoing(issue, (id) => projects.some((p) => p.workspaces.some((w) => w.id === id && !w.archived)));
@@ -340,7 +360,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       return [
         { label: 'Open', icon: 'task', onSelect: () => open(issue) },
         { label: 'Restore from Archive', icon: 'refresh', separate: true, onSelect: () => void act(() => api.unarchive(issue.id), `${issue.key} is back on the board`) },
-        { label: 'Copy Key', icon: 'copy', separate: true, hint: issue.key, onSelect: () => void copyText(issue.key).then(() => toast(client, `Copied ${issue.key}`, 'success')) },
+        copyMenu(issue),
         { label: 'Delete for Good…', danger: true, separate: true, onSelect: () => confirmDelete(issue, () => void act(() => api.remove(issue.id), `Deleted ${issue.key}`)) },
       ];
     }
@@ -376,8 +396,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       { label: 'Add Sub-task…', icon: 'plus', onSelect: () => openSheet({ kind: 'new_task', projectId: issue.projectId, parent: issue.id }) },
       ...privacyItem(issue, sharedWith(issue.projectId), (on) => void act(() => api.setPrivate(issue.id, on), on ? `${issue.key} is private: only you see it` : `Shared ${issue.key} with the team`)),
       ...(isOpen(issue.status) ? [] : [{ label: 'Archive', icon: 'archive' as const, hint: 'Off the board; its proof files let go', onSelect: () => void act(() => api.archive(issue.id), `Archived ${issue.key}`) }]),
-      { label: 'Copy Key', icon: 'copy', separate: true, hint: issue.key, onSelect: () => void copyText(issue.key).then(() => toast(client, `Copied ${issue.key}`, 'success')) },
-      { label: 'Copy Title and Key', onSelect: () => void copyText(`${issue.key} ${issue.title}`).then(() => toast(client, 'Copied', 'success')) },
+      copyMenu(issue),
       { label: 'Delete Task…', danger: true, onSelect: () => confirmDelete(issue, () => void act(() => api.remove(issue.id), `Deleted ${issue.key}`)) },
     ];
   };
