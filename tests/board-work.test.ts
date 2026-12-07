@@ -17,11 +17,13 @@ const project = (id: string, name: string, workspaces: Workspace[] = []): Projec
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void; readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined } = {}) {
+function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void; readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined; readonly planHere?: (channel: string) => void } = {}) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), project('land', 'landing')] });
   const listeners: Array<(e: WorktreeEvent) => void> = [];
   const asked: Array<[string, string]> = [];
+  /** Whether plan mode was on in the conversation as each ask went. */
+  const planningAtAsk: boolean[] = [];
   let n = 0;
   const emit = (e: WorktreeEvent): void => listeners.forEach((l) => l(e));
   const open = (w: Workspace, extra: { from?: string; about?: string } = {}): void => {
@@ -46,7 +48,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void asked.push([prompt, channel]), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}) });
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void (asked.push([prompt, channel]), planningAtAsk.push(store.getState().planMode[channel] === true)), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}), ...(opts.planHere ? { planHere: opts.planHere } : {}) });
   if (opts.autoTasks) board.setAutoTasks(true);
   /** A worktree opened doing a task (as Start or Claude's task_define leave it). */
   const doing = (w: Workspace, title = w.name): void => {
@@ -54,7 +56,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     const t = board.create({ projectId: w.projectId, title, status: 'in_progress', assignee: work.me() }, work.me());
     board.linkWorktree(t.id, w.id, { branch: w.branch, name: w.name }, work.me());
   };
-  return { store, board, work, open, doing, emit, asked, controller };
+  return { store, board, work, open, doing, emit, asked, planningAtAsk, controller };
 }
 
 describe('Claude writes what a project is about, in the background (BLG-298)', () => {
@@ -184,6 +186,50 @@ describe('worktrees and their tasks', () => {
     store.dispatch({ type: 'pr', id: 'w1', pr: { number: 3, url: 'u', state: 'OPEN', title: 't', draft: false, checks: 'passing' } });
     await tick();
     expect(board.need('BOB-1').status).toBe('in_review');
+  });
+});
+
+describe('starting a task planning first, from its page', () => {
+  const task = { projectId: 'api', title: 'Refund endpoint', status: 'todo' as const, brief: { goal: 'Admins refund orders.' } };
+
+  it('Plan First: plan mode is on in its worktree before its agent gets the brief, told to propose a plan', async () => {
+    const { board, work, asked, planningAtAsk } = setup();
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'plan' });
+    expect(asked).toEqual([[startPrompt(board.need(t.key), [], 'plan'), `ws:${id}`]]);
+    expect(planningAtAsk).toEqual([true]);
+    expect(asked.at(-1)![0]).toContain('propose your plan first');
+    expect(board.need(t.key).status).toBe('in_progress');
+  });
+
+  it('Advanced Planning: its worktree is a draft plan’s home before the brief goes, with no plan mode', async () => {
+    const homes: string[] = [];
+    const { store, board, work, asked } = setup({ planHere: (channel) => void homes.push(channel) });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'tasks' });
+    expect(homes).toEqual([`ws:${id}`]);
+    expect(store.getState().planMode[`ws:${id}`]).toBeUndefined();
+    expect(asked.at(-1)).toEqual([startPrompt(board.need(t.key), [], 'tasks'), `ws:${id}`]);
+    expect(asked.at(-1)![0]).toContain('split it into milestones and tasks');
+  });
+
+  it('Advanced Planning where no plan can be made: it plans first instead, and says why', async () => {
+    const toasts: string[] = [];
+    const { store, board, work, asked } = setup({ toast: (text) => void toasts.push(text), planHere: () => { throw new Error('Plans belong to a project'); } });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'tasks' });
+    expect(store.getState().planMode[`ws:${id}`]).toBe(true);
+    expect(toasts).toEqual(['Planning first instead: Plans belong to a project']);
+    expect(asked.at(-1)![0]).toContain('propose your plan first');
+  });
+
+  it('a worktree only (no agent) sets no mode', async () => {
+    const homes: string[] = [];
+    const { store, board, work } = setup({ planHere: (channel) => void homes.push(channel) });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { mode: 'tasks' });
+    expect(homes).toEqual([]);
+    expect(store.getState().planMode[`ws:${id}`]).toBeUndefined();
   });
 });
 

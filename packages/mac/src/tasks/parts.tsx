@@ -22,6 +22,7 @@ import { askAboutTask } from '../network/chat-model.js';
 import { draftIn } from '../network/NetComposer.js';
 import { IssueMark } from '../issues/task-bits.js';
 import { useStartWith } from '../components/agent-options.js';
+import { type StartMode, canPlanTasks, startModes } from './use-task-start.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { agentName } from '@beluga/shared/agent-label.js';
 import type { AgentRef } from '@beluga/protocol.js';
@@ -300,7 +301,8 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   const plans = useApp((s) => s.plans.plans);
   /** Its own agent, else its plan's (BLG-497); none: yours. */
   const ownAgent = (issue: Issue): AgentRef | undefined => issue.agent ?? (issue.plan ? plans.find((p) => p.id === issue.plan!.id)?.agent : undefined);
-  const startIt = (issue: Issue, agent: AgentRef | undefined): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}) }));
+  const plansOn = useApp((s) => s.plans.enabled);
+  const startIt = (issue: Issue, agent: AgentRef | undefined, mode?: StartMode): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}), ...(mode ? { mode } : {}) }));
   /** Start with ▸ (BLG-506): every agent and model, this start only; "your agent" over its own is yours by name. */
   const startWithMenu = (issue: Issue): ActionItem => {
     const own = ownAgent(issue);
@@ -350,6 +352,8 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
           ? [
               // Its agent is still writing it: starting waits for the brief (BLG-598).
               { label: 'Start', icon: 'play' as const, hint: issue.drafting ? 'Once its brief is written' : `A new worktree, ${ownAgent(issue) ? agentName(ownAgent(issue)) : 'your agent'} working on it`, disabled: Boolean(issue.drafting), onSelect: () => startIt(issue, ownAgent(issue)) },
+              // Planning first (Plan First, Advanced Planning), with its own agent.
+              ...startModes(canPlanTasks(issue, plansOn), (m) => startIt(issue, ownAgent(issue), m)).map((it) => ({ ...it, disabled: Boolean(issue.drafting) })),
               { ...startWithMenu(issue), disabled: Boolean(issue.drafting) },
               { label: 'Start Worktree Only', icon: 'branch' as const, hint: 'Without the agent', disabled: Boolean(issue.drafting), onSelect: () => void act(() => api.start(issue.id, {})) },
             ]

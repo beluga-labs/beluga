@@ -54,7 +54,12 @@ export interface BoardWorkDeps {
    * lets the person who asked follow it. → a line for the tool's answer (who can follow it), if any.
    */
   readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined;
+  /** Make a conversation a draft plan's home (Advanced Planning); throws when no plan can be made there. */
+  readonly planHere?: (channel: string) => void;
 }
+
+/** How a started task's agent takes its brief: Plan First (plan mode), or Advanced Planning (a draft plan of milestones and tasks). */
+export type StartMode = 'plan' | 'tasks';
 
 /** Looking for shipped work: soon after start, then every ten minutes. */
 const SWEEP_FIRST_MS = 30_000;
@@ -384,7 +389,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -424,9 +429,28 @@ export class BoardWork {
     if (Object.keys(patch).length) this.board.update(issue.id, patch, opts.by ?? this.me());
     // An epic whose sub-tasks run in other repos: a worktree in each, and this one's Claude works in all of them.
     const along = await this.startAlong(this.board.need(issue.id), name, opts.agent ?? issue.agent);
+    const mode = opts.claude && opts.mode ? this.planningIn(`${WS}${ws.id}`, opts.mode) : undefined;
     if (opts.prompt) this.deps.askClaude(opts.prompt(this.board.need(issue.id), ws), `${WS}${ws.id}`, opts.shown);
-    else if (opts.claude) this.deps.askClaude(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name)), `${WS}${ws.id}`);
+    else if (opts.claude) this.deps.askClaude(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), `${WS}${ws.id}`);
     return ws.id;
+  }
+
+  /**
+   * A task started planning: Advanced Planning makes the worktree a draft plan's home; Plan First
+   * (or Advanced Planning where no plan can be made, said in a toast) turns plan mode on. → the mode it got.
+   */
+  private planningIn(channel: string, mode: StartMode): StartMode {
+    if (mode === 'tasks') {
+      try {
+        if (!this.deps.planHere) throw new Error('Plans need the Beluga app');
+        this.deps.planHere(channel);
+        return 'tasks';
+      } catch (err) {
+        this.deps.toast?.(`Planning first instead: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
+    return 'plan';
   }
 
   /** A worktree an external agent's call opened stays that agent's, so what a plan asks there later keeps its level. */
@@ -1111,8 +1135,14 @@ export function startedTaskPrompt(key: string, worktreeId: string, what: string,
 }
 
 /** What Claude is told when a task starts its worktree with Claude on it (`along`: the other repos an epic's worktrees were made in). */
-export function startPrompt(issue: Issue, along: readonly string[] = []): string {
-  const lines = [`Work on ${issue.key}: ${issue.title}.`, `You're working on ${issue.key} in this worktree, on your own: carry it through to done.`];
+export function startPrompt(issue: Issue, along: readonly string[] = [], mode?: StartMode): string {
+  const how =
+    mode === 'tasks'
+      ? `Plan ${issue.key} in this worktree: split it into milestones and tasks. They go on the board once your plan is approved.`
+      : mode === 'plan'
+      ? `You're working on ${issue.key} in this worktree: propose your plan first, then carry it through to done once it's approved.`
+      : `You're working on ${issue.key} in this worktree, on your own: carry it through to done.`;
+  const lines = [`Work on ${issue.key}: ${issue.title}.`, how];
   if (along.length) lines.push(`Its sub-tasks run in ${andList(along)} too: a worktree there was made with this one, and you work in it as well (your instructions say where).`);
   const part = (label: string, text: string | undefined): void => {
     if (text?.trim()) lines.push('', label, text.trim());
