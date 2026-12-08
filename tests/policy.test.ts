@@ -120,7 +120,7 @@ describe('decideTool', () => {
     expect(decideTool('Grep', { pattern: 'KEY', glob: '.env*' }, ctx)).toBe('deny');
   });
 
-  it("asks you about a .env file when it's your own Claude, and still refuses other credentials", () => {
+  it("asks you about a .env file or a command naming credentials when it's your own Claude, and still refuses key files", () => {
     const own = { ...rw, dotenv: true };
     for (const [tool, input] of [
       ['Read', { file_path: '.env' }],
@@ -138,7 +138,13 @@ describe('decideTool', () => {
     expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, own)).toBe('deny');
     expect(decideTool('Read', { file_path: '/Users/me/.aws/.env' }, own)).toBe('deny');
     expect(decideTool('Grep', { path: '/Users/me/.ssh', glob: '.env' }, own)).toBe('deny');
-    expect(decideTool('Bash', { command: 'cat .env ~/.ssh/id_rsa' }, own)).toBe('deny');
+    // A command naming a credential store asks you too (often it's only a word in a search); a friend's is refused.
+    expect(decideTool('Bash', { command: 'cat .env ~/.ssh/id_rsa' }, own)).toBe('secret');
+    expect(decideTool('Bash', { command: 'git grep -n -iE "known_hosts|\\.npmrc|config/gh" -- src' }, own)).toBe('secret');
+    expect(decideTool('Bash', { command: 'git grep -n -iE "known_hosts|\\.npmrc|config/gh" -- src' }, rw)).toBe('deny');
+    // Beluga's own files stay refused, to your own Claude too.
+    expect(decideTool('Bash', { command: 'cat ~/.beluga/daemon.json' }, own)).toBe('deny');
+    expect(decideTool('Bash', { command: 'cat ~/.ssh/id_rsa ~/.beluga/daemon.json' }, own)).toBe('deny');
     // Edits outside your folders are still refused, .env or not.
     expect(decideTool('Write', { file_path: '/tmp/.env' }, own)).toBe('deny');
     // Sending one, or running it on a friend's computer, never.
