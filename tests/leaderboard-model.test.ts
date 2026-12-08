@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type BoardPerson, type LeaderboardView, boardDaysOf, boardTotals } from '../src/shared/leaderboard.js';
 import { EMPTY_STATS, type StatsSnapshot, statDay } from '../src/shared/stats.js';
-import { boardRows, hasFriends, headlineOf, markKinds, racesOf, shortList, times } from '../packages/mac/src/views/usage/leaderboard-model.js';
+import { boardRows, hasFriends, headlineOf, markKinds, pointsOf, racesOf, shortList, times } from '../packages/mac/src/views/usage/leaderboard-model.js';
 
 const NOW = new Date(2026, 10, 10, 15).getTime();
 const day = (ago: number): string => statDay(new Date(2026, 10, 10 - ago, 12).getTime());
@@ -47,16 +47,33 @@ describe('the board', () => {
     expect(hasFriends(view)).toBe(true);
   });
 
-  it('gives up to 100 points a number against the leader, and places people by them', () => {
+  it('gives fixed points per unit of work, and places people by them', () => {
     const rows = boardRows(view, 'week', NOW);
     const by = Object.fromEntries(rows.map((r) => [r.person.name, r]));
-    // bob: 100 + 100 + 25; kay: 41.7 + 50 + 50; mia: 20.8 + 0 + 100.
-    expect(Math.round(by.bob!.points)).toBe(225);
-    expect(Math.round(by.kay!.points)).toBe(142);
-    expect(Math.round(by.mia!.points)).toBe(121);
+    // 1 point per 500 characters, per PR, per 20 agent minutes.
+    // mia: 1 + 0 + 6; bob: 4.8 + 4 + 1.5; kay: 2 + 2 + 3.
+    expect(by.mia!.points).toBeCloseTo(7);
+    expect(by.bob!.points).toBeCloseTo(10.3);
+    expect(by.kay!.points).toBeCloseTo(7);
+    expect(by.bob!.parts).toEqual({ chars: 4.8, prs: 4, agentMs: 1.5 });
     expect(rows.map((r) => r.person.name)).toEqual(['bob', 'kay', 'mia', 'ata']);
-    expect(rows.map((r) => r.place)).toEqual([1, 2, 3, 4]);
+    expect(rows.map((r) => r.place)).toEqual([1, 2, 2, 4]);
     expect(by.ata!.waiting).toBe(true);
+  });
+
+  it("never lowers your points when a friend does more: they can only pass you", () => {
+    const mine = boardRows(view, 'week', NOW).find((r) => r.person.me)!;
+    const busier: LeaderboardView = { ...view, people: view.people.map((p) => (p.name === 'bob' ? person('bob', [24_000, 20, 36_000_000]) : p)) };
+    const after = boardRows(busier, 'week', NOW).find((r) => r.person.me)!;
+    expect(after.points).toBe(mine.points);
+    expect(after.parts).toEqual(mine.parts);
+  });
+
+  it('counts up to 30 points a number a day, and sums the days in the range', () => {
+    const days = { [day(0)]: [1_000_000, 100, 86_400_000] as const, [day(1)]: [500, 1, 1_200_000] as const, [day(20)]: [5000, 5, 0] as const };
+    expect(pointsOf(days, 'week', NOW)).toEqual({ chars: 31, prs: 31, agentMs: 31 });
+    expect(pointsOf(days, 'month', NOW)).toEqual({ chars: 41, prs: 36, agentMs: 31 });
+    expect(pointsOf(undefined, 'week', NOW)).toEqual({ chars: 0, prs: 0, agentMs: 0 });
   });
 
   it('shares a place between people level on points', () => {

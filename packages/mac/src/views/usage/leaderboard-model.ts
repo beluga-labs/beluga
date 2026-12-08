@@ -1,8 +1,21 @@
-import { BOARD_METRICS, type BoardMetric, type BoardPerson, type BoardRange, type BoardTotals, type LeaderboardView, boardTotals } from '../../../../../src/shared/leaderboard.js';
+import {
+  BOARD_METRICS,
+  type BoardDays,
+  type BoardMetric,
+  type BoardPerson,
+  type BoardRange,
+  type BoardTotals,
+  type LeaderboardView,
+  ZERO_BOARD,
+  boardStart,
+  boardTotals,
+} from '../../../../../src/shared/leaderboard.js';
+import { statDay } from '../../../../../src/shared/stats.js';
 
 /**
  * The leaderboard's sums (BLG-904): each person's three numbers over a range, who leads each one
- * and by how much, and points for the podium: up to 100 a number, against whoever did the most.
+ * and by how much, and points for the podium: fixed points per unit of work (BLG-1220), so your
+ * points come from your work only.
  */
 
 /** How each number is said: its name, and the words for "bob wrote 2× as much as you". */
@@ -20,8 +33,14 @@ export const BOARD_WORDS: Readonly<Record<BoardMetric, BoardWords>> = {
   agentMs: { label: 'Agent hours', verb: 'kept agents working', as: 'as long as' },
 };
 
-/** Points a number gives at most (the leader's). */
-export const POINTS_EACH = 100;
+/**
+ * Points for each unit of work, the same for everyone, so a friend doing more never lowers your
+ * points: it can only pass you. One point is 500 prompt characters, one merged pull request, or 20
+ * minutes of agent time (about the same on an average day, from real stats).
+ */
+export const POINT_UNITS: Readonly<Record<BoardMetric, number>> = { chars: 500, prs: 1, agentMs: 20 * 60_000 };
+/** Points a number gives in one day at most, so one huge paste or a pile of tiny PRs can't take the board. */
+export const DAY_CAP = 30;
 
 export interface BoardRow {
   readonly person: BoardPerson;
@@ -67,13 +86,26 @@ function placed<T extends { readonly points: number }>(rows: readonly T[]): Arra
   return sorted.map((r) => ({ ...r, place: sorted.findIndex((x) => Math.round(x.points) === Math.round(r.points)) + 1 }));
 }
 
-/** Everyone on the board over `range`, with points and places. */
+/** Someone's points over `range`, per number: each day's work at the fixed rates, up to DAY_CAP a number a day. */
+export function pointsOf(days: BoardDays | undefined, range: BoardRange, now: number): BoardTotals {
+  if (!days) return ZERO_BOARD;
+  const from = boardStart(range, now);
+  const to = statDay(now);
+  const sum: Record<BoardMetric, number> = { chars: 0, prs: 0, agentMs: 0 };
+  for (const [key, d] of Object.entries(days)) {
+    if (key < from || key > to) continue;
+    BOARD_METRICS.forEach((m, i) => {
+      sum[m] += Math.min(d[i]! / POINT_UNITS[m], DAY_CAP);
+    });
+  }
+  return sum;
+}
+
+/** Everyone on the board over `range`, with points and places. Your points depend on your work only. */
 export function boardRows(view: LeaderboardView, range: BoardRange, now: number): BoardRow[] {
-  const sums = view.people.map((person) => ({ person, totals: boardTotals(person.days, range, now), waiting: !person.days }));
-  const max = Object.fromEntries(BOARD_METRICS.map((m) => [m, Math.max(0, ...sums.map((s) => s.totals[m]))])) as Record<BoardMetric, number>;
-  const scored = sums.map((s) => {
-    const parts = Object.fromEntries(BOARD_METRICS.map((m) => [m, max[m] ? (s.totals[m] / max[m]) * POINTS_EACH : 0])) as Record<BoardMetric, number>;
-    return { ...s, parts, points: parts.chars + parts.prs + parts.agentMs };
+  const scored = view.people.map((person) => {
+    const parts = pointsOf(person.days, range, now);
+    return { person, totals: boardTotals(person.days, range, now), waiting: !person.days, parts, points: parts.chars + parts.prs + parts.agentMs };
   });
   return placed(scored);
 }
