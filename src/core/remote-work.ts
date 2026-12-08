@@ -40,7 +40,7 @@ export interface RemoteWorkDeps {
   /** Ask your own Claude in a conversation and wait for its answer. */
   readonly askAndWait: (prompt: string, channel: string, timeoutMs: number) => Promise<string>;
   readonly askOwnClaude: (prompt: string, channel: string) => void;
-  readonly nameTask: (prompt: string) => Promise<string>;
+  readonly nameTask: (prompt: string, rule?: string) => Promise<string>;
   readonly notify: (event: NoticeEvent) => void;
   readonly toast: (text: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   /** Ask the screen to go somewhere, open a dialog or close a tab (see core/intents.ts). */
@@ -404,7 +404,7 @@ export class RemoteWork {
     const who = this.name(from);
     const ok = await this.allowed(from, `${this.who(from)} wants to start a worktree in ${project.name} on your computer`, `${clean(body.task)}\n\n${this.yours(true)} does it on this computer, with what ${who} is allowed to do here. You can follow along and stop it any time.`);
     if (!ok) return void reply(false, { error: 'declined' });
-    const name = await this.deps.nameTask(body.task);
+    const name = await this.deps.nameTask(body.task, ctl.worktreeNameRule(project.id));
     const ws = await ctl.newWorktree(project.id, name);
     if (!ws) return void reply(false, { error: "the worktree couldn't be created" });
     this.deps.sharing.invite(ws.id, from, 'contribute');

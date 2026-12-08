@@ -971,8 +971,8 @@ export class Session {
   }
 
   /** A worktree name for a task: from a small model on your agent (Claude when it can't), else from its words. */
-  async nameTask(prompt: string): Promise<string> {
-    return routeSideCall(this.sideRoute(), (on) => on.nameTask?.(prompt), slugify(prompt));
+  async nameTask(prompt: string, rule?: string): Promise<string> {
+    return routeSideCall(this.sideRoute(), (on) => on.nameTask?.(prompt, rule), slugify(prompt));
   }
 
   /** A short name for a new plan (undefined without an agent to ask, or when the model couldn't). */

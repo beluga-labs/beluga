@@ -10,7 +10,7 @@ import { THREAD_LIMITS_DEFAULT, THREAD_LIMITS_MAX } from './threads.js';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
 import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from './autopilot-wait.js';
 import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
-import { NamingRules, PR_TITLE_RULE_MAX } from './naming.js';
+import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { coercePerKind, coerceSound, DEFAULT_SOUND, DEFAULT_VOLUME, PerKindSounds, SoundChoice } from './notify-sound.js';
 
@@ -144,6 +144,8 @@ export const Settings = z.object({
   branchPrefix: z.string().regex(BRANCH_PREFIX_RE).catch(BRANCH_PREFIX_DEFAULT),
   /** How pull request titles are written, in your words (for every project without a rule of its own; BLG-1033). */
   prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).optional().catch(undefined),
+  /** How a new worktree is named from its first message, in your words (its branch follows; BLG-1230). */
+  worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).optional().catch(undefined),
   /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
   projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
