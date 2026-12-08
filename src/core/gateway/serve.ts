@@ -16,7 +16,7 @@ import { REQUEST_MAX_AGE_MS, type TaskBook } from './book.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from './device.js';
 import { type TaskOutcome, type TaskView, approvalTitle, isFinal, requestGist, secretLabel, secretNoun } from './model.js';
 import { type FileGet, MAX_FILES, MAX_QUESTIONS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
-import { oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
+import { SEND_FILE_IN_TASK, filesOutside, oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
 import { FileOffers } from './transfer.js';
 import type { Courier } from './transport.js';
 import { YOUR_COMPUTER } from '../../shared/assistant.js';
@@ -606,7 +606,9 @@ export class TaskServer {
       const shots = this.artifacts.get(task.id) ?? [];
       const wanted = [...shots, ...parsed.files.filter((f) => !shots.includes(f))].slice(0, MAX_FILES);
       const roots = [place.cwd, ...folders, ...(shots.length ? [path.dirname(shots[0]!)] : [])];
-      const { files, skipped } = await readResultFiles(wanted, { roots, anywhere: full, home: this.home, offer: (file) => this.offers.offer(task.id, task.peerId, file) });
+      const approved = full ? [] : await this.approveOutside(task, wanted, roots);
+      if (this.isOver(task.id)) return;
+      const { files, skipped } = await readResultFiles(wanted, { roots, approved, anywhere: full, home: this.home, offer: (file) => this.offers.offer(task.id, task.peerId, file) });
       const problems = [...parsed.problems, ...skipped.map((s) => `file not sent: ${s}`)];
       this.finish(this.current(task), 'done', parsed.summary, {
         ...(parsed.data !== undefined ? { data: parsed.data } : {}),
@@ -675,8 +677,22 @@ export class TaskServer {
     return (this.shots.get(id) ?? 0) >= MAX_SCREENSHOTS ? `At most ${MAX_SCREENSHOTS} screenshots per request. Don't take more; answer with what you have.` : undefined;
   }
 
+  /**
+   * Files the answer sends from outside the task's folders (below full trust): you approve them
+   * once, all together, and they go back with the result (BLG-1225). A no leaves them out.
+   */
+  private async approveOutside(task: TaskView, wanted: readonly string[], roots: readonly string[]): Promise<string[]> {
+    const outside = await filesOutside(wanted, { roots, home: this.home });
+    if (!outside.length || this.isOver(task.id)) return [];
+    const what = outside.length === 1 ? path.basename(outside[0]!) : `${outside.length} files`;
+    const answer = await this.ask(task, 'tool', `Send ${what} to ${task.peerName}?`, `${task.peerName}'s request is done. Your agent wants to send back:\n${outside.join('\n')}`, { once: true });
+    return answer.answer === 'no' ? [] : outside;
+  }
+
   /** Checked before every tool call of a friend's task: a capability that is Off, or a Decline rule, holds even with full trust. */
   private vetTool(task: TaskView, tool: string, input: Record<string, unknown>): string | undefined {
+    // Files go back with the answer: send_file can't reach the person who asked, and each call would ask you (BLG-1225).
+    if (tool === 'send_file' || tool === 'mcp__beluga__send_file') return SEND_FILE_IN_TASK;
     // A command that takes a screenshot is the screen: only for a request let in to see it, and it counts toward the cap.
     if (takesScreenshot(tool, input)) {
       if (!task.needs.includes('screen')) return `This request wasn't let in to see ${this.ctx.selfName()}'s screen. Don't try another way; say so in your answer.`;
