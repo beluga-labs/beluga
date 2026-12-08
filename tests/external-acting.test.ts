@@ -88,6 +88,24 @@ describe('your agent, started by a tool call', () => {
     expect(runs[0]!.canUseSecret).toBeDefined();
   });
 
+  it('a command of yours that names a credential file asks you each time, with no Always', async () => {
+    const { session, store, runs, channel } = await started();
+    session.askOwnClaude('hello', channel);
+    await waitFor(() => runs.length === 1, 4000);
+    const command = 'git grep -n "known_hosts|config/gh" -- src; ls ~/.ssh';
+    for (const answer of ['always', 'no'] as const) {
+      const allowed = runs[0]!.canUseSecret!('Bash', { command });
+      await waitFor(() => store.getState().approvals.length === 1, 4000);
+      const card = store.getState().approvals[0]!;
+      expect(card).toMatchObject({ kind: 'secret', once: true, detail: command });
+      expect(card.project).toBeUndefined();
+      session.host.answerApproval(answer, card.id);
+      // "Always" is only a yes here: the next one asks again.
+      expect(await allowed).toBe(answer !== 'no');
+      await waitFor(() => store.getState().approvals.length === 0, 4000);
+    }
+  });
+
   it('under an agent at trusted, the same call is its run: no secrets gate, labelled in the chat', async () => {
     const { session, store, runs, channel } = await started('trusted');
     asActingAgent(AGENT, () => session.askOwnClaude('do this', channel));

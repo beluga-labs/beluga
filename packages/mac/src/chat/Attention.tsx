@@ -70,7 +70,7 @@ function Approvals({ channel }: { channel?: string }) {
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
       {first.detail ? <pre className={`${s.detail} selectable`}>{first.detail}</pre> : null}
-      {first.kind === 'secret' ? (
+      {first.kind === 'secret' && !first.once ? (
         // A .env file: once, always for this project, or always (Settings › Environment takes it back).
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>

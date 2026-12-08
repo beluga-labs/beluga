@@ -105,8 +105,16 @@ const mentionsCredential = (command: string): boolean => mentions(CREDENTIAL_IN_
 export const mentionsSecret = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) || mentionsCredential(command);
 /** The only secret a shell command touches is a .env file. */
 export const mentionsOnlyDotenv = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) && !mentionsCredential(command);
+/**
+ * A shell command your own Claude may run once you say yes: it names a .env file or a credential
+ * store (often only a word in a grep pattern), never Beluga's own private files.
+ */
+export const mentionsAskableSecret = (command: string): boolean => mentionsSecret(command) && !mentions(BELUGA_FILE_IN_COMMAND, command);
 
-/** 'secret': your own Claude wants a .env file; you're asked even when nothing else asks (see AgentRunInput.canUseSecret). */
+/**
+ * 'secret': your own Claude wants a .env file, or runs a command that names a credential store;
+ * you're asked even when nothing else asks (see AgentRunInput.canUseSecret).
+ */
 export type Decision = 'allow' | 'deny' | 'ask' | 'secret';
 
 export interface PolicyContext {
@@ -552,7 +560,8 @@ export function confineSearch(toolName: string, input: Record<string, unknown>, 
  * auto-approve on its own (e.g. "read-only" shell commands).
  *  - credential files (by path or in a shell command) are always denied
  *  - a directory search that would open one is too, including a link whose name hides it
- *  - except a .env file for your own Claude: that asks you ('secret'), and is never sent anywhere
+ *  - except a .env file for your own Claude: that asks you ('secret'), and is never sent anywhere;
+ *    so does your own Claude's shell command that names a credential store (not Beluga's own files)
  *  - read-only tools inside the shared folders are allowed; outside them the owner is asked
  *  - edits inside a :rw share are allowed
  *  - everything else (Bash, web, other edits, reads outside shares, ask_agent) asks the owner
@@ -564,9 +573,12 @@ export function decideTool(toolName: string, input: Record<string, unknown>, ctx
   return 'secret';
 }
 
-/** A file tool on a .env file, a shell command whose only secret is one, or a directory search that would open one and nothing harder. */
+/**
+ * A file tool on a .env file, a directory search that would open one and nothing harder, or a shell
+ * command naming a secret other than Beluga's own files (file tools on a key stay refused).
+ */
 function touchesDotenv(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): boolean {
-  if (toolName === 'Bash') return typeof input.command === 'string' && mentionsOnlyDotenv(input.command);
+  if (toolName === 'Bash') return typeof input.command === 'string' && mentionsAskableSecret(input.command);
   const field = READ_TOOLS[toolName] ?? WRITE_TOOLS[toolName];
   if (field !== undefined && isDotenvPath(resolveTarget(ctx.cwd, input[field]))) return true;
   if (READ_TOOLS[toolName] !== undefined && namesOf(toolName, input).some(isDotenvPath)) return true;
