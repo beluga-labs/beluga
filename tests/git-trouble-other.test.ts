@@ -111,3 +111,9 @@ describe('Create PR stopped by a hook (Workbench)', () => {
     expect(asked).toHaveLength(0);
   });
 });
+
+describe('the quoted reason', () => {
+  it('drops its own full stop, so the sentence has one', () => {
+    expect(otherGitTrouble('Push blocked: the clone is gone (/a/.git).', 'It failed', 'Claude')!.explain).toContain('(/a/.git)”. Claude');
+  });
+});

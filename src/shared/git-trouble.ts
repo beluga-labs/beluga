@@ -256,7 +256,7 @@ const HOOK = /\bhook\b|Push blocked|husky|lefthook|pre-commit|pre-push/i;
 export function otherGitTrouble(raw: string, what: string, agent: string): GitTrouble | undefined {
   const text = raw.trim();
   if (!text) return undefined;
-  const line = (text.split('\n').find((l) => l.trim()) ?? text).trim().replace(/^(fatal|error|remote): /i, '');
+  const line = (text.split('\n').find((l) => l.trim()) ?? text).trim().replace(/^(fatal|error|remote): /i, '').replace(/[.!]+$/, '');
   const said = line.length > REASON_CHARS ? `${line.slice(0, REASON_CHARS - 1)}…` : line;
   const explain = HOOK.test(text)
     ? `A check in this project (a git hook) stopped it: “${said}”. ${agent} can find out what the check needs, fix it and try again.`
