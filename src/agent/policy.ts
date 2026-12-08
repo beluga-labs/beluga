@@ -1,9 +1,10 @@
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { isOwnImageFile } from '../core/attachments.js';
-import { isDotenvPath, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
+import { isOwnImageFile, isProofImageFile } from '../core/attachments.js';
+import { isDotenvPath, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
+import { withoutSearchPatterns } from './search-pattern.js';
 import { SourceSchema } from '../shared/view-spec.js';
 import { type ScriptPlan, planScript } from '../core/views/scripts.js';
 import { SYNC_MAIN_REASON, type SyncScope, isSyncMainCommand } from './sync-main.js';
@@ -101,10 +102,16 @@ const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(d
 
 const mentions = (re: RegExp, command: string): boolean => re.test(command) || re.test(command.replace(/['"\\]/g, ''));
 const mentionsCredential = (command: string): boolean => mentions(CREDENTIAL_IN_COMMAND, command) || mentions(BELUGA_FILE_IN_COMMAND, command);
+const mentionsAny = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) || mentionsCredential(command);
+/** What a command reads: a search's pattern (`git grep npmrc`) is text it looks for, not a file (search-pattern.ts). */
+const readText = (command: string): string => (mentionsAny(command) ? (withoutSearchPatterns(command) ?? command) : command);
 /** True when a shell command touches secrets, also through quoting tricks like `".e"nv` or `\.env`. */
-export const mentionsSecret = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) || mentionsCredential(command);
+export const mentionsSecret = (command: string): boolean => mentionsAny(readText(command));
 /** The only secret a shell command touches is a .env file. */
-export const mentionsOnlyDotenv = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) && !mentionsCredential(command);
+export const mentionsOnlyDotenv = (command: string): boolean => {
+  const text = readText(command);
+  return mentions(DOTENV_IN_COMMAND, text) && !mentionsCredential(text);
+};
 /**
  * A shell command your own Claude may run once you say yes: it names a .env file or a credential
  * store (often only a word in a grep pattern), never Beluga's own private files.
@@ -626,6 +633,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     const target = resolveTarget(ctx.cwd, input[readField]);
     // An image you attached, read by your own run: one file right in the attachments folder, where it really is.
     if (toolName === 'Read' && ctx.yourRun && isOwnImageFile(target)) return 'allow';
+    // A task's proof screenshot, as Beluga keeps it (~/.beluga/proof): your own runs (a plan checking a task) read it.
+    if (toolName === 'Read' && ctx.yourRun && isProofImageFile(target)) return 'allow';
     // A secret a friend approved sending you (BLG-209) is your user's file now: your own Claude may read it, once you say so.
     if (ctx.dotenv && isReceivedTaskFile(target) && !namesOf(toolName, input).some(isSecretPath)) return 'ask';
     const real = realOf(target);
@@ -724,6 +733,11 @@ export const OUTSIDE_REASON =
   'Beluga blocked this: that file is outside the shared folders this request may write to. ' +
   "Don't try another way to write it. Write inside the working folder (or the scratch folder), or ask the machine owner in chat to save it where they want it.";
 
+/** A read of Beluga's own folder that holds no credential (Ratel B1): say where it is, not "credential files". */
+export const BELUGA_FOLDER_REASON =
+  "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), outside the shared folders this request may read. " +
+  "Don't try another way to read it. A task's proof images there can be read by your own runs; for anything else, ask the machine owner in chat.";
+
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? SYNC_MAIN_REASON : ASK_ONLY_REASON;
@@ -731,6 +745,13 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
   if (writeField) {
     const target = resolveTarget(ctx.cwd, input[writeField]);
     if (!secretAt(target) && ctx.scope !== 'full' && !ctx.roots.some((r) => within(r, target))) return OUTSIDE_REASON;
+  }
+  const readField = READ_TOOLS[toolName];
+  if (readField) {
+    const target = resolveTarget(ctx.cwd, input[readField]);
+    const real = realOf(target);
+    const names = namesOf(toolName, input);
+    if (!names.some(isSecretPath) && [target, real].some(isOnlyBelugaPrivate) && ![target, real].some((p) => isSecretPath(p) && !isOnlyBelugaPrivate(p))) return BELUGA_FOLDER_REASON;
   }
   return DENY_REASON;
 }
