@@ -4,6 +4,7 @@ import { isOwnImageFile, isProofImageFile } from '../core/attachments.js';
 import { isDotenvPath, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
+import { withoutSearchPatterns } from './search-pattern.js';
 import { SourceSchema } from '../shared/view-spec.js';
 import { type ScriptPlan, planScript } from '../core/views/scripts.js';
 import { SYNC_MAIN_REASON, type SyncScope, isSyncMainCommand } from './sync-main.js';
@@ -101,10 +102,16 @@ const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(d
 
 const mentions = (re: RegExp, command: string): boolean => re.test(command) || re.test(command.replace(/['"\\]/g, ''));
 const mentionsCredential = (command: string): boolean => mentions(CREDENTIAL_IN_COMMAND, command) || mentions(BELUGA_FILE_IN_COMMAND, command);
+const mentionsAny = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) || mentionsCredential(command);
+/** What a command reads: a search's pattern (`git grep npmrc`) is text it looks for, not a file (search-pattern.ts). */
+const readText = (command: string): string => (mentionsAny(command) ? (withoutSearchPatterns(command) ?? command) : command);
 /** True when a shell command touches secrets, also through quoting tricks like `".e"nv` or `\.env`. */
-export const mentionsSecret = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) || mentionsCredential(command);
+export const mentionsSecret = (command: string): boolean => mentionsAny(readText(command));
 /** The only secret a shell command touches is a .env file. */
-export const mentionsOnlyDotenv = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) && !mentionsCredential(command);
+export const mentionsOnlyDotenv = (command: string): boolean => {
+  const text = readText(command);
+  return mentions(DOTENV_IN_COMMAND, text) && !mentionsCredential(text);
+};
 
 /** 'secret': your own Claude wants a .env file; you're asked even when nothing else asks (see AgentRunInput.canUseSecret). */
 export type Decision = 'allow' | 'deny' | 'ask' | 'secret';
