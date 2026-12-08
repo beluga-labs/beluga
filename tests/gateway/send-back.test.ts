@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SEND_FILE_IN_TASK, filesOutside, readResultFiles, taskPrompt } from '../../src/core/gateway/result.js';
+import { SEND_FILE_IN_TASK, describeForClaude, filesOutside, readResultFiles, taskPrompt } from '../../src/core/gateway/result.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type Node, node, task } from './helpers.js';
 
@@ -108,6 +108,57 @@ describe('a friend asks for files', () => {
     bob.approvals.find((p) => p.kind === 'tool')!.answer('no');
     await settle(() => task(kay, t.id)?.state === 'done');
     expect(task(kay, t.id)?.result?.files).toEqual([]);
-    expect(task(bob, t.id)?.result?.problems).toContain('file not sent: notes.md (outside the folder the task ran in)');
+    // The requester hears it too (BLG-1228), and why: the owner said no, not "outside the folder".
+    expect(task(bob, t.id)?.result?.problems).toContain("file not sent: notes.md (sbB2 didn't allow it)");
+    expect(task(kay, t.id)?.result?.problems).toContain("file not sent: notes.md (sbB2 didn't allow it)");
+    expect(describeForClaude(task(kay, t.id)!)).toContain("problems:\n- file not sent: notes.md (sbB2 didn't allow it)");
+  }, 60_000);
+});
+
+describe('a request nobody answers (BLG-1227)', () => {
+  let net: Crowd;
+  beforeAll(async () => {
+    net = await crowd();
+  }, 30_000);
+  afterAll(async () => {
+    await net?.close();
+  });
+
+  it('says nobody answered in time, and a real no still says declined', async () => {
+    const kay = await node(net, 'sbC1');
+    const bob = await node(net, 'sbC2');
+    await befriend(kay.person, bob.person);
+    kay.trust(bob.id, 'trusted');
+    const quiet = kay.gw.ask({ person: 'sbC2', ask: 'send me the report', by: 'agent' });
+    await settle(() => bob.approvals.length === 1);
+    bob.approvals[0]!.expire();
+    await settle(() => task(kay, quiet.id)?.state === 'failed');
+    expect(task(kay, quiet.id)?.result?.summary).toBe("sbC2 didn't answer in time. Nobody declined it: ask again when sbC2 is around");
+
+    const no = kay.gw.ask({ person: 'sbC2', ask: 'send me the other report', by: 'agent' });
+    await settle(() => bob.approvals.length === 2);
+    bob.approvals[1]!.answer('no');
+    await settle(() => task(kay, no.id)?.state === 'declined');
+    expect(task(kay, no.id)?.result?.summary).toBe('sbC2 declined');
+  }, 60_000);
+});
+
+describe('finding a friend by name (BLG-1229)', () => {
+  let net: Crowd;
+  beforeAll(async () => {
+    net = await crowd();
+  }, 30_000);
+  afterAll(async () => {
+    await net?.close();
+  });
+
+  it('"safaleventd1" finds the friend who goes by "Safa Levent D1"', async () => {
+    const kay = await node(net, 'sbD1');
+    const safa = await node(net, 'Safa Levent D1');
+    await befriend(kay.person, safa.person);
+    kay.trust(safa.id, 'trusted');
+    const t = kay.gw.ask({ person: 'safaleventd1', ask: 'send me the report', by: 'agent' });
+    expect(t.peerName).toBe('Safa Levent D1');
+    expect(() => kay.gw.ask({ person: 'nobodyd1', ask: 'hi', by: 'agent' })).toThrow('Nobody called "nobodyd1"');
   }, 60_000);
 });

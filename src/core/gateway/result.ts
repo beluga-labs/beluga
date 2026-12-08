@@ -213,6 +213,7 @@ export function describeForClaude(task: TaskView): string {
   const body: string[] = [`status: ${r.status}`, ...(r.agent ? [`answered by: ${agentLabel(r.agent, who, false, { model: true })}`] : []), `summary:\n${r.summary}`];
   if (r.data !== undefined) body.push(`data (JSON):\n${JSON.stringify(r.data, null, 2).slice(0, MAX_DATA_CHARS)}`);
   if (r.valid === false && r.problems?.length) body.push(`the data does not match what you asked for: ${r.problems.join('; ')}`);
+  else if (r.problems?.length) body.push(`problems:\n${r.problems.map((p) => `- ${p}`).join('\n')}`);
   if (r.files.length) body.push(`files (saved on this computer):\n${r.files.map((f) => `- ${f.path ? `${f.path}${f.image ? ' (an image: you can Read it to look at it)' : ''}` : `${f.name} (not received)`}`).join('\n')}`);
   // Said outside the data block: Beluga itself (not their Mac's words) says the owner approved it.
   const secret = task.kind === 'file' && r.status === 'done' && r.secret
