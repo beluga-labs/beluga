@@ -50,14 +50,14 @@ describe('the board', () => {
   it('gives fixed points per unit of work, and places people by them', () => {
     const rows = boardRows(view, 'week', NOW);
     const by = Object.fromEntries(rows.map((r) => [r.person.name, r]));
-    // 1 point per 500 characters, per PR, per 20 agent minutes.
-    // mia: 1 + 0 + 6; bob: 4.8 + 4 + 1.5; kay: 2 + 2 + 3.
-    expect(by.mia!.points).toBeCloseTo(7);
-    expect(by.bob!.points).toBeCloseTo(10.3);
-    expect(by.kay!.points).toBeCloseTo(7);
-    expect(by.bob!.parts).toEqual({ chars: 4.8, prs: 4, agentMs: 1.5 });
+    // 1 point per 250 characters, 10 per PR, 1 per 20 agent minutes.
+    // bob: 9.6 + 40 + 1.5; kay: 4 + 20 + 3; mia: 2 + 0 + 6.
+    expect(by.bob!.points).toBeCloseTo(51.1);
+    expect(by.kay!.points).toBeCloseTo(27);
+    expect(by.mia!.points).toBeCloseTo(8);
+    expect(by.bob!.parts).toEqual({ chars: 9.6, prs: 40, agentMs: 1.5 });
     expect(rows.map((r) => r.person.name)).toEqual(['bob', 'kay', 'mia', 'ata']);
-    expect(rows.map((r) => r.place)).toEqual([1, 2, 2, 4]);
+    expect(rows.map((r) => r.place)).toEqual([1, 2, 3, 4]);
     expect(by.ata!.waiting).toBe(true);
   });
 
@@ -69,11 +69,9 @@ describe('the board', () => {
     expect(after.parts).toEqual(mine.parts);
   });
 
-  it('counts up to 30 points a number a day, and sums the days in the range', () => {
-    const days = { [day(0)]: [1_000_000, 100, 86_400_000] as const, [day(1)]: [500, 1, 1_200_000] as const, [day(20)]: [5000, 5, 0] as const };
-    expect(pointsOf(days, 'week', NOW)).toEqual({ chars: 31, prs: 31, agentMs: 31 });
-    expect(pointsOf(days, 'month', NOW)).toEqual({ chars: 41, prs: 36, agentMs: 31 });
-    expect(pointsOf(undefined, 'week', NOW)).toEqual({ chars: 0, prs: 0, agentMs: 0 });
+  it('has no limit: more work is always more points', () => {
+    expect(pointsOf({ chars: 1_000_000, prs: 100, agentMs: 86_400_000 })).toEqual({ chars: 4000, prs: 1000, agentMs: 72 });
+    expect(pointsOf({ chars: 0, prs: 0, agentMs: 0 })).toEqual({ chars: 0, prs: 0, agentMs: 0 });
   });
 
   it('shares a place between people level on points', () => {

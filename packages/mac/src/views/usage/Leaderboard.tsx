@@ -6,7 +6,7 @@ import { useApi } from '../../lib/beluga.js';
 import { useClock } from '../../lib/window-active.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { openNet } from '../../network/net-sheets.js';
-import { BOARD_WORDS, type BoardRow, type BoardWords, DAY_CAP, FIGURES_SHOWN, type Race, STANDINGS_SHOWN, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
+import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, type Race, STANDINGS_SHOWN, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
 import { Card, Chapter } from './parts.js';
 import { duration } from './stats-model.js';
 import { usePicked } from './use-stats.js';
@@ -147,7 +147,9 @@ function Legend() {
           {BOARD_DEFS[m].label}
         </span>
       ))}
-      <span className={s.legendNote}>1 point per 500 characters, per pull request, or per 20 agent minutes · up to {DAY_CAP} a number a day</span>
+      <span className={s.legendNote}>
+        1 point per {POINT_RULES.chars.per} characters or per {POINT_RULES.agentMs.per / 60_000} agent minutes · {POINT_RULES.prs.points} points per pull request
+      </span>
     </p>
   );
 }
