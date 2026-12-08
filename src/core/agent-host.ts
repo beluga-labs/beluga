@@ -2094,13 +2094,16 @@ export class AgentHost {
   private async authorizeSecret(toolName: string, input: Record<string, unknown>, channel = 'room', cwd?: string, external?: string): Promise<boolean> {
     const access = this.deps.dotenvAccess;
     const command = typeof input.command === 'string' ? input.command : undefined;
-    // A command naming a credential store (keys, cloud logins, tokens): asked each time, once, whatever was allowed for .env files.
+    const project = access?.project(cwd);
+    // A command naming a credential store (keys, cloud logins, tokens): its own Always, apart from .env files'.
     if (command !== undefined && !mentionsOnlyDotenv(command)) {
-      const answer = await this.pose('secret', 'Your agent wants to run a command that names a credential file', command, external, channel, { once: true });
+      if (access?.allowed(cwd, 'keys')) return true;
+      const answer = await this.pose('secret', `Your agent wants to run a command that names a credential file${project ? ` in ${project}` : ''}`, command, external, channel, project ? { project } : {});
+      if (answer === 'project' && project) access?.allow(cwd, 'project', 'keys');
+      if (answer === 'always') access?.allow(cwd, 'everywhere', 'keys');
       return answer !== 'no';
     }
     if (access?.allowed(cwd)) return true;
-    const project = access?.project(cwd);
     const file = ['file_path', 'notebook_path', 'path'].map((k) => input[k]).find((v): v is string => typeof v === 'string');
     const verb = command ? 'run a command that reads' : READS_FILE.has(toolName) ? 'read' : 'change';
     const what = command ? 'a .env file' : path.basename(file ?? '.env');

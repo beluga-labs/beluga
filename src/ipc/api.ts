@@ -515,7 +515,7 @@ export const API = {
   'env.get': args(opt(id)),
   'env.set': args(opt(id), EnvRows, opt(bool)),
   // Your own Claude reads .env files without asking (false: it asks again), in a project or (none) everywhere.
-  'env.claudeDotenv': args(opt(id), bool),
+  'env.claudeDotenv': args(opt(id), bool, opt(z.enum(['dotenv', 'keys']))),
   // Connect to the database a view would use there (a project, or none: yours) → { ok, from } or { ok: false, message } (never a value).
   'env.testDatabase': args(opt(id)),
   // Copy a project's main folder .env values into its own variables (kept even if the file goes) → how many were added.

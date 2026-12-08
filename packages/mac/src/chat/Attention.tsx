@@ -70,14 +70,14 @@ function Approvals({ channel }: { channel?: string }) {
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
       {first.detail ? <pre className={`${s.detail} selectable`}>{first.detail}</pre> : null}
-      {first.kind === 'secret' && !first.once ? (
-        // A .env file: once, always for this project, or always (Settings › Environment takes it back).
+      {first.kind === 'secret' ? (
+        // A .env file, or a command naming a credential file: once, always for this project, or always (Settings › Environment takes it back).
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
             Allow once
           </Button>
           {first.project ? (
-            <Tip label="Your agent reads this project’s .env files without asking. Change it in Settings › Environment.">
+            <Tip label="Your agent does this in this project without asking. Change it in Settings › Environment.">
               <Button size="small" onClick={() => void api.host.answerApproval('project', first.id)}>Always for {first.project}</Button>
             </Tip>
           ) : null}
