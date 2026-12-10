@@ -18,7 +18,7 @@ import { useApi, useApp } from '../lib/beluga.js';
 import s from './picker.module.css';
 import { knownOr } from '@beluga/shared/known-or.js';
 import { type SubscriptionView, cantRun, subscriptionViews } from '../lib/subscriptions.js';
-import { hasSubscriptions, subscriptionIn } from '@beluga/shared/subscriptions.js';
+import { hasSubscriptions, projectSubscription, subscriptionIn } from '@beluga/shared/subscriptions.js';
 
 type Api = ReturnType<typeof useApi>;
 type Prefs = AppState['prefs'];
@@ -296,8 +296,11 @@ function SubscriptionPick({ channel, runtime }: { channel: string; runtime: stri
     const { id, from } = subscriptionIn(st, channel, runtime);
     return from === 'chat' ? id : undefined;
   });
+  // What it follows with no pick: its project's own, else yours.
+  const ofProject = useApp((st) => projectSubscription(st.prefs.subscriptions, runtime, st.projects.find((p) => p.workspaces.some((w) => `ws:${w.id}` === channel))?.id));
   const list = subscriptionViews({ prefs, subscriptionState: states }, runtime);
-  const followed = list.find((sub) => sub.isDefault);
+  const projects = list.find((sub) => sub.id === ofProject);
+  const followed = projects ?? list.find((sub) => sub.isDefault);
   if (list.length < 2 || !followed || !hasSubscriptions(runtime)) return null;
   const now = Date.now();
   const pill = (sub: SubscriptionView, follows: boolean) => {
@@ -312,7 +315,7 @@ function SubscriptionPick({ channel, runtime }: { channel: string; runtime: stri
         title={sub.state.signedIn === false ? 'Not signed in: Settings › Agent › Subscriptions' : cantRun(sub, now) ? 'At its usage limit' : undefined}
         onClick={() => void api.subscriptions.pick(channel, runtime, follows ? null : sub.id)}
       >
-        {follows ? 'Default: ' : ''}
+        {follows ? (projects ? 'Project: ' : 'Default: ') : ''}
         <span translate="no">{sub.name}</span>
         {cantRun(sub, now) ? <span className={s.subOff} aria-hidden /> : null}
       </button>
@@ -322,7 +325,7 @@ function SubscriptionPick({ channel, runtime }: { channel: string; runtime: stri
     <div className={s.thinking}>
       <div className={s.thinkingHead}>
         <span className={s.thinkingLabel}>Subscription</span>
-        <span className={s.thinkingDetail}>{picked ? 'Picked for this chat' : 'Your default for this agent'}</span>
+        <span className={s.thinkingDetail}>{picked ? 'Picked for this chat' : projects ? 'This project’s default' : 'Your default for this agent'}</span>
       </div>
       <div className={s.subs} role="radiogroup" aria-label="Subscription">
         {pill(followed, true)}

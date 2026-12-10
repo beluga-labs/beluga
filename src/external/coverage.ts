@@ -326,6 +326,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'subscriptions.rename': { refused: SUBSCRIPTIONS },
   'subscriptions.signIn': { refused: SUBSCRIPTIONS },
   'subscriptions.setDefault': { refused: SUBSCRIPTIONS },
+  'subscriptions.setProject': { refused: SUBSCRIPTIONS },
   'subscriptions.remove': { refused: SUBSCRIPTIONS },
   'subscriptions.pick': { refused: SUBSCRIPTIONS },
   'subscriptions.check': { refused: SUBSCRIPTIONS },

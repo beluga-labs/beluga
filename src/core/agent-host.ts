@@ -20,7 +20,7 @@ import { type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
 import { type Approval, type Store, peerName, viaName, viaRequester } from './store.js';
 import { type ExternalLookup, externalRequester, isExternalRequester, requesterTrust, type RequesterTrust, trustOf, type TrustLevel } from './trust.js';
-import type { WorkspaceController } from './workspace-controller.js';
+import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
 import { BeforeRuns } from './before-run.js';
@@ -97,7 +97,7 @@ export interface AgentHostDeps {
   /** Stop the test runs a worktree's Claude started and left behind (see workspaces/test-procs.ts). */
   readonly stopTests?: (dir: string) => Promise<unknown>;
   /** A short worktree name for a task (a small model names it). */
-  readonly nameTask?: (prompt: string, rule?: string) => Promise<string>;
+  readonly nameTask?: NameTask;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
   /** Guests invited into one project only (not the whole room). */
@@ -600,7 +600,7 @@ export class AgentHost {
       const answer = await this.ask('request', `${requesterName}'s request wants to continue in a new worktree`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined moving to a new worktree. Stay read-only here and say so.';
     }
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule) => this.deps.nameTask?.(p, rule) ?? Promise.resolve('worktree'), { task, after: finished });
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished });
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything here; tell the user briefly.";
@@ -1629,7 +1629,7 @@ export class AgentHost {
       const callNotes = from === this.selfId ? this.deps.callNotes?.() : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forChannel?.(body.channel) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
+      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       const previewBrief = from === this.selfId && place && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // A plan's home conversation (a main folder's chat, often): the plan's tools.

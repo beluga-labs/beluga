@@ -17,7 +17,7 @@ export interface PickerState extends SubscribedState {
   /** Claude Code's own models (the 'claude' runtime's). */
   readonly models: readonly RuntimeModel[];
   readonly prefs: SubscribedState['prefs'] & { readonly model?: string };
-  readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly agent?: AgentRef; readonly model?: string; readonly subscription?: string }> }>;
+  readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly agent?: AgentRef; readonly model?: string; readonly subscription?: string; readonly projectId?: string }> }>;
 }
 
 export interface PickerModel extends RuntimeModel {

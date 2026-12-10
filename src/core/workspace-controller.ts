@@ -45,7 +45,8 @@ import { nothingAhead, pendingWorktree, withAhead } from './optimistic.js';
 
 /** What adding a folder did: the project it added, how many a watched folder holds, or why it couldn't. */
 /** Names a new worktree from what it's for, following your rule for names when there is one (BLG-1230). */
-export type NameTask = (prompt: string, rule?: string) => Promise<string>;
+/** `project`: its id, for its subscription. */
+export type NameTask = (prompt: string, rule?: string, project?: string) => Promise<string>;
 
 export interface AddResult {
   readonly project?: { readonly id: string; readonly name: string };
@@ -71,7 +72,7 @@ export interface ControllerDeps {
   /** `shown`: the message is in the conversation already under this request id (see showAsk). */
   readonly askClaude: (prompt: string, channel: string, opts?: { readonly echo?: boolean | string; readonly shown?: string; readonly terminal?: boolean }) => void;
   /** Generate a title from recent chat content with a separate side call. */
-  readonly titleChat?: (content: string) => Promise<string | undefined>;
+  readonly titleChat?: (content: string, channel?: string) => Promise<string | undefined>;
   /** Plan with Tasks in a conversation: an empty draft plan, written from what's said there next (throws where plans can't be made). */
   readonly planHere?: (channel: string) => void;
   /** Draw your first message in a conversation that isn't there yet (a worktree being made) → its request id. */
@@ -1113,7 +1114,7 @@ export class WorkspaceController {
     if (fresh && !fresh.saved && !(await this.importSessionTranscript(ws)) && this.onlyImported(channel)) this.loaded.delete(channel);
     const content = recentChatContent(this.deps.store.getState().log, channel);
     if (!content) throw new Error('This chat has no content for a title');
-    const generated = await this.deps.titleChat?.(content);
+    const generated = await this.deps.titleChat?.(content, channel);
     const title = generated ? cleanPlanTitle(generated) : undefined;
     if (!title || !/[\p{L}\p{N}]/u.test(title)) throw new Error('Cannot generate a usable chat title. Try again.');
     return this.rename(id, title);
@@ -1174,7 +1175,7 @@ export class WorkspaceController {
     // Started from a new worktree's page (not the phone, a tool or a plan): its mode was this one's alone.
     if (!opts.quiet) resetDraftMode(this.deps.store);
     const named = opts.name?.trim();
-    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId)).catch(() => undefined);
+    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
     const id = this.freeId(opts.id);
     const channel = `${WS_PREFIX}${id}`;
     // Your message shows at once on its page while git makes the folder (BLG-531); Claude gets it when that's done.
@@ -1267,7 +1268,7 @@ export class WorkspaceController {
     const task = opts.task?.trim();
     const asked = [...this.deps.store.getState().log].reverse().find((l) => l.channel === from && l.type === 'chat' && l.from === this.deps.selfId());
     const about = task || (asked?.type === 'chat' ? asked.text : '') || source.name;
-    const proper = opts.name?.trim() ? undefined : nameTask(about, this.worktreeNameRule(source.projectId)).catch(() => undefined);
+    const proper = opts.name?.trim() ? undefined : nameTask(about, this.worktreeNameRule(source.projectId), source.projectId).catch(() => undefined);
     const name = opts.name?.trim() || slugify(about);
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
@@ -2108,7 +2109,7 @@ export class WorkspaceController {
   private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string } & OwnPick): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
     const named = opts.name?.trim();
-    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId)).catch(() => undefined);
+    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
     const quick = named || (text ? slugify(text) : 'task');
     const ws = await this.act("Couldn't start the task", () => this.deps.manager.createTurnTask(projectId, quick, opts.base, { id: this.freeId(opts.id), ...(opts.agent ? { agent: opts.agent } : {}) }), undefined, { later: true });
     if (!ws) return undefined;

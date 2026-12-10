@@ -19,14 +19,14 @@ describe('subscriptions of one provider', () => {
   it('a chat uses its own pick, else the default, and says which; a pick that is gone is the default', () => {
     const s = setDefaultSubscription(two, 'claude', 'sub-aaaaaaaa');
     expect(chosenSubscription(s, 'claude')).toEqual({ id: 'sub-aaaaaaaa', from: 'default' });
-    expect(chosenSubscription(s, 'claude', stateKey('claude', 'sub-bbbbbbbb'))).toEqual({ id: 'sub-bbbbbbbb', from: 'chat' });
-    expect(chosenSubscription(s, 'claude', stateKey('claude', MAIN_SUBSCRIPTION))).toEqual({ id: MAIN_SUBSCRIPTION, from: 'chat' });
-    expect(chosenSubscription(removeSubscription(s, 'claude', 'sub-bbbbbbbb'), 'claude', stateKey('claude', 'sub-bbbbbbbb'))).toEqual({ id: 'sub-aaaaaaaa', from: 'default' });
+    expect(chosenSubscription(s, 'claude', { picked: stateKey('claude', 'sub-bbbbbbbb') })).toEqual({ id: 'sub-bbbbbbbb', from: 'chat' });
+    expect(chosenSubscription(s, 'claude', { picked: stateKey('claude', MAIN_SUBSCRIPTION) })).toEqual({ id: MAIN_SUBSCRIPTION, from: 'chat' });
+    expect(chosenSubscription(removeSubscription(s, 'claude', 'sub-bbbbbbbb'), 'claude', { picked: stateKey('claude', 'sub-bbbbbbbb') })).toEqual({ id: 'sub-aaaaaaaa', from: 'default' });
   });
 
   it('a pick is one provider’s: the chat on another agent follows that one’s default', () => {
     const s = setDefaultSubscription(addSubscription(two, 'codex', 'sub-cccccccc', 'Work'), 'codex', 'sub-cccccccc');
-    expect(chosenSubscription(s, 'codex', stateKey('claude', MAIN_SUBSCRIPTION))).toEqual({ id: 'sub-cccccccc', from: 'default' });
+    expect(chosenSubscription(s, 'codex', { picked: stateKey('claude', MAIN_SUBSCRIPTION) })).toEqual({ id: 'sub-cccccccc', from: 'default' });
   });
 
   it('removing the default one gives the default back to the first; the first is never removed', () => {

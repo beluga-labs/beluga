@@ -17,6 +17,8 @@ export const SUBSCRIPTIONS_API = {
   'subscriptions.signIn': { args: z.tuple([runtime, SubscriptionId]) },
   // What conversations with no pick of their own run on.
   'subscriptions.setDefault': { args: z.tuple([runtime, SubscriptionId]) },
+  // What a project's conversations with no pick of their own run on (null: not set, the default). Kept on this computer.
+  'subscriptions.setProject': { args: z.tuple([runtime, z.string().min(1).max(200), SubscriptionId.nullish()]) },
   // Signed out here and forgotten; the conversations stay.
   'subscriptions.remove': { args: z.tuple([runtime, SubscriptionId]) },
   // One conversation's own (null: the default; nullish, as a null arrives over the socket), from its next message.

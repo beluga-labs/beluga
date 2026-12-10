@@ -176,7 +176,7 @@ function places(session: Session): SentinelPlaces | undefined {
       return ws ? { channel: `ws:${ws.id}`, workspaceId: ws.id } : undefined;
     },
     worktree: async (projectId, name) => {
-      const ws = await ctl.startWorktree(projectId, '', (p, rule) => session.nameTask(p, rule), { quiet: true, name });
+      const ws = await ctl.startWorktree(projectId, '', (p, rule, project) => session.nameTask(p, rule, project), { quiet: true, name });
       return ws ? { channel: `ws:${ws.id}`, workspaceId: ws.id } : undefined;
     },
     macChat: (run) => {

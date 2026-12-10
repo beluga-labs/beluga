@@ -377,6 +377,7 @@ export const PHONE: Record<Method, Side> = {
   'subscriptions.rename': 'mac',
   'subscriptions.signIn': 'mac',
   'subscriptions.setDefault': 'mac',
+  'subscriptions.setProject': 'mac',
   'subscriptions.remove': 'mac',
   'subscriptions.pick': 'mac',
   'subscriptions.check': 'mac',

@@ -11,6 +11,7 @@ export const SUBSCRIPTIONS_HANDLERS = {
   'subscriptions.rename': (s, runtime, id, name) => s.subscriptions.rename(runtime, id, name),
   'subscriptions.signIn': (s, runtime, id) => s.subscriptions.signIn(runtime, id),
   'subscriptions.setDefault': (s, runtime, id) => s.subscriptions.setDefault(runtime, id),
+  'subscriptions.setProject': (s, runtime, project, id) => s.subscriptions.setProject(runtime, project, id),
   'subscriptions.remove': (s, runtime, id) => s.subscriptions.remove(runtime, id),
   'subscriptions.pick': (s, channel, runtime, id) => s.subscriptions.pick(channel, runtime, id),
   'subscriptions.check': (s) => s.subscriptions.check(),
