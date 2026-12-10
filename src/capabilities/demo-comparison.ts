@@ -32,10 +32,23 @@ const SEARCHES: ReadonlyArray<readonly [string, string]> = [
   ['remove sentinel', 'beluga:beluga_sentinel/sentinel_remove'],
 ];
 
-function demoAsks(now: number): Ask[] {
+/** Enough of them, and each found: the comparison is past its bar, and Beluga proposes the switch. */
+const READY_DAYS = 14;
+const READY: typeof MESSAGES = [
+  ['linear list issues', 'mcp:linear/list_issues'],
+  ['linear get issue', 'mcp:linear/get_issue'],
+  ['context7 query docs', 'mcp:context7/query_docs'],
+  ['gmail search threads', 'mcp:Gmail/search_threads'],
+  ['gmail create draft', 'mcp:Gmail/create_draft'],
+  ['github search code', 'mcp:github/search_code'],
+  ['github create issue', 'mcp:github/create_issue'],
+  ['sentinel remove', 'beluga:beluga_sentinel/sentinel_remove'],
+];
+
+function demoAsks(now: number, ready: boolean): Ask[] {
   const asks: Ask[] = [];
-  for (let day = DAYS; day > 0; day--) {
-    for (const [i, [words, ...used]] of MESSAGES.entries()) {
+  for (let day = ready ? READY_DAYS : DAYS; day > 0; day--) {
+    for (const [i, [words, ...used]] of (ready ? READY : MESSAGES).entries()) {
       const at = now - day * DAY + i * 600_000;
       const reader = new AskReader({ runtime: i % 3 ? 'claude' : 'codex', project: '/demo/bob-api' });
       reader.take({ type: 'said', at, words });
@@ -52,7 +65,7 @@ function demoAsks(now: number): Ask[] {
   return asks;
 }
 
-export function demoComparison(deps: Pick<ComparisonDeps, 'on'> & { readonly catalog: () => Promise<ComparedCatalog | undefined>; readonly decision: () => DecisionModel | undefined }): SilentComparison {
+export function demoComparison(deps: Pick<ComparisonDeps, 'on'> & { readonly catalog: () => Promise<ComparedCatalog | undefined>; readonly decision: () => DecisionModel | undefined; readonly ready: () => boolean }): SilentComparison {
   const now = Date.now();
   return new SilentComparison({
     on: deps.on,
@@ -60,7 +73,7 @@ export function demoComparison(deps: Pick<ComparisonDeps, 'on'> & { readonly cat
     ranker: new CapabilityRanker({ semantic: () => BY_LETTERS, failed: () => undefined, decision: deps.decision }),
     decision: () => deps.decision()?.id,
     catalog: deps.catalog,
-    past: { read: async (keep) => demoAsks(now).forEach(keep), forget: () => undefined },
+    past: { read: async (keep) => demoAsks(now, deps.ready()).forEach(keep), forget: () => undefined },
   });
 }
 

@@ -363,6 +363,8 @@ export const SETTINGS: readonly Entry[] = [
   ...EXPERIMENTS.flatMap((id) => rows('experimental', EXPERIMENT_INFO[id].title, [[EXPERIMENT_INFO[id].title, EXPERIMENT_INFO[id].summary, `${id} experimental early ${EXPERIMENT_INFO[id].keywords}`]])),
   // Your own connections, once on: the search comparison.
   ...rows('experimental', EXPERIMENT_INFO.capabilities.title, [
+    ['Let your agents search', 'Your agents look for their tools and skills instead of starting with all of them.', 'switch proposal context tokens find call native tools hooks project opt out'],
+    ['Since you switched', 'The searches and calls of your agents, and how many led to nothing.', 'failed calls unused searches harm'],
     ['How well a search would do', 'Each search method against what your agents used.', 'compare ranking bm25 semantic hybrid top missed calls bar ready'],
     ['Local decision model', 'A model on this computer that puts the best matches in order.', 'llama.cpp llama-server rerank local model'],
   ]),

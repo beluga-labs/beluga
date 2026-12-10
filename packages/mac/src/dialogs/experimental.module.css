@@ -69,3 +69,26 @@
   margin-right: 8px;
   accent-color: var(--accent);
 }
+
+/* Beluga's proposal to let your agents search (SwitchSettings.tsx). */
+.proposal {
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--text-2);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.proposal p {
+  margin: 0 0 4px;
+}
+.proposalTitle {
+  margin-bottom: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+.proposalButtons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}

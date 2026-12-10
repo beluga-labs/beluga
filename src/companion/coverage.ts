@@ -400,6 +400,11 @@ export const PHONE: Record<Method, Side> = {
   'capabilities.removeSignIns': 'mac',
   'capabilities.comparison': 'mac',
   'capabilities.pickDecisionModel': 'mac',
+  // Your agents' search: the proposal is answered on the phone too (a NeedsYou card), the switch and its projects are settings.
+  'capabilities.searchSwitch': 'mac',
+  'capabilities.setSearch': 'mac',
+  'capabilities.setProjectSearch': 'mac',
+  'capabilities.answerSearch': 'phone',
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',

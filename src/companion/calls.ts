@@ -134,6 +134,8 @@ export const PhoneCalls = {
   'gateway.cancel': entry('gateway.cancel', done),
   'gateway.forget': entry('gateway.forget', done),
   'needs.dismiss': entry('needs.dismiss', done),
+  // 1.64 (BLG-17): yes or no to Beluga's proposal that your agents search for their tools.
+  'capabilities.answerSearch': entry('capabilities.answerSearch', done),
   'gateway.ask': entry('gateway.ask', done),
   'gateway.decide': entry('gateway.decide', done),
   'gateway.answer': entry('gateway.answer', done),

@@ -41,3 +41,9 @@ export function hasMoreServers(managed = managedSettings()): boolean {
     return false;
   }
 }
+
+/** The matchers of your Claude Code hooks that name MCP tools: they don't see a tool called through Beluga's search. */
+export function mcpHooks(places: ClaudePlaces): string[] {
+  const matchers = claudeSettings(places).flatMap((s) => Object.values(record(s.hooks)).flatMap((entries) => (Array.isArray(entries) ? entries : []).map((e) => record(e).matcher)));
+  return [...new Set(matchers.filter((m): m is string => typeof m === 'string' && m.includes('mcp__')))];
+}

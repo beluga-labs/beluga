@@ -32,6 +32,7 @@ Some features keep records that are not part of usage statistics. Beluga never s
 
 - **Which tools and skills your agents use** (Usage › Your tools and skills): names, times and sizes. No text.
 - **The search comparison** (Settings › Experimental › Your own connections, off by default): while it's on, Beluga keeps your messages that led to a tool or a skill, and the words your agents searched with, to measure how well a search would have found them. Secrets are taken out first. It keeps them for 30 days in one file that only you can read. Turning the experiment off deletes it. The search runs on your computer: the only thing it gets from the internet is its own files, once.
+- **Searches since you let your agents search** (the same place): how many searches and calls there were, and how many led to nothing. Only counts, no text. The search runs on your computer. A call goes from Beluga to the MCP server, with the sign-in you gave Beluga.
 
 ## Why
 

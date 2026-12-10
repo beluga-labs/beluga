@@ -5,12 +5,14 @@ import { claudeHome, codexHome } from '../core/claude-code/launch.js';
 import { belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
 import type { Store } from '../core/store.js';
-import type { CapabilityReport, ReportDays } from '../shared/capabilities.js';
-import type { ComparisonView } from '../shared/capability-compare.js';
+import type { CapabilityReport, ConnectionRow, ReportDays } from '../shared/capabilities.js';
+import type { SearchSwitchView } from '../shared/capability-switch.js';
+import type { ComparedMethod, ComparisonView } from '../shared/capability-compare.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { Project } from '../workspaces/types.js';
 import { claudeServers } from './adapters/claude-servers.js';
-import { hasMoreServers } from './adapters/claude-settings.js';
+import { hasMoreServers, mcpHooks } from './adapters/claude-settings.js';
+import { fold } from './domain/capability.js';
 import { codexConfigAt, codexLoading } from './adapters/codex-loading.js';
 import { connectorLinks } from './adapters/connector-link.js';
 import { knownServers } from './adapters/known-servers.js';
@@ -43,10 +45,10 @@ import { CapabilityRanker, type RankMethod } from './ranker.js';
 import { CapabilityRecorder } from './recorder.js';
 import { CapabilityReporter } from './reporter.js';
 import { SWITCH_FILE, SwitchFile } from './adapters/switch-file.js';
-import { type ComparedMethod } from '../shared/capability-compare.js';
 import { ADAPTIVE } from './domain/compare.js';
 import { AgentSearch, type RunSearch } from './searching.js';
 import { CapabilitySwitch } from './switch.js';
+import { Switching } from './switching.js';
 import { SignIns } from './sign-ins.js';
 import { experimentOn, ranksByMeaning } from '../shared/experiments.js';
 
@@ -59,7 +61,7 @@ interface Capabilities {
   readonly comparison: SilentComparison;
   readonly meaning: () => ComparisonView['meaning'];
   readonly search: RunSearch;
-  readonly choice: CapabilitySwitch;
+  readonly switching: Switching;
 }
 const running = new WeakMap<object, Capabilities>();
 
@@ -72,6 +74,13 @@ export const capabilityUsesOf = (session: object): RunUses | undefined => runnin
 
 /** The search for a run of this session; none where no daemon runs it. */
 export const runSearchOf = (session: object): RunSearch | undefined => running.get(session)?.search;
+
+/** Whether your agents work through the search, and Beluga's proposal to (Settings › Experimental). */
+export function switchingOf(session: object): Switching {
+  const here = running.get(session);
+  if (!here) throw new Error('This switch lives in the Beluga desktop app (its daemon).');
+  return here.switching;
+}
 
 export function capabilityReportOf(session: object, days: ReportDays, fresh?: boolean): CapabilityReport {
   const here = running.get(session);
@@ -182,12 +191,14 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   const unfollow = host.store.subscribe(follow);
   const choice = new CapabilitySwitch(new SwitchFile(kept(SWITCH_FILE)));
   const search = agentSearch(host, { choice, own, ranker, best: () => comparison.view().best, projectOf });
+  const { switching, stop: stopSwitching } = switchingFor(host, { choice, own, comparison, report: () => reporter.report(REPORT_DAYS), hooks: () => mcpHooks({ vars: process.env }) });
+  void comparison.run().then(() => switching.look());
   // Servers take a while to start the first time: not while your first message waits.
   if (choice.choice.on) void own.catalog?.servers(folders().map((p) => p.root)).then((list) => own.catalog?.warm(list.filter((s) => !s.server.off))).catch(() => undefined);
   running.set(host.session, {
     own,
     search,
-    choice,
+    switching,
     comparison,
     meaning: () => (addonFor() ? feature.status() : { state: 'unsupported' }),
     recorder: new CapabilityRecorder({ log, servers, skills, projectOf, comparison }),
@@ -197,10 +208,11 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
       return reporter.report(days, fresh);
     },
   });
-  const timers = [setTimeout(() => void importer.run(), IMPORT_AFTER_MS), setInterval(() => void importer.run().then(() => comparison.run()), IMPORT_EVERY_MS)];
+  const timers = [setTimeout(() => void importer.run(), IMPORT_AFTER_MS), setInterval(() => void importer.run().then(() => comparison.run()).then(() => switching.look()).catch(() => undefined), IMPORT_EVERY_MS)];
   for (const t of timers) t.unref();
   return () => {
     for (const t of timers) clearTimeout(t);
+    stopSwitching();
     unfollow();
     importer.stop();
     comparison.close();
@@ -231,13 +243,15 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
     skills: async () => [],
     accounts: (url) => signIns.accounts(url),
   }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
-  const comparison = demoComparison({ on: capabilitiesOn(host), catalog: () => settledCatalog(own, undefined), decision: pickedDecisionModel(host.session) });
+  const comparison = demoComparison({ on: capabilitiesOn(host), catalog: () => settledCatalog(own, undefined), decision: pickedDecisionModel(host.session), ready: () => existsSync(path.join(home, 'search-ready')) });
   comparison.follow();
   const unfollow = host.store.subscribe(() => comparison.follow());
   const choice = new CapabilitySwitch(new SwitchFile(null));
   const search = agentSearch(host, { choice, own, ranker: new CapabilityRanker({ semantic: () => undefined, failed: () => undefined }), best: () => undefined, projectOf: () => undefined });
-  running.set(host.session, { own, search, choice, comparison, meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  const { switching, stop } = switchingFor(host, { choice, own, comparison, report: () => reporter.report(REPORT_DAYS), hooks: () => ['mcp__github__.*'] });
+  running.set(host.session, { own, search, switching, comparison, meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => {
+    stop();
     unfollow();
     comparison.close();
     own.close();
@@ -247,6 +261,45 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
 
 /** The method a search uses: the best of the comparison, without what it learned there. */
 const methodOf = (best: ComparedMethod | undefined): RankMethod => (best ? ((ADAPTIVE[best] ?? best) as RankMethod) : 'hybrid');
+
+const WHY: Readonly<Partial<Record<ConnectionRow['status'], SearchSwitchView['stays'][number]['why']>>> = { 'needs-auth': 'sign-in', failed: 'failed', starting: 'starting' };
+
+/** The days of use that say what your agents have now. */
+const REPORT_DAYS = 30;
+
+function switchingFor(host: Host, deps: { readonly choice: CapabilitySwitch; readonly own: OwnConnections; readonly comparison: SilentComparison; readonly report: () => CapabilityReport; readonly hooks: () => readonly string[] }): { readonly switching: Switching; readonly stop: () => void } {
+  const projects = (): Array<{ root: string; name: string }> => host.store.getState().projects.filter((p) => p.root).map((p) => ({ root: p.root, name: p.name }));
+  const switching = new Switching({
+    choice: deps.choice,
+    available: capabilitiesOn(host),
+    comparison: () => deps.comparison.view(),
+    projects,
+    setup: async () => {
+      const { rows } = await deps.own.view();
+      const here = rows.filter((r) => r.status !== 'off');
+      const reached = new Set(here.filter((r) => r.status === 'connected' || r.status === 'ready').flatMap((r) => [fold(r.name), fold(r.name.replace(/ \(.*\)$/, ''))]));
+      const stays = here.flatMap((r): SearchSwitchView['stays'] => {
+        const why = WHY[r.status];
+        return why ? [{ name: r.name, why }] : [];
+      });
+      // Only what goes away counts: a server that stays costs what it did, and a skill of Claude's own does too.
+      const gone = deps.report().rows.filter((r) => r.runtime === 'claude' && !r.off && r.setUp !== false && ((r.level === 'server' && reached.has(fold(r.label))) || r.level === 'skill'));
+      return { saves: gone.reduce((n, r) => n + (r.context?.tokens ?? 0), 0), stays, hooks: deps.hooks() };
+    },
+    show: (state) => host.store.dispatch({ type: 'search_switch', state }),
+  });
+  // Your own connections went on or off: the switch is there with them, or gone.
+  let on = capabilitiesOn(host)();
+  const look = (): void => void switching.look().catch(() => undefined);
+  const stop = host.store.subscribe(() => {
+    const now = capabilitiesOn(host)();
+    if (now === on) return;
+    on = now;
+    look();
+    void deps.comparison.run().then(look);
+  });
+  return { switching, stop };
+}
 
 function agentSearch(host: Host, deps: { readonly choice: CapabilitySwitch; readonly own: OwnConnections; readonly ranker: CapabilityRanker; readonly best: () => ComparedMethod | undefined; readonly projectOf: (cwd: string) => string | undefined }): AgentSearch {
   return new AgentSearch({

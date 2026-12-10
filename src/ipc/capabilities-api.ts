@@ -23,4 +23,13 @@ export const CAPABILITIES_API = {
   'capabilities.comparison': { args: z.tuple([]) },
   // Compare with this local model too ("<endpoint>/<model>", tried once first), or with none (null) → {error?}.
   'capabilities.pickDecisionModel': { args: z.tuple([z.object({ model: z.string().min(3).max(64).nullable() }).strict()]) },
+  // ---- Your agents find tools through Beluga's search (src/capabilities/switching.ts). Only a screen of yours may call these.
+  // Where the switch is, what the bar misses, what it saves and what stays as it is → SearchSwitchView.
+  'capabilities.searchSwitch': { args: z.tuple([]) },
+  // Turn it on or off, from the next run on. `early`: you saw that the bar isn't met and want it anyway.
+  'capabilities.setSearch': { args: z.tuple([z.object({ on: z.boolean(), early: z.boolean().optional() }).strict()]) },
+  // One project with or without it (its folder).
+  'capabilities.setProjectSearch': { args: z.tuple([z.object({ root: z.string().min(1).max(4096), on: z.boolean() }).strict()]) },
+  // Yes or no to Beluga's proposal, from the bell or the phone.
+  'capabilities.answerSearch': { args: z.tuple([z.object({ id: z.string().min(1).max(80), yes: z.boolean() }).strict()]) },
 } as const;

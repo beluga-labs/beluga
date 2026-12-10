@@ -18,11 +18,15 @@ no setting to turn on.
   asks for the tool list (`src/mcp-apps/domain/capabilities.ts`). A step with no app is a step as
   before: `apps.*` answer `missing` and touch nothing, and the window draws no frame.
 - **Codex, OpenCode and Copilot runs** have none: Claude Code is the MCP client.
+- **When your agents search** (Settings › Experimental › Your own connections), Claude calls a
+  server's tool through Beluga's `call` tool. The step keeps the real tool and its app. A server
+  with two or more accounts shows no app then.
 
 ## How a view gets to the chat
 
-Claude Code is the one MCP client: Beluga opens no second connection and uses the same settings
-and sign-ins as your runs.
+Claude Code is the MCP client of an app: Beluga uses the same settings and sign-ins as your runs.
+(When your agents search, Beluga has a connection of its own to your servers and makes the agent's
+call. The app itself still goes through Claude Code, with Claude Code's sign-in.)
 
 1. A run's tool call whose tool has a `ui://` resource keeps it on its step (`StepApp`: the
    server, the tool, the resource, and the result's `structuredContent` and `_meta`, each bounded
