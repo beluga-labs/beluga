@@ -399,6 +399,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             // No sandboxPolicy here: a turn's would replace the thread's profile (and its .env denials).
             const res = await rpc().request<{ turn: Turn }>('turn/start', { threadId, input: codexInput(text, prompt, skill), approvalPolicy: approval, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
             turnNow.id ??= res.turn.id;
+            if (skill) input.onSkill?.(skill.name, res.turn.id);
             const early = ended.get(res.turn.id);
             if (early) done.resolve(early);
             const turn = await Promise.race([done.promise, stopped.promise, abort.promise]);

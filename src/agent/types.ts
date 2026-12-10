@@ -55,6 +55,11 @@ export interface AgentRunInput {
    */
   readonly onStep?: (record: StepRecord) => void;
   /**
+   * A skill went in with a message as the agent's own skill input, in this turn (Codex: no tool
+   * call says so). Kept on this computer only (src/capabilities).
+   */
+  readonly onSkill?: (name: string, turn: string) => void;
+  /**
    * What the agent's own program said about itself when the run started: its version, how it asks
    * before acting, the tools the model was given and its MCP servers. Usage statistics only.
    */
