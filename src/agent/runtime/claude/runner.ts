@@ -10,7 +10,9 @@ import { baseEnv } from '../../../core/peer-run.js';
 import { gateTool } from '../../tool-gate.js';
 import { syncProbes } from '../../sync-main.js';
 import { fromRateLimitEvent, fromUsageResponse, toMs } from './usage.js';
-import { type RunEnd, type RunFailure, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
+import { FableLimit } from './fable-limit.js';
+import { STAND_IN_MODEL, isFable } from '../../../shared/fable-limit.js';
+import { CONTINUE_PROMPT, type RunEnd, type RunFailure, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
 import { SubAgentTracker, withAgentScratch } from './subagents.js';
 import { type RecorderMessage, StepRecorder } from '../../step-recorder.js';
 import { type TrackedMessage, McpAppTracker } from '../../../mcp-apps/tracker.js';
@@ -47,6 +49,8 @@ import { expandCommand, mayBeCommand, skillOptions } from './skill-plugins.js';
 import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS } from '../types.js';
 
 const USAGE_TIMEOUT_MS = 20_000;
+/** The working line when Opus runs for Fable (40 characters at most). */
+const OPUS_ANSWERS = 'Fable is at its limit: Opus answers';
 
 /**
  * A friend's or a guest's Claude run must not inherit the daemon's environment (API tokens,
@@ -298,6 +302,7 @@ function reconnect(q: Query, name: string): void {
  */
 export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
   let sessionId: string | undefined;
+  const fable = new FableLimit(() => Boolean(opts.bridge.opusAtFableLimit?.()));
   // Settings' MCP list reads your saved variables as your runs do (#442).
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
   // Every Claude Code query running now with your servers: a sign-in that connects reaches each of them.
@@ -356,6 +361,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       let rejectedUntil: number | undefined;
       let apiError: string | undefined;
       let failedResult: string | undefined;
+      /** The limit that refused the last request (Claude Code's name for its window). */
+      let refusedBy: string | undefined;
+      const picked = input.model ?? opts.model;
+      /** The model the session runs on, so a message picked for another one switches it first. */
+      let model = fable.modelFor(picked);
       // Your own runs get your skills and custom commands (never a friend's or a guest's: see skill-plugins.ts).
       const own = Boolean(input.ownerMcp && !input.guest);
       const home = claudeHome();
@@ -455,7 +465,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         systemPrompt: { type: 'preset', preset: 'claude_code', append: runInstructions(input, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
         ...ownerSettings(input),
         ...skills,
-        ...((input.model ?? opts.model) ? { model: input.model ?? opts.model } : {}),
+        ...(model ? { model } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
         // Claude Code's own auto-compact follows Beluga's threshold (see shared/context-usage.ts), and zsh-compat.sh.
         ...(launchEnv ? { env: launchEnv } : {}),
@@ -501,7 +511,19 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
 
       // The context meter, live: what Claude saw on each response, compactions and their summaries.
-      const report = new ContextReport((kind, text) => input.onEvent(kind, text), input.model ?? opts.model);
+      const report = new ContextReport((kind, text) => input.onEvent(kind, text), model);
+      /** Opus runs for Fable from now: the screens say so, and the chat does once Opus answers (it may be at its limit too). */
+      let sayOpus = false;
+      const opusAnswers = (): void => {
+        report.standIn = fable.standInUntil;
+        sayOpus = true;
+        bridge.standIn?.(STAND_IN_MODEL);
+      };
+      bridge.standIn?.();
+      if (model !== picked) {
+        opusAnswers();
+        input.onEvent('progress', OPUS_ANSWERS);
+      }
       // Streaming input keeps Claude Code alive after it answers while background agents still
       // work: a one-shot prompt would cut them off 10 minutes later, rejecting their next step.
       const prompts = new PromptQueue();
@@ -527,15 +549,18 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         turns.failPending('Claude finished before getting to this message');
         prompts.close();
       };
-      /** The model the session runs on, so a message picked for another one switches it first. */
-      let model = input.model ?? opts.model;
       /** A message into the live session. `steer`: Claude works on a turn, and takes it in at its next step. */
       const deliver = (followUp: FollowUp, steer: boolean): string | false => {
         if (prompts.closed) return false;
         // Another model was picked for the conversation meanwhile: Claude Code switches before the
         // message reaches it (the control request goes down the same pipe, ahead of the prompt).
-        if (followUp.model !== undefined && (followUp.model || undefined) !== model) {
-          model = followUp.model || undefined;
+        const wanted = followUp.model === undefined ? model : fable.modelFor(followUp.model || undefined);
+        if (wanted !== model) {
+          model = wanted;
+          report.standIn = undefined;
+          sayOpus = false;
+          bridge.standIn?.();
+          if (model !== (followUp.model || undefined)) opusAnswers();
           void q.setModel(model).catch(() => undefined);
           report.switched(model);
         }
@@ -663,6 +688,35 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       input.onSteer?.(Object.assign(steerIn, { status, interrupt, force, cancel }) satisfies Steer);
 
+      /** The model Claude Code says the session is on (the pick may be an alias, or its default). */
+      let running = model;
+      /** Told to go on with Opus, not answered yet (its prompt's id), and the prompts the refused turns took in. */
+      let goingOn: string | undefined;
+      const refused: string[] = [];
+      /**
+       * Whether this refusal isn't the run's end: Fable's own limit, where Opus goes on (shared/fable-limit.ts),
+       * or a message queued behind that turn, which met the same limit before the switch reached Claude Code.
+       */
+      const opusGoesOn = (took: readonly string[] | undefined): boolean => (goingOn !== undefined ? Boolean(took?.length) && !took!.includes(goingOn) : interrupting === undefined && !isCompactCommand(input.prompt) && fable.standsIn(running, refusedBy));
+      /** Fable's limit refused the turn: the same session goes on with Opus, told to continue, and the turn stays open for its answer. */
+      const goOnWithOpus = (took: readonly string[] = []): boolean => {
+        if (goingOn === undefined) {
+          if (prompts.closed) return false;
+          fable.reached(model, rejectedUntil);
+          model = STAND_IN_MODEL;
+          void q.setModel(model).catch(() => undefined);
+          goingOn = prompts.push(CONTINUE_PROMPT) || undefined;
+          opusAnswers();
+          report.switched(model);
+          turns.current().onEvent('progress', OPUS_ANSWERS);
+        }
+        refused.push(...took);
+        rejectedUntil = undefined;
+        apiError = undefined;
+        failedResult = undefined;
+        refusedBy = undefined;
+        return true;
+      };
       const ends = () => ({ stderr, ...(rejectedUntil !== undefined ? { rejectedUntil } : {}), ...(apiError ? { apiError } : {}) });
       const q = query({ prompt: prompts, options });
       // Only runs that have your MCP servers (never a friend's or a guest's) reload one you signed in to.
@@ -677,6 +731,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           if (msg.type === 'system' && msg.subtype === 'init') {
             remember(msg.session_id);
             input.onHarness?.(harnessFacts(msg));
+            running = msg.model ?? model;
             // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
             armLimit();
           }
@@ -685,9 +740,15 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           if (msg.type === 'rate_limit_event') {
             const update = fromRateLimitEvent(msg.rate_limit_info);
             if (update) opts.bridge.reportUsage(update, CLAUDE_AGENT);
+            refusedBy = msg.rate_limit_info.status === 'rejected' ? msg.rate_limit_info.rateLimitType : undefined;
             if (msg.rate_limit_info.status === 'rejected') rejectedUntil = toMs(msg.rate_limit_info.resetsAt) ?? 0;
           }
           if (msg.type === 'assistant' && msg.error) apiError = msg.error;
+          if (sayOpus && msg.type === 'assistant' && !msg.error && msg.parent_tool_use_id === null && !isFable(running)) {
+            sayOpus = false;
+            const line = fable.line(input.channel);
+            if (line) bridge.note?.(line);
+          }
           if (msg.type === 'assistant') {
             for (const e of subagents.assistant(msg.parent_tool_use_id, msg.message.content)) input.onEvent('sub', JSON.stringify(e));
           }
@@ -725,7 +786,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             const last = msg.message.content.at(-1)?.type;
             thinking = last === 'thinking' || last === 'redacted_thinking';
             for (const block of msg.message.content) {
-              if (block.type === 'text' && block.text.trim()) {
+              // Claude Code's "switch to another model" is no answer when Opus goes on.
+              if (block.type === 'text' && block.text.trim() && !(msg.error === 'rate_limit' && opusGoesOn(msg.user_message_uuids ?? []))) {
                 route?.onEvent('text', shelf.expand(block.text.trim()));
               }
               if (block.type === 'tool_use' && subagents.isLaunch(block)) launches.add(block.id);
@@ -750,9 +812,12 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             if (!ok) failedResult = msg.subtype === 'success' ? msg.result : [`Agent stopped: ${msg.subtype.replace(/_/g, ' ')}`, ...(msg.errors ?? [])].join('\n');
             const stopped = ok ? '' : failure({ result: failedResult, ...ends() }).message;
             // The prompts this turn took in: a message steered in mid-turn is answered by it.
-            const took = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
+            const named = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
             tools.clear();
             launches.clear();
+            if (!ok && msg.subtype === 'success' && msg.api_error_status === 429 && opusGoesOn(named) && goOnWithOpus(named)) continue;
+            const took = named && [...refused.splice(0), ...named];
+            if (goingOn !== undefined && named?.includes(goingOn)) goingOn = undefined;
             const note = interrupting;
             if (note !== undefined) {
               // Interrupted for a message: the turn ends saying so, and the message's turn comes next.
@@ -843,7 +908,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         if (typeof getUsage !== 'function') return undefined;
         const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), USAGE_TIMEOUT_MS).unref());
         const res = await Promise.race([getUsage.call(q, { skipBehaviors: true }), timeout]);
-        return res ? fromUsageResponse(res as Parameters<typeof fromUsageResponse>[0]) : undefined;
+        const usage = res ? fromUsageResponse(res as Parameters<typeof fromUsageResponse>[0]) : undefined;
+        fable.usage(usage);
+        return usage;
       } catch {
         return undefined;
       } finally {
