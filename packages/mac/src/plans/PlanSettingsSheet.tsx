@@ -98,7 +98,7 @@ export function PlanSettingsSheet({ planId, close }: { planId: string; close: ()
           <p className={p.newPlanHint}>{AUTONOMY_INFO[mode].hint}.</p>
         )}
         <div className={p.newPlanLabel}>Agents</div>
-        <AgentRoles value={picks} onChange={setPicks} />
+        <AgentRoles project={plan.projectId} value={picks} onChange={setPicks} />
         {kept ? (
           <p className={p.newPlanHint} role="status">
             {kept}

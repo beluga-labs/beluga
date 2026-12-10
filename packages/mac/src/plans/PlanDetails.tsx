@@ -196,7 +196,7 @@ function TaskDetails({ view, t, canStart }: { view: PlanView; t: TaskView; canSt
   // The board's checklist when it has one (ticked, or explained with its reason: deferred, not done), else the plan's.
   const onBoard = criteria(t.issue?.brief.acceptance);
   const checks: readonly Criterion[] = onBoard.length ? onBoard : t.task.acceptance.map((text) => ({ text, state: 'open' as const }));
-  const startWith = useStartWith();
+  const startWith = useStartWith(view.plan.projectId);
   const mine = useMyAgent();
   // Its own agent, else the plan's: who Start uses. The ▾ (BLG-506): another, this start only.
   const own = t.issue?.agent ?? view.plan.agent;

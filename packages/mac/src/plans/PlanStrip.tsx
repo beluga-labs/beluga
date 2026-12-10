@@ -25,7 +25,7 @@ export function PlanStrip({ workspaceId }: { workspaceId: string }) {
   const part = useMemo(() => (issueId && !home ? planTaskOfIssue(plans, issueId) : undefined), [plans, issueId, home]);
   const view = usePlanView(home ?? part?.plan);
   const { api, act, open } = usePlanActions();
-  const startWith = useStartWith();
+  const startWith = useStartWith(home?.projectId);
   const done = usePlanDone(home?.projectId);
   // An empty draft has nothing to show yet (the box below says what this mode does).
   if (home && view && (home.body || view.milestones.length)) {

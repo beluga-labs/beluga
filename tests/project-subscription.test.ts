@@ -15,7 +15,8 @@ import { Subscriptions } from '../src/core/subscriptions.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { Settings } from '../src/shared/settings-schema.js';
-import { addSubscription, chosenSubscription, removeSubscription, setDefaultSubscription, setProjectSubscription, stateKey } from '../src/shared/subscriptions.js';
+import { agentPicker } from '../src/shared/agent-picker.js';
+import { MAIN_SUBSCRIPTION, addSubscription, chosenSubscription, removeSubscription, setDefaultSubscription, setProjectSubscription, stateKey, subscribedModels } from '../src/shared/subscriptions.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** A project's own default subscription, between a chat's pick and the provider's default. */
@@ -223,5 +224,32 @@ describe('every call Beluga makes for a project', () => {
     const run = (cwd: string) => s.backend!.run({ prompt: 'x', channel: 'room', signal: new AbortController().signal, place: { cwd, additionalDirectories: [], autoEdit: false, onSession: () => undefined }, onEvent: () => undefined } as unknown as AgentRunInput);
     expect(await ran(() => run('/api'))).toEqual([`claude ${WORK}`]);
     expect(await ran(() => run('/tmp'))).toEqual(['claude main']);
+  });
+});
+
+describe('what a project’s new work can pick', () => {
+  const lists = { [`codex:${MAIN_SUBSCRIPTION}`]: ['sol', 'luna'], [`codex:${WORK}`]: ['luna'] };
+  const state = {
+    runtimes: [{ id: 'claude', label: 'Claude', available: true }, { id: 'codex', label: 'Codex', available: true }],
+    models: [],
+    prefs: { subscriptions: setProjectSubscription(addSubscription({}, 'codex', WORK, 'Work'), 'codex', API, WORK) },
+    projects: [{ workspaces: [{ id: 'a', projectId: API, agent: { runtime: 'codex', label: 'Codex' }, model: 'sol' }, { id: 'w', projectId: WEB, agent: { runtime: 'codex', label: 'Codex' }, model: 'sol' }] }],
+    subscriptionState: Object.fromEntries(Object.entries(lists).map(([key, ids]) => [key, { models: ids.map((id, i) => ({ value: i ? id : '', label: id.toUpperCase(), description: '' })).concat({ value: ids[0]!, label: ids[0]!.toUpperCase(), description: '' }) }])),
+  };
+  const codex = (p: ReturnType<typeof agentPicker>): string[] => [...new Set(p.groups.find((g) => g.runtime === 'codex')!.models.map((m) => m.label))];
+
+  it('is what its default subscription has: a chat with no pick, and one not made yet', () => {
+    expect([codex(agentPicker(state, 'ws:a')), codex(agentPicker(state, 'ws:w'))]).toEqual([['LUNA'], ['SOL', 'LUNA']]);
+    expect(agentPicker(state, 'ws:a').label).toBe('Codex · LUNA');
+    const draft = { runtime: 'codex', label: 'Codex', model: 'sol' };
+    expect(codex(agentPicker(state, 'draft', 'claude', draft, API))).toEqual(['LUNA']);
+    expect(agentPicker(state, 'draft', 'claude', draft, API).label).toBe('Codex · LUNA');
+    expect(agentPicker(state, 'draft', 'claude', draft).label).toBe('Codex · SOL');
+  });
+
+  it('for a thread in another project, is that one’s, unless its parent has a pick of its own', () => {
+    const of = (more: object, at: { channel?: string; project?: string }): string[] | undefined => subscribedModels({ ...state, projects: [{ workspaces: [{ id: 'w', projectId: WEB, ...more }] }] }, at, 'codex')?.map((m) => m.label);
+    expect(of({}, { channel: 'ws:w', project: API })).toEqual(['LUNA', 'LUNA']);
+    expect(of({ subscription: 'codex:main' }, { channel: 'ws:w', project: API })).toContain('SOL');
   });
 });

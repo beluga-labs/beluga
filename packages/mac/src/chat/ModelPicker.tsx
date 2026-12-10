@@ -136,12 +136,12 @@ interface Move {
  * providers, drawn a page at a time: ModelList, BLG-945); effort below, Auto then Low to Max
  * on one track, what the level means above it. `draft`: a new chat's or worktree's pick (it has no
  * conversation yet), kept by its box: there, picking changes that one alone, never Settings (`agents`:
- * another runtime can be picked too).
+ * another runtime can be picked too; `project`: where it'll be).
  */
-export function ModelPicker({ channel, draft, onDraft, agents = false }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean }) {
+export function ModelPicker({ channel, draft, onDraft, agents = false, project }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string }) {
   const api = useApi();
   // Only what the picker shows (not the whole state): not drawn again on every streamed event (KLD-48).
-  const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs))), samePicker);
+  const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
   // This conversation's own effort (the default for new ones): picking here never changes another chat's.
   const effort = useApp((st) => (onDraft ? draftEffort(draft, effortIn(st, channel)) : effortIn(st, channel)));
   // Settings' model and effort: a new one's pick that matches them is no pick of its own.

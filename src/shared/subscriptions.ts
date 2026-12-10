@@ -145,21 +145,24 @@ export interface SubscribedState {
   readonly subscriptionState?: Readonly<Record<string, SubscriptionState>>;
 }
 
-/** The one a conversation runs on (core/subscriptions.ts chosen); with no conversation: your default. */
-export function subscriptionIn(st: SubscribedState, channel: string | undefined, runtime: string): ChosenSubscription {
+/** The one a conversation runs on (core/subscriptions.ts chosen), or work for `project` with none yet; with neither: your default. */
+export function subscriptionIn(st: SubscribedState, channel: string | undefined, runtime: string, project?: string): ChosenSubscription {
   const ws = channel?.startsWith('ws:') ? st.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3)) : undefined;
-  return chosenSubscription(st.prefs.subscriptions ?? {}, runtime, { picked: ws ? ws.subscription : channel === undefined ? undefined : st.prefs.subscriptionPicks?.[channel], project: ws?.projectId });
+  return chosenSubscription(st.prefs.subscriptions ?? {}, runtime, { picked: ws ? ws.subscription : channel === undefined ? undefined : st.prefs.subscriptionPicks?.[channel], project: project ?? ws?.projectId });
 }
 
 /** What work runs for: whose subscription it's on (none: your default). */
 export interface RunsFor {
+  /** A conversation: its own pick, else its project's default. */
   readonly channel?: string | undefined;
+  /** The project it's for, with no conversation there yet. */
+  readonly project?: string | undefined;
 }
 
 /** The models of the subscription that work runs on; undefined: not known, or you have only the one (the runtime's list, then). */
 export function subscribedModels(st: SubscribedState, at: RunsFor, runtime: string): readonly RuntimeModel[] | undefined {
   if (subscriptionsFor(st.prefs.subscriptions ?? {}, runtime).length < 2) return undefined;
-  return st.subscriptionState?.[stateKey(runtime, subscriptionIn(st, at.channel, runtime).id)]?.models;
+  return st.subscriptionState?.[stateKey(runtime, subscriptionIn(st, at.channel, runtime, at.project).id)]?.models;
 }
 
 /**

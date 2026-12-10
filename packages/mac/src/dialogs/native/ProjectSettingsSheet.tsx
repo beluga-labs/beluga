@@ -10,6 +10,7 @@ import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-c
 import { agentEntries } from '../../chat/ModelPicker.js';
 import { Checkbox, Field, FormSheet, Popup, SourceTag, TextInput } from '../../components/FormSheet.js';
 import { agentName, useMyAgent } from '../../lib/agent-words.js';
+import { useRuntimesIn } from '../../components/agent-options.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { thisComputer } from '../../lib/os-words.js';
 import type { NativeMenuProps } from './index.js';
@@ -55,8 +56,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
   const autoSetup = useApp((st) => st.prefs.autoSetup);
   const projectAgents = useApp((st) => st.prefs.projectAgents);
-  const models = useApp((st) => st.models);
-  const runtimes = useApp((st) => st.runtimes);
+  const { runtimes, models } = useRuntimesIn({ project: projectId });
   const mine = useMyAgent();
   // Usage statistics (BLG-922): a project can be left out, whatever the level.
   const telemetry = useApp((st) => st.telemetry);

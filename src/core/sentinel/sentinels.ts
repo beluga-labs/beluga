@@ -91,6 +91,7 @@ import type { TriggerDeps, TriggerEvent } from './triggers/types.js';
 import { newSecret } from './triggers/webhook.js';
 import { SentinelMover, type SentinelMovePort } from './move-work.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
+import { subscribedModels } from '../../shared/subscriptions.js';
 
 /**
  * Sentinels (docs/sentinel.md): the sentinels and their runs, kept in ~/.beluga/sentinel.json and
@@ -297,10 +298,10 @@ export class Sentinels {
       ...(deps.serviceEnv ? { serviceEnv: deps.serviceEnv } : {}),
       keep: (active, measured) => this.keepNumbers(active.sentinel, active.run.id, measured),
       // A step's model's effort levels, as its runtime lists them (Claude's: Claude Code's own); your default's aren't known here.
-      efforts: (agent) => {
+      efforts: (agent, project) => {
         if (!agent) return undefined;
         const st = deps.store.getState();
-        const models = agent.runtime === 'claude' ? st.models : st.runtimes.find((r) => r.id === agent.runtime)?.models;
+        const models = subscribedModels(st, { project }, agent.runtime) ?? (agent.runtime === 'claude' ? st.models : st.runtimes.find((r) => r.id === agent.runtime)?.models);
         return models?.find((m) => m.value === (agent.model ?? ''))?.efforts;
       },
     });

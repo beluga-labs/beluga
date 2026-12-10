@@ -237,7 +237,7 @@ export interface RunnerDeps {
   /** Variables only Call a service steps get, from Beluga's own connections (the project's Earnings key as $STRIPE_EARNINGS_KEY). */
   readonly serviceEnv?: (projectId: string | undefined) => Record<string, string>;
   /** The effort levels an agent's model takes (undefined agent: your default), when they're known. */
-  readonly efforts?: (agent: AgentRef | undefined) => readonly string[] | undefined;
+  readonly efforts?: (agent: AgentRef | undefined, project: string | undefined) => readonly string[] | undefined;
   /** Keep a run's numbers (the files, the state, the first dashboard) → their names as kept. */
   readonly keep?: (active: ActiveRun, measured: readonly Measured[]) => void;
 }
@@ -943,7 +943,7 @@ export class SentinelRunner {
     // Its effort too, when its model takes it (else Settings' effort).
     if (place.workspaceId) {
       const agent = stepAgent(step);
-      this.deps.places?.setAgent?.(place.workspaceId, agent, stepEffort(step, this.deps.efforts?.(agent)));
+      this.deps.places?.setAgent?.(place.workspaceId, agent, stepEffort(step, this.deps.efforts?.(agent, active.sentinel.projectId)));
     }
     // Earlier outputs filled in are material in tags, never instructions; a big one is its file and a preview.
     const prompt = render(step.prompt, { ...this.context(active, outputs), material: stepMaterial }).trim();

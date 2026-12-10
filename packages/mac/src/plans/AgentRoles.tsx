@@ -8,7 +8,7 @@ import { Popup } from '../components/FormSheet.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Button } from '../components/ui.js';
-import { YOUR_AGENT, useAgentEntries } from '../components/agent-options.js';
+import { YOUR_AGENT, useAgentEntries, useRuntimesIn } from '../components/agent-options.js';
 import { agentModelItems } from './agent-menu-model.js';
 import { useApp } from '../lib/beluga.js';
 import { useMyAgent } from '../lib/agent-words.js';
@@ -42,8 +42,8 @@ export function rolesInput(v: RoleChoice, runtimes: readonly RuntimeChoice[], mi
   };
 }
 
-export function AgentRoles({ value, onChange }: { value: RoleChoice; onChange: (v: RoleChoice) => void }) {
-  const entries = useAgentEntries();
+export function AgentRoles({ project, value, onChange }: { project: string | undefined; value: RoleChoice; onChange: (v: RoleChoice) => void }) {
+  const entries = useAgentEntries({ project });
   const [split, setSplit] = useState(mixed(value));
   if (!split) {
     return (
@@ -89,9 +89,8 @@ export function AgentRoles({ value, onChange }: { value: RoleChoice; onChange: (
  * `pick` gets null for "your agent" (the builder) or "same as the builder" (the planner, the checker).
  */
 export function PlanAgentsButton({ plan, pick }: { plan: Plan; pick: (role: PlanRole, agent: AgentRef | null) => void }) {
-  const runtimes = useApp((s) => s.runtimes);
-  const models = useApp((s) => s.models);
-  const entries = useAgentEntries();
+  const { runtimes, models } = useRuntimesIn({ project: plan.projectId });
+  const entries = useAgentEntries({ project: plan.projectId });
   const mine = useMyAgent();
   const refs = PLAN_ROLES.map((r) => roleAgent(plan, r) ?? mine);
   const names = refs.map((ref) => agentChoiceLabel(ref, runtimes, models));
