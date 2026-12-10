@@ -1489,6 +1489,17 @@ export class PlanPilot {
       }
       tasks = left;
     }
+    // A task branch deleted outside Beluga (its work merged by hand, or dropped): nothing of it to merge,
+    // so it never stops the milestone (git would say "not something we can merge" every time).
+    const goneBranches = new Set<string>();
+    if (git.gone && tasks.length) {
+      for (const project of new Set(tasks.map((t) => t.issue!.projectId))) {
+        const names = [...new Set(tasks.filter((t) => t.issue!.projectId === project).map((t) => t.issue!.branch!))];
+        for (const b of await git.gone(project, names).catch(() => [])) goneBranches.add(`${project}\0${b}`);
+      }
+    }
+    const gone = tasks.filter((t) => goneBranches.has(`${t.issue!.projectId}\0${t.issue!.branch!}`));
+    if (gone.length) tasks = tasks.filter((t) => !gone.includes(t));
     let res: CombineResult | undefined;
     if (tasks.length) {
       try {
@@ -1546,11 +1557,36 @@ export class PlanPilot {
     this.fixAsked.delete(key);
     this.stuckTried.delete(key);
     for (const t of tasks) this.deps.work.board.planMoved(t.issue!.id, 'in_plan', `merged into ${branch}: “${m.milestone.title}” passed`);
+    for (const t of gone) this.deps.work.board.planMoved(t.issue!.id, 'in_plan', `its branch ${t.issue!.branch} was gone when “${m.milestone.title}” passed: nothing of it to merge into ${branch}`);
+    if (gone.length) {
+      const names = [...new Set(gone.map((t) => t.issue!.branch!))];
+      this.deps.plans.note(planId, 'problem', `passed “${m.milestone.title}” without merging ${gone.map((t) => t.issue!.key).join(', ')}: ${names.join(', ')} ${names.length > 1 ? 'were' : 'was'} deleted outside Beluga. If ${names.length > 1 ? 'their' : 'its'} work isn’t in ${branch} yet, merge it there by hand.`, beluga);
+    }
     this.deps.plans.setMerging(planId, milestoneId, undefined);
     if (tasks.length) this.deps.plans.note(planId, 'passed', `merged ${tasks.map((t) => t.issue!.key).join(', ')} into ${branch}`, beluga);
     if (!merge.catchUp) this.passed(planId, milestoneId, merge.by);
     // Cleared away in the background: the next merge (another milestone passed) doesn't wait for archiving.
     void this.retireAll(plan, tasks, branch);
+    void this.publish(planId);
+  }
+
+  /**
+   * The plan's branch pushed to origin where it isn't GitHub (cnb.cool, GitLab, Gitee…), after each
+   * milestone merges into it: it's there to see and to open a merge request from. GitHub's goes up with its PR.
+   */
+  private async publish(planId: string): Promise<void> {
+    const git = this.deps.git;
+    const plan = this.deps.plans.get(planId);
+    if (!git?.publish || !plan?.branch) return;
+    for (const project of new Set([plan.projectId, ...Object.keys(plan.along ?? {})])) {
+      try {
+        const out = await git.publish(project, plan.branch);
+        if (out && project === plan.projectId) this.deps.plans.setPublished(planId, out.url);
+      } catch (err) {
+        const where = project === plan.projectId ? '' : ` in ${this.projectName(project)}`;
+        this.deps.plans.note(planId, 'problem', `couldn’t push ${plan.branch} to origin${where}: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`, { kind: 'beluga' });
+      }
+    }
   }
 
   /** Merged tasks' worktrees archived and branches deleted (a shared one once). */
@@ -1786,6 +1822,15 @@ export class PlanPilot {
         throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
+      // An origin that isn't GitHub (cnb.cool, GitLab…): main goes up too, so the plan reaches it, not only this Mac.
+      if (git.pushMain) {
+        try {
+          const main = await git.pushMain(project);
+          if (main) this.deps.plans.note(planId, 'note', `pushed ${main} to origin${where}`, { kind: 'beluga' });
+        } catch (err) {
+          this.deps.plans.note(planId, 'problem', `merged into main here${where}, but couldn’t push it to origin: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`, { kind: 'beluga' });
+        }
+      }
     }
     return this.deps.plans.need(planId);
   }

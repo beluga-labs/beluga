@@ -8,6 +8,7 @@ import { overlaps, planView, tidyOffer, waves } from '../src/core/plans/progress
 import { PlansWork, type PlansWorkDeps } from '../src/core/plans/work.js';
 import type { CombineResult } from '../src/workspaces/git.js';
 import type { PlanGit } from '../src/core/plans/plan-git.js';
+import { waitFor } from './helpers.js';
 import type { PlanPr } from '../src/core/plans/model.js';
 import type { PlanDone } from '../src/shared/plan-done.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -1118,9 +1119,10 @@ describe('a task that builds on several unfinished tasks starts from their combi
 describe('the plan’s branch: tasks start from it, milestones merge into it, one PR at the end', () => {
   /** A fake of git and GitHub: what was asked, and what it answers. */
   function fakeGit() {
-    const log = { pushed: [] as string[], ensured: [] as string[], merged: [] as Array<{ into: string; branches: readonly string[] }>, retired: [] as Array<{ ws: string; branch?: string }>, readied: [] as number[] };
+    const log = { published: [] as string[], mainPushed: [] as string[], pushed: [] as string[], ensured: [] as string[], merged: [] as Array<{ into: string; branches: readonly string[] }>, retired: [] as Array<{ ws: string; branch?: string }>, readied: [] as number[] };
     const existing = new Set<string>();
     const inMain = new Set<string>();
+    const deleted = new Set<string>();
     let pr: PlanPr | undefined;
     let conflict: ((branches: readonly string[]) => CombineResult | undefined) | undefined;
     let mergeError: string | undefined;
@@ -1150,9 +1152,18 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
         pr = { ...pr!, draft: false };
       },
       mergeLocal: async () => ({ ok: true }),
-      notIn: async (_p, _into, branches) => branches.filter((b) => !log.merged.some((m) => m.branches.includes(b))),
+      notIn: async (_p, _into, branches) => branches.filter((b) => !deleted.has(b) && !log.merged.some((m) => m.branches.includes(b))),
+      gone: async (_p, branches) => branches.filter((b) => deleted.has(b)),
+      publish: async (_p, b) => {
+        log.published.push(b);
+        return { url: 'https://cnb.cool/bob/api' };
+      },
+      pushMain: async () => {
+        log.mainPushed.push('main');
+        return 'main';
+      },
     };
-    return { git, log, existing, inMain, setPr: (p: PlanPr | undefined) => (pr = p), setConflict: (c: typeof conflict) => (conflict = c), failMerge: (why: string | undefined) => (mergeError = why) };
+    return { git, log, existing, inMain, deleted, setPr: (p: PlanPr | undefined) => (pr = p), setConflict: (c: typeof conflict) => (conflict = c), failMerge: (why: string | undefined) => (mergeError = why) };
   }
 
   async function running(autonomy: 'gated' | 'autopilot' = 'gated', body: BodyInput = BODY) {
@@ -1240,6 +1251,29 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     t.work.pass(t.plan.id, 'safe');
     await t.settle();
     expect(t.log.retired).toHaveLength(1);
+  });
+
+  it('on an origin that isn’t GitHub: a passed milestone pushes the plan’s branch (its merge request page kept), and Merge into Main pushes main', async () => {
+    const t = await running();
+    await t.passSafe();
+    await waitFor(() => t.log.published.length > 0);
+    expect(t.log.published).toEqual(['plan/payments']);
+    expect(t.plans.need(t.plan.id).published?.url).toBe('https://cnb.cool/bob/api');
+    await t.work.mergeLocal(t.plan.id);
+    expect(t.log.mainPushed).toEqual(['main']);
+  });
+
+  it('a task branch deleted outside Beluga doesn’t stop the milestone: nothing merged, it passes, and the plan says so', async () => {
+    const t = await running();
+    const keys = ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once'].map((x) => t.issue(x));
+    const branch = keys.find((i) => i.branch)!.branch!;
+    t.deleted.add(branch);
+    await t.passSafe();
+    expect(t.log.merged).toEqual([]);
+    expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
+    expect(t.plans.need(t.plan.id).runs.safe?.mergeFailed).toBeUndefined();
+    for (const i of keys) expect(t.issue(i.title).status).toBe('in_plan');
+    expect(t.plans.need(t.plan.id).activity.some((e) => e.kind === 'problem' && e.text.includes(branch))).toBe(true);
   });
 
   it('passed anyway with its tasks not In Review: passes, but says their branch isn’t in the plan’s branch, and they don’t read as merged', async () => {

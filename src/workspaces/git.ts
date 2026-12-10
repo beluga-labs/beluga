@@ -41,6 +41,16 @@ export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, en
   });
 }
 
+/** git push (or any git whose remote says something): both of what it printed, as the host's own words ("remote: …") go to stderr. */
+export function gitTalk(cwd: string, args: readonly string[], timeoutMs = 120_000): Promise<{ readonly out: string; readonly said: string }> {
+  return new Promise((resolve, reject) => {
+    execFile('git', [...withSshRoutes(args)], { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: GIT_ENV }, (err, stdout, stderr) => {
+      if (err) reject(new GitError((stderr || err.message).trim()));
+      else resolve({ out: stdout, said: stderr });
+    });
+  });
+}
+
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s, () => undefined);
 
 /** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */

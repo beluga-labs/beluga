@@ -470,6 +470,13 @@ export class Plans {
     return this.change(plan, { pr }, notes);
   }
 
+  /** Its branch pushed to an origin that isn't GitHub: when, and where its merge request opens (quiet: no note each push). */
+  setPublished(id: string, url: string | undefined): Plan {
+    const plan = this.need(id);
+    const first = !plan.published;
+    return this.change(plan, { published: { at: this.now(), ...(url ? { url } : {}) } }, first ? [event({ kind: 'beluga' }, 'note', `pushed ${plan.branch ?? 'the plan’s branch'} to origin${url ? `: open its merge request at ${url}` : ''}`, this.now())] : []);
+  }
+
   setShipped(id: string, shipped: PlanShipped): Plan {
     const plan = this.need(id);
     if (plan.shipped) return plan;

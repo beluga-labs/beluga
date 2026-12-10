@@ -236,6 +236,13 @@ export interface PlanAlong {
   readonly shippedBefore?: readonly number[];
 }
 
+/** The plan's branch as last pushed to an origin that isn't GitHub. */
+export interface PlanPublished {
+  readonly at: number;
+  /** Where its merge request is opened: the page the host named while it was pushed, else a well-known host's, else the repository's. */
+  readonly url?: string;
+}
+
 /** A task that builds on several unmerged tasks: their branches are being combined into its start. */
 export interface Combining {
   readonly at: number;
@@ -391,6 +398,8 @@ export interface Plan {
   readonly mainMerge?: PlanMainMerge;
   /** The branch's pull request into main, as last seen. */
   readonly pr?: PlanPr;
+  /** Its branch pushed to an origin that isn't GitHub (cnb.cool, GitLab…), and where its merge request is opened there. */
+  readonly published?: PlanPublished;
   readonly shipped?: PlanShipped;
   /**
    * A plan across projects (BLG-1184): each project's pull request and shipping, by project id (its

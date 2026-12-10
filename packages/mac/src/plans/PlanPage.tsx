@@ -340,6 +340,8 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
         ]
       : []),
     ...(pr ? [{ label: `View PR #${pr.number} on GitHub`, onSelect: () => void openExternal(pr.url) }] : []),
+    // Its branch on an origin that isn't GitHub (cnb.cool, GitLab…): its merge request is opened there.
+    ...(!pr && plan.published?.url && plan.branch ? [{ label: `Open ${plan.branch} on ${hostOf(plan.published.url)}`, onSelect: () => void openExternal(plan.published!.url!) }] : []),
     ...(next.kind === 'ship'
       ? [
           ...(shipAction(plan, next.pr, done).kind === 'wait' ? [{ label: 'Merge Now', onSelect: () => mergeNow(false) }] : []),
@@ -707,4 +709,13 @@ function MergeFailed({ view, onPass }: { view: PlanView; onPass: (milestoneId: s
       ))}
     </>
   );
+}
+
+/** "cnb.cool" from a page's address (the address itself when it isn't one). */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }
