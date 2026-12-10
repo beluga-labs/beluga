@@ -41,6 +41,16 @@ export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, en
   });
 }
 
+/** git push (or any git whose remote says something): both of what it printed, as the host's own words ("remote: …") go to stderr. */
+export function gitTalk(cwd: string, args: readonly string[], timeoutMs = 120_000): Promise<{ readonly out: string; readonly said: string }> {
+  return new Promise((resolve, reject) => {
+    execFile('git', [...withSshRoutes(args)], { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: GIT_ENV }, (err, stdout, stderr) => {
+      if (err) reject(new GitError((stderr || err.message).trim()));
+      else resolve({ out: stdout, said: stderr });
+    });
+  });
+}
+
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s, () => undefined);
 
 /** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */
@@ -533,8 +543,11 @@ export type MergeResult =
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
-/** Merge `branch` into the main checkout, which must be on `target`. Aborts cleanly on conflicts. */
-export async function mergeInto(mainDir: string, branch: string, target?: string): Promise<MergeResult> {
+/**
+ * Merge `branch` into the main checkout, which must be on `target`. Aborts cleanly on conflicts.
+ * `squash`: its commits become one commit with this message (as GitHub's Squash and Merge), not a merge commit.
+ */
+export async function mergeInto(mainDir: string, branch: string, target?: string, opts: { readonly squash?: string } = {}): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
@@ -543,11 +556,17 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
   const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
   if (dirty.length) return { ok: false, reason: 'dirty', files: dirty.map((l) => l.slice(3)) };
   try {
-    await git(mainDir, ['merge', '--no-ff', '--no-edit', branch]);
+    if (opts.squash === undefined) await git(mainDir, ['merge', '--no-ff', '--no-edit', branch]);
+    else {
+      await git(mainDir, ['merge', '--squash', branch]);
+      // Already all there: --squash stages nothing, and there's nothing to commit.
+      if ((await tryGit(mainDir, ['diff', '--cached', '--quiet'])) === undefined) await git(mainDir, ['commit', '-m', opts.squash]);
+    }
     return { ok: true };
   } catch (err) {
     const conflicts = await conflictedFiles(mainDir);
-    await tryGit(mainDir, ['merge', '--abort']);
+    // A squash leaves no MERGE_HEAD to abort: reset --merge puts back what it staged (the folder was clean).
+    await tryGit(mainDir, opts.squash === undefined ? ['merge', '--abort'] : ['reset', '--merge']);
     // Not a conflict (missing branch, no git identity, a hook said no): show git's own reason.
     if (!conflicts.length) throw err;
     return { ok: false, reason: 'conflict', files: conflicts };

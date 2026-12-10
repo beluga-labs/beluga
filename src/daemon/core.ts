@@ -461,7 +461,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Friend requests over the network: from people you share a channel with, and friends of friends (BLG-1041/1042).
     if (opts.network) stopFriendAsks = launchFriendAsks({ session, store, notify: (e) => session.notifier.notify(e) });
     // Calls in a conversation with friends: ringing, who's in, and WebRTC setup between windows (core/calls).
-    if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo) });
+    if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo), identity: you.identity });
     // Projects, worktrees and folders shared with friends over the network, nobody hosting.
     if (opts.network) stopFriendShares = launchFriendShares({ session, store, demo: Boolean(demo) });
     // Tasks (the board): opened by worktrees, moved by pull requests, kept true by Claude.

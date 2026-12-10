@@ -335,6 +335,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `calls.decline` | The incoming call card's and the floating card's Decline; the phone's Needs you › Decline |
 | `calls.set` | The call strip's Mute, Camera and Share buttons (and the window says it's still in the call every few seconds) |
 | `calls.signal` | – sent by the call's window on its own: WebRTC setup for the others' windows |
+| `calls.bridge` | – asked by the call's window for each line: a local port whose packets go through the friends' link, the path of last resort when no direct or relayed one works (BLG-1237) |
+| `calls.ice` | – asked by the call's window as a call starts and before its TURN logins expire: relay servers for when a direct path fails (BLG-1232) |
 | `calls.notes` | – sent by the call's window as you leave: your own words, written down on this Mac, for the others who were in it (BLG-715) |
 | `calls.forgetNotes` | A call's notes box in the chat › ••• › Forget These Notes |
 | `calls.list` | – the shared state's `network.calls` is what screens show; this answers the CLI and tests |
@@ -416,7 +418,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.setAgent` | ✓ (the agent picker's other runtimes, grouped Claude › Codex › Local model; a runtime this Mac doesn't run is greyed with why; the phone's picker since 1.32) |
 | `workbench.createPr` | ✓ |
 | `workbench.quickPr` | ✓ the toolbar's Create PR (and Create Draft PR under its chevron; in a fork, Create PR on the original too: pushed to the fork, opened on the repository it was forked from; on someone's fork's pull request that can't be pushed to, Open Your Own PR), the Changes panel's Create PR |
-| `workbench.mergeToBase` | ✓ the branch control's chevron › Merge into main… (no PR yet, on GitHub): asks first, then lands the branch on origin's base and pushes, then updates main in the main folder (BLG-1201). Beside it, Merge into main on This Mac Only… merges into the main folder and pushes nothing; the branch control then leads with the half that's missing (Push main to origin, or Update main on This Mac) |
+| `workbench.mergeToBase` | ✓ a GitHub trouble card's Try Again after a merge into the base, and the external agents' `pr_merge_to_base` tool. The branch control's chevron no longer lists it (BLG-1234): its one Squash and Merge into main… makes one commit on main in the main folder and pushes nothing; the branch control then leads with the half that's missing (Push main to origin, or Update main on This Mac) |
 | `workbench.gitFix` | ✓ the GitHub trouble card that a failed Create PR, Merge or Update Branch opens (Push over HTTPS, Log In to GitHub, Install GitHub CLI, the SSH steps under •••) |
 | `workbench.signInClaude` | ✓ Sign In on a failed Claude card that says Claude Code isn’t signed in or its sign-in expired: a menu of a Claude subscription, an Anthropic Console account (runs `claude auth login --claudeai` or `--console` in a shell, then Claude continues) or a 3rd-party platform (opens its setup page) |
 | `workbench.fixChecks` | ✓ the toolbar's branch state › Fix Checks… (the PR's checks failed and nothing still runs); while they run it says Checks running, calm, with Fix Checks… under its chevron |
@@ -484,7 +486,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `local.statFiles` | ✓ ⌘V of file paths attaches the files (⌘⇧V keeps the words) |
 | `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar |
 | `projects.setPlanDone` | ✓ Project Settings › General: When a Plan Is Ready, saved to beluga.json |
-| `projects.setNaming` | ✓ Project Settings › General: Branch prefix, PR titles and Task worktree names, yours or “Save to beluga.json” (BLG-1033) |
+| `projects.setNaming` | ✓ Project Settings › General: Branch prefix, Worktree names, PR titles and Task worktree names, yours or “Save to beluga.json” (BLG-1033, BLG-1230) |
 | `projects.copyChoice` | ✓ Project Settings › General: New worktrees, the sentence under it (what Automatic does here and why) and the new-worktree box's Instant copy chip (BLG-1051) |
 | `projects.devDriveChat` | ✓ What’s a Dev Drive? › Do It with Your PC: a new Your PC chat that makes the Dev Drive and moves the project with you, step by step (BLG-1069) |
 | `projects.devDrivePlan` | ✓ What’s a Dev Drive?: what Beluga would do on this computer (make one: on which drive, which letter, how big; use the one there is; or why it can’t) |

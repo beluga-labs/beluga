@@ -44,6 +44,9 @@ import { forgetViews } from './views/forget.js';
 import { nothingAhead, pendingWorktree, withAhead } from './optimistic.js';
 
 /** What adding a folder did: the project it added, how many a watched folder holds, or why it couldn't. */
+/** Names a new worktree from what it's for, following your rule for names when there is one (BLG-1230). */
+export type NameTask = (prompt: string, rule?: string) => Promise<string>;
+
 export interface AddResult {
   readonly project?: { readonly id: string; readonly name: string };
   readonly found?: number;
@@ -827,6 +830,11 @@ export class WorkspaceController {
     return { landsOn: this.deps.manager.mergeTarget(ws) ?? 'main' };
   }
 
+  /** How a new worktree in this project is named, in your words (its rule, else Settings'; BLG-1230). */
+  worktreeNameRule(projectId: string): string | undefined {
+    return namingFor(this.deps.store.getState().prefs, this.deps.manager.list.find((p) => p.id === projectId)).worktreeName?.value;
+  }
+
   /** A worktree's pull request title rule (its project's, else Settings'; BLG-1033), so a PR opened from chat follows it too. */
   private prTitleRuleOf(ws: Workspace): { prTitleRule?: string } {
     if (ws.kind !== 'worktree' || ws.askOnly) return {};
@@ -1159,14 +1167,14 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; copy?: CopyKind } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; copy?: CopyKind } & OwnPick = {}): Promise<Workspace | undefined> {
     // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
     if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
     // Started from a new worktree's page (not the phone, a tool or a plan): its mode was this one's alone.
     if (!opts.quiet) resetDraftMode(this.deps.store);
     const named = opts.name?.trim();
-    const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
+    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId)).catch(() => undefined);
     const id = this.freeId(opts.id);
     const channel = `${WS_PREFIX}${id}`;
     // Your message shows at once on its page while git makes the folder (BLG-531); Claude gets it when that's done.
@@ -1236,7 +1244,7 @@ export class WorkspaceController {
    * `agent` (BLG-506): who goes on there (unset: the conversation's own). One that can't resume the
    * conversation (another runtime, or a runtime whose forks start anew) starts fresh, handed it.
    */
-  async continueInWorktree(id: string, nameTask: (prompt: string) => Promise<string>, opts: ContinueOptions = {}): Promise<Workspace | undefined> {
+  async continueInWorktree(id: string, nameTask: NameTask, opts: ContinueOptions = {}): Promise<Workspace | undefined> {
     const running = this.moving.get(id);
     if (running) return running;
     const job = this.continueNow(id, nameTask, opts);
@@ -1248,7 +1256,7 @@ export class WorkspaceController {
     }
   }
 
-  private async continueNow(id: string, nameTask: (prompt: string) => Promise<string>, opts: ContinueOptions): Promise<Workspace | undefined> {
+  private async continueNow(id: string, nameTask: NameTask, opts: ContinueOptions): Promise<Workspace | undefined> {
     const source = this.deps.manager.find(id);
     const project = source && this.deps.manager.list.find((p) => p.id === source.projectId && p.root);
     if (!source || !project) {
@@ -1259,7 +1267,7 @@ export class WorkspaceController {
     const task = opts.task?.trim();
     const asked = [...this.deps.store.getState().log].reverse().find((l) => l.channel === from && l.type === 'chat' && l.from === this.deps.selfId());
     const about = task || (asked?.type === 'chat' ? asked.text : '') || source.name;
-    const proper = opts.name?.trim() ? undefined : nameTask(about).catch(() => undefined);
+    const proper = opts.name?.trim() ? undefined : nameTask(about, this.worktreeNameRule(source.projectId)).catch(() => undefined);
     const name = opts.name?.trim() || slugify(about);
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
@@ -2097,10 +2105,10 @@ export class WorkspaceController {
    * message shown at once and held (with a card saying it waits) until it gets the main folder,
    * which is at once when you have it.
    */
-  private async startTurnTask(projectId: string, firstMessage: string, nameTask: (prompt: string) => Promise<string>, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string } & OwnPick): Promise<Workspace | undefined> {
+  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string } & OwnPick): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
     const named = opts.name?.trim();
-    const proper = named || !text ? undefined : nameTask(firstMessage).catch(() => undefined);
+    const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId)).catch(() => undefined);
     const quick = named || (text ? slugify(text) : 'task');
     const ws = await this.act("Couldn't start the task", () => this.deps.manager.createTurnTask(projectId, quick, opts.base, { id: this.freeId(opts.id), ...(opts.agent ? { agent: opts.agent } : {}) }), undefined, { later: true });
     if (!ws) return undefined;

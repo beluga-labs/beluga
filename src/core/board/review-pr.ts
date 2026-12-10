@@ -24,13 +24,15 @@ export const reviewPrNote = (issue: Pick<Issue, 'key'>): string =>
  * the setting is on, the task just reached In Review, and its worktree here has no pull request yet.
  */
 export function reviewPrFor(state: Pick<AppState, 'prefs' | 'projects' | 'prs' | 'gh'>, issue: Issue, before: IssueStatus | undefined): string | undefined {
-  if (!state.prefs.prOnReview || state.gh === false) return undefined;
+  if (!state.prefs.prOnReview) return undefined;
   if (issue.status !== 'in_review' || before === 'in_review') return undefined;
   // A plan's task ships with its plan's pull request; a task with a PR already has one to review.
   if (issue.plan || issue.pr || issue.worktreeGone) return undefined;
   const id = issue.carriedBy ?? issue.worktrees.at(-1);
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
   if (!ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
+  // Without gh, only a cnb.cool project's (Beluga opens it through cnb.cool's OpenAPI).
+  if (state.gh === false && !state.projects.find((p) => p.id === ws.projectId)?.cnb) return undefined;
   // Its open PR is kept current by pushing; one closed by hand stays closed. After a merge (Continue After Merge) the next one is new.
   const pr = state.prs[ws.id];
   if (pr && pr.state !== 'MERGED') return undefined;

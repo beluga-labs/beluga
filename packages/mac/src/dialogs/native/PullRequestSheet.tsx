@@ -275,6 +275,11 @@ export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
   const ws = useApp((st) => findWorkspace(st.projects, menu.id));
   const pr = useApp((st) => st.prs[menu.id]);
   const gh = useApp((st) => st.gh);
+  // A cnb.cool project's pull requests go through cnb.cool's OpenAPI: gh isn't needed.
+  const onCnb = useApp((st) => {
+    const w = findWorkspace(st.projects, menu.id);
+    return Boolean(w && st.projects.find((p) => p.id === w.projectId)?.cnb);
+  });
   const custom = useApp((st) => st.prCustom);
   const [note, setNote] = useState('');
   const [checking, setChecking] = useState(false);
@@ -285,7 +290,7 @@ export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
     </button>
   );
 
-  if (gh === false) {
+  if (gh === false && !onCnb) {
     const check = async (): Promise<string | void> => {
       setChecking(true);
       await api.workbench.refreshPrs(menu.id, true);

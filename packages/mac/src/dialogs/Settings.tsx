@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
 import { BRANCH_PREFIX_RE, EFFORTS, type LowPower, START_MODES } from '@beluga/shared/settings-schema.js';
 import { MODE_INFO } from '../chat/compose-mode.js';
-import { PR_TITLE_RULE_MAX } from '@beluga/shared/naming.js';
+import { PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from '@beluga/shared/naming.js';
 import { WRITING_STYLE_INFO, WRITING_STYLES } from '@beluga/shared/writing-style.js';
 import { FETCH_EVERY_CHOICES, FETCH_EVERY_DEFAULT, fetchEveryWords } from '@beluga/shared/background-fetch.js';
 import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
@@ -556,6 +556,30 @@ function BranchPrefixRow() {
   );
 }
 
+/** How new worktrees are named from their first message, in your words (BLG-1230): saved when you leave the field; empty: no rule. */
+function WorktreeNameRow() {
+  const api = useApi();
+  const saved = useApp((st) => st.prefs.worktreeNameRule) ?? '';
+  const [value, setValue] = useState(saved);
+  useEffect(() => setValue(saved), [saved]);
+  const save = (): void => {
+    const next = value.trim().slice(0, WORKTREE_NAME_RULE_MAX);
+    if (next !== saved) void api.session.setPrefs({ worktreeNameRule: next || null });
+  };
+  return (
+    <Row label="Worktree names" detail="A rule your agent follows when it names a new worktree from your message, for example “Start with fix, feat or chore”. The branch takes the same name, after the prefix. A project can have its own in Project Settings.">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input aria-label="Worktree names" className={s.text} value={value} maxLength={WORKTREE_NAME_RULE_MAX} placeholder="No rule" spellCheck={false} onChange={(e) => setValue(e.target.value)} onBlur={save} />
+      </form>
+    </Row>
+  );
+}
+
 /** How your agent titles pull requests, in your words (BLG-1033): saved when you leave the field; empty: no rule. */
 function PrTitleRow() {
   const api = useApi();
@@ -608,6 +632,7 @@ function Workspaces() {
           <Switch label="Auto setup" on={p.autoSetup} onChange={(v) => void api.session.setPrefs({ autoSetup: v })} />
         </Row>
         <BranchPrefixRow />
+        <WorktreeNameRow />
         <PrTitleRow />
         <FetchEveryRow />
         <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">

@@ -217,6 +217,8 @@ export interface Project {
   readonly fork?: ForkOf;
   /** Origin is on GitHub (read from the git config): pull requests can be opened. */
   readonly github?: boolean;
+  /** Origin is on cnb.cool: its pull requests go through cnb.cool's OpenAPI (workspaces/cnb.ts), not gh. */
+  readonly cnb?: boolean;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */
