@@ -272,3 +272,37 @@ describe('what is known of each', () => {
     expect(w.desk.each('claude')).toEqual(['main']);
   });
 });
+
+describe('your MCP sign-ins on an added subscription', () => {
+  it('are brought over before it’s used, at most every few seconds, never for your first one, and a failure stops nothing', async () => {
+    const w = world();
+    let t = T0;
+    const shared: string[] = [];
+    let fail = false;
+    const desk = new Subscriptions({
+      ...w.deps,
+      now: () => t,
+      home: {
+        ...w.deps.home,
+        share: async (runtime, id) => {
+          shared.push(`${runtime}:${id}`);
+          if (fail) throw new Error('Keychain locked');
+        },
+      },
+    });
+    const id = await desk.add('claude', 'Work');
+    await desk.ready('claude', 'main');
+    expect(shared).toEqual([]);
+    await Promise.all([desk.ready('claude', id), desk.ready('claude', id)]);
+    expect(shared).toEqual([`claude:${id}`]);
+    t += 1_000;
+    await desk.ready('claude', id);
+    expect(shared).toHaveLength(1);
+    t += 10_000;
+    fail = true;
+    await expect(desk.ready('claude', id)).resolves.toBeUndefined();
+    expect(shared).toHaveLength(2);
+    await expect(desk.ready('claude', 'sub-ffffffff')).resolves.toBeUndefined();
+    expect(shared).toHaveLength(2);
+  });
+});

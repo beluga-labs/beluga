@@ -19,6 +19,8 @@ export interface SubscriptionDesk {
    * run, its terminal), or by a short call Beluga makes itself. Throws when it's being removed.
    */
   use(runtime: SubscriptionRuntime, id: string, by: 'chat' | 'call'): () => void;
+  /** Before one is used: what it shares with your first one brought over (your MCP sign-ins). Never fails. */
+  ready?(runtime: SubscriptionRuntime, id: string): Promise<void>;
   /** What one of them has used. */
   usage(runtime: SubscriptionRuntime, id: string, update: UsageUpdate): void;
   /** The models its account has, and the one a run there is on (`run`). */
@@ -105,11 +107,21 @@ type Call = (...args: never[]) => unknown;
 /** A subscription's backend that tells the desk while each of its calls is at work, and how its runs end. */
 function inUse(runtime: SubscriptionRuntime, subscription: string, desk: SubscriptionDesk, backend: AgentBackend): AgentBackend {
   const use = (by: 'chat' | 'call'): (() => void) => desk.use(runtime, subscription, by);
+  const ready = async (): Promise<void> => desk.ready?.(runtime, subscription);
   return {
     // The one call that answers at once, and starts nothing.
-    ...eachCall(backend, (name) => (name === 'mcpSigningIn' ? (backend[name] as Call) : async (...args) => during(use('call'), async () => (backend[name] as Call)(...args)))),
+    ...eachCall(backend, (name) =>
+      name === 'mcpSigningIn'
+        ? (backend[name] as Call)
+        : async (...args) =>
+            during(use('call'), async () => {
+              await ready();
+              return (backend[name] as Call)(...args);
+            }),
+    ),
     run: async (input) =>
       during(use('chat'), async () => {
+        await ready();
         try {
           const answer = await backend.run(input);
           desk.ended(runtime, subscription);
@@ -125,6 +137,7 @@ function inUse(runtime: SubscriptionRuntime, subscription: string, desk: Subscri
           terminal: async (input, sink) => {
             const done = use('chat');
             try {
+              await ready();
               const launch = await backend.terminal!(input, sink);
               return {
                 ...launch,

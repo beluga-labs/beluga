@@ -162,3 +162,16 @@ describe('at a usage limit', () => {
     expect(w.usage.map(([id]) => id)).toEqual([MAIN_SUBSCRIPTION, WORK]);
   });
 });
+
+describe('before a subscription is used', () => {
+  it('its sign-ins are brought over first: for a run, a terminal and a call, never for the answer that starts nothing', async () => {
+    const order: string[] = [];
+    const w = world(three, { [WORK]: () => (order.push('run'), 'done') }, { ready: async (_rt, id) => void order.push(`ready ${id}`) });
+    w.picked.set('ws:a', stateKey('claude', WORK));
+    await w.backend.run(w.input());
+    await w.backend.terminal!(w.input(), {} as never);
+    await w.backend.forChannel!('ws:a').mcpServers!([]);
+    w.backend.forChannel!('ws:a').mcpSigningIn!('x');
+    expect(order).toEqual([`ready ${WORK}`, 'run', `ready ${WORK}`, `ready ${WORK}`]);
+  });
+});

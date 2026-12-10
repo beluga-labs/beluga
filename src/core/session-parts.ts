@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { removeSubscriptionHome, subscriptionEnv } from '../agent/runtime/subscription-home.js';
+import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
 import { onSignIn } from '../agent/runtime/routing-env.js';
 import type { SignInEnv } from '../agent/runtime/types.js';
 import type { SubscriptionRuntime } from '../shared/subscriptions.js';
@@ -108,7 +108,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
           signOut: async (runtime: SubscriptionRuntime, env: Readonly<Record<string, string>>) => runsWell((await import('../agent/runtime/registry.js')).signOutCommand(runtime, env), onSignIn(runtime, process.env, env)),
         }
       : { status: async () => ({ state: 'ready' as const, models: [] }), signIn: async () => true, signOut: async () => true }),
-    home: { env: subscriptionEnv, remove: removeSubscriptionHome },
+    home: { env: subscriptionEnv, remove: removeSubscriptionHome, share: shareSignIns },
   });
   // Database views find the project's connection string (its variables, its .env).
   useViewEnv({ database: (dir) => env.viewEnv(dir), commands: (dir) => env.envFor({ dir }) });

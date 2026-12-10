@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { claudeHome, codexHome } from '../../core/claude-code/launch.js';
 import { belugaHome } from '../../core/home.js';
 import type { SubscriptionRuntime } from '../../shared/subscriptions.js';
+import { shareMcpSignIns } from './claude/mcp-sign-ins.js';
 import { mcpServersOnlyIn } from './claude/owner-mcp.js';
 import { SETTINGS } from './endpoint-home.js';
 import { linkHome, writeSettings } from './linked-home.js';
@@ -13,7 +14,8 @@ import { isRouting, settingsWithoutRouting } from './routing-env.js';
  * Where another subscription of a provider signs in: a folder of its own the provider's CLI is
  * pointed at (CLAUDE_CONFIG_DIR, CODEX_HOME), as Anthropic's docs have it for several accounts
  * (code.claude.com/docs/en/authentication). Claude Code and Codex keep a sign-in per folder: the
- * Keychain item is named after it, the credentials file is in it. Beluga never reads either.
+ * Keychain item is named after it, the credentials file is in it. Beluga never reads the account's
+ * login there: it only copies your MCP servers' sign-ins in from your first one (claude/mcp-sign-ins.ts).
  *
  * Everything you have is linked there (linked-home.ts): settings, skills, plugins and the
  * conversations, so one started on a subscription goes on with another. The first subscription has
@@ -122,6 +124,12 @@ export function prepareSubscriptionHome(runtime: SubscriptionRuntime, id: string
 export function subscriptionEnv(runtime: SubscriptionRuntime, id: string): { readonly env: Record<string, string> } & Aside {
   const { dir, ...aside } = prepareSubscriptionHome(runtime, id);
   return { env: PROVIDERS[runtime].env(dir), ...aside };
+}
+
+/** Your first subscription's MCP sign-ins on an added one too (claude/mcp-sign-ins.ts); Codex keeps them its own way. */
+export async function shareSignIns(runtime: SubscriptionRuntime, id: string): Promise<void> {
+  const dir = subscriptionHomeDir(runtime, id);
+  if (runtime === 'claude' && existsSync(dir)) await shareMcpSignIns(dir);
 }
 
 /**

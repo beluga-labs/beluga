@@ -32,6 +32,8 @@ const AGENTS: Readonly<Record<SubscriptionRuntime, AgentRef>> = { claude: CLAUDE
 
 /** While one isn't signed in, it's asked again this often (you may be signing in). */
 const RECHECK_MS = 60_000;
+/** MCP sign-ins are copied to one at most this often (a run always gets the ones copied this long ago, or newer). */
+const SHARE_MS = 5_000;
 /** A short call on one being removed (its usage, a side call) gets this long to end. */
 const CALLS_END_MS = 30_000;
 
@@ -40,6 +42,8 @@ export interface SubscriptionFolders {
   readonly env: (runtime: SubscriptionRuntime, id: string) => { readonly env: Readonly<Record<string, string>> } & Aside;
   /** Where what was made there is now, if anything was. Throws, and deletes nothing, when it can't be put aside. */
   readonly remove: (runtime: SubscriptionRuntime, id: string) => Kept | undefined;
+  /** Your first subscription's MCP sign-ins on an added one too. */
+  readonly share?: (runtime: SubscriptionRuntime, id: string) => Promise<void>;
 }
 
 export interface SubscriptionsDeps {
@@ -73,6 +77,8 @@ export interface SubscriptionsDeps {
 export class Subscriptions implements SubscriptionDesk {
   private timer?: NodeJS.Timeout;
   private checking?: Promise<void>;
+  /** When MCP sign-ins were last copied to each added one (undefined: being copied now), by stateKey. */
+  private readonly shared = new Map<string, { at?: number; done: Promise<void> }>();
   /** What runs on each now, by stateKey: chats, and short calls of Beluga's own. */
   private readonly uses = new Map<string, { chats: number; readonly calls: Set<Promise<void>> }>();
   /** The files it has said it couldn't put aside. */
@@ -202,6 +208,22 @@ export class Subscriptions implements SubscriptionDesk {
     const { env, ...aside } = this.deps.home.env(runtime, this.known(runtime, id));
     this.told(aside);
     return env;
+  }
+
+  /** Your MCP sign-ins on an added one before it's used (agent/runtime/claude/mcp-sign-ins.ts). Never fails: without them a server asks you to sign in, as before. */
+  ready(runtime: SubscriptionRuntime, id: string): Promise<void> {
+    const share = this.deps.home.share;
+    if (!share || id === MAIN_SUBSCRIPTION || !this.has(runtime, id)) return Promise.resolve();
+    const key = stateKey(runtime, id);
+    const had = this.shared.get(key);
+    if (had && (had.at === undefined || this.now - had.at < SHARE_MS)) return had.done;
+    const entry: { at?: number; done: Promise<void> } = {
+      done: share(runtime, id)
+        .catch(() => undefined)
+        .finally(() => (entry.at = this.now)),
+    };
+    this.shared.set(key, entry);
+    return entry.done;
   }
 
   use(runtime: SubscriptionRuntime, id: string, by: 'chat' | 'call'): () => void {
