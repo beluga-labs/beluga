@@ -90,7 +90,14 @@ export const ALWAYS_ASK_YOU: ReadonlySet<string> = new Set(['mcp__beluga_sentine
  * A project's .env asks you instead, when it's your own Claude (see Decision 'secret'); its
  * templates (.env.example…) hold no secrets and are just files.
  */
-const DOTENV_IN_COMMAND = /(?<![\w.-])\.env(?!\.(?:example|sample|template|dist|defaults)(?![\w-]))(\.[\w-]+)?(?![\w-])/;
+const DOTENV_NAME = /(?<![\w.-])\.env(?!\.(?:example|sample|template|dist|defaults)(?![\w-]))(\.[\w-]+)?(?![\w-])/;
+/**
+ * The word before the dot in `process\.env`, a pattern's `process.env` (sed, awk, node -e): no .env
+ * file. A variable (`$DIR\.env`) or an escape of its own (`\t\.env`) isn't such a word. On Windows
+ * `web\.env` is a path, so there it still counts as the file.
+ */
+const ESCAPED_WORD = /(?:(?<![\w$\\])|\\[bBsSwWnrt])\w+\\+/;
+const DOTENV_IN_COMMAND = process.platform === 'win32' ? DOTENV_NAME : new RegExp(`(?=\\.env)(?<!${ESCAPED_WORD.source})${DOTENV_NAME.source}`);
 const CREDENTIAL_IN_COMMAND = /(?<![\w.-])(id_(rsa|ed25519|ecdsa|dsa)|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.git-credentials|credentials(\.json)?)(?![\w-])/;
 export const SECRET_IN_COMMAND = new RegExp(`${DOTENV_IN_COMMAND.source}|${CREDENTIAL_IN_COMMAND.source}`);
 /**

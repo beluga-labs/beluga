@@ -70,6 +70,7 @@ function Approvals({ channel }: { channel?: string }) {
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
       {first.detail ? <pre className={`${s.detail} selectable`}>{first.detail}</pre> : null}
+      {first.kind === 'secret' ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
       {first.kind === 'secret' ? (
         // A .env file, or a command naming a credential file: once, always for this project, or always (Settings › Environment takes it back).
         <div className={s.actions}>

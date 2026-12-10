@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { confineSearch, decideTool, isYourRun, limitSearchScanForTest, scanSearch, writesCode } from '../src/agent/policy.js';
+import { confineSearch, decideTool, isYourRun, limitSearchScanForTest, mentionsSecret, scanSearch, writesCode } from '../src/agent/policy.js';
 import { attachmentsDir } from '../src/core/attachments.js';
 import { belugaHome } from '../src/core/home.js';
 
@@ -163,6 +163,55 @@ describe('decideTool', () => {
     expect(decideTool('Read', { file_path: 'apps/web/.env.sample' }, ctx)).toBe('allow');
     expect(decideTool('Bash', { command: 'cp .env.example .env.examples' }, ctx)).toBe('deny');
     expect(decideTool('Bash', { command: 'cat .env.example' }, ctx)).toBe('ask');
+  });
+
+  // On Windows `\` is a path separator, so `web\.env` is a file there: judged as before.
+  it.skipIf(process.platform === 'win32')('reads an escaped `process\\.env` in any program as `process.env`, not as a .env file', () => {
+    const own = { ...rw, dotenv: true };
+    for (const command of [
+      String.raw`sed -n '/process\.env/p' src/config.ts`,
+      String.raw`awk '/process\.env\.PORT/ { print }' src/config.ts`,
+      String.raw`perl -ne 'print if /\bprocess\.env\b/' src/config.ts`,
+      String.raw`node -e "console.log(/process\\.env/.test('x'))"`,
+      String.raw`sed 's/import\.meta\.env/process.env/' src/config.ts`,
+      String.raw`cat foo\.env`, // foo.env, as without the backslash
+    ]) {
+      expect(mentionsSecret(command), command).toBe(false);
+      expect(decideTool('Bash', { command }, own), command).toBe('ask');
+    }
+  });
+
+  it('still asks about a .env file however it is written, also beside an escaped `process\\.env`', () => {
+    const own = { ...rw, dotenv: true };
+    for (const command of [
+      'cat .env',
+      String.raw`cat \.env`,
+      'cat ".e"nv',
+      "cat '.env'",
+      'cat ./.env',
+      String.raw`cat web/\.env`,
+      'cat dir/.env.local',
+      'cat "$DIR".env',
+      String.raw`cat "$DIR"\.env`,
+      String.raw`cat $DIR\.env`,
+      String.raw`cat$IFS\.env`,
+      '(cat .env)',
+      'cat .env|base64',
+      'cat \\\n.env',
+      String.raw`bash -c $'cat\t\.env'`,
+      String.raw`find . -regex '.*/\.env'`,
+      String.raw`sed -n '/process\.env/p' .env`,
+      String.raw`sed -n '/process\.env/p' src/config.ts; cat \.env`,
+    ]) {
+      expect(mentionsSecret(command), command).toBe(true);
+      expect(decideTool('Bash', { command }, own), command).toBe('secret');
+      expect(decideTool('Bash', { command }, rw), command).toBe('deny');
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('still asks about a .env file by its Windows path', () => {
+    expect(mentionsSecret(String.raw`type C:\work\proj\.env`)).toBe(true);
+    expect(mentionsSecret(String.raw`type web\.env.local`)).toBe(true);
   });
 
   it('asks before a friend changes a file that runs code later, even in a :rw share (BLG-413)', () => {
