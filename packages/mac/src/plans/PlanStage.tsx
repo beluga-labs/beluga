@@ -209,7 +209,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
   const showChat = useCallback((open: boolean) => (show ? show(open) : open ? decide?.() : undefined), [show, decide]);
   const { api, act, openList, openWorktree } = usePlanActions();
   const { client } = useBeluga();
-  const startWith = useStartWith();
+  const startWith = useStartWith(plan.projectId);
   const mine = useMyAgent();
   // The plan's conversation (its chat, the head Claude's last turn) loads with the page, the chat shown or not.
   useConversationLoaded(plan.home);

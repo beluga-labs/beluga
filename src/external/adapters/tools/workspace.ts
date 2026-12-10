@@ -113,7 +113,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const by = agent(grant);
         const pick = pickOf(args);
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
-        if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
+        const task = port.task(String(args.key));
+        if (Object.keys(pick).length) await control.checkPick(pick, task?.runtime, { project: task?.projectId });
         const { chatId, message } = await port.startTask(String(args.key), by);
         return { chatId, ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
       },

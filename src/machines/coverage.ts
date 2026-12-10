@@ -373,6 +373,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'subscriptions.rename': 'refuse',
   'subscriptions.signIn': 'refuse',
   'subscriptions.setDefault': 'refuse',
+  'subscriptions.setProject': 'refuse',
   'subscriptions.remove': 'refuse',
   'subscriptions.pick': 'refuse',
   'subscriptions.check': 'refuse',

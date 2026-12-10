@@ -26,7 +26,7 @@ export function PlanStrip({ workspaceId }: { workspaceId: string }) {
   const part = useMemo(() => (issueId && !home ? planTaskOfIssue(plans, issueId) : undefined), [plans, issueId, home]);
   const view = usePlanView(home ?? part?.plan);
   const { api, act, open } = usePlanActions();
-  const startWith = useStartWith();
+  const startWith = useStartWith(home?.projectId);
   const done = usePlanDone(home?.projectId);
   const beside = usePlanBeside();
   // Its Plan tab is open beside this chat: it says all of this, and has the same buttons.

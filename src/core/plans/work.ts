@@ -57,7 +57,7 @@ export interface PlansWorkDeps {
   readonly takeOver?: (channel: string) => Promise<readonly string[]>;
   readonly now?: () => number;
   /** A short name for a new plan from its goal (a quick model call; undefined when there's none). */
-  readonly titlePlan?: (goal: string) => Promise<string | undefined>;
+  readonly titlePlan?: (goal: string, project?: string) => Promise<string | undefined>;
   readonly delayMs?: number;
   /** One Claude per milestone (default), or a worktree per task: see PlanPilot. */
   readonly workers?: 'milestone' | 'task';
@@ -254,7 +254,7 @@ export class PlansWork {
     this.deps.askClaude(goal, home, true);
     // Named in a moment by a quick model (your message is never its name); Claude's plan_write names it after that.
     void this.deps
-      .titlePlan?.(goal)
+      .titlePlan?.(goal, projectId)
       .then((title) => {
         const named = title ? this.plans.autoTitle(plan.id, title) : undefined;
         if (named) this.nameHome(named, UNTITLED);

@@ -128,7 +128,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
         planHere: (channel) => void needPlans(session).here(channel),
-        titleChat: (content) => session.titleChat(content),
+        titleChat: (content, channel) => session.titleChat(content, channel),
         compact: (channel, instructions) => session.compact(channel, instructions),
         stopHere: async (channel) => {
           if (host.runningIn(channel)) host.stopRun(channel);
@@ -274,7 +274,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       envFor: (channel, dir) => ({ ...ghRepoEnv(dir), ...env.envFor(channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : { dir }, { claude: true }) }),
       dotenvAccess: env.dotenvAccess,
       stopTests: (dir) => stopTestProcesses(dir),
-      nameTask: (prompt, rule) => session.nameTask(prompt, rule),
+      nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       steps: new StepBook(opts.stepsDir),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
@@ -339,7 +339,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       runFor: (from, channel, prompt, plan) => session.runFor(from, channel, prompt, plan),
       askAndWait: (prompt, channel, timeoutMs) => session.askAndWait(prompt, channel, timeoutMs),
       askOwnClaude: (prompt, channel) => session.askOwnClaude(prompt, channel),
-      nameTask: (prompt, rule) => session.nameTask(prompt, rule),
+      nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       notify: (e) => notifier.notify(e),
       toast: (text, level) => session.toast(text, level),
       intend: (intent) => session.intend(intent),

@@ -1,13 +1,13 @@
 import { RunFailedError, type RunFailure } from '../../shared/run-failure.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, hasSubscriptions } from '../../shared/subscriptions.js';
-import type { AgentBackend, RoomBridge } from '../types.js';
+import type { AgentBackend, CallFor, RoomBridge } from '../types.js';
 import type { UsageUpdate } from '../usage.js';
 import type { AgentRuntime, ModelRun, RuntimeOptions, RuntimeStatus } from './types.js';
 
 /** What the runs ask about your subscriptions, and tell (core/subscriptions.ts). */
 export interface SubscriptionDesk {
-  /** The one `channel` runs on; with none: the provider's default. */
-  chosen(runtime: SubscriptionRuntime, channel?: string): string;
+  /** The one a conversation, or a call for a project, runs on; for neither: the provider's default. */
+  chosen(runtime: SubscriptionRuntime, at?: CallFor): string;
   /** The ones whose usage can be read (signed in, as far as known). */
   each(runtime: SubscriptionRuntime): readonly string[];
   /** Whether you added any, signed in or not. */
@@ -32,7 +32,7 @@ export interface SubscriptionDesk {
 /**
  * A provider's runtime on several subscriptions of yours: one backend per subscription, made when
  * it's first needed, and each call sent to the conversation's own (with no conversation, to the
- * default). The first subscription's backend is the one Beluga always made: nothing is set for it.
+ * one of the project it is for, else the default). The first subscription's backend is the one Beluga always made: nothing is set for it.
  */
 export function subscribedRuntime(rt: AgentRuntime, desk: SubscriptionDesk): AgentRuntime {
   const id = rt.id;
@@ -42,7 +42,7 @@ export function subscribedRuntime(rt: AgentRuntime, desk: SubscriptionDesk): Age
     ...rt,
     create: (opts) => subscribedBackend(id, desk, opts, (subscription, more) => rt.create({ ...opts, ...more, ...signIn(subscription) })),
     complete: async (req) => {
-      const subscription = desk.chosen(id);
+      const subscription = desk.chosen(id, req.for);
       return during(desk.use(id, subscription, 'call'), () => rt.complete({ ...req, severalSignIns: () => desk.several(id), ...signIn(subscription) }));
     },
     ...(rt.status ? { status: () => rt.status!(signIn(desk.chosen(id)).signInEnv) } : {}),
@@ -60,15 +60,15 @@ function subscribedBackend(runtime: SubscriptionRuntime, desk: SubscriptionDesk,
     made.set(subscription, backend);
     return backend;
   };
-  const chosen = (channel?: string): AgentBackend => on(desk.chosen(runtime, channel));
+  const chosen = (at?: CallFor): AgentBackend => on(desk.chosen(runtime, at));
   // Made for what every one of them can do: which calls there are never depends on the subscription.
   const first = on(MAIN_SUBSCRIPTION);
   return {
     ...eachCall(first, (name) => (...args) => (chosen()[name] as Call)(...args)),
-    run: (input) => chosen(input.channel ?? input.compacts).run(input),
-    ...(first.terminal ? { terminal: (input, sink) => chosen(input.channel).terminal!(input, sink) } : {}),
-    ...(first.btw ? { btw: (req) => chosen(req.channel).btw!(req) } : {}),
-    forChannel: (channel) => chosen(channel),
+    run: (input) => chosen({ channel: input.channel ?? input.compacts, dir: input.place?.cwd }).run(input),
+    ...(first.terminal ? { terminal: (input, sink) => chosen({ channel: input.channel, dir: input.place?.cwd }).terminal!(input, sink) } : {}),
+    ...(first.btw ? { btw: (req) => chosen({ channel: req.channel }).btw!(req) } : {}),
+    forCall: (at) => chosen(at),
     ...(first.refreshUsage
       ? {
           // Each one's own, one after another (a read starts the provider's CLI). Filed there: the default's reaches your card from there too.

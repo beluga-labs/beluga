@@ -842,8 +842,8 @@ function pickerOf(state: DomainState, channel: string, mine: boolean): { agent?:
  * 1.35 (BLG-498): the list a task's or a plan's agent is picked from: your default agent's runtime
  * first, `ref` (the task's or plan's own pick; none: your default) the one marked on.
  */
-function workPicker(state: DomainState, ref: AgentRef | undefined): AgentPickerView {
-  const p = pickerView(agentPicker(state, 'draft', defaultAgentOf(state.self).runtime, ref));
+function workPicker(state: DomainState, ref: AgentRef | undefined, project: string): AgentPickerView {
+  const p = pickerView(agentPicker(state, 'draft', defaultAgentOf(state.self).runtime, ref, project));
   // None picked: the phone's "Your agent" row is the one on, not your default's model.
   return ref ? p : { ...p, groups: p.groups.map((g) => ({ ...g, models: g.models.map((m) => ({ ...m, on: false })) })) };
 }
@@ -1030,7 +1030,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
 
     // 1.35 (BLG-498): who works its milestones and tasks (none: your default), and the list to change it from.
     ...(plan.agent ? { agent: agentRefView(plan.agent) } : {}),
-    ...(plan.status !== 'done' && !plan.closedAt ? { agents: workPicker(state, plan.agent) } : {}),
+    ...(plan.status !== 'done' && !plan.closedAt ? { agents: workPicker(state, plan.agent, plan.projectId) } : {}),
     // 1.58 (BLG-982, BLG-981): who plans and checks it when not its builder, and Full Autopilot.
     ...(plan.planner ? { planner: agentRefView(plan.planner) } : {}),
     ...(plan.checker ? { checker: agentRefView(plan.checker) } : {}),
@@ -1227,7 +1227,7 @@ export function taskPageView(state: DomainState, id: string, ctx?: ViewContext):
     // Who works it (BLG-498), shown only (BLG-569): with a worktree on it, the agent and model running
     // there (changed in its conversation); else its own (none: your default). The list is for Start with….
     ...(live ? { agent: agentRefView(live) } : i.agent ? { agent: agentRefView(i.agent) } : {}),
-    ...(isStartable(i) ? { agents: workPicker(state, i.agent) } : {}),
+    ...(isStartable(i) ? { agents: workPicker(state, i.agent, i.projectId) } : {}),
   };
 }
 

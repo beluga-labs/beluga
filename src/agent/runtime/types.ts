@@ -1,5 +1,5 @@
 import type { ToolSuite } from '../tool-kit.js';
-import type { AgentBackend, AgentRunInput, RoomBridge } from '../types.js';
+import type { AgentBackend, AgentRunInput, CallFor, RoomBridge } from '../types.js';
 
 /**
  * The seam between Beluga and whatever agent does the work (Claude Code today; Codex, a local
@@ -179,6 +179,8 @@ export interface CompletionRequest {
   /** At most this many turns (default 1). */
   readonly maxTurns?: number;
   readonly signal?: AbortSignal;
+  /** What it is made for: it runs on that one's subscription (runtime/subscribed.ts). */
+  readonly for?: CallFor;
   /** The subscription it runs on (RuntimeOptions.signInEnv). */
   readonly signInEnv?: SignInEnv;
   readonly severalSignIns?: () => boolean;
