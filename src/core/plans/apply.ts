@@ -9,7 +9,8 @@ import { type Plan, type PlanBody, type PlanTask, allTasks, diffBodies, mileston
  * Approving a plan: its draft goes on the board. New tasks are made (in the plan's milestone, its
  * sub-tasks and blockers wired up), tasks that changed are rewritten (ticks kept), and tasks taken
  * out are canceled. Tasks of milestones that can be worked on now (what they build on has passed)
- * are Ready (todo); the others wait in the Backlog. Started work keeps its status. → the plan as approved, each task with its board task.
+ * are Ready (todo); the others wait in the Backlog. Started work keeps its status, unless the plan now
+ * has it wait on work that isn't finished: then it's Ready again, waiting for that. → the plan as approved, each task with its board task.
  */
 
 export interface ApplyActors {
@@ -31,6 +32,9 @@ export class ApplyError extends Error {
     super(message);
   }
 }
+
+/** A blocker in one of these is out of the way (In Review counts: the plan builds on it from there). */
+const FINISHED_STATUS: ReadonlySet<string> = new Set(['in_review', 'in_plan', 'done', 'canceled']);
 
 const inPlanSet = (board: Board, issue: Issue, labels: readonly string[]): string[] => {
   const set = new Set(labelsFor(board.state(), boardOf(issue)).map((l) => l.name));
@@ -144,8 +148,13 @@ function applyInto(plan: Plan, board: Board, actors: ApplyActors, linked: Map<st
     const parent = task.parent ? issueOf.get(task.parent)?.id : undefined;
     if ((parent ?? undefined) !== issue.parent && (parent || (issue.parent && planIssues.has(issue.parent)))) board.update(issue.id, { parent: parent ?? null }, actors.by);
     const want = new Set(task.blockedBy.map((b) => issueOf.get(b)?.id).filter((x): x is string => Boolean(x)));
-    for (const id of want) if (!issue.blockedBy.includes(id)) board.relate(issue.id, 'blocked_by', id, true, actors.by);
+    const added = [...want].filter((id) => !issue.blockedBy.includes(id));
+    for (const id of added) board.relate(issue.id, 'blocked_by', id, true, actors.by);
     for (const id of issue.blockedBy) if (planIssues.has(id) && !want.has(id)) board.relate(issue.id, 'blocked_by', id, false, actors.by);
+    // Under way, and now made to wait on work that isn't finished (a task split, its rest moved after the new parts): back
+    // to Ready, so it waits for that work. Left In Progress, whoever does it sits on a task it can't finish, and a
+    // milestone's one agent never moves on to the work it waits on.
+    if (issue.status === 'in_progress' && added.some((id) => !FINISHED_STATUS.has(board.get(id)?.status ?? 'done'))) board.update(issue.id, { status: 'todo' }, actors.by);
   }
 
   // 3. Taken out of the plan: canceled if unfinished, and no longer the plan's.

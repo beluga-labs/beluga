@@ -247,6 +247,30 @@ describe('one Claude per milestone (BLG-7)', () => {
     expect(t.made).toHaveLength(2);
   });
 
+  it('a task under way that the plan now has wait on new work goes back to Ready, and the agent moves on to that work', async () => {
+    const t = await running({ autonomy: 'autopilot' });
+    const w = `ws:${t.agent('safe')!.worktree}`;
+    expect(t.issue('Auth on payment routes').status).toBe('in_progress');
+    // Split: the rest of auth now waits on a new part, done first.
+    t.work.forRun('ws:main', 'p-me')!.tools!.update([
+      { op: 'add_task', milestone: 'safe', task: { id: 'auth-part', title: 'Auth part one' } },
+      { op: 'update_task', id: 'auth', patch: { blockedBy: ['auth-part'] } },
+    ]);
+    await tick(10);
+    expect(t.issue('Auth on payment routes').status).toBe('todo');
+    // The agent's turn ends: it's sent on to the new part, not left on auth.
+    t.run(w, 'started', 'm-1');
+    t.run(w, 'done', 'm-1');
+    await tick(10);
+    expect(t.toAgent('safe').at(-1)!.prompt).toContain(t.issue('Auth part one').key);
+    // A blocker already finished doesn't send a task under way back.
+    t.board.update(t.issue('Idempotent webhooks').id, { status: 'in_progress' }, t.claude);
+    t.board.update(t.issue('Auth part one').id, { status: 'in_review' }, t.claude);
+    t.work.forRun('ws:main', 'p-me')!.tools!.update([{ op: 'update_task', id: 'retries', patch: { blockedBy: ['auth-part'] } }]);
+    await tick(10);
+    expect(t.issue('Idempotent webhooks').status).toBe('in_progress');
+  });
+
   it('step by step: nothing starts by itself; Start gives that one task to the milestone’s Claude (started for it the first time)', async () => {
     const t = await running({ autonomy: 'step' });
     expect(t.made).toHaveLength(0);
