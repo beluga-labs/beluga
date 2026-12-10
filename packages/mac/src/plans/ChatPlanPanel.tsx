@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { type Plan, planForHome, plansOfHome } from '@beluga/core/plans/model.js';
+import { Icon } from '../components/Icon.js';
 import { Button, Empty } from '../components/ui.js';
-import { ActionsDropdown } from '../components/SpecMenu.js';
+import type { ActionItem } from '../components/SpecMenu.js';
 import { useBeluga } from '../lib/beluga.js';
+import { setPlanReading } from '../lib/panel.js';
 import { openSheet } from '../lib/sheets.js';
 import { OPEN_DECISION } from './plan-ask-model.js';
 import { PlanStage } from './PlanStage.js';
@@ -14,8 +16,9 @@ import c from './chat-plan.module.css';
 export const NEW_PLAN_ASK = 'Turn this conversation into a new plan.';
 
 /**
- * A chat's Plan tab (chatPlans): its current plan, on the Plan page's stage, with Close; once it's
- * closed, New Plan. Its earlier plans (closed or done) open from the list above, read-only.
+ * A chat's Plan tab (chatPlans): its current plan, on the Plan page's stage; once it's closed, New
+ * Plan. Close Plan and Earlier Plans (closed or done, read-only) are in the plan's own ••• menu, so
+ * the plan has the tab's whole height.
  */
 export function ChatPlanPanel({ channel }: { channel: string }) {
   const state = usePlans();
@@ -25,66 +28,65 @@ export function ChatPlanPanel({ channel }: { channel: string }) {
   // A new current plan (or another chat): back to it.
   useEffect(() => setReading(undefined), [current?.id, channel]);
   const shown = reading ? earlier.find((p) => p.id === reading) : undefined;
+  // The strip above the chat says nothing the tab says; reading an earlier plan, it still speaks for the current one.
+  const other = Boolean(shown);
+  useLayoutEffect(() => {
+    setPlanReading(other);
+    return () => setPlanReading(false);
+  }, [other]);
   // Decide… (the canvas, the outline, a task's details): the plan's chat is the one beside this panel, where its card asks you.
   useEffect(() => {
     document.addEventListener(OPEN_DECISION, focusChat);
     return () => document.removeEventListener(OPEN_DECISION, focusChat);
   }, []);
-  return (
-    <div className={c.panel}>
-      <div className={c.bar}>
-        {shown ? (
-          <>
-            <Button size="small" variant="quiet" icon="back" onClick={() => setReading(undefined)}>
-              {current ? 'Current Plan' : 'Back'}
-            </Button>
-            <span className={c.note}>Earlier plan · read-only</span>
-          </>
-        ) : (
-          <span className={c.note}>{current ? 'This chat’s plan' : 'No current plan'}</span>
-        )}
-        <span className={c.grow} />
-        {earlier.length ? (
-          <ActionsDropdown items={earlier.map((p) => ({ label: titleOf(p), hint: whenWords(p), checked: p.id === reading, onSelect: () => setReading(p.id) }))}>
-            <Button size="small" variant="quiet" icon="clock">
-              Earlier Plans ({earlier.length})
-            </Button>
-          </ActionsDropdown>
-        ) : null}
-        {current && !shown ? <CloseButton plan={current} /> : null}
-      </div>
-      <div className={c.stage}>{shown ? <PlanStage key={shown.id} planId={shown.id} readOnly back={false} /> : current ? <PlanStage key={current.id} planId={current.id} back={false} decide={focusChat} /> : <NoPlan channel={channel} />}</div>
-    </div>
-  );
+  const { open } = usePlanActions();
+  const closeItem = useCloseItem(current);
+  const plan = shown ?? current;
+  const older: ActionItem[] = earlier.map((p) => ({ label: titleOf(p), hint: whenWords(p), checked: p.id === reading, onSelect: () => setReading(p.id) }));
+  if (!plan) return <NoPlan channel={channel} earlier={earlier} onRead={setReading} />;
+  const menu: ActionItem[] = [...(older.length ? [{ label: 'Earlier Plans', submenu: older, onSelect: () => undefined }] : []), ...(shown || !closeItem ? [] : [closeItem])];
+  const reads = shown ? { back: current ? 'Current Plan' : 'Back', onBack: () => setReading(undefined) } : undefined;
+  return <PlanStage key={plan.id} planId={plan.id} readOnly={other} back={false} decide={focusChat} tab={{ menu, open: () => open(plan.id), ...(reads ? { reading: reads } : {}) }} />;
 }
 
 /** Close the current plan, after a confirm: kept, read-only, among the earlier plans. */
-function CloseButton({ plan }: { plan: Plan }) {
+function useCloseItem(plan: Plan | undefined): ActionItem | undefined {
   const { api, act } = usePlanActions();
-  return (
-    <Button
-      size="small"
-      icon="x"
-      onClick={() =>
-        openSheet({
-          kind: 'confirm',
-          title: `Close “${titleOf(plan)}”?`,
-          message: 'It stays in this chat as a record you can read but not change. Running tasks finish their turn; no new task starts. Then this chat can open a new plan.',
-          confirm: 'Close Plan',
-          run: () => void act(() => api.close(plan.id), 'Plan closed'),
-        })
-      }
-    >
-      Close Plan
-    </Button>
-  );
+  if (!plan) return undefined;
+  return {
+    label: 'Close Plan…',
+    onSelect: () =>
+      openSheet({
+        kind: 'confirm',
+        title: `Close the plan “${titleOf(plan)}”?`,
+        message: 'It stays in this chat as a record you can read but not change. Running tasks finish their turn; no new task starts. Then this chat can open a new plan.',
+        confirm: 'Close Plan',
+        run: () => void act(() => api.close(plan.id), 'Plan closed'),
+      }),
+  };
 }
 
-/** The chat has no current plan: New Plan asks its agent to turn the conversation into one. */
-function NoPlan({ channel }: { channel: string }) {
+/** The chat has no current plan: New Plan asks its agent to turn the conversation into one. The earlier ones are a click away. */
+function NoPlan({ channel, earlier, onRead }: { channel: string; earlier: readonly Plan[]; onRead: (id: string) => void }) {
   const { client } = useBeluga();
   const { act } = usePlanActions();
-  return <Empty icon="flag" title="No current plan" detail="Its earlier plans stay above, read-only. A new plan starts from this conversation." action={<Button variant="primary" icon="plus" onClick={() => void act(() => client.api.session.submit(NEW_PLAN_ASK, { channel }))}>New Plan</Button>} />;
+  return (
+    <div className={c.none}>
+      <Empty icon="flag" title="No current plan" detail="A new plan starts from this conversation." action={<Button variant="primary" icon="plus" onClick={() => void act(() => client.api.session.submit(NEW_PLAN_ASK, { channel }))}>New Plan</Button>} />
+      {earlier.length ? (
+        <section className={c.earlier} aria-labelledby="earlier-plans">
+          <h4 id="earlier-plans">Earlier Plans</h4>
+          {earlier.map((p) => (
+            <button key={p.id} type="button" onClick={() => onRead(p.id)}>
+              <Icon name="flag" size={13} />
+              <span className={c.name}>{titleOf(p)}</span>
+              <span className={c.when}>{whenWords(p)}</span>
+            </button>
+          ))}
+        </section>
+      ) : null}
+    </div>
+  );
 }
 
 const whenWords = (p: Plan): string => `${p.closedAt ? 'Closed' : 'Done'} ${new Date(p.closedAt ?? p.updatedAt ?? p.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
