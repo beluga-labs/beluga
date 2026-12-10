@@ -49,6 +49,18 @@ describe('every repo of a plan is treated the same', () => {
     expect(asked).toEqual(['web']);
   });
 
+  it('a task that waits on one in another repo starts from the plan’s branch in its own, never from that other branch', async () => {
+    const t = setup({ workers: 'task', git: fakeGit().git });
+    const plan = await t.work.create({ goal: 'Passkeys', autonomy: 'gated' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write({ title: 'P', goal: 'g', milestones: [{ id: 'm1', title: 'M', criteria: ['c'], tasks: [{ id: 'a', title: 'A', project: 'bob-api' }, { id: 'b', title: 'B', project: 'bob-web', blockedBy: ['a'] }] }] });
+    t.work.approve(plan.id);
+    for (let i = 0; i < 100 && !t.made.length; i++) await tick(5);
+    await tick(10);
+    t.board.update(t.board.list().find((x) => x.title === 'A')!.id, { status: 'in_review' }, t.boardWork.myClaude());
+    for (let i = 0; i < 100 && t.made.length < 2; i++) await tick(5);
+    expect(t.made.map((m) => [m.projectId, m.base])).toEqual([['api', t.plans.need(plan.id).branch], ['web', t.plans.need(plan.id).branch]]);
+  });
+
   it('the last step of each repo runs, on the tasks of that repo', async () => {
     const t = await passed({ planDone: { web: { do: 'status', status: 'in_review' } } });
     t.work.finish(t.plan.id);
