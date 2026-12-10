@@ -398,7 +398,8 @@ export function firstFraming(view: Size, { places, all, open, waiting }: FrameAs
   if (whole) return whole;
   const row = boxes(all).filter((b) => b.y === start.y);
   const across = [boxes(all), row].map(boundsOf).find((b) => acrossFit(view, b) >= READABLE) ?? start;
-  const zoom = Math.max(READABLE, Math.min(1, acrossFit(view, across), downFit(view, start)));
+  // The milestone alone stays a little smaller than it could, so what's around it shows there's more.
+  const zoom = Math.max(READABLE, Math.min(across === start ? 0.8 : 1, acrossFit(view, across), downFit(view, start)));
   return { x: topOf(view, across, zoom).x, y: topOf(view, start, zoom).y, zoom };
 }
 

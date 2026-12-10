@@ -41,9 +41,12 @@
   background: transparent;
   line-height: 20px;
 }
-/* One line, ending in an ellipsis: the box is one line tall until you type. */
 .input::placeholder {
   color: var(--text-3);
+}
+/* Empty, the box is one line tall: so are its words, ending in an ellipsis. */
+.input:placeholder-shown,
+.input:placeholder-shown::placeholder {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -457,6 +460,15 @@
 }
 .splitMain {
   border-radius: 13px 0 0 13px;
+}
+/* The chat at its narrowest: the main action alone (⌥↩ is the other, said under the box). */
+@container composer (max-width: 310px) {
+  .split .splitAlt {
+    display: none;
+  }
+  .split .splitMain {
+    border-radius: 13px;
+  }
 }
 .splitAlt {
   position: relative;
