@@ -799,10 +799,33 @@ export async function createPr(dir: string, pr: { readonly base: string; readonl
   if (pr.to && !originRepo(dir)) throw new Error('origin isn’t on GitHub, so there’s no fork to open it from');
   await pushForPr(dir, pr.head, pr.https ? { https: true } : {});
   await setPrTarget(dir, pr.head, pr.to);
-  const existing = await findPr(dir, pr.head).catch(() => undefined);
-  if (existing?.state === 'OPEN') return existing;
-  await runGh(['pr', 'create', '--base', pr.base, '--head', prHead(dir, pr.head), '--title', pr.title, '--body', pr.body, ...(pr.draft ? ['--draft'] : [])], dir, 60_000);
-  const made = await findPr(dir, pr.head);
-  if (!made) throw new Error('GitHub didn’t show the new pull request');
-  return made;
+  // Each call to GitHub takes seconds: no look first (gh says when one is open already), and the new one is read from gh's answer.
+  let out: string;
+  try {
+    out = await runGh(['pr', 'create', '--base', pr.base, '--head', prHead(dir, pr.head), '--title', pr.title, '--body', pr.body, ...(pr.draft ? ['--draft'] : [])], dir, 60_000);
+  } catch (err) {
+    if (!PR_EXISTS.test(err instanceof Error ? err.message : String(err))) throw err;
+    const existing = await findPr(dir, pr.head);
+    if (existing?.state === 'OPEN') return existing;
+    throw err;
+  }
+  const made = newPrOf(out, pr, await run('git', ['rev-parse', '--verify', '--quiet', `${pr.head}^{commit}`], dir, 5000).catch(() => ''));
+  if (made) return made;
+  const found = await findPr(dir, pr.head);
+  if (!found) throw new Error('GitHub didn’t show the new pull request');
+  return found;
+}
+
+/** What `gh pr create` says when the branch has an open pull request already. */
+const PR_EXISTS = /pull request for branch .* already exists/i;
+
+/**
+ * The pull request `gh pr create` just opened, from the URL it prints: open, its checks not known
+ * yet (the next look fills them in). Undefined when there's no URL in what it said.
+ */
+export function newPrOf(out: string, pr: { readonly title: string; readonly draft?: boolean }, head = ''): PullRequest | undefined {
+  const url = /https?:\/\/\S+\/pull\/(\d+)/.exec(out);
+  if (!url) return undefined;
+  const sha = head.trim();
+  return { number: Number(url[1]), url: url[0], state: 'OPEN', title: pr.title, draft: Boolean(pr.draft), checks: 'none', ...(/^[0-9a-f]{40,64}$/.test(sha) ? { head: sha } : {}) };
 }

@@ -256,7 +256,8 @@ const EDITOR_MISSING_MS = 3000;
 export function prNews(name: string, channel: string, before: PullRequest | undefined, pr: PullRequest, asked = false): NoticeEvent[] {
   if (!before) return asked && pr.state === 'OPEN' ? [{ kind: 'pr', title: `Pull request #${pr.number} is open for ${name}`, body: pr.title, channel }] : [];
   const out: NoticeEvent[] = [];
-  if (before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel });
+  // A PR already merged or closed (Merge Now, Skipping Checks shows it merged at once) has no checks news left to tell.
+  if (before.state === 'OPEN' && before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel });
   if (before.state !== 'MERGED' && pr.state === 'MERGED') out.push({ kind: 'pr', title: `PR #${pr.number} was merged`, body: name, channel });
   if (before.state === 'OPEN' && pr.state === 'CLOSED') out.push({ kind: 'pr', title: `PR #${pr.number} was closed without merging`, body: name, channel });
   if (before.review !== pr.review && pr.review === 'CHANGES_REQUESTED') out.push({ kind: 'pr', title: `Changes requested on PR #${pr.number}`, body: name, channel });
@@ -938,9 +939,8 @@ export class Workbench {
     this.merging.add(id);
     try {
       // GitHub merges what it has: commits made here since the last push would be left behind, and lost with the worktree. Push them first.
-      const unpushed = await (this.deps.unpushedCommits ?? unpushedCommits)(ws.path, ws.branch);
       // The PR's own head too: origin/<branch> can be stale, or not the PR's branch at all.
-      const here = await (this.deps.headCarries ?? headCarries)(ws.path, pr.head);
+      const [unpushed, here] = await Promise.all([(this.deps.unpushedCommits ?? unpushedCommits)(ws.path, ws.branch), (this.deps.headCarries ?? headCarries)(ws.path, pr.head)]);
       // GitHub merges exactly the head that was checked here, or nothing if it moved since.
       let matchHead = here.carries ? pr.head : undefined;
       if (unpushed > 0 || here.carries === false) {
@@ -1000,14 +1000,21 @@ export class Workbench {
       }
       // You merged it: no "was merged" notification on top.
       this.prEnded.add(`${id}#${pr.number}:MERGED`);
+      // Past its checks, `gh pr merge --admin` only succeeds by merging (no queue to wait in): it shows
+      // Merged at once, and looking again, deleting the branch and stopping its checks happen after.
+      if (opts.admin) {
+        this.gotPr(ws, { ...pr, state: 'MERGED', draft: false, mergedAt: this.now(), ...(matchHead ? { head: matchHead } : {}) }, false);
+        void this.afterAdminMerge(ws, pr, opts);
+        const message = `Merged PR #${pr.number}`;
+        this.deps.toast(message, 'success');
+        return { ok: true, result: 'merged', message };
+      }
       await this.refreshPrs(id);
       const merged = this.deps.store.getState().prs[id]?.state === 'MERGED';
       if (merged && opts.deleteBranch) {
         await (this.deps.deleteRemoteBranch ?? deleteRemoteBranch)(ws.path, ws.branch).catch((err: unknown) => this.deps.toast(`Merged, but the branch on GitHub wasn’t deleted: ${err instanceof Error ? err.message : String(err)}`, 'warn'));
       }
-      // Merged past its checks: the ones still running check nothing anymore, so they stop (no CI minutes spent on them).
-      const stopped = merged && opts.admin ? await this.cancelRunning(ws, pr) : 0;
-      const message = merged ? `Merged PR #${pr.number}${stopped ? `, and stopped its ${stopped === 1 ? 'running check' : `${stopped} running checks`}` : ''}` : opts.auto ? `PR #${pr.number} merges when its checks pass` : `PR #${pr.number} is queued to merge`;
+      const message = merged ? `Merged PR #${pr.number}` : opts.auto ? `PR #${pr.number} merges when its checks pass` : `PR #${pr.number} is queued to merge`;
       this.deps.toast(message, 'success');
       return { ok: true, result: merged ? 'merged' : 'queued', message };
     } finally {
@@ -1021,11 +1028,23 @@ export class Workbench {
    * that finished meanwhile can't be cancelled: that's fine, the merge stands either way.
    */
   private async cancelRunning(ws: Workspace, before: PullRequest): Promise<number> {
-    const after = this.deps.store.getState().prs[ws.id];
-    const runs = [...new Set([...runningRunIds(before), ...(after ? runningRunIds(after) : [])])];
     const cancel = this.deps.cancelRun ?? cancelRun;
-    const done = await Promise.all(runs.map((run) => cancel(ws.path, run).then(() => true, () => false)));
-    return done.filter(Boolean).length;
+    const stop = (runs: readonly number[]): Promise<number> => Promise.all(runs.map((run) => cancel(ws.path, run).then(() => true, () => false))).then((done) => done.filter(Boolean).length);
+    // The runs seen before are stopped while GitHub is asked again (each call takes seconds), then any that started in between.
+    const first = runningRunIds(before);
+    const [stopped] = await Promise.all([stop(first), this.refreshPrs(ws.id)]);
+    const after = this.deps.store.getState().prs[ws.id];
+    const late = after ? runningRunIds(after).filter((run) => !first.includes(run)) : [];
+    return stopped + (late.length ? await stop(late) : 0);
+  }
+
+  /** What follows Merge Now, Skipping Checks, once it already shows Merged: GitHub's own state, the branch deleted, its checks stopped. */
+  private async afterAdminMerge(ws: Workspace, before: PullRequest, opts: MergeOptions): Promise<void> {
+    const stopped = await this.cancelRunning(ws, before).catch(() => 0);
+    if (stopped) this.deps.toast(`Stopped ${stopped === 1 ? 'the running check' : `${stopped} running checks`} on PR #${before.number}`, 'success');
+    if (opts.deleteBranch && this.deps.store.getState().prs[ws.id]?.state === 'MERGED') {
+      await (this.deps.deleteRemoteBranch ?? deleteRemoteBranch)(ws.path, ws.branch!).catch((err: unknown) => this.deps.toast(`Merged, but the branch on GitHub wasn’t deleted: ${err instanceof Error ? err.message : String(err)}`, 'warn'));
+    }
   }
 
   /**
