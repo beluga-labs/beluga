@@ -8,25 +8,37 @@ import type { Store } from '../core/store.js';
 import type { CapabilityReport, ReportDays } from '../shared/capabilities.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { Project } from '../workspaces/types.js';
+import { claudeServers } from './adapters/claude-servers.js';
 import { codexConfigAt, codexLoading } from './adapters/codex-loading.js';
+import { connectorLinks } from './adapters/connector-link.js';
 import { knownServers } from './adapters/known-servers.js';
 import { LoadFile } from './adapters/load-file.js';
 import { type CodexPlaces, codexSkills, codexSkillsOnDisk } from './adapters/codex-skill-files.js';
+import { mcpLinks } from './adapters/mcp-link.js';
+import { ownerSources } from './adapters/owner-sources.js';
+import { SIGN_IN_FILE, SignInFile } from './adapters/sign-in-file.js';
 import { claudeSkills } from './adapters/skill-files.js';
 import { UseFile } from './adapters/use-file.js';
+import type { CatalogSources } from './catalog.js';
 import { demoSkills, demoUses } from './demo.js';
+import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
 import type { ServerSetup, SkillSetup } from './domain/setup.js';
 import { SkillBook } from './domain/skill-book.js';
 import { TranscriptImporter } from './importer.js';
+import { OwnConnections } from './own-connections.js';
 import type { RunUses } from './ports/run-uses.js';
+import type { OpenLink } from './ports/server-link.js';
 import { CapabilityRecorder } from './recorder.js';
 import { CapabilityReporter } from './reporter.js';
+import { SignIns } from './sign-ins.js';
+import { experimentOn } from '../shared/experiments.js';
 
-/** Which capabilities your agents use, kept and reported on this computer by the daemon. */
+/** Which capabilities your agents use, kept and reported on this computer by the daemon, and Beluga's own connections to your servers. */
 
 interface Capabilities {
   readonly recorder: RunUses;
   readonly report: (days: ReportDays, fresh?: boolean) => CapabilityReport;
+  readonly own: OwnConnections;
 }
 const running = new WeakMap<object, Capabilities>();
 
@@ -43,8 +55,15 @@ export function capabilityReportOf(session: object, days: ReportDays, fresh?: bo
   return here.report(days, fresh);
 }
 
+/** Beluga's own connections to your MCP servers (Settings › Experimental). */
+export function ownConnectionsOf(session: object): OwnConnections {
+  const here = running.get(session);
+  if (!here) throw new Error('Beluga’s own connections live in the Beluga desktop app (its daemon).');
+  return here.own;
+}
+
 interface Host {
-  readonly session: Pick<Session, 'backend'>;
+  readonly session: Pick<Session, 'backend' | 'env'>;
   readonly store: Store;
   readonly demo: boolean;
 }
@@ -88,7 +107,22 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
         }, settledAt: () => codexConfigAt(codexHome()) },
     ],
   });
+  const signIns = new SignIns(new SignInFile(kept(SIGN_IN_FILE)));
+  const vars = (folder: string): NodeJS.ProcessEnv => ({ ...process.env, ...host.session.env.envFor({ dir: folder }, { claude: true }) });
+  const here = (folder: string | undefined): Array<{ name: string; root: string }> => folders().filter((p) => p.root === folder);
+  const own = ownConnections(host, signIns, ownerSources({
+    agent: () => host.session.backend,
+    vars,
+    home: os.homedir(),
+    claudeSkills: (folder) => claudeSkills(claudeHome(), here(folder)),
+    codexSkills: (folder) => codexSkills(() => host.session.backend?.skillSetups?.(here(folder).map((p) => p.root), 'codex') ?? Promise.reject(new Error('Codex isn’t running here.')), { ...places(), projects: here(folder) }),
+    accounts: (url) => signIns.accounts(url),
+  }), byReach(mcpLinks({ vars, home: os.homedir(), fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }), connectorLinks({
+    list: async () => (await host.session.backend?.mcpConnectors?.()) ?? [],
+    call: (server, tool, args) => host.session.backend?.mcpConnectorCall?.(server, tool, args) ?? Promise.reject(new Error('Claude Code isn’t running here.')),
+  })));
   running.set(host.session, {
+    own,
     recorder: new CapabilityRecorder({ log, servers, skills, projectOf }),
     report: (days, fresh) => {
       // Opened before the first import began: it begins now.
@@ -101,6 +135,7 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   return () => {
     for (const t of timers) clearTimeout(t);
     importer.stop();
+    own.close();
     running.delete(host.session);
     log.flush();
     loads.flush();
@@ -119,9 +154,34 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
       { runtime: 'codex', loading: () => 'schemas', servers: serversOf('codex'), skills: async () => demoSkills('codex', Date.now()) },
     ],
   });
-  running.set(host.session, { recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
-  return () => void running.delete(host.session);
+  // Beside the made-up servers, those a test writes in a home of the demo's own. Never yours.
+  const home = path.join(belugaHome(), 'demo-agents');
+  const signIns = new SignIns(new SignInFile(path.join(home, SIGN_IN_FILE)));
+  const own = ownConnections(host, signIns, {
+    servers: async () => [...DEMO_SERVERS, ...claudeServers(undefined, { vars: {}, home, managed: path.join(home, 'managed.json') })],
+    skills: async () => [],
+    accounts: (url) => signIns.accounts(url),
+  }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
+  running.set(host.session, { own, recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  return () => {
+    own.close();
+    running.delete(host.session);
+  };
 }
+
+function ownConnections(host: Host, signIns: SignIns, sources: CatalogSources, open: OpenLink): OwnConnections {
+  return new OwnConnections({
+    on: () => experimentOn(host.store.getState().prefs.experiments, 'capabilities'),
+    watch: (listener) => host.store.subscribe(listener),
+    folders: () => host.store.getState().projects.filter((p) => p.root).map((p) => p.root),
+    signIns,
+    sources,
+    open,
+  });
+}
+
+/** A claude.ai connector goes through Claude Code, everything else straight to the server. */
+const byReach = (direct: OpenLink, connector: OpenLink): OpenLink => (server, events, signal) => (server.reach.kind === 'connector' ? connector : direct)(server, events, signal);
 
 function realOf(file: string): string | undefined {
   try {

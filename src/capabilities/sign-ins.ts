@@ -106,7 +106,9 @@ export class SignIns {
   rename(id: string, name: string): boolean {
     const clean = name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
     if (!clean) return false;
-    return this.change(id, (a) => ({ ...a, name: clean }));
+    const found = this.file.accounts().some((a) => a.id === id);
+    if (found) this.file.save(this.file.accounts().map((a) => (a.id === id ? { ...a, name: clean } : a)));
+    return found;
   }
 
   /** Forget an account and its tokens. The others stay. */
@@ -125,7 +127,7 @@ export class SignIns {
     for (const url of urls) this.changed(url);
   }
 
-  /** Told the address whose accounts changed. Returns how to stop. */
+  /** Told the address whose accounts came, went or were refused. Returns how to stop. */
   onChange(listener: (url: string) => void): () => void {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
@@ -185,6 +187,7 @@ export class SignIns {
         const code = await Promise.race([callback.code, stopped]);
         await Promise.race([auth(flow, { ...options, authorizationCode: code }), stopped]);
         this.keep(key, flow, again);
+        this.changed(key);
         return true;
       } catch (err) {
         if (!(err instanceof Canceled)) this.errors.set(key, this.say(err, server, flow.secrets()));
@@ -193,14 +196,12 @@ export class SignIns {
         clearTimeout(timer);
         over.abort(new Error('Over.'));
         if (this.waiting.get(key) === entry) this.waiting.delete(key);
-        this.changed(key);
       }
     };
     const entry: Waiting = { stop, done: Promise.resolve().then(finish) };
     stopped.catch(() => undefined);
     this.cancel(key);
     this.waiting.set(key, entry);
-    this.changed(key);
     return { url: page.href };
   }
 

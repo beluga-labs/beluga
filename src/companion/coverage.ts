@@ -391,6 +391,13 @@ export const PHONE: Record<Method, Side> = {
   'stats.saveImage': 'mac',
   // ---- the Usage tab's report on MCP servers, tools and skills
   'capabilities.report': 'mac',
+  // ---- Beluga's own connections to your MCP servers: settings
+  'capabilities.connections': 'mac',
+  'capabilities.signIn': 'mac',
+  'capabilities.cancelSignIn': 'mac',
+  'capabilities.renameAccount': 'mac',
+  'capabilities.removeAccount': 'mac',
+  'capabilities.removeSignIns': 'mac',
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',
