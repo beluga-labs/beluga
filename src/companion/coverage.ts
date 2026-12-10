@@ -389,6 +389,8 @@ export const PHONE: Record<Method, Side> = {
   'stats.leaderboard': 'mac',
   'stats.note': 'mac',
   'stats.saveImage': 'mac',
+  // ---- the Usage tab's report on MCP servers, tools and skills
+  'capabilities.report': 'mac',
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',

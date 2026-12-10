@@ -841,6 +841,12 @@ const DEMO_MCP: readonly McpServerRow[] = [
   { name: 'claude.ai Gmail', label: 'Gmail', from: 'claude.ai', status: 'connected', canSignIn: false },
 ];
 
+/** Their tools, for the report on used capabilities. */
+const DEMO_MCP_TOOLS: Readonly<Record<string, readonly string[]>> = {
+  context7: ['resolve-library-id', 'query-docs'],
+  Gmail: ['search_threads', 'get_thread', 'get_message', 'create_draft', 'update_draft', 'delete_draft', 'list_drafts', 'send_message', 'reply', 'forward', 'list_labels', 'create_label', 'update_label', 'delete_label', 'label_thread', 'unlabel_thread', 'label_message', 'unlabel_message', 'trash_thread', 'untrash_thread', 'mark_thread_spam', 'unmark_thread_spam', 'download_attachment', 'copy_attachment'],
+};
+
 /** The demo's answer to a side question (/btw): short, about the work, as the real one would be. */
 export function mockBtw(question: string): string {
   const q = question.trim().replace(/\?+$/, '');
@@ -871,6 +877,7 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await new Promise((r) => setTimeout(r, 300 * pace));
       return mcp;
     },
+    mcpSetups: async () => mcp.map((row) => ({ row, tools: row.status === 'connected' ? (DEMO_MCP_TOOLS[row.label] ?? []).map((name) => ({ name, chars: 400 })) : [] })),
     // The sign-in page is a stand-in; you're "back from the browser" a moment later.
     mcpSignIn: async (_projects, name) => {
       if (!mcp.some((m) => m.name === name && m.canSignIn)) return { error: `No MCP server named ${name}.` };

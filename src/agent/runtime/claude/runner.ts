@@ -800,6 +800,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
 
     // Your MCP servers (BLG-251): the room's folder first, where Claude Code starts, then your projects'.
     mcpServers: (projects) => mcp.list([opts.cwd, ...projects]),
+    mcpSetups: (projects) => mcp.setups([opts.cwd, ...projects]),
     mcpSignIn: (projects, name) => mcp.signIn([opts.cwd, ...projects], name),
     mcpSignedIn: (name) => mcp.signedIn(name),
     mcpReadUiResource: (projects, server, uri) => mcp.readUiResource([opts.cwd, ...projects], server, uri),

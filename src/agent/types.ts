@@ -55,6 +55,11 @@ export interface AgentRunInput {
    */
   readonly onStep?: (record: StepRecord) => void;
   /**
+   * The agent took in a skill in this turn without a tool call that says so (Codex): its own skill
+   * input, or a SKILL.md it opened by itself. Kept on this computer only (src/capabilities).
+   */
+  readonly onSkill?: (skill: import('../capabilities/ports/run-uses.js').TakenSkill) => void;
+  /**
    * What the agent's own program said about itself when the run started: its version, how it asks
    * before acting, the tools the model was given and its MCP servers. Usage statistics only.
    */
@@ -665,6 +670,10 @@ export interface AgentBackend {
    * Codex: codex/mcp.ts). `runtime`: whose (a routed backend asks that runtime's; unset: the default's).
    */
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
+  /** The same servers with their tools and sizes, for the report on used capabilities (src/capabilities). Stays in the daemon. */
+  mcpSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').ServerSetup[]>;
+  /** The skills its own program lists (Codex), for the same report. Rejects when it can't say. */
+  skillSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').SkillSetup[]>;
   /** Start signing in to one of them: the page to open in your browser. */
   mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;
   /** Waits for that sign-in: true once connected, false when it gave up, undefined when none is waiting. */

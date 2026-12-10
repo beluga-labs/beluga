@@ -3,6 +3,7 @@ import { type McpServerStatus, type Options, query } from '@anthropic-ai/claude-
 import type { McpServerRow, McpSignIn } from '../../../shared/mcp.js';
 import type { AppReadResult, AppToolResult } from '../../../shared/mcp-apps.js';
 import { type ControlChannel, sdkMcpCall } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
+import type { ServerSetup } from '../../../capabilities/domain/setup.js';
 import type { CatalogTool } from '../../../mcp-apps/ports/tool-catalog.js';
 import { KeptSessions } from './kept-sessions.js';
 import { type OwnerMcpEntry, ownerMcpEntries } from './owner-mcp.js';
@@ -81,11 +82,20 @@ export class McpConnect {
 
   /** Your servers for these folders (the first is where Claude Code starts), with how each is now. */
   async list(cwds: readonly string[]): Promise<McpServerRow[]> {
+    return (await this.setups(cwds)).map((s) => s.row);
+  }
+
+  /** The same, with each one's tools and what it connects to (the report on used capabilities). */
+  async setups(cwds: readonly string[]): Promise<ServerSetup[]> {
     const entries = this.entries(cwds);
     const session = this.openFor(cwds, entries);
     try {
       const statuses = await this.settle(session);
-      return statuses.map((st) => toRow(st, entries.find((e) => e.name === st.name)));
+      return statuses.map((st) => {
+        const entry = entries.find((e) => e.name === st.name);
+        // Claude Code gives a tool's description here, not its schema, and loads neither at the start.
+        return { row: toRow(st, entry), tools: (st.tools ?? []).map((t) => ({ name: t.name, chars: t.description?.length ?? 0 })), ...(entry ? { same: JSON.stringify(entry.config) } : {}) };
+      });
     } finally {
       session.close();
     }
