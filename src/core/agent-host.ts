@@ -29,6 +29,7 @@ import { Compactor } from './compactor.js';
 import { BtwDesk } from './btw.js';
 import { SCRATCH_DIR, ensureScratch } from '../workspaces/scratch.js';
 import { withSentFiles } from './sent-files.js';
+import { pastesNamedIn } from './attachments.js';
 import { sentFolder } from '../shared/scratch-dir.js';
 import { isImportedItem } from '../agent/transcript.js';
 import { PHONE_LOOK_TOOLS } from '../agent/phone-tools.js';
@@ -240,6 +241,8 @@ interface Lane {
   slotNoted?: string;
   /** Where what you send the current run goes (see withSentFiles): your own run with a scratch folder only. */
   sent?: SentPlace;
+  /** Your own run: the long pastes its messages named, which it may Read (BLG-1248, policy.ts PolicyContext.pastes). */
+  pastes?: Set<string>;
 }
 
 /** A conversation's folder and, from its root, the folder copies of what you send it go in. */
@@ -1246,7 +1249,7 @@ export class AgentHost {
     const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
     const { useRun } = lane;
     const sent = lane.followUps({
-      prompt: this.promptOf(body, from, lane.sent),
+      prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
       requesterName: this.askerOf(body, from),
       viaAgent: body.viaAgent,
@@ -1298,7 +1301,7 @@ export class AgentHost {
     let read = false;
     const settled = (): void => void lane.steered?.delete(body.requestId);
     return {
-      prompt: this.promptOf(body, from, lane.sent),
+      prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
       requesterName: this.askerOf(body, from),
       viaAgent: body.viaAgent,
@@ -1630,6 +1633,8 @@ export class AgentHost {
       const scratch = place && !place.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
       // What you send it (images, files) is copied into its scratch folder, this message and the ones that join this run.
       lane.sent = scratch && place && from === this.selfId ? { root: place.cwd, rel: sentFolder(body.channel, this.ownFolder(body.channel)) } : undefined;
+      // The long pastes your messages name (BLG-1248): this run may Read them, also with no scratch folder (a main folder).
+      lane.pastes = yours ? new Set() : undefined;
       // Your phone (core/phone): your own runs can drive it; a screenshot lands in this run's scratch.
       const phone = from === this.selfId ? this.deps.phone?.(scratch && place ? path.join(place.cwd, scratch) : undefined) : undefined;
       // Calls you were in (BLG-715): your own runs look up what was said, a page at a time.
@@ -1717,7 +1722,7 @@ export class AgentHost {
         ...this.writingOf(),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).
-        prompt: withAppContext(this.promptOf(body, from, lane.sent), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
+        prompt: withAppContext(this.promptOf(body, from, lane.sent, lane.pastes), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
         ...this.promptIdOf(body),
         ...this.ownWordsOf(from, body),
         requesterName: this.askerOf(body, from),
@@ -1748,6 +1753,7 @@ export class AgentHost {
         canUseTool: (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
         // Only your own Claude may ask for a .env file; for anyone else it stays refused.
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
+        ...(lane.pastes ? { pastes: lane.pastes } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
         ...this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !sentinel?.inRun, ...(from !== this.selfId ? { askedBy: requesterName } : {}) }),
@@ -2194,7 +2200,7 @@ export class AgentHost {
    * and each pasted "worktree:wt-…" which worktree it is and where (BLG-878).
    * `sent`: what the message sends (images, files) is copied there, and the words say where.
    */
-  private promptOf(body: BodyOf<'agent_request'>, from: string, sent?: SentPlace): string {
+  private promptOf(body: BodyOf<'agent_request'>, from: string, sent?: SentPlace, pastes?: Set<string>): string {
     const { board, projects } = this.store.getState();
     // A message from another chat, and the chats it names (chat-links/host.ts).
     const said = this.links.said(body);
@@ -2206,6 +2212,8 @@ export class AgentHost {
     });
     const mentioned = this.links.explained(from, Boolean(this.agentOf(from, body)), body.channel, worktrees);
     const prompt = sent ? withSentFiles(mentioned, this.selfId, sent.root, sent.rel) : mentioned;
+    // Only from your own words: a friend's message naming a paste path of yours grants nothing.
+    if (pastes && from === this.selfId) for (const p of pastesNamedIn(mentioned)) pastes.add(p);
     // The first run after a quiet switch (BLG-592) takes the recent conversation along; the chat and the queue keep only the message.
     const whole = this.deps.workspaces?.withCarry?.(body.channel, prompt, body.requestId) ?? prompt;
     return this.links.finished(body, whole);
