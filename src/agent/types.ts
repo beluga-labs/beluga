@@ -670,6 +670,8 @@ export interface AgentBackend {
    * Codex: codex/mcp.ts). `runtime`: whose (a routed backend asks that runtime's; unset: the default's).
    */
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
+  /** The same servers with their tools and sizes, for the report on used capabilities (src/capabilities). Stays in the daemon. */
+  mcpSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').ServerSetup[]>;
   /** Start signing in to one of them: the page to open in your browser. */
   mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;
   /** Waits for that sign-in: true once connected, false when it gave up, undefined when none is waiting. */

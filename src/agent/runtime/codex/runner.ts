@@ -639,6 +639,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
 
     // Your Codex MCP servers (codex/mcp.ts): what your own Codex runs get from ~/.codex/config.toml.
     mcpServers: (projects) => mcp.list(mcpCwd(projects)),
+    mcpSetups: (projects) => mcp.setups(mcpCwd(projects)),
     mcpSignIn: (projects, name) => mcp.signIn(mcpCwd(projects), name),
     mcpSignedIn: (name) => mcp.signedIn(name),
     mcpSigningIn: (name) => mcp.signingIn(name),

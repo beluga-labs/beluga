@@ -5,6 +5,7 @@ import { type FileState, ImportState } from './adapters/import-state.js';
 import { linesFrom, readsZstd } from './adapters/line-file.js';
 import { type LineReader, type TranscriptEvent, type TranscriptPlace, readClaudeLine, readCodexLine } from './domain/transcript.js';
 import { useOf } from './domain/use.js';
+import type { LoadLog } from './ports/load-log.js';
 import type { UseLog } from './ports/use-log.js';
 
 /**
@@ -16,6 +17,8 @@ import type { UseLog } from './ports/use-log.js';
 
 export interface ImporterDeps {
   readonly log: UseLog;
+  /** What those conversations were given. */
+  readonly loads: LoadLog;
   /** Claude Code's folder (~/.claude) and Codex's (~/.codex). */
   readonly claudeHome: string;
   readonly codexHome: string;
@@ -110,6 +113,7 @@ export class TranscriptImporter {
 
   private keep(event: TranscriptEvent, runtime: Source['runtime'], place: TranscriptPlace): void {
     const { log } = this.deps;
+    if (event.type === 'loaded') return this.deps.loads.add(runtime, event.loaded);
     if (event.type === 'use') {
       const project = place.cwd ? (this.deps.projectOf(place.cwd) ?? place.cwd) : undefined;
       log.put(useOf(event.capability, event.call, event.at, { runtime, run: '', ...(project ? { project } : {}) }, event.end));
@@ -121,7 +125,9 @@ export class TranscriptImporter {
 
   /** The uses first: how far it read is true only once they're kept. */
   private save(): void {
-    if (this.deps.log.flush()) this.state.save();
+    const uses = this.deps.log.flush();
+    const loads = this.deps.loads.flush();
+    if (uses && loads) this.state.save();
   }
 
   private async sources(): Promise<Source[]> {

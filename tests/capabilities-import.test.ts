@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LoadFile } from '../src/capabilities/adapters/load-file.js';
 import { UseFile } from '../src/capabilities/adapters/use-file.js';
 import { readsZstd } from '../src/capabilities/adapters/line-file.js';
 import { TranscriptImporter } from '../src/capabilities/importer.js';
@@ -38,13 +39,14 @@ const codexFile = (): string => at('codex', 'sessions', '2026', '12', '01', 'rol
 const start = () => {
   const log = new UseFile({ file: at('beluga', 'uses.jsonl') });
   const deps = { log, servers: () => ['context7'], projectOf: (cwd: string) => (cwd.startsWith('/work/app') ? '/work/app' : undefined) };
-  const importer = new TranscriptImporter({ ...deps, claudeHome: at('claude'), codexHome: at('codex'), stateFile: at('beluga', 'import.json') });
+  const loads = new LoadFile(at('beluga', 'loads.json'));
+  const importer = new TranscriptImporter({ ...deps, loads, claudeHome: at('claude'), codexHome: at('codex'), stateFile: at('beluga', 'import.json') });
   const counts = (): Record<string, number> => {
     const out: Record<string, number> = {};
     for (const u of log.all()) out[`${u.runtime} ${u.capability}`] = (out[`${u.runtime} ${u.capability}`] ?? 0) + 1;
     return out;
   };
-  return { log, importer, recorder: new CapabilityRecorder(deps), counts };
+  return { log, loads, importer, recorder: new CapabilityRecorder(deps), counts };
 };
 
 beforeEach(() => {

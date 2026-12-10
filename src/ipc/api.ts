@@ -23,6 +23,7 @@ import { TELEMETRY_API } from './telemetry-api.js';
 import { CHROME_ACCESS_API } from './chrome-access-api.js';
 import { ACP_API } from './acp-api.js';
 import { TRACES_API } from './traces-api.js';
+import { CAPABILITIES_API } from './capabilities-api.js';
 import { STATS_API } from './stats-api.js';
 import { WEB_API } from './web-api.js';
 import { DIAGNOSTICS_API } from './diagnostics-api.js';
@@ -632,6 +633,9 @@ export const API = {
   ...TRACES_API,
   // ---- your stats in the Usage tab: counted by the daemon, pastes and dictation from the Mac (stats-api.ts)
   ...STATS_API,
+
+  // ---- which MCP tools and skills your agents use, and what they cost (capabilities-api.ts)
+  ...CAPABILITIES_API,
   // ---- problem reports: the daemon's black box in one redacted file (diagnostics-api.ts)
   ...DIAGNOSTICS_API,
   ...CLAUDE_CODE_API,

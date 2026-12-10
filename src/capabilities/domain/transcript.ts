@@ -1,6 +1,8 @@
 import { CLAUDE_BUILT_INS } from '../../shared/skills.js';
 import { resultText } from '../../shared/steps.js';
 import { type Capability, capabilityOf, skillCapability, toolCapability } from './capability.js';
+import type { Loaded } from '../ports/load-log.js';
+import { loadedOf } from './loads.js';
 import { type UseEnd, skillKey } from './use.js';
 
 /**
@@ -20,7 +22,9 @@ export type TranscriptEvent =
   /** A capability was called; with `end`, the line also says how it ended. */
   | { readonly type: 'use'; readonly call: string; readonly capability: Capability; readonly at: number; readonly end?: UseEnd }
   /** A call ended, known only by its id. */
-  | { readonly type: 'end'; readonly call: string; readonly at: number; readonly size: number; readonly failed: boolean };
+  | { readonly type: 'end'; readonly call: string; readonly at: number; readonly size: number; readonly failed: boolean }
+  /** The conversation was given these servers' tools, or these skills. */
+  | { readonly type: 'loaded'; readonly loaded: Loaded };
 
 export interface LineRead {
   readonly place: TranscriptPlace;
@@ -44,7 +48,7 @@ function parse(line: string): Json | undefined {
 /** A skill typed as /name: Claude Code writes its message first (its own commands, like /clear, write their name first). */
 const TYPED_SKILL = /^\s*<command-message>[^<]*<\/command-message>\s*<command-name>\/?([^<\s]+)<\/command-name>/;
 /** The lines worth reading in full: most of a transcript is words and files. */
-const CLAUDE_LINE = /"name":\s*"(?:mcp__|Skill")|"tool_result"|<command-name>/;
+const CLAUDE_LINE = /"name":\s*"(?:mcp__|Skill")|"tool_result"|<command-name>|"(?:deferred_tools_delta|mcp_instructions_delta|skill_listing)"/;
 
 export const readClaudeLine: LineReader = (line, place, servers) => {
   const d = CLAUDE_LINE.test(line) ? parse(line) : undefined;
@@ -54,7 +58,10 @@ export const readClaudeLine: LineReader = (line, place, servers) => {
   const content = record(d.message)?.content;
   const blocks = Array.isArray(content) ? content.map(record).filter((b): b is Json => Boolean(b)) : [];
   const events: TranscriptEvent[] = [];
-  if (d.type === 'assistant') {
+  if (d.type === 'attachment') {
+    const loaded = loadedOf(record(d.attachment) ?? {}, at, servers);
+    if (loaded) events.push({ type: 'loaded', loaded });
+  } else if (d.type === 'assistant') {
     for (const b of blocks) {
       const capability = b.type === 'tool_use' && text(b.id) && text(b.name) ? capabilityOf(text(b.name)!, record(b.input), servers) : undefined;
       if (capability) events.push({ type: 'use', call: text(b.id)!, capability, at });
