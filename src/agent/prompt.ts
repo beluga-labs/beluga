@@ -330,7 +330,7 @@ export function buildSearchAppend(): string {
     'Most of your tools are not in your list. This includes the user’s MCP servers, their skills and most of Beluga’s tools.',
     `- ${FIND_TOOL} finds a tool or a skill. Use it before you say that you cannot do something.`,
     `- ${CALL_TOOL} calls a tool by its full name, mcp__<server>__<tool>.`,
-    `- ${READ_SKILL_TOOL} gives the instructions of a skill.`,
+    `- ${READ_SKILL_TOOL} gives the instructions of a skill. A message that starts with /name asks for that skill: read it at once, without a search.`,
     `When these instructions name a tool that is not in your list, call it through ${CALL_TOOL}. You do not need to search for it first.`,
     'For example: {"tool": "mcp__beluga__who_can", "arguments": {}}.',
   ].join('\n');
