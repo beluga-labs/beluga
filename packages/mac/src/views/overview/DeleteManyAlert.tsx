@@ -8,7 +8,7 @@ import m from '../../dialogs/native/menus.module.css';
  * "Delete these for good?" for several Overview rows at once: what goes, which worktrees would
  * lose commits nobody pushed (named, before you can say yes), and the threads that go with them.
  */
-export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly OverviewItem[]; onCancel: () => void; onDelete: () => void }) {
+export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly OverviewItem[]; onCancel: () => void; onDelete: (told: readonly string[]) => void }) {
   const family = useFamilyNotice(
     items.map((i) => i.ws.id),
     'delete',
@@ -16,7 +16,9 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
   const { plans, done: own } = useDeletePlans(items.filter(needsUnpushedCheck).map((i) => i.ws.id));
   const done = own && family.checked;
   const losses = unpushedLosses(items, plans);
-  const loses = losses.length > 0 || family.loses;
+  // No answer, in time or at all, is no "nothing to lose".
+  const unknown = done ? items.filter((i) => needsUnpushedCheck(i) && (!plans.has(i.ws.id) || plans.get(i.ws.id) === 'unknown')) : [];
+  const loses = losses.length > 0 || unknown.length > 0 || family.loses;
   const what = pickedWords(items);
   const live = items.filter((i) => !i.archived && i.ws.kind === 'worktree').length;
   return (
@@ -41,11 +43,12 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
               </ul>
             </>
           ) : null}
+          {unknown.length ? <p>Beluga could not check these for commits that were never pushed: {unknown.map((i) => i.ws.name).join(', ')}.</p> : null}
           <p>You can’t undo this.{live ? ` To keep the work, archive ${items.length === 1 ? 'it' : 'them'} instead.` : ''}</p>
-          {!done ? <p className={m.muted}>Checking for commits that were never pushed…</p> : null}
+          {!done ? <p className={m.muted}>Checking for work that would be lost…</p> : null}
         </>
       }
-      confirm={{ label: loses ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !done, onClick: onDelete }}
+      confirm={{ label: loses ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !done, onClick: () => onDelete(family.told) }}
       onCancel={onCancel}
     >
       {family.box}

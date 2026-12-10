@@ -68,13 +68,13 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
    * disk work one at a time behind them). Freeing space and restoring: one at a time. What failed
    * says why and the rest go on.
    */
-  const run = async (kind: Batch | 'restore', list: readonly WorktreeRow[]): Promise<void> => {
+  const run = async (kind: Batch | 'restore', list: readonly WorktreeRow[], told: readonly string[] = []): Promise<void> => {
     setBatch(undefined);
     setRunning(true);
     try {
       if (kind === 'archive' || kind === 'delete') {
         const calls = batchCalls(client.store.getState(), list.map((r) => r.ws.id));
-        const one = (id: string) => (kind === 'archive' ? api.workspaces.archive(id) : api.workspaces.remove(id));
+        const one = (id: string) => (kind === 'archive' ? api.workspaces.archive(id) : api.workspaces.remove(id, { told }));
         await Promise.all(list.filter((r) => calls.includes(r.ws.id)).map((r) => one(r.ws.id).catch((err: unknown) => toast(client, `${r.ws.name}: ${errorText(err)}`, 'error'))));
         return;
       }
@@ -221,7 +221,7 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
           )}
         </footer>
       ) : null}
-      {batch ? <BatchAlert batch={batch.kind} rows={batch.rows} rebuildable={totals(batch.rows, rebuildable).rebuildable} onConfirm={() => void run(batch.kind, batch.rows)} onCancel={() => setBatch(undefined)} /> : null}
+      {batch ? <BatchAlert batch={batch.kind} rows={batch.rows} rebuildable={totals(batch.rows, rebuildable).rebuildable} onConfirm={(told) => void run(batch.kind, batch.rows, told)} onCancel={() => setBatch(undefined)} /> : null}
     </div>
   );
 }

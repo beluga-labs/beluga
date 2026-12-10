@@ -70,6 +70,12 @@ export function threadsGo(action: 'archive' | 'delete', family: { readonly count
   return action === 'archive' ? [`${who} archived with ${it}.`, ...working, `Restoring ${it} brings ${many ? 'them' : 'it'} back too.`] : [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
 }
 
+/** The work a delete drops, in words: "2 uncommitted files, 1 commit pushed nowhere". */
+export function lossWords(loss: { readonly files: number; readonly unpushed: number }): string {
+  const n = (k: number, one: string): string => `${k} ${one}${k === 1 ? '' : 's'}`;
+  return [loss.files ? n(loss.files, 'uncommitted file') : '', loss.unpushed ? `${n(loss.unpushed, 'commit')} pushed nowhere` : ''].filter(Boolean).join(', ');
+}
+
 interface Tally {
   readonly count: number;
   readonly running: number;

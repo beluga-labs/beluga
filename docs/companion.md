@@ -296,6 +296,8 @@ how many work and would stop (`BranchView.threads`). The phone sends `with` as t
 `companion.branchStep` to a Mac with `SINCE.threads`, so an older one takes them too. An older Mac sends none of the
 fields: flat rows, no Threads sheet, no statement, and its children stay. An older phone may ask a newer Mac to `keep`
 them, or delete without a word about them: the Mac refuses, says why and changes nothing.
+A delete that would take uncommitted files, or commits pushed nowhere, from a thread is refused too: only the Mac's dialog
+names that work.
 - `chats` and `chat:<conversation>`: friends' DMs and channels.
 - `people`: friends, presence, their usage and what they let your agent do.
 

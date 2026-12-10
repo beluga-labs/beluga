@@ -194,7 +194,9 @@ export async function inUse(dir: string): Promise<boolean> {
   const look = async (): Promise<boolean> => {
     const [open, rows] = await Promise.all([openIn(root), processRows()]);
     if (open.servers.length || open.processes.length || open.containers.length) return true;
-    const cwds = await cwdsOf(rows.map((r) => r.pid));
+    const cwds = await cwdsOf([process.pid, ...rows.map((r) => r.pid)]);
+    // It always knows this very process: a list without it is no answer. (Windows has no such list, and does not rename a folder in use.)
+    if (process.platform !== 'win32' && !cwds.has(process.pid)) return true;
     return [...cwds].some(([pid, cwd]) => !own().has(pid) && (cwd === root || cwd.startsWith(root + path.sep)));
   };
   return within(look().catch(() => true), IN_USE_MS, () => true);

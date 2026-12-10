@@ -32,7 +32,9 @@ export function threadFamilyOf(state: DomainState, channel: string): Pick<ConvVi
   const agents = nativeAgents(state, channel, ws);
   if (!ws.thread && !found.length && !agents.length) return {};
   const byId = new Map(live.map((w) => [w.id, w]));
-  const stateOf = (w: Workspace) => threadStateWithin(state, w) ?? 'queued';
+  // Each once: a state walks the whole tree, and the sort asks for it at every comparison.
+  const states = new Map(found.map((w) => [w.id, threadStateWithin(state, w) ?? 'queued']));
+  const stateOf = (w: Workspace) => states.get(w.id)!;
   const children = found.sort((a, b) => threadRank(stateOf(a)) - threadRank(stateOf(b)) || a.thread!.startedAt - b.thread!.startedAt).slice(0, 100);
   const family: ThreadFamilyView = {
     ...(ws.thread ? { parent: parentOf(state, ws, byId) } : {}),

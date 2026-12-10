@@ -184,7 +184,7 @@ function setup(homeTask = false) {
       return w;
     },
     renameChat: async () => undefined,
-    archive: async (id: string) => {
+    retire: async (id: string) => {
       archived.push(id);
       store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, archived: true } : w)) })) });
       return true;

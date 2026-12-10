@@ -1,3 +1,4 @@
+import { familyAtWork } from '../threads/family.js';
 import { randomBytes } from 'node:crypto';
 import { isReportChat } from '../../shared/chat-work.js';
 import { existsSync, mkdirSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -476,8 +477,11 @@ export class MacAssistant {
       archiveWorktree: async ({ worktree, confirmed }) => {
         if (!this.deps.archiveWorktree) throw new Error('Archiving needs the Beluga app');
         const { ws, project } = this.worktree(worktree);
-        if (!confirmed && busyChannels(this.deps.store.getState().log).has(`ws:${ws.id}`)) {
-          throw new Error(`Claude is still working in "${ws.name}". Archiving stops it: ask the owner first, and call again with confirmed: true only if they say yes.`);
+        const state = this.deps.store.getState();
+        const threads = familyAtWork(state, ws.id);
+        if (!confirmed && (busyChannels(state.log).has(`ws:${ws.id}`) || threads.length)) {
+          const who = [...(busyChannels(state.log).has(`ws:${ws.id}`) ? [`Claude is still working in "${ws.name}".`] : []), ...(threads.length ? [`These threads of "${ws.name}" work or wait for the owner: ${threads.map((w) => `"${w.name}"`).join(', ')}.`] : [])];
+          throw new Error(`${who.join(' ')} Archiving stops that: ask the owner first, and call again with confirmed: true only if they say yes.`);
         }
         if (!(await this.deps.archiveWorktree(ws.id))) throw new Error(`Couldn't archive "${ws.name}" (Beluga showed the owner why); it's back in the sidebar as it was.`);
         return `Archived the worktree "${ws.name}" in ${project}: its branch, conversation and uncommitted work are kept, and it can be restored any time from the project's archived worktrees. Say so in a line, naming it by its name.`;

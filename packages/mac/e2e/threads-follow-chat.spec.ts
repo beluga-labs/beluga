@@ -13,6 +13,13 @@ import { expect, test, type Page } from './fixtures.js';
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
 const composer = (page: Page) => page.locator('textarea:not(.xterm-helper-textarea)');
+/** The first message of a new chat, typed once its own page is open (the chat before it has a box too). */
+async function firstMessage(page: Page, text: string): Promise<void> {
+  const box = page.getByPlaceholder(/Your first message starts the chat|^Ask about landing/);
+  await expect(box).toBeVisible();
+  await box.fill(text);
+  await page.keyboard.press('Enter');
+}
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Inspector' });
 const shots = process.env.BELUGA_SHOTS_DIR;
 
@@ -45,8 +52,7 @@ test('threads in two projects show on their chat’s row only, and go and come b
 
   // A plain chat, in no project: its agent starts a thread in each of two projects.
   await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
-  await composer(page).fill('start threads: pricing-page=claude@landing:keep working; session-store=claude@bob-api:pick the session store');
-  await page.keyboard.press('Enter');
+  await firstMessage(page, 'start threads: pricing-page=claude@landing:keep working; session-store=claude@bob-api:pick the session store');
   await expect.poll(() => [named('pricing-page')?.thread, named('session-store')?.thread].filter(Boolean).length, { timeout: 40_000 }).toBe(2);
   const chat = all().find((w) => `ws:${w.id}` === named('pricing-page')!.thread!.parent)!;
   await client.api.workspaces.rename(chat.id, 'launch-week');
@@ -157,14 +163,12 @@ test('deleting a project says which threads go in other projects, and takes them
   // A chat in landing starts a thread in bob-api, and a chat in no project starts one in landing.
   await sidebar(page).getByRole('button', { name: 'landing' }).first().hover();
   await sidebar(page).getByRole('button', { name: 'New chat in landing', exact: true }).click();
-  await composer(page).fill('start threads: price-api=claude@bob-api:keep working');
-  await page.keyboard.press('Enter');
+  await firstMessage(page, 'start threads: price-api=claude@bob-api:keep working');
   await expect.poll(() => named('price-api')?.pending === undefined && named('price-api')?.thread?.parent, { timeout: 40_000 }).toBeTruthy();
   const asks = named('price-api')!.thread!.parent.slice(3);
   await client.api.workspaces.rename(asks, 'pricing');
   await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
-  await composer(page).fill('start threads: hero-copy=claude@landing:write it');
-  await page.keyboard.press('Enter');
+  await firstMessage(page, 'start threads: hero-copy=claude@landing:write it');
   await expect.poll(() => named('hero-copy')?.thread?.outcome?.state, { timeout: 40_000 }).toBe('done');
   const outside = named('hero-copy')!.thread!.parent.slice(3);
   await client.api.workspaces.rename(outside, 'launch-week');
@@ -194,5 +198,57 @@ test('deleting a project says which threads go in other projects, and takes them
   await client.api.workspaces.restore(asks);
   await expect.poll(() => Boolean(named('price-api')?.archived), { timeout: 40_000 }).toBe(false);
   expect(existsSync(path.join(kid.path, 'price.md'))).toBe(true);
+  client.close();
+});
+
+test('a delete waits for what its threads would lose: no answer is named, and so is an archived thread’s work', async ({ page, demo }) => {
+  test.setTimeout(180_000);
+  const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
+  const all = (): Workspace[] => client.store.getState().projects.flatMap((p) => [...p.workspaces]);
+  const named = (name: string): Workspace | undefined => all().find((w) => w.name === name);
+  await client.api.session.setPrefs({ agentThreads: true });
+  if (shots) await client.api.session.submit('/name kay');
+  let mute = true;
+  await page.routeWebSocket(/.*/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      if (!(mute && String(m).includes('workspaces.deleteLoss'))) server.send(m);
+    });
+  });
+  await page.goto('/');
+  await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  await firstMessage(page, 'start threads: footer=claude@landing:write it');
+  await expect.poll(() => named('footer')?.thread?.outcome?.state, { timeout: 40_000 }).toBe('done');
+  const kid = named('footer')!;
+  const chat = all().find((w) => `ws:${w.id}` === kid.thread!.parent)!;
+  await client.api.workspaces.rename(chat.id, 'footer-week');
+  const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', ...args], { cwd: kid.path, encoding: 'utf8' });
+  writeFileSync(path.join(kid.path, 'footer.md'), '# Footer\n');
+  git('add', '.');
+  git('commit', '-qm', 'only here');
+
+  // Delete pressed while the check never answers: it asks again, and names the thread.
+  await sidebar(page).locator(`[data-chat-row="ws:${chat.id}"]`).last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Delete/ }).click();
+  const ask = page.getByRole('alertdialog');
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(ask.locator('[data-family-notice]')).toContainText('footer: Beluga could not check it', { timeout: 20_000 });
+  await expect(ask.getByRole('button', { name: 'Delete Anyway' })).toBeVisible();
+  await shot(page, '09-delete-could-not-check');
+  expect(named('footer')).toBeDefined();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+
+  // Archived with uncommitted work: deleting it from Overview names that work first.
+  mute = false;
+  writeFileSync(path.join(kid.path, 'draft.md'), 'draft\n');
+  await client.api.workspaces.archive(chat.id, false, { quiet: true });
+  await expect.poll(() => named('footer')?.archived, { timeout: 40_000 }).toBe(true);
+  await sidebar(page).getByRole('button', { name: 'Overview' }).click();
+  await page.getByRole('tab', { name: /^Archived, / }).click();
+  await page.getByRole('listitem', { name: /^footer-week,/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /Delete Permanently/ }).click();
+  await expect(ask.locator('[data-family-notice]')).toContainText(/footer: 1 uncommitted file, 1 commit pushed nowhere/, { timeout: 20_000 });
+  await ask.getByRole('button', { name: 'Delete Anyway' }).click();
+  await expect.poll(() => Boolean(named('footer') ?? named('footer-week')), { timeout: 40_000 }).toBe(false);
   client.close();
 });

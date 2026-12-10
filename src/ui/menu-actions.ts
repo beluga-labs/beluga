@@ -94,7 +94,7 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
       if (confirmId) void api.workspaces.commit(confirmId).then(() => void api.workspaces.archive(confirmId));
       return;
     case 'confirm-delete':
-      if (confirmId) void api.workspaces.remove(confirmId);
+      if (confirmId) void api.workspaces.remove(confirmId, { told: told(menu) });
       return;
     case 'confirm-archive-env':
     case 'confirm-delete-env':
@@ -102,7 +102,7 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
     case 'confirm-delete-env-all':
       if (confirmId) {
         // -all: keys removed in the worktree go from the main folder's file too.
-        void api.workspaces.applyEnvBack(confirmId, option.id.endsWith('-all')).then(() => void (option.id.startsWith('confirm-archive') ? api.workspaces.archive(confirmId, true) : api.workspaces.remove(confirmId)));
+        void api.workspaces.applyEnvBack(confirmId, option.id.endsWith('-all')).then(() => void (option.id.startsWith('confirm-archive') ? api.workspaces.archive(confirmId, true) : api.workspaces.remove(confirmId, { told: told(menu) })));
       }
       return;
     case 'set-name':
@@ -160,3 +160,6 @@ export function runMenu(ctx: MenuContext, menu: MenuKind, index: number): void {
       patchUi({ menu: { menu: { kind: 'settings', section: 'people' }, selected: 0 } });
       return;
   }}
+
+/** The threads whose losses the dialog named (none: a delete that takes work of a thread is refused). */
+const told = (menu: MenuKind): readonly string[] => (menu.kind === 'confirm' ? (menu.told ?? []) : []);

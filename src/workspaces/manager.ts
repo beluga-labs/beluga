@@ -17,7 +17,7 @@ import { migrateMainConversations, repairChatTitles } from './main-migration.js'
 import { within } from './bounded-run.js';
 import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
-import { type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
+import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
 import { deleteFolderInBackground, removeWorktreeKeepingBranch, sweepSetAside } from './others.js';
 import { moveToTrash } from './trash.js';
@@ -29,7 +29,7 @@ import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sess
 import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
-import type { DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
+import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
@@ -1077,8 +1077,21 @@ export class WorkspaceManager {
     }
   }
 
+  /** Whether worktrees made by hand in a chat's own folder are the chat's (Agent threads is on): the list says so at once. */
+  private ownsHandmade = false;
+  setOwnsHandmade(on: boolean): void {
+    if (on === this.ownsHandmade) return;
+    this.ownsHandmade = on;
+    const again = (w: Workspace): Workspace => {
+      const { inChat: _was, ...rest } = w;
+      return { ...rest, ...this.chatFolderOf(w.path) };
+    };
+    this.projects = this.projects.map((p) => (p.root ? { ...p, workspaces: p.workspaces.map((w) => (w.kind === 'worktree' ? again(w) : w)) } : p));
+  }
+
   /** The chat whose own folder a worktree is in, by its real path (an agent ran `git worktree add` there). */
   private chatFolderOf(dir: string): Pick<Workspace, 'inChat'> {
+    if (!this.ownsHandmade) return {};
     const base = real(this.chatsDir) + path.sep;
     const at = real(dir);
     const id = at.startsWith(base) ? at.slice(base.length).split(path.sep)[0] : undefined;
@@ -1297,6 +1310,36 @@ export class WorkspaceManager {
     return lost.count ? { branch: ws.branch, into, unpushed: lost.count, subjects: lost.subjects } : undefined;
   }
 
+  /**
+   * The work that a delete of it drops, read from git and its archive now (never from the list, which
+   * can be half a minute old). It throws when it cannot tell: that is no "nothing".
+   */
+  async deleteLoss(id: string, mergedHeads: readonly string[] = []): Promise<DeleteLoss> {
+    const ws = this.require(id);
+    if (ws.kind !== 'worktree') return { files: 0, unpushed: 0 };
+    // No answer from the repository is no "nothing to lose" either.
+    await g.git(ws.projectRoot, ['rev-parse', '--git-dir']);
+    const unpushed = (await this.deletePlan(id, mergedHeads))?.unpushed ?? 0;
+    if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.store.archivesDir, id) : 0, unpushed };
+    // Another tool's, or a folder that is gone: git refuses to drop changes in the first, and has none in the second.
+    if (ws.external || !this.inOwnFolder(ws.path) || !existsSync(ws.path)) return { files: 0, unpushed };
+    const files = (await g.git(ws.path, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
+    // Off every branch: those commits have nothing else that keeps them.
+    const loose = (await g.tryGit(ws.path, ['symbolic-ref', '--quiet', 'HEAD'])) ? 0 : Number((await g.git(ws.path, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).trim());
+    return { files, unpushed: unpushed + loose };
+  }
+
+  private isChatScratch(dir: string): boolean {
+    return real(dir).startsWith(real(this.chatsDir) + path.sep);
+  }
+
+  /** Empty a deleted chat's own folder: only ever one of Beluga's scratch folders, never a folder you started a chat in. A worktree in there that is still listed has work of somebody's: it stays, and so does its way there. */
+  clearChatFolder(dir: string): void {
+    if (!existsSync(dir) || !this.isChatScratch(dir)) return;
+    const at = real(dir) + path.sep;
+    clearFolder(dir, this.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => real(w.path)).filter((p) => p.startsWith(at)));
+  }
+
   /** What deleting or archiving a worktree would close: its servers, processes and Docker containers (BLG-1173). */
   async leavePreview(id: string): Promise<LeavePreview | undefined> {
     const ws = this.require(id);
@@ -1359,7 +1402,7 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be deleted from Beluga");
     // Only ever delete Beluga's own scratch folders, never a folder you started a chat in.
-    const scratch = ws.projectRoot === '' && real(ws.path).startsWith(real(this.chatsDir) + path.sep);
+    const scratch = ws.projectRoot === '' && this.isChatScratch(ws.path);
     // Claude Code's sessions for a folder of ours that's gone for good (BLG-532): another tool's folder keeps its own.
     // Resolved while the folder is still there, so it's filed under the same spelling Claude Code used.
     const sessionsDir = real(ws.path);
@@ -1386,8 +1429,7 @@ export class WorkspaceManager {
     rmSync(this.store.historyFile(id), { force: true });
     if (ws.kind === 'worktree' && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
     if (ws.archived) await dropArchive(ws.projectRoot, this.store.archivesDir, id).catch(() => undefined);
-    // A worktree made by hand in there that is still here has work of yours (the controller removed the others): it stays.
-    if (scratch) clearFolder(ws.path, this.projects.flatMap((p) => p.workspaces).filter((w) => w.inChat === id && !w.archived && existsSync(w.path)).map((w) => real(w.path)));
+    if (scratch) this.clearChatFolder(ws.path);
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
     else if (ws.kind === 'chat' && existsSync(ws.path)) await dropSent(ws.path, sentFolder(`ws:${ws.id}`, false)).catch(() => undefined);
     if (ours) {
@@ -1538,12 +1580,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { carryFrom: from });
   }
 
-  /** A chat's thread record (core/threads), saved at once: a result must survive a restart. */
   /** The chat whose archive took this one along (undefined: it stands on its own again). */
   setArchivedWith(id: string, chat: string | undefined): void {
     this.patchRecord(id, { archivedWith: chat });
   }
 
+  /** A chat's thread record (core/threads), saved at once: a result must survive a restart. */
   setThread(id: string, thread: ThreadRecord): void {
     this.require(id);
     this.patchRecord(id, { thread });

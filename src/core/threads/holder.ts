@@ -1,4 +1,5 @@
 import { isPlanOwned } from '../plans/owner.js';
+import { sentinelOfChannel } from '../sentinel/model.js';
 import type { DomainState } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 
@@ -8,11 +9,12 @@ import type { Workspace } from '../../workspaces/types.js';
  * badges and the phone's Work list all read this one rule. Pure and browser-safe.
  */
 
-export type HolderSource = Pick<DomainState, 'projects' | 'plans' | 'board' | 'prefs'>;
+export type HolderSource = Pick<DomainState, 'projects' | 'plans' | 'board' | 'prefs' | 'sentinel'>;
 
 interface Held {
   readonly plans: unknown;
   readonly board: unknown;
+  readonly sentinel: unknown;
   readonly on: boolean;
   readonly holders: ReadonlyMap<string, string>;
   readonly held: ReadonlyMap<string, readonly string[]>;
@@ -21,13 +23,13 @@ interface Held {
 const WS = 'ws:';
 const NONE: readonly string[] = [];
 
-/** Once per projects list, plans and board: every row asks. */
+/** Once per projects list, plans, board and sentinels: every row asks. */
 const known = new WeakMap<object, Held>();
 
 /**
  * Each conversation with no row (by workspace id) → the chat whose row stands for it, at the top of
  * its tree. A thread whose chat has no row itself (gone, archived, Your Mac, a main folder, a plan's
- * own) is not here: it keeps its row, so nothing is ever out of reach. With Agent threads off, only
+ * own, a sentinel run's) is not here: it keeps its row, so nothing is ever out of reach. With Agent threads off, only
  * the worktrees in a chat's folder are: no screen shows a chat's threads then.
  */
 export const rowHolders = (state: HolderSource): ReadonlyMap<string, string> => heldOf(state).holders;
@@ -44,8 +46,8 @@ export function parentIdOf(ws: Pick<Workspace, 'thread'>): string | undefined {
 function heldOf(state: HolderSource): Held {
   const on = state.prefs.agentThreads === true;
   const was = known.get(state.projects);
-  if (was?.plans === state.plans && was.board === state.board && was.on === on) return was;
-  const now: Held = { plans: state.plans, board: state.board, on, ...work(state, on) };
+  if (was?.plans === state.plans && was.board === state.board && was.sentinel === state.sentinel && was.on === on) return was;
+  const now: Held = { plans: state.plans, board: state.board, sentinel: state.sentinel, on, ...work(state, on) };
   known.set(state.projects, now);
   return now;
 }
@@ -54,10 +56,11 @@ function work(state: HolderSource, on: boolean): Pick<Held, 'holders' | 'held'> 
   const byId = new Map(state.projects.flatMap((p) => p.workspaces).map((w) => [w.id, w]));
   const homes = new Set(state.plans.plans.map((p) => p.home));
   const ofPlan = (id: string): boolean => homes.has(`${WS}${id}`) || isPlanOwned(state, id);
+  const ofSentinel = (id: string): boolean => sentinelOfChannel(state.sentinel, `${WS}${id}`) !== undefined;
   const chatOf = (w: Workspace): Workspace | undefined => {
     const id = (on ? parentIdOf(w) : undefined) ?? w.inChat;
     const chat = id === undefined || w.archived ? undefined : byId.get(id);
-    return chat && !chat.archived && chat.kind !== 'main' && !ofPlan(chat.id) && !ofPlan(w.id) ? chat : undefined;
+    return chat && !chat.archived && chat.kind !== 'main' && !ofPlan(chat.id) && !ofPlan(w.id) && !ofSentinel(chat.id) ? chat : undefined;
   };
   const holders = new Map<string, string>();
   const held = new Map<string, string[]>();

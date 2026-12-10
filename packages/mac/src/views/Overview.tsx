@@ -126,17 +126,17 @@ export function OverviewView() {
     else if (item.plan) actions.run({ type: 'view', view: { kind: 'plan', id: item.plan.plan.id } });
     else actions.run({ type: 'open_ws', id: item.ws.id });
   };
-  const remove = (item: OverviewItem): void => {
+  const remove = (item: OverviewItem, told: readonly string[]): void => {
     setDeleting(undefined);
     setPeek(undefined);
-    api.workspaces.remove(item.ws.id).catch((err: unknown) => toast(client, `Couldn’t delete ${item.ws.name}: ${errorText(err)}`, 'error'));
+    api.workspaces.remove(item.ws.id, { told }).catch((err: unknown) => toast(client, `Couldn’t delete ${item.ws.name}: ${errorText(err)}`, 'error'));
   };
 
   /**
    * Delete the picked rows: asked all at once (Beluga does the disk work behind them), quietly,
    * then one message for the lot. What's still there afterwards failed: it stays picked, named.
    */
-  const removeMany = async (items: readonly OverviewItem[]): Promise<void> => {
+  const removeMany = async (items: readonly OverviewItem[], told: readonly string[]): Promise<void> => {
     setDeletingMany(undefined);
     setRemoving(true);
     try {
@@ -145,7 +145,7 @@ export function OverviewView() {
       await Promise.all(
         items
           .filter((i) => calls.has(i.ws.id))
-          .map((i) => api.workspaces.remove(i.ws.id, { quiet: true }).catch((err: unknown) => void why.set(i.ws.id, errorText(err)))),
+          .map((i) => api.workspaces.remove(i.ws.id, { quiet: true, told }).catch((err: unknown) => void why.set(i.ws.id, errorText(err)))),
       );
       // Remove reports no result: what's still listed didn't go.
       const left = new Set(client.store.getState().projects.flatMap((p) => p.workspaces.map((w) => w.id)));
@@ -259,9 +259,9 @@ export function OverviewView() {
           </Button>
         </footer>
       ) : null}
-      {deleteManyItems.length ? <DeleteManyAlert items={deleteManyItems} onCancel={() => setDeletingMany(undefined)} onDelete={() => void removeMany(deleteManyItems)} /> : null}
+      {deleteManyItems.length ? <DeleteManyAlert items={deleteManyItems} onCancel={() => setDeletingMany(undefined)} onDelete={(told) => void removeMany(deleteManyItems, told)} /> : null}
       {peekItem ? <ConversationPeek item={peekItem} onClose={() => setPeek(undefined)} onRestore={() => act.restore(peekItem)} onDelete={() => act.remove(peekItem)} /> : null}
-      {deleteItem ? <DeleteArchivedAlert item={deleteItem} onCancel={() => setDeleting(undefined)} onDelete={() => remove(deleteItem)} /> : null}
+      {deleteItem ? <DeleteArchivedAlert item={deleteItem} onCancel={() => setDeleting(undefined)} onDelete={(told) => remove(deleteItem, told)} /> : null}
     </div>
   );
 }

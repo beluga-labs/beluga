@@ -75,7 +75,7 @@ export function setup(opts: { git?: PlanGit } = {}) {
       return w;
     },
     renameChat: async () => undefined,
-    archive: async () => true,
+    archive: async () => true, retire: async () => true,
     manager: { setAgent: () => undefined, find: (id: string) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id) },
   } as unknown as WorkspaceController;
   const asked: Array<{ prompt: string; channel: string }> = [];

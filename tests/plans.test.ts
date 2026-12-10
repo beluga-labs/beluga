@@ -62,7 +62,7 @@ function setup(opts: { sendOn?: PlansWorkDeps['sendOn']; combine?: PlansWorkDeps
     renameChat: async (id: string, name: string) => {
       store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, name } : w)) })) });
     },
-    archive: async (id: string) => {
+    retire: async (id: string) => {
       archived.push(id);
       store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, archived: true } : w)) })) });
       return true;

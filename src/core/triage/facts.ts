@@ -12,7 +12,7 @@ import { type ChatTriage, type HandSource, type TriageFacts, type TriageSource, 
  * `ws:<id>`, which stands for the chat and its threads, or `plan:<id>`, for all the plan's conversations. Browser-safe.
  */
 
-export type FactSource = Pick<DomainState, 'log' | 'projects' | 'approvals' | 'questions' | 'claudeCode' | 'plans' | 'board' | 'prefs'>;
+export type FactSource = Pick<DomainState, 'log' | 'projects' | 'approvals' | 'questions' | 'claudeCode' | 'plans' | 'board' | 'prefs' | 'sentinel'>;
 
 interface RunFacts {
   readonly running: boolean;

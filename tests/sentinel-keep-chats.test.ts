@@ -94,7 +94,7 @@ function places(changes = false) {
       macAgents.push(run?.agent);
       return p.places.macChat(run);
     },
-    putAway: async (channel) => void putAway.push(channel),
+    putAway: async (channel) => (putAway.push(channel), true),
   };
   return { places: all, putAway, macAgents };
 }
@@ -280,10 +280,10 @@ describe('the sidebar’s sentinels', () => {
 describe('deleting what a run left', () => {
   const step = { kind: 'claude' as const, name: 'Look', where: 'project' as const, prompt: 'Look' };
 
-  function withDelete() {
+  function withDelete(threads = false) {
     const p = places();
     const deleted: string[] = [];
-    const all: SentinelPlaces = { ...p.places, deleteChat: async (channel) => void deleted.push(channel) };
+    const all: SentinelPlaces = { ...p.places, deleteChat: async (channel) => (threads ? 'archived' : (deleted.push(channel), 'deleted')) };
     return { places: all, deleted };
   }
 
@@ -312,6 +312,35 @@ describe('deleting what a run left', () => {
     expect(p.deleted).toHaveLength(1);
     expect(() => s.sentinels.runGet(id)).toThrow(/gone/);
     expect(s.store.getState().sentinel.runs.some((r) => r.id === id)).toBe(false);
+  });
+
+  it('a run whose chat has threads: the chat is archived, and neither it nor the run is deleted', async () => {
+    for (const what of ['chat', 'run'] as const) {
+      const p = withDelete(true);
+      const s = setup({ reply: () => 'All good', places: p.places });
+      const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step] });
+      const id = await runOnce(s, made.id);
+      expect(await s.sentinels.runDelete(id, what)).toBe('archived');
+      const after = s.sentinels.runGet(id);
+      expect(after.run).toMatchObject({ putAway: true, chatArchived: true });
+      expect(after.run.chatDeleted).toBeUndefined();
+      expect(after.report).toContain('All good');
+      expect(await s.sentinels.runsDelete(made.id, { runs: [id] }, 'run')).toEqual({ deleted: 0, archived: 1 });
+    }
+  });
+
+  it('a chat that could not be put away is not called put away, and the next run tries again', async () => {
+    let free = false;
+    const tried: string[] = [];
+    const p = places();
+    const s = setup({ reply: () => 'ok', places: { ...p.places, putAway: async (channel) => (tried.push(channel), free) } });
+    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [step], keepChats: 'failed' });
+    const id = await runOnce(s, made.id);
+    await until(() => tried.length === 1);
+    expect(s.sentinels.runGet(id).run.putAway).toBeUndefined();
+    free = true;
+    await runOnce(s, made.id);
+    await until(() => s.sentinels.runGet(id).run.putAway === true);
   });
 
   it('never a run still going', async () => {

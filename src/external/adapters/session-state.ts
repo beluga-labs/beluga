@@ -1,3 +1,4 @@
+import { familyReads, runChats } from './chat-family.js';
 import { callNotesToolsOf } from '../../core/calls/launch.js';
 import { boardOf } from '../../core/board/registry.js';
 import { boardName, reposOf } from '../../core/board/model.js';
@@ -40,6 +41,12 @@ export function sessionState(session: Session): StatePort {
     sentinel: (ref) => {
       const found = sentinels().get(ref);
       return found && { id: found.id, ...(found.projectId ? { projectId: found.projectId } : {}) };
+    },
+    familyOfRuns: (ref, runs) => {
+      const state = session.store.getState();
+      const id = sentinels().get(ref)?.id;
+      const mine = state.sentinel.runs.filter((r) => r.sentinelId === id && (!runs || runs.includes(r.id)));
+      return familyReads(() => state).family(mine.flatMap((r) => runChats(state, r.id)), 'archive');
     },
     dashboard: (ref) => {
       const found = sentinels().dashboards.get(ref);

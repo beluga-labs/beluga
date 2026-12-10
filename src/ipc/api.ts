@@ -378,6 +378,8 @@ export const API = {
   'workspaces.archivePlan': args(id),
   // What deleting would lose that archiving keeps → DeletePlan (none: nothing pushed nowhere, or not a worktree of ours).
   'workspaces.deletePlan': args(id),
+  // The work that deleting it drops, read now → DeleteLoss: uncommitted files (an archived one's too) and commits pushed nowhere. It rejects when Beluga cannot tell.
+  'workspaces.deleteLoss': args(id),
   // What deleting or archiving would close → LeavePreview: its servers and ports, processes, Docker containers and terminals (BLG-1173).
   'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
@@ -389,7 +391,8 @@ export const API = {
   /** The task holding the main folder gives it back to you (its work parked for its next turn). → whether it did. */
   'workspaces.giveTurnBack': args(id),
   // `children` and `quiet`: as for archive.
-  'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
+  // `told`: the threads whose losses the dialog named. Work in a thread that is not in it stops the delete. → whether it went.
+  'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool), told: opt(z.array(id).max(1000).readonly()) }).strict())),
   'workspaces.commit': args(id, opt(z.string().max(2000))),
   'workspaces.merge': args(id),
   // Straight to main: land a worktree's work on its base in the main folder now (rebased, fast-forwarded, nothing pushed) → how it went.

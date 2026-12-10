@@ -165,7 +165,7 @@ describe('after Save, the work', () => {
         add(w);
         return w;
       },
-      archive: async () => true,
+      archive: async () => true, retire: async () => true,
       manager: { setAgent: (id: string, agent: AgentRef) => void agentOf.set(id, agent), find: () => undefined },
     } as unknown as WorkspaceController;
     const board = new Board({ store, dir: null, projectName: () => 'silk' });

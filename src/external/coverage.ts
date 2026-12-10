@@ -576,6 +576,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.rename': 'covered',
   'workspaces.regenerateTitle': 'covered',
   'workspaces.deletePlan': 'covered',
+  'workspaces.deleteLoss': { refused: 'It is for a dialog that names the work to a person. chat_remove refuses when a thread would lose work.' },
   'workspaces.leavePreview': { refused: NO_TOOL },
   'workbench.pushPr': 'covered',
   'workbench.rerunChecks': 'covered',

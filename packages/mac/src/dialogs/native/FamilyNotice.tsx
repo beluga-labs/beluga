@@ -1,11 +1,10 @@
 import { type ReactElement, useEffect, useState } from 'react';
-import { threadsGo } from '@beluga/shared/threads.js';
-import type { DeletePlan } from '@beluga/workspaces/types.js';
+import { lossWords, threadsGo } from '@beluga/shared/threads.js';
+import type { DeleteLoss, DeletePlan } from '@beluga/workspaces/types.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { sameDeep } from '../../lib/stable.js';
 import { threadFamily } from '../../lib/thread-family.js';
-import { count } from './pick.js';
 import s from './menus.module.css';
 
 /** How long Delete waits on the unpushed-commits check before letting you choose anyway: a busy Beluga can answer very late. */
@@ -14,10 +13,12 @@ export const DELETE_CHECK_MS = 10_000;
 /** What goes with the picked chats: a plain statement, as it's no choice (core/threads/family.ts). */
 export interface FamilyNotice {
   readonly box: ReactElement | null;
-  /** Deleting their threads loses work: uncommitted files, or commits pushed nowhere. */
+  /** Deleting their threads loses work (uncommitted files, commits pushed nowhere), or Beluga could not tell. */
   readonly loses: boolean;
-  /** Every thread's branch is checked, or the check took too long. */
+  /** Every thread is checked, or the check took too long and the box says which ones are not. */
   readonly checked: boolean;
+  /** The threads that the box names: what a delete must say you were told of (WorkspaceController.remove). */
+  readonly told: readonly string[];
 }
 
 /**
@@ -27,13 +28,19 @@ export interface FamilyNotice {
 export function useFamilyNotice(picked: string | readonly string[], action: 'archive' | 'delete'): FamilyNotice {
   const family = useApp((st) => {
     const f = threadFamily(st, picked, action);
-    return { ...f, threads: f.ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, files: w.archived ? 0 : (w.status?.changed ?? 0), branch: w.kind === 'worktree' && !w.external && Boolean(w.branch) })) };
+    return { ...f, threads: f.ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree' })) };
   }, sameDeep);
   const deleting = action === 'delete';
-  const { plans, done } = useDeletePlans(deleting ? family.threads.filter((t) => t.branch).map((t) => t.id) : []);
-  const losses = deleting ? family.threads.flatMap((t) => ({ ...t, plan: plans.get(t.id) ?? undefined })).filter((t) => t.files || t.plan) : [];
+  const asked = deleting ? family.threads.filter((t) => t.worktree) : [];
+  const { answers, done } = useChecks<DeleteLoss>(asked.map((t) => t.id), (api, id) => api.workspaces.deleteLoss(id));
+  // No answer (late, or it failed) is named too: it is no "nothing to lose".
+  const losses = asked.flatMap((t): Array<{ id: string; name: string; loss: DeleteLoss | undefined }> => {
+    const loss = answers.get(t.id);
+    if (loss === undefined) return done ? [{ ...t, loss: undefined }] : [];
+    return loss === 'unknown' ? [{ ...t, loss: undefined }] : loss.files || loss.unpushed ? [{ ...t, loss }] : [];
+  });
   const one = typeof picked === 'string' || picked.length === 1;
-  if (!family.count && !family.handmade.length) return { box: null, loses: false, checked: true };
+  if (!family.count && !family.handmade.length) return { box: null, loses: false, checked: true, told: [] };
   const hand = family.handmade.length;
   const box = (
     <div data-family-notice="">
@@ -46,46 +53,52 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
           <ul className={s.subjects}>
             {losses.map((t) => (
               <li key={t.id}>
-                <strong>{t.name}</strong>: {[t.files ? count(t.files, 'uncommitted file') : '', t.plan ? `${count(t.plan.unpushed, 'commit')} pushed nowhere` : ''].filter(Boolean).join(', ')}
+                <strong>{t.name}</strong>: {t.loss ? lossWords(t.loss) : 'Beluga could not check it'}
               </li>
             ))}
           </ul>
         </>
       ) : null}
-      {done ? null : <p className={s.muted}>Checking the threads for commits that were never pushed…</p>}
+      {done ? null : <p className={s.muted}>Checking the threads for work that would be lost…</p>}
       {hand ? (
-        <p>{`${hand === 1 ? 'One worktree in the chat’s folder is' : `${hand} worktrees in the chat’s folder are`} removed too. Branches stay. A worktree with uncommitted changes, or with something at work in it, is kept.`}</p>
+        <p>{`${hand === 1 ? 'One worktree in the chat’s folder is' : `${hand} worktrees in the chat’s folder are`} removed too. Branches stay. A worktree with uncommitted changes, with ignored files of yours (like .env), or with something at work in it, is kept.`}</p>
       ) : null}
     </div>
   );
-  return { box, loses: losses.length > 0, checked: done };
+  return { box, loses: losses.length > 0, checked: done, told: losses.map((t) => t.id) };
 }
 
 /**
- * What each worktree's branch would lose, asked once the dialog opens: the map fills as answers
- * come, and `done` is true once all answered or DELETE_CHECK_MS passed (a late answer still lands).
+ * What each worktree's branch would lose: `unknown` when Beluga could not tell. `done`: all answered,
+ * or DELETE_CHECK_MS passed. One with no answer by then is not in the map, and is as unknown.
  */
-export function useDeletePlans(ids: readonly string[]): { readonly plans: ReadonlyMap<string, DeletePlan | null>; readonly done: boolean } {
+export function useDeletePlans(ids: readonly string[]): { readonly plans: ReadonlyMap<string, DeletePlan | null | 'unknown'>; readonly done: boolean } {
+  const { answers, done } = useChecks<DeletePlan | null>(ids, (api, id) => api.workspaces.deletePlan(id).then((p) => p ?? null));
+  return { plans: answers, done };
+}
+
+type Api = ReturnType<typeof useApi>;
+
+/** One question for each worktree, asked once the dialog opens: the map fills as answers come, and a late one still lands. */
+function useChecks<T extends DeleteLoss | DeletePlan | null>(ids: readonly string[], ask: (api: Api, id: string) => Promise<T | undefined>): { readonly answers: ReadonlyMap<string, T | 'unknown'>; readonly done: boolean } {
   const api = useApi();
   const key = ids.join('\n');
-  const [plans, setPlans] = useState<ReadonlyMap<string, DeletePlan | null>>(new Map());
-  const [late, setLate] = useState(false);
+  const [answers, setAnswers] = useState<ReadonlyMap<string, T | 'unknown'>>(new Map());
+  // The ids whose time is up, not a yes or no: threads that came into the dialog since have their own.
+  const [late, setLate] = useState<string>();
   useEffect(() => {
     let live = true;
-    const timer = setTimeout(() => live && setLate(true), DELETE_CHECK_MS);
+    const timer = setTimeout(() => live && setLate(key), DELETE_CHECK_MS);
     for (const id of ids) {
-      const put = (plan: DeletePlan | null): void => {
-        if (live) setPlans((was) => new Map([...was, [id, plan]]));
+      const put = (answer: T | 'unknown'): void => {
+        if (live) setAnswers((was) => new Map([...was, [id, answer]]));
       };
-      api.workspaces.deletePlan(id).then(
-        (plan) => put(plan ?? null),
-        () => put(null),
-      );
+      ask(api, id).then((answer) => put(answer === undefined ? 'unknown' : answer), () => put('unknown'));
     }
     return () => {
       live = false;
       clearTimeout(timer);
     };
   }, [api, key]);
-  return { plans, done: late || ids.every((id) => plans.has(id)) };
+  return { answers, done: late === key || ids.every((id) => answers.has(id)) };
 }

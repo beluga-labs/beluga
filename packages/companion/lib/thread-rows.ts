@@ -40,9 +40,9 @@ export function branchChildren(supported: boolean, family: ThreadCountView | und
   return supported && family?.count ? 'with' : undefined;
 }
 
-/** What happens to a chat's threads, in the Mac's words. A delete adds what it loses: only the Mac can name it per thread. */
+/** What happens to a chat's threads, in the Mac's words. A delete that would lose work in one is refused: only the Mac can name that work. */
 export function threadsNotice(action: 'archive' | 'delete', family: ThreadCountView): string {
-  return [...threadsGo(action, family), ...(action === 'delete' ? ['Uncommitted files and commits pushed nowhere in them are lost.'] : [])].join(' ');
+  return [...threadsGo(action, family), ...(action === 'delete' ? ['If one has uncommitted files, or commits pushed nowhere, nothing is deleted.'] : [])].join(' ');
 }
 
 /** One row of a chat's Threads sheet: a child thread, or a native sub-agent (read-only: no Stop, no page). */

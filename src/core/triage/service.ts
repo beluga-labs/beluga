@@ -445,7 +445,7 @@ export class TriageService {
 }
 
 /** What a reminder says waits in a chat: a merge conflict, failing checks, news; or that you asked. */
-export function waitingWords(state: Pick<DomainState, 'projects' | 'prefs' | 'plans' | 'board' | 'prs' | 'conflicts' | 'unread'>, key: string): string {
+export function waitingWords(state: Pick<DomainState, 'projects' | 'prefs' | 'plans' | 'board' | 'prs' | 'conflicts' | 'unread' | 'sentinel'>, key: string): string {
   const channels = channelsOf(state, key);
   const ids = channels.flatMap((c) => (c.startsWith('ws:') ? [c.slice(3)] : []));
   const plan = key.startsWith('plan:') ? planById(state.plans, key.slice(5)) : undefined;

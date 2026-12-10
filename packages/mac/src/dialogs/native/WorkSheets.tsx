@@ -258,12 +258,12 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
       message={sheet.message}
       tone={sheet.destructive ? 'danger' : 'caution'}
       confirm={{
-        label: sheet.confirm,
+        label: family.loses ? `${sheet.confirm} Anyway` : sheet.confirm,
         destructive: sheet.destructive ?? false,
         disabled: !family.checked,
         onClick: () => {
           close();
-          sheet.run();
+          sheet.run(family.told);
         },
       }}
       {...(sheet.cancel ? { cancel: sheet.cancel } : {})}

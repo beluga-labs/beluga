@@ -185,12 +185,20 @@ export interface DeletePlan {
   readonly subjects: readonly string[];
 }
 
+/** The work that goes for good with a worktree, read now: an archived one's is in its archive. */
+export interface DeleteLoss {
+  /** Uncommitted files. */
+  readonly files: number;
+  /** Commits that are on no other branch, not in its base and on no remote. */
+  readonly unpushed: number;
+}
+
 /** A workspace as shown in the UI: record + live git status. */
 export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
-  /** Its folder is inside this chat's own folder (~/.beluga/chats/<id>): an agent ran `git worktree add` there. It belongs to that chat. */
+  /** Its folder is inside this chat's own folder (~/.beluga/chats/<id>): an agent ran `git worktree add` there. It belongs to that chat. Only with Agent threads on. */
   readonly inChat?: string;
   readonly status?: Status;
   /**

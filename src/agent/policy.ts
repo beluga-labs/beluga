@@ -728,6 +728,7 @@ export const ASK_ONLY_REASON =
   "Beluga blocked this: you're in the project's main folder, which is read-only (questions only; work happens in worktrees). " +
   "Don't try another way to change it here. " +
   // The runs differ in their tools, and a refusal must not name one as there when it is not: hence the conditions.
+  'If you are a read-only thread, start nothing: say in your report what change is necessary, and end your turn. The chat that started you gets the report. If you are not: ' +
   'If you have mcp__beluga_threads__thread_start, start a thread for the change, with `project` and where=worktree. This chat stays open. ' +
   'If you do not have mcp__beluga_threads__thread_start, or the user wants this conversation itself to move, call mcp__beluga__continue_in_worktree with the task. ' +
   'If you have neither tool, tell the user what change is necessary and ask them to continue in a new worktree.';

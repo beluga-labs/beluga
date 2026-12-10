@@ -195,7 +195,10 @@ test('deleting the parent takes its threads, and says so', async ({ page, demo }
   const ask = page.getByRole('alertdialog');
   await expect(ask.locator('[data-family-notice]')).toContainText('Its 5 threads are deleted with it');
   await expect(ask.getByRole('checkbox', { name: /thread/ })).toHaveCount(0);
-  await ask.getByRole('button', { name: /^Delete/ }).first().click();
+  // The demo's setup leaves a file of its own in each, so the dialog names them and leads with Archive.
+  await expect(ask.locator('[data-family-notice]')).toContainText('Work you would lose in these threads', { timeout: 20_000 });
+  await ask.getByRole('button', { name: 'Delete Anyway' }).click();
+  await expect(ask).toHaveCount(0);
   await expect(parent).toHaveCount(0, { timeout: 20_000 });
   await expect.poll(() => client.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.thread?.parentTitle === 'e2e-parent').length, { timeout: 30_000 }).toBe(0);
   client.close();

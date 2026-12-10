@@ -113,7 +113,8 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
     case 'delete':
       // A phone from before this rule never said that the threads go: it must not delete them.
       refuseKeeping(withThreads && children !== 'with' ? 'keep' : children);
-      await ws.remove(id);
-      return { ok: true, message: `${name}${withThreads ? ' and its threads are' : ' is'} deleted` };
+      return (await ws.remove(id))
+        ? { ok: true, message: `${name}${withThreads ? ' and its threads are' : ' is'} deleted` }
+        : { ok: false, message: withThreads ? `${name} was not deleted: a thread of it has work that would be lost, or Beluga could not check it. Archive it, or delete it on ${YOUR_COMPUTER}` : `Couldn’t delete ${name}: see ${YOUR_COMPUTER}` };
   }
 }

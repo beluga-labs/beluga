@@ -45,6 +45,7 @@ function computer(projectId: string, projectName: string) {
       return w;
     },
     archive: async (id: string) => (archived.push(id), true),
+    retire: async (id: string) => (archived.push(id), true),
     manager: { find, loadHistory: (id: string) => histories.get(id) ?? [], saveHistory: (id: string, items: readonly unknown[]) => void histories.set(id, items), setAgent: () => undefined },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: () => projectName });

@@ -92,7 +92,7 @@ export function ConversationPeek({ item, onClose, onRestore, onDelete }: { item:
 }
 
 /** "Delete for good?" for an archived worktree or chat: red, and says exactly what goes. */
-export function DeleteArchivedAlert({ item, onCancel, onDelete }: { item: OverviewItem; onCancel: () => void; onDelete: () => void }) {
+export function DeleteArchivedAlert({ item, onCancel, onDelete }: { item: OverviewItem; onCancel: () => void; onDelete: (told: readonly string[]) => void }) {
   const w = item.ws;
   const family = useFamilyNotice(w.id, 'delete');
   const branch = w.kind === 'worktree' && w.branch && !w.external;
@@ -115,7 +115,7 @@ export function DeleteArchivedAlert({ item, onCancel, onDelete }: { item: Overvi
           <p>You can’t undo this.</p>
         </>
       }
-      confirm={{ label: 'Delete', destructive: true, onClick: onDelete }}
+      confirm={{ label: family.loses ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !family.checked, onClick: () => onDelete(family.told) }}
       onCancel={onCancel}
     >
       {family.box}

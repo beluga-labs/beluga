@@ -1,3 +1,4 @@
+import { familyIds } from '../threads/family.js';
 import { belugaHome } from '../home.js';
 import type { Session } from '../session.js';
 import type { Store } from '../store.js';
@@ -51,7 +52,7 @@ export function launchSentinel(host: SentinelHost): () => void {
     now: () => Date.now() - back,
     selfId: () => session.selfId,
     claude,
-    places: places(session),
+    places: sentinelPlaces(session),
     // A script step's gh works on origin's repository (a fork's own, not the original), as Beluga does.
     envFor: (cwd) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd) }),
     notify: (e) => session.notifier.notify(e),
@@ -167,7 +168,7 @@ function ownClaude(session: Session, store: Store): SentinelClaude & { close(): 
 }
 
 /** Where a run's Claude works: quiet chats and worktrees (the window stays where it is), Your Mac's chats. */
-function places(session: Session): SentinelPlaces | undefined {
+export function sentinelPlaces(session: Session): SentinelPlaces | undefined {
   const ctl = session.workspaces;
   if (!ctl) return undefined;
   return {
@@ -188,24 +189,33 @@ function places(session: Session): SentinelPlaces | undefined {
     putAway: async (channel) => {
       if (channel.startsWith('ws:')) {
         const ws = ctl.manager.find(channel.slice(3));
-        if (ws && !ws.archived && ws.kind === 'chat') await ctl.archive(ws.id, false, { quiet: true, auto: true });
-        return;
+        return !ws || ws.archived || ws.kind !== 'chat' || ctl.archive(ws.id, false, { quiet: true, auto: true });
       }
       const mac = assistantOf(session);
       const id = assistantChatOf(channel);
       const chats = mac?.chats();
       // Only one of Beluga's own, and never the one you have open.
-      if (mac && id && chats && chats.active !== id && chats.chats.some((c) => c.id === id && c.auto)) await mac.deleteChat(id);
+      if (!mac || !id || !chats?.chats.some((c) => c.id === id && c.auto)) return true;
+      if (chats.active === id) return false;
+      await mac.deleteChat(id);
+      return true;
     },
     deleteChat: async (channel) => {
       if (busyChannels(session.store.getState().log).has(channel)) session.host.stopRun(channel);
       if (channel.startsWith('ws:')) {
         const ws = ctl.manager.find(channel.slice(3));
-        if (ws && ws.kind === 'chat') await ctl.remove(ws.id, { quiet: true });
-        return;
+        if (!ws || ws.kind !== 'chat') return 'deleted';
+        // Its threads have work of their own (branches, worktrees): nobody asked to delete that, so all of it is archived.
+        if (familyIds(ctl.manager.list.flatMap((p) => p.workspaces), ws.id).length) {
+          if (!ws.archived && !(await ctl.archive(ws.id, false, { quiet: true }))) throw new Error(`Beluga could not archive “${ws.name}” with its threads`);
+          return 'archived';
+        }
+        if (!(await ctl.remove(ws.id, { quiet: true }))) throw new Error(`Beluga could not delete “${ws.name}”`);
+        return 'deleted';
       }
       const id = assistantChatOf(channel);
       if (id) await assistantOf(session)?.deleteChat(id);
+      return 'deleted';
     },
     madeChanges: async (workspaceId) => {
       const ws = ctl.manager.find(workspaceId);

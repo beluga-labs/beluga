@@ -55,9 +55,12 @@ test('one harness shows no mark; a second harness shows a quiet mark on each row
   const marks = sidebar(page).locator('[data-harness]');
   await expect(sidebar(page).locator('[data-harness="claude"]').first()).toBeVisible({ timeout: 40_000 });
   // The thread has no row: its mark is in its chat's panel.
-  await page.getByRole('tab', { name: 'Info', exact: true }).click();
   const codex = page.getByRole('complementary', { name: 'Inspector' }).locator('[data-thread-row] [data-harness="codex"]');
-  await expect(codex).toBeVisible();
+  // The panel turns to Changes by itself when the new worktree's setup leaves a file: Info again then.
+  await expect(async () => {
+    await page.getByRole('tab', { name: 'Info', exact: true }).click();
+    await expect(codex).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
   for (const svg of await marks.locator('svg').all()) await expect(svg).toHaveAttribute('fill', 'currentColor');
   await shot(page, 'marks-02-mixed-light');
   await page.emulateMedia({ colorScheme: 'dark' });

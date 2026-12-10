@@ -182,7 +182,7 @@ describe('restoring a chat', () => {
 });
 
 describe('deleting a chat', () => {
-  it('its threads go, deepest first, archived ones too', async () => {
+  it('the chat goes first, then its threads from the top, archived ones too', async () => {
     const f = await family();
     await ctl.archive(f.other.id);
     const order: string[] = [];
@@ -190,8 +190,8 @@ describe('deleting a chat', () => {
     vi.spyOn(manager, 'remove').mockImplementation((id) => (order.push(id), real(id)));
     await ctl.remove(f.parent.id);
     expect(order).toHaveLength(4);
-    expect(order.indexOf(f.grand.id)).toBeLessThan(order.indexOf(f.child.id));
-    expect(order.at(-1)).toBe(f.parent.id);
+    expect(order.indexOf(f.child.id)).toBeLessThan(order.indexOf(f.grand.id));
+    expect(order[0]).toBe(f.parent.id);
     for (const c of [f.parent, f.child, f.other, f.grand]) expect(now(c.id)).toBeUndefined();
     expect(toasts.at(-1)).toContain('3 threads');
   });

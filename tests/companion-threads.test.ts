@@ -1,3 +1,4 @@
+import { threadFamilyOf } from '../src/companion/thread-family.js';
 import { describe, expect, it, vi } from 'vitest';
 import { calls } from '../packages/companion/lib/link/calls.js';
 import { branchChildren, familyRows, familyRunning, nestRows, threadsNotice } from '../packages/companion/lib/thread-rows.js';
@@ -159,11 +160,20 @@ describe('Stop from the phone', () => {
   });
 });
 
+it('a big family reads each thread’s state once, however the list is sorted', () => {
+  let reads = 0;
+  const many = Array.from({ length: 60 }, (_, i) => ws(`t${i}`, { thread: thread('ws:top') }));
+  const base = state([ws('top'), ...many]);
+  const counted = new Proxy(base, { get: (t, k) => (k === 'projects' && reads++, Reflect.get(t, k)) });
+  expect(threadFamilyOf(counted, 'ws:top').threadFamily!.children).toHaveLength(60);
+  expect(reads).toBeLessThan(60 * 2 + 10);
+});
+
 describe('archive and delete from the phone', () => {
   const topic = 'conv:ws:top';
   const session = (workspaces: Workspace[]) => {
     const archive = vi.fn(async () => true);
-    const remove = vi.fn(async () => undefined);
+    const remove = vi.fn(async () => true);
     return { archive, remove, s: { store: { getState: () => state(workspaces) }, workspaces: { archive, remove, manager: { find: () => ws('top', { kind: 'worktree', branch: 'b' }) } } } };
   };
 
@@ -173,6 +183,13 @@ describe('archive and delete from the phone', () => {
     expect((await branchStep(s as never, topic, 'delete', 'with')).message).toContain('and its threads are deleted');
     expect(archive).toHaveBeenCalledWith('top');
     expect(remove).toHaveBeenCalledWith('top');
+  });
+
+  it('a delete that Beluga refused is not called a delete', async () => {
+    const { s, remove } = session(family());
+    remove.mockResolvedValueOnce(false);
+    const res = await branchStep(s as never, topic, 'delete', 'with');
+    expect(res).toMatchObject({ ok: false, message: expect.stringContaining('was not deleted') });
   });
 
   it('an older phone that asks to keep them, or says nothing of them before a delete, changes nothing', async () => {
@@ -201,7 +218,7 @@ describe('archive and delete from the phone', () => {
     expect(branchChildren(true, { count: 0, running: 0 })).toBeUndefined();
     expect(branchChildren(false, family)).toBeUndefined();
     expect(calls.branchStep(topic, 'archive', 'Archive', 'with').args).toEqual([topic, 'archive', 'with']);
-    expect(threadsNotice('delete', family)).toMatch(/2 threads.*1 .*lost/);
+    expect(threadsNotice('delete', family)).toMatch(/2 threads.*1 .*nothing is deleted/);
   });
 });
 

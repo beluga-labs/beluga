@@ -118,6 +118,9 @@ describe('decideTool in a main folder (ask-only)', () => {
     expect(ASK_ONLY_REASON).toMatch(/If you have mcp__beluga_threads__thread_start, start a thread .*`project`/);
     expect(ASK_ONLY_REASON).toMatch(/If you do not have mcp__beluga_threads__thread_start, or the user wants this conversation itself to move, call mcp__beluga__continue_in_worktree/);
     expect(ASK_ONLY_REASON).toMatch(/If you have neither tool, .*ask/);
+    // First, for it has thread_start and may not use it for a change (threads/service.ts, resolveWhere).
+    expect(ASK_ONLY_REASON.indexOf('If you are a read-only thread, start nothing')).toBeLessThan(ASK_ONLY_REASON.indexOf('If you have mcp__beluga_threads__thread_start'));
+    expect(ASK_ONLY_REASON).toContain('If you are a read-only thread, start nothing');
     expect(denyReason('Read', { file_path: '/Users/me/.ssh/id_rsa' }, main)).toBe(DENY_REASON);
     // A view whose command could change something says so, not "credential files".
     const show = { view: { type: 'table', source: { kind: 'command', command: 'npm run report' } } };

@@ -172,7 +172,7 @@ export class PlansWork {
               if (ws && checker) deps.controller!.manager.setAgent(ws.id, checker);
               return ws?.id;
             },
-            retireChat: (id) => void deps.controller!.archive(id, false, { quiet: true, auto: true }).catch(() => undefined),
+            retireChat: (id) => void deps.controller!.retire(id).catch(() => undefined),
           }
         : {}),
       ...(deps.alive ? { alive: deps.alive } : {}),
@@ -352,7 +352,7 @@ export class PlansWork {
     const chat = plan.review?.chat;
     if (!chat) return;
     if (this.plans.get(plan.id)) this.plans.setReview(plan.id, undefined);
-    void this.deps.controller?.archive(chat, false, { quiet: true, auto: true }).catch(() => undefined);
+    void this.deps.controller?.retire(chat).catch(() => undefined);
   }
 
   /**
