@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { quoteInBox } from '../chat/message-menu.js';
+import { blockInBox, quoteInBox } from '../chat/message-menu.js';
 import { useActions } from '../lib/actions.js';
 import { useMyAgentName } from '../lib/agent-words.js';
 import { useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { placeBar, skipsBar, worthABar, type Box, type Placement } from '../lib/selection-bar.js';
+import { TERM_SELECTION_EVENT, agentInput, terminalBlock, type TermSelection } from '../lib/terminal-selection.js';
 import { Icon, type IconName } from './Icon.js';
 import s from './SelectionBar.module.css';
 
 /**
  * Select text anywhere you read (an answer, a file, a diff, the room) and a small bar pops up
  * beside it: Copy, Quote, Ask your agent. No right-click needed (BLG-917). One per window.
+ * In a terminal it's Copy and Add to Chat, as a code block (BLG-1236).
  */
 
 interface Picked {
@@ -45,11 +47,14 @@ function readSelection(x: number): Picked | undefined {
 /** The box you'd quote into is on screen. */
 const composerShown = (): boolean => document.querySelector('[data-composer]:not([disabled])') != null;
 
-function useBarActions(): () => readonly BarAction[] {
+/** Where the selection is: the page's own text, or a terminal's (xterm keeps its own). */
+type Source = 'page' | 'terminal';
+
+function useBarActions(): (source: Source) => readonly BarAction[] {
   const { client, ui } = useBeluga();
   const actions = useActions();
   const agent = useMyAgentName();
-  return () => {
+  return (source) => {
     const state = client.store.getState();
     const view = state.view;
     const say = (text: string, level: 'success' | 'error' = 'success'): void => client.store.dispatch({ type: 'toast', text, level });
@@ -72,6 +77,18 @@ function useBarActions(): () => readonly BarAction[] {
       else if (toChat()) setTimeout(() => quoteInBox(ui, text.trim(), prefix), 60);
     };
     const canQuote = composerShown() || view.kind === 'workspace' || view.kind === 'shared';
+    if (source === 'terminal') {
+      // Terminal mode has no message box: the agent's own terminal takes it.
+      const paste = view.kind === 'workspace' && !composerShown() ? agentInput(view.id) : undefined;
+      if (!canQuote && !paste) return [copy];
+      const add = (text: string): void => {
+        const block = terminalBlock(text);
+        if (paste) paste(block);
+        else if (composerShown()) blockInBox(ui, block);
+        else if (toChat()) setTimeout(() => blockInBox(ui, block), 60);
+      };
+      return [copy, { label: 'Add to Chat', icon: 'chat', title: `Add the selection to your message to ${agent}`, run: add }];
+    }
     if (!canQuote) return [copy];
     // In a group room only a mention reaches your agent; quoting alone is a reply to the room.
     const group = view.kind === 'room' && state.peers.length > 1;
@@ -94,8 +111,10 @@ export function SelectionBar() {
 
   useEffect(() => {
     let frame = 0;
+    let fromTerm = false;
     const hide = (): void => {
       cancelAnimationFrame(frame);
+      fromTerm = false;
       setPicked(undefined);
     };
     const inBar = (e: Event): boolean => e.target instanceof Node && ref.current?.contains(e.target) === true;
@@ -108,12 +127,23 @@ export function SelectionBar() {
       // The selection settles after mouseup (a double-click's word, a Shift+click's range).
       frame = requestAnimationFrame(() => {
         const next = readSelection(e.clientX);
-        if (next) setItems(buildRef.current());
+        if (!next) return;
+        fromTerm = false;
+        setItems(buildRef.current('page'));
         setPicked(next);
       });
     };
     const onSelection = (): void => {
-      if (window.getSelection()?.isCollapsed !== false) hide();
+      if (!fromTerm && window.getSelection()?.isCollapsed !== false) hide();
+    };
+    // A terminal's selection isn't the page's: the terminal says when it settles and when it's gone.
+    const onTerm = (e: Event): void => {
+      const next = (e as CustomEvent<TermSelection | undefined>).detail;
+      if (!next) return void (fromTerm && hide());
+      cancelAnimationFrame(frame);
+      fromTerm = true;
+      setItems(buildRef.current('terminal'));
+      setPicked({ text: next.text, box: next.box, x: next.x });
     };
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape' || !(e.metaKey || e.ctrlKey || ['Shift', 'Alt', 'Meta', 'Control'].includes(e.key))) hide();
@@ -122,6 +152,7 @@ export function SelectionBar() {
     document.addEventListener('mouseup', onUp);
     document.addEventListener('selectionchange', onSelection);
     document.addEventListener('keydown', onKey, true);
+    document.addEventListener(TERM_SELECTION_EVENT, onTerm);
     // It would float away from the text it's for.
     window.addEventListener('scroll', hide, { capture: true, passive: true });
     window.addEventListener('resize', hide);
@@ -132,6 +163,7 @@ export function SelectionBar() {
       document.removeEventListener('mouseup', onUp);
       document.removeEventListener('selectionchange', onSelection);
       document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener(TERM_SELECTION_EVENT, onTerm);
       window.removeEventListener('scroll', hide, { capture: true });
       window.removeEventListener('resize', hide);
       window.removeEventListener('blur', hide);

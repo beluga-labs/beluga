@@ -35,8 +35,13 @@ export function quoted(text: string): string {
 
 /** Put a quote in the message box, above what's already being typed, and focus it. */
 export function quoteInBox(ui: UiStore, text: string, prefix = ''): void {
+  blockInBox(ui, `${prefix}${quoted(text)}`);
+}
+
+/** Put a block (a quote, terminal output) in the message box, above what's already being typed, and focus it. */
+export function blockInBox(ui: UiStore, block: string): void {
   const current = ui.get().buffer.trim();
-  const buffer = `${prefix}${quoted(text)}\n\n${current}`;
+  const buffer = `${block}\n\n${current}`;
   const cursor = buffer.length - current.length;
   ui.patch({ focus: 'chat', buffer, cursor, suggestHidden: true });
   document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
