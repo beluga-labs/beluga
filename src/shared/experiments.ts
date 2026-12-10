@@ -46,10 +46,11 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
     title: 'Your own connections',
     summary: 'Beluga connects to your MCP servers itself, and keeps one list of them for all your agents.',
     changes: [
+      // agent-wording: claude (the two agents whose settings are read, by name)
       'Each server of your Claude and your Codex shows once below, with how it is and how many tools it has.',
       'You can sign in to a server from here, with more than one account. Each account is an entry of its own.',
       'Your agents work as before for now: they keep their own servers and their own sign-ins, and Beluga never changes those.',
-      'A server you turned off, or a tool you excluded, in Claude or Codex stays out here too.',
+      'A server you turned off, or a tool you excluded, in one of your agents stays out here too.',
     ],
     keywords: 'mcp server connection account sign in oauth tools skills capability search',
     cost: 'Beluga itself downloads nothing for this, but a server you set up with a command such as npx may download its own program when it starts. A server on this computer runs while it’s used and stops 5 minutes after. Your claude.ai connectors need a Claude Code session with no chat in it (about 250 MB of memory), which closes after a minute. Your sign-ins are kept in one file only you can read (~/.beluga/mcp-sign-ins.json). Turning this off closes every connection and keeps the sign-ins until you remove them.',

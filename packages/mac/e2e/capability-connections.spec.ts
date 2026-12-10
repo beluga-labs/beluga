@@ -10,10 +10,10 @@ import { expect, test, type Locator, type Page } from './fixtures.js';
  */
 
 let web: OAuthFixture;
-test.beforeAll(async () => {
-  web = await oauthFixture();
-  // Where the demo's Claude keeps its servers (src/capabilities/launch.ts).
-  const home = path.join(process.env.BELUGA_HOME!, 'demo-agents');
+test.beforeAll(async () => void (web = await oauthFixture()));
+// Where the demo's Claude keeps its servers (src/capabilities/launch.ts). It takes the demo: this file's home is only known once it runs.
+test.beforeEach(({ demo }) => {
+  const home = path.join(demo.home, 'demo-agents');
   mkdirSync(home, { recursive: true });
   writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { notes: { type: 'http', url: web.url } } }));
 });
