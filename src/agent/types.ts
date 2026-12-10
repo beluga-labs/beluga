@@ -36,6 +36,8 @@ export interface AgentRunInput {
   readonly context: readonly string[];
   /** 'folder': only the shared folders. 'full': the whole computer (secrets still blocked). */
   readonly scope: AccessScope;
+  /** With scope 'folder': 'ask' lets an edit outside the shared folders ask the owner (else it is refused). */
+  readonly outsideEdits?: 'ask' | 'never';
   /**
    * The runtime can't gate each tool call (agent/runtime/types.ts, safety rule): run sandboxed, so
    * nothing outside the run's folders, secrets included, is reachable. Never set for Claude.
