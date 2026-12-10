@@ -371,6 +371,8 @@ export interface Prefs {
   readonly outsideEdits: 'ask' | 'never';
   readonly autoContinueOff: readonly string[];
   readonly autoContinueSkip: number;
+  /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). */
+  readonly opusAtFableLimit: boolean;
   /** How many conversations your Claude works in at once (see shared/run-slots.ts). */
   readonly parallelRuns: number;
   /** How tests, builds and type checks take turns on this computer (see shared/heavy-work.ts). */
@@ -838,6 +840,7 @@ export const DEFAULT_PREFS: Prefs = {
   outsideEdits: 'ask',
   autoContinueOff: [],
   autoContinueSkip: 0,
+  opusAtFableLimit: false,
   parallelRuns: PARALLEL_RUNS_DEFAULT,
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,

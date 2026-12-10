@@ -724,6 +724,12 @@ export interface RoomBridge {
   writeReport(title: string, markdown: string): Promise<string>;
   /** Usage observed while running (rate-limit events, tokens), for that provider (Claude's unless named). */
   reportUsage(usage: UsageUpdate, agent?: AgentRef): void;
+  /** Settings: a run that Fable's own limit stops goes on with Opus (shared/fable-limit.ts). */
+  opusAtFableLimit?(): boolean;
+  /** The model that answers here for the one picked (unset: the one picked), for this conversation's cards. */
+  standIn?(model?: string): void;
+  /** A line of Beluga's own in this conversation. */
+  note?(text: string): void;
   /** Get a file from anywhere on a peer's computer (they approve); returns where it was saved here. */
   getPeerFile(peerName: string, path: string, saveTo?: string, why?: string): Promise<string>;
   /** Send a file from this computer to a peer; it's saved on their side. */
