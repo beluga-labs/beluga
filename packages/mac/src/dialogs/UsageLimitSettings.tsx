@@ -28,7 +28,7 @@ export function UsageLimitSettings() {
       </Row>
       <Row
         label="Continue on Opus when Fable hits its limit"
-        detail={p.opusAtFableLimit ? 'Only for Fable’s own limit: Opus goes on in the same chat, on the same plan, until that limit resets. A limit for every model still waits.' : 'An agent on Fable stops at Fable’s own limit, even when your plan has room for Opus.'}
+        detail={p.opusAtFableLimit ? 'Only for Fable’s own limit: Opus goes on in the same chat, on the same plan, until that limit resets. A limit for every model still waits. With usage credits on, Claude Code keeps Fable going on those instead.' : 'An agent on Fable stops at Fable’s own limit, even when your plan has room for Opus. With usage credits on, Claude Code keeps Fable going on those instead.'}
       >
         <Switch label="Continue on Opus when Fable hits its limit" on={p.opusAtFableLimit} onChange={(v) => set({ opusAtFableLimit: v })} />
       </Row>
