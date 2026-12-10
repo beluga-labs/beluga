@@ -6,11 +6,10 @@ import { ActionsContext, ActionsDropdown, type ActionItem } from '../components/
 import { IconButton, cx } from '../components/ui.js';
 import { openSheet } from '../lib/sheets.js';
 import { useReadOnly } from './read-only.js';
-import { MILESTONE_STATE, TASK_STATE, changeMarks, milestoneLabel, milestoneRows, taskWords } from './plans-model.js';
+import { MILESTONE_STATE, TASK_STATE, changeMarks, milestoneLabel, milestoneRows, taskWords, tasksSayProject } from './plans-model.js';
 import { TaskChatMark, TaskStateIcon } from './marks.js';
 import { TaskAgentChip, usePlanAgentsQuiet } from './TaskAgentChip.js';
-import { TaskProjectChip } from './TaskProjectChip.js';
-import { useApp } from '../lib/beluga.js';
+import { PickProjectChip, TaskProjectChip, useRunsIn } from './TaskProjectChip.js';
 import { openDecision } from './plan-ask-model.js';
 import { useCardClock, useCheckerChat, usePlanActions } from './use-plans.js';
 import { useStartWith } from '../components/agent-options.js';
@@ -63,6 +62,7 @@ function Milestone({ view, plan, m, keys, marks, selected, onSelect, startable }
   const readOnly = useReadOnly();
   const checker = useCheckerChat(m);
   const quietAgents = usePlanAgentsQuiet(view);
+  const sayProject = tasksSayProject(plan);
   const menu: ActionItem[] = [
     ...(checker ? [{ label: m.state === 'checking' ? 'Watch the Check' : 'Open the Check', onSelect: () => openWorktree(checker) }] : []),
     { label: 'Runs', submenu: AUTONOMIES.map((a) => ({ label: AUTONOMY_INFO[a].label, hint: AUTONOMY_INFO[a].hint, checked: m.autonomy === a, onSelect: () => void act(() => api.setAutonomy(plan.id, a, m.milestone.id)) })), onSelect: () => undefined },
@@ -90,7 +90,7 @@ function Milestone({ view, plan, m, keys, marks, selected, onSelect, startable }
       <ul className={p.oTasks}>
         {m.milestone.tasks.map((task) => {
           const t = m.tasks.find((x) => x.task.id === task.id)!;
-          return <TaskRow key={task.id} plan={plan} t={t} k={keys.get(task.id)} mark={marks.get(task.id)} selected={selected === task.id} onSelect={() => onSelect(task.id)} canStart={startable.has(task.id)} quietAgent={quietAgents} />;
+          return <TaskRow key={task.id} plan={plan} t={t} k={keys.get(task.id)} mark={marks.get(task.id)} selected={selected === task.id} onSelect={() => onSelect(task.id)} canStart={startable.has(task.id)} quietAgent={quietAgents} sayProject={sayProject} />;
         })}
       </ul>
       {m.milestone.criteria.length ? (
@@ -105,22 +105,20 @@ function Milestone({ view, plan, m, keys, marks, selected, onSelect, startable }
   );
 }
 
-function TaskRow({ plan, t, k, mark, selected, onSelect, canStart, quietAgent }: { plan: Plan; t: TaskView; k?: string; mark?: string; selected: boolean; onSelect: () => void; canStart: boolean; quietAgent: boolean }) {
+function TaskRow({ plan, t, k, mark, selected, onSelect, canStart, quietAgent, sayProject }: { plan: Plan; t: TaskView; k?: string; mark?: string; selected: boolean; onSelect: () => void; canStart: boolean; quietAgent: boolean; sayProject: boolean }) {
   const { api, act, openTask, openWorktree } = usePlanActions();
   const body = plan.draft ?? plan.body;
   const edit = (ops: PlanOp[]): void => void act(() => api.edit(plan.id, ops));
   const now = useCardClock(t.pulse?.kind === 'working' || t.pulse?.kind === 'command');
   const info = taskWords(t, now);
   const others = (body?.milestones ?? []).filter((m) => m.id !== t.milestoneId);
-  const startWith = useStartWith(plan.projectId);
+  const startWith = useStartWith(t.task.project);
   const mine = useMyAgent();
   // Its own agent, else the plan's: who Start uses. Start with ▸ (BLG-506): another, this start only.
   const own = t.issue?.agent ?? plan.agent;
   const startIt = (agent?: AgentRef): void => void act(() => api.startTask(plan.id, t.task.id, agent));
-  // Where it runs (BLG-1185): the plan's project or another of yours, while it hasn't started.
-  const projects = useApp((s) => s.projects).filter((x) => x.root && !x.error);
-  const runsIn = t.task.project ?? plan.projectId;
-  const movable = projects.length > 1 && (t.state === 'draft' || t.state === 'ready' || t.state === 'blocked' || t.state === 'later');
+  // Where it runs (BLG-1185), while it hasn't started.
+  const runsIn = useRunsIn(plan, t);
   const menu = (): ActionItem[] => [
     ...(canStart
       ? t.forYou
@@ -133,9 +131,7 @@ function TaskRow({ plan, t, k, mark, selected, onSelect, canStart, quietAgent }:
     ...(t.worktree ? [{ label: 'Open Worktree', onSelect: () => openWorktree(t.worktree!) }] : []),
     ...(t.issue ? [{ label: 'Open Task', onSelect: () => openTask(t.issue!.id) }] : []),
     ...(others.length ? [{ label: 'Move to', separate: true, submenu: others.map((m) => ({ label: m.title, onSelect: () => edit([{ op: 'move_task', id: t.task.id, milestone: m.id }]) })), onSelect: () => undefined }] : []),
-    ...(movable
-      ? [{ label: 'Runs In', submenu: projects.map((x) => ({ label: x.name, checked: x.id === runsIn, onSelect: () => edit([{ op: 'update_task', id: t.task.id, patch: { project: x.id === plan.projectId ? null : x.id } }]) })), onSelect: () => undefined }]
-      : []),
+    ...(runsIn.length ? [{ label: 'Runs In', submenu: runsIn, onSelect: () => undefined }] : []),
     { label: t.task.assignee === 'me' ? 'Give It to the Agent' : 'I’ll Do It Myself', onSelect: () => edit([{ op: 'update_task', id: t.task.id, patch: { assignee: t.task.assignee === 'me' ? 'claude' : 'me' } }]) },
     { label: 'Take Out of the Plan', danger: true, separate: true, onSelect: () => edit([{ op: 'remove_task', id: t.task.id }]) },
   ];
@@ -154,7 +150,7 @@ function TaskRow({ plan, t, k, mark, selected, onSelect, canStart, quietAgent }:
         </div>
         <span className={p.oTaskMeta}>
           {info.sub && (t.pulse || t.state === 'running') ? <span className={p.oStep}>{info.sub}</span> : info.sub && t.state !== 'later' ? <span className={p.muted}>{info.sub}</span> : null}
-          <TaskProjectChip project={t.task.project} />
+          {!t.task.project && !readOnly && runsIn.length ? <PickProjectChip items={runsIn} /> : <TaskProjectChip project={t.task.project} show={sayProject} />}
           <TaskAgentChip plan={plan} t={t} quiet={quietAgent} />
           {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}
           {t.forYou ? <Icon name="person" size={12} className={p.forYou} /> : null}

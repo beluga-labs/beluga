@@ -5,7 +5,7 @@ import { teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords } from '..
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
-import { type Plan, planTitle, reviewState } from '../core/plans/model.js';
+import { type Plan, planMainMerge, planTitle, reviewState, tasksWithoutProject } from '../core/plans/model.js';
 import { firstLine, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
 import { type NeedsYou, Topic } from './protocol.js';
@@ -213,9 +213,10 @@ function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topi
     }));
   // A merge conflict Claude couldn't fix (a milestone into the plan's branch, or main into it for its PR): ask it again.
   const merging = Object.entries(plan.merging ?? {}).filter(([, m]) => m.conflict?.stuck);
+  const main = planMainMerge(plan)?.merge;
   const conflicts = [
     ...merging.map(([id, m]) => ({ key: id, files: m.conflict!.files, at: m.conflict!.at, what: `merging “${titles.get(id) ?? 'a milestone'}” into ${plan.branch ?? 'the plan’s branch'}` })),
-    ...(plan.mainMerge?.conflict?.stuck ? [{ key: 'main', files: plan.mainMerge.conflict.files, at: plan.mainMerge.conflict.at, what: `merging ${plan.mainMerge.main} into ${plan.branch ?? 'the plan’s branch'} for its pull request` }] : []),
+    ...(main?.conflict?.stuck ? [{ key: 'main', files: main.conflict.files, at: main.conflict.at, what: `merging ${main.main} into ${plan.branch ?? 'the plan’s branch'} for its pull request` }] : []),
   ].map(
     (c): NeedsYou => ({
       id: `plan:${plan.id}:conflict:${c.key}`,
@@ -260,6 +261,21 @@ function gateItems(plan: Plan, progress: PlanProgress, title: string, at: Pick<N
           { label: 'Approve anyway', tone: 'plain', method: 'plans.approve', args: [plan.id] },
           { label: 'Discard', tone: 'danger', method: 'plans.discard', args: [plan.id] },
         ],
+      },
+    ];
+  }
+  // A task with no project to run in: approving would be refused, and where it runs is set on the Mac (or by the plan's agent).
+  const unplaced = next.kind === 'approve' || next.kind === 'review_changes' ? tasksWithoutProject(plan.draft) : [];
+  if (unplaced.length) {
+    return [
+      {
+        id: `plan:${plan.id}:projects:${plan.draftRev}`,
+        kind: 'decision',
+        title: clip(`${unplaced.length === 1 ? 'A task' : `${unplaced.length} tasks`} of “${title}” ${unplaced.length === 1 ? 'has' : 'have'} no project to run in`, 500),
+        detail: clip(`${unplaced.map((t) => `- ${plainLine(t.title, 200)}`).join('\n')}\nPick a project for ${unplaced.length === 1 ? 'it' : 'each'} on your Mac, or tell the plan’s agent where ${unplaced.length === 1 ? 'it goes' : 'they go'}. Then you can approve the plan.`, 64_000),
+        ...at,
+        askedAt: plan.updatedAt,
+        actions: [{ label: 'Discard', tone: 'danger', method: 'plans.discard', args: [plan.id] }],
       },
     ];
   }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AgentRef } from '@beluga/protocol.js';
-import { PLAN_ROLES, PLAN_ROLE_INFO, type Plan, type PlanRole, roleAgent } from '@beluga/core/plans/model.js';
+import { PLAN_ROLES, PLAN_ROLE_INFO, type Plan, type PlanRole, planSubscriptionProject, roleAgent } from '@beluga/core/plans/model.js';
 import { agentName } from '@beluga/shared/agent-label.js';
 import { agentChoiceLabel, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
 import type { RuntimeChoice } from '@beluga/shared/agent-runtimes.js';
@@ -89,8 +89,8 @@ export function AgentRoles({ project, value, onChange }: { project: string | und
  * `pick` gets null for "your agent" (the builder) or "same as the builder" (the planner, the checker).
  */
 export function PlanAgentsButton({ plan, pick }: { plan: Plan; pick: (role: PlanRole, agent: AgentRef | null) => void }) {
-  const { runtimes, models } = useRuntimesIn({ project: plan.projectId });
-  const entries = useAgentEntries({ project: plan.projectId });
+  const { runtimes, models } = useRuntimesIn({ project: planSubscriptionProject(plan) });
+  const entries = useAgentEntries({ project: planSubscriptionProject(plan) });
   const mine = useMyAgent();
   const refs = PLAN_ROLES.map((r) => roleAgent(plan, r) ?? mine);
   const names = refs.map((ref) => agentChoiceLabel(ref, runtimes, models));

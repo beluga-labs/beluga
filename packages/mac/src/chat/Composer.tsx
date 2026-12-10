@@ -271,7 +271,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const newWorktree = state.view.kind === 'draft_worktree';
   const tasksKey = newWorktree ? boxKey : scopedKey(machine, channel);
   const [, redraw] = useState(0);
-  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => p.root && p.workspaces.some((w) => `ws:${w.id}` === channel))));
+  // In a chat with no project, with Chat plans on (its plan's tasks say where they run).
+  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => (p.root || state.prefs.chatPlans) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
   // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
   const armed = !homePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
   // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).

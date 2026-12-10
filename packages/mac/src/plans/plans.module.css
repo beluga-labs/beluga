@@ -345,6 +345,10 @@
   align-items: center;
   gap: 8px;
   flex: none;
+  /* Several pull requests (a plan across projects) take a second line, before the main button leaves the window. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 140px);
   padding-top: 4px;
 }
 /* The header's parts (what it says now; how it runs; what you can do): on the page they're laid out by the two columns above. */
@@ -2520,7 +2524,22 @@ textarea.goalBox {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.projectChip[data-missing] {
+  padding-left: 6px;
+  color: var(--warn);
+}
+button.projectChip {
+  cursor: pointer;
+}
 .projectChip > span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Plans with no project yet, under a project's own. */
+.unplacedHead {
+  margin: 4px 20px 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
 }

@@ -163,7 +163,9 @@ already cut down for the phone (code stripped, steps in words, paths as opaque r
   phone stands (`merge`), its pending question or approval.
 - `plans` and `plan:<id>`: milestones, tasks and their status, decisions waiting. Since 1.5 a plan
   carries how it runs (`autonomy`, `paused`, `parallel`, `running`), each milestone what it waits on
-  (`dependsOn`), each task its goal, acceptance, the tasks it waits on (`blockedBy`) and why.
+  (`dependsOn`), each task its goal, acceptance, the tasks it waits on (`blockedBy`) and why. In a plan
+  across projects each task names the one it runs in (`project`), and a draft's task that has none yet says so
+  (`noProject`, 1.66): the draft can't be approved until it does, so its card offers only Discard.
 - `tasks` and `task:<id>` (1.3): the board by project and status (key, title, priority, who has
   it); a task's goal, acceptance with ticks, activity, worktree and pull request, and where it may
   be moved. `tasks.others` (optional, BLG-109): the tasks the lists leave out (older done,

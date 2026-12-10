@@ -1,6 +1,6 @@
 import type { Actor } from '../../board/model.js';
 import type { Action, DomainState, Store } from '../../store.js';
-import { planTitle } from '../../plans/model.js';
+import { planPlaces, planTitle } from '../../plans/model.js';
 import { type BelugaTrigger, sentinelOfChannel } from '../model.js';
 import { agentName } from '../../../shared/agent-label.js';
 import { parseChatRef } from '../../../shared/chat-ref.js';
@@ -159,11 +159,14 @@ export function belugaEvent(t: BelugaTrigger, a: Action, st: DomainState, mem: M
         const key = `${plan.id}:${mid}`;
         if (!run.passedAt || mem.passed.has(key)) continue;
         mem.passed.add(key);
-        if (t.what !== 'milestone-passed' || out || !inProject(plan.projectId)) continue;
         const milestone = plan.body?.milestones.find((m) => m.id === mid);
+        // The repos it was worked in (none known: those the plan has to do with).
+        const worked = [...new Set((milestone?.tasks ?? []).flatMap((x) => (x.project ? [x.project] : [])))];
+        const where = worked.length ? worked : planPlaces(plan);
+        if (t.what !== 'milestone-passed' || out || (t.projectId && !where.includes(t.projectId))) continue;
         const title = milestone?.title ?? 'A milestone';
         const planName = planTitle(plan);
-        out = { summary: clip(`Beluga: milestone “${title}” passed in ${planName}`, 130), payload: { event: 'milestone-passed', plan: planName, milestone: title, goal: milestone?.goal, criteria: milestone?.criteria, project: st.projects.find((p) => p.id === plan.projectId)?.name } };
+        out = { summary: clip(`Beluga: milestone “${title}” passed in ${planName}`, 130), payload: { event: 'milestone-passed', plan: planName, milestone: title, goal: milestone?.goal, criteria: milestone?.criteria, project: where.flatMap((id) => st.projects.find((p) => p.id === id)?.name ?? []).join(', ') || undefined } };
       }
       return out;
     }

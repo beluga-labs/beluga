@@ -18,7 +18,7 @@ import { heldIn, rowHolders } from '../core/threads/holder.js';
 import { chatsWithThreadsWorking } from '../core/threads/model.js';
 import { type TaskView as GwTask, isFinal, requestGist, stateLabel, stateTone, targetLabel } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
-import { type Plan, planForHome, planProjects, planTitle, plansOfHome, reviewState } from '../core/plans/model.js';
+import { type Plan, planForHome, planPlaces, planProjects, planSubscriptionProject, planTitle, plansOfHome, reviewState } from '../core/plans/model.js';
 import { autopilotIn } from '../core/autopilot/model.js';
 import { verifyProgress } from '../core/plans/verify-progress.js';
 import { planOwnerOf } from '../core/plans/owner.js';
@@ -852,7 +852,7 @@ function pickerOf(state: DomainState, channel: string, mine: boolean): { agent?:
  * 1.35 (BLG-498): the list a task's or a plan's agent is picked from: your default agent's runtime
  * first, `ref` (the task's or plan's own pick; none: your default) the one marked on.
  */
-function workPicker(state: DomainState, ref: AgentRef | undefined, project: string): AgentPickerView {
+function workPicker(state: DomainState, ref: AgentRef | undefined, project: string | undefined): AgentPickerView {
   const p = pickerView(agentPicker(state, 'draft', defaultAgentOf(state.self).runtime, ref, project));
   // None picked: the phone's "Your agent" row is the one on, not your default's model.
   return ref ? p : { ...p, groups: p.groups.map((g) => ({ ...g, models: g.models.map((m) => ({ ...m, on: false })) })) };
@@ -1022,7 +1022,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
           ...(t.why ? { why: clip(plainLine(t.why, 300), 300) } : {}),
           ...timesOf(t),
           ...(quietAgents ? {} : taskAgentOf(plan, t, state)),
-          ...projectOfTask(state, t),
+          ...projectOfTask(state, plan, t),
         };
       }),
       ...(m.dependsOn.length ? { dependsOn: m.dependsOn.slice(0, 20).map((d) => clip(d, 200)) } : {}),
@@ -1040,7 +1040,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
 
     // 1.35 (BLG-498): who works its milestones and tasks (none: your default), and the list to change it from.
     ...(plan.agent ? { agent: agentRefView(plan.agent) } : {}),
-    ...(plan.status !== 'done' && !plan.closedAt ? { agents: workPicker(state, plan.agent, plan.projectId) } : {}),
+    ...(plan.status !== 'done' && !plan.closedAt ? { agents: workPicker(state, plan.agent, planSubscriptionProject(plan)) } : {}),
     // 1.58 (BLG-982, BLG-981): who plans and checks it when not its builder, and Full Autopilot.
     ...(plan.planner ? { planner: agentRefView(plan.planner) } : {}),
     ...(plan.checker ? { checker: agentRefView(plan.checker) } : {}),
@@ -1051,9 +1051,14 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
   };
 }
 
-/** 1.62: the project a plan's task runs in, by name, when it isn't the plan's own (never its folder). */
-function projectOfTask(state: DomainState, t: TaskView): Pick<PlanTaskView, 'project'> {
-  const name = t.task.project ? state.projects.find((p) => p.id === t.task.project)?.name : undefined;
+/**
+ * 1.62: the project a plan's task runs in, by name (never its folder), in a plan that spans a few or
+ * whose chat is in none. 1.66: a draft's task with none yet says so (the plan can't be approved until each has one).
+ */
+function projectOfTask(state: DomainState, plan: Plan, t: TaskView): Pick<PlanTaskView, 'project' | 'noProject'> {
+  if (!t.task.project) return { noProject: true };
+  if (planPlaces(plan).length < 2 && plan.defaultProject) return {};
+  const name = state.projects.find((p) => p.id === t.task.project)?.name;
   return name ? { project: clip(name, 80) } : {};
 }
 
@@ -1063,10 +1068,9 @@ function prsOf(state: DomainState, plan: Plan): Pick<PlanView, 'prs'> {
   if (projects.length < 2) return {};
   const prs = projects.slice(0, 20).map((id) => {
     const along = plan.along?.[id];
-    const pr = id === plan.projectId ? (plan.pr ?? along?.pr) : along?.pr;
-    const shipped = along?.shipped ?? (plan.shipped && id === plan.projectId ? plan.shipped : undefined);
+    const pr = along?.pr;
     const name = clip(state.projects.find((p) => p.id === id)?.name ?? 'project', 80);
-    return { project: name, ...(pr ? { number: pr.number, url: clip(pr.url, 400) } : {}), state: shipped ? 'MERGED' : (pr?.state ?? 'NONE') };
+    return { project: name, ...(pr ? { number: pr.number, url: clip(pr.url, 400) } : {}), state: along?.shipped ? 'MERGED' : (pr?.state ?? 'NONE') };
   });
   return { prs };
 }

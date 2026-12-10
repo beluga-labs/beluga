@@ -58,7 +58,21 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
     also(dashboardTarget(args.dashboard), ...(args.sentinel ? [sentinelOk(args.sentinel, grant)] : []), ...((args.metrics as readonly { sentinel: string }[] | undefined) ?? []).map((m) => sentinelOk(m.sentinel, grant)));
   const planTarget = (id: unknown, grant: Grant): Resolved => {
     const plan = port.plans().find((p) => p.id === id);
-    return plan ? { target: `plan:${plan.id}`, inScope: has(grant)(plan.projectId) } : notFound('plan');
+    return plan ? { target: `plan:${plan.id}`, inScope: reachesPlan(grant, plan.projectIds) } : notFound('plan');
+  };
+  /** A plan is the grant's when every project it has to do with is; one in no project yet, only when the grant reaches everything. */
+  const reachesPlan = (grant: Grant, projects: readonly string[]): boolean => (projects.length ? projects.every(has(grant)) : grant.projects === 'all');
+  /** What a change to a plan names (the projects its tasks run in, board tasks it takes in) is the grant's too. */
+  const namedInPlan = (args: Args, grant: Grant): boolean => {
+    type Part = { readonly project?: unknown; readonly issue?: unknown; readonly tasks?: readonly Part[]; readonly task?: Part; readonly patch?: Part; readonly milestone?: unknown };
+    const fits = (part: Part | undefined): boolean => {
+      if (!part || typeof part !== 'object') return true;
+      const project = typeof part.project === 'string' ? port.projectId(part.project) : undefined;
+      const issue = typeof part.issue === 'string' ? port.task(part.issue) : undefined;
+      // One that isn't here is refused by the tool itself, in its own words.
+      return (!project || has(grant)(project)) && (!issue || has(grant)(issue.projectId)) && [...(part.tasks ?? []), part.task, part.patch, part.milestone as Part].every(fits);
+    };
+    return [...((args.milestones as readonly Part[] | undefined) ?? []), ...((args.ops as readonly Part[] | undefined) ?? [])].every(fits);
   };
 
   const taskCreate = (args: Args, grant: Grant): Resolved => {
@@ -173,15 +187,15 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
     ]),
     {
       name: 'plan_list',
-      description: 'The plans in the projects this agent reaches: id, title and status. The other plan tools take that id.',
+      description: 'The plans in the projects this agent reaches: id, title, status and the projects of its tasks. The other plan tools take that id.',
       inputSchema: {},
       resolve: () => nothing,
-      run: (_args, grant) => ({ notice: DATA_NOTICE, plans: port.plans().filter((p) => has(grant)(p.projectId)).map((p) => ({ id: p.id, project: p.projectId, status: p.status, title: untrusted(p.title, 200) })) }),
+      run: (_args, grant) => ({ notice: DATA_NOTICE, plans: port.plans().filter((p) => reachesPlan(grant, p.projectIds)).map((p) => ({ id: p.id, ...(p.projectIds[0] ? { project: p.projectIds[0] } : {}), projects: p.projectIds, status: p.status, title: untrusted(p.title, 200) })) }),
     },
     ...adapt(planDefs, runPlan, [
       { name: 'plan_get', shape: onPlan, resolve: (a, g) => planTarget(a.plan, g) },
-      { name: 'plan_write', shape: onPlan, resolve: (a, g) => planTarget(a.plan, g), extra: ' A person approves it. No tool can.' },
-      { name: 'plan_update', shape: onPlan, resolve: (a, g) => planTarget(a.plan, g), extra: ' From an external agent they always wait for a person to approve them, also on autopilot.' },
+      { name: 'plan_write', shape: onPlan, resolve: (a, g) => also(planTarget(a.plan, g), namedInPlan(a, g)), extra: ' A person approves it. No tool can.' },
+      { name: 'plan_update', shape: onPlan, resolve: (a, g) => also(planTarget(a.plan, g), namedInPlan(a, g)), extra: ' From an external agent they always wait for a person to approve them, also on autopilot.' },
       { name: 'plan_start_task', shape: onPlan, resolve: (a, g) => planTarget(a.plan, g) },
       { name: 'plan_pause', shape: onPlan, resolve: (a, g) => (a.paused === false ? { denial: 'needs_person', message: 'Only a person resumes a plan.' } : planTarget(a.plan, g)), extra: ' An external agent can only pause: paused false is refused.' },
     ]),

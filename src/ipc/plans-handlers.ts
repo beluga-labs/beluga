@@ -49,7 +49,7 @@ export const PLANS_HANDLERS = {
   'plans.movePack': (s, id, opts) => needPlans(s).mover.packOut(id, opts),
   'plans.moveChunk': (s, token, n) => needPlans(s).mover.chunk(token, n),
   'plans.moveReceive': (s, token, n, total, data) => needPlans(s).mover.receive(token, n, total, data),
-  'plans.moveLand': (s, token, projectId, from) => needPlans(s).mover.landIn(token, projectId, from),
+  'plans.moveLand': (s, token, projectId, from, projects) => needPlans(s).mover.landIn(token, projectId, from, projects),
   'plans.moveDone': (s, id, to) => needPlans(s).mover.done(id, to),
   'plans.moveUndo': (s, id) => needPlans(s).mover.undo(id),
 } satisfies PlansHandlers;

@@ -2,7 +2,7 @@ import { baseName } from '@beluga/shared/os-path.js';
 import { Fragment, memo, useEffect, useMemo, useRef } from 'react';
 import type { Project } from '@beluga/workspaces/types.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
-import { isPlanOwned, planConversations, planOfPlace } from '@beluga/core/plans/owner.js';
+import { isPlanOwned, planConversations, planOfPlace, planShelf } from '@beluga/core/plans/owner.js';
 import type { UiAction } from '@beluga/ui/workspace-models.js';
 import { setOverviewView } from '../views/overview/use-overview-prefs.js';
 import { Icon } from '../components/Icon.js';
@@ -118,7 +118,7 @@ function useProjectFold(projectId: string): { folded: boolean; toggle: (all: boo
   const folded = !open && !peeked;
   const projects = useApp((st) => st.projects);
   const view = useApp((st) => st.view);
-  const planHere = useApp(({ view: v, plans }) => v.kind === 'plan' && plans.plans.some((x) => x.id === v.id && x.projectId === projectId));
+  const planHere = useApp(({ view: v, plans }) => v.kind === 'plan' && plans.plans.some((x) => x.id === v.id && planShelf(x) === projectId));
   const project = projects.find((x) => x.id === projectId);
   const setOpen = (on: boolean, ids = [projectId]): void => {
     const rest = getPrefs().openProjects.filter((k) => !ids.includes(k));

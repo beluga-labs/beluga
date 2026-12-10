@@ -9,25 +9,25 @@ import type { CombineResult } from '../../workspaces/git.js';
 import type { Intent } from '../intents.js';
 import { type LogItem, type Store, isRunning } from '../store.js';
 import type { WorkspaceController } from '../workspace-controller.js';
-import { ApplyError, applyDraft } from './apply.js';
+import { ApplyError, applyDraft, planBoard, unplaced } from './apply.js';
 import { coherenceWarnings, warningsText } from './coherence.js';
 import { DraftReviewer } from './draft-review.js';
 import { dropEpics, syncEpics } from './epics.js';
 import type { BodyInput, PlanOp, TaskInput } from './edit.js';
-import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, roleAgent } from './model.js';
+import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
 import { answersTo, issueForWorkspace } from '../board/model.js';
 import { type PilotDeps, PlanPilot } from './pilot.js';
 import { type MilestoneView, liveFrom } from './progress.js';
 import { type PlanGit, planGitOf } from './plan-git.js';
 import { type Plans, UNTITLED } from './plans.js';
-import { type AlongPlace, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, reviewerBrief, sizeWords, workerNote } from './prompt.js';
+import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
-import { folderNameFor, isProjectless } from './own-folder.js';
+import { NO_PROJECT, folderNameFor, isProjectless } from './own-folder.js';
 
 /**
- * Plans at work: making a plan (its own conversation, in the project's main folder where Claude
- * only reads), approving it onto the board, running it (the pilot), and what Claude gets: the
+ * Plans at work: making a plan (its own conversation, in a project's main folder where Claude only
+ * reads, or in no project), approving it onto the board, running it (the pilot), and what Claude gets: the
  * plan's tools in its home conversation, and the plan a task belongs to in that task's worktree.
  */
 
@@ -73,10 +73,12 @@ export interface PlansWorkDeps {
    */
   readonly followAgent?: (channel: string, agent: AgentRef | undefined) => void;
   /**
-   * A plan with no project (BLG-37): a new git project for it, made from `name` (a folder name from
-   * its goal) and added to your projects → its project id. None: a plan needs a project.
+   * A new git project for a plan's work (BLG-37), when you or the planning agent ask for one: made from
+   * `name` (a folder name) and added to your projects → its project id. None: it can't be made here.
    */
   readonly newProject?: (name: string) => Promise<string>;
+  /** Whether a runtime can be given Beluga's tools (a chat whose agent can't isn't offered a plan of its own). None: every one can. */
+  readonly takesTools?: (runtime: string) => boolean;
 }
 
 /** One plan of a chat, as its list shows it (plans.ofHome). `current`: the chat's plan now (planForHome). */
@@ -96,8 +98,10 @@ const WS = 'ws:';
  * builds, `planner` and `checker` when another agent plans or checks). Full Autopilot: BLG-981.
  */
 export interface PlanStart {
-  /** None (or `chats`): no project, and the plan gets a folder of its own (BLG-37). */
+  /** The project its conversation is in, the default one for its tasks. None (or `chats`): a conversation in no project. */
   readonly projectId?: string;
+  /** The goal is a brand new project: Beluga makes its folder, named from the goal, and the plan is in it (BLG-37). */
+  readonly newProject?: boolean;
   readonly goal: string;
   readonly autonomy?: Autonomy;
   readonly testsAt?: TestsAt;
@@ -144,7 +148,7 @@ export class PlansWork {
       ...(deps.controller
         ? {
             reviewChat: async (plan: Plan) => {
-              const ws = await deps.controller!.newChat(plan.projectId, `Review: ${planTitle(plan)}`.slice(0, 40), undefined, { quiet: true });
+              const ws = await deps.controller!.newChat(filedUnder(plan) ?? NO_PROJECT, `Review: ${planTitle(plan)}`.slice(0, 40), undefined, { quiet: true });
               const checker = roleAgent(plan, 'checker');
               if (ws && checker) deps.controller!.manager.setAgent(ws.id, checker);
               return ws?.id;
@@ -177,7 +181,9 @@ export class PlansWork {
         ? {
             // On the plan's checker (BLG-982), else its builder (BLG-503); none picked: the project's.
             checkerChat: async (plan, milestone) => {
-              const ws = await deps.controller!.newChat(plan.projectId, `Check: ${milestone.title}`.slice(0, 40), undefined, { quiet: true });
+              // In a repo the milestone is worked in (its agent's own, when it has one).
+              const at = milestone.tasks.find((t) => t.id === plan.runs[milestone.id]?.agent?.tasks[0])?.project ?? milestone.tasks.find((t) => t.project)?.project;
+              const ws = await deps.controller!.newChat(at ?? filedUnder(plan) ?? NO_PROJECT, `Check: ${milestone.title}`.slice(0, 40), undefined, { quiet: true });
               const checker = roleAgent(plan, 'checker');
               if (ws && checker) deps.controller!.manager.setAgent(ws.id, checker);
               return ws?.id;
@@ -231,20 +237,20 @@ export class PlansWork {
 
   /**
    * A new plan with Claude: a conversation of its own in the project's main folder (Claude reads
-   * the code there and changes nothing), and the plan's page. Claude starts planning from `goal`.
+   * the code there and changes nothing) or in no project, and the plan's page. Claude starts planning from `goal`.
    */
   /** `quiet`: started from elsewhere (Your Mac), so the Mac's window stays where it is. */
   async create(input: PlanStart, opts: { readonly quiet?: boolean } = {}): Promise<Plan> {
     const controller = this.deps.controller;
-    if (!controller) throw new Error('Plans need a project folder');
+    if (!controller) throw new Error('Plans need the Beluga app');
     const goal = input.goal.trim();
     if (!goal) throw new Error('Say what the plan is for');
-    const projectId = isProjectless(input.projectId) ? await this.ownProject(goal) : input.projectId!;
-    const chat = await controller.newChat(projectId, UNTITLED, undefined, { quiet: true });
+    const projectId = input.newProject ? await this.makeProject(goal) : isProjectless(input.projectId) ? undefined : input.projectId;
+    const chat = await controller.newChat(projectId ?? NO_PROJECT, UNTITLED, undefined, { quiet: true });
     if (!chat) throw new Error('Couldn’t start the plan’s conversation');
     const home = `${WS}${chat.id}`;
-    const { goal: _g, projectId: _p, ...rest } = input;
-    const plan = this.plans.create({ projectId, home, goal, ...rest }, this.me());
+    const { goal: _g, projectId: _p, newProject: _n, ...rest } = input;
+    const plan = this.plans.create({ ...(projectId ? { projectId } : {}), home, goal, ...rest }, this.me());
     // Its conversation plans on the planner picked, else the agent picked for its work (a new conversation: nothing to hand off).
     // One this Mac can't run would fail the first turn, so your default plans it and the plan keeps the pick.
     const planner = roleAgent(plan, 'planner');
@@ -263,11 +269,11 @@ export class PlansWork {
     return plan;
   }
 
-  /** A plan with no project: a new folder of its own, named from its goal, added as a project (BLG-37). */
-  private async ownProject(goal: string): Promise<string> {
+  /** A new project for a plan's work: a folder named from `words` (its goal, or the name the agent gave), added to your projects (BLG-37). */
+  private async makeProject(words: string): Promise<string> {
     const make = this.deps.newProject;
-    if (!make) throw new Error('Pick a project for this plan: a plan without one needs the Beluga app');
-    return make(folderNameFor(goal));
+    if (!make) throw new Error('A new project needs the Beluga app: pick one you have');
+    return make(folderNameFor(words));
   }
 
   /**
@@ -312,29 +318,34 @@ export class PlansWork {
     const existing = planForHome(this.plans.state(), channel);
     if (existing && existing.status !== 'done') return existing;
     const ws = channel.startsWith(WS) ? this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(WS.length)) : undefined;
-    const project = ws ? this.deps.store.getState().projects.find((p) => p.id === ws.projectId && p.root) : undefined;
-    if (!ws || !project) throw new Error('Plans belong to a project: start one from a conversation in a project');
+    if (!ws) throw new Error('A plan belongs to one of your chats: start it from one');
+    // The chat's project is where its tasks run unless they say otherwise; a chat in none leaves it to each task.
+    const project = this.deps.store.getState().projects.find((p) => p.id === ws.projectId && p.root);
     // Picked in the mode menu (BLG-982): another agent builds it; the one in this chat plans it, as it is.
     const builder = this.deps.store.getState().buildWith[channel];
     if (builder) this.deps.store.dispatch({ type: 'build_with', channel });
     const planner = builder ? this.deps.board.myClaude(channel).agent : undefined;
-    return this.plans.create({ projectId: project.id, home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }, this.me());
+    return this.plans.create({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }, this.me());
   }
 
   /** Approve the draft: its tasks go on the board, and the plan runs (or carries on with the changes). */
   approve(id: string, by: Actor = this.me()): Plan {
     // Closed: refused before anything reaches the board.
     const plan = this.plans.open(id);
+    // Before a board is picked (or made) for it: each task has its repo.
+    const missing = unplaced(plan.draft);
+    if (missing) throw new Error(missing);
+    const board = planBoard(plan, this.deps.board.board);
     let applied: ReturnType<typeof applyDraft>;
     try {
-      applied = applyDraft(plan, this.deps.board.board, { by, me: this.deps.board.me() });
+      applied = applyDraft(plan, this.deps.board.board, { by, me: this.deps.board.me() }, board);
     } catch (err) {
       // What was made stays linked to the draft, so approving again doesn't make it twice.
       if (err instanceof ApplyError) this.plans.linkDraft(id, err.linked);
       throw err;
     }
     const { body, summary } = applied;
-    const done = this.structure(this.plans.approved(id, body, by, summary).id);
+    const done = this.structure(this.plans.approved(id, body, by, summary, board).id);
     this.retireReview(done);
     this.syncHomeTask(done);
     this.deps.store.dispatch({ type: 'system', channel: plan.home, text: plan.body ? `Changes applied: ${summary}.` : `Plan approved: ${summary} are on the board now.`, level: 'info' });
@@ -418,10 +429,11 @@ export class PlansWork {
     }
     const direct = Boolean(plan.body) && !plan.draft;
     // A task's project by name or id (BLG-1183), as Claude's tools take it.
-    const named = ops.map((o) => (o.op === 'add_task' ? { ...o, task: this.withProject(o.task, plan.projectId) } : o.op === 'update_task' ? { ...o, patch: this.withProject(o.patch, plan.projectId) } : o.op === 'add_milestone' ? { ...o, milestone: { ...o.milestone, tasks: (o.milestone.tasks ?? []).map((t) => this.withProject(t, plan.projectId)) } } : o));
+    const named = ops.map((o) => (o.op === 'add_task' ? { ...o, task: this.withProject(o.task) } : o.op === 'update_task' ? { ...o, patch: this.withProject(o.patch) } : o.op === 'add_milestone' ? { ...o, milestone: { ...o.milestone, tasks: (o.milestone.tasks ?? []).map((t) => this.withProject(t)) } } : o));
     const next = this.plans.editDraft(id, named, this.me());
     this.syncHomeTask(next);
-    return direct && next.draft ? this.approve(id) : next;
+    // One with no project yet waits for it, as a draft does.
+    return direct && next.draft && !unplaced(next.draft) ? this.approve(id) : next;
   }
 
   setAutonomy(id: string, autonomy: Autonomy, milestone?: string): Plan {
@@ -619,7 +631,7 @@ export class PlansWork {
 
   /**
    * A run in a plan's home conversation (yours): the plan's tools, and how to plan or run it. With
-   * the chatPlans pref, a project chat that is no plan home gets plan_open (`opener`: nothing else
+   * the chatPlans pref, a chat of yours that is no plan home gets plan_open (`opener`: nothing else
    * of the plan's, so the chat stays as it is), and a plan home also gets plan_close and plan_open.
    */
   forRun(channel: string, from: string, chain?: () => ChatChain): { readonly tools?: PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined {
@@ -641,20 +653,23 @@ export class PlansWork {
     if (!plan) return chatPlans ? this.openerRun(channel) : undefined;
     const board = this.deps.store.getState().board;
     const view = this.pilot.view(plan);
-    const projects = this.deps.store.getState().projects.filter((p) => p.root && !p.error);
-    const planning = planningBrief(plan, board, this.plans.planningStyle, projects);
+    const planning = planningBrief(plan, board, this.plans.planningStyle, this.projects(), Boolean(this.deps.newProject));
     const brief = plan.body ? headBrief(view) + planning : planning;
     const tools = this.toolsFor(plan.id, undefined, chain);
     return { tools: chatPlans ? { ...tools, open: () => this.openHere(channel), close: () => this.closeHere(plan.id) } : tools, brief };
   }
 
-  /** chatPlans: a project chat of yours, worked by Claude (not a worktree, a thread, nor another agent's). */
+  /** Your projects as a plan's agent is told them: their names and main folders. */
+  private projects(): readonly PlanProject[] {
+    return this.deps.store.getState().projects.filter((p) => p.root && !p.error);
+  }
+
+  /** chatPlans: a chat of yours, in a project or in none, whose agent takes Beluga's tools (not a worktree, nor a thread). */
   private isOwnChat(channel: string): boolean {
     if (!channel.startsWith(WS)) return false;
     const id = channel.slice(WS.length);
-    const project = this.deps.store.getState().projects.find((p) => p.root && p.workspaces.some((w) => w.id === id));
-    const ws = project?.workspaces.find((w) => w.id === id);
-    return Boolean(ws && ws.kind === 'chat' && !ws.thread && !ws.archived && !ws.purpose && (ws.agent?.runtime ?? 'claude') === 'claude');
+    const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    return Boolean(ws && ws.kind === 'chat' && !ws.thread && !ws.archived && !ws.purpose && (this.deps.takesTools?.(this.deps.board.myClaude(channel).agent?.runtime ?? 'claude') ?? true));
   }
 
   /** chatPlans, in a chat that is no plan home: plan_open, and plan_get for its earlier plans (read-only). */
@@ -668,7 +683,7 @@ export class PlansWork {
       brief: chatPlanBrief(earlier().length),
       tools: {
         only: ['plan_get', 'plan_open'],
-        get: () => earlierPlansText(earlier().map((p) => this.pilot.view(p))),
+        get: () => earlierPlansText(earlier().map((p) => this.pilot.view(p)), this.projects()),
         write: refuse,
         update: refuse,
         gate: refuse,
@@ -719,7 +734,7 @@ export class PlansWork {
     return undefined;
   }
 
-  /** A milestone's worktrees in the plan's other projects (BLG-1184): where they are and its tasks there. */
+  /** A milestone's worktrees in its other repos (BLG-1184): where they are and its tasks there. */
   private alongPlaces(m: MilestoneView): AlongPlace[] {
     const state = this.deps.store.getState();
     return (m.agent?.along ?? []).flatMap((a) => {
@@ -741,29 +756,24 @@ export class PlansWork {
 
   /** A task Claude says is an existing board task (its key): that task, adopted into the plan. */
   private adopt<T extends Partial<TaskInput> & { readonly issue?: string }>(input: T, planId: string): T {
-    const plan = this.plans.need(planId);
-    const t = this.withProject(input, plan.projectId);
+    const t = this.withProject(input);
     if (!t.issue) return t;
     const { issue: key, ...rest } = t;
     const issue = this.deps.board.board.get(key);
     if (!issue) throw new Error(`There's no task ${key} on the board`);
-    if (issue.projectId !== (t.project ?? plan.projectId)) throw new Error(`${issue.key} runs in another project: give the task that project`);
+    if (t.project && issue.projectId !== t.project) throw new Error(`${issue.key} runs in another project: give the task that project`);
     if (issue.plan && issue.plan.id !== planId) throw new Error(`${issue.key} is already part of another plan`);
-    return { ...rest, issueId: issue.id } as T;
+    return { ...rest, project: issue.projectId, issueId: issue.id } as T;
   }
 
-  /**
-   * A task's project as given (a name or an id) → its id (BLG-1183). The plan's own project is left
-   * out (it's the default); one that isn't here is refused, naming the ones that are.
-   */
-  private withProject<T extends Partial<TaskInput>>(t: T, planProject: string): T {
+  /** A task's project as given (a name or an id) → its id (BLG-1183); one that isn't here is refused, naming the ones that are. */
+  private withProject<T extends Partial<TaskInput>>(t: T): T {
     if (t.project === undefined || t.project === null) return t;
     const ref = t.project.trim().toLowerCase();
     const projects = this.deps.store.getState().projects.filter((p) => p.root);
     const hit = projects.find((p) => p.id.toLowerCase() === ref) ?? projects.find((p) => p.name.toLowerCase() === ref);
     if (!hit) throw new Error(`There's no project “${t.project.slice(0, 80)}” here. Projects: ${projects.map((p) => p.name).join(', ') || 'none'}`);
-    const { project: _p, ...rest } = t;
-    return (hit.id === planProject ? { ...rest, project: null } : { ...rest, project: hit.id }) as T;
+    return { ...t, project: hit.id };
   }
 
   /**
@@ -849,15 +859,15 @@ export class PlansWork {
       if (!plan.draft) return 'The plan is unchanged.';
       // What this change left behind, said next to "Saved" (BLG-772).
       const warn = (body: Plan['draft']): string => (body ? warningsText(coherenceWarnings(body, before.draft ?? before.body)) : '');
-      // On autopilot, the head Claude's changes to a running plan apply at once.
-      if (!external && plan.body && planAutonomy(plan) === 'autopilot') {
+      // On autopilot, the head Claude's changes to a running plan apply at once (once each task has a project to run in).
+      if (!external && plan.body && planAutonomy(plan) === 'autopilot' && !unplaced(plan.draft)) {
         const applied = this.approve(plan.id, this.claude());
         return `Applied at once (the plan runs on autopilot): ${sizeWords(applied.body)}.${warn(applied.body)}`;
       }
       return (plan.body ? `Proposed (${sizeWords(plan.draft)}): the user reviews the changes and applies them.` : `Saved the draft (${sizeWords(plan.draft)}). The user reviews it and clicks Approve; nothing is on the board until then.`) + warn(plan.draft);
     };
     return {
-      get: () => describePlan(this.pilot.view(plans.need(planId))),
+      get: () => describePlan(this.pilot.view(plans.need(planId)), Date.now(), this.projects()),
       write: (body: BodyInput) => after(() => plans.writeDraft(planId, { ...body, milestones: body.milestones.map((m) => ({ ...m, tasks: (m.tasks ?? []).map((t) => this.adopt(t, planId)) })) }, by())),
       update: (ops: readonly PlanOp[], reason?: string) =>
         after(() =>
@@ -917,6 +927,16 @@ export class PlansWork {
         this.pilot.schedule();
         return paused ? 'Paused: nothing new starts until the user (or you, when they ask) resumes it' : 'Resumed: ready tasks start again';
       },
+      ...(this.deps.newProject && !external
+        ? {
+            newProject: async (name: string) => {
+              plans.open(planId);
+              const id = await this.makeProject(name);
+              const made = this.projects().find((p) => p.id === id);
+              return `Made the project “${made?.name ?? name}”${made ? ` (${made.root})` : ''}: an empty git project, among the user's projects now. Name it in the \`project\` of each task that runs there.`;
+            },
+          }
+        : {}),
     };
   }
 }

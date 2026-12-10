@@ -43,7 +43,7 @@ export function sessionMethods(session: Session): MethodCalls {
       }
       if (kind === 'plan') {
         const plan = state.plans().find((p) => p.id === id);
-        return plan && [plan.projectId];
+        return plan && plan.projectIds;
       }
       if (kind === 'sentinel') {
         const found = state.sentinel(id);
