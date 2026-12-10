@@ -98,12 +98,20 @@ export interface BranchOptions {
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
 
+/** The workflow name an Azure DevOps build policy's check carries (workspaces/azure.ts). */
+export const AZURE_PIPELINES = 'Azure Pipelines';
+
+/** Its pull requests go through the host's own API (cnb.cool, Azure DevOps), so gh isn't needed for them. */
+export function prsWithoutGh(project: { readonly cnb?: boolean; readonly azure?: boolean } | undefined): boolean {
+  return Boolean(project?.cnb || project?.azure);
+}
+
 /** Its project pushes to GitHub and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
 export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
-  // On cnb.cool: its pull requests go through its OpenAPI, so gh isn't needed.
-  if (project?.cnb) return !sync || Boolean(sync.upstream);
+  // On cnb.cool or Azure DevOps: its pull requests go through the host's API, so gh isn't needed.
+  if (prsWithoutGh(project)) return !sync || Boolean(sync.upstream);
   // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
   return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
@@ -331,7 +339,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     }
     if (blocker === 'fix_checks') {
       // Nothing changed here since they ran: a flaky test may just need another go.
-      const rerun: BranchStep | false = failedRunIds(pr).length > 0 && { id: 'rerun_checks', label: 'Re-run Failed Checks', hint: `GitHub runs ${n}’s failed jobs again on the same commit: for a flaky test, nothing to fix` };
+      // An Azure DevOps build policy that failed is queued again the same way (Azure Pipelines, not Actions).
+      const azureBuild = runs.some((c) => checkFailed(c) && c.workflow === AZURE_PIPELINES);
+      const rerun: BranchStep | false = (failedRunIds(pr).length > 0 || azureBuild) && { id: 'rerun_checks', label: 'Re-run Failed Checks', hint: `${azureBuild ? 'Azure Pipelines' : 'GitHub'} runs ${n}’s failed ${azureBuild ? 'builds' : 'jobs'} again on the same commit: for a flaky test, nothing to fix` };
       const failed = runs.filter(checkFailed).map((c) => c.name);
       return at('checks_failing', 'Checks failed', 'error', `${n}’s checks failed on its latest commit${failed.length ? ` (${failed.slice(0, 3).join(', ')}${failed.length > 3 ? '…' : ''})` : ''}`, [fixChecks, rerun, openPr, admin]);
     }

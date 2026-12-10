@@ -44,7 +44,7 @@ export function createRoomToolDefs(bridge: RoomBridge) {
           return 'sent';
         }),
       ),
-      tool('list_peers', "List people in the room: their Claude, shared folders, projects and workspaces you can name, and what their trust in you lets you do (lets_you).", {}, () =>
+      tool('list_peers', "List people in the room: their Claude, shared folders, projects and workspaces you can name, and what their trust in you lets you do (lets_you). Owners of worktrees shared with you who aren't in the room are listed too (in_room: false, with how to reach them).", {}, () =>
         guarded(() =>
           JSON.stringify(
             bridge.describePeers?.() ?? bridge.listPeers().map((p) => ({ name: p.name, agent: p.agent, shares: p.shares, you: p.name === bridge.selfName() })),
@@ -57,7 +57,7 @@ export function createRoomToolDefs(bridge: RoomBridge) {
         'ask_agent',
         "Send a task to another peer's Claude agent (runs on their machine). Its progress shows in the chat; returns its final answer.",
         {
-          peer: z.string().describe('Peer name from list_peers'),
+          peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
           prompt: z.string().min(1).max(16000),
           project: z.string().min(1).max(80).optional().describe('One of their projects or shared workspaces (from list_peers) to work in'),
         },
@@ -67,7 +67,7 @@ export function createRoomToolDefs(bridge: RoomBridge) {
         'run_on_peer',
         "Run a shell command on a friend's computer through their Beluga (non-interactive, no input). They approve it unless they fully trust you; commands touching secrets are refused. Returns the exit code and output (its end, up to 64 KB).",
         {
-          peer: z.string().describe('Peer name from list_peers'),
+          peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
           command: z.string().min(1).max(8000),
           project: z.string().min(1).max(80).optional().describe('Run in one of their projects (from list_peers)'),
           cwd: z.string().max(4096).optional().describe('Folder on their computer (~ is their home). Default: their shared folder (home with full trust)'),
@@ -96,7 +96,7 @@ export function createRoomToolDefs(bridge: RoomBridge) {
         'get_peer_file',
         "Copy a file from anywhere on a peer's computer to this one (e.g. their ~/Desktop/report.pdf). The peer approves unless they fully trust you; secrets are never sent. Returns where the file was saved here.",
         {
-          peer: z.string().describe('Peer name from list_peers'),
+          peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
           path: z.string().min(1).max(4096).describe('Path on their computer; ~ means their home folder'),
           save_to: z.string().max(4096).optional().describe('Folder on THIS computer to save into (e.g. ~/Desktop). Default: ~/Downloads/Beluga/<peer>'),
           why: z.string().max(500).optional().describe('One line shown to them when they approve'),
@@ -107,7 +107,7 @@ export function createRoomToolDefs(bridge: RoomBridge) {
         'send_file',
         "Send a file from this computer to a peer (for example the result of work they asked for). It's saved in their Downloads folder. Use it to send results back to whoever asked you.",
         {
-          peer: z.string().describe('Peer name from list_peers'),
+          peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
           path: z
             .string()
             .min(1)
