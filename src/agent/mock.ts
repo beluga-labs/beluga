@@ -996,6 +996,20 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (gwTarget) return mockAsk(input, bridge, gwTarget, pace);
     const remote = peerRunTarget(input.prompt, input.requesterName);
     if (remote && bridge.runOnPeer) return mockPeerRun(input, bridge, remote, pace);
+    // A credential file (BLG-1251): your own agent asks you, Allow once, before it opens your key. Nothing is read.
+    if (/^read my ssh key$/i.test(input.prompt.trim()) && input.canUseSecret) {
+      await sleep(400 * pace, input.signal);
+      input.onEvent('tool', 'Read ~/.ssh/id_ed25519');
+      const allowed = await input.canUseSecret('Read', { file_path: '/Users/demo/.ssh/id_ed25519' });
+      return allowed ? 'You allowed it once. The key is an ed25519 key; next time I ask again.' : 'You said no, so I left your key alone.';
+    }
+    if (/^check my npm login$/i.test(input.prompt.trim()) && input.canUseSecret) {
+      await sleep(400 * pace, input.signal);
+      const command = 'grep -c _authToken ~/.npmrc && npm whoami --registry https://registry.npmjs.org';
+      input.onEvent('tool', `Bash ${command}`);
+      const allowed = await input.canUseSecret('Bash', { command });
+      return allowed ? 'You are signed in to npm.' : 'You said no, so I did not look at your npm login.';
+    }
     if (/\b(which|choose|pick)\b/i.test(input.prompt) && input.askUser) {
       await sleep(450 * pace, input.signal);
       input.onEvent('tool', 'Read src/server.ts');
