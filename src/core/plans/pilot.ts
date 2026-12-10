@@ -161,7 +161,9 @@ export function stallOf(view: PlanView, m: MilestoneView): StallKind | undefined
   if (m.state === 'merging') return 'merging';
   if (m.state === 'failed') return m.autonomy === 'autopilot' ? 'failed' : undefined;
   if (m.tasks.some((t) => t.state === 'asking')) return undefined;
-  if (m.tasks.some((t) => t.state === 'stalled')) return 'stalled';
+  if (m.tasks.some((t) => t.state === 'stalled' && !t.watch?.answered)) return 'stalled';
+  // Stopped on your answer to its question: it waits on you, like a question still open (watchdog.ts).
+  if (m.tasks.some((t) => t.state === 'stalled')) return undefined;
   if (m.state === 'checking' || (m.state === 'gate' && m.milestone.criteria.length && !m.run.check)) return 'checking';
   if (m.state !== 'running' || !startsByItself(view.plan, m.autonomy)) return undefined;
   const todo = agentTasks(m).filter((t) => !FINISHED.has(t.state));
