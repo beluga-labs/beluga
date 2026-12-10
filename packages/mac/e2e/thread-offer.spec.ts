@@ -31,7 +31,7 @@ test('Start a thread keeps the chat, starts a thread in the project and turns th
   const thread = page.getByRole('button', { name: /Start a thread/ });
   await expect(thread).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('button', { name: /Move this chat/ })).toBeVisible();
-  await expect(page.getByText('How should Claude make this change in bob-api?')).toBeVisible();
+  await expect(page.getByText('This chat can’t change the main folder of bob-api. Where should the change happen?')).toBeVisible();
   await shot(page, '01-offer-card');
   expect(client.store.getState().prefs.agentThreads).toBe(false);
 

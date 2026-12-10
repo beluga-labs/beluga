@@ -58,9 +58,12 @@ test('threads in two projects show on their chat’s row only, and go and come b
   await client.api.workspaces.rename(chat.id, 'launch-week');
   const row = sidebar(page).getByRole('region', { name: 'Unread' }).or(sidebar(page)).locator(`[data-chat-row="ws:${chat.id}"]`).last();
 
-  // One of them asks: the chat's row says so. Neither project shows a row for it.
+  // One of them asks: the chat's row says so. Its threads sit under it, the one that needs you says so; neither project shows a row for them.
   await expect(row).toHaveAttribute('data-signal-row', 'needs', { timeout: 40_000 });
-  for (const name of ['pricing-page', 'session-store']) await expect(sidebar(page).getByText(name, { exact: true })).toHaveCount(0);
+  const family = sidebar(page).getByRole('group', { name: 'Threads of launch-week' }).last();
+  await expect(family.locator('[data-thread-row="thread"][data-state="needs_you"]')).toContainText('session-store');
+  await expect(family.locator('[data-thread-row="thread"][data-state="running"]')).toContainText('pricing-page');
+  for (const name of ['pricing-page', 'session-store']) await expect(sidebar(page).locator('[data-thread-row]').filter({ hasText: name })).toHaveCount(1);
   await expect(sidebar(page).getByRole('button', { name: 'new-hero', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Info', exact: true }).click();
   const thread = (title: string) => panel(page).locator('[data-thread-row]').filter({ has: page.getByRole('button', { name: new RegExp(`^Open ${title},`) }) });
@@ -111,7 +114,8 @@ test('threads in two projects show on their chat’s row only, and go and come b
   await page.getByRole('tab', { name: 'Info', exact: true }).click();
   await expect(thread('pricing-page')).toHaveAttribute('data-state', 'stopped');
   await expect(thread('session-store')).toHaveAttribute('data-state', 'done');
-  await expect(sidebar(page).getByText('pricing-page', { exact: true })).toHaveCount(0);
+  // Back under their chat, and only there.
+  await expect(sidebar(page).locator('[data-thread-row]').filter({ hasText: 'pricing-page' })).toHaveCount(1);
   await shot(page, '06-restored');
 
   // Delete names what would be lost, and leads with the way that keeps it.

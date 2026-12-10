@@ -2,7 +2,7 @@ import { THREAD_LIMITS_DEFAULT, THREAD_LIMIT_ROWS, type ThreadLimits } from '@be
 import { useApi, useApp } from '../lib/beluga.js';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 
-/** Settings › Advanced › Agent threads: whether your agents' runs get the thread tools. Off, the next run has none. */
+/** Settings › Agent › Agent threads: whether your agents' runs get the thread tools. Off, the next run has none. */
 export function AgentThreadsSettings() {
   const api = useApi();
   const on = useApp((st) => st.prefs.agentThreads ?? false);

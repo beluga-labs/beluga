@@ -622,7 +622,7 @@ export class AgentHost {
     if (!offersThread(this.store.getState().prefs, from === this.selfId)) return undefined;
     const tools = this.deps.threads?.(channel);
     if (!tools) return undefined;
-    const pick = threadOfferPick(await this.deps.questions.ask(from, ask.requestId, channel, threadOfferQuestion(ask.project)));
+    const pick = threadOfferPick(await this.deps.questions.ask(from, ask.requestId, channel, threadOfferQuestion(ask.project), { beluga: true }));
     if (pick) this.deps.threadChoice?.(pick);
     if (pick !== 'thread') return undefined;
     try {

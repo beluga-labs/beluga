@@ -182,7 +182,8 @@ describe('a chat in the main folder', () => {
     it('Start a thread turns threads on and starts one in the project; the chat stays a chat', { timeout: 30_000 }, async () => {
       const kay = await solo(repo(), moveScript);
       const { q, chat } = await asked(kay);
-      expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'How should Claude make this change in app?', options: [{ label: 'Start a thread' }, { label: 'Move this chat' }] }] });
+      expect(q.beluga).toBe(true);
+      expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'This chat can’t change the main folder of app. Where should the change happen?', options: [{ label: 'Start a thread' }, { label: 'Move this chat' }] }] });
       kay.session.questions.answer(q.qid, { kind: 'answers', answers: { [q.question.kind === 'question' ? q.question.questions[0]!.question : '']: 'Start a thread' } });
       await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).some((w) => w.thread?.parent === `ws:${chat.id}`), 15_000);
       expect(kay.state().prefs.agentThreads).toBe(true);

@@ -1,9 +1,9 @@
 /**
  * The thread offer (BLG-1252). With Agent threads off, a chat in a main folder that needs a change
  * used to move the whole conversation to a new worktree, and few people knew threads existed. Now
- * the first time, your own chat asks you, on the same card as Claude's questions: a thread (this
- * chat stays, another agent works in a worktree and reports back; it turns Agent threads on), or
- * move this chat (as before; Beluga remembers it and doesn't ask again). Settings › Advanced has both.
+ * the first time, Beluga asks you itself, on a card of its own (not an agent's question): a thread
+ * (this chat stays, another agent works in a worktree and reports back; it turns Agent threads on),
+ * or move this chat (as before; Beluga remembers it and doesn't ask again). Settings › Agent has both.
  */
 import type { ClaudeAnswer, ClaudeQuestion } from '../protocol.js';
 
@@ -13,7 +13,7 @@ export type ThreadOffer = 'ask' | 'move';
 export const OFFER_THREAD = 'Start a thread';
 export const OFFER_MOVE = 'Move this chat';
 
-const QUESTION = (project: string): string => `How should Claude make this change in ${project}?`;
+const QUESTION = (project: string): string => `This chat can’t change the main folder of ${project}. Where should the change happen?`;
 
 /** The card: one question, two options, the thread first. */
 export function threadOfferQuestion(project: string): ClaudeQuestion {
@@ -22,11 +22,11 @@ export function threadOfferQuestion(project: string): ClaudeQuestion {
     questions: [
       {
         question: QUESTION(project),
-        header: 'Make a change',
+        header: 'Beluga',
         multiSelect: false,
         options: [
-          { label: OFFER_THREAD, description: 'This chat stays open. Another agent works in a new worktree and reports back here. Turns on Agent threads.' },
-          { label: OFFER_MOVE, description: 'This conversation goes on in a new worktree. Beluga remembers this and doesn’t ask again.' },
+          { label: OFFER_THREAD, description: 'This chat stays. A new agent makes the change in a worktree and reports back here.' },
+          { label: OFFER_MOVE, description: 'This conversation moves to a new worktree and goes on there.' },
         ],
       },
     ],
