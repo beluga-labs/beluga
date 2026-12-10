@@ -150,8 +150,8 @@ function skillRows(agent: AgentSetup, used: readonly CapabilityUse[], start: num
     const loaded = loadedSkills.get(key);
     const t = byName.get(key);
     const setUp = Boolean(setup) || given.includes(key);
-    const context = setUp ? { tokens: tokensOf(loaded?.chars ?? setup!.chars), counts: 'description' as const } : undefined;
-    rows.push({ id: `${runtime}:skill:${key}`, level: 'skill', kind: 'skill', runtime, label: setup?.name ?? loaded?.name ?? t!.name, ...counted(t), ...(context ? { context } : {}), ...(setUp || agent.servers ? { setUp } : {}) });
+    const context = setUp && !setup?.off ? { tokens: tokensOf(loaded?.chars ?? setup!.chars), counts: 'description' as const } : undefined;
+    rows.push({ id: `${runtime}:skill:${key}`, level: 'skill', kind: 'skill', runtime, label: setup?.name ?? loaded?.name ?? t!.name, ...counted(t), ...(context ? { context } : {}), ...(setUp || agent.servers ? { setUp } : {}), ...(setup ? { from: setup.from, ...(setup.where ? { where: setup.where } : {}) } : {}), ...(setup?.off ? { off: true as const } : {}) });
     if (setup && context) judged.push({ type: 'skill', runtime, setup, calls: t?.calls ?? 0, context, first: earliest(loaded?.first, t?.first, setup.added) });
   }
   return { rows, judged };

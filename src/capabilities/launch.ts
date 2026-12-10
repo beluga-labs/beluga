@@ -10,10 +10,11 @@ import type { Project } from '../workspaces/types.js';
 import { codexConfigAt, codexLoading } from './adapters/codex-loading.js';
 import { knownServers } from './adapters/known-servers.js';
 import { LoadFile } from './adapters/load-file.js';
-import { claudeSkills, codexSkills } from './adapters/skill-files.js';
+import { codexSkills } from './adapters/codex-skill-files.js';
+import { claudeSkills } from './adapters/skill-files.js';
 import { UseFile } from './adapters/use-file.js';
 import { demoSkills, demoUses } from './demo.js';
-import type { ServerSetup } from './domain/setup.js';
+import type { ServerSetup, SkillSetup } from './domain/setup.js';
 import { TranscriptImporter } from './importer.js';
 import type { RunUses } from './ports/run-uses.js';
 import { CapabilityRecorder } from './recorder.js';
@@ -63,13 +64,18 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   const servers = knownServers({ claudeJson, codexHome: codexHome() });
   const projectOf = (cwd: string): string | undefined => projectFolderOf(projects(), cwd);
   const importer = new TranscriptImporter({ log, loads, claudeHome: claudeHome(), codexHome: codexHome(), stateFile: kept('capability-import.json'), servers, projectOf });
+  const folders = (): Array<{ name: string; root: string }> => projects().filter((p) => p.root).map((p) => ({ name: p.name, root: p.root }));
+  const listCodex = (): Promise<readonly SkillSetup[]> => {
+    const listed = host.session.backend?.skillSetups?.(folders().map((p) => p.root), 'codex');
+    return listed ?? Promise.reject(new Error('Codex isn’t running here.'));
+  };
   const reporter = new CapabilityReporter({
     log,
     loads,
     importing: () => importer.importing,
     agents: [
       { runtime: 'claude', loading: () => 'names', servers: serversOf('claude'), skills: () => claudeSkills(claudeHome(), projects().filter((p) => p.root)) },
-      { runtime: 'codex', loading: () => codexLoading(codexHome()), servers: serversOf('codex'), skills: () => codexSkills(codexHome()), settledAt: () => codexConfigAt(codexHome()) },
+      { runtime: 'codex', loading: () => codexLoading(codexHome()), servers: serversOf('codex'), skills: () => codexSkills(listCodex, { codexHome: codexHome(), userHome: os.homedir(), projects: folders(), adminDir: '/etc/codex/skills' }), settledAt: () => codexConfigAt(codexHome()) },
     ],
   });
   running.set(host.session, {

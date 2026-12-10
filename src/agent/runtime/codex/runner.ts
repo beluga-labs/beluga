@@ -23,6 +23,7 @@ import { ELICITATION, mcpToolCallOf } from './tool-questions.js';
 import { CODEX_USAGE_AGENT, type CodexRateLimits, fromRateLimits } from './rate-limits.js';
 import { findCodex } from './app-server.js';
 import { CodexMcp } from './mcp.js';
+import { listCodexSkills } from './skill-list.js';
 import { type MappedPrompt, mapSlash } from './skills.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 
@@ -640,6 +641,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
     // Your Codex MCP servers (codex/mcp.ts): what your own Codex runs get from ~/.codex/config.toml.
     mcpServers: (projects) => mcp.list(mcpCwd(projects)),
     mcpSetups: (projects) => mcp.setups(mcpCwd(projects)),
+    skillSetups: (projects) => listCodexSkills(() => connect({ cwd: opts.cwd, env: { ...process.env, ...opts.ownEnv?.(opts.cwd) }, ...(opts.codexPath ? { bin: opts.codexPath } : {}) }), projects.length ? projects : [opts.cwd]),
     mcpSignIn: (projects, name) => mcp.signIn(mcpCwd(projects), name),
     mcpSignedIn: (name) => mcp.signedIn(name),
     mcpSigningIn: (name) => mcp.signingIn(name),

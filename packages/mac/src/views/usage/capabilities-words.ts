@@ -1,4 +1,4 @@
-import type { CapabilityReport, CapabilityRow, CapabilitySuggestion, ContextCounts, ReportDays } from '@beluga/shared/capabilities.js';
+import type { CapabilityReport, CapabilityRow, CapabilitySuggestion, ContextCounts, ReportDays, SkillFrom } from '@beluga/shared/capabilities.js';
 import { RUNTIME_NAMES } from '@beluga/shared/agent-label.js';
 import { compact } from './usage-model.js';
 
@@ -29,8 +29,8 @@ export function how(s: CapabilitySuggestion): string {
   if (s.kind === 'few-tools') return codex ? `Keep only the tools you use: list them in enabled_tools for ${s.name} in ~/.codex/config.toml.` : 'Keep only the tools you use: add the others to permissions.deny in ~/.claude/settings.json.';
   if (s.from === 'plugin') return `It comes with the ${s.where ?? s.name} plugin: turn the plugin off in ${codex ? 'Codex' : 'Claude Code (/plugin)'}.`;
   if (s.kind === 'unused-skill') {
-    if (codex) return 'Move its folder out of ~/.codex/skills.';
-    return s.from === 'project' ? `Remove it from .claude/skills in ${s.where ?? 'its project'}.` : 'Move its folder out of ~/.claude/skills, or add disable-model-invocation: true to it so only you can start it.';
+    if (!codex) return 'Add disable-model-invocation: true at the top of its SKILL.md: then only you can start it.';
+    return s.file ? `Add [[skills.config]] with path = '${s.file}' and enabled = false to ~/.codex/config.toml.` : 'Turn it off in ~/.codex/config.toml: a [[skills.config]] with its path and enabled = false.';
   }
   if (s.from === 'claude.ai') return 'It’s a claude.ai connector: disconnect it on claude.ai.';
   if (codex) return `Set enabled = false for ${s.name} in Codex’s config.toml.`;
@@ -54,9 +54,18 @@ export function statusLine(report: CapabilityReport | undefined, failed: boolean
   return 'What your agents can use, how often they do, and what it takes of every conversation’s context.';
 }
 
+/** Where a skill is from. */
+const SOURCE: Record<SkillFrom, (r: CapabilityRow) => string> = {
+  user: () => 'Yours',
+  project: (r) => (r.where ? `From ${r.where}` : 'From a project'),
+  plugin: (r) => (r.where ? `From the ${r.where} plugin` : 'From a plugin'),
+  system: (r) => `Comes with ${agentOf(r.runtime)}`,
+  admin: () => 'Set by your administrator',
+};
+
 /** A row's second line, in parts: what it is beyond its name. */
 export function detail(r: CapabilityRow): string[] {
   const of = r.level === 'tool' ? (r.server ?? '') : r.level === 'server' && r.tools ? `${r.usedTools ?? 0} of ${r.tools} tools used` : '';
   const state = r.off ? 'Turned off' : r.setUp === false ? 'Not in its setup now' : '';
-  return [r.kind === 'beluga' && r.level === 'server' ? 'Beluga’s own' : '', of, state].filter(Boolean);
+  return [r.level === 'skill' && r.from ? SOURCE[r.from](r) : '', r.kind === 'beluga' && r.level === 'server' ? 'Beluga’s own' : '', of, state].filter(Boolean);
 }

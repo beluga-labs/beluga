@@ -5,6 +5,9 @@ import type { McpServerRow } from './mcp.js';
  * each ran and what it adds to an agent's context. Browser-safe: no Node imports.
  */
 
+/** Where a skill is from: yours, a project's, a plugin's, its agent's own, or set by your administrator. */
+export type SkillFrom = 'user' | 'project' | 'plugin' | 'system' | 'admin';
+
 export type CapabilityLevel = 'server' | 'tool' | 'skill';
 export const REPORT_DAYS = [7, 30, 90] as const;
 export type ReportDays = (typeof REPORT_DAYS)[number];
@@ -46,6 +49,9 @@ export interface CapabilityRow {
   readonly usedTools?: number;
   /** Set up now. False: it ran, and was removed since. Unset: its agent doesn't say. */
   readonly setUp?: boolean;
+  /** A skill's source, and its project's or plugin's name. */
+  readonly from?: SkillFrom;
+  readonly where?: string;
   readonly off?: true;
 }
 
@@ -63,8 +69,10 @@ export interface CapabilitySuggestion {
   /** 'twice': the other one, which stays. */
   readonly twin?: string;
   /** Where it's set up, so where it's turned off. */
-  readonly from: McpServerRow['from'];
+  readonly from: McpServerRow['from'] | SkillFrom;
   readonly where?: string;
+  /** A Codex skill's file: what turning it off names. */
+  readonly file?: string;
   /** Beluga can turn it off itself (Codex's servers). */
   readonly canTurnOff?: true;
 }

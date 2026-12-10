@@ -135,6 +135,8 @@ describe('what is on this computer', () => {
     put('a', 'name: a\ndescription: >\n  one two\n  three\nmodel: x');
     put('b', 'name: b\ndescription: hidden\ndisable-model-invocation: true');
     expect(headOf('---\nname: a\ndescription: >\n  one two\n  three\nmodel: x\n---').description).toBe('one two three'.length);
+    expect(headOf('---\ndescription: cut here #123 and on\n---').description).toBe('cut here'.length);
+    expect(headOf('---\ndescription: "kept #123"\n---').description).toBe('kept #123'.length);
     const found = await claudeSkills(dir, []);
     expect(found.find((s) => s.name === 'b')?.chars).toBe(0);
     expect(found.find((s) => s.name === 'a')?.chars).toBe('- a: \none two three'.length);

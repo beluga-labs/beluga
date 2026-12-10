@@ -77,7 +77,7 @@ function ofServer(j: JudgedServer, twin: JudgedServer | undefined): CapabilitySu
 function ofSkill(j: JudgedSkill): CapabilitySuggestion | undefined {
   // A skill only you can start tells the agent nothing: it takes no context.
   if (j.calls || !j.context.tokens) return undefined;
-  return { id: `unused-skill:${j.runtime}:${fold(j.setup.name)}`, kind: 'unused-skill', runtime: j.runtime, name: j.setup.name, label: j.setup.name, saves: j.context, from: j.setup.from, ...(j.setup.where ? { where: j.setup.where } : {}) };
+  return { id: `unused-skill:${j.runtime}:${fold(j.setup.name)}`, kind: 'unused-skill', runtime: j.runtime, name: j.setup.name, label: j.setup.name, saves: j.context, from: j.setup.from, ...(j.setup.where ? { where: j.setup.where } : {}), ...(j.setup.file ? { file: j.setup.file } : {}) };
 }
 
 /** Each server that another one of the same agent doubles, with that one: the one with more calls stays. */

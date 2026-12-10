@@ -98,6 +98,11 @@ export function routedBackend(fallback: AgentBackend, fallbackRuntime: RuntimeId
       if (!backend?.mcpSetups) throw new Error(`${(runtime && RUNTIME_LABELS[runtime]) ?? 'Your agent'} can’t say which MCP servers it has.`);
       return backend.mcpSetups(projects);
     },
+    skillSetups: async (projects: readonly string[], runtime?: RuntimeId) => {
+      const backend = pick(runtime ?? fallbackRuntime);
+      if (!backend?.skillSetups) throw new Error(`${(runtime && RUNTIME_LABELS[runtime]) ?? 'Your agent'} can’t say which skills it has.`);
+      return backend.skillSetups(projects);
+    },
     mcpSignIn: async (projects: readonly string[], name: string, runtime?: RuntimeId) => (await pick(runtime ?? fallbackRuntime)?.mcpSignIn?.(projects, name)) ?? { error: `${(runtime && RUNTIME_LABELS[runtime]) ?? 'Your agent'} isn’t running here.` },
     mcpSignedIn: (name: string, runtime?: RuntimeId) => pick(runtime ?? fallbackRuntime)?.mcpSignedIn?.(name) ?? Promise.resolve(undefined),
     // MCP Apps: through Claude Code.

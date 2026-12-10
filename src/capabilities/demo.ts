@@ -22,6 +22,8 @@ const USED: ReadonlyArray<readonly [string, string, number, number, number]> = [
   ['codex', 'mcp__linear__list_issues', 19, 2, 0],
   ['codex', 'mcp__beluga__send_chat', 14, 1, 0],
   ['codex', 'skill:code-review', 6, 5, 0],
+  ['codex', 'skill:imagegen', 3, 6, 0],
+  ['codex', 'skill:linear:triage', 8, 4, 0],
   ['cursor', 'mcp__context7__query-docs', 9, 3, 0],
 ];
 
@@ -31,6 +33,8 @@ const SKILLS: ReadonlyArray<Pick<SkillSetup, 'runtime' | 'name' | 'from' | 'wher
   { runtime: 'claude', name: 'slide-deck', from: 'user', chars: 1_320 },
   { runtime: 'claude', name: 'deploy-preview', from: 'project', where: 'bob-api', chars: 380 },
   { runtime: 'codex', name: 'code-review', from: 'user', chars: 640 },
+  { runtime: 'codex', name: 'imagegen', from: 'system', chars: 690 },
+  { runtime: 'codex', name: 'linear:triage', from: 'plugin', where: 'linear', chars: 420 },
 ];
 
 const BELUGA_TOOLS: ReadonlyArray<{ readonly name: string; readonly tools: readonly string[] }> = [

@@ -1,4 +1,4 @@
-import type { ContextEstimate } from '../../shared/capabilities.js';
+import type { ContextEstimate, SkillFrom } from '../../shared/capabilities.js';
 import type { McpServerRow } from '../../shared/mcp.js';
 import { normalizeServer } from '../../mcp-apps/domain/tool-name.js';
 
@@ -23,9 +23,13 @@ export interface ServerSetup {
 export interface SkillSetup {
   readonly runtime: string;
   readonly name: string;
-  readonly from: 'user' | 'project' | 'plugin';
+  readonly from: SkillFrom;
   /** Its project's or its plugin's name. */
   readonly where?: string;
+  /** Its SKILL.md, links followed (Codex's). Kept in memory, never in the files of uses. */
+  readonly file?: string;
+  /** Turned off: its agent gets nothing about it. */
+  readonly off?: true;
   /** Characters its agent gets about it: its name and description. */
   readonly chars: number;
   /** When its file came here. */
@@ -52,3 +56,9 @@ export function serverContext(server: string, tools: readonly ToolSetup[], instr
   const said = loading === 'schemas' ? 0 : instructions;
   return { tokens: tokensOf(own + said + tools.reduce((n, t) => n + toolChars(server, t, loading), 0)), counts: loading };
 }
+
+/** Codex cuts a skill's description here. */
+const CODEX_DESCRIPTION_MAX = 1_024;
+
+/** Characters of a skill's line in Codex's list: its name, description and file. */
+export const codexSkillChars = (name: string, description: number, file: string): number => `- ${name}:  (file: ${file})\n`.length + Math.min(CODEX_DESCRIPTION_MAX, description);

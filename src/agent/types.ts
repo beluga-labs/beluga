@@ -672,6 +672,8 @@ export interface AgentBackend {
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
   /** The same servers with their tools and sizes, for the report on used capabilities (src/capabilities). Stays in the daemon. */
   mcpSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').ServerSetup[]>;
+  /** The skills its own program lists (Codex), for the same report. Rejects when it can't say. */
+  skillSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').SkillSetup[]>;
   /** Start signing in to one of them: the page to open in your browser. */
   mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;
   /** Waits for that sign-in: true once connected, false when it gave up, undefined when none is waiting. */
