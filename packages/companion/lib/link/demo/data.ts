@@ -4,6 +4,7 @@ import type { AgentRefView, ChatMessageView, ConvSummary, ConvView, MergeView, N
 import { DEMO_IMAGES, type DemoImage } from './images.generated';
 import { stripCode } from '../../render';
 import { agentLabel, agentName } from '../../../../../src/shared/agent-label';
+import { questionSteps } from '../../../../../src/companion/question-steps';
 
 /** Your own agent in the demo: Claude, said the way the Mac says it ("Claude", "Your Claude"). */
 export const MY_AGENT_NAME = agentName(undefined);
@@ -29,6 +30,16 @@ export interface DemoFile {
   b64?: string;
   text?: string;
 }
+
+/** Several questions at once (1.64): what the demo's agent asks, and your answers until you send them. */
+export const DEMO_GROUP = {
+  qid: 'q-release',
+  questions: [
+    { question: 'When should the release go out?', header: 'When', multiSelect: false, options: [{ label: 'Today', description: 'Everything is green.' }, { label: 'Monday', description: 'A weekend on your own phone first.' }] },
+    { question: 'Who gets it first?', header: 'Who', multiSelect: true, options: [{ label: 'You', description: '' }, { label: 'Mia', description: '' }, { label: 'The whole team', description: '' }] },
+    { question: 'What should the release notes lead with?', header: 'Notes', multiSelect: false, options: [{ label: 'The new Home', description: '' }, { label: 'Faster pairing', description: '' }] },
+  ],
+};
 
 export interface DemoWorld {
   readonly t0: number;
@@ -579,6 +590,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
       ],
       answer: { method: 'questions.answer', args: ['q-empty', { kind: 'answers', answers: { [EMPTY_Q]: '' } }], slot: [1, 'answers', EMPTY_Q], join: ', ', text: true, picks: true, label: 'Send' },
     },
+    { id: 'n-release', kind: 'question', from: MY_AGENT_LABEL, topic: 'conv:beluga.push', askedAt: now - 5 * MIN, ...questionSteps({ ...DEMO_GROUP, picked: {} }) },
     {
       // Several picks: no per-option buttons; the phone sends them joined through the template.
       id: 'n-checks',
@@ -735,7 +747,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
     milestones: [{ id: 'd1', title: 'Write it up', state: 'done', criteria: [], tasks: [{ id: 'd1a', title: 'How it works', state: 'done' }, { id: 'd1b', title: 'Pictures', state: 'done' }] }],
     needsYou: [],
   };
-  // 1.64: the onboarding chat's first plan, closed when it opened "Beluga for phones": read-only now.
+  // 1.65: the onboarding chat's first plan, closed when it opened "Beluga for phones": read-only now.
   const spikePlan: PlanView = {
     id: 'phones-spike',
     title: 'Spike: a phone that talks to the Mac',

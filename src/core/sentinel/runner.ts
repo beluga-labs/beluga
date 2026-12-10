@@ -321,7 +321,7 @@ type StepEnd =
   /** The run ends here as you said (Not Now, nobody answered): stopped, with its own line. */
   | { readonly kind: 'end'; readonly headline: string; readonly why: string; readonly output?: string; readonly channel?: string };
 
-/** What a step may change on its run while it goes (the merge's needs-you, the pull request). */
+/** What a step may change on its run while it goes (its agent's chat, the merge's needs-you, the pull request). */
 interface Live {
   readonly run: (patch: Partial<Run>) => void;
   readonly step: (patch: Partial<StepRun>) => void;
@@ -475,7 +475,7 @@ export class SentinelRunner {
   private step(active: ActiveRun, step: Step, index: number, outputs: Outputs, reports: boolean, live: Live): Promise<StepEnd> {
     switch (step.kind) {
       case 'claude':
-        return this.claudeStep(active, step, outputs, reports);
+        return this.claudeStep(active, step, outputs, reports, live);
       case 'script':
         return this.scriptStep(active, step, outputs);
       case 'notify':
@@ -932,7 +932,7 @@ export class SentinelRunner {
     return place;
   }
 
-  private async claudeStep(active: ActiveRun, step: ClaudeStep, outputs: Outputs, reports: boolean): Promise<StepEnd> {
+  private async claudeStep(active: ActiveRun, step: ClaudeStep, outputs: Outputs, reports: boolean, live: Live): Promise<StepEnd> {
     const claude = this.deps.claude;
     if (!claude) return { kind: 'failed', why: 'your agent isn’t on' };
     const place = await this.place(active, step);
@@ -963,6 +963,9 @@ export class SentinelRunner {
       const brief = sentinelRunPrompt({ sentinel: active.sentinel, trigger: active.run.trigger, steps: outputs, minutesLeft: remaining() / 60_000, reports });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
+      // On the run from now, not from the step's end: what its agent causes while it works is the run's
+      // too (the loop guard), and so is its chat (the run's page and the phone show it live).
+      live.step({ channel });
       const requestId = claude.ask(prompt, channel, prompt);
       if (!requestId) return { kind: 'failed', why: 'your agent couldn’t be asked there', channel };
       active.claude.requestId = requestId;

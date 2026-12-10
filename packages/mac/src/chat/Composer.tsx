@@ -35,6 +35,7 @@ import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { RunsOnLabel, RunsOnPicker } from './RunsOn.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
+import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
@@ -714,6 +715,13 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     set(current ? `${toClaude}\n${current}` : toClaude);
     ref.current?.focus();
   };
+  const editAnswer = useRef(editQueued);
+  editAnswer.current = editQueued;
+  useEffect(() => {
+    const edit = (e: Event): void => void editAnswer.current((e as CustomEvent<string>).detail);
+    document.addEventListener(EDIT_ANSWER_EVENT, edit);
+    return () => document.removeEventListener(EDIT_ANSWER_EVENT, edit);
+  }, []);
   const sendKeys = prefs.sendWith === 'enter' ? '↩' : chordLabel('Cmd+Enter');
   /** The box as a schedule, with these words in it (what came after a sent '/schedule'). */
   function scheduleWith(words: string): void {

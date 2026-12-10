@@ -217,7 +217,7 @@ function Conversation() {
                   <ChevronRight color={color.text3} size={16} />
                 </Card>
               </Press>
-              {/* 1.64: the chat's earlier plans (closed or done), read-only, a tap away. */}
+              {/* 1.65: the chat's earlier plans (closed or done), read-only, a tap away. */}
               {c.plan.earlier ? (
                 <Press onPress={() => router.push({ pathname: '/plans', params: { home: topic } })} accessibilityLabel="Open this chat’s earlier plans" style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingTop: 8, paddingHorizontal: 4 }}>
                   <T v="caption" c={color.text2} style={{ fontWeight: '600' }}>
