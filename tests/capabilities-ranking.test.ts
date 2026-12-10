@@ -31,7 +31,10 @@ function fakeRatel(means: Readonly<Record<string, string>>) {
       writeFileSync(output, 'RAT1');
     },
     mergeEmbeddingArtifacts: (parts) => Buffer.concat(parts as Buffer[]),
+    IntentGraph: class {},
     ToolCatalog: class {
+      experimentalEnableAdaptiveRanking() {}
+      experimentalRecordBaselineTurn() {}
       private tools: Array<{ id: string; name: string }> = [];
       async register(tools: readonly object[]) {
         this.tools.push(...(tools as Array<{ id: string; name: string }>));

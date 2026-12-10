@@ -16,8 +16,10 @@ export interface TakenSkill {
   readonly file?: string;
 }
 
-/** What the agent host tells of each run. Never throws. */
+/** What the agent host tells of each run. Never throws, and never keeps a run waiting. */
 export interface RunUses {
+  /** A message went into that run: the words you typed, or none when they aren't yours. */
+  said(run: UseRun, words: string | undefined): void;
   step(run: UseRun, step: StepRecord): void;
   /** Codex took in a skill in that turn: given with a message (`name`), or a SKILL.md it opened by itself (`file`). */
   skill(run: UseRun, skill: TakenSkill): void;

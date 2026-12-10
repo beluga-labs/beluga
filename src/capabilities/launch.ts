@@ -19,8 +19,12 @@ import { ownerSources } from './adapters/owner-sources.js';
 import { SIGN_IN_FILE, SignInFile } from './adapters/sign-in-file.js';
 import { claudeSkills } from './adapters/skill-files.js';
 import { UseFile } from './adapters/use-file.js';
-import type { CatalogSources } from './catalog.js';
-import { demoSkills, demoUses } from './demo.js';
+import { ASK_FILE, AskFile } from './adapters/ask-file.js';
+import { belugaSuites } from './adapters/beluga-suites.js';
+import { PastAsks } from './adapters/past-asks.js';
+import type { CatalogSources, RunCatalog } from './catalog.js';
+import { SilentComparison } from './comparison.js';
+import { demoComparison, demoSkills, demoUses } from './demo.js';
 import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
 import { addonFor, removeSemantic, semanticDir } from '../external/adapters/semantic-fetch.js';
 import { openIndex, semanticFeature, type SemanticFeature, type SemanticIndex } from '../external/adapters/semantic-search.js';
@@ -42,7 +46,7 @@ interface Capabilities {
   readonly recorder: RunUses;
   readonly report: (days: ReportDays, fresh?: boolean) => CapabilityReport;
   readonly own: OwnConnections;
-  readonly ranker: CapabilityRanker;
+  readonly comparison: SilentComparison;
 }
 const running = new WeakMap<object, Capabilities>();
 
@@ -125,25 +129,45 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
     list: async () => (await host.session.backend?.mcpConnectors?.()) ?? [],
     call: (server, tool, args) => host.session.backend?.mcpConnectorCall?.(server, tool, args) ?? Promise.reject(new Error('Claude Code isn’t running here.')),
   })));
-  const { feature, ranker } = meaning(host);
-  feature.follow();
-  const unfollow = host.store.subscribe(feature.follow);
+  const { feature, ranker } = meaning(host, () => comparison.soon());
+  const past = new PastAsks({ claudeHome: claudeHome(), codexHome: codexHome(), servers, projectOf, yours: (call) => log.get(call) !== undefined });
+  const comparison: SilentComparison = new SilentComparison({
+    on: capabilitiesOn(host),
+    log: new AskFile({ file: kept(ASK_FILE) }),
+    ranker,
+    catalog: (project) => settledCatalog(own, project),
+    past: {
+      // The record of used capabilities says which past calls are yours: it's read first.
+      read: async (keep, goOn) => {
+        await importer.run();
+        if (goOn()) await past.read(keep, goOn);
+      },
+      forget: () => past.forget(),
+    },
+  });
+  const follow = (): void => {
+    feature.follow();
+    comparison.follow();
+  };
+  follow();
+  const unfollow = host.store.subscribe(follow);
   running.set(host.session, {
     own,
-    ranker,
-    recorder: new CapabilityRecorder({ log, servers, skills, projectOf }),
+    comparison,
+    recorder: new CapabilityRecorder({ log, servers, skills, projectOf, comparison }),
     report: (days, fresh) => {
       // Opened before the first import began: it begins now.
       if (importer.importing) void importer.run();
       return reporter.report(days, fresh);
     },
   });
-  const timers = [setTimeout(() => void importer.run(), IMPORT_AFTER_MS), setInterval(() => void importer.run(), IMPORT_EVERY_MS)];
+  const timers = [setTimeout(() => void importer.run(), IMPORT_AFTER_MS), setInterval(() => void importer.run().then(() => comparison.run()), IMPORT_EVERY_MS)];
   for (const t of timers) t.unref();
   return () => {
     for (const t of timers) clearTimeout(t);
     unfollow();
     importer.stop();
+    comparison.close();
     own.close();
     running.delete(host.session);
     log.flush();
@@ -171,7 +195,7 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
     skills: async () => [],
     accounts: (url) => signIns.accounts(url),
   }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
-  running.set(host.session, { own, ranker: new CapabilityRanker({ semantic: () => undefined, failed: () => undefined }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  running.set(host.session, { own, comparison: demoComparison(), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => {
     own.close();
     running.delete(host.session);
@@ -180,7 +204,7 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
 
 function ownConnections(host: Host, signIns: SignIns, sources: CatalogSources, open: OpenLink): OwnConnections {
   return new OwnConnections({
-    on: () => experimentOn(host.store.getState().prefs.experiments, 'capabilities'),
+    on: capabilitiesOn(host),
     watch: (listener) => host.store.subscribe(listener),
     folders: () => host.store.getState().projects.filter((p) => p.root).map((p) => p.root),
     signIns,
@@ -189,14 +213,32 @@ function ownConnections(host: Host, signIns: SignIns, sources: CatalogSources, o
   });
 }
 
+const capabilitiesOn = (host: Host) => (): boolean => experimentOn(host.store.getState().prefs.experiments, 'capabilities');
+
+/** The catalog of a project once none of its servers still starts, so each method ranks the whole of it. Only for work that has time. */
+async function settledCatalog(own: OwnConnections, project: string | undefined): Promise<RunCatalog | undefined> {
+  const suites = belugaSuites();
+  let catalog: RunCatalog | undefined;
+  for (let tries = 0; tries < SETTLE_TRIES; tries++) {
+    catalog = await own.catalog?.forRun({ requester: 'you', self: 'you', ...(project ? { folder: project } : {}) }, suites);
+    if (!catalog?.starting) break;
+  }
+  return catalog;
+}
+const SETTLE_TRIES = 6;
+
 /** Ranking by meaning for your own runs: Ratel gets ready once the experiment is on, and its files go when nothing uses them. */
-function meaning(host: Host): { readonly feature: SemanticFeature<SemanticIndex>; readonly ranker: CapabilityRanker } {
+function meaning(host: Host, onReady: () => void): { readonly feature: SemanticFeature<SemanticIndex>; readonly ranker: CapabilityRanker } {
   const enabled = (): readonly string[] | undefined => host.store.getState().prefs.experiments;
+  const on = capabilitiesOn(host);
   const feature = semanticFeature<SemanticIndex>({
     // No build for this computer (Windows on Arm, Linux with musl): BM25 is the one method.
-    on: () => experimentOn(enabled(), 'capabilities') && addonFor() !== undefined,
+    on: () => on() && addonFor() !== undefined,
     toast: (text, level) => host.session.toast(text, level),
     open: (onProgress) => openIndex({ onProgress }),
+    onChange: ({ state }) => {
+      if (state === 'ready') onReady();
+    },
     fetched: () => existsSync(semanticDir()),
     remove: async () => {
       if (!ranksByMeaning(enabled())) await removeSemantic();

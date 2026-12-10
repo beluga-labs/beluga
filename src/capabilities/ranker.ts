@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { MeaningEngine, SemanticIndex } from '../external/adapters/semantic-search.js';
+import type { LearnedGraph, LearningEngine, MeaningEngine, SemanticIndex } from '../external/adapters/semantic-search.js';
 import { bm25Ranking, type ToolRanking } from '../external/domain/tool-search.js';
 import type { CatalogEntry } from './catalog.js';
 import { rankedText } from './domain/ranked-text.js';
@@ -25,6 +25,8 @@ export interface CatalogRanking {
   rank(query: string, method: RankMethod): Promise<Ranked>;
   /** Ends once ranking by meaning works for this catalog, or won't: only for work that has time. */
   settled(): Promise<void>;
+  /** The same catalog, ranked also by what was used before; undefined while ranking by meaning isn't ready. */
+  learning(graph: LearnedGraph): Promise<LearningEngine | undefined>;
 }
 
 export interface RankerDeps {
@@ -42,6 +44,11 @@ export class CapabilityRanker {
   private readonly broken = new WeakSet<SemanticIndex>();
 
   constructor(private readonly deps: RankerDeps) {}
+
+  /** Nothing learned yet; undefined while ranking by meaning isn't ready. */
+  newGraph(): LearnedGraph | undefined {
+    return this.deps.semantic()?.graph?.();
+  }
 
   over(entries: readonly CatalogEntry[]): CatalogRanking {
     const docs = entries.map(rankedText);
@@ -86,6 +93,15 @@ export class CapabilityRanker {
         return { ids: (words ??= bm25Ranking(docs))(query), by: 'bm25' };
       },
       settled: async () => open()?.opening,
+      learning: async (graph) => {
+        const now = open();
+        try {
+          return await now?.engine?.learning?.(graph);
+        } catch (err) {
+          this.fail(now!.index, err);
+          return undefined;
+        }
+      },
     };
   }
 

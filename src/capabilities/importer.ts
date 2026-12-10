@@ -1,9 +1,9 @@
-import { readdir, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import os from 'node:os';
-import path from 'node:path';
 import { setImmediate as breathe } from 'node:timers/promises';
 import { type FileState, ImportState } from './adapters/import-state.js';
-import { linesFrom, readsZstd } from './adapters/line-file.js';
+import { linesFrom } from './adapters/line-file.js';
+import { type TranscriptFile, transcriptFiles } from './adapters/transcript-files.js';
 import { type LineReader, type TranscriptEvent, type TranscriptPlace, readClaudeLine, readCodexLine } from './domain/transcript.js';
 import type { SkillBook } from './domain/skill-book.js';
 import { useOf, useOfSkill } from './domain/use.js';
@@ -35,11 +35,7 @@ export interface ImporterDeps {
 /** Saved at least this often within one long file, so a restart doesn't start it over. */
 const SAVE_EVERY_BYTES = 64 * 1024 * 1024;
 
-interface Source {
-  readonly runtime: 'claude' | 'codex';
-  readonly file: string;
-  /** Its name without `.zst`: compressing a file doesn't make it another one. */
-  readonly name: string;
+interface Source extends TranscriptFile {
   readonly read: LineReader;
 }
 
@@ -139,23 +135,7 @@ export class TranscriptImporter {
   }
 
   private async sources(): Promise<Source[]> {
-    const { claudeHome, codexHome } = this.deps;
-    const claude = (await filesUnder(path.join(claudeHome, 'projects'))).filter((f) => f.endsWith('.jsonl')).map((file): Source => ({ runtime: 'claude', file, name: file, read: readClaudeLine }));
-    const rollouts = (await Promise.all(['sessions', 'archived_sessions'].map((d) => filesUnder(path.join(codexHome, d))))).flat().filter((f) => /^rollout-.*\.jsonl(\.zst)?$/.test(path.basename(f)));
-    const plain = new Set(rollouts.filter((f) => f.endsWith('.jsonl')));
-    const codex = rollouts
-      .filter((f) => plain.has(f) || (readsZstd && !plain.has(f.slice(0, -'.zst'.length))))
-      .map((file): Source => ({ runtime: 'codex', file, name: file.replace(/\.zst$/, ''), read: readCodexLine }));
-    return [...claude, ...codex];
+    const files = await transcriptFiles(this.deps.claudeHome, this.deps.codexHome);
+    return files.map((f) => ({ ...f, read: f.runtime === 'claude' ? readClaudeLine : readCodexLine }));
   }
-}
-
-async function filesUnder(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(...(await filesUnder(p)));
-    else if (e.isFile()) out.push(p);
-  }
-  return out;
 }

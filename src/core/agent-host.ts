@@ -1277,6 +1277,11 @@ export class AgentHost {
     if (run) this.deps.capabilityUses?.()?.step(run, record);
   }
 
+  /** A message went into a run: what is used from here on was led by it (src/capabilities). */
+  private tellWords(run: UseRun | undefined, from: string, body: BodyOf<'agent_request'>): void {
+    if (run) this.deps.capabilityUses?.()?.said(run, this.ownWordsOf(from, body).ownWords);
+  }
+
   /**
    * A message of yours steered into the run working in this conversation (see rush). Taken in
    * mid-turn, it gets no card of its own (the turn's answer covers it; a card it already had as
@@ -1306,12 +1311,14 @@ export class AgentHost {
         read = true;
         settled();
         emit('started');
+        this.tellWords(useRun, from, body);
       },
       // Read: the message's card says so (it was "sent, not read yet" till now: see steerIn).
       onFolded: () => {
         read = true;
         settled();
         emit('done', STEERED_IN);
+        this.tellWords(useRun, from, body);
       },
       onDone: (final) => {
         settled();
@@ -1687,6 +1694,7 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats.
       const runPlace = plans?.tools && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
+      this.tellWords(useRun, from, body);
       const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
@@ -2017,7 +2025,8 @@ export class AgentHost {
   /**
    * The words you typed yourself, for a run you asked for on this computer: not a friend's, not an
    * agent's, and without what Beluga adds to the prompt (worktree paths, task text, a carried
-   * conversation). Only usage statistics read it, at level On (src/telemetry/observe.ts).
+   * conversation). Usage statistics read it, at level On (src/telemetry/observe.ts), and so does the
+   * capability search's comparison, on this computer only, while that experiment is on (src/capabilities).
    */
   private ownWordsOf(from: string, body: BodyOf<'agent_request'>): { ownWords?: string } {
     // A message an agent sent from another chat (BLG-149) isn't yours either.

@@ -30,7 +30,8 @@ export interface AgentRunInput {
   readonly viaAgent: boolean;
   /**
    * Only for a run you asked for yourself on this computer: the words you typed, without what
-   * Beluga adds to the prompt. Usage statistics send it at level On, masked; nothing else reads it.
+   * Beluga adds to the prompt. Usage statistics send it at level On, masked. With the
+   * capability search experiment on, the comparison keeps it on this computer (src/capabilities).
    */
   readonly ownWords?: string;
   readonly context: readonly string[];

@@ -1,5 +1,5 @@
 import type { SearchableTool } from '../domain/tool-search.js';
-import { BGE_SMALL, type FetchOptions, type FetchProgress, loadSemantic, modelDir, type RatelModules } from './semantic-fetch.js';
+import { BGE_SMALL, type FetchOptions, type FetchProgress, loadSemantic, modelDir, type RatelCatalog, type RatelModules } from './semantic-fetch.js';
 import { type EmbeddedText, embeddedText, VectorFile } from './semantic-vectors.js';
 import type { SemanticRanking } from './tools/discover.js';
 
@@ -14,6 +14,17 @@ import type { SemanticRanking } from './tools/discover.js';
 export interface MeaningEngine {
   /** `hybrid` adds the words a tool shares with the query. */
   rank(query: string, method?: 'semantic' | 'hybrid'): Promise<readonly string[]>;
+  /** The same tools, ranked also by what was used for queries like this one. Each graph learns on its own. */
+  learning?(graph: LearnedGraph): Promise<LearningEngine>;
+}
+
+/** What was learned, shared by the lists of tools it's used with. Only Ratel reads it. */
+export type LearnedGraph = object;
+
+export interface LearningEngine {
+  rank(query: string, method: 'semantic' | 'hybrid'): Promise<readonly string[]>;
+  /** These were used for a query that was just ranked here. */
+  learn(query: string, used: readonly string[]): void;
 }
 
 export type SemanticState = 'idle' | 'preparing' | 'ready' | 'failed';
@@ -143,6 +154,8 @@ export function semanticFeature<Engine>(deps: SemanticFeatureDeps<Engine>): Sema
 export interface SemanticIndex {
   /** Ranks these. Only the ones never seen before are embedded. */
   over(docs: readonly SearchableTool[]): Promise<MeaningEngine>;
+  /** A graph that learned nothing yet. */
+  graph?(): LearnedGraph;
 }
 
 export interface OpenOptions extends Pick<FetchOptions, 'home' | 'onProgress'> {
@@ -161,6 +174,7 @@ export async function openIndex(opts: OpenOptions = {}): Promise<SemanticIndex> 
   const embedding = { local: modelDir(opts.home), queryPrefix: BGE_SMALL.queryPrefix };
   const vectors = new VectorFile(ratel, embedding, opts.home);
   return {
+    graph: () => new ratel.IntentGraph(),
     over: async (docs) => {
       const texts = new Map<string, EmbeddedText>();
       const names = new Map<string, string[]>();
@@ -171,9 +185,22 @@ export async function openIndex(opts: OpenOptions = {}): Promise<SemanticIndex> 
       }
       const all = [...texts.values()];
       const path = await vectors.with(all);
-      const catalog = new ratel.ToolCatalog({ method: 'semantic', embedding, ...(path ? { experimentalEmbeddingArtifact: { path, onMiss: 'embed' } } : {}) });
-      await catalog.register(all.map((t) => ({ ...t, execute: notHere })));
-      return { rank: async (query, method = 'semantic') => (all.length ? (await catalog.searchAsync(query, all.length, 'direct', method)).flatMap((hit) => names.get(hit.toolId) ?? []) : []) };
+      const open = async (): Promise<RatelCatalog> => {
+        const catalog = new ratel.ToolCatalog({ method: 'semantic', embedding, ...(path ? { experimentalEmbeddingArtifact: { path, onMiss: 'embed' } } : {}) });
+        await catalog.register(all.map((t) => ({ ...t, execute: notHere })));
+        return catalog;
+      };
+      const rankWith = (catalog: RatelCatalog) => async (query: string, method: 'semantic' | 'hybrid' = 'semantic') =>
+        all.length ? (await catalog.searchAsync(query, all.length, 'direct', method)).flatMap((hit) => names.get(hit.toolId) ?? []) : [];
+      const textOf = new Map([...names].flatMap(([text, ids]) => ids.map((id) => [id, text] as const)));
+      return {
+        rank: rankWith(await open()),
+        learning: async (graph) => {
+          const catalog = await open();
+          catalog.experimentalEnableAdaptiveRanking(graph);
+          return { rank: rankWith(catalog), learn: (query, used) => catalog.experimentalRecordBaselineTurn({ query, invoked: [...new Set(used.flatMap((id) => textOf.get(id) ?? []))] }) };
+        },
+      };
     },
   };
 }

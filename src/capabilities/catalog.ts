@@ -105,6 +105,19 @@ export class RunCatalog {
     return this.entries().find((e) => e.id === id);
   }
 
+  /** The entries a used capability stands for (domain/capability.ts): the agent's name for a server may not be the catalog's, and each account is an entry of its own. */
+  idsOf(capability: string): string[] {
+    const [, server, tool] = /^mcp:([^/]+)\/(.+)$/.exec(capability) ?? [];
+    if (!server) return this.own.some((e) => e.id === capability) ? [capability] : [];
+    const named = (s: CatalogServer): boolean => fold(s.name) === server || s.sources.some((from) => fold(from.name) === server);
+    return this.tools().flatMap((t) => (fold(t.entry.name) === tool && named(t.from) ? [t.entry.id] : []));
+  }
+
+  /** A server here still starts: its tools come later. */
+  get starting(): boolean {
+    return this.list.some((s) => this.connections.state(s.server).status === 'starting');
+  }
+
   servers(): ServerInCatalog[] {
     return this.list.map((s) => {
       const { instructions } = this.connections.state(s.server);
@@ -119,17 +132,18 @@ export class RunCatalog {
     return this.connections.call(found.server, found.entry.name, args, signal);
   }
 
-  private tools(): Array<{ readonly entry: CatalogEntry; readonly server: McpServer }> {
+  private tools(): Array<{ readonly entry: CatalogEntry; readonly server: McpServer; readonly from: CatalogServer }> {
     const ids = new Set<string>();
-    return this.list.flatMap(({ name, server }) =>
-      (this.connections.state(server).tools ?? []).map((t) => {
+    return this.list.flatMap((from) => {
+      const { name, server } = from;
+      return (this.connections.state(server).tools ?? []).map((t) => {
         const base = `mcp:${fold(name)}/${fold(t.name)}`;
         let id = base;
         for (let n = 2; ids.has(id); n++) id = `${base}~${n}`;
         ids.add(id);
-        return { server, entry: { id, kind: 'mcp' as const, name: t.name, description: t.description ?? t.title ?? '', server: name, ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}), ...(t.annotations ? { annotations: t.annotations } : {}) } };
-      }),
-    );
+        return { server, from, entry: { id, kind: 'mcp' as const, name: t.name, description: t.description ?? t.title ?? '', server: name, ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}), ...(t.annotations ? { annotations: t.annotations } : {}) } };
+      });
+    });
   }
 }
 

@@ -29,7 +29,10 @@ function fakeRatel(ranked: readonly string[] = ['sentinel_remove', 'task_note'])
       writeFileSync(options.output, `RAT1 ${options.tools.map((t: object) => (t as { name: string }).name).join(' ')}`);
     }),
     mergeEmbeddingArtifacts: (parts) => Buffer.concat(parts as Buffer[]),
+    IntentGraph: class {},
     ToolCatalog: class {
+      experimentalEnableAdaptiveRanking() {}
+      experimentalRecordBaselineTurn() {}
       constructor(options: object) {
         catalogs.push(options);
       }

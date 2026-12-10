@@ -1,3 +1,6 @@
+import { AskFile } from './adapters/ask-file.js';
+import { SilentComparison } from './comparison.js';
+import { CapabilityRanker } from './ranker.js';
 import { capabilityOf, skillCapability } from './domain/capability.js';
 import type { SkillSetup } from './domain/setup.js';
 import { useOf } from './domain/use.js';
@@ -58,3 +61,8 @@ export function demoUses(log: UseLog, loads: LoadLog, now: number): void {
 }
 
 export const demoSkills = (runtime: string, now: number): SkillSetup[] => SKILLS.filter((s) => s.runtime === runtime).map((s) => ({ ...s, added: now - 60 * DAY }));
+
+/** The comparison of the demo: nothing of yours is read, and nothing is fetched. */
+export function demoComparison(): SilentComparison {
+  return new SilentComparison({ on: () => false, log: new AskFile({ file: null }), ranker: new CapabilityRanker({ semantic: () => undefined, failed: () => undefined }), catalog: async () => undefined, past: { read: async () => undefined, forget: () => undefined } });
+}

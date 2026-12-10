@@ -106,6 +106,10 @@ const READY = 'ready';
 export interface RatelCatalog {
   register(tools: readonly object[]): Promise<void>;
   searchAsync(query: string, topK: number, origin?: 'direct', method?: 'semantic' | 'hybrid'): Promise<ReadonlyArray<{ toolId: string }>>;
+  /** Ratel's adaptive ranking: rank with what `graph` learned, and learn into it. */
+  experimentalEnableAdaptiveRanking(graph: object): void;
+  /** These tools were used for this query. */
+  experimentalRecordBaselineTurn(turn: { readonly query: string; readonly invoked: readonly string[] }): void;
 }
 
 /** What a load gives: Ratel's catalog, its embedding-file builder and the merge of two such files, from the fetched copy only. */
@@ -113,6 +117,8 @@ export interface RatelModules {
   readonly ToolCatalog: new (options: object) => RatelCatalog;
   readonly experimentalBuildEmbeddingArtifact: (options: { output: string; embedding?: object; tools: readonly object[] }) => Promise<void>;
   readonly mergeEmbeddingArtifacts: (parts: readonly Buffer[]) => Buffer;
+  /** What adaptive ranking learned, in memory. */
+  readonly IntentGraph: new () => object;
   /** Aborted once the copy these came from is removed. */
   readonly removed?: AbortSignal;
 }
@@ -227,8 +233,8 @@ export function loadSemantic(opts: FetchOptions = {}): Promise<RatelModules> {
     const load = async <K extends keyof RatelModules>(file: string): Promise<Pick<RatelModules, K>> => (await import(pathToFileURL(path.join(sdk, file)).href)) as Pick<RatelModules, K>;
     const { ToolCatalog } = await load<'ToolCatalog'>('dist/catalog.js');
     const { experimentalBuildEmbeddingArtifact } = await load<'experimentalBuildEmbeddingArtifact'>('dist/embedding-artifact.js');
-    const { mergeEmbeddingArtifacts } = await load<'mergeEmbeddingArtifacts'>('native/index.cjs');
-    return { ToolCatalog, experimentalBuildEmbeddingArtifact, mergeEmbeddingArtifacts, removed: signal };
+    const { mergeEmbeddingArtifacts, IntentGraph } = await load<'mergeEmbeddingArtifacts' | 'IntentGraph'>('native/index.cjs');
+    return { IntentGraph, ToolCatalog, experimentalBuildEmbeddingArtifact, mergeEmbeddingArtifacts, removed: signal };
   });
 }
 
