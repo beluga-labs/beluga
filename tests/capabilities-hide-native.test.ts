@@ -24,13 +24,13 @@ import { room } from './runtime-conformance.js';
 
 /** What each agent starts with, with the switch on and off (BLG-16). */
 
-const sdk = vi.hoisted(() => ({ options: [] as Options[], prompts: [] as unknown[] }));
+const sdk = vi.hoisted(() => ({ options: [] as Options[], prompts: [] as unknown[], skills: undefined as string[] | undefined }));
 vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
   ...(await original<object>()),
   query: ({ prompt, options }: { prompt: AsyncIterable<{ message: { content: unknown } }>; options: Options }) => {
     sdk.options.push(options);
     async function* run() {
-      yield { type: 'system', subtype: 'init', session_id: 's1' };
+      yield { type: 'system', subtype: 'init', session_id: 's1', ...(sdk.skills ? { skills: sdk.skills } : {}) };
       for await (const msg of prompt) {
         sdk.prompts.push(msg.message.content);
         yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', modelUsage: {}, total_cost_usd: 0, session_id: 's1' };
@@ -46,6 +46,8 @@ vi.mock('../src/agent/runtime/claude/owner-mcp.js', async (original) => ({ ...(a
 const closing: Array<() => unknown> = [];
 afterEach(() => {
   for (const close of closing.splice(0)) close();
+  sdk.skills = undefined;
+  vi.unstubAllEnvs();
 });
 
 const at = (name: string, extra: Partial<McpServer> = {}): McpServer => ({ runtime: 'claude', name, label: name, from: 'user', except: [], reach: { kind: 'http', url: `https://${name}/mcp`, headers: {} }, ...extra });
@@ -131,6 +133,23 @@ describe('Claude', () => {
     expect(settings).toEqual({ skillOverrides: { loop: 'name-only', ship: 'user-invocable-only' } });
     // Not known yet what it has: nothing is left out unsaid.
     expect(withHiddenSkills({}, stands, undefined).skills).toBe('all');
+  });
+
+  it('the first run in a new home already leaves out the texts of its own skills, and asks Claude Code for their names once', async () => {
+    vi.stubEnv('BELUGA_HOME', mkdtempSync(path.join(os.tmpdir(), 'new-home-')));
+    sdk.skills = ['ship', 'loop', 'workflow-authoring'];
+    const before = sdk.options.length;
+    const { agents } = search();
+    const runs = [await claudeOptions(agents.forRun(you('claude'))), await claudeOptions(agents.forRun(you('claude')))];
+    const [asked, ...rest] = sdk.options.slice(before);
+    expect(rest).toEqual(runs);
+    // The one that only says what it has: no server of yours, no hook, and no model.
+    expect(asked).toMatchObject({ mcpServers: {}, strictMcpConfig: true, persistSession: false, settings: { disableAllHooks: true }, env: { ANTHROPIC_BASE_URL: expect.stringContaining('http://127.0.0.1:') } });
+    for (const run of runs) {
+      expect(run.skills).toEqual(['workflow-authoring', 'hooked', 'project:hooked', 'loop']);
+      expect(run.settings).toEqual({ skillOverrides: { loop: 'name-only', ship: 'user-invocable-only' } });
+      expect(run.env?.ANTHROPIC_BASE_URL).toBe(process.env.ANTHROPIC_BASE_URL);
+    }
   });
 
   it('when Claude Code can’t say its connectors, it keeps reading every server itself', async () => {

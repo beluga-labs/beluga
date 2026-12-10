@@ -33,6 +33,7 @@ import { type RunTools, openRunTools } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
 import { rememberSkills, withHiddenServers, withHiddenSkills } from './native-copies.js';
+import { skillsOfClaude } from './skill-names.js';
 import { connectorShapes } from './connector-shapes.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
@@ -396,6 +397,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // mcp_servers lists Claude in Chrome as this session has it, and mcp_sign_in reconnects it here.
       const tooled: AgentRunInput = input.mcpTools ? { ...input, mcpTools: withChrome(input.mcpTools, { launch: browser, servers: () => q.mcpServerStatus(), reconnect: (name) => q.reconnectMcpServer(name), enable: (name) => q.toggleMcpServer(name, true) }) } : input;
       const tools = await openRunTools(tooled, bridge, shelf, cwd);
+      const itsSkills = tools.desk ? await skillsOfClaude(skills, { cwd, ...(opts.claudePath ? { claudePath: opts.claudePath } : {}), ...(launchEnv ? { env: launchEnv } : {}) }) : undefined;
       const { servers, ...hidden } = withHiddenServers(input.ownerMcp && !input.guest ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}, tools.desk?.stands);
       const failure = (end: RunEnd): RunFailedError => new RunFailedError(withSignInHint(classifyRun(end), launchEnv, inheritsDaemonEnv(input)));
       const options: Options = {
@@ -471,7 +473,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         },
         systemPrompt: { type: 'preset', preset: 'claude_code', append: runInstructions({ ...input, searches: tools.desk !== undefined }, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
         ...ownerSettings(input),
-        ...withHiddenSkills(skills, tools.desk?.stands),
+        ...withHiddenSkills(skills, tools.desk?.stands, itsSkills),
         ...((input.model ?? opts.model) ? { model: input.model ?? opts.model } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
         // Claude Code's own auto-compact follows Beluga's threshold (see shared/context-usage.ts), and zsh-compat.sh.

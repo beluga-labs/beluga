@@ -1,9 +1,8 @@
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { type McpServerStatus, query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { toolName } from '../../tool-kit.js';
 import { normalizeServer } from '../../../mcp-apps/domain/tool-name.js';
 import { claudeExecutable } from '../../claude-code.js';
+import { modelStandIn } from './model-stand-in.js';
 
 /**
  * What each tool of your claude.ai connectors does and takes. Claude Code lists only their names
@@ -25,7 +24,7 @@ const POLL_MS = 300;
 export function connectorShapes(claudePath?: string): ReadShapes {
   return async (cwd, connected) => {
     const shapes = new Map<string, ToolShape>();
-    const server = standIn((tools) => {
+    const server = modelStandIn((tools) => {
       for (const t of tools) if (t.name?.startsWith('mcp__')) shapes.set(t.name, { ...(t.description ? { description: t.description } : {}), ...(t.input_schema ? { inputSchema: t.input_schema } : {}) });
     });
     const url = await server.url;
@@ -59,30 +58,3 @@ export function connectorShapes(claudePath?: string): ReadShapes {
 
 /** A tool's shape by its server and name, as Claude Code writes the name. */
 export const shapeOf = (shapes: ToolShapes | undefined, server: string, tool: string): ToolShape | undefined => shapes?.get(toolName(normalizeServer(server), normalizeServer(tool)));
-
-interface SentTool {
-  readonly name?: string;
-  readonly description?: string;
-  readonly input_schema?: Record<string, unknown>;
-}
-
-function standIn(read: (tools: readonly SentTool[]) => void): { readonly url: Promise<string>; close(): void } {
-  const server = http.createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
-      try {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { tools?: SentTool[] };
-        if (Array.isArray(body.tools)) read(body.tools);
-      } catch {
-        // Not a request for the model.
-      }
-      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Beluga only reads the tools.' } }));
-    });
-  });
-  const url = new Promise<string>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`));
-  });
-  return { url, close: () => (server.closeAllConnections(), void server.close()) };
-}

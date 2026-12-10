@@ -16,6 +16,7 @@ import type { AgentRunInput, RoomBridge, TerminalLaunch, TerminalSink } from '..
 import { TerminalShelf } from '../../view-tools.js';
 import { claudeShellSetup, zshCompatEnv } from './zsh-compat.js';
 import { withHiddenServers, withHiddenSkills } from './native-copies.js';
+import { skillsOfClaude } from './skill-names.js';
 import { ownerMcpServers } from './owner-mcp.js';
 import { holdSignIn } from './sign-in-env.js';
 import { claudePlansDir } from './plan-text.js';
@@ -148,7 +149,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   try {
     const stands = tools.desk?.stands;
     const { servers, strictMcpConfig } = withHiddenServers(stands?.connectors ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}, stands);
-    const { settings } = withHiddenSkills({}, stands);
+    const { settings } = withHiddenSkills({}, stands, stands ? await skillsOfClaude({}, { cwd, ...(opts.claudePath ? { claudePath: opts.claudePath } : {}), env: { ...process.env, ...input.env } }) : undefined);
     config = writeMcpConfig({ ...servers, ...mounted.servers }, opts.home);
     const { args: session, session: id, fresh } = sessionArgs(place.resume, Boolean(place.forkSession));
     const model = input.model ?? opts.model;

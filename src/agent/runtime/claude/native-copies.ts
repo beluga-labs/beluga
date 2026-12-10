@@ -26,8 +26,8 @@ export function withHiddenServers(own: Readonly<Record<string, McpServerConfig>>
 
 type SkillOptions = Pick<Options, 'plugins' | 'skills' | 'settings'>;
 
-/** `known`: every skill this Claude Code said it has. Undefined: not known yet, so none is taken off its list by being left out. */
-export function withHiddenSkills(options: Pick<Options, 'plugins' | 'skills'>, stands: StandsIn | undefined, known: readonly string[] | undefined = knownSkills()): SkillOptions {
+/** `known`: every skill this Claude Code said it has. Undefined: it couldn't say, so none is taken off its list by being left out. */
+export function withHiddenSkills(options: Pick<Options, 'plugins' | 'skills'>, stands: StandsIn | undefined, known: readonly string[] | undefined): SkillOptions {
   if (!stands) return options;
   const gone = new Set(stands.skills.claude);
   const kept = stands.keptSkills.claude.flatMap((name) => [name, `${PROJECT}${name}`]);
