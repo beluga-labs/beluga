@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
+import type { CallFor } from '../agent/types.js';
 import { type UsageUpdate, withUsage } from '../agent/usage.js';
 import type { SubscriptionDesk } from '../agent/runtime/subscribed.js';
 import type { Aside, Kept } from '../agent/runtime/subscription-home.js';
@@ -9,6 +10,7 @@ import { LIMIT_UNKNOWN_MS } from '../shared/auto-continue.js';
 import { modelName } from '../shared/agent-label.js';
 import type { RunFailure } from '../shared/run-failure.js';
 import {
+  type ChosenSubscription,
   MAIN_SUBSCRIPTION,
   SUBSCRIPTIONS_MAX,
   SUBSCRIPTION_RUNTIMES,
@@ -20,13 +22,17 @@ import {
   chosenSubscription,
   hasSubscriptions,
   picksWith,
+  projectSubscription,
   removeSubscription,
   renameSubscription,
   setDefaultSubscription,
+  setProjectSubscription,
   stateKey,
   subscriptionsFor,
 } from '../shared/subscriptions.js';
+import { chosenAgent } from './settings.js';
 import type { Store } from './store.js';
+import { projectOfFolder } from './telemetry-store.js';
 
 const AGENTS: Readonly<Record<SubscriptionRuntime, AgentRef>> = { claude: CLAUDE_AGENT, codex: { runtime: 'codex', label: 'Codex' } };
 
@@ -51,7 +57,7 @@ export interface SubscriptionsDeps {
   /** Saves them in settings (Session.setPrefs). */
   readonly setPrefs: (prefs: { readonly subscriptions?: SubscriptionSettings; readonly subscriptionPicks?: SubscriptionPicks }) => void;
   /** A worktree's or project chat's own pick, kept on its record beside its agent. */
-  readonly record: (id: string) => { readonly subscription?: string } | undefined;
+  readonly record: (id: string) => { readonly subscription?: string; readonly projectId?: string } | undefined;
   readonly setRecord: (id: string, subscription: string | undefined) => void;
   /** The default's usage, for your card: what friends and the phone read. */
   readonly card: (agent: AgentRef, update: UsageUpdate) => void;
@@ -113,14 +119,20 @@ export class Subscriptions implements SubscriptionDesk {
     return opened;
   }
 
-  /** New conversations, and those with no pick of their own, use it from their next message. */
+  /** New conversations, and those with no pick of their own or their project's, use it from their next message. */
   setDefault(runtime: SubscriptionRuntime, id: string): void {
     this.save(setDefaultSubscription(this.all, runtime, this.known(runtime, id)));
     this.showOnCard(runtime);
     this.showModels(runtime);
   }
 
-  /** One chat's own subscription from its next message (null: the default). */
+  /** What a project's chats with no pick of their own use, from their next message (null: not set, the default). */
+  setProject(runtime: SubscriptionRuntime, project: string, id?: string | null): void {
+    if (!this.deps.store.getState().projects.some((p) => p.id === project)) throw new Error('That project isn’t here any more.');
+    this.save(setProjectSubscription(this.all, runtime, project, id == null ? undefined : this.known(runtime, id)));
+  }
+
+  /** One chat's own subscription from its next message (null: its project's, else the default). */
   pick(channel: string, runtime: SubscriptionRuntime, id?: string | null): void {
     this.setPick(channel, id == null ? undefined : stateKey(runtime, this.known(runtime, id)));
   }
@@ -145,13 +157,13 @@ export class Subscriptions implements SubscriptionDesk {
       await this.callsEnd(key);
       if (!(await this.deps.signOut(runtime, this.env(runtime, id)))) throw new Error(`Couldn’t sign it out of ${AGENTS[runtime].label}, so it’s still here. Try again.`);
       this.told({ kept: this.deps.home.remove(runtime, id) });
-      const using = this.using(key);
+      const using = [...this.using(key), ...this.following(runtime, id)];
       this.save(removeSubscription(this.all, runtime, id));
       const { [key]: _gone, ...rest } = this.kept;
       this.deps.store.dispatch({ type: 'subscription_state', states: rest });
       for (const channel of using) {
         this.setPick(channel, undefined);
-        this.say(channel, `The ${AGENTS[runtime].label} subscription this chat used was removed: it goes on with your default one.`);
+        this.say(channel, `The ${AGENTS[runtime].label} subscription this chat used was removed: it goes on with ${this.choice(runtime, { channel }).from === 'project' ? 'its project’s' : 'your'} default one.`);
       }
       this.showOnCard(runtime);
       this.showModels(runtime);
@@ -171,8 +183,8 @@ export class Subscriptions implements SubscriptionDesk {
 
   // ---- what the runs ask and tell (SubscriptionDesk)
 
-  chosen(runtime: SubscriptionRuntime, channel?: string): string {
-    return chosenSubscription(this.all, runtime, channel === undefined ? undefined : this.picked(channel)).id;
+  chosen(runtime: SubscriptionRuntime, at: CallFor = {}): string {
+    return this.choice(runtime, at).id;
   }
 
   each(runtime: SubscriptionRuntime): readonly string[] {
@@ -261,7 +273,7 @@ export class Subscriptions implements SubscriptionDesk {
   }
 
   envIn(runtime: string, channel: string): SignInEnv | undefined {
-    return hasSubscriptions(runtime) ? this.signInEnv(runtime, this.chosen(runtime, channel)) : undefined;
+    return hasSubscriptions(runtime) ? this.signInEnv(runtime, this.chosen(runtime, { channel })) : undefined;
   }
 
   // ---- inside
@@ -337,6 +349,27 @@ export class Subscriptions implements SubscriptionDesk {
   private using(key: string): string[] {
     const worktrees = this.deps.store.getState().projects.flatMap((p) => p.workspaces.filter((w) => w.subscription === key).map((w) => `ws:${w.id}`));
     return [...worktrees, ...Object.entries(this.picks).filter(([, picked]) => picked === key).map(([channel]) => channel)];
+  }
+
+  /** The chats that run on it because their project's default is this one (archived ones aside). */
+  private following(runtime: SubscriptionRuntime, id: string): string[] {
+    const { projects, prefs } = this.deps.store.getState();
+    return projects
+      .filter((p) => projectSubscription(this.all, runtime, p.id) === id)
+      .flatMap((p) => p.workspaces.filter((w) => !w.archived && (w.agent ?? chosenAgent(prefs, p.name)).runtime === runtime).map((w) => `ws:${w.id}`))
+      .filter((channel) => this.choice(runtime, { channel }).from === 'project');
+  }
+
+  private choice(runtime: SubscriptionRuntime, { channel, project, dir }: CallFor): ChosenSubscription {
+    const ws = channel?.startsWith('ws:') ? this.deps.record(channel.slice(3)) : undefined;
+    const at = ws?.projectId ?? project ?? (dir === undefined ? undefined : this.projectAt(dir));
+    return chosenSubscription(this.all, runtime, { picked: channel === undefined ? undefined : this.picked(channel), project: at });
+  }
+
+  private projectAt(dir: string): string | undefined {
+    const { projects } = this.deps.store.getState();
+    const root = projectOfFolder(projects, dir);
+    return projects.find((p) => p.root === root)?.id;
   }
 
   /** The card after the default changed: the new one's numbers, with nothing left of the other's. */

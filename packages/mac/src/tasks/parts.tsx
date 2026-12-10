@@ -23,7 +23,7 @@ import { sameDeep } from '../lib/stable.js';
 import { askAboutTask } from '../network/chat-model.js';
 import { draftIn } from '../network/NetComposer.js';
 import { IssueMark } from '../issues/task-bits.js';
-import { useStartWith } from '../components/agent-options.js';
+import { useStartWithIn } from '../components/agent-options.js';
 import { type StartMode, canPlanTasks, startModes } from './use-task-start.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { agentName } from '@beluga/shared/agent-label.js';
@@ -302,7 +302,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   const projects = useApp((s) => s.projects);
   const team = useApp((s) => s.team);
   const friends = useApp((s) => s.network.friends);
-  const startWith = useStartWith();
+  const startWith = useStartWithIn();
   const mine = useMyAgent();
   const plans = useApp((s) => s.plans.plans);
   /** Its own agent, else its plan's (BLG-497); none: yours. */
@@ -312,7 +312,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   /** Start with ▸ (BLG-506): every agent and model, this start only; "your agent" over its own is yours by name. */
   const startWithMenu = (issue: Issue): ActionItem => {
     const own = ownAgent(issue);
-    return { label: 'Start with', icon: 'play', submenu: startWith(own, (a) => startIt(issue, a ?? (own ? mine : undefined)), ''), onSelect: () => undefined };
+    return { label: 'Start with', icon: 'play', submenu: startWith(issue.projectId)(own, (a) => startIt(issue, a ?? (own ? mine : undefined)), ''), onSelect: () => undefined };
   };
   const sharedWith = useSharedWith();
   /** Your chat with a teammate, the task in the box (BLG-263: you ask, nothing is given to their Claude). */

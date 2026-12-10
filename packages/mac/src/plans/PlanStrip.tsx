@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { planForHome, planTitle, planTaskOfIssue, reviewState } from '@beluga/core/plans/model.js';
+import { planForHome, planSubscriptionProject, planTitle, planTaskOfIssue, reviewState } from '@beluga/core/plans/model.js';
 import { issueForWorkspace } from '@beluga/core/board/model.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Tip } from '../components/ui.js';
@@ -26,7 +26,7 @@ export function PlanStrip({ workspaceId }: { workspaceId: string }) {
   const part = useMemo(() => (issueId && !home ? planTaskOfIssue(plans, issueId) : undefined), [plans, issueId, home]);
   const view = usePlanView(home ?? part?.plan);
   const { api, act, open } = usePlanActions();
-  const startWith = useStartWith();
+  const startWith = useStartWith(planSubscriptionProject(home));
   const done = usePlanDone(home);
   const projectName = useProjectName();
   const beside = usePlanBeside();

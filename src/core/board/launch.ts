@@ -150,7 +150,7 @@ export function launchBoard(host: BoardHost): () => void {
     stopRun: (channel) => void session.host.stopRun(channel),
     // A milestone check you passed past: its run stops, so nothing the plan asks next waits behind it.
     cancel: (requestId) => void session.host.cancelRun(requestId, 'Stopped by Beluga: the milestone was passed without this check'),
-    titlePlan: (goal) => session.titlePlan(goal),
+    titlePlan: (goal, project) => session.titlePlan(goal, project),
     takesTools: (runtime) => session.takesTools(runtime),
     // A new project for a plan's work, when asked for (BLG-37): in your code folder (the demo's: its own temporary one).
     ...(session.workspaces
@@ -185,7 +185,7 @@ export function launchBoard(host: BoardHost): () => void {
   const standIn = new AutopilotStandIn({
     store,
     selfId: () => session.selfId,
-    ask: ({ prompt, system, plan }) => session.standIn({ prompt, system }, plan ? roleAgent(plan, 'planner') : undefined),
+    ask: ({ prompt, system, plan, channel }) => session.standIn({ prompt, system }, plan ? roleAgent(plan, 'planner') : undefined, { channel }),
     answerQuestion: (qid, answer) => session.questions.answer(qid, answer),
     answerApproval: (id, answer) => void session.answerApproval(answer, id),
     approvePlan: (planId) => void planWork.approve(planId),

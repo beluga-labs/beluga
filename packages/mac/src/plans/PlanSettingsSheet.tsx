@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AUTONOMY_INFO, type Autonomy, TESTS_AT, TESTS_AT_INFO, type TestsAt } from '@beluga/core/plans/model.js';
+import { AUTONOMY_INFO, type Autonomy, TESTS_AT, TESTS_AT_INFO, type TestsAt, planSubscriptionProject } from '@beluga/core/plans/model.js';
 import { FormSheet, Popup } from '../components/FormSheet.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { useMyAgent } from '../lib/agent-words.js';
@@ -99,7 +99,7 @@ export function PlanSettingsSheet({ planId, close }: { planId: string; close: ()
           <p className={p.newPlanHint}>{AUTONOMY_INFO[mode].hint}.</p>
         )}
         <div className={p.newPlanLabel}>Agents</div>
-        <AgentRoles value={picks} onChange={setPicks} />
+        <AgentRoles project={planSubscriptionProject(plan)} value={picks} onChange={setPicks} />
         {kept ? (
           <p className={p.newPlanHint} role="status">
             {kept}

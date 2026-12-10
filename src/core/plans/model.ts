@@ -748,6 +748,12 @@ export const planProjects = (plan: Pick<Plan, 'body' | 'along'>): string[] => un
 export const planPlaces = (plan: Pick<Plan, 'body' | 'draft' | 'along' | 'defaultProject'>): string[] =>
   unique([plan.defaultProject, ...planProjects(plan), ...[...allTasks(plan.draft), ...allTasks(plan.body)].map((t) => t.task.project)]);
 
+/** The project whose default subscription a plan-wide agent pick starts from: the one it has to do with, none when there are several. */
+export function planSubscriptionProject(plan: Pick<Plan, 'body' | 'draft' | 'along' | 'defaultProject'> | undefined): string | undefined {
+  const projects = plan ? planPlaces(plan) : [];
+  return projects.length === 1 ? projects[0] : undefined;
+}
+
 /**
  * One project to file something under that is the whole plan's and no repo's (its epics, a
  * conversation that reviews it): its chat's when the plan works there, else the first it works in.

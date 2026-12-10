@@ -17,7 +17,7 @@ export interface PickerState extends SubscribedState {
   /** Claude Code's own models (the 'claude' runtime's). */
   readonly models: readonly RuntimeModel[];
   readonly prefs: SubscribedState['prefs'] & { readonly model?: string };
-  readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly agent?: AgentRef; readonly model?: string; readonly subscription?: string }> }>;
+  readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly agent?: AgentRef; readonly model?: string; readonly subscription?: string; readonly projectId?: string }> }>;
 }
 
 export interface PickerModel extends RuntimeModel {
@@ -87,13 +87,13 @@ function modelsOf(state: PickerState, r: RuntimeChoice, at: RunsFor): readonly R
   return r.id === DEFAULT_RUNTIME ? state.models : (r.models ?? [{ value: '', label: 'Default', description: `${r.label}'s choice` }]);
 }
 
-/** `draft`: a new worktree's own pick, before it exists (the New Worktree box). */
-export function agentPicker(state: PickerState, channel: string, defaultRuntime = DEFAULT_RUNTIME, draft?: AgentRef): AgentPicker {
+/** `draft`: a new worktree's own pick, before it exists (the New Worktree box); `project`: where it'll be. */
+export function agentPicker(state: PickerState, channel: string, defaultRuntime = DEFAULT_RUNTIME, draft?: AgentRef, project?: string): AgentPicker {
   const conversation = channel === 'room' || channel === 'draft' ? undefined : channel;
   const ws = conversation ? workspaceOf(state, conversation) : undefined;
   const pinned = ws?.agent ?? (conversation ? undefined : draft);
   const runtime = pinned?.runtime ?? defaultRuntime;
-  const model = modelRunIn(state, { channel }, runtime, (ws ? ws.model : draft?.model) ?? (runtime === defaultRuntime ? state.prefs.model : undefined) ?? '');
+  const model = modelRunIn(state, { channel, project }, runtime, (ws ? ws.model : draft?.model) ?? (runtime === defaultRuntime ? state.prefs.model : undefined) ?? '');
   const order = [...state.runtimes].sort((a, b) => Number(b.id === defaultRuntime) - Number(a.id === defaultRuntime));
   const groups = order.map((r): PickerGroup => ({
     runtime: r.id,
@@ -102,7 +102,7 @@ export function agentPicker(state: PickerState, channel: string, defaultRuntime 
     ...(r.why ? { why: r.why } : {}),
     isDefault: r.id === defaultRuntime,
     current: r.id === runtime,
-    models: modelsOf(state, r, { channel }).map((m) => ({ ...m, on: r.id === runtime && m.value === model })),
+    models: modelsOf(state, r, { channel, project }).map((m) => ({ ...m, on: r.id === runtime && m.value === model })),
   }));
   const group = groups.find((g) => g.current);
   const picked = group?.models.find((m) => m.on);

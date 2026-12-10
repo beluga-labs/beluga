@@ -112,7 +112,7 @@ function TaskRow({ plan, t, k, mark, selected, onSelect, canStart, quietAgent, s
   const now = useCardClock(t.pulse?.kind === 'working' || t.pulse?.kind === 'command');
   const info = taskWords(t, now);
   const others = (body?.milestones ?? []).filter((m) => m.id !== t.milestoneId);
-  const startWith = useStartWith();
+  const startWith = useStartWith(t.task.project);
   const mine = useMyAgent();
   // Its own agent, else the plan's: who Start uses. Start with ▸ (BLG-506): another, this start only.
   const own = t.issue?.agent ?? plan.agent;

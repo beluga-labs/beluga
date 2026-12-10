@@ -380,6 +380,13 @@ describe('the views of a known Mac', () => {
     expect(JSON.stringify([view, viewOf(on, ctx, 'home')])).not.toMatch(/Secret Client|sub-aaaaaaaa|Max 20x/);
   });
 
+  it('a plan’s and a task’s agents are picked from what its project’s subscription has', () => {
+    const on = { ...state, prefs: { ...state.prefs, subscriptions: { claude: { extra: [{ id: 'sub-aaaaaaaa', name: 'Secret Client' }], projects: { p1: 'sub-aaaaaaaa' } } } }, subscriptionState: { 'claude:sub-aaaaaaaa': { models: [{ value: '', label: 'Only Theirs', description: '' }] } } };
+    const agents = [PlanView.parse(viewOf(on, ctx, 'plan:pl_auth')).agents, TaskPageView.parse(viewOf(on, ctx, 'task:i1')).agents].filter((a) => a !== undefined);
+    expect(agents.length).toBeGreaterThan(0);
+    for (const a of agents) expect(a.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
+  });
+
   it("a conversation of yours carries its agent picker (1.32), runtimes as groups", () => {
     const w1 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w1'));
     expect(w1.agent?.runtime).toBe('claude');

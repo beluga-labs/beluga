@@ -643,14 +643,24 @@ export interface TerminalLaunch {
   close(): void;
 }
 
+/** What a call that isn't a conversation's turn is made for: it runs on that one's subscription (none: the provider's default). */
+export interface CallFor {
+  /** A conversation: its own pick, else its project's default. */
+  readonly channel?: string;
+  /** A project's id. */
+  readonly project?: string;
+  /** A folder: the project it is in. */
+  readonly dir?: string;
+}
+
 export interface AgentBackend {
   run(input: AgentRunInput): Promise<string>;
   /** The agent's own terminal app on `input.place`'s conversation, with Beluga's tools and rules (BLG-534). */
   terminal?(input: AgentRunInput, sink: TerminalSink): Promise<TerminalLaunch>;
   /** Fetch current plan usage without running a turn, when supported. */
   refreshUsage?(): Promise<PlanUsage | undefined>;
-  /** The backend `channel` runs on, where a provider has several subscriptions (runtime/subscribed.ts): an MCP sign-in from a chat is its subscription's. */
-  forChannel?(channel: string): AgentBackend;
+  /** The backend for calls made for a conversation or a project, where a provider has several subscriptions (runtime/subscribed.ts). */
+  forCall?(at: CallFor): AgentBackend;
   /** A short worktree name for a task (a small model names it), following your rule for names when given. */
   nameTask?(prompt: string, rule?: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */

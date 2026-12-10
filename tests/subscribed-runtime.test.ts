@@ -22,7 +22,7 @@ function world(settings: SubscriptionSettings, turns: Record<string, Turn | Turn
   const well: string[] = [];
   let made = 0;
   const desk: SubscriptionDesk = {
-    chosen: (rt, channel) => chosenSubscription(settings, rt, channel ? picked.get(channel) : undefined).id,
+    chosen: (rt, { channel } = {}) => chosenSubscription(settings, rt, channel ? { picked: picked.get(channel) } : {}).id,
     each: (rt) => [MAIN_SUBSCRIPTION, ...(settings.claude?.extra ?? []).map((s) => s.id)].filter(() => rt === 'claude'),
     several: () => (settings.claude?.extra ?? []).length > 0,
     models: () => undefined,
@@ -106,7 +106,7 @@ describe('which subscription runs', () => {
     expect(await backend.btw!({} as never)).toBe(WORK);
     expect(await backend.nameTask!('x')).toBe(WORK);
     expect(await backend.mcpServers!([])).toEqual([{ name: WORK }]);
-    expect(await backend.forChannel!('ws:a').mcpServers!([])).toEqual([{ name: CLIENT }]);
+    expect(await backend.forCall!({ channel: 'ws:a' }).mcpServers!([])).toEqual([{ name: CLIENT }]);
     expect(await w.runtime.complete({ prompt: '', system: '', cwd: '/' })).toBe(WORK);
   });
 
@@ -170,8 +170,8 @@ describe('before a subscription is used', () => {
     w.picked.set('ws:a', stateKey('claude', WORK));
     await w.backend.run(w.input());
     await w.backend.terminal!(w.input(), {} as never);
-    await w.backend.forChannel!('ws:a').mcpServers!([]);
-    w.backend.forChannel!('ws:a').mcpSigningIn!('x');
+    await w.backend.forCall!({ channel: 'ws:a' }).mcpServers!([]);
+    w.backend.forCall!({ channel: 'ws:a' }).mcpSigningIn!('x');
     expect(order).toEqual([`ready ${WORK}`, 'run', `ready ${WORK}`, `ready ${WORK}`]);
   });
 });

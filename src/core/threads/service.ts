@@ -7,7 +7,7 @@ import { limitStops } from '../auto-continue.js';
 import { LOCAL_RUNTIME } from '../../shared/local-endpoints.js';
 import { decodeFailure } from '../../shared/run-failure.js';
 import type { Effort } from '../../shared/settings-schema.js';
-import { subscribedModels } from '../../shared/subscriptions.js';
+import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
 import { type ThreadRecord, type ThreadState } from '../../shared/threads.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
@@ -185,9 +185,9 @@ export class ThreadService {
 
   private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
     const from = this.parentOf(parent);
-    const agent = input.agent ? this.resolveAgent(parent, input.agent.runtime, input.agent.model, input.agent.effort) : undefined;
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
+    const agent = input.agent ? this.resolveAgent({ channel: parent, project: where.projectId }, input.agent.runtime, input.agent.model, input.agent.effort) : undefined;
     this.checkLimits(from.root, from.depth + 1);
     const requestId = randomUUID();
     const thread: ThreadRecord = {
@@ -233,14 +233,14 @@ export class ThreadService {
     return { title: ws.name, root: ws.thread?.root ?? channel, depth: ws.thread?.depth ?? 0, ws };
   }
 
-  private resolveAgent(parent: string, runtime: string, model?: string, effort?: Effort): AgentRef {
+  private resolveAgent(at: RunsFor, runtime: string, model?: string, effort?: Effort): AgentRef {
     const state = this.deps.store.getState();
     const available = state.runtimes.filter((r) => r.available).map((r) => r.id);
     const choice = state.runtimes.find((r) => r.id === runtime);
     if (!choice && state.runtimes.length) throw new Error(`There is no agent runtime "${runtime}". Use one of: ${available.join(', ')}.`);
     const agent: AgentRef = { runtime: runtime as AgentRef['runtime'], label: choice?.label ?? runtime, ...(model ? { model } : {}) };
     if (choice && !choice.available) throw new Error(`${choice.label} cannot run on ${THIS_COMPUTER}: ${choice.why ?? choice.fix ?? 'it is not set up'}. Use one of: ${available.join(', ')}.`);
-    const models = this.modelsOf(runtime, parent);
+    const models = this.modelsOf(runtime, at);
     const picked = models.find((m) => m.value === model);
     const usable = (): string => models.filter((m) => !m.why).map((m) => m.value).join(', ') || 'none now';
     // A local model has no default: its value names the endpoint it runs on.
@@ -253,10 +253,10 @@ export class ThreadService {
     return agent;
   }
 
-  /** A runtime's models: those of the subscription `parent` runs on (its threads follow it), its own list, or (Claude) the ones Claude Code gave. */
-  private modelsOf(runtime: string, parent: string): ReadonlyArray<{ readonly value: string; readonly why?: string; readonly efforts?: readonly string[] }> {
+  /** A runtime's models: those of the subscription it runs on there (a thread follows its parent's pick, else its project's), its own list, or (Claude) the ones Claude Code gave. */
+  private modelsOf(runtime: string, at: RunsFor): ReadonlyArray<{ readonly value: string; readonly why?: string; readonly efforts?: readonly string[] }> {
     const state = this.deps.store.getState();
-    const own = subscribedModels(state, { channel: parent }, runtime) ?? state.runtimes.find((r) => r.id === runtime)?.models;
+    const own = subscribedModels(state, at, runtime) ?? state.runtimes.find((r) => r.id === runtime)?.models;
     return own ?? (runtime === 'claude' ? state.models : []);
   }
 
@@ -313,7 +313,7 @@ export class ThreadService {
     const live = this.liveMap();
     return JSON.stringify({
       threads: subtree(this.nodes(), caller).map((n) => this.view(n, claimed.has(n.id), live.get(n.channel))),
-      agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id, caller).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
+      agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id, { channel: caller }).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
       ...(waited ? { waited } : {}),
     });
   }

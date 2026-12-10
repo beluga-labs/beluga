@@ -66,7 +66,7 @@ describe('your subscriptions', () => {
       throw new Error('no folder is needed');
     };
     const only = new Subscriptions({ ...w.deps, home: { env: never, remove: never } });
-    expect([only.chosen('claude', 'ws:a'), only.defaultEnv('claude'), only.envIn('codex', 'ws:a'), only.each('codex')]).toEqual(['main', undefined, undefined, ['main']]);
+    expect([only.chosen('claude', { channel: 'ws:a' }), only.defaultEnv('claude'), only.envIn('codex', 'ws:a'), only.each('codex')]).toEqual(['main', undefined, undefined, ['main']]);
     only.use('claude', 'main', 'chat')();
     only.usage('claude', 'main', { plan: 'max' });
     only.ended('claude', 'main');
@@ -92,7 +92,7 @@ describe('your subscriptions', () => {
     const id = await w.desk.add('claude', 'Work');
     expect(id).toMatch(/^sub-[0-9a-f]{8}$/);
     expect(w.ran).toEqual([{ what: 'sign in', runtime: 'claude', env: { DIR: `claude:${id}` } }]);
-    expect(w.desk.chosen('claude', 'ws:a')).toBe(MAIN_SUBSCRIPTION);
+    expect(w.desk.chosen('claude', { channel: 'ws:a' })).toBe(MAIN_SUBSCRIPTION);
     // Signing the first one in again: as always, nothing set.
     await w.desk.signIn('claude', MAIN_SUBSCRIPTION);
     expect(w.ran.at(-1)).toEqual({ what: 'sign in', runtime: 'claude', env: undefined });
@@ -103,9 +103,9 @@ describe('your subscriptions', () => {
     const id = await w.desk.add('claude', 'Work');
     w.desk.pick('ws:a', 'claude', id);
     w.desk.pick('mac:1', 'claude', id);
-    expect([w.desk.chosen('claude', 'ws:a'), w.desk.chosen('claude', 'ws:b'), w.desk.chosen('claude', 'mac:1'), w.desk.chosen('claude')]).toEqual([id, 'main', id, 'main']);
+    expect([w.desk.chosen('claude', { channel: 'ws:a' }), w.desk.chosen('claude', { channel: 'ws:b' }), w.desk.chosen('claude', { channel: 'mac:1' }), w.desk.chosen('claude')]).toEqual([id, 'main', id, 'main']);
     w.desk.pick('ws:a', 'claude', null);
-    expect(w.desk.chosen('claude', 'ws:a')).toBe('main');
+    expect(w.desk.chosen('claude', { channel: 'ws:a' })).toBe('main');
     expect(() => w.desk.pick('ws:a', 'claude', 'sub-99999999')).toThrow();
   });
 
@@ -118,7 +118,7 @@ describe('your subscriptions', () => {
     const saved = Settings.parse(JSON.parse(JSON.stringify({ subscriptions, subscriptionPicks })));
     const again = world();
     again.store.dispatch({ type: 'prefs', prefs: { subscriptions: saved.subscriptions, subscriptionPicks: saved.subscriptionPicks } });
-    expect([again.desk.chosen('claude', 'mac:1'), again.desk.chosen('claude', 'mac:2')]).toEqual([id, 'main']);
+    expect([again.desk.chosen('claude', { channel: 'mac:1' }), again.desk.chosen('claude', { channel: 'mac:2' })]).toEqual([id, 'main']);
     await again.desk.remove('claude', id);
     expect(again.store.getState().prefs.subscriptionPicks).toEqual({});
   });
@@ -129,7 +129,7 @@ describe('your subscriptions', () => {
     w.desk.pick('mac:1', 'claude', id);
     w.desk.followPick('ws:a', 'mac:1');
     w.desk.followPick('ws:b', 'mac:2');
-    expect([w.desk.chosen('claude', 'ws:a'), w.desk.chosen('claude', 'ws:b')]).toEqual([id, 'main']);
+    expect([w.desk.chosen('claude', { channel: 'ws:a' }), w.desk.chosen('claude', { channel: 'ws:b' })]).toEqual([id, 'main']);
   });
 
   it('removing one signs it out, and says so in the chats that used it', async () => {
@@ -140,7 +140,7 @@ describe('your subscriptions', () => {
     await w.desk.remove('claude', id);
     expect(w.ran.at(-1)).toMatchObject({ what: 'sign out', env: { DIR: `claude:${id}` } });
     expect(w.gone).toEqual([`claude:${id}`]);
-    expect(w.desk.chosen('claude', 'ws:a')).toBe('main');
+    expect(w.desk.chosen('claude', { channel: 'ws:a' })).toBe('main');
     expect(w.records.get('a')?.subscription).toBeUndefined();
     expect(w.lines('ws:a')).toHaveLength(1);
     expect(w.lines('ws:b')).toHaveLength(0);
@@ -160,7 +160,7 @@ describe('your subscriptions', () => {
     w.failSignOut();
     await expect(w.desk.remove('claude', id)).rejects.toThrow();
     expect(w.gone).toEqual([]);
-    expect(w.desk.chosen('claude', 'ws:a')).toBe(id);
+    expect(w.desk.chosen('claude', { channel: 'ws:a' })).toBe(id);
   });
 });
 
@@ -259,7 +259,7 @@ describe('what is known of each', () => {
     expect(w.store.getState().subscriptionState['claude:main']?.limitedUntil).toBeUndefined();
     expect(w.store.getState().subscriptionState[`claude:${id}`]?.limitedUntil).toBeDefined();
     // Nothing moved: what a chat runs on is your choice alone.
-    expect(w.desk.chosen('claude', 'ws:a')).toBe('main');
+    expect(w.desk.chosen('claude', { channel: 'ws:a' })).toBe('main');
   });
 
   it('whether it is signed in: one that isn’t is never asked for its usage', async () => {
