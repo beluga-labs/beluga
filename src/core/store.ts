@@ -371,6 +371,9 @@ export interface Prefs {
   readonly outsideEdits: 'ask' | 'never';
   readonly autoContinueOff: readonly string[];
   readonly autoContinueSkip: number;
+  /** Your subscriptions per agent provider (shared/subscriptions.ts): this computer's, changed only through core/subscriptions.ts. */
+  readonly subscriptions: Settings['subscriptions'];
+  readonly subscriptionPicks: Settings['subscriptionPicks'];
   /** How many conversations your Claude works in at once (see shared/run-slots.ts). */
   readonly parallelRuns: number;
   /** How tests, builds and type checks take turns on this computer (see shared/heavy-work.ts). */
@@ -838,6 +841,8 @@ export const DEFAULT_PREFS: Prefs = {
   outsideEdits: 'ask',
   autoContinueOff: [],
   autoContinueSkip: 0,
+  subscriptions: {},
+  subscriptionPicks: {},
   parallelRuns: PARALLEL_RUNS_DEFAULT,
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
@@ -1405,6 +1410,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'models':
     // Which agents run here and their models (BLG-462: dropped before, so Codex stayed greyed in the picker).
     case 'runtimes':
+    case 'subscription_state':
     case 'disk':
     case 'archiving':
     case 'pr':

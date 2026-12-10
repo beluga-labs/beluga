@@ -1616,7 +1616,7 @@ export class AgentHost {
       const callNotes = from === this.selfId ? this.deps.callNotes?.() : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
+      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forChannel?.(body.channel) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       const previewBrief = from === this.selfId && place && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // A plan's home conversation (a main folder's chat, often): the plan's tools.

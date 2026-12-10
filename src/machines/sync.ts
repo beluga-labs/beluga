@@ -96,6 +96,9 @@ export const LOCAL_SETTINGS = [
   'threadLimits',
   'autoContinueOff',
   'autoContinueSkip',
+  // A sign-in is made on one computer and stays there; its name is nobody else's business.
+  'subscriptions',
+  'subscriptionPicks',
   'autoCompactChosen',
   'policy',
   // Whether friends' requests may ask to edit outside this computer's shared folders (BLG-1244): its files, its call.

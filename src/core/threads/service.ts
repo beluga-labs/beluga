@@ -35,6 +35,8 @@ export interface ThreadServiceDeps {
   readonly newWorktree: (projectId: string, name: string, opts: { readonly base?: string; readonly agent?: AgentRef; readonly thread: ThreadRecord }) => Promise<Workspace | undefined>;
   readonly newChat: (projectId: string, title: string, opts: { readonly dir?: string; readonly thread: ThreadRecord }) => Promise<Workspace | undefined>;
   readonly setAgent: (id: string, agent: AgentRef) => void;
+  /** The subscription picked in the parent chat, for the thread too (a fork keeps its source's the same way). */
+  readonly followPick: (id: string, parent: string) => void;
   readonly setEffort: (id: string, effort: Effort) => void;
   /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
   readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string }) => void;
@@ -214,6 +216,7 @@ export class ThreadService {
       throw new Error(RUN_STOPPED);
     }
     if (agent && where.kind === 'read') this.deps.setAgent(child.id, agent);
+    this.deps.followPick(child.id, parent);
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });

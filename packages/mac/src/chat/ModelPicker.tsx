@@ -15,6 +15,8 @@ import { ModelList } from './ModelList.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import s from './picker.module.css';
 import { knownOr } from '@beluga/shared/known-or.js';
+import { type SubscriptionView, cantRun, subscriptionIn, subscriptionViews } from '../lib/subscriptions.js';
+import { hasSubscriptions } from '@beluga/shared/subscriptions.js';
 
 type Api = ReturnType<typeof useApi>;
 type Prefs = AppState['prefs'];
@@ -269,11 +271,60 @@ export function ModelPicker({ channel, draft, onDraft, agents = false }: { chann
                   ))}
                 </div>
               </div>
+              {conversation ? <SubscriptionPick channel={conversation} runtime={picker.runtime} /> : null}
             </>
           )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+/**
+ * Which of your subscriptions this conversation runs on, when its agent's provider has several
+ * (Settings › Agent › Subscriptions): what it follows first, then each one as a pick of its own.
+ */
+function SubscriptionPick({ channel, runtime }: { channel: string; runtime: string }) {
+  const api = useApi();
+  const prefs = useApp((st) => st.prefs);
+  const states = useApp((st) => st.subscriptionState);
+  const picked = useApp((st) => {
+    const { id, from } = subscriptionIn(st, channel, runtime);
+    return from === 'chat' ? id : undefined;
+  });
+  const list = subscriptionViews({ prefs, subscriptionState: states }, runtime);
+  const followed = list.find((sub) => sub.isDefault);
+  if (list.length < 2 || !followed || !hasSubscriptions(runtime)) return null;
+  const now = Date.now();
+  const pill = (sub: SubscriptionView, follows: boolean) => {
+    const on = follows ? !picked : sub.id === picked;
+    return (
+      <button
+        key={follows ? 'followed' : sub.id}
+        type="button"
+        role="radio"
+        aria-checked={on}
+        className={cx(s.sub, on && s.subOn)}
+        title={sub.state.signedIn === false ? 'Not signed in: Settings › Agent › Subscriptions' : cantRun(sub, now) ? 'At its usage limit' : undefined}
+        onClick={() => void api.subscriptions.pick(channel, runtime, follows ? null : sub.id)}
+      >
+        {follows ? 'Default: ' : ''}
+        <span translate="no">{sub.name}</span>
+        {cantRun(sub, now) ? <span className={s.subOff} aria-hidden /> : null}
+      </button>
+    );
+  };
+  return (
+    <div className={s.thinking}>
+      <div className={s.thinkingHead}>
+        <span className={s.thinkingLabel}>Subscription</span>
+        <span className={s.thinkingDetail}>{picked ? 'Picked for this chat' : 'Your default for this agent'}</span>
+      </div>
+      <div className={s.subs} role="radiogroup" aria-label="Subscription">
+        {pill(followed, true)}
+        {list.map((sub) => pill(sub, false))}
+      </div>
+    </div>
   );
 }
 

@@ -60,6 +60,10 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
       made.push(`chat:${projectId}:${o.dir ?? ''}`);
       return add(`t${++n}`, { name: title, kind: 'chat', path: o.dir ?? PROJECT.root, thread: o.thread, askOnly: true });
     },
+    followPick: (id, parent) => {
+      const subscription = chats.get(parent.slice(3))?.subscription;
+      if (subscription) chats.set(id, { ...chats.get(id)!, subscription });
+    },
     setAgent: (id, agent) => void chats.set(id, { ...chats.get(id)!, agent, ...(agent?.model ? { model: agent.model } : {}) }),
     setEffort: (id, effort) => void chats.set(id, { ...chats.get(id)!, ...(effort ? { effort } : {}) }),
     ask: (prompt, channel, id, o) => void asks.push({ prompt, channel, id, urgent: o.urgent, shown: o.shown }),
@@ -98,6 +102,14 @@ describe('thread_start', () => {
     expect(t.asks[0]!.shown).toBe('Fix the login test');
     expect(child.thread!.owed).toEqual([t.asks[0]!.id]);
     expect(child.thread!.by).toBe(t.asks[0]!.id);
+  });
+
+  it('a thread runs on the subscription picked in its parent chat, before its first message', async () => {
+    const t = setup();
+    t.add('root', { subscription: 'claude:sub-aaaaaaaa' });
+    const worktree = idOf(await t.tools().start({ task: 'one' }));
+    const read = idOf(await t.tools().start({ task: 'two', where: 'read' }));
+    expect([worktree, read].map((id) => t.chats.get(id)!.subscription)).toEqual(['claude:sub-aaaaaaaa', 'claude:sub-aaaaaaaa']);
   });
 
   it('a grandchild goes one deeper and keeps the root', async () => {

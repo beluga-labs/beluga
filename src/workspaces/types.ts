@@ -80,6 +80,8 @@ export interface WorkspaceRecord {
   readonly agent?: AgentRef;
   /** Switched quietly from this agent (its name, BLG-592): the recent conversation goes with your next message, then this clears. */
   readonly carryFrom?: string;
+  /** Which of your subscriptions of its agent's provider it runs on (a stateKey, shared/subscriptions.ts; unset: the default). */
+  readonly subscription?: string;
   /** Set on forks until their first run, so Claude branches the parent's conversation. */
   readonly forkFromSession?: string;
   readonly forkedFrom?: string;

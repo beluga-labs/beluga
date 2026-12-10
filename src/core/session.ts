@@ -20,6 +20,8 @@ import { observeRuntime } from '../telemetry/hook.js';
 import { sideCalls } from '../agent/side-calls.js';
 import type { ChatAnswerRequest } from './chat/claude-prompt.js';
 import { localRuntime } from '../agent/runtime/local.js';
+import { subscribedRuntime } from '../agent/runtime/subscribed.js';
+import type { Subscriptions } from './subscriptions.js';
 import { LOCAL_RUNTIME } from '../shared/local-endpoints.js';
 import type { LocalEndpoints } from './local-endpoints.js';
 import type { IncomingMessage, PeerClient } from '../net/peer-client.js';
@@ -251,6 +253,8 @@ export class Session {
   readonly env: EnvVars;
   /** Your local and bring-your-own endpoints (BLG-449), as they answer now. */
   readonly local: LocalEndpoints;
+  /** Several sign-ins per agent provider, and which one each conversation runs on. */
+  readonly subscriptions: Subscriptions;
   /** The agent's own terminal on a conversation (BLG-534). */
   readonly agentTerms?: import('./agent-term.js').AgentTerminals;
   private projectsTimer?: NodeJS.Timeout;
@@ -290,8 +294,9 @@ export class Session {
     this.diff = parts.diff;
     this.env = parts.env;
     this.local = parts.local;
+    this.subscriptions = parts.subscriptions;
     this.agentTerms = parts.agentTerms;
-    this.runtime = opts.createAgent ? undefined : opts.runtime?.runtimes(opts.runtime.agent);
+    this.runtime = opts.createAgent ? undefined : this.runtimeOf(opts.runtime?.agent);
     // The session layer runs a runtime only as its capabilities allow (the safety rule: see guard.ts).
     this.agent = opts.createAgent ? this.beside(opts.createAgent(this.bridge), opts.alsoRuntimes ?? []) : this.runtime && opts.runtime ? this.routed(this.runtime, opts.runtime) : undefined;
     this.attention = new AttentionRegistry(opts.store);
@@ -316,18 +321,24 @@ export class Session {
    */
   private readonly ownEnv = (cwd: string): Record<string, string> => this.env.envFor({ dir: cwd }, { claude: true });
 
+  /** A runtime of this Beluga, each conversation on its own subscription of that provider (agent/runtime/subscribed.ts). */
+  private runtimeOf(id?: RuntimeId): AgentRuntime | undefined {
+    const rt = this.opts.runtime?.runtimes(id);
+    return rt && subscribedRuntime(rt, this.subscriptions);
+  }
+
   /** Your default agent's backend, sending each turn whose place picked another runtime to that one's (agent/runtime/router.ts). */
   private routed(main: AgentRuntime, rt: NonNullable<SessionOptions['runtime']>): AgentBackend {
     // Each runtime's turns also reach usage statistics, when you chose to send them (src/telemetry/hook.ts).
     const make = (r: AgentRuntime): AgentBackend => observeRuntime(guardedBackend(r.create({ ...rt.options, bridge: this.bridge, ownEnv: this.ownEnv }), r.capabilities), r.id);
     // Every other runtime that has plan usage reports it too (Codex's windows on the usage tab).
-    const withUsage = [...KNOWN_RUNTIMES.map((r) => r.id), ...(rt.extra?.() ?? []).map((r) => r.id)].filter((id) => id !== main.id && rt.runtimes(id)?.capabilities.hasUsage);
+    const withUsage = [...KNOWN_RUNTIMES.map((r) => r.id), ...(rt.extra?.() ?? []).map((r) => r.id)].filter((id) => id !== main.id && this.runtimeOf(id)?.capabilities.hasUsage);
     return routedBackend(
       make(main),
       main.id,
       (id) => {
         // A local endpoint is Claude Code pointed elsewhere (BLG-449): it runs wherever Claude does.
-        const other = id === LOCAL_RUNTIME ? (rt.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : rt.runtimes(id);
+        const other = id === LOCAL_RUNTIME ? (rt.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : this.runtimeOf(id);
         return other ? make(other) : undefined;
       },
       withUsage,
@@ -347,7 +358,7 @@ export class Session {
     const made = this.otherBackends.get(runtime);
     if (made) return made;
     // A local endpoint is Claude Code pointed elsewhere (BLG-449), as in routed(): it runs wherever Claude does.
-    const rt = runtime === LOCAL_RUNTIME ? (this.opts.runtime?.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : this.opts.runtime?.runtimes(runtime);
+    const rt = runtime === LOCAL_RUNTIME ? (this.opts.runtime?.runtimes('claude') ? localRuntime((v) => this.local.resolve(v)) : undefined) : this.runtimeOf(runtime);
     if (!rt || !this.opts.runtime) return undefined;
     const backend = observeRuntime(guardedBackend(rt.create({ ...this.opts.runtime.options, bridge: this.bridge, ownEnv: this.ownEnv }), rt.capabilities), rt.id);
     this.otherBackends.set(runtime, backend);
@@ -437,6 +448,7 @@ export class Session {
     await this.opts.shares.close();
     clearInterval(this.usageTimer);
     this.usageCheck.stop();
+    this.subscriptions.stop();
     this.powerSaver?.stop();
     clearInterval(this.workspaceTimer);
     this.workspaces?.stop();
@@ -955,7 +967,7 @@ export class Session {
     const claude = (): AgentBackend | undefined => (this.runtime?.id === CLAUDE_AGENT.runtime ? this.agent : this.backendFor(CLAUDE_AGENT.runtime));
     if (agent.runtime === CLAUDE_AGENT.runtime) return { claude };
     if (agent.runtime === LOCAL_RUNTIME) return { claude: async () => ((await this.claudeSignedIn()) ? claude() : undefined) };
-    const own = rt.runtimes(agent.runtime);
+    const own = this.runtimeOf(agent.runtime);
     if (!own) return { claude };
     // Claude's aliases ('haiku': quick) are the runtime's to map (Codex: its small model, else its default).
     return { own: { complete: own.complete, cwd: this.opts.agentCwd, ...(agent.model ? { model: agent.model } : {}) }, claude };
@@ -963,7 +975,7 @@ export class Session {
 
   /** Claude's runtime is here and, when it can say, signed in (asked again after a minute). */
   private claudeSignedIn(): Promise<boolean> {
-    const claude = this.opts.runtime?.runtimes(CLAUDE_AGENT.runtime);
+    const claude = this.runtimeOf(CLAUDE_AGENT.runtime);
     if (!claude) return Promise.resolve(false);
     if (!claude.status) return Promise.resolve(true);
     if (!this.claudeReadyAt || Date.now() - this.claudeReadyAt.at > 60_000) {

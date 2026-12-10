@@ -36,6 +36,7 @@ const MCP_APP = 'An MCP App is drawn in a window\'s frame: an agent has no frame
 const SAVE_PANEL = 'It writes a file where a person chose in the Save panel.';
 const COMPUTERS = 'It manages your other computers, or moves work between them: a person does that from the app.';
 const TEAM_ENV = 'Sending a project\'s secrets to a teammate, or taking theirs, is a person\'s answer (BLG-1071).';
+const SUBSCRIPTIONS = 'Which of your accounts pays for a run, and what they are called, is yours alone.';
 const NO_TOOL = 'No tool reaches it yet: a tool for it comes with its own decision.';
 
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
@@ -321,6 +322,13 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'chrome.access': { refused: 'What may use your Chrome is your own choice, made in Beluga itself.' },
   'chrome.revoke': { refused: 'What may use your Chrome is your own choice, made in Beluga itself.' },
   'chrome.clearLog': { refused: 'What may use your Chrome is your own choice, made in Beluga itself.' },
+  'subscriptions.add': { refused: SUBSCRIPTIONS },
+  'subscriptions.rename': { refused: SUBSCRIPTIONS },
+  'subscriptions.signIn': { refused: SUBSCRIPTIONS },
+  'subscriptions.setDefault': { refused: SUBSCRIPTIONS },
+  'subscriptions.remove': { refused: SUBSCRIPTIONS },
+  'subscriptions.pick': { refused: SUBSCRIPTIONS },
+  'subscriptions.check': { refused: SUBSCRIPTIONS },
   'telemetry.exclude': { refused: 'Usage statistics are your own choice, made in Beluga itself.' },
   'telemetry.mark': { refused: 'Only Beluga\'s own screens report these.' },
   'telemetry.installId': { refused: 'Usage statistics are your own choice, made in Beluga itself.' },

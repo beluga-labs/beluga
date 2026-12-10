@@ -1,0 +1,121 @@
+import { z } from 'zod';
+import type { ProviderUsage } from '../protocol.js';
+
+/**
+ * Several subscriptions (sign-ins) for one agent provider on one computer: a work Claude account
+ * and a personal one. The sign-in you already have is the first (`main`): it lives where the
+ * provider keeps it and Beluga never touches it. Each other one has a folder of its own
+ * (agent/runtime/subscription-home.ts) that shares everything but the sign-in.
+ *
+ * One is the default per provider, and a conversation can pick another. Names are private: they
+ * stay in this computer's settings and on your own screens, never sent to friends, the phone or a log.
+ * Browser-safe.
+ */
+
+/** The providers that can hold more than one; another is added here, in subscription-home.ts and in registry.ts. */
+export const SUBSCRIPTION_RUNTIMES = ['claude', 'codex'] as const;
+export type SubscriptionRuntime = (typeof SUBSCRIPTION_RUNTIMES)[number];
+export const hasSubscriptions = (runtime: string): runtime is SubscriptionRuntime => (SUBSCRIPTION_RUNTIMES as readonly string[]).includes(runtime);
+
+/** The sign-in the provider had before Beluga knew of others. */
+export const MAIN_SUBSCRIPTION = 'main';
+const MAIN_NAME = 'Main';
+/** What to do about an added one that isn't signed in: the provider's own command would sign in the first. */
+export const SUBSCRIPTION_SIGN_IN = 'Sign in to this subscription in Settings › Agent › Subscriptions';
+export const SUBSCRIPTION_NAME_MAX = 40;
+/** At most this many more than the first, per provider. */
+export const SUBSCRIPTIONS_MAX = 10;
+
+/** An added one's id: also its folder's name. */
+const ADDED_ID = /^sub-[0-9a-f]{8}$/;
+export const SubscriptionId = z.union([z.literal(MAIN_SUBSCRIPTION), z.string().regex(ADDED_ID)]);
+export const SubscriptionName = z.string().trim().min(1).max(SUBSCRIPTION_NAME_MAX);
+
+const AddedSubscription = z.object({ id: z.string().regex(ADDED_ID), name: SubscriptionName });
+/** One entry written badly costs only itself: the others keep their folders and sign-ins. */
+const ProviderSubscriptions = z.object({
+  /** The first one's name, when you gave it one. */
+  mainName: SubscriptionName.optional().catch(undefined),
+  extra: z.preprocess((list) => (Array.isArray(list) ? list.filter((s) => AddedSubscription.safeParse(s).success).slice(0, SUBSCRIPTIONS_MAX) : []), z.array(AddedSubscription)),
+  /** Which one new conversations use; unset: the first. */
+  default: SubscriptionId.optional().catch(undefined),
+});
+type ProviderSubscriptions = z.infer<typeof ProviderSubscriptions>;
+
+/** What settings.json keeps, by provider. */
+export const SubscriptionSettings = z.object({ claude: ProviderSubscriptions.optional().catch(undefined), codex: ProviderSubscriptions.optional().catch(undefined) });
+export type SubscriptionSettings = z.infer<typeof SubscriptionSettings>;
+
+export interface Subscription {
+  readonly id: string;
+  readonly name: string;
+  readonly isDefault: boolean;
+}
+
+/** A provider's subscriptions as Settings lists them: the first, then the others in the order you added them. */
+export function subscriptionsFor(all: SubscriptionSettings, runtime: string): Subscription[] {
+  if (!hasSubscriptions(runtime)) return [];
+  const own = all[runtime];
+  const list = [{ id: MAIN_SUBSCRIPTION, name: own?.mainName ?? MAIN_NAME }, ...(own?.extra ?? [])];
+  const def = list.some((s) => s.id === own?.default) ? own?.default : MAIN_SUBSCRIPTION;
+  return list.map((s) => ({ ...s, isDefault: s.id === def }));
+}
+
+/** The one a conversation runs on, and whose choice that is. */
+export interface ChosenSubscription {
+  readonly id: string;
+  readonly from: 'chat' | 'default';
+}
+
+/** Its own pick (a stateKey) while that is there and this provider's, else the provider's default. */
+export function chosenSubscription(all: SubscriptionSettings, runtime: string, picked?: string): ChosenSubscription {
+  const list = subscriptionsFor(all, runtime);
+  const own = list.find((s) => stateKey(runtime, s.id) === picked);
+  return own ? { id: own.id, from: 'chat' } : { id: list.find((s) => s.isDefault)?.id ?? MAIN_SUBSCRIPTION, from: 'default' };
+}
+
+/**
+ * The subscription picked in each chat with no record of its own (Your Mac's, Sentinel's, the
+ * room), by channel: a stateKey. Kept in settings like the subscriptions themselves, so a
+ * restart never moves a chat to another one. The newest last, at most PICKS_MAX.
+ */
+export type SubscriptionPicks = Readonly<Record<string, string>>;
+const PICKS_MAX = 500;
+const PICK = /^[a-z]+:(main|sub-[0-9a-f]{8})$/;
+/** As settings.json has them: one that isn't a pick costs only itself. */
+export const readPicks = (x: unknown): SubscriptionPicks => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).filter((e): e is [string, string] => typeof e[1] === 'string' && PICK.test(e[1]))) : {});
+
+/** Them with one chat's changed (undefined: it follows the default again). */
+export function picksWith(picks: SubscriptionPicks, channel: string, key: string | undefined): SubscriptionPicks {
+  const { [channel]: _had, ...rest } = picks;
+  return Object.fromEntries([...Object.entries(rest), ...(key ? [[channel, key] as const] : [])].slice(-PICKS_MAX));
+}
+
+const change = (all: SubscriptionSettings, runtime: SubscriptionRuntime, patch: (own: ProviderSubscriptions) => ProviderSubscriptions): SubscriptionSettings => ({ ...all, [runtime]: patch(all[runtime] ?? { extra: [] }) });
+
+export const addSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string, name: string): SubscriptionSettings =>
+  change(all, runtime, (own) => ({ ...own, extra: [...own.extra, { id, name: name.trim() }] }));
+
+export const renameSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string, name: string): SubscriptionSettings =>
+  change(all, runtime, (own) => (id === MAIN_SUBSCRIPTION ? { ...own, mainName: name.trim() } : { ...own, extra: own.extra.map((s) => (s.id === id ? { ...s, name: name.trim() } : s)) }));
+
+export const setDefaultSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string): SubscriptionSettings => change(all, runtime, (own) => ({ ...own, default: id }));
+
+/** Without one you added (the first is never removed); the default goes back to the first when it was this one. */
+export function removeSubscription(all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string): SubscriptionSettings {
+  if (!all[runtime]?.extra.some((s) => s.id === id)) return all;
+  return change(all, runtime, ({ default: def, ...own }) => ({ ...own, extra: own.extra.filter((s) => s.id !== id), ...(def && def !== id ? { default: def } : {}) }));
+}
+
+/** What's known of one now, kept by `stateKey` in the app's state (never saved, never sent to friends or the phone). */
+export interface SubscriptionState {
+  /** As its provider's CLI last said; unset: not asked yet. */
+  readonly signedIn?: boolean;
+  /** What its plan has used. */
+  readonly usage?: Omit<ProviderUsage, 'agent'>;
+  /** A run was refused at its limit: until then, as it said. */
+  readonly limitedUntil?: number;
+}
+
+/** One of them among every provider's: `main` is each one's first. */
+export const stateKey = (runtime: string, id: string): string => `${runtime}:${id}`;

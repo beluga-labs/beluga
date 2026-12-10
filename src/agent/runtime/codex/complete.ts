@@ -1,6 +1,6 @@
 import { ToolHost } from '../../tool-host.js';
 import { CompletionError, type CompletionRequest } from '../types.js';
-import { type CodexConnect, spawnAppServer } from './app-server.js';
+import { type CodexConnect, connectOn, spawnAppServer } from './app-server.js';
 import type { Model, ThreadItem, ThreadStartResponse, Turn } from './protocol.js';
 import { RUN_FEATURES_OFF, mcpConfig, pickCodexModel } from './runner.js';
 import { sideCallConfinement } from './sandbox.js';
@@ -30,7 +30,7 @@ export function sideCallGate(req: Pick<CompletionRequest, 'vetTool' | 'allowedTo
 export async function codexComplete(req: CompletionRequest, deps: { readonly connect?: CodexConnect; readonly bin?: string; readonly toolHost?: ToolHost } = {}): Promise<string> {
   if (req.signal?.aborted) throw new Error('aborted');
   const mounted = req.suites ? await (deps.toolHost ?? (host ??= new ToolHost())).mount(req.suites, async (name, input) => sideCallGate(req, name, input)) : undefined;
-  const conn = await (deps.connect ?? spawnAppServer)({ cwd: req.cwd, ...(deps.bin ? { bin: deps.bin } : {}) });
+  const conn = await connectOn(deps.connect ?? spawnAppServer, req.signInEnv)({ cwd: req.cwd, ...(deps.bin ? { bin: deps.bin } : {}) });
   const stop = (): void => void conn.proc.kill();
   req.signal?.addEventListener('abort', stop, { once: true });
   try {
