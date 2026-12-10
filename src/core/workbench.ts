@@ -19,7 +19,9 @@ import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
 import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
-import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
+import { failedRunIds, prOnOriginal, prsWithoutGh, runningRunIds } from './branch-state.js';
+import { azureRepoOf } from '../workspaces/azure.js';
+import { azureRequeueFailed } from '../workspaces/azure-api.js';
 import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
 import { isVenv, leaveOut } from '../workspaces/clone-tree.js';
 import { reuseBanner, setupAfterReuse } from '../workspaces/setup-clone.js';
@@ -117,6 +119,8 @@ export interface WorkbenchDeps {
   /** Cancel a workflow run still going (tests stand in for gh). */
   readonly cancelRun?: typeof cancelRun;
   readonly disableAutoMerge?: (dir: string, number: number) => Promise<void>;
+  /** Run an Azure DevOps pull request's failed build policies again → how many (injected in tests). */
+  readonly requeueAzureChecks?: (dir: string, number: number) => Promise<number>;
   /** Where a branch was last pushed to (its remote-tracking ref), to notice pushes. */
   readonly remoteRef?: (dir: string, branch: string) => string | undefined;
   /** The clock (injected in tests). */
@@ -417,7 +421,7 @@ export class Workbench {
     this.unwatchFonts = (this.deps.watchFonts ?? watchFontDirs)(() => this.refreshFonts(true));
     void (this.deps.hasGh ?? hasGh)().then((ok) => {
       this.deps.store.dispatch({ type: 'gh', ok });
-      // Without gh, cnb.cool projects' pull requests are still looked at (its OpenAPI, not gh).
+      // Without gh, cnb.cool and Azure DevOps projects' pull requests are still looked at (the host's API, not gh).
       void this.refreshPrs();
     });
     const runtimes = this.deps.listRuntimes?.();
@@ -529,7 +533,7 @@ export class Workbench {
   createPr(id: string, extra = '', opts: { readonly auto?: boolean } = {}): void {
     const ws = this.worktree(id);
     if (!ws?.branch) return;
-    // cnb.cool: Beluga opens it through cnb.cool's OpenAPI, titled from the commits (the agent's way uses gh).
+    // cnb.cool and Azure DevOps: Beluga opens it through the host's API, titled from the commits (the agent's way uses gh).
     if (this.onCnb(ws)) {
       void this.quickPr(id);
       return;
@@ -1238,6 +1242,9 @@ export class Workbench {
     const ws = this.worktree(id);
     const pr = this.deps.store.getState().prs[id];
     if (!ws || !pr || pr.state !== 'OPEN') return { ok: false, message: 'This worktree has no open pull request' };
+    // Azure DevOps: its failed build policies are queued again (Azure Pipelines, not GitHub Actions).
+    const azure = azureRepoOf(ws.path);
+    if (azure) return this.requeueAzure(ws, pr, (dir, n) => (this.deps.requeueAzureChecks ? this.deps.requeueAzureChecks(dir, n) : azureRequeueFailed(dir, azure, n)));
     const runs = failedRunIds(pr);
     if (!runs.length) {
       const message = `None of PR #${pr.number}’s failed checks are GitHub Actions runs Beluga can start again: open the PR to re-run them`;
@@ -1253,6 +1260,25 @@ export class Workbench {
     this.pushedAt.set(id, this.now());
     await this.refreshPrs(id);
     const message = `PR #${pr.number}’s failed checks are running again`;
+    this.deps.toast(message, 'success');
+    return { ok: true, message };
+  }
+
+  private async requeueAzure(ws: Workspace, pr: PullRequest, requeue: (dir: string, number: number) => Promise<number>): Promise<GitHubOutcome> {
+    let n: number;
+    try {
+      n = await requeue(ws.path, pr.number);
+    } catch (err) {
+      return this.troubleOr(ws, err, 'Azure DevOps didn’t run the checks again');
+    }
+    if (!n) {
+      const message = `None of PR #${pr.number}’s failed checks are build policies Beluga can queue again: open the PR to re-run them`;
+      this.deps.toast(message, 'info');
+      return { ok: false, message };
+    }
+    this.pushedAt.set(ws.id, this.now());
+    await this.refreshPrs(ws.id);
+    const message = `PR #${pr.number}’s failed ${n === 1 ? 'build is' : 'builds are'} running again`;
     this.deps.toast(message, 'success');
     return { ok: true, message };
   }
@@ -1294,6 +1320,19 @@ export class Workbench {
     const pr = this.deps.store.getState().prs[id];
     if (!pr) return;
     let thread: PrThread | undefined;
+    // Azure DevOps: gh can't read it, so what was said goes in the prompt itself.
+    const ws = this.manager.find(id);
+    const azure = ws ? azureRepoOf(ws.path) : undefined;
+    if (azure && !threadId) {
+      const got = await this.prConversation(id);
+      if (!got.ok) {
+        this.deps.toast(got.message, 'warn');
+        return;
+      }
+      this.deps.controller.open(id);
+      this.deps.askClaude(addressCommentsPrompt(pr, undefined, got.conversation, 'Azure DevOps'), `ws:${id}`);
+      return;
+    }
     if (threadId) {
       const got = await this.prConversation(id);
       thread = got.ok ? got.conversation.threads.find((t) => t.id === threadId) : undefined;
@@ -1303,7 +1342,7 @@ export class Workbench {
       }
     }
     this.deps.controller.open(id);
-    this.deps.askClaude(addressCommentsPrompt(pr, thread), `ws:${id}`);
+    this.deps.askClaude(addressCommentsPrompt(pr, thread, undefined, azure ? 'Azure DevOps' : 'GitHub'), `ws:${id}`);
   }
 
   /** A workspace's file in your editor at a line. */
@@ -1356,7 +1395,7 @@ export class Workbench {
       forgetGh();
       if (await (this.deps.hasGh ?? hasGh)()) this.deps.store.dispatch({ type: 'gh', ok: true });
     }
-    // Without gh: only cnb.cool's pull requests (its OpenAPI) are looked at.
+    // Without gh: only cnb.cool's and Azure DevOps's pull requests (the host's API) are looked at.
     const list = this.prWorktrees(only).filter((ws) => this.deps.store.getState().gh !== false || this.onCnb(ws));
     if (!list.length && this.deps.store.getState().gh === false) return;
     // The first look after starting only learns what exists; news is what changes after that.
@@ -1376,9 +1415,9 @@ export class Workbench {
    */
   async pollPrs(reason: 'tick' | 'focus' | 'push' = 'tick', id?: string): Promise<void> {
     if (this.deps.store.getState().gh === false) await this.recheckGh(reason === 'focus');
-    // Without gh (missing, or not known yet): only cnb.cool's pull requests, through its OpenAPI.
+    // Without gh (missing, or not known yet): only cnb.cool's and Azure DevOps's pull requests, through the host's API.
     const cnbOnly = this.deps.store.getState().gh !== true;
-    if (cnbOnly && !this.manager.list.some((p) => p.cnb)) return;
+    if (cnbOnly && !this.manager.list.some((p) => prsWithoutGh(p))) return;
     if (!this.prsSeeded || this.polling) {
       // Another tick comes in a few seconds; focus and push are asked once, so they wait their turn.
       if (reason !== 'tick' && !this.pollQueue.some((q) => q.reason === reason && q.id === id)) this.pollQueue.push({ reason, ...(id ? { id } : {}) });
@@ -1414,9 +1453,9 @@ export class Workbench {
     return (this.deps.now ?? Date.now)();
   }
 
-  /** Its project is on cnb.cool: its pull requests go through cnb.cool's OpenAPI, so gh isn't needed. */
+  /** Its project is on cnb.cool or Azure DevOps: its pull requests go through the host's API, so gh isn't needed. */
   private onCnb(ws: Workspace): boolean {
-    return Boolean(this.manager.list.find((p) => p.id === ws.projectId)?.cnb);
+    return prsWithoutGh(this.manager.list.find((p) => p.id === ws.projectId));
   }
 
   /** Your worktrees whose PRs are watched: with commits, or a PR already (or just `only`). Other tools' worktrees are theirs to watch. */

@@ -1,9 +1,11 @@
 /**
  * Where a branch's merge request is opened on a git host that isn't GitHub (cnb.cool, GitLab, Gitee,
- * Bitbucket, a company server). Only git is used, never a host's API or token: the link the host
+ * Bitbucket, Azure DevOps, a company server). Only git is used, never a host's API or token: the link the host
  * itself printed while the branch was pushed, else the page a well-known host opens one at, else the
  * repository's own page.
  */
+
+import { azureNewPrPage, azureRepoOfUrl } from './azure.js';
 
 /** origin's address as a web page: https://host/owner/repo (undefined: a path on disk, or not an address). */
 export function webOfRemote(url: string): string | undefined {
@@ -26,6 +28,9 @@ export function linkFromPush(said: string): string | undefined {
 
 /** Where to open a merge request of `branch` into `base`: a well-known host's new-merge-request page, else the repository's page. */
 export function mergeRequestPage(remoteUrl: string, branch: string, base: string): string | undefined {
+  // Azure DevOps first: its SSH address (ssh.dev.azure.com:v3/…) isn't its web page's.
+  const azure = azureRepoOfUrl(remoteUrl);
+  if (azure) return azureNewPrPage(azure, branch, base);
   const web = webOfRemote(remoteUrl);
   if (!web) return undefined;
   const host = new URL(web).hostname;

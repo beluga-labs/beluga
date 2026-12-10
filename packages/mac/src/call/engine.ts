@@ -749,7 +749,8 @@ export class CallEngine {
     this.screen?.getTracks().forEach((t) => t.stop());
     this.screen = undefined;
     this.view = undefined;
-    this.patch({ ...EMPTY, want: undefined, overlayBy: undefined });
+    // A problem is the call's own: the next call never starts with "Can't reach …" about this one's people.
+    this.patch({ ...EMPTY, want: undefined, overlayBy: undefined, problem: undefined });
   }
 
   private closeMic(): void {
