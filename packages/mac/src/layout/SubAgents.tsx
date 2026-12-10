@@ -13,7 +13,7 @@ import { type Residue, type SubAgent, agentResidue, agentTitle, cappedAgents, is
 import { setPrefs, usePrefs } from '../lib/prefs.js';
 import { useNow } from '../chat/Items.js';
 import { agoText } from '../views/project/home-model.js';
-import { THREAD_WORDS, agentFamilyRow } from '../threads/threads-model.js';
+import { THREAD_WORDS, type ThreadFamilyRow, agentFamilyRow, isThreadWorking, panelRows, threadFamilyView } from '../threads/threads-model.js';
 import { FamilyEnd, FamilyMark, FamilyTitle } from '../threads/FamilyRow.js';
 import { sameDeep } from '../lib/stable.js';
 import { Row } from './sidebar-parts.js';
@@ -128,13 +128,24 @@ function useSubAgentFold(ws: Workspace): { list: SubAgent[]; folded: boolean; to
   return { list, folded, toggle };
 }
 
+/** How many finished threads stay under their chat in the sidebar; the rest are in the Threads panel. */
+const FINISHED_IN_SIDEBAR = 2;
+
 /**
- * A worktree or chat in the sidebar with the sub-agents it started under it: its row carries the
- * arrow that folds them (and ← → do too), so there's no extra row saying how many there are. Its
- * threads are not here: the Threads panel of the chat lists them, and its row says what they need.
+ * A worktree or chat in the sidebar with what it started under it: its row carries the arrow that
+ * folds them (and ← → do too), so there's no extra row saying how many there are. With threads on,
+ * its threads are here too, with its sub-agents, drawn as the Threads panel draws them: working and
+ * waiting ones first, then the last few finished. A thread has no row of its own anywhere else.
  */
 export function WorkspaceWithAgents({ ws, indent }: { ws: Workspace; indent: number }) {
   const { list, folded, toggle } = useSubAgentFold(ws);
+  const family = useApp((st) => threadFamilyView(st, ws, list)?.rows, sameDeep);
+  // Two components, so the hooks of each stay the same while a chat gets its first thread.
+  if (family?.length) return <WorkspaceWithFamily ws={ws} indent={indent} rows={family} list={list} folded={folded} toggle={toggle} />;
+  return <WorkspaceWithSubAgents ws={ws} indent={indent} list={list} folded={folded} toggle={toggle} />;
+}
+
+function WorkspaceWithSubAgents({ ws, indent, list, folded, toggle }: { ws: Workspace; indent: number; list: SubAgent[]; folded: boolean; toggle: () => void }) {
   const count = list.length;
   const running = list.filter((a) => a.agent.status === 'running').length;
   const fold = useMemo<WorkspaceFold | undefined>(() => (count ? { open: !folded, count, running, summary: subAgentsSummary(list), toggle } : undefined), [count, folded, running, list, toggle]);
@@ -143,6 +154,57 @@ export function WorkspaceWithAgents({ ws, indent }: { ws: Workspace; indent: num
       <WorkspaceRow ws={ws} indent={indent} {...(fold ? { fold } : {})} />
       {count && !folded ? <FoldedRows ws={ws} list={list} indent={indent + 1} /> : null}
     </>
+  );
+}
+
+function WorkspaceWithFamily({ ws, indent, rows, list, folded, toggle }: { ws: Workspace; indent: number; rows: readonly ThreadFamilyRow[]; list: readonly SubAgent[]; folded: boolean; toggle: () => void }) {
+  const { client } = useBeluga();
+  const actions = useActions();
+  const selected = useSelectedAgent();
+  const capped = panelRows(rows, FINISHED_IN_SIDEBAR, false).shown;
+  // The thread you're in always has its row, also when it finished a while ago.
+  const shown = capped.concat(rows.filter((r) => !capped.includes(r) && (r.kind === 'agent' ? selected.agent === r.id : selected.ws === r.id)));
+  const running = rows.filter((r) => isThreadWorking(r.state)).length;
+  const threads = rows.filter((r) => r.kind === 'thread').length;
+  const summary = [threads ? `${threads} thread${threads === 1 ? '' : 's'}` : '', rows.length - threads ? `${rows.length - threads} sub-agent${rows.length - threads === 1 ? '' : 's'}` : '', running ? `${running} working` : ''].filter(Boolean).join(' · ');
+  const fold: WorkspaceFold = { open: !folded, count: rows.length, running, summary, toggle, shows: shown.filter((r) => r.kind === 'thread').map((r) => r.id) };
+  const open = (row: ThreadFamilyRow): void => {
+    const sub = row.kind === 'agent' ? list.find((a) => a.agent.id === row.id) : undefined;
+    if (sub) openSubAgent(client, actions, sub);
+    else actions.run({ type: 'open_ws', id: row.id });
+  };
+  return (
+    <>
+      <WorkspaceRow ws={ws} indent={indent} fold={fold} />
+      {folded ? null : (
+        <div role="group" aria-label={`Threads of ${ws.name}`}>
+          {shown.map((row) => (
+            <FamilyRow key={`${row.kind}:${row.id}`} row={row} indent={indent + 1} selected={row.kind === 'agent' ? selected.agent === row.id : selected.ws === row.id} onOpen={() => open(row)} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A thread or sub-agent under its chat: the Threads panel's row, in the sidebar. */
+function FamilyRow({ row, indent, selected, onOpen }: { row: ThreadFamilyRow; indent: number; selected: boolean; onOpen: () => void }) {
+  const now = useNow(isThreadWorking(row.state));
+  const word = THREAD_WORDS[row.state];
+  return (
+    <Row
+      data-thread-row={row.kind}
+      data-state={row.state}
+      indent={indent}
+      selected={selected}
+      className={cx(s.row, !isThreadWorking(row.state) && s.quiet)}
+      icon={<FamilyMark row={row} />}
+      aria-label={`${row.kind === 'agent' ? 'Sub-agent' : 'Thread'} ${row.title}, ${word}`}
+      label={<FamilyTitle row={row} />}
+      detail={[row.kind === 'agent' ? `Sub-agent: ${row.title}` : `Thread: ${row.title}`, row.agent, row.model, word].filter(Boolean).join(' · ')}
+      onClick={onOpen}
+      trailing={row.state === 'needs_you' ? <span className={s.needs}>Needs you</span> : <FamilyEnd row={row} now={now} />}
+    />
   );
 }
 

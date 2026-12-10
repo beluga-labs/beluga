@@ -337,6 +337,7 @@ describe('a thread still being made while its chat goes', () => {
       leaving: (id) => ctl.isLeaving(id),
       goWith: (child, parent) => ctl.goWith(child, parent),
       terminalDriving: () => false,
+      followPick: () => undefined,
     });
   const kids = (): Workspace[] => all().filter((w) => w.thread);
 

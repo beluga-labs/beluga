@@ -283,6 +283,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
       threads: (channel) => threadsOf(session)?.forRun(channel),
+      threadChoice: (way) => session.setPrefs(way === 'thread' ? { agentThreads: true } : { threadOffer: 'move' }),
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
       assistant: (channel, from) => assistantOf(session)?.forRun(channel, from) ?? assistantOf(session)?.forChat(channel, from),

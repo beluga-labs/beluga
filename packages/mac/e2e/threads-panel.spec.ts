@@ -61,7 +61,7 @@ test('with threads off, no row has a mark', async ({ page }) => {
   await shot(page, 'flag-off');
 });
 
-test('a row shows its harness, and its threads are in the panel, not in the sidebar', async ({ page, demo }) => {
+test('a row shows its harness, and its threads are in the panel and under its row in the sidebar', async ({ page, demo }) => {
   test.setTimeout(120_000);
   const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
   await client.api.session.setPrefs({ agentThreads: true });
@@ -82,16 +82,21 @@ test('a row shows its harness, and its threads are in the panel, not in the side
     }
   }).toPass({ timeout: 60_000 });
 
-  // The parent's row speaks for them: it works while they do. None has a row: not in the project, nor in Unread.
+  // The parent's row speaks for them: it works while they do. They sit under it (the working ones, then the
+  // last two finished), and nowhere else: not as rows of their own in the project.
   const parent = sidebar(page).getByRole('button', { name: 'e2e-parent', exact: true });
   await expect(parent.locator('[data-harness="claude"]')).toBeVisible();
+  const family = sidebar(page).getByRole('group', { name: 'Threads of e2e-parent' }).last();
+  await expect(family.locator('[data-thread-row="thread"][data-state="running"]')).toHaveCount(2);
+  await expect(family.locator('[data-thread-row="thread"][data-state="done"]')).toHaveCount(2);
   for (const name of ['one', 'two', 'three', 'four', 'five']) await expect(sidebar(page).getByRole('button', { name: new RegExp(`^${name}( ·|$)`) })).toHaveCount(0);
-  await shot(page, 'sidebar-no-threads');
+  await shot(page, 'sidebar-threads-under-chat');
 
-  // In a thread, the parent's row is the selected one.
+  // In a thread, its own row under the parent is the selected one, even a finished one the list had tucked away.
   await row('one').getByRole('button', { name: /^Open one/ }).click();
   await expect(page.locator('[data-started-by]')).toContainText('Started by e2e-parent');
-  await expect(parent).toHaveClass(/selected/);
+  await expect(family.getByRole('button', { name: /^Thread one,/ })).toHaveClass(/selected/);
+  await expect(parent).not.toHaveClass(/selected/);
   await shot(page, 'sidebar-in-a-thread');
 });
 
@@ -211,7 +216,7 @@ test('a native sub-agent and the threads share one row and one running count; th
   await page.goto('/');
   await startParent(page, 'e2e-family', 'scout=claude:keep working; notes=codex:finish now');
   await unfold(page);
-  const group = sidebar(page).getByRole('group', { name: 'Sub-agents of e2e-family' });
+  const group = sidebar(page).getByRole('group', { name: 'Threads of e2e-family' });
 
   // A Claude Code session in the parent's folder starts a native sub-agent (as e2e/subagents.spec.ts does).
   // Made, not only on its way (no folder yet).

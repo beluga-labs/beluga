@@ -67,7 +67,10 @@ export function threadsGo(action: 'archive' | 'delete', family: { readonly count
   const many = family.count > 1;
   const who = `${one ? 'Its' : 'Their'} ${many ? `${family.count} threads are` : 'thread is'}`;
   const working = family.running ? [`${family.running} ${family.running === 1 ? 'is' : 'are'} working now and will stop.`] : [];
-  return action === 'archive' ? [`${who} archived with ${it}.`, ...working, `Restoring ${it} brings ${many ? 'them' : 'it'} back too.`] : [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
+  if (action === 'delete') return [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
+  // Archive: one line for what goes and comes back, one for what stops. Short enough to read at a glance.
+  const go = `${one ? 'Its' : 'Their'} ${many ? `${family.count} threads go` : 'thread goes'} with ${it}, and ${many ? 'come' : 'comes'} back with ${it}.`;
+  return [go, ...working];
 }
 
 /** The work a delete drops, in words: "2 uncommitted files, 1 commit pushed nowhere". */

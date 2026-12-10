@@ -386,6 +386,8 @@ export interface Prefs {
   readonly chatLimit: number;
   /** Your agents may start child threads (core/threads): off means your runs have no thread tools. */
   readonly agentThreads: boolean;
+  /** With threads off: 'ask' offers a thread the next time a main folder's chat needs a change; 'move' moves the chat as before (core/thread-offer.ts). */
+  readonly threadOffer: import('./thread-offer.js').ThreadOffer;
   /** How far those threads go (see shared/threads.ts). */
   readonly threadLimits: ThreadLimits;
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
@@ -854,6 +856,7 @@ export const DEFAULT_PREFS: Prefs = {
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
   agentThreads: false,
+  threadOffer: 'ask',
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
   settleOnMerge: true,

@@ -361,7 +361,7 @@ export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly
     '- Set `project` to the name of the project. A thread can work in each project that Beluga knows, not only in the project of this chat.',
     '- Do not run `git worktree add` by hand, and do not clone a project to change it. Beluga does not follow the work there.',
     '- When Beluga does not know the project, ask the user to add it to Beluga.',
-    '- A thread belongs to this chat. The sidebar does not show it. The user sees it in the Threads panel of this chat.',
+    '- A thread belongs to this chat. The user sees it under this chat in the sidebar, and in the Threads panel of this chat.',
     '- When the user archives, restores or deletes this chat, Beluga does the same to its threads.',
   ].join('\n');
 }

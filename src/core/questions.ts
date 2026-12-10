@@ -80,7 +80,7 @@ export class QuestionBroker {
   }
 
   /** On the computer running Claude: ask `requester` and wait for their answer. */
-  ask(requester: string, requestId: string, channel: string, question: ClaudeQuestion): Promise<ClaudeAnswer> {
+  ask(requester: string, requestId: string, channel: string, question: ClaudeQuestion, opts: { readonly beluga?: boolean } = {}): Promise<ClaudeAnswer> {
     if (this.waiting.size >= MAX_WAITING) return Promise.resolve(SKIP);
     const qid = randomUUID();
     const mine = requester === this.deps.selfId();
@@ -102,7 +102,7 @@ export class QuestionBroker {
       timer?.unref();
       this.waiting.set(qid, { peer: requester, channel, resolve, ...(timer ? { timer } : {}) });
       if (mine) {
-        this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId, owner: requester, channel, question, picked: {} } });
+        this.deps.store.dispatch({ type: 'question_add', question: { qid, requestId, owner: requester, channel, question, picked: {}, ...(opts.beluga ? { beluga: true as const } : {}) } });
       } else if (!this.deps.send({ kind: 'agent_question', requestId, qid, channel, question }, { to: requester })) {
         this.settle(qid, requester, SKIP);
       }
