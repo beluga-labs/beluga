@@ -726,7 +726,11 @@ export const SECRET_DECLINED =
 /** Why an ask-only run can't do it, and what to do instead. */
 export const ASK_ONLY_REASON =
   "Beluga blocked this: you're in the project's main folder, which is read-only (questions only; work happens in worktrees). " +
-  "Don't try another way to change it here. If a change is wanted, call mcp__beluga__continue_in_worktree with the task.";
+  "Don't try another way to change it here. " +
+  // The runs differ in their tools, and a refusal must not name one as there when it is not: hence the conditions.
+  'If you have mcp__beluga_threads__thread_start, start a thread for the change, with `project` and where=worktree. This chat stays open. ' +
+  'If you do not have mcp__beluga_threads__thread_start, or the user wants this conversation itself to move, call mcp__beluga__continue_in_worktree with the task. ' +
+  'If you have neither tool, tell the user what change is necessary and ask them to continue in a new worktree.';
 
 /** A write outside the folders this request may change (not a credential file): say so, and what to do (BLG-348). */
 export const OUTSIDE_REASON =

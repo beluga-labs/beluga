@@ -1,6 +1,6 @@
 import type { AppState } from '../core/store.js';
 import { defaultAgentOf } from '../protocol.js';
-import { familyIds, handmadeIn } from '../core/threads/family.js';
+import { familyIds, handmadeIn, projectFamily } from '../core/threads/family.js';
 import { parentIdOf } from '../core/threads/holder.js';
 import { type ThreadLive, type ThreadNode, deriveThreadState, subtree } from '../core/threads/model.js';
 import { type ThreadState, isThreadWorking } from '../shared/threads.js';
@@ -98,8 +98,23 @@ export function threadFamily(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, 
   const all = st.projects.flatMap((p) => p.workspaces);
   const byId = new Map(all.map((w) => [w.id, w]));
   const ids = [...new Set(chats.flatMap((id) => familyIds(all, id)))].filter((id) => !chats.includes(id) && (action === 'delete' || !byId.get(id)?.archived));
+  return { ids, ...tally(st, ids), handmade: [...new Set([...chats, ...ids].flatMap((id) => handmadeIn(all, id)))].filter((w) => !chats.includes(w.id)).map((w) => w.id) };
+}
+
+/** What deleting a project takes besides its own work, for its dialog: threads of its chats in other projects, and threads here of chats elsewhere. */
+export function projectThreads(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, projectId: string): { readonly away: ThreadTally; readonly guests: ThreadTally } {
+  const { away, guests } = projectFamily(st.projects.flatMap((p) => p.workspaces), projectId);
+  return { away: tally(st, away), guests: tally(st, guests) };
+}
+
+export interface ThreadTally {
+  readonly count: number;
+  readonly running: number;
+}
+
+function tally(st: Pick<AppState, 'log' | 'selfId'>, ids: readonly string[]): ThreadTally {
   const working = new Set(st.log.flatMap((l) => (l.type === 'agent' && l.owner === st.selfId && isRunning(l.status) ? [l.channel] : [])));
-  return { ids, count: ids.length, running: ids.filter((id) => working.has(`${WS}${id}`)).length, handmade: [...new Set([...chats, ...ids].flatMap((id) => handmadeIn(all, id)))].filter((w) => !chats.includes(w.id)).map((w) => w.id) };
+  return { count: ids.length, running: ids.filter((id) => working.has(`${WS}${id}`)).length };
 }
 
 export const threadNodes = (all: readonly Workspace[]): ThreadNode[] => all.flatMap((w) => (w.thread ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));

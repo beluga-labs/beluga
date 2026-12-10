@@ -70,6 +70,30 @@ export function threadsGo(action: 'archive' | 'delete', family: { readonly count
   return action === 'archive' ? [`${who} archived with ${it}.`, ...working, `Restoring ${it} brings ${many ? 'them' : 'it'} back too.`] : [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
 }
 
+interface Tally {
+  readonly count: number;
+  readonly running: number;
+}
+
+/**
+ * What deleting a project says about threads (core/threads/family.ts, projectFamily), one paragraph of
+ * sentences each: `away`, those its chats started in other projects, and `guests`, those in it that
+ * chats elsewhere started.
+ */
+export function projectThreadsGo(away: Tally, guests: Tally): ReadonlyArray<readonly string[]> {
+  const working = (n: number): string[] => (n ? [`${n} ${n === 1 ? 'is' : 'are'} working now and will stop.`] : []);
+  const out: string[][] = [];
+  if (away.count)
+    out.push([
+      away.count === 1 ? 'Its chats have 1 thread in another project.' : `Its chats have ${away.count} threads in other projects.`,
+      ...(away.count === 1 ? ['It is archived with its chat: its branch and uncommitted work are kept.'] : ['They are archived with their chats: their branches and uncommitted work are kept.']),
+      ...working(away.running),
+      'To bring threads back, add the project again and restore their chat.',
+    ]);
+  if (guests.count) out.push([guests.count === 1 ? '1 thread in this project was started by a chat outside it. The thread is archived, and that chat stays.' : `${guests.count} threads in this project were started by chats outside it. The threads are archived, and those chats stay.`, ...working(guests.running)]);
+  return out;
+}
+
 export interface ThreadLimits {
   /** How deep a tree goes. */
   readonly depth: number;

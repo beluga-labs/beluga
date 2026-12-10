@@ -24,7 +24,7 @@ import { agentName } from '../shared/agent-label.js';
 import { carriedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, type WorkspaceManager, real } from '../workspaces/manager.js';
 import type { ThreadRecord } from '../shared/threads.js';
-import { familyHolds, familyIds, handmadeIn } from './threads/family.js';
+import { familyHolds, familyIds, handmadeIn, projectFamily } from './threads/family.js';
 import { type EnvChange, scanEnvFiles } from '../workspaces/env.js';
 import type { DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
 import { type MergeResult, git } from '../workspaces/git.js';
@@ -236,6 +236,8 @@ export class WorkspaceController {
   private readonly ahead = nothingAhead();
   /** Archiving and deleting in one repo, one at a time (git locks its worktrees): the last job queued, by repo. */
   private readonly lanes = new Map<string, Promise<unknown>>();
+  /** Projects being deleted, by folder: adding one back waits for the whole of it (its chats go in lanes of their own first). */
+  private readonly removing = new Map<string, Promise<boolean>>();
   /** Archives running now, by workspace id: it shows as archived already, so Restore can come before it's done. */
   private readonly archiving = new Map<string, Promise<boolean>>();
   /** Conversations moving to a new worktree now, by id: the sheet doesn't wait, so a second Continue joins the first. */
@@ -1576,13 +1578,18 @@ export class WorkspaceController {
   private async takeFamily(id: string, family: readonly string[], take: (child: string) => Promise<boolean>): Promise<string[]> {
     const went: string[] = [];
     for (const child of family) {
-      const thread = this.deps.manager.find(child)?.thread;
-      if (thread && (thread.owed.length || thread.limit)) this.deps.manager.setThread(child, { ...thread, stopped: { by: 'person', at: Date.now() } });
+      this.stoppedByPerson(child);
       if (!(await take(child))) continue;
       if (this.deps.manager.find(child)) this.deps.manager.setArchivedWith(child, id);
       went.push(child);
     }
     return went;
+  }
+
+  /** A thread that still works goes by a person's hand, so its chat is owed nothing for it. */
+  private stoppedByPerson(id: string): void {
+    const thread = this.deps.manager.find(id)?.thread;
+    if (thread && (thread.owed.length || thread.limit)) this.deps.manager.setThread(id, { ...thread, stopped: { by: 'person', at: Date.now() } });
   }
 
   /** The worktrees made by hand in its folder go too (chat-worktree-cleanup.ts). → what to say; kept ones are said on a quiet call as well. */
@@ -1744,6 +1751,14 @@ export class WorkspaceController {
       this.deps.toast(`Restoring ${this.deps.manager.find(id)?.name ?? 'it'} once it’s done archiving…`, 'info');
       if (!(await archiving)) return; // it never went: nothing to restore
     }
+    const restored = await this.bringBackFamily(id);
+    if (restored === undefined) return;
+    this.open(id);
+    if (restored) this.deps.toast(`${restored === 1 ? 'Its thread is' : `Its ${restored} threads are`} back too.`, 'success');
+  }
+
+  /** One workspace out of the archive, and the threads that went with it. → how many of those are back; undefined: it stays archived. */
+  private async bringBackFamily(id: string): Promise<number | undefined> {
     // Archived with it, or with the same chat as it and under it: parents first, so no row shows alone on the way.
     const top = this.deps.manager.find(id)?.archivedWith;
     const back = this.familyOf(id)
@@ -1752,11 +1767,10 @@ export class WorkspaceController {
         const took = this.deps.manager.find(child)?.archivedWith;
         return took !== undefined && (took === id || took === top);
       });
-    if (!(await this.bringBack(id))) return;
+    if (!(await this.bringBack(id))) return undefined;
     let restored = 0;
     for (const child of back) if (await this.bringBack(child)) restored++;
-    this.open(id);
-    if (restored) this.deps.toast(`${restored === 1 ? 'Its thread is' : `Its ${restored} threads are`} back too.`, 'success');
+    return restored;
   }
 
   /** One workspace out of the archive. → whether it is back. */
@@ -1971,19 +1985,59 @@ export class WorkspaceController {
 
   /**
    * Delete Project: it leaves Beluga (its worktrees archived first, losslessly); with `trash`, its
-   * folder goes to the Trash too. False: it couldn't (and says why).
+   * folder goes to the Trash too. A chat of it with threads is archived with them, wherever they
+   * work (threads/family.ts). False: it couldn't (and says why).
    */
   async removeProject(projectId: string, trash = false): Promise<boolean> {
     const project = this.deps.manager.list.find((p) => p.id === projectId);
-    // Stop what runs in its folders (shells, dev servers) and close their tabs first.
-    for (const w of project?.workspaces.filter((x) => !x.archived) ?? []) {
+    if (!project?.root) return this.removeProjectNow(project, projectId, trash);
+    const key = real(project.root);
+    const running = this.removing.get(key);
+    if (running) return running;
+    const job = this.removeProjectNow(project, projectId, trash);
+    this.removing.set(key, job);
+    try {
+      return await job;
+    } finally {
+      this.removing.delete(key);
+    }
+  }
+
+  private async removeProjectNow(project: Project | undefined, projectId: string, trash: boolean): Promise<boolean> {
+    const family = projectFamily(this.deps.manager.list.flatMap((p) => p.workspaces), projectId);
+    const tops = new Set(family.tops);
+    // Stop what runs in its folders (shells, dev servers) and close their tabs first (an archive does its own).
+    for (const w of project?.workspaces.filter((x) => !x.archived && !tops.has(x.id)) ?? []) {
       this.going(w.id);
       this.deps.intend({ type: 'close_tab', id: w.id });
     }
+    // With their chats' project out of the list, the threads elsewhere would each get a row until their turn comes.
+    const showAway = this.hide(family.away, 'archive');
     // Out of the sidebar now; archiving its worktrees follows (if that fails, it's back).
     if (project) {
       this.ahead.projects.add(projectId);
       this.publish();
+    }
+    const went: string[] = [];
+    const worktrees = project?.workspaces.filter((w) => w.kind === 'worktree' && !w.archived && worktreeOrigin(w) === 'beluga').length ?? 0;
+    const settle = (): void => {
+      this.ahead.projects.delete(projectId);
+      showAway();
+    };
+    const comeBack = async (): Promise<false> => {
+      for (const id of [...went].reverse()) await this.bringBackFamily(id);
+      settle();
+      return false;
+    };
+    for (const id of family.tops) {
+      // A chat elsewhere that stays is not told that its thread here went: a person put it away.
+      this.stoppedByPerson(id);
+      if (!(await this.archive(id, false, { quiet: true }))) {
+        await comeBack();
+        this.deps.toast(`Couldn’t delete ${project?.name ?? 'the project'}: not all of its chats could be archived. It is back in the sidebar.`, 'error');
+        return false;
+      }
+      went.push(id);
     }
     const phase = (id: string, p?: ArchivePhase): void => void this.deps.store.dispatch({ type: 'archiving', id, ...(p ? { phase: p } : {}) });
     const res = await this.inLane(project?.root || projectId, () =>
@@ -1993,10 +2047,12 @@ export class WorkspaceController {
         project ? `${project.name} is back in the sidebar.` : undefined,
       ),
     );
-    this.ahead.projects.delete(projectId);
-    this.publish();
-    if (!res) return false;
-    const kept = res.archived ? ` ${res.archived} worktree${res.archived === 1 ? '' : 's'} archived (nothing lost).` : '';
+    if (!res) return comeBack();
+    settle();
+    const away = family.away.filter((id) => this.deps.manager.find(id)?.archived).length;
+    const kept =
+      (worktrees ? ` ${worktrees} worktree${worktrees === 1 ? '' : 's'} archived (nothing lost).` : '') +
+      (away === 1 ? ' 1 thread in another project was archived with its chat.' : away ? ` ${away} threads in other projects were archived with their chats.` : '');
     this.deps.toast(`Removed ${project?.name ?? 'the project'} from Beluga.${res.trashed ? ' Its folder is in the Trash.' : ''}${kept}`, 'success');
     return true;
   }
@@ -2055,6 +2111,7 @@ export class WorkspaceController {
    */
   async addProject(dir: string): Promise<AddResult> {
     try {
+      await this.removing.get(real(dir));
       const project = await this.inLane(real(dir), async () => {
         this.deps.manager.addProject(dir);
         return this.deps.manager.loadAdded(dir);

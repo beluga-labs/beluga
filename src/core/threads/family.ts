@@ -34,6 +34,35 @@ export function familyIds(all: readonly Workspace[], id: string): string[] {
   return out;
 }
 
+export interface ProjectFamily {
+  /** Its chats and worktrees to archive as a chat is, with what goes with each: those with threads, and the threads of chats elsewhere. None is under another. */
+  readonly tops: readonly string[];
+  /** The threads that go with them from other projects. */
+  readonly away: readonly string[];
+  /** The threads in the project that chats elsewhere started. Those chats stay. */
+  readonly guests: readonly string[];
+}
+
+/**
+ * What goes with a project when it is deleted from Beluga. A main folder cannot be archived, and a
+ * restore brings threads back only with their chat, so the threads of a main folder elsewhere stay:
+ * they have rows of their own (holder.ts).
+ */
+export function projectFamily(all: readonly Workspace[], projectId: string): ProjectFamily {
+  const byId = new Map(all.map((w) => [w.id, w]));
+  const live = (ids: readonly string[]): string[] => ids.filter((id) => !byId.get(id)!.archived);
+  const here = all.filter((w) => w.projectId === projectId && !w.archived && w.kind !== 'main' && !w.external);
+  const under = new Map(here.map((w) => [w.id, live(familyIds(all, w.id))]));
+  const covered = new Set([...under.values()].flat());
+  const tops = here.filter((w) => !covered.has(w.id) && (parentIdOf(w) !== undefined || under.get(w.id)!.length > 0)).map((w) => w.id);
+  const elsewhere = (id: string | undefined): boolean => id !== undefined && byId.has(id) && byId.get(id)!.projectId !== projectId;
+  return {
+    tops,
+    away: [...new Set(tops.flatMap((id) => under.get(id)!))].filter(elsewhere),
+    guests: here.filter((w) => elsewhere(parentIdOf(w))).map((w) => w.id),
+  };
+}
+
 /** The worktrees in a chat's folder that nobody talked in: git is all they have, so they are removed (branch kept), not archived. */
 export const handmadeIn = (all: readonly Workspace[], id: string): Workspace[] => all.filter((w) => w.external && !w.archived && w.inChat === id);
 

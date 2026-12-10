@@ -140,3 +140,59 @@ test('a change asked in a project’s read-only chat is done by a thread, and th
   await expect(sidebar(page).locator(`[data-chat-row="ws:${thread.id}"]`)).toHaveCount(0);
   client.close();
 });
+
+test('deleting a project says which threads go in other projects, and takes them with their chat', async ({ page, demo }) => {
+  test.setTimeout(120_000);
+  const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
+  const projects = () => client.store.getState().projects;
+  const all = (): Workspace[] => projects().flatMap((p) => [...p.workspaces]);
+  const named = (name: string): Workspace | undefined => all().find((w) => w.name === name);
+  await client.api.session.setPrefs({ agentThreads: true });
+  if (shots) await client.api.session.submit('/name kay');
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await unfold(page, 'landing');
+  await unfold(page, 'bob-api');
+
+  // A chat in landing starts a thread in bob-api, and a chat in no project starts one in landing.
+  await sidebar(page).getByRole('button', { name: 'landing' }).first().hover();
+  await sidebar(page).getByRole('button', { name: 'New chat in landing', exact: true }).click();
+  await composer(page).fill('start threads: price-api=claude@bob-api:keep working');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => named('price-api')?.pending === undefined && named('price-api')?.thread?.parent, { timeout: 40_000 }).toBeTruthy();
+  const asks = named('price-api')!.thread!.parent.slice(3);
+  await client.api.workspaces.rename(asks, 'pricing');
+  await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  await composer(page).fill('start threads: hero-copy=claude@landing:write it');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => named('hero-copy')?.thread?.outcome?.state, { timeout: 40_000 }).toBe('done');
+  const outside = named('hero-copy')!.thread!.parent.slice(3);
+  await client.api.workspaces.rename(outside, 'launch-week');
+  const kid = named('price-api')!;
+  writeFileSync(path.join(kid.path, 'price.md'), '# Price\n');
+  const { id: landing, root } = projects().find((p) => p.name === 'landing')!;
+
+  await sidebar(page).locator('[data-drag^="project:"]').filter({ has: page.getByText('landing', { exact: true }) }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete Project…' }).click();
+  const ask = page.getByRole('alertdialog');
+  await expect(ask.locator('[data-project-threads]').first()).toContainText('1 thread in another project');
+  await expect(ask.locator('[data-project-threads]').first()).toContainText('1 is working now and will stop');
+  await expect(ask.locator('[data-project-threads]').nth(1)).toContainText('that chat stays');
+  await shot(page, '08-delete-project-names-the-threads');
+  await ask.getByRole('button', { name: 'Delete from Beluga' }).click();
+  await expect.poll(() => [projects().some((p) => p.id === landing), named('price-api')?.archived], { timeout: 60_000 }).toEqual([false, true]);
+  await expect.poll(() => existsSync(kid.path), { timeout: 20_000 }).toBe(false);
+
+  // The chat outside the project stays, and its panel lists no thread that is not there.
+  await sidebar(page).locator(`[data-chat-row="ws:${outside}"]`).last().click();
+  await page.getByRole('tab', { name: 'Info', exact: true }).click();
+  await expect(panel(page).locator('[data-thread-row]')).toHaveCount(0);
+
+  // Added again, the chat brings its thread back with its work.
+  await client.api.workspaces.addProject(root);
+  await expect.poll(() => named('pricing')?.archived, { timeout: 30_000 }).toBe(true);
+  await client.api.workspaces.restore(asks);
+  await expect.poll(() => Boolean(named('price-api')?.archived), { timeout: 40_000 }).toBe(false);
+  expect(existsSync(path.join(kid.path, 'price.md'))).toBe(true);
+  client.close();
+});

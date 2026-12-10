@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { batchCalls, threadFamily } from '../packages/mac/src/lib/thread-family.js';
+import { threadFamilyView } from '../packages/mac/src/threads/threads-model.js';
+import { projectThreads } from '../src/ui/thread-tree.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { rowHolders } from '../src/core/threads/holder.js';
@@ -335,6 +337,170 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect(existsSync(dir)).toBe(false);
     await ctl.restore(plain.id);
     expect(readFileSync(path.join(dir, 'new.txt'), 'utf8')).toBe('mine\n');
+  });
+});
+
+describe('deleting a project', () => {
+  let other: string;
+  let otherRoot: string;
+  const root = (): string => manager.list.find((p) => p.id === projectId)!.root;
+  const threadIn = async (project: string, parent: Workspace, name: string, depth = 1): Promise<Workspace> => {
+    const ws = (await ctl.newWorktree(project, name, { quiet: true, thread: record(`ws:${parent.id}`, parent.name, `ws:${parent.id}`, depth) }))!;
+    writeFileSync(path.join(ws.path, 'new.txt'), `${name}\n`);
+    return ws;
+  };
+
+  beforeEach(async () => {
+    otherRoot = path.join(path.dirname(root()), 'other');
+    execFileSync('git', ['clone', '-q', root(), otherRoot], { stdio: 'pipe' });
+    sh(otherRoot, 'remote', 'remove', 'origin');
+    await ctl.addProject(otherRoot);
+    other = manager.list.find((p) => p.root === otherRoot)!.id;
+  });
+
+  it('the threads its chats started elsewhere are archived with their chat, and come back with it once the project is added again', async () => {
+    const app = root();
+    const parent = await chat('Asks');
+    const kid = await threadIn(other, parent, 'kid');
+    const under = await threadIn(other, kid, 'under', 2);
+    const bystander = (await ctl.newWorktree(other, 'bystander', { quiet: true }))!;
+    expect(await ctl.removeProject(projectId)).toBe(true);
+    for (const w of [kid, under]) {
+      expect(now(w.id)!.archived).toBe(true);
+      expect(existsSync(w.path)).toBe(false);
+    }
+    expect(now(bystander.id)!.archived).toBeFalsy();
+    expect(execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: otherRoot, encoding: 'utf8' })).toContain(kid.branch);
+    expect(toasts.at(-1)).toContain('2 threads in other projects');
+
+    await ctl.addProject(app);
+    await ctl.restore(parent.id);
+    for (const [w, text] of [[kid, 'kid'], [under, 'under']] as const) {
+      expect(now(w.id)!.archived).toBeFalsy();
+      expect(readFileSync(path.join(w.path, 'new.txt'), 'utf8')).toBe(`${text}\n`);
+    }
+  });
+
+  it('a worktree’s threads go the same way, and its own work is kept', async () => {
+    const app = root();
+    const parent = (await ctl.newWorktree(projectId, 'lead', { quiet: true }))!;
+    writeFileSync(path.join(parent.path, 'mine.txt'), 'mine\n');
+    const kid = await threadIn(other, parent, 'kid');
+    expect(await ctl.removeProject(projectId)).toBe(true);
+    expect(now(kid.id)).toMatchObject({ archived: true, archivedWith: parent.id });
+    expect(toasts.at(-1)).toMatch(/1 worktree archived \(nothing lost\).*1 thread in another project/);
+    await ctl.addProject(app);
+    await ctl.restore(parent.id);
+    expect(readFileSync(path.join(parent.path, 'mine.txt'), 'utf8')).toBe('mine\n');
+    expect(now(kid.id)!.archived).toBeFalsy();
+  });
+
+  it('a thread here of a chat elsewhere is archived, its run ended; the chat stays and lists it no more', async () => {
+    const parent = (await ctl.newChat(other, 'Elsewhere', undefined, { quiet: true }))!;
+    const kid = await threadIn(projectId, parent, 'kid');
+    const stays = await threadIn(other, parent, 'stays');
+    manager.setThread(kid.id, { ...now(kid.id)!.thread!, owed: ['r'] });
+    const app = root();
+    const view = () => threadFamilyView(store.getState() as never, now(parent.id)!, []);
+    expect(view()!.rows).toHaveLength(2);
+    expect(await ctl.removeProject(projectId)).toBe(true);
+    expect(now(parent.id)!.archived).toBeFalsy();
+    expect(now(stays.id)!.archived).toBeFalsy();
+    expect(view()!.rows.map((r) => r.id)).toEqual([stays.id]);
+    await ctl.addProject(app);
+    // Put away by a person: the chat is not told of it, and the work is here to restore.
+    expect(now(kid.id)).toMatchObject({ archived: true, thread: { stopped: { by: 'person' } } });
+    await ctl.restore(kid.id);
+    expect(readFileSync(path.join(kid.path, 'new.txt'), 'utf8')).toBe('kid\n');
+    expect(view()!.rows).toHaveLength(2);
+  });
+
+  it('when the project cannot go, the chats and the threads that went come back', async () => {
+    const parent = await chat('Asks');
+    const kid = await threadIn(other, parent, 'kid');
+    vi.spyOn(manager, 'removeProject').mockRejectedValueOnce(new Error('locked'));
+    expect(await ctl.removeProject(projectId)).toBe(false);
+    expect(now(parent.id)!.archived).toBeFalsy();
+    expect(now(kid.id)!.archived).toBeFalsy();
+    expect(readFileSync(path.join(kid.path, 'new.txt'), 'utf8')).toBe('kid\n');
+    expect(toasts.join(' ')).toContain('back in the sidebar');
+  });
+
+  it('when a chat cannot go, the project stays, with its other chats and their threads', async () => {
+    const first = await chat('First');
+    const kid = await threadIn(other, first, 'kid');
+    const stuck = await chat('Stuck');
+    await threadIn(other, stuck, 'kid-two');
+    const real = manager.archive.bind(manager);
+    vi.spyOn(manager, 'archive').mockImplementation((id, phase) => (id === stuck.id ? Promise.reject(new Error('locked')) : real(id, phase)));
+    const remove = vi.spyOn(manager, 'removeProject');
+    expect(await ctl.removeProject(projectId)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    for (const w of manager.list.flatMap((p) => p.workspaces)) expect(w.archived, w.name).toBeFalsy();
+    expect(now(kid.id)!.archivedWith).toBeUndefined();
+    expect(store.getState().projects.some((p) => p.id === projectId)).toBe(true);
+    expect(toasts.join(' ')).toContain('Couldn’t delete app');
+  });
+
+  it('nothing of it shows alone while the rest goes', async () => {
+    const kids: string[] = [];
+    for (const name of ['one', 'two']) kids.push((await threadIn(other, await chat(name), `kid-${name}`)).id);
+    const seen = new Set<string>();
+    const off = store.subscribe(() => {
+      const state = store.getState();
+      if (state.projects.some((p) => p.id === projectId)) return;
+      for (const w of state.projects.flatMap((p) => p.workspaces)) if (kids.includes(w.id) && !w.archived) seen.add(w.name);
+    });
+    expect(await ctl.removeProject(projectId)).toBe(true);
+    off();
+    expect([...seen]).toEqual([]);
+  });
+
+  it('a thread of the main folder, and one kept on its own, stay: each has its own row', async () => {
+    const main = manager.list.find((p) => p.id === projectId)!.workspaces.find((w) => w.kind === 'main')!;
+    const ofMain = await threadIn(other, main, 'of-main');
+    const parent = await chat('Asks');
+    const kept = await threadIn(other, parent, 'kept');
+    manager.setThread(kept.id, { ...now(kept.id)!.thread!, parentGone: true });
+    expect(await ctl.removeProject(projectId)).toBe(true);
+    for (const w of [ofMain, kept]) {
+      expect(now(w.id)!.archived).toBeFalsy();
+      expect(existsSync(w.path)).toBe(true);
+      expect(rowHolders(store.getState()).has(w.id)).toBe(false);
+    }
+  });
+
+  it('a chat with no threads is not archived: it is back when the project is', async () => {
+    const app = root();
+    const plain = await chat('Plain');
+    expect(await ctl.removeProject(projectId)).toBe(true);
+    await ctl.addProject(app);
+    expect(now(plain.id)!.archived).toBeFalsy();
+  });
+
+  it('added back while its threads still go: the delete cannot take it out again', async () => {
+    const app = root();
+    const parent = await chat('Asks');
+    await threadIn(other, parent, 'kid');
+    const removing = ctl.removeProject(projectId);
+    const adding = ctl.addProject(app);
+    expect(await removing).toBe(true);
+    expect(await adding).toMatchObject({ project: { id: projectId } });
+    await ctl.refresh();
+    expect(manager.list.some((p) => p.id === projectId)).toBe(true);
+  });
+
+  it('the dialog counts the threads elsewhere that go, and the threads here of chats elsewhere', async () => {
+    const parent = await chat('Asks');
+    const kid = await threadIn(other, parent, 'kid');
+    await threadIn(projectId, parent, 'near');
+    const away = (await ctl.newChat(other, 'Elsewhere', undefined, { quiet: true }))!;
+    const guest = await threadIn(projectId, away, 'guest');
+    const gone = await threadIn(other, parent, 'gone');
+    await ctl.archive(gone.id);
+    const st = (working: readonly string[] = []) => projectThreads({ ...store.getState(), selfId: 'me', log: working.map((id) => ({ type: 'agent', owner: 'me', status: 'started', channel: `ws:${id}` })) as never }, projectId);
+    expect(st()).toEqual({ away: { count: 1, running: 0 }, guests: { count: 1, running: 0 } });
+    expect(st([kid.id, guest.id, parent.id])).toEqual({ away: { count: 1, running: 1 }, guests: { count: 1, running: 1 } });
   });
 });
 

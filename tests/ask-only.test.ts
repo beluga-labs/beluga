@@ -114,7 +114,10 @@ describe('decideTool in a main folder (ask-only)', () => {
 
   it('tells Claude why, and what to do instead', () => {
     expect(denyReason('Edit', { file_path: 'a.ts' }, main)).toBe(ASK_ONLY_REASON);
-    expect(ASK_ONLY_REASON).toContain('continue_in_worktree');
+    // A thread when the run can start one; the move when the user wants it, or when it cannot. No tool is named as there for sure.
+    expect(ASK_ONLY_REASON).toMatch(/If you have mcp__beluga_threads__thread_start, start a thread .*`project`/);
+    expect(ASK_ONLY_REASON).toMatch(/If you do not have mcp__beluga_threads__thread_start, or the user wants this conversation itself to move, call mcp__beluga__continue_in_worktree/);
+    expect(ASK_ONLY_REASON).toMatch(/If you have neither tool, .*ask/);
     expect(denyReason('Read', { file_path: '/Users/me/.ssh/id_rsa' }, main)).toBe(DENY_REASON);
     // A view whose command could change something says so, not "credential files".
     const show = { view: { type: 'table', source: { kind: 'command', command: 'npm run report' } } };
