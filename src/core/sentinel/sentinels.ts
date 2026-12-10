@@ -170,6 +170,8 @@ export interface RunSentinel {
   readonly brief: string;
   /** This conversation is a sentinel run's Claude step (it gets the task tools, even in a main folder). */
   readonly inRun: boolean;
+  /** In a run: what its sentinel may do. */
+  readonly access?: Sentinel['access'];
 }
 
 export class Sentinels {
@@ -910,7 +912,7 @@ export class Sentinels {
   forRun(channel: string, from: string): RunSentinel | undefined {
     if (from !== this.deps.selfId()) return undefined;
     const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
-    if (active?.claude) return { tools: this.toolsFor(active), dashboard: this.dashboardTools(active), brief: active.claude.brief, inRun: true };
+    if (active?.claude) return { tools: this.toolsFor(active), dashboard: this.dashboardTools(active), brief: active.claude.brief, inRun: true, access: active.sentinel.access };
     // A conversation where your Claude changes a sentinel (sentinel.ask): the sentinel as material.
     const asked = this.askChannels.get(channel);
     const sentinel = asked ? this.items.find((i) => i.id === asked) : undefined;

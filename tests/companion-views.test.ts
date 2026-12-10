@@ -7,6 +7,7 @@ import { type Action, type DomainState, Store, initialState } from '../src/core/
 import type { Plan } from '../src/core/plans/model.js';
 import { createDialogue } from '../src/core/dialogues/model.js';
 import type { Issue } from '../src/core/board/model.js';
+import { SKIPPED_ANSWER } from '../src/shared/question-group.js';
 
 /**
  * What the phone sees of a Mac in a known state: every view checked against its zod schema, and
@@ -336,8 +337,14 @@ describe('the views of a known Mac', () => {
       ['network.groups.approve', [GROUP, ZOE]],
       ['network.groups.decline', [GROUP, ZOE]],
     ]);
-    // The second question of a prompt: several picks joined, sent with every answer so far.
-    expect(home.needsYou.find((n) => n.id === 'question:q2')!.answer).toEqual({ method: 'questions.answer', args: ['q2', { kind: 'answers', answers: { 'Which browsers?': 'Chrome', 'Which checks?': '' } }], slot: [1, 'answers', 'Which checks?'], join: ', ', text: true, picks: true, label: 'Send' });
+    // The second question of a prompt: several picks joined, kept until the group is sent. The first can be gone back to.
+    const group = home.needsYou.find((n) => n.id === 'question:q2')!;
+    expect(group.answer).toEqual({ method: 'questions.pick', args: ['q2', 'Which checks?', ''], slot: [2], join: ', ', text: true, picks: true, label: 'Next' });
+    expect(group.actions.map((a) => [a.label, a.method, a.args])).toEqual([
+      ['Skip', 'questions.pick', ['q2', 'Which checks?', SKIPPED_ANSWER]],
+      ['Skip all', 'questions.answer', ['q2', { kind: 'skip' }]],
+    ]);
+    expect(group.group).toMatchObject({ of: 2, steps: [{ title: 'Which browsers?', picked: ['Chrome'] }, { title: 'Which checks?' }] });
     const question = home.needsYou.find((n) => n.kind === 'question')!;
     expect(question.actions).toEqual([
       { label: 'Redis', tone: 'plain', method: 'questions.answer', args: ['q1', { kind: 'answers', answers: { 'Which session store?': 'Redis' } }] },
@@ -354,6 +361,15 @@ describe('the views of a known Mac', () => {
     expect(home.running.find((r) => r.topic === 'conv:ws:w2')).toMatchObject({ fresh: 2, projectId: 'p1', icon: ICON });
     expect(home.review).toEqual({ count: 1, first: { topic: 'task:i1', key: 'LND-1', title: 'Protect the payment routes' } });
     expect(home.unread).toEqual({ work: expect.any(Number), chats: 2 });
+  });
+
+  it('a group with every question answered or skipped waits for Send', () => {
+    const store = new Store(state);
+    store.dispatch({ type: 'question_pick', qid: 'q2', question: 'Which checks?', answer: SKIPPED_ANSWER });
+    const n = HomeView.parse(homeView(store.getState(), ctx)).needsYou.find((x) => x.id === 'question:q2')!;
+    expect(n.actions).toEqual([{ label: 'Send', tone: 'main', method: 'questions.answer', args: ['q2', { kind: 'answers', answers: { 'Which browsers?': 'Chrome', 'Which checks?': SKIPPED_ANSWER } }] }]);
+    expect(n.group!.steps.map((x) => [x.title, x.skipped])).toEqual([['Which browsers?', undefined], ['Which checks?', true], [n.title, undefined]]);
+    expect(n.choices).toBeUndefined();
   });
 
   it("a conversation of yours carries its agent picker (1.32), runtimes as groups", () => {
@@ -556,6 +572,12 @@ describe('the views of a known Mac', () => {
     expect(turns.find((t) => t.id === 'mg')).toMatchObject({ who: 'system', name: 'Beluga' });
     expect(turns.find((t) => t.id === 'sh')).toMatchObject({ who: 'system' });
     expect(turns.find((t) => t.id === 'nf')).toBeUndefined();
+  });
+
+  it('the questions you answered show in the conversation, each with its answer or skipped', () => {
+    const store = new Store(state);
+    store.dispatch({ type: 'system', id: 'qs', channel: 'ws:w1', text: '1 of 2 questions answered\n\n**Which store?**\n\nRedis', ts: T0 + 39, asked: { questions: [{ question: 'Which store?', answer: 'Redis' }, { question: 'What name?' }] } });
+    expect(ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.find((t) => t.id === 'qs')).toMatchObject({ who: 'system', prose: { text: expect.stringContaining('Redis') } });
   });
 
   it('a plan you answered shows in the conversation, with what was approved', () => {

@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { isOwnImageFile, isProofImageFile } from '../core/attachments.js';
+import { isOwnImageFile, isProofImageFile, realPaste } from '../core/attachments.js';
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
@@ -188,6 +188,12 @@ export interface PolicyContext {
    * of being refused (Settings › People & access, "Edits outside shared folders"). Never for a guest.
    */
   readonly outsideAsks?: boolean;
+  /**
+   * With yourRun: the pastes Beluga kept for the messages of this run (where they really are,
+   * core/attachments.ts pastesNamedIn). It grows as your follow-ups join the run. Only these may be
+   * Read; other files in Beluga's folder stay secret (BLG-1248).
+   */
+  readonly pastes?: ReadonlySet<string>;
 }
 
 /** A Write or Edit of a plan file in Claude Code's plan folder (`ctx.plans`): where it really is, or undefined. */
@@ -678,6 +684,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     if (toolName === 'Read' && ctx.yourRun && isOwnImageFile(target)) return 'allow';
     // A task's proof screenshot, as Beluga keeps it (~/.beluga/proof): your own runs (a plan checking a task) read it.
     if (toolName === 'Read' && ctx.yourRun && isProofImageFile(target)) return 'allow';
+    // A long paste Beluga kept and named in a message of this run (BLG-1248): your own run reads it.
+    if (toolName === 'Read' && ctx.yourRun && namedPaste(target, ctx)) return 'allow';
     // A secret a friend approved sending you (BLG-209) is your user's file now: your own Claude may read it, once you say so.
     if (ctx.dotenv && isReceivedTaskFile(target) && !namesOf(toolName, input).some(isSecretPath)) return 'ask';
     const real = realOf(target);
@@ -706,6 +714,13 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   }
   return 'ask';
 }
+
+/** A paste file named in this run's messages, where it really is (a link named there to elsewhere isn't it). */
+const namedPaste = (target: string, ctx: PolicyContext): boolean => {
+  if (!ctx.pastes?.size) return false;
+  const real = realPaste(target);
+  return real !== undefined && ctx.pastes.has(real);
+};
 
 /**
  * Showing a view runs its source once: a command asks like Bash; a file, folder or SQLite file is
