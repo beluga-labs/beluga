@@ -407,7 +407,7 @@ describe('what is kept', () => {
     const { c, log } = comparison({ file: at, on: () => on, asks: [ask({ query: 'marco one' }, 'mcp:slack/search'), ask({ query: 'marco two', at: T0 + 1 }, 'mcp:slack/search')], semantic: () => index });
     await c.run();
     expect(readFileSync(at, 'utf8')).toContain('marco one');
-    expect(statSync(at).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(at).mode & 0o777).toBe(0o600);
     on = false;
     c.follow();
     expect(existsSync(at)).toBe(false);
