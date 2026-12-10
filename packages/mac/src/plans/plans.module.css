@@ -345,6 +345,10 @@
   align-items: center;
   gap: 8px;
   flex: none;
+  /* Several pull requests (a plan across projects) take a second line, before the main button leaves the window. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 140px);
   padding-top: 4px;
 }
 /* The header's parts (what it says now; how it runs; what you can do): on the page they're laid out by the two columns above. */
