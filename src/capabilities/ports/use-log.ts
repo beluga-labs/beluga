@@ -10,6 +10,6 @@ export interface UseLog {
   all(): readonly CapabilityUse[];
   /** Uses before this were dropped for size, and are not taken again (0: none dropped). */
   readonly from: number;
-  /** Write what waits. */
-  flush(): void;
+  /** Write what waits. False: it couldn't, and waits on. */
+  flush(): boolean;
 }

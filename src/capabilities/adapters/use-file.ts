@@ -82,11 +82,11 @@ export class UseFile implements UseLog {
     return [...this.uses.values()];
   }
 
-  flush(): void {
+  flush(): boolean {
     clearTimeout(this.timer);
     this.timer = undefined;
     const { file } = this.opts;
-    if (file === null || !this.waiting.length) return;
+    if (file === null || !this.waiting.length) return true;
     const text = this.waiting.map((l) => `${l}\n`).join('');
     try {
       mkdirSync(path.dirname(file), { recursive: true });
@@ -97,8 +97,10 @@ export class UseFile implements UseLog {
         this.bytes = size;
       }
       this.waiting = [];
+      return true;
     } catch {
       // A full disk or a locked folder: kept in memory, written with the next use.
+      return false;
     }
   }
 
