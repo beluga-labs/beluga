@@ -339,7 +339,7 @@ function Page({ view, prefs, setPrefs, picked, setPicked }: { view: PlanView; pr
           { label: 'Pass Anyway', onSelect: () => void act(() => api.pass(plan.id, next.milestone.milestone.id)) },
         ]
       : []),
-    ...(pr ? [{ label: `View PR #${pr.number} on GitHub`, onSelect: () => void openExternal(pr.url) }] : []),
+    ...(pr ? [{ label: `View PR #${pr.number} on ${/\/\/(dev\.azure\.com|[\w-]+\.visualstudio\.com)\//.test(pr.url) ? 'Azure DevOps' : 'GitHub'}`, onSelect: () => void openExternal(pr.url) }] : []),
     // Its branch on an origin that isn't GitHub (cnb.cool, GitLab…): its merge request is opened there.
     ...(!pr && plan.published?.url && plan.branch ? [{ label: `Open ${plan.branch} on ${hostOf(plan.published.url)}`, onSelect: () => void openExternal(plan.published!.url!) }] : []),
     ...(next.kind === 'ship'

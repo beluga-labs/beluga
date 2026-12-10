@@ -9,6 +9,8 @@ import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } f
 import { rememberSshRoute, sshArgsFor, withSshRoutes } from './ssh-routes.js';
 import { type GitHubRepo, PR_TARGET_KEY, ghRepoEnv, gitCommonDir, originRepo, originRepoEnv, prTargetOf, pullOfBranch, repoSlug } from './github.js';
 import { cnbCreatePr, cnbFindPr, cnbListPrs, cnbMergePr, cnbRepoOf } from './cnb.js';
+import { azureRepoOf } from './azure.js';
+import { azureCreatePr, azureDisableAutoComplete, azureFindPr, azureListPrs, azureMarkReady, azureMergePr, azurePrBranches } from './azure-api.js';
 export { describePr } from '../shared/format.js';
 import { prTitleRuleText } from '../shared/naming.js';
 
@@ -611,6 +613,9 @@ export async function findPr(dir: string, branch: string): Promise<PullRequest |
   // On cnb.cool: its OpenAPI, not gh.
   const cnb = cnbRepoOf(dir);
   if (cnb) return cnbFindPr(dir, cnb, branch);
+  // On Azure DevOps: its REST API, not gh.
+  const azure = azureRepoOf(dir);
+  if (azure) return azureFindPr(dir, azure, branch);
   // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked.
   if (!originRepo(dir) || !(await hasGh())) return undefined;
   try {
@@ -630,6 +635,8 @@ export async function findPr(dir: string, branch: string): Promise<PullRequest |
 export async function listPrs(dir: string): Promise<{ prs: Map<string, PullRequest>; full: boolean }> {
   const cnb = cnbRepoOf(dir);
   if (cnb) return cnbListPrs(dir, cnb, PR_LIST_LIMIT);
+  const azure = azureRepoOf(dir);
+  if (azure) return azureListPrs(dir, azure, PR_LIST_LIMIT);
   if (!originRepo(dir) || !(await hasGh())) return { prs: new Map(), full: false };
   // Origin's, whatever the branch checked out in `dir` sends its own PR to (a PR on the original is looked up by itself).
   const out = await run(gh(), ['pr', 'list', '--state', 'all', '--limit', String(PR_LIST_LIMIT), '--json', `${PR_FIELDS},headRefName`], dir, 30_000, originRepoEnv(dir));
@@ -662,7 +669,9 @@ const METHOD_NAME: Record<MergeMethod, string> = { squash: 'Squash merging', mer
 /** gh's error from `gh pr merge`, as what went wrong and what to do about it. */
 export function explainMergeError(error: string, method: MergeMethod = 'squash'): { reason: MergeProblem; message: string } {
   const text = error.trim();
-  const say = (reason: MergeProblem, message: string) => ({ reason, message });
+  // Azure DevOps's words (azure-api.ts): the same reasons, said with its name.
+  const host = /^Azure DevOps/.test(text) ? 'Azure DevOps' : undefined;
+  const say = (reason: MergeProblem, message: string) => ({ reason, message: host ? message.replace(/\bGitHub\b/g, host) : message });
   // --match-head-commit (BLG-840): the PR's head moved since Beluga looked, so GitHub merged nothing.
   if (/head branch was modified|head (commit|sha|ref).*(match|changed|modified)/i.test(text)) return say('other', 'The pull request changed on GitHub since Beluga looked (a new push), so nothing merged. Look at it again, then merge.');
   if (/conflict|cannot be cleanly created|mergeable state is dirty/i.test(text)) return say('conflicts', 'This branch conflicts with the base branch. Solve the conflict (or ask Claude to), push, then merge.');
@@ -685,6 +694,10 @@ export async function mergePr(dir: string, number: number, opts: MergeOptions): 
     if (opts.auto) throw new Error('cnb.cool can’t merge once checks pass: merge it when they have');
     return cnbMergePr(dir, cnb, number, { method: opts.method, ...(opts.admin ? { force: true } : {}) });
   }
+  // Azure DevOps: now, or its auto-complete once the branch's policies pass.
+  const azure = azureRepoOf(dir);
+  // The branch is deleted after, by git (deleteRemoteBranch), as on GitHub: Azure doing it too would make that fail.
+  if (azure) return azureMergePr(dir, azure, number, { ...opts, deleteBranch: false });
   await runGh(mergeArgs(number, opts), dir, 60_000);
 }
 
@@ -695,6 +708,8 @@ export function mergeArgs(number: number, opts: MergeOptions): string[] {
 
 /** Turn off GitHub's auto-merge on a pull request (`gh pr merge --disable-auto`). Throws gh's error. */
 export async function disableAutoMerge(dir: string, number: number): Promise<void> {
+  const azure = azureRepoOf(dir);
+  if (azure) return azureDisableAutoComplete(dir, azure, number);
   await runGh(['pr', 'merge', String(number), '--disable-auto'], dir, 60_000);
 }
 
@@ -711,8 +726,31 @@ export async function cancelRun(dir: string, runId: number): Promise<void> {
 
 export type PrStepKind = 'update_branch' | 'ready';
 
+/**
+ * Update Branch where the host has none (Azure DevOps): the pull request's base merged into its
+ * branch in this worktree, then pushed. A conflict is undone and said, so nothing is left half-merged.
+ */
+async function updateBranchHere(dir: string, pr: { readonly head: string; readonly base: string }): Promise<void> {
+  const current = (await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], dir, 5000)).trim();
+  if (current !== pr.head) throw new Error(`This worktree is on ${current}, not the pull request’s ${pr.head}`);
+  await orOverSsh(dir, (pre) => run('git', [...pre, 'fetch', 'origin', pr.base], dir, 60_000));
+  try {
+    await run('git', ['merge', '--no-edit', 'FETCH_HEAD'], dir, 60_000);
+  } catch (err) {
+    await run('git', ['merge', '--abort'], dir, 15_000).catch(() => undefined);
+    throw new Error(`Merging ${pr.base} in gives a merge conflict: solve it here (or ask Claude to), then push. ${err instanceof Error ? err.message.split('\n')[0] : ''}`.trim());
+  }
+  await pushForPr(dir, pr.head);
+}
+
 /** Take one of those steps. Throws gh's error. */
 export async function prStep(dir: string, number: number, step: PrStepKind): Promise<void> {
+  const azure = azureRepoOf(dir);
+  if (azure) {
+    // Azure DevOps has no "update branch": the base is merged in here, then pushed.
+    if (step === 'update_branch') return updateBranchHere(dir, await azurePrBranches(dir, azure, number));
+    return azureMarkReady(dir, azure, number);
+  }
   await runGh(step === 'ready' ? ['pr', 'ready', String(number)] : ['pr', 'update-branch', String(number)], dir, 60_000);
 }
 
@@ -811,6 +849,13 @@ export async function createPr(dir: string, pr: { readonly base: string; readonl
     const existing = await cnbFindPr(dir, cnb, pr.head).catch(() => undefined);
     if (existing?.state === 'OPEN') return existing;
     return cnbCreatePr(dir, cnb, { base: pr.base, head: pr.head, title: pr.title, body: pr.body });
+  }
+  const azure = azureRepoOf(dir);
+  if (azure) {
+    await pushForPr(dir, pr.head, pr.https ? { https: true } : {});
+    const existing = await azureFindPr(dir, azure, pr.head).catch(() => undefined);
+    if (existing?.state === 'OPEN') return existing;
+    return azureCreatePr(dir, azure, { base: pr.base, head: pr.head, title: pr.title, body: pr.body, ...(pr.draft ? { draft: true } : {}) });
   }
   const state = await ghState();
   if (state === 'missing') throw new Error('The GitHub CLI (gh) isn’t installed');
