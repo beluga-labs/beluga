@@ -11,7 +11,9 @@ import { createSentinelTools } from './sentinel-tools.js';
 import { createTaskTools } from './task-tools.js';
 import { createThreadTools } from './thread-tools.js';
 import type { ToolSuite } from './tool-kit.js';
-import { type ToolCall, isSearchTool, realCall } from '../shared/capability-calls.js';
+import { toolCapability } from '../capabilities/domain/capability.js';
+import { alwaysVisible } from '../capabilities/domain/visible.js';
+import { type ToolCall, realCall } from '../shared/capability-calls.js';
 import { createRoomTools } from './tools.js';
 import type { AgentRunInput, CapabilityDesk, JudgedCall, RoomBridge } from './types.js';
 import { type ViewShelf, createViewTools } from './view-tools.js';
@@ -67,9 +69,19 @@ export async function openRunTools(input: AgentRunInput, bridge: RoomBridge, she
   if (!desk) return { suites: all, judge: (name, args) => ({ name, input: args }), shown: realCall };
   const search = createCapabilityTools(desk);
   return {
-    suites: { ...all, [search.name]: search },
+    suites: { ...visibleOf(all), [search.name]: search },
     judge: (name, args) => desk.judge(name, args) ?? { name, input: args },
-    shown: (name, args) => (isSearchTool(name) ? desk.shown(name, args) : { name, input: args }),
+    shown: (name, args) => desk.shown(name, args),
     desk,
   };
+}
+
+/** Beluga's tools that stay in the run's own list: the rest are behind the search. */
+function visibleOf(all: Readonly<Record<string, ToolSuite>>): Record<string, ToolSuite> {
+  return Object.fromEntries(
+    Object.entries(all).flatMap(([name, suite]) => {
+      const tools = suite.tools.filter((t) => alwaysVisible(toolCapability(name, t.name)?.id ?? ''));
+      return tools.length ? [[name, { ...suite, tools }]] : [];
+    }),
+  );
 }

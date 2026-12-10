@@ -20,7 +20,7 @@ import { INTERRUPT_TIMEOUT_MS } from '../types.js';
 import { type AcpMcpServer, type ConfigOption, type ContentBlock, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, permissionAnswer } from './acp.js';
 import { askOpenCodeBtw } from './btw.js';
 import { openCodeComplete } from './complete.js';
-import { type ResolvedConfig, configContent, resolveConfig, runConfig } from './config.js';
+import { type ResolvedConfig, configContent, resolveConfig, hiddenCopies, runConfig } from './config.js';
 import { type OpenCodeConnect, type OpenCodeConnection, findOpenCode, spawnOpenCode } from './connection.js';
 import { OpenCodeEvents, type TurnSink, contextEvent, usageEvent } from './events.js';
 import { listOpenCodeModels } from './models.js';
@@ -135,7 +135,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       const suites = Object.keys(mounted.servers);
       // Beluga's instructions for the run, as one more of OpenCode's instructions files.
       const instructions = path.join(os.tmpdir(), `beluga-opencode-${randomUUID()}.md`);
-      writeFileSync(instructions, runInstructions(input, opts.bridge.selfName(), OPENCODE_AGENT), { mode: 0o600 });
+      writeFileSync(instructions, runInstructions({ ...input, searches: belugaTools.desk !== undefined }, opts.bridge.selfName(), OPENCODE_AGENT), { mode: 0o600 });
 
       let planning = Boolean(input.plan);
       let model: string | undefined;
@@ -161,7 +161,8 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       try {
         const env = { ...process.env, ...input.env };
         const resolved = await resolve(cwd, env);
-        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent(runConfig(resolved, { instructions }), env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
+        const hidden = hiddenCopies(resolved, belugaTools.desk?.stands);
+        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent(runConfig(resolved, { instructions, ...(hidden ? { hidden } : {}) }), env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
         const link = conn;
         input.onProcess?.(link.proc);
         const { rpc } = link;

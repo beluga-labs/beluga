@@ -10,7 +10,7 @@ import { ToolHost, type StdioServerConfig } from '../../tool-host.js';
 import { gateCall, gateTool } from '../../tool-gate.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
-import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
+import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, StandsIn, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
 import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS } from '../types.js';
 import { type CodexConnect, type CodexConnection, spawnAppServer } from './app-server.js';
@@ -122,6 +122,19 @@ export const TOOL_TIMEOUT_SEC = 3600;
  */
 export function mcpConfig(servers: Readonly<Record<string, StdioServerConfig>>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(servers).map(([name, s]) => [`mcp_servers.${name}`, { command: s.command, args: s.args, env: s.env, tool_timeout_sec: TOOL_TIMEOUT_SEC, default_tools_approval_mode: 'approve' }]));
+}
+
+/**
+ * What a run of yours leaves out of its own setup, as Beluga's search has it: each of those servers,
+ * and the list of skills once the search has every one of them (Codex can't leave out single ones for
+ * one thread). Its apps and its plugins stay: Beluga can't reach those. Nothing in your files changes.
+ */
+export function hiddenConfig(stands: StandsIn | undefined): Record<string, unknown> {
+  if (!stands) return {};
+  return {
+    ...Object.fromEntries(stands.servers.codex.map((name) => [`mcp_servers.${name}.enabled`, false])),
+    ...(stands.keptSkills.codex.length ? {} : { 'skills.include_instructions': false }),
+  };
 }
 
 /**
@@ -301,9 +314,9 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             settled = true;
             await settle(rpc, input.model ?? place?.model ?? opts.model);
           }
-          const instructions = runInstructions(input, opts.bridge.selfName(), CODEX_AGENT);
+          const instructions = runInstructions({ ...input, searches: tools.desk !== undefined }, opts.bridge.selfName(), CODEX_AGENT);
           const begin = async (c: CodexConfinement, loose: boolean): Promise<ThreadStartResponse> => {
-            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...mcpConfig(mounted.servers) }, approvalPolicy: approval };
+            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...hiddenConfig(tools.desk?.stands), ...mcpConfig(mounted.servers) }, approvalPolicy: approval };
             let thread: ThreadStartResponse | undefined;
             if (resume) {
               // Its sandbox refusing the profile isn't a lost conversation: that's told by opening it again below.
@@ -392,7 +405,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
         };
 
         /** One turn: its answer's text, how it ended. */
-        const runTurn = async (sink: TurnSink, text: string, prompt: string, skill?: MappedPrompt['skill']): Promise<{ text: string; turn: Turn }> => {
+        const runTurn = async (sink: TurnSink, text: string, prompt: string, { skill, read }: Pick<MappedPrompt, 'skill' | 'read'> = {}): Promise<{ text: string; turn: Turn }> => {
           events.beginTurn(sink);
           const done = deferred<Turn>();
           const turnNow: NonNullable<typeof active> = { done };
@@ -401,7 +414,8 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             // No sandboxPolicy here: a turn's would replace the thread's profile (and its .env denials).
             const res = await rpc().request<{ turn: Turn }>('turn/start', { threadId, input: codexInput(text, prompt, skill), approvalPolicy: approval, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
             turnNow.id ??= res.turn.id;
-            if (skill) input.onSkill?.({ name: skill.name, file: skill.path, turn: res.turn.id });
+            const taken = skill ?? read;
+            if (taken) input.onSkill?.({ name: taken.name, file: taken.path, turn: res.turn.id });
             const early = ended.get(res.turn.id);
             if (early) done.resolve(early);
             const turn = await Promise.race([done.promise, stopped.promise, abort.promise]);
@@ -439,7 +453,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           if (isCompact(prompt)) return answerOf(await compactTurn(sink), sink);
           const its = await mapSlash(prompt, cwd, claudeHome());
           const note = noted(its, sink);
-          return note(answerOf(await runTurn(sink, built(its.prompt), prompt, its.skill), sink));
+          return note(answerOf(await runTurn(sink, built(its.prompt), prompt, its), sink));
         };
 
         // Messages for the run: steered in while a turn works, or a turn of their own after it.
@@ -514,10 +528,10 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
         // Plan mode, the Codex way: a read-only turn that answers with a plan, for you to approve.
         // `/name`: one of Claude Code's skills or commands, mapped to Codex (what doesn't map is said, see skills.ts).
         const compacting = !input.plan && isCompact(input.prompt);
-        const mapped = compacting ? { prompt: input.prompt, notes: [] } : await mapSlash(input.prompt, cwd, claudeHome());
+        const mapped: MappedPrompt = compacting ? { prompt: input.prompt, notes: [] } : await mapSlash(input.prompt, cwd, claudeHome());
         const said = noted(mapped, original);
         const asked = buildPrompt({ ...input, prompt: mapped.prompt });
-        let r = compacting ? await compactTurn(original) : await runTurn(original, input.plan ? `${asked}\n\n${PLAN_NOTE}` : asked, input.prompt, mapped.skill);
+        let r = compacting ? await compactTurn(original) : await runTurn(original, input.plan ? `${asked}\n\n${PLAN_NOTE}` : asked, input.prompt, mapped);
         let answer = said(answerOf(r, original));
         let askedToDefine = false;
         for (let round = 0; input.plan && input.askUser && round < PLAN_ROUNDS && r.turn.status === 'completed'; round++) {

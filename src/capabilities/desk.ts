@@ -3,8 +3,9 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { ToolDef, ToolSuite } from '../agent/tool-kit.js';
-import type { CapabilityDesk, JudgedCall } from '../agent/types.js';
+import type { CapabilityDesk, JudgedCall, StandsIn } from '../agent/types.js';
 import { argumentsOf, CALL_TOOL, FIND_TOOL, isSearchTool, READ_SKILL_TOOL, realCall, SEARCH_SUITE, type ToolCall } from '../shared/capability-calls.js';
+import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
 import { headOf } from './adapters/skill-files.js';
 import type { CatalogEntry, RunCatalog } from './catalog.js';
 import { skillText } from './domain/skill-text.js';
@@ -29,7 +30,8 @@ export interface DeskDeps {
   readonly seen?: (event: DeskEvent) => void;
 }
 
-export type DeskEvent = 'find' | 'call' | 'failed' | 'unknown';
+/** `unknown`: a tool by a name this run doesn't have. `broken`: the search itself failed. */
+export type DeskEvent = 'find' | 'call' | 'failed' | 'unknown' | 'broken';
 
 const FOUND = 6;
 const FOUND_MAX = 15;
@@ -46,7 +48,11 @@ const DENIED = 'The owner’s settings deny this tool.';
 const schemas = new AjvJsonSchemaValidator();
 
 export class Desk implements CapabilityDesk {
-  constructor(private readonly deps: DeskDeps) {}
+  readonly stands: StandsIn;
+
+  constructor(private readonly deps: DeskDeps) {
+    this.stands = deps.catalog.stands();
+  }
 
   async find(words: string, limit = FOUND): Promise<CallToolResult> {
     const { catalog, told } = this.deps;
@@ -54,7 +60,14 @@ export class Desk implements CapabilityDesk {
     const entries = catalog.entries().filter((e) => !alwaysVisible(e.id) && catalog.ruleOn(e) !== 'deny');
     const byId = new Map(entries.map((e) => [e.id, e]));
     const named = entries.filter((e) => catalog.nameOf(e) === words.trim());
-    const ranked = named.length ? named : (await this.deps.rank(words, entries)).flatMap((id) => byId.get(id) ?? []);
+    let ids: readonly string[] = [];
+    try {
+      if (!named.length) ids = await this.deps.rank(words, entries);
+    } catch {
+      this.deps.seen?.('broken');
+      return failed(`The search does not work now. ${CALL_TOOL} still takes a tool’s exact name, and ${READ_SKILL_TOOL} a skill’s.`);
+    }
+    const ranked = named.length ? named : ids.flatMap((id) => byId.get(id) ?? []);
     let room = SCHEMAS_MAX;
     const results = ranked.slice(0, Math.min(limit, FOUND_MAX)).map((e) => {
       const schema = e.inputSchema && JSON.stringify(e.inputSchema);
@@ -121,6 +134,10 @@ export class Desk implements CapabilityDesk {
   }
 
   shown(name: string, input: Readonly<Record<string, unknown>>): ToolCall {
+    if (!isSearchTool(name)) {
+      if (this.behind(name)) this.deps.seen?.('unknown');
+      return { name, input: { ...input } };
+    }
     const real = realCall(name, input);
     const found = name === CALL_TOOL ? this.deps.catalog.callable(real.name) : undefined;
     // Another agent's name for the tool: this one's is shown, as it is what the gate asks about.
@@ -161,6 +178,14 @@ export class Desk implements CapabilityDesk {
       // A schema this reader doesn't know: the server checks its own.
       return undefined;
     }
+  }
+
+  /** A tool the agent has no copy of any more: called by its name alone, its own program doesn't know it. */
+  private behind(name: string): boolean {
+    const found = this.deps.catalog.callable(name);
+    if (!found || found === 'many') return false;
+    if (found.entry.kind === 'beluga') return !alwaysVisible(found.entry.id);
+    return this.stands.servers.claude.some((server) => name.startsWith(`mcp__${normalizeServer(server)}__`));
   }
 
   private ownTool(entry: CatalogEntry): ToolDef | undefined {

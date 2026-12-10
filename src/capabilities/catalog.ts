@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { StandsIn } from '../agent/types.js';
 import { type ToolSuite, toolName } from '../agent/tool-kit.js';
 import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
 import { toolVisibility } from '../mcp-apps/domain/ui-meta.js';
@@ -7,7 +8,7 @@ import { fold } from './domain/capability.js';
 import { type CatalogServer, type KnownAccount, mergeServers, mergeSkills, type ServerSource } from './domain/catalog.js';
 import { isOwnRun, type RunFor } from './domain/own-run.js';
 import { codexAsks, NO_RULES, type PermissionRules, type Rule, ruleOnSkill, ruleOnTool } from './domain/owner-rules.js';
-import type { McpServer } from './domain/server.js';
+import { type McpServer, webAddress } from './domain/server.js';
 import type { SkillSetup } from './domain/setup.js';
 import type { ServerTool, ToolAnswer } from './ports/server-link.js';
 
@@ -40,15 +41,20 @@ export interface ServerInCatalog {
 export interface CatalogSources {
   /** Every copy your agents have for this project's folder; unset: only what is yours everywhere. `fresh`: ask them again. */
   readonly servers: (folder: string | undefined, fresh?: boolean) => Promise<readonly McpServer[]>;
-  readonly skills: (folder: string | undefined) => Promise<readonly SkillSetup[]>;
+  /** `at`: the folder the run works in, when it's a worktree with skills of its own. */
+  readonly skills: (folder: string | undefined, at?: string) => Promise<readonly SkillSetup[]>;
   readonly accounts: (url: string) => readonly KnownAccount[];
   /** Claude Code's permission rules: yours and your administrator's. */
   readonly rules?: (folder: string | undefined) => PermissionRules;
+  /** Your connectors with how Claude Code reaches each. Undefined: Claude Code couldn't say, or has servers Beluga doesn't know of. */
+  readonly connectors?: () => Promise<ReadonlyArray<{ readonly name: string; readonly config?: Readonly<Record<string, unknown>> }> | undefined>;
 }
 
 /** The run that asks: who it's for, and its project's folder. */
 export interface CatalogRun extends RunFor {
   readonly folder?: string;
+  /** The folder it works in: a worktree of `folder`, or the same. */
+  readonly cwd?: string;
   /** The agent that runs: a server set up in two agents goes by the name this one knows. */
   readonly runtime?: string;
   /** You watch its chat: its tools' apps are drawn (src/mcp-apps). */
@@ -72,10 +78,10 @@ export class CapabilityCatalog {
   /** The list for one of your own runs. `suites`: the Beluga tools that run has (agent/run-tools.ts). Throws for anyone else's run. */
   async forRun(run: CatalogRun, suites: Readonly<Record<string, ToolSuite>>): Promise<RunCatalog> {
     if (!isOwnRun(run)) throw new Error('Only your own runs can use your servers and skills.');
-    const [servers, skills] = await Promise.all([this.sources.servers(run.folder), this.sources.skills(run.folder)]);
+    const [servers, skills, connectors] = await Promise.all([this.sources.servers(run.folder), this.sources.skills(run.folder, run.cwd), this.sources.connectors?.()]);
     const merged = mergeServers(servers, this.sources.accounts).filter((s) => !s.server.off);
     await this.warm(merged);
-    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { rules: this.sources.rules?.(run.folder) ?? NO_RULES, ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
+    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { setUp: skills, ...(connectors ? { connectors } : {}), rules: this.sources.rules?.(run.folder) ?? NO_RULES, ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
   }
 
   /** Each server of these projects and yours, once, with how Beluga's connection to it is. `fresh`: look again at your agents' settings. */
@@ -98,6 +104,9 @@ export interface RunTerms {
   readonly rules: PermissionRules;
   readonly runtime?: string;
   readonly appsShown?: boolean;
+  /** Every skill its agents have, also those never offered here. */
+  readonly setUp?: readonly SkillSetup[];
+  readonly connectors?: ReadonlyArray<{ readonly name: string; readonly config?: Readonly<Record<string, unknown>> }>;
 }
 
 /** An entry an agent may call, under its one name. */
@@ -179,12 +188,26 @@ export class RunCatalog {
     return this.list.flatMap((s) => s.sources.filter((from) => from.runtime === 'claude').map((from) => ({ name: from.name, tools: this.connections.state(s.server).tools ?? [] })));
   }
 
-  /** The servers whose tools are all here now: an agent needs no copy of its own. */
-  served(): readonly CatalogServer[] {
-    return this.list.filter((s) => {
+  /**
+   * What a run needs no copy of, as its tools are all here now. A server Beluga isn't signed in to,
+   * or can't connect to, isn't part of it, nor a skill only its own agent can run.
+   */
+  stands(): StandsIn {
+    const { setUp = [], connectors } = this.terms;
+    const served = this.list.filter((s) => {
       const { status, tools } = this.connections.state(s.server);
-      return tools !== undefined && status !== 'needs-auth' && status !== 'failed';
+      // A tool without a schema is one the agent could only guess at.
+      return tools !== undefined && status !== 'needs-auth' && status !== 'failed' && (s.server.reach.kind !== 'connector' || tools.every((t) => t.inputSchema));
     });
+    const named = (runtime: string): string[] => served.flatMap((s) => s.sources.filter((from) => from.runtime === runtime).map((from) => from.name));
+    const skills = (runtime: string, here: boolean): string[] => [...new Set(setUp.filter((s) => s.runtime === runtime && !s.off && Boolean(this.skill(s.name)) === here).map((s) => s.name))];
+    return {
+      servers: { claude: named('claude'), codex: named('codex') },
+      ...(connectors ? { connectors: connectors.filter((c) => !named('claude').includes(c.name)) } : {}),
+      skills: { claude: skills('claude', true), codex: skills('codex', true) },
+      keptSkills: { claude: skills('claude', false), codex: skills('codex', false) },
+      same: (to) => served.some(({ server: { reach } }) => ('url' in to ? 'url' in reach && webAddress(reach.url) === webAddress(to.url) : reach.kind === 'stdio' && JSON.stringify([reach.command, ...reach.args]) === JSON.stringify(to.command))),
+    };
   }
 
   /** The entries a used capability stands for (domain/capability.ts): the agent's name for a server may not be the catalog's, and each account is an entry of its own. */

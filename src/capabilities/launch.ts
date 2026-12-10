@@ -10,6 +10,7 @@ import type { ComparisonView } from '../shared/capability-compare.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { Project } from '../workspaces/types.js';
 import { claudeServers } from './adapters/claude-servers.js';
+import { hasMoreServers } from './adapters/claude-settings.js';
 import { codexConfigAt, codexLoading } from './adapters/codex-loading.js';
 import { connectorLinks } from './adapters/connector-link.js';
 import { knownServers } from './adapters/known-servers.js';
@@ -38,9 +39,14 @@ import { OwnConnections } from './own-connections.js';
 import type { DecisionModel } from './ports/decision-model.js';
 import type { RunUses } from './ports/run-uses.js';
 import type { OpenLink } from './ports/server-link.js';
-import { CapabilityRanker } from './ranker.js';
+import { CapabilityRanker, type RankMethod } from './ranker.js';
 import { CapabilityRecorder } from './recorder.js';
 import { CapabilityReporter } from './reporter.js';
+import { SWITCH_FILE, SwitchFile } from './adapters/switch-file.js';
+import { type ComparedMethod } from '../shared/capability-compare.js';
+import { ADAPTIVE } from './domain/compare.js';
+import { AgentSearch, type RunSearch } from './searching.js';
+import { CapabilitySwitch } from './switch.js';
 import { SignIns } from './sign-ins.js';
 import { experimentOn, ranksByMeaning } from '../shared/experiments.js';
 
@@ -52,6 +58,8 @@ interface Capabilities {
   readonly own: OwnConnections;
   readonly comparison: SilentComparison;
   readonly meaning: () => ComparisonView['meaning'];
+  readonly search: RunSearch;
+  readonly choice: CapabilitySwitch;
 }
 const running = new WeakMap<object, Capabilities>();
 
@@ -61,6 +69,9 @@ const IMPORT_EVERY_MS = 10 * 60_000;
 
 /** The recorder of this session; none where no daemon runs it (tests, a plain terminal session). */
 export const capabilityUsesOf = (session: object): RunUses | undefined => running.get(session)?.recorder;
+
+/** The search for a run of this session; none where no daemon runs it. */
+export const runSearchOf = (session: object): RunSearch | undefined => running.get(session)?.search;
 
 export function capabilityReportOf(session: object, days: ReportDays, fresh?: boolean): CapabilityReport {
   const here = running.get(session);
@@ -135,7 +146,10 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
     agent: () => host.session.backend,
     vars,
     home: os.homedir(),
-    claudeSkills: (folder) => claudeSkills(claudeHome(), here(folder)),
+    claudeSkills: (folder, at) => claudeSkills(claudeHome(), here(folder).map((p) => ({ ...p, root: at ?? p.root }))),
+    codexSkillsAt: async (at) => (await codexSkillsOnDisk({ ...places(), projects: [{ name: path.basename(at), root: at }] })).filter((s) => s.from === 'project'),
+    codexChanged: (folder) => [codexConfigAt(codexHome()), codexConfigAt(path.join(folder, '.codex'))].join(),
+    moreServers: () => hasMoreServers(),
     codexSkills: (folder) => codexSkills(() => host.session.backend?.skillSetups?.(here(folder).map((p) => p.root), 'codex') ?? Promise.reject(new Error('Codex isn’t running here.')), { ...places(), projects: here(folder) }),
     accounts: (url) => signIns.accounts(url),
   }), byReach(mcpLinks({ vars, home: os.homedir(), fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }), connectorLinks({
@@ -166,8 +180,14 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   };
   follow();
   const unfollow = host.store.subscribe(follow);
+  const choice = new CapabilitySwitch(new SwitchFile(kept(SWITCH_FILE)));
+  const search = agentSearch(host, { choice, own, ranker, best: () => comparison.view().best, projectOf });
+  // Servers take a while to start the first time: not while your first message waits.
+  if (choice.choice.on) void own.catalog?.servers(folders().map((p) => p.root)).then((list) => own.catalog?.warm(list.filter((s) => !s.server.off))).catch(() => undefined);
   running.set(host.session, {
     own,
+    search,
+    choice,
     comparison,
     meaning: () => (addonFor() ? feature.status() : { state: 'unsupported' }),
     recorder: new CapabilityRecorder({ log, servers, skills, projectOf, comparison }),
@@ -214,13 +234,28 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
   const comparison = demoComparison({ on: capabilitiesOn(host), catalog: () => settledCatalog(own, undefined), decision: pickedDecisionModel(host.session) });
   comparison.follow();
   const unfollow = host.store.subscribe(() => comparison.follow());
-  running.set(host.session, { own, comparison, meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  const choice = new CapabilitySwitch(new SwitchFile(null));
+  const search = agentSearch(host, { choice, own, ranker: new CapabilityRanker({ semantic: () => undefined, failed: () => undefined }), best: () => undefined, projectOf: () => undefined });
+  running.set(host.session, { own, search, choice, comparison, meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => {
     unfollow();
     comparison.close();
     own.close();
     running.delete(host.session);
   };
+}
+
+/** The method a search uses: the best of the comparison, without what it learned there. */
+const methodOf = (best: ComparedMethod | undefined): RankMethod => (best ? ((ADAPTIVE[best] ?? best) as RankMethod) : 'hybrid');
+
+function agentSearch(host: Host, deps: { readonly choice: CapabilitySwitch; readonly own: OwnConnections; readonly ranker: CapabilityRanker; readonly best: () => ComparedMethod | undefined; readonly projectOf: (cwd: string) => string | undefined }): AgentSearch {
+  return new AgentSearch({
+    choice: deps.choice,
+    catalog: () => deps.own.catalog,
+    rank: async (words, entries) => (await deps.ranker.over(entries).rank(words, methodOf(deps.best()))).ids,
+    projectOf: deps.projectOf,
+    say: (channel, text) => host.store.dispatch({ type: 'system', channel, level: 'warn', text }),
+  });
 }
 
 function ownConnections(host: Host, signIns: SignIns, sources: CatalogSources, open: OpenLink): OwnConnections {

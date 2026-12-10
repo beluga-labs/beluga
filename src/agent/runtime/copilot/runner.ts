@@ -17,7 +17,7 @@ import { promptBlocks } from '../opencode/runner.js';
 import { mapOpenCodeSlash as mapSlash } from '../opencode/skills.js';
 import { copilotComplete } from './complete.js';
 import { type CopilotConnect, type CopilotConnection, copilotArgs, findCopilot, ownModel, spawnCopilot } from './connection.js';
-import { copilotFailure, copilotModel, httpServers, instructionsDir, modeValue } from './run-parts.js';
+import { copilotFailure, copilotModel, hiddenServerArgs, httpServers, instructionsDir, modeValue } from './run-parts.js';
 import { copilotSessionsDir } from './sessions.js';
 import { copilotStatus } from './status.js';
 import { COPILOT_DIALECT, belugaToolOf, copilotCalls } from './tools.js';
@@ -97,7 +97,7 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
       const mounted = await host().mount(belugaTools.suites, (name, args) => gateCall(belugaTools, name, args, input, policy));
       const suites = Object.keys(mounted.http);
       const env = { ...process.env, ...input.env };
-      const instructions = instructionsDir(runInstructions(input, opts.bridge.selfName(), COPILOT_AGENT), env);
+      const instructions = instructionsDir(runInstructions({ ...input, searches: belugaTools.desk !== undefined }, opts.bridge.selfName(), COPILOT_AGENT), env);
 
       let planning = Boolean(input.plan);
       let wanted = copilotModel(input.model ?? place?.model ?? opts.model);
@@ -122,7 +122,7 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
       let failed = true;
       let closed = false;
       try {
-        conn = await connect({ cwd, env: { ...env, ...instructions.env }, args: copilotArgs({ ...(wanted ? { model: wanted } : {}), ...(effortOf(input, place) ? { effort: effortOf(input, place) } : {}), own: ownModel(env) }), ...(opts.bin ? { bin: opts.bin } : {}) });
+        conn = await connect({ cwd, env: { ...env, ...instructions.env }, args: copilotArgs({ ...(wanted ? { model: wanted } : {}), ...(effortOf(input, place) ? { effort: effortOf(input, place) } : {}), own: ownModel(env) }).concat(hiddenServerArgs(belugaTools.desk?.stands, env)), ...(opts.bin ? { bin: opts.bin } : {}) });
         const link = conn;
         input.onProcess?.(link.proc);
         const { rpc } = link;

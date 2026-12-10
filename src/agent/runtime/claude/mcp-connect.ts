@@ -7,6 +7,7 @@ import { type ControlChannel, sdkMcpCall } from '../../../mcp-apps/adapters/sdk-
 import type { Connector } from '../../../capabilities/adapters/connector-link.js';
 import type { ServerSetup } from '../../../capabilities/domain/setup.js';
 import type { CatalogTool } from '../../../mcp-apps/ports/tool-catalog.js';
+import { type ReadShapes, shapeOf, type ToolShapes } from './connector-shapes.js';
 import { KeptSessions } from './kept-sessions.js';
 import { type OwnerMcpEntry, ownerMcpEntries } from './owner-mcp.js';
 import { claudeExecutable } from '../../claude-code.js';
@@ -65,6 +66,7 @@ export class McpConnect {
   private readonly listeners = new Set<(name: string) => void>();
   /** MCP Apps: one session per server, kept for a short time after its last use. */
   private readonly kept: KeptSessions<McpSession>;
+  private shapes?: { readonly key: string; readonly read: Promise<ToolShapes | undefined> };
 
   constructor(
     private readonly open: OpenMcpSession,
@@ -79,6 +81,8 @@ export class McpConnect {
       readonly pollMs?: number;
       /** How long an app's session stays open after its last use. */
       readonly keepMs?: number;
+      /** What the connectors' tools do and take, which Claude Code doesn't say in its list. */
+      readonly shapes?: ReadShapes;
     } = {},
   ) {
     this.kept = new KeptSessions(opts.keepMs ?? KEEP_MS);
@@ -168,8 +172,32 @@ export class McpConnect {
   }
 
   /** Your claude.ai connectors with their tools, from a session that starts none of your other servers (src/capabilities). */
-  connectors(): Promise<readonly Connector[]> {
-    return this.withConnectors(undefined, async (_session, statuses) => statuses.map((s) => ({ name: s.name, status: s.status, ...(s.error ? { error: s.error } : {}), tools: (s.tools ?? []) as readonly CatalogTool[] })));
+  async connectors(): Promise<readonly Connector[]> {
+    const listed = await this.withConnectors(undefined, async (_session, statuses) => statuses);
+    const shapes = await this.shapesOf(listed);
+    return listed.map((s) => ({
+      name: s.name,
+      status: s.status,
+      ...(s.error ? { error: s.error } : {}),
+      ...(s.config && 'type' in s.config && s.config.type === 'claudeai-proxy' ? { config: s.config } : {}),
+      tools: shaped(s.name, (s.tools ?? []) as readonly CatalogTool[], shapes),
+    }));
+  }
+
+  /** Read once for the same tools. Undefined: it didn't work, and the tools have their names alone. */
+  private shapesOf(listed: readonly McpServerStatus[]): Promise<ToolShapes | undefined> {
+    const up = listed.filter((s) => s.status === 'connected' && s.tools?.length);
+    const { shapes } = this.opts;
+    if (!up.length || !shapes) return Promise.resolve(undefined);
+    const key = JSON.stringify(up.map((s) => [s.name, s.tools!.map((t) => t.name)]));
+    if (this.shapes?.key !== key) {
+      const connected = (now: readonly McpServerStatus[]): boolean => up.every((s) => now.find((n) => n.name === s.name)?.status === 'connected');
+      const read = shapes(this.opts.home ?? os.homedir(), connected).catch(() => undefined);
+      this.shapes = { key, read };
+      // Nothing was read: the next time tries again.
+      void read.then((got) => !got?.size && this.shapes?.read === read && (this.shapes = undefined));
+    }
+    return this.shapes.read;
   }
 
   /** Call a connector's tool. The caller checks the permission: Claude Code checks none here. */
@@ -301,6 +329,13 @@ export function notListed(server: string): string {
     return `Claude Code didn’t load ${label}, your claude.ai connector. Check that ${label} is still connected on claude.ai and that Claude Code is signed in with your claude.ai account (not an API key), then open this chat again. If one of your own MCP servers has the same address, Claude Code uses that one instead: call the tool again to see its app.`;
   }
   return `Claude Code didn’t load ${server}: it isn’t one of your MCP servers here any more, or it took too long to start. Check it in Settings › Claude, then open this chat again.`;
+}
+
+/** A connector's tools with what each does and takes. One Claude Code keeps from the model stays out. */
+function shaped(server: string, tools: readonly CatalogTool[], shapes: ToolShapes | undefined): readonly CatalogTool[] {
+  const all = tools.map((t) => ({ ...t, ...shapeOf(shapes, server, t.name) }));
+  const given = all.filter((t) => 'inputSchema' in t);
+  return given.length ? given : all;
 }
 
 const isConnector = (st: McpServerStatus): boolean => st.scope === 'claudeai' || st.source === 'claudeai' || st.name.startsWith(CLAUDE_AI_PREFIX);

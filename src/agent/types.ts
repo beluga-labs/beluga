@@ -25,6 +25,18 @@ export interface HarnessFacts {
 /** A call as the gate judges it: the real tool, what the owner's settings say of it, or why it can't run at all. */
 export type JudgedCall = { readonly refused: string } | { readonly name: string; readonly input: Record<string, unknown>; readonly rule?: 'ask' | 'allow' };
 
+/** What the search has whole, so a run's own copy of it may go: by the names each agent has for it. */
+export interface StandsIn {
+  readonly servers: { readonly claude: readonly string[]; readonly codex: readonly string[] };
+  /** Your claude.ai connectors that stay with Claude Code. Undefined: it couldn't say which there are, so all of its servers stay. */
+  readonly connectors?: ReadonlyArray<{ readonly name: string; readonly config?: Readonly<Record<string, unknown>> }>;
+  readonly skills: { readonly claude: readonly string[]; readonly codex: readonly string[] };
+  /** Skills each agent keeps to itself, such as one with hooks. */
+  readonly keptSkills: { readonly claude: readonly string[]; readonly codex: readonly string[] };
+  /** Whether it has this server, for an agent whose configuration Beluga doesn't list. */
+  readonly same: (server: { readonly url: string } | { readonly command: readonly string[] }) => boolean;
+}
+
 /** The search over the owner's servers and skills and this run's Beluga tools (src/capabilities/desk.ts). */
 export interface CapabilityDesk {
   find(words: string, limit?: number): Promise<CallToolResult>;
@@ -34,6 +46,8 @@ export interface CapabilityDesk {
   judge(name: string, input: Readonly<Record<string, unknown>>): JudgedCall | undefined;
   /** The same for what is shown: it never refuses. */
   shown(name: string, input: Readonly<Record<string, unknown>>): { readonly name: string; readonly input: Record<string, unknown> };
+  /** What was served when the run started. */
+  readonly stands: StandsIn;
   /** The servers whose tools may have an app, as Claude Code names them. */
   apps(): ReadonlyArray<{ readonly name: string; readonly tools: readonly import('../mcp-apps/ports/tool-catalog.js').CatalogTool[] }>;
 }
@@ -227,6 +241,8 @@ export interface AgentRunInput {
    * it can't start, and the run keeps the tools it always had.
    */
   readonly capabilities?: (suites: Readonly<Record<string, ToolSuite>>) => Promise<CapabilityDesk | undefined>;
+  /** The search is open for this run (its runtime says so): what its instructions name may be behind it. */
+  readonly searches?: boolean;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */
   readonly dialogue?: import('./dialogue-tools.js').DialogueTurnTools;
 }

@@ -14,23 +14,31 @@ export interface OwnerSourcesDeps {
   /** The variables a run in this folder gets: Beluga's environment with your saved ones over it. */
   readonly vars: (folder: string) => NodeJS.ProcessEnv;
   readonly home: string;
-  readonly claudeSkills: (folder: string | undefined) => Promise<readonly SkillSetup[]>;
+  /** `at`: the worktree the run works in. */
+  readonly claudeSkills: (folder: string | undefined, at?: string) => Promise<readonly SkillSetup[]>;
   readonly codexSkills: (folder: string | undefined) => Promise<readonly SkillSetup[]>;
+  /** A worktree's own Codex skills, from its folder. */
+  readonly codexSkillsAt?: (at: string) => Promise<readonly SkillSetup[]>;
+  /** When Codex's settings for a folder last changed. */
+  readonly codexChanged?: (folder: string) => string;
+  /** Your administrator gives Claude Code servers Beluga doesn't list. */
+  readonly moreServers?: (folder: string | undefined) => boolean;
   readonly accounts: CatalogSources['accounts'];
   /** Your administrator's Claude settings (tests: somewhere else). */
   readonly managed?: string;
   readonly now?: () => number;
 }
 
-/** Codex starts a process to answer, and Claude Code a session: their answers are kept this long. */
+/** Codex starts a process to answer, and Claude Code a session: their answers are kept this long, then asked again while the old one still serves. */
 const KEEP_MS = 60_000;
 
 export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
   const keep = keeper(deps.now ?? Date.now);
   const placesOf = (folder: string): ClaudePlaces => ({ vars: deps.vars(folder), home: deps.home, ...(deps.managed ? { managed: deps.managed } : {}) });
+  // A change in Codex's settings is another question: a server you just turned off is off at once.
   const codex = (at: string, fresh?: boolean): Promise<readonly McpServer[]> =>
-    keep(`codex:${at}`, async () => codexServers((await deps.agent()?.mcpEntries?.(at, 'codex')) ?? [], deps.vars(at), deps.home), fresh);
-  const connectors = (fresh?: boolean): Promise<readonly Connector[]> => keep('connectors', async () => (await deps.agent()?.mcpConnectors?.()) ?? [], fresh);
+    keep(`codex:${at}:${deps.codexChanged?.(at) ?? ''}`, async () => codexServers((await deps.agent()?.mcpEntries?.(at, 'codex')) ?? [], deps.vars(at), deps.home), fresh).then((found) => found ?? []);
+  const listed = (fresh?: boolean): Promise<readonly Connector[] | undefined> => keep('connectors', async () => (await deps.agent()?.mcpConnectors?.()) ?? [], fresh);
 
   return {
     accounts: deps.accounts,
@@ -38,13 +46,19 @@ export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
     async servers(folder, fresh) {
       const at = folder ?? deps.home;
       const places = placesOf(at);
-      const [own, cloud] = await Promise.all([codex(at, fresh), connectorsOn(places) ? connectors(fresh) : []]);
-      return [...claudeServers(folder, places), ...own, ...claudeConnectors(cloud.map((c) => c.name), folder, places)];
+      const [own, cloud] = await Promise.all([codex(at, fresh), connectorsOn(places) ? listed(fresh) : []]);
+      return [...claudeServers(folder, places), ...own, ...claudeConnectors((cloud ?? []).map((c) => c.name), folder, places)];
     },
-    async skills(folder) {
-      const [claude, own] = await Promise.all([deps.claudeSkills(folder), keep(`skills:${folder ?? ''}`, () => deps.codexSkills(folder))]);
+    async skills(folder, at) {
+      const [claude, own, here] = await Promise.all([deps.claudeSkills(folder, at), keep(`skills:${folder ?? ''}`, () => deps.codexSkills(folder)), at && at !== folder ? deps.codexSkillsAt?.(at) : undefined]);
       const hidden = hiddenSkills(placesOf(folder ?? deps.home));
-      return [...claude.map((s) => (hidden.has(s.name) ? { ...s, manual: true as const } : s)), ...own];
+      // The worktree's own copy of a project's skill is the one the run means.
+      const codexOwn = here ? [...here, ...(own ?? []).filter((s) => s.from !== 'project')] : (own ?? []);
+      return [...claude.map((s) => (hidden.has(s.name) ? { ...s, manual: true as const } : s)), ...codexOwn];
+    },
+    async connectors() {
+      if (deps.moreServers?.(undefined)) return undefined;
+      return connectorsOn(placesOf(deps.home)) ? listed() : [];
     },
   };
 }
@@ -54,14 +68,31 @@ function hiddenSkills(places: ClaudePlaces): ReadonlySet<string> {
   return new Set(claudeSettings(places).flatMap((s) => Object.entries((s.skillOverrides ?? {}) as Record<string, unknown>).flatMap(([name, how]) => (how === 'off' || how === 'user-invocable-only' ? [name] : []))));
 }
 
-/** Answers kept for a while, and asked for once at a time. An agent that can't answer has nothing: the others still show. */
-function keeper(now: () => number): <T>(key: string, ask: () => Promise<readonly T[]>, fresh?: boolean) => Promise<readonly T[]> {
-  const kept = new Map<string, { at: number; answer: Promise<readonly unknown[]> }>();
+/**
+ * Answers kept, and asked for once at a time. An old one still serves while it's asked again, so no
+ * run waits for it. An agent that can't answer gives undefined: the others still show, and the next
+ * question asks it again.
+ */
+function keeper(now: () => number): <T>(key: string, ask: () => Promise<readonly T[]>, fresh?: boolean) => Promise<readonly T[] | undefined> {
+  const kept = new Map<string, { at: number; answer: Promise<readonly unknown[] | undefined>; again?: boolean }>();
   return <T>(key: string, ask: () => Promise<readonly T[]>, fresh?: boolean) => {
+    const start = (): Promise<readonly T[] | undefined> => ask().catch(() => undefined);
     const known = kept.get(key);
-    if (known && !fresh && now() - known.at < KEEP_MS) return known.answer as Promise<readonly T[]>;
-    const answer = ask().catch(() => []);
-    kept.set(key, { at: now(), answer });
+    if (known && !fresh) {
+      if (now() - known.at >= KEEP_MS && !known.again) {
+        known.again = true;
+        void start().then((answer) => {
+          if (kept.get(key) !== known) return;
+          if (answer) kept.set(key, { at: now(), answer: Promise.resolve(answer) });
+          else kept.delete(key);
+        });
+      }
+      return known.answer as Promise<readonly T[] | undefined>;
+    }
+    const answer = start();
+    const entry = { at: now(), answer };
+    kept.set(key, entry);
+    void answer.then((a) => a === undefined && kept.get(key) === entry && kept.delete(key));
     return answer;
   };
 }

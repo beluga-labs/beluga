@@ -22,6 +22,7 @@ import type { WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
 import { isOwnRun } from '../capabilities/domain/own-run.js';
 import type { RunUses, UseRun } from '../capabilities/ports/run-uses.js';
+import type { RunSearch, SearchingRun } from '../capabilities/searching.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
 import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
@@ -98,6 +99,8 @@ export interface AgentHostDeps {
   readonly steps?: StepBook;
   /** Which capabilities each run uses (src/capabilities): unset, none is kept. */
   readonly capabilityUses?: () => RunUses | undefined;
+  /** Finds tools and skills for your own runs, once you switched to it (src/capabilities/searching.ts). */
+  readonly capabilitySearch?: () => RunSearch | undefined;
   /** Guests invited into one project only (not the whole room). */
   readonly isGuest?: (peerId: string) => boolean;
   /** The task board for a run in this conversation (your own runs): its tools and the task's brief. */
@@ -1770,6 +1773,7 @@ export class AgentHost {
         ...this.modelFor(place?.model, place?.agent ?? named, place?.effort),
         // Your MCP servers (your logins: Figma, Linear…) are for runs you asked for, never a friend's.
         ...(yours ? { ownerMcp: true } : {}),
+        ...this.searchFor({ requester: from, self: this.selfId, ...(external ? { external } : {}), ...(this.deps.isGuest?.(from) ? { guest: true } : {}), channel: body.channel, runtime: useRun.runtime, appsShown: yours && !external && !sentinel?.inRun && !body.viaAgent, ...(place ? { cwd: place.cwd, ...(place.resume ? { session: place.resume } : {}) } : {}) }),
         // Its MCP Apps are drawn for you to see (a server may tell the model so and say less): not for a
         // Sentinel run's report, an external agent or another chat's agent, who read only the answer.
         ...(yours && !external && !sentinel?.inRun && !body.viaAgent ? { appsShown: true } : {}),
@@ -1827,6 +1831,12 @@ export class AgentHost {
     }
   }
 
+  /** Your own run works through the search once you switched to it; anyone else's never does. */
+  private searchFor(run: SearchingRun): Pick<AgentRunInput, 'capabilities'> {
+    const capabilities = this.deps.capabilitySearch?.()?.forRun(run);
+    return capabilities ? { capabilities } : {};
+  }
+
   /** How you want your agent to write (Settings › Agent › Writing style, BLG-1083): every run here, a friend's too (it is your agent). */
   private writingOf(): { readonly writingBrief?: string } {
     const brief = buildWritingStyleAppend(this.store.getState().prefs.writingStyle);
@@ -1878,6 +1888,7 @@ export class AgentHost {
         ...(setup ? { setup } : {}),
         ...this.modelFor(place.model, place.agent, place.effort),
         ownerMcp: true,
+        ...this.searchFor({ requester: this.selfId, self: this.selfId, channel, runtime: (place.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT).runtime, cwd: place.cwd, ...(place.resume ? { session: place.resume } : {}) }),
         ...this.launchArgs(),
         env: { ...this.deps.envFor?.(channel, place.cwd), ...(phone?.env ?? {}), ...tag },
       },

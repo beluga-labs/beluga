@@ -1,0 +1,246 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
+import { withHiddenSkills } from '../src/agent/runtime/claude/native-copies.js';
+import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
+import { hiddenServerArgs } from '../src/agent/runtime/copilot/run-parts.js';
+import { hiddenCopies, runConfig } from '../src/agent/runtime/opencode/config.js';
+import type { AgentRunInput, StandsIn } from '../src/agent/types.js';
+import { ownerSources } from '../src/capabilities/adapters/owner-sources.js';
+import { SwitchFile } from '../src/capabilities/adapters/switch-file.js';
+import { CapabilityCatalog } from '../src/capabilities/catalog.js';
+import { ServerConnections } from '../src/capabilities/connections.js';
+import type { McpServer } from '../src/capabilities/domain/server.js';
+import type { SkillSetup } from '../src/capabilities/domain/setup.js';
+import { ServerError } from '../src/capabilities/ports/server-link.js';
+import { AgentSearch, type SearchingRun } from '../src/capabilities/searching.js';
+import { CapabilitySwitch } from '../src/capabilities/switch.js';
+import { CALL_TOOL } from '../src/shared/capability-calls.js';
+import { FakeCodex } from './fake-codex.js';
+import { room } from './runtime-conformance.js';
+
+/** What each agent starts with, with the switch on and off (BLG-16). */
+
+const sdk = vi.hoisted(() => ({ options: [] as Options[], prompts: [] as unknown[] }));
+vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
+  ...(await original<object>()),
+  query: ({ prompt, options }: { prompt: AsyncIterable<{ message: { content: unknown } }>; options: Options }) => {
+    sdk.options.push(options);
+    async function* run() {
+      yield { type: 'system', subtype: 'init', session_id: 's1' };
+      for await (const msg of prompt) {
+        sdk.prompts.push(msg.message.content);
+        yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', modelUsage: {}, total_cost_usd: 0, session_id: 's1' };
+      }
+    }
+    return Object.assign(run(), { interrupt: async () => undefined, setModel: async () => undefined, setPermissionMode: async () => undefined, mcpServerStatus: async () => [], close: () => undefined });
+  },
+}));
+vi.mock('../src/agent/claude-code.js', async (original) => ({ ...(await original<object>()), claudeCodeReady: async () => undefined }));
+const mine = vi.hoisted(() => ({ servers: { linear: { type: 'http' as const, url: 'https://linear/mcp' }, locked: { type: 'http' as const, url: 'https://locked/mcp' } } }));
+vi.mock('../src/agent/runtime/claude/owner-mcp.js', async (original) => ({ ...(await original<object>()), ownerMcpServers: () => mine.servers }));
+
+const closing: Array<() => unknown> = [];
+afterEach(() => {
+  for (const close of closing.splice(0)) close();
+});
+
+const at = (name: string, extra: Partial<McpServer> = {}): McpServer => ({ runtime: 'claude', name, label: name, from: 'user', except: [], reach: { kind: 'http', url: `https://${name}/mcp`, headers: {} }, ...extra });
+const skill = (name: string, extra: Partial<SkillSetup> = {}): SkillSetup => ({ runtime: 'claude', name, from: 'user', chars: 1, file: `/s/${name}/SKILL.md`, ...extra });
+const SERVERS = [at('linear'), at('linear', { runtime: 'codex' }), at('locked'), at('locked', { runtime: 'codex' }), at('gone')];
+const SKILLS = [skill('ship'), skill('ship', { runtime: 'codex' }), skill('hooked', { manual: true })];
+const PROXY = { type: 'claudeai-proxy', url: 'https://mail', id: '1' };
+
+interface Given {
+  readonly on?: boolean;
+  readonly signedIn?: () => boolean;
+  readonly catalog?: 'none' | 'fails';
+  readonly without?: readonly string[];
+  readonly servers?: readonly McpServer[];
+}
+function search({ on = true, signedIn = () => false, catalog: which, without = [], servers = SERVERS }: Given = {}) {
+  const connections = new ServerConnections(async (s) => {
+    if (s.name === 'locked' && !signedIn()) throw new ServerError('needs-auth', 'It needs you to sign in.');
+    if (s.name === 'gone') throw new ServerError('failed', 'Its program wasn’t found.');
+    return { tools: async () => [{ name: 'list', inputSchema: { type: 'object' } }], call: async () => ({ content: [] }), close: async () => undefined, kill: () => undefined };
+  });
+  closing.push(() => connections.closeAll());
+  const catalog = new CapabilityCatalog({ servers: async () => (which === 'fails' ? Promise.reject(new Error('no list')) : servers), skills: async () => SKILLS, accounts: () => [], connectors: async () => [{ name: 'claude.ai Mail', config: PROXY }] }, connections);
+  const choice = new CapabilitySwitch(new SwitchFile(null));
+  choice.change({ on, without });
+  const said: string[] = [];
+  const agents = new AgentSearch({ choice, catalog: () => (which === 'none' ? undefined : catalog), rank: async () => [], projectOf: () => '/work', say: (_channel, text) => void said.push(text) });
+  return { agents, said, choice, connections };
+}
+const you = (runtime: string, extra: Partial<SearchingRun> = {}): SearchingRun => ({ requester: 'me', self: 'me', channel: 'ws:1', runtime, cwd: '/work', ...extra });
+const input = (capabilities: AgentRunInput['capabilities'], extra: Partial<AgentRunInput> = {}): AgentRunInput => ({
+  prompt: 'go', requesterName: 'me', viaAgent: false, context: [], scope: 'full', signal: new AbortController().signal,
+  onEvent: () => undefined, onFileTouched: () => undefined, canUseTool: async () => true, ownerMcp: true, board: {} as never, sentinelTools: {} as never,
+  ...(capabilities ? { capabilities } : {}), ...extra,
+});
+
+async function claudeOptions(capabilities: AgentRunInput['capabilities'], extra: Partial<AgentRunInput> = {}): Promise<Options> {
+  await createClaudeBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room }).run(input(capabilities, extra));
+  return sdk.options.at(-1)!;
+}
+/** An option set as data: functions and live servers by name only. */
+const asData = (o: object): unknown => JSON.parse(JSON.stringify(o, (key, v: unknown) => (typeof v === 'function' ? 'fn' : key === 'instance' || key === 'abortController' ? key : v)));
+
+describe('Claude', () => {
+  it('off, it starts as it always did', async () => {
+    const before = asData(await claudeOptions(undefined));
+    expect(asData(await claudeOptions(search({ on: false }).agents.forRun(you('claude'))))).toEqual(before);
+    expect(before).toMatchObject({ settingSources: ['user'], skills: 'all', mcpServers: { linear: mine.servers.linear, locked: mine.servers.locked, beluga_sentinel: {} } });
+    expect(before).not.toHaveProperty('strictMcpConfig');
+    expect(before).not.toHaveProperty('settings');
+  });
+
+  it('on, only what the search has is gone: your hooks, settings and built-in tools stay', async () => {
+    const before = await claudeOptions(undefined);
+    const on = await claudeOptions(search().agents.forRun(you('claude')));
+    // A server that needs a sign-in in Beluga, and a connector it can't describe, stay.
+    expect(Object.keys(on.mcpServers!).sort()).toEqual(['beluga', 'beluga_board', 'beluga_tools', 'beluga_view', 'claude.ai Mail', 'locked']);
+    expect(on.mcpServers!['claude.ai Mail']).toEqual(PROXY);
+    expect(on).toMatchObject({ strictMcpConfig: true, settings: { skillOverrides: { ship: 'user-invocable-only' } } });
+    expect((on.settings as { skillOverrides: object }).skillOverrides).not.toHaveProperty('hooked');
+    // Everything else is as before.
+    const rest = ({ mcpServers: _m, strictMcpConfig: _s, skills: _k, settings: _t, systemPrompt: _p, ...o }: Options): unknown => asData(o);
+    expect(rest(on)).toEqual(rest(before));
+    expect(on.disallowedTools ?? on.tools).toBeUndefined();
+    expect((on.systemPrompt as { append: string }).append).toContain(CALL_TOOL);
+  });
+
+  it('a server stays its own until you sign in to it, and the next run has it through the search', async () => {
+    let signed = false;
+    const { agents, connections } = search({ signedIn: () => signed });
+    expect(Object.keys((await claudeOptions(agents.forRun(you('claude')))).mcpServers!)).toContain('locked');
+    signed = true;
+    connections.reset(at('locked'));
+    expect(Object.keys((await claudeOptions(agents.forRun(you('claude')))).mcpServers!)).not.toContain('locked');
+  });
+
+  it('a typed /name still goes to Claude Code as typed, and its own skills keep their names', async () => {
+    await claudeOptions(search().agents.forRun(you('claude')), { prompt: '/ship it' });
+    expect(JSON.stringify(sdk.prompts.at(-1))).toContain('/ship it');
+    const stands = { skills: { claude: ['ship'], codex: [] }, keptSkills: { claude: ['hooked'], codex: [] } } as unknown as StandsIn;
+    const { skills, settings } = withHiddenSkills({ skills: 'all' }, stands, ['ship', 'project:ship', 'loop', 'workflow-authoring', 'hooked']);
+    expect(skills).toEqual(['workflow-authoring', 'hooked', 'project:hooked', 'loop']);
+    expect(settings).toEqual({ skillOverrides: { loop: 'name-only', ship: 'user-invocable-only' } });
+    // Not known yet what it has: nothing is left out unsaid.
+    expect(withHiddenSkills({}, stands, undefined).skills).toBe('all');
+  });
+
+  it('when Claude Code can’t say its connectors, it keeps reading every server itself', async () => {
+    const { agents } = search();
+    const stands = async (): Promise<Options> => {
+      const open = agents.forRun(you('claude'))!;
+      return claudeOptions(async (suites) => Object.assign((await open(suites))!, { stands: { servers: { claude: ['linear'], codex: [] }, skills: { claude: [], codex: [] }, keptSkills: { claude: [], codex: [] }, same: () => false } }));
+    };
+    const on = await stands();
+    expect(on.strictMcpConfig).toBeUndefined();
+    expect(Object.keys(on.mcpServers!)).toEqual(expect.arrayContaining(['linear', 'locked']));
+  });
+});
+
+describe('Codex', () => {
+  const start = async (capabilities: AgentRunInput['capabilities']): Promise<{ config: Record<string, unknown>; developerInstructions: string }> => {
+    const codex = new FakeCodex();
+    await createCodexBackend({ cwd: '/work', autoEdit: true, additionalDirectories: [], bridge: room, connect: codex.connect }).run(input(capabilities));
+    const { config, ...rest } = codex.sent('thread/start')[0] as { config: Record<string, unknown>; developerInstructions: string };
+    // Each run's tools have an address and a token of their own.
+    return { ...rest, config: Object.fromEntries(Object.entries(config).map(([k, v]) => [k, k.startsWith('mcp_servers.beluga') ? 'ours' : v])) };
+  };
+
+  it('off, its thread starts as it always did; on, without the servers and the list of skills the search has', async () => {
+    const before = await start(undefined);
+    expect(await start(search({ on: false }).agents.forRun(you('codex')))).toEqual(before);
+    const on = await start(search().agents.forRun(you('codex')));
+    const { 'mcp_servers.beluga_sentinel': _sentinel, ...kept } = before.config;
+    expect(on.config).toEqual({ ...kept, 'mcp_servers.beluga_tools': 'ours', 'mcp_servers.linear.enabled': false, 'skills.include_instructions': false });
+    expect(on.developerInstructions).toContain(CALL_TOOL);
+  });
+});
+
+describe('OpenCode and Copilot', () => {
+  const stands = { servers: { claude: [], codex: [] }, skills: { claude: ['ship'], codex: ['ship'] }, keptSkills: { claude: [], codex: [] }, same: (s) => ('url' in s ? s.url === 'https://linear/mcp' : s.command.join(' ') === 'db --ro') } satisfies StandsIn;
+  const resolved = { mcp: { tickets: { type: 'remote', url: 'https://linear/mcp' }, db: { type: 'local', command: ['db', '--ro'] }, other: { type: 'local', command: ['x'] } }, permission: { skill: { secret: 'deny' as const } } };
+
+  it('OpenCode leaves out the servers and skills the search has, and keeps its other rules', () => {
+    expect(hiddenCopies(resolved, undefined)).toBeUndefined();
+    const hidden = hiddenCopies(resolved, stands)!;
+    const on = runConfig(resolved, { hidden }) as { mcp: unknown; permission: Record<string, unknown>; agent: Record<string, { permission: Record<string, unknown> }> };
+    expect(on.mcp).toEqual({ tickets: { enabled: false }, db: { enabled: false } });
+    for (const p of [on.permission, on.agent.build!.permission]) expect(p).toMatchObject({ skill: { '*': 'ask', secret: 'deny', ship: 'deny' }, bash: 'ask' });
+    expect(runConfig(resolved, {})).not.toHaveProperty('mcp');
+    expect((runConfig(resolved, {}) as typeof on).permission.skill).toEqual({ secret: 'deny' });
+  });
+
+  it('Copilot gets a flag for each such server', () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'copilot-'));
+    mkdirSync(path.join(home, '.copilot'));
+    writeFileSync(path.join(home, '.copilot', 'mcp-config.json'), JSON.stringify({ mcpServers: { tickets: { type: 'http', url: 'https://linear/mcp' }, db: { command: 'db', args: ['--ro'] }, other: { command: 'x' } } }));
+    expect(hiddenServerArgs(stands, {}, home)).toEqual(['--disable-mcp-server', 'tickets', '--disable-mcp-server', 'db']);
+    expect(hiddenServerArgs(undefined, {}, home)).toEqual([]);
+  });
+});
+
+describe('which runs search', () => {
+  it('yours, unless the project is left out; never a friend’s, a guest’s or an external agent’s', () => {
+    const { agents } = search();
+    expect(agents.forRun(you('claude'))).toBeDefined();
+    for (const who of [{ requester: 'bob' }, { guest: true }, { external: 'ext:1' }]) expect(agents.forRun(you('claude', who))).toBeUndefined();
+    expect(search({ without: ['/work'] }).agents.forRun(you('claude'))).toBeUndefined();
+  });
+
+  it('switching back counts from the next run, with no restart', () => {
+    const { agents, choice } = search();
+    choice.change({ on: false });
+    expect(agents.forRun(you('claude'))).toBeUndefined();
+    choice.change({ on: true });
+    expect(agents.forRun(you('claude'))).toBeDefined();
+  });
+
+  it('when the list fails, the run has its own tools, and the chat hears why once', async () => {
+    const { agents, said } = search({ catalog: 'fails' });
+    const before = asData(await claudeOptions(undefined));
+    for (let i = 0; i < 2; i++) expect(asData(await claudeOptions(agents.forRun(you('claude'))))).toEqual(before);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('no list');
+    // Its own connections are off: nothing to say, you turned them off.
+    const off = search({ catalog: 'none' });
+    expect([off.agents.forRun(you('claude')), off.said]).toEqual([undefined, []]);
+  });
+
+  it('when the search breaks in a run, a tool’s name still works, and the next run has its own tools', async () => {
+    const { agents, said } = search();
+    Object.assign((agents as unknown as { deps: object }).deps, { rank: () => Promise.reject(new Error('x')) });
+    const desk = (await agents.forRun(you('claude'))!({}))!;
+    expect((await desk.find('issues')).isError).toBe(true);
+    expect((await desk.call({ tool: 'mcp__linear__list' }, {})).isError).toBeUndefined();
+    expect(await agents.forRun(you('claude'))!({})).toBeUndefined();
+    expect(said).toHaveLength(1);
+    expect(await agents.forRun(you('claude'))!({})).toBeDefined();
+  });
+});
+
+describe('what your agents have, asked often', () => {
+  it('a run never waits for an old answer to be asked again, and a change in Codex’s settings counts at once', async () => {
+    let now = 0;
+    let changed = 'a';
+    const asked: string[] = [];
+    const sources = ownerSources({
+      agent: () => ({ mcpEntries: async () => (asked.push(changed), [{ name: `db-${asked.length}`, config: { command: 'db' } }]) }),
+      vars: () => ({}), home: mkdtempSync(path.join(os.tmpdir(), 'own-')), claudeSkills: async () => [], codexSkills: async () => [], accounts: () => [], codexChanged: () => changed, managed: '/none', now: () => now,
+    });
+    const names = async (): Promise<string[]> => (await sources.servers('/work')).filter((s) => s.runtime === 'codex').map((s) => s.name);
+    expect(await names()).toEqual(['db-1']);
+    now = 120_000;
+    expect(await names()).toEqual(['db-1']);
+    await vi.waitFor(async () => expect(await names()).toEqual(['db-2']));
+    changed = 'b';
+    expect(await names()).toEqual(['db-3']);
+  });
+});

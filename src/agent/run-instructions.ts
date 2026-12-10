@@ -1,7 +1,7 @@
 import os from 'node:os';
 import type { AgentRef } from '../protocol.js';
 import { buildGraphAppend } from './graph-prompt.js';
-import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, loginShellSetup } from './prompt.js';
+import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildScratchAppend, buildSearchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, loginShellSetup } from './prompt.js';
 import { buildForkedAppend } from './fork-prompt.js';
 import { buildLeanAppend, buildTurnAppend } from './lean-prompt.js';
 import { buildSyncMainAppend } from './sync-main.js';
@@ -34,6 +34,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
   const worktree = Boolean(input.env?.KLAUD_WORKTREE);
   return (
     buildSystemAppend(ownerName, agent) +
+    (input.searches ? buildSearchAppend() : '') +
     buildGraphAppend(Boolean(input.terminal)) +
     buildViewAppend(Boolean(input.terminal)) +
     (input.writingBrief ?? '') +

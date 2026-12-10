@@ -10,6 +10,8 @@ export interface Connector {
   readonly name: string;
   readonly status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled';
   readonly error?: string;
+  /** How Claude Code reaches it: what keeps it in a run that loads no other server. */
+  readonly config?: Readonly<Record<string, unknown>>;
   readonly tools: readonly (CatalogTool & { readonly description?: string; readonly inputSchema?: Readonly<Record<string, unknown>> })[];
 }
 

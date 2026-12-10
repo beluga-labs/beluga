@@ -19,7 +19,6 @@ import { compactEnv } from '../../../shared/context-usage.js';
 import { claudeShellSetup, zshCompatEnv } from './zsh-compat.js';
 import { progressCount } from '../../../shared/progress-count.js';
 import { resultText } from '../../../shared/steps.js';
-import { isSearchTool } from '../../../shared/capability-calls.js';
 import { BackgroundAgents, type PromptContent, PromptQueue, TurnRouter, startedPrompt } from './live-run.js';
 import { sideCalls } from '../../side-calls.js';
 import { claudeComplete } from './complete.js';
@@ -33,6 +32,8 @@ import { ViewShelf } from '../../view-tools.js';
 import { type RunTools, openRunTools } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
+import { rememberSkills, withHiddenServers, withHiddenSkills } from './native-copies.js';
+import { connectorShapes } from './connector-shapes.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
 import { keepLines, trackedSpawn } from './claude-process.js';
@@ -262,7 +263,7 @@ export function harnessFacts(init: { readonly claude_code_version?: unknown; rea
 function shownMessage<M extends { readonly type: string }>(msg: M, shown: RunTools['shown']): M {
   const message = (msg as { message?: { content?: unknown } }).message;
   if (msg.type !== 'assistant' || !Array.isArray(message?.content)) return msg;
-  const content = (message.content as Array<{ type?: string; name?: string; input?: unknown }>).map((b) => (b.type === 'tool_use' && b.name && isSearchTool(b.name) ? { ...b, ...shown(b.name, (b.input ?? {}) as Record<string, unknown>) } : b));
+  const content = (message.content as Array<{ type?: string; name?: string; input?: unknown }>).map((b) => (b.type === 'tool_use' && b.name?.startsWith('mcp__') ? { ...b, ...shown(b.name, (b.input ?? {}) as Record<string, unknown>) } : b));
   return { ...msg, message: { ...message, content } };
 }
 
@@ -308,7 +309,7 @@ function reconnect(q: Query, name: string): void {
 export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
   let sessionId: string | undefined;
   // Settings' MCP list reads your saved variables as your runs do (#442).
-  const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
+  const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath), { shapes: connectorShapes(opts.claudePath), ...(opts.ownEnv ? { ownEnv: opts.ownEnv } : {}) });
   // Every Claude Code query running now with your servers: a sign-in that connects reaches each of them.
   const live = new Set<Query>();
   mcp.onSignedIn((name) => {
@@ -395,6 +396,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // mcp_servers lists Claude in Chrome as this session has it, and mcp_sign_in reconnects it here.
       const tooled: AgentRunInput = input.mcpTools ? { ...input, mcpTools: withChrome(input.mcpTools, { launch: browser, servers: () => q.mcpServerStatus(), reconnect: (name) => q.reconnectMcpServer(name), enable: (name) => q.toggleMcpServer(name, true) }) } : input;
       const tools = await openRunTools(tooled, bridge, shelf, cwd);
+      const { servers, ...hidden } = withHiddenServers(input.ownerMcp && !input.guest ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}, tools.desk?.stands);
       const failure = (end: RunEnd): RunFailedError => new RunFailedError(withSignInHint(classifyRun(end), launchEnv, inheritsDaemonEnv(input)));
       const options: Options = {
         cwd,
@@ -407,7 +409,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(launch.allowDangerouslySkipPermissions ? { allowDangerouslySkipPermissions: true } : {}),
         ...(Object.keys(launch.extraArgs).length ? { extraArgs: launch.extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
-        mcpServers: { ...(input.ownerMcp && !input.guest ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(tools.suites) },
+        mcpServers: { ...servers, ...sdkServers(tools.suites) },
+        ...hidden,
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
@@ -466,9 +469,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             },
           ],
         },
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: runInstructions(input, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: runInstructions({ ...input, searches: tools.desk !== undefined }, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
         ...ownerSettings(input),
-        ...skills,
+        ...withHiddenSkills(skills, tools.desk?.stands),
         ...((input.model ?? opts.model) ? { model: input.model ?? opts.model } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
         // Claude Code's own auto-compact follows Beluga's threshold (see shared/context-usage.ts), and zsh-compat.sh.
@@ -693,6 +696,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           if (msg.type === 'system' && msg.subtype === 'init') {
             remember(msg.session_id);
             input.onHarness?.(harnessFacts(msg));
+            if (own) rememberSkills(msg.skills);
             // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
             armLimit();
           }

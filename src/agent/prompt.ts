@@ -1,7 +1,7 @@
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
 import type { AgentRunInput, OpenPr } from './types.js';
-import { realCall } from '../shared/capability-calls.js';
+import { CALL_TOOL, FIND_TOOL, READ_SKILL_TOOL, realCall } from '../shared/capability-calls.js';
 import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
@@ -317,6 +317,22 @@ export function buildAskOnlyAppend(project: string, canMove: boolean, board = fa
           'fine right here and never needs a worktree. Do it yourself when asked; only work on the code itself moves.',
         ]
       : []),
+  ].join('\n');
+}
+
+/**
+ * A run whose servers, skills and other Beluga tools are behind the search: how to get at them, also
+ * at the ones these instructions name (the board's, a plan's and a sentinel's briefs name many).
+ */
+export function buildSearchAppend(): string {
+  return [
+    '',
+    'Most of your tools are not in your list. This includes the user’s MCP servers, their skills and most of Beluga’s tools.',
+    `- ${FIND_TOOL} finds a tool or a skill. Use it before you say that you cannot do something.`,
+    `- ${CALL_TOOL} calls a tool by its full name, mcp__<server>__<tool>.`,
+    `- ${READ_SKILL_TOOL} gives the instructions of a skill.`,
+    `When these instructions name a tool that is not in your list, call it through ${CALL_TOOL}. You do not need to search for it first.`,
+    'For example: {"tool": "mcp__beluga__who_can", "arguments": {}}.',
   ].join('\n');
 }
 

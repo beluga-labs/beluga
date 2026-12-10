@@ -106,7 +106,7 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
       const tools = ext.tools ?? GENERIC_TOOLS;
       const dialect = tools.dialect(mounted.tools);
       const env = { ...process.env, ...input.env };
-      const told = runInstructions(input, opts.bridge.selfName(), agent);
+      const told = runInstructions({ ...input, searches: belugaTools.desk !== undefined }, opts.bridge.selfName(), agent);
       /** Beluga's instructions as the agent's own system prompt, when its extension has a way (else ahead of a new conversation's first message). */
       const meta = ext.instructions?.(told);
 

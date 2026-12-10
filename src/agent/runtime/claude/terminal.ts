@@ -15,6 +15,8 @@ import { gateCall } from '../../tool-gate.js';
 import type { AgentRunInput, RoomBridge, TerminalLaunch, TerminalSink } from '../../types.js';
 import { TerminalShelf } from '../../view-tools.js';
 import { claudeShellSetup, zshCompatEnv } from './zsh-compat.js';
+import { withHiddenServers, withHiddenSkills } from './native-copies.js';
+import { ownerMcpServers } from './owner-mcp.js';
 import { holdSignIn } from './sign-in-env.js';
 import { claudePlansDir } from './plan-text.js';
 
@@ -144,13 +146,16 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
     config?.remove();
   };
   try {
-    config = writeMcpConfig(mounted.servers, opts.home);
+    const stands = tools.desk?.stands;
+    const { servers, strictMcpConfig } = withHiddenServers(stands?.connectors ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}, stands);
+    const { settings } = withHiddenSkills({}, stands);
+    config = writeMcpConfig({ ...servers, ...mounted.servers }, opts.home);
     const { args: session, session: id, fresh } = sessionArgs(place.resume, Boolean(place.forkSession));
     const model = input.model ?? opts.model;
     // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
     const env = { ...process.env, ...input.env };
     const compat = zshCompatEnv(env, opts.home);
-    const instructions = runInstructions({ ...input, terminal: true }, opts.bridge.selfName(), opts.agentOf?.(input) ?? place.agent, claudeShellSetup(env, compat));
+    const instructions = runInstructions({ ...input, terminal: true, searches: tools.desk !== undefined }, opts.bridge.selfName(), opts.agentOf?.(input) ?? place.agent, claudeShellSetup(env, compat));
     const args = [
       ...session,
       // Yours, never a project's .claude/ (see ownerSettings in runner.ts).
@@ -158,6 +163,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
       'user',
       '--mcp-config',
       config.file,
+      ...(strictMcpConfig ? ['--strict-mcp-config'] : []),
       // Beluga's own tools are checked by Beluga (the tool host's gate: its rules, and you for the
       // risky ones), as in a chat run: Claude Code doesn't ask about them a second time.
       '--allowedTools',
@@ -165,7 +171,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
         .map((suite) => `mcp__${suite}`)
         .join(','),
       '--settings',
-      JSON.stringify(gateHookSettings(opts.node ?? process.execPath, gateHookFile(opts.home))),
+      JSON.stringify({ ...gateHookSettings(opts.node ?? process.execPath, gateHookFile(opts.home)), ...(typeof settings === 'object' ? settings : {}) }),
       '--append-system-prompt',
       instructions,
       ...modeArgs(autoEdit, input.launchArgs?.claude ?? []),

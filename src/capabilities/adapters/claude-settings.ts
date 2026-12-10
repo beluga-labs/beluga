@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -30,4 +30,14 @@ export function claudeSettings(places: ClaudePlaces): Json[] {
 function managedSettings(): string {
   if (process.platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
   return process.platform === 'win32' ? 'C:\\Program Files\\ClaudeCode\\managed-settings.json' : '/etc/claude-code/managed-settings.json';
+}
+
+/** Your administrator gives Claude Code servers of its own (managed-mcp.json, or in the managed settings). Beluga doesn't list those. */
+export function hasMoreServers(managed = managedSettings()): boolean {
+  if (existsSync(path.join(path.dirname(managed), 'managed-mcp.json'))) return true;
+  try {
+    return Object.keys(record(record(JSON.parse(readFileSync(managed, 'utf8'))).managedMcpServers)).length > 0;
+  } catch {
+    return false;
+  }
 }

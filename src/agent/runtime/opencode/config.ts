@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import type { StandsIn } from '../../types.js';
 import { codexCommand } from '../codex/app-server.js';
 
 /**
@@ -43,7 +44,7 @@ const askedPatterns = (v: unknown): PermissionValue => (v && typeof v === 'objec
  * then `*` and every key OpenCode knows. Merged into yours key by key, so none of yours is left
  * as it was. `extra`: Beluga's own rules on top (the question tool off; a plan's edits denied).
  */
-export function askEverything(yours: Permission | undefined, extra: Readonly<Record<string, Action>> = {}): Record<string, PermissionValue> {
+export function askEverything(yours: Permission | undefined, extra: Readonly<Record<string, PermissionValue>> = {}): Record<string, PermissionValue> {
   const own = yours && typeof yours === 'object' ? Object.fromEntries(Object.entries(yours).map(([k, v]) => [k, askedPatterns(v)])) : {};
   // `*` first: OpenCode 2 reads the keys in order as rules, and the last one that matches wins.
   const all: Record<string, PermissionValue> = { '*': yours === 'deny' ? 'deny' : 'ask', ...own };
@@ -56,6 +57,24 @@ export interface RunConfigOptions {
   readonly instructions?: string;
   /** Plan first: the plan agent edits nothing (as OpenCode's own plan agent doesn't). */
   readonly planning?: boolean;
+  /** Beluga's search has these: OpenCode loads no copy of its own. A skill typed as /name still runs. */
+  readonly hidden?: HiddenCopies;
+}
+
+export interface HiddenCopies {
+  readonly servers: readonly string[];
+  readonly skills: readonly string[];
+}
+
+/** Of OpenCode's own servers, those the search has (the same program or address), and the skills it shares with Claude Code and Codex. */
+export function hiddenCopies(resolved: ResolvedConfig | undefined, stands: StandsIn | undefined): HiddenCopies | undefined {
+  if (!stands) return undefined;
+  const servers = Object.entries(resolved?.mcp ?? {}).flatMap(([name, config]) => {
+    const { url, command } = (config ?? {}) as { url?: unknown; command?: unknown };
+    const there = typeof url === 'string' ? stands.same({ url }) : Array.isArray(command) && stands.same({ command: command.filter((c): c is string => typeof c === 'string') });
+    return there ? [name] : [];
+  });
+  return { servers, skills: [...new Set([...stands.skills.claude, ...stands.skills.codex])] };
 }
 
 /** OPENCODE_CONFIG_CONTENT for a run: your config made to ask about everything, and Beluga's instructions. */
@@ -75,13 +94,22 @@ export function runConfig(resolved: ResolvedConfig | undefined, opts: RunConfigO
     const p = resolved?.agent?.[name]?.permission ?? resolved?.mode?.[name]?.permission;
     return p === 'deny' ? p : { ...denied, ...(p && typeof p === 'object' ? p : {}) };
   };
-  const agent = Object.fromEntries([...names].map((name) => [name, { permission: askEverything(own(name), name === 'plan' ? { edit: 'deny' } : {}) }]));
+  const skills = (p: Permission | undefined): Record<string, PermissionValue> => (opts.hidden?.skills.length ? { skill: withoutSkills(p, opts.hidden.skills) } : {});
+  const agent = Object.fromEntries([...names].map((name) => [name, { permission: askEverything(own(name), { ...(name === 'plan' ? { edit: 'deny' as const } : {}), ...skills(own(name)) }) }]));
   return {
-    permission: askEverything(top),
+    permission: askEverything(top, skills(top)),
     agent,
+    ...(opts.hidden?.servers.length ? { mcp: Object.fromEntries(opts.hidden.servers.map((name) => [name, { enabled: false }])) } : {}),
     experimental: { continue_loop_on_deny: true },
     ...(opts.instructions ? { instructions: [opts.instructions] } : {}),
   };
+}
+
+/** The skill rules of a permission block with these skills denied, which takes them off OpenCode's list. */
+function withoutSkills(p: Permission | undefined, skills: readonly string[]): PermissionValue {
+  const yours = p && typeof p === 'object' ? p.skill : p;
+  if (yours === 'deny') return 'deny';
+  return { '*': 'ask', ...(yours && typeof yours === 'object' ? (askedPatterns(yours) as Record<string, Action>) : {}), ...Object.fromEntries(skills.map((name) => [name, 'deny' as const])) };
 }
 
 /** The agent a side call runs as: Beluga's instructions as its whole prompt, only the tools it was given (each still asked). */

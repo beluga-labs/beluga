@@ -2,7 +2,7 @@ import { switchAgent } from './agent-switch.js';
 import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
-import { capabilityUsesOf } from '../capabilities/launch.js';
+import { capabilityUsesOf, runSearchOf } from '../capabilities/launch.js';
 import { threadsOf } from './threads/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -243,6 +243,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       nameTask: (prompt, rule) => session.nameTask(prompt, rule),
       steps: new StepBook(opts.stepsDir),
       capabilityUses: () => capabilityUsesOf(session),
+      capabilitySearch: () => runSearchOf(session),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
       sentinel: (channel, from) => sentinelOf(session)?.forRun(channel, from),
