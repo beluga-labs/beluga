@@ -395,6 +395,35 @@ describe('Beluga’s own events', () => {
     expect(belugaEvent({ kind: 'beluga', what: 'friend-asks' }, { type: 'gw_task', task }, st, mem as never, 'me')?.summary).toBe('Beluga: Lena asks: Can you check the build?');
     expect(belugaEvent({ kind: 'beluga', what: 'friend-asks' }, { type: 'gw_task', task }, st, mem as never, 'me')).toBeUndefined();
   });
+
+  it('the guard knows a turn that a message from the sentinel’s run started, also through other chats', () => {
+    const ME = 'me-me-me-me-me-me-me-me-me-me-me0';
+    const st = initialState('room');
+    const card = (requestId: string, channel: string, origin?: Record<string, unknown>) => ({ type: 'agent', id: requestId, requestId, owner: ME, channel, ...(origin ? { origin: { title: 'x', agent: { runtime: 'claude', label: 'Claude' }, hop: 1, messageId: requestId, ...origin } } : {}) });
+    const state = {
+      ...st,
+      projects: [{ ...project('api', 'bob-api'), workspaces: ['w1', 'w2'].map((id) => ({ id, name: id, kind: 'worktree', path: `/${id}`, projectId: 'api' })) }],
+      sentinel: { ...st.sentinel, items: [{ id: 'sn1', name: 'Check tests' }], runs: [{ id: 'run1', sentinelId: 'sn1', steps: [], channel: 'ws:run-chat' }] },
+      log: [
+        card('yours', 'ws:w1'),
+        card('direct', 'ws:w1', { ref: `${ME}/ws:run-chat`, chainId: 'c1' }),
+        card('second', 'ws:w2', { ref: `${ME}/ws:w1`, chainId: 'c1', hop: 2 }),
+        card('woken', 'ws:w1', { ref: `${ME}/sentinel:sn1`, chainId: 'sentinel:sn1:run1', sentinel: { id: 'sn1', name: 'Check tests', run: 'run1' } }),
+        card('after-woken', 'ws:w2', { ref: `${ME}/ws:w1`, chainId: 'sentinel:sn1:run1', hop: 2 }),
+        card('other-chat', 'ws:w2', { ref: `${ME}/ws:w1`, chainId: 'c2' }),
+        card('friend', 'ws:w2', { ref: 'friend-friend-friend-friend-frie/ws:run-chat', chainId: 'c3' }),
+      ],
+    } as unknown as ReturnType<typeof initialState>;
+    const from = (requestId: string, channel: string) =>
+      belugaEvent({ kind: 'beluga', what: 'claude-finished' }, { type: 'agent_event', owner: ME, requestId, requester: ME, event: 'done', text: 'Done.', ts: 1, channel }, state, remembered(state), ME)!.from;
+    const run = { sentinelId: 'sn1', runId: 'run1' };
+    expect(from('direct', 'ws:w1')).toEqual(run);
+    expect(from('second', 'ws:w2')).toEqual(run);
+    expect(from('woken', 'ws:w1')).toEqual(run);
+    expect(from('after-woken', 'ws:w2')).toEqual(run);
+    // Your own turn, a message between your other chats, and a friend's chat with the same id are news.
+    for (const [id, channel] of [['yours', 'ws:w1'], ['other-chat', 'ws:w2'], ['friend', 'ws:w2']] as const) expect(from(id, channel), id).toBeUndefined();
+  });
 });
 
 // ------------------------------------------------------------------ webhooks

@@ -115,17 +115,18 @@ export class HostChatLinks {
     return { chatLink: { owner: this.self, channel } };
   }
 
-  /** Other chats for this run to find, read and message; undefined when it may not. `external`: an external agent asked for it (see agentOf). */
-  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal }): ChatTools | undefined {
+  /** Other chats for this run to find, read and message (only when it `sends`); undefined when it may not. `external`: an external agent asked for it (see agentOf). */
+  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean }): ChatTools | undefined {
     if (!this.readsChats(run.from, run.external, run.channel)) return undefined;
     const chain = (): RunChain => ({ ...run.chain() });
-    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) });
+    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}) });
     // The rule at the run's start holds at each call: a chat shared since then reads and sends nothing.
     const still = (): void => {
       if (!this.readsChats(run.from, run.external, run.channel)) throw new Error(NOT_ANY_MORE);
     };
     return {
       chain: tools.chain,
+      ...(tools.readsOnly ? { readsOnly: true } : {}),
       send: async (ref, text, opts) => (still(), tools.send(ref, text, opts)),
       wait: async (id, timeoutSec) => (still(), tools.wait(id, timeoutSec)),
       list: (opts) => (still(), tools.list(opts)),

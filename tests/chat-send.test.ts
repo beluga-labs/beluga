@@ -27,7 +27,7 @@ const refOf = (channel: string, owner = ME): string => `${owner}/${channel}`;
 
 const ws = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `chat ${id}`, projectId: 'p1', projectRoot: '/p', path: `/p/${id}`, kind: 'worktree', createdAt: 1000, ...extra });
 
-function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex' } = {}) {
+function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?: 'look' | 'work' | 'ship' } | undefined; lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex' } = {}) {
   const base = initialState('room', 'auto');
   const store = new Store({
     ...base,
@@ -40,6 +40,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
   const plans: Array<[string, boolean]> = [];
   const tools = new Map<string, ChatTools>();
   const requesters = new Map<string, string>();
+  const inputs = new Map<string, AgentRunInput>();
   const finish = new Map<string, (text: string) => void>();
   const steered: FollowUp[] = [];
   const live: { status: LiveStatus } = { status: { lastEventAt: Date.now(), between: false } };
@@ -50,6 +51,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
       prompts.push([channel, input.prompt]);
       plans.push([channel, input.plan === true]);
       requesters.set(channel, input.requesterName);
+      inputs.set(channel, input);
       if (input.chatTools) tools.set(channel, input.chatTools);
       return new Promise<string>((resolve, reject) => {
         input.signal.addEventListener('abort', () => reject(new Error('aborted')));
@@ -102,6 +104,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
     refreshUsage: async () => undefined,
     workspaces: { place, ensureLoaded: () => undefined, inChannel: () => undefined, agentIn: () => undefined, refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
     terminalDriving: (channel) => driving.has(channel),
+    sentinel: ((channel: string) => opts.sentinel && { tools: {}, brief: '', ...opts.sentinel(channel) }) as never,
     ...(opts.runtimeOf ? { agentRef: (channel?: string) => (opts.runtimeOf!(channel ?? '') === 'codex' ? { runtime: 'codex', label: 'Codex' } : { runtime: 'claude', label: 'Claude' }) } : {}),
   });
   const say = (channel: string, requestId: string, prompt = 'go', extra: Partial<BodyOf<'agent_request'>> = {}): Promise<void> =>
@@ -124,7 +127,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
       if (h.runningIn(channel)) await end(channel);
     }
   };
-  return { h, store, say, working, card, runsIn, finish, steered, live, places, driving, end, tools, requesters, plans, sent };
+  return { h, store, say, working, card, runsIn, finish, steered, live, places, driving, end, tools, requesters, inputs, plans, sent };
 }
 
 const parsed = (text: string): { message_id: string; state: string; delivery: string; note?: string; answer?: string } => JSON.parse(text);
@@ -350,6 +353,50 @@ describe('your own chats have no permission levels between them: the target runs
     await waitFor(() => t.runsIn(TARGET).length === 1);
     expect(t.plans.filter(([c]) => c === TARGET)).toEqual([[TARGET, true]]);
     await t.end(SOURCE, TARGET);
+  });
+});
+
+describe('a run that only looks, with nobody there, lists and reads chats and sends to none', () => {
+  const chatToolNames = (t: ReturnType<typeof setup>) => createChatTools(t.inputs.get(SOURCE)!.chatTools!).tools.map((x) => x.name);
+  const readsOnly = async (t: ReturnType<typeof setup>): Promise<void> => {
+    const from = await t.working(SOURCE);
+    expect(chatToolNames(t)).toEqual(['list_chats', 'read_chat']);
+    expect(runInstructions(t.inputs.get(SOURCE)!, 'kay')).not.toContain('send_to_chat');
+    expect(from.list({})).toContain(refOf(TARGET));
+    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^requester_refused:/);
+    await expect(from.wait('m1', 0)).rejects.toThrow(/^requester_refused:/);
+    await t.end(SOURCE);
+    expect(t.runsIn(TARGET)).toEqual([]);
+  };
+
+  it('a Look sentinel’s run, wherever it runs', async () => {
+    const sentinel = (channel: string) => (channel === SOURCE ? { inRun: true, access: 'look' as const } : undefined);
+    await readsOnly(setup({ sentinel }));
+    const look = setup({ sentinel });
+    look.places.set(SOURCE, { autoEdit: false, askOnly: { project: 'p' } } as never);
+    await readsOnly(look);
+  });
+
+  it('a run that brings main up to date', async () => {
+    const t = setup();
+    t.places.set(SOURCE, { autoEdit: false, askOnly: { project: 'p' }, syncMain: { branch: 'main', upstream: 'origin/main' } } as never);
+    await readsOnly(t);
+  });
+
+  it('a Work or Ship sentinel’s run sends, also from a look-only place; so does your own turn in a Look run’s chat', async () => {
+    for (const [sentinel, place] of [
+      [{ inRun: true, access: 'work' }, {}],
+      [{ inRun: true, access: 'ship' }, {}],
+      [{ inRun: true, access: 'work' }, { autoEdit: false, askOnly: { project: 'p' } }],
+      [{ inRun: false }, { autoEdit: false, askOnly: { project: 'p' } }],
+    ] as const) {
+      const t = setup({ sentinel: (channel) => (channel === SOURCE ? sentinel : undefined) });
+      t.places.set(SOURCE, place as never);
+      const from = await t.working(SOURCE);
+      expect(chatToolNames(t)).toContain('send_to_chat');
+      expect(parsed(await from.send(refOf(TARGET), 'hi', {})).delivery).toBe('started');
+      await t.end(SOURCE, TARGET);
+    }
   });
 });
 

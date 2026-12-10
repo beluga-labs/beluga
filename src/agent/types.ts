@@ -749,6 +749,8 @@ export interface ChatChain {
 }
 
 export interface ChatTools {
+  /** This run only lists and reads chats: it gets no send_to_chat and no wait_for_chat, and no words about them. */
+  readonly readsOnly?: boolean;
   /** The chain of this run now. */
   chain(): ChatChain;
   /** Deliver a message to a chat. Its answer is a receipt, or it throws with a refusal code. */
