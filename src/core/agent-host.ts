@@ -16,6 +16,7 @@ import { mcpSignInTools } from './mcp-sign-in.js';
 import type { People } from './people.js';
 import type { QuestionBroker } from './questions.js';
 import { OutsideGrants, editFolderOf, outsideEditTitle } from './outside-edits.js';
+import { offersThread, threadOfferPick, threadOfferQuestion } from './thread-offer.js';
 import { type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
 import { type Approval, type Store, peerName, viaName, viaRequester } from './store.js';
@@ -114,6 +115,8 @@ export interface AgentHostDeps {
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
   readonly threads?: (channel: string) => import('../agent/types.js').ThreadTools | undefined;
+  /** What you picked on the thread offer (core/thread-offer.ts): a thread turns Agent threads on, Move is remembered. */
+  readonly threadChoice?: (way: 'thread' | 'move') => void;
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
   /** "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told. */
@@ -592,10 +595,12 @@ export class AgentHost {
    * a new worktree and go on there. Your own requests move right away (you asked for the change);
    * anyone else's ask you first. Returns what Claude is told.
    */
-  private async moveToWorktree(from: string, requesterName: string, channel: string, task: string, finished: Promise<void>, via?: MessageVia): Promise<string> {
+  private async moveToWorktree(from: string, requesterName: string, channel: string, task: string, finished: Promise<void>, ask: { readonly requestId: string; readonly project: string }, via?: MessageVia): Promise<string> {
     const ctl = this.deps.workspaces;
     const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
     if (!ctl || !id) return "Couldn't continue in a worktree from here. Tell the user to click Continue in a New Worktree.";
+    const offered = via ? undefined : await this.offerThread(from, channel, task, ask);
+    if (offered) return offered;
     if (from !== this.selfId) {
       const answer = await this.ask('request', `${requesterName}'s request wants to continue in a new worktree`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined moving to a new worktree. Stay read-only here and say so.';
@@ -605,6 +610,27 @@ export class AgentHost {
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything here; tell the user briefly.";
     return `Done: this chat is becoming the worktree "${ws.name}" (branch ${ws.branch}, from ${ws.base}); once this turn ends you continue the task there automatically. Do not do the work now; end your turn with one short line.`;
+  }
+
+  /**
+   * With Agent threads off, your own chat asks you once how to make the change (core/thread-offer.ts).
+   * A thread: Agent threads turns on and the thread starts now, from this chat. Move: remembered, and
+   * the chat moves as before. Skipped: it moves this time and asks again next time. Returns what
+   * Claude is told when a thread started (or could not), else undefined: go on and move.
+   */
+  private async offerThread(from: string, channel: string, task: string, ask: { readonly requestId: string; readonly project: string }): Promise<string | undefined> {
+    if (!offersThread(this.store.getState().prefs, from === this.selfId)) return undefined;
+    const tools = this.deps.threads?.(channel);
+    if (!tools) return undefined;
+    const pick = threadOfferPick(await this.deps.questions.ask(from, ask.requestId, channel, threadOfferQuestion(ask.project)));
+    if (pick) this.deps.threadChoice?.(pick);
+    if (pick !== 'thread') return undefined;
+    try {
+      const said = await tools.start({ task, where: 'worktree' });
+      return `The user chose a thread for this change, and turned on Agent threads. ${said} This chat stays here. Do not do the work now. End your turn with one short line.`;
+    } catch (err) {
+      return `Beluga could not start the thread: ${err instanceof Error ? err.message : String(err)}. Don't change anything here; tell the user briefly.`;
+    }
   }
 
   /**
@@ -1592,7 +1618,7 @@ export class AgentHost {
     let ended = false;
     const finished = new Promise<void>((resolve) => (markFinished = resolve));
     // In a main folder, a change request carries the conversation into a new worktree.
-    const move = place?.askOnly && !place.syncMain && !place.askOnly.stays && body.channel !== 'room' ? (task: string) => this.moveToWorktree(from, requesterName, body.channel, task, finished, external ? body.via : undefined) : undefined;
+    const move = place?.askOnly && !place.syncMain && !place.askOnly.stays && body.channel !== 'room' ? (task: string) => this.moveToWorktree(from, requesterName, body.channel, task, finished, { requestId: body.requestId, project: place.askOnly!.project }, external ? body.via : undefined) : undefined;
     if (body.channel !== 'room' && !place) {
       const why = isAssistant(body.channel)
         ? `${ASSISTANT_TITLE}’s assistant needs the Beluga app.`

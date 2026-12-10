@@ -1013,8 +1013,9 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       if (!input.continueInWorktree) return "This is the project's main folder, which is read-only. Ask the owner to continue in a new worktree.";
       await sleep(300 * pace, input.signal);
       input.onEvent('tool', 'continue_in_worktree');
-      await input.continueInWorktree(input.prompt.trim());
-      return 'Moving this to a new worktree; I’ll continue there.';
+      const told = await input.continueInWorktree(input.prompt.trim());
+      // As real Claude reads the tool's answer: you may have picked a thread on the offer (core/thread-offer.ts).
+      return told.startsWith('The user chose a thread') ? 'Started a thread for this. It works in a new worktree and reports back here.' : 'Moving this to a new worktree; I’ll continue there.';
     }
     // A child told to keep working (a run with thread tools): it works until someone stops it.
     if (input.threadTools && /\bkeep working$/i.test(input.prompt.trim())) await sleep(3_600_000, input.signal);
