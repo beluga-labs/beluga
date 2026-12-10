@@ -890,15 +890,15 @@ export function mockBtw(question: string): string {
   return `Short answer: yes. For “${q.slice(0, 80)}”, what I’ve done so far keeps the change inside \`src/core\`, and the tests I ran passed. I haven’t touched the phone app yet, so nothing there depends on it.`;
 }
 
-/** The demo's agent starting child threads through the real tools: `title=runtime:task`, split by semicolons. */
+/** The demo's agent starting child threads through the real tools: `title=runtime:task` (`runtime@project` for another project), split by semicolons. */
 async function mockStartThreads(input: AgentRunInput, tools: ThreadTools, list: string, pace: number): Promise<string> {
   const answers: string[] = [];
   for (const item of list.split(';')) {
-    const m = /^\s*(.+?)=(\w+):(.+?)\s*$/.exec(item);
+    const m = /^\s*(.+?)=(\w+)(?:@([\w-]+))?:(.+?)\s*$/.exec(item);
     if (!m) continue;
     await sleep(200 * pace, input.signal);
     input.onEvent('tool', 'thread_start');
-    answers.push(await tools.start({ title: m[1]!, agent: { runtime: m[2]! }, task: m[3]! }));
+    answers.push(await tools.start({ title: m[1]!, agent: { runtime: m[2]! }, ...(m[3] ? { project: m[3] } : {}), task: m[4]! }));
   }
   return answers.join('\n');
 }
@@ -1014,7 +1014,11 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await sleep(3_600_000, input.signal);
     }
     if (input.chatTools && CHAT_SEND.test(input.prompt)) return mockSendChat(input, input.chatTools, pace);
-    // A main folder is questions only: a change request moves to a new worktree, as real Claude is told to.
+    // The demo's agent as a parent: "start threads: Login tests=codex:finish; Docs=claude@landing-page:keep working".
+    const kids = /^start threads: (.+)$/im.exec(input.prompt);
+    if (kids && input.threadTools) return mockStartThreads(input, input.threadTools, kids[1]!, pace);
+    // A main folder is questions only: a change request goes to a thread, or without the thread tools to a new worktree, as real Claude is told to.
+    if (input.place?.askOnly && !input.place.askOnly.stays && input.threadTools && WANTS_CHANGE.test(input.prompt)) return mockStartThreads(input, input.threadTools, `${input.prompt.trim().split('\n')[0]!.slice(0, 40).replace(/[=;:]/g, ' ')}=claude:${input.prompt.trim().replace(/;/g, ',')}`, pace);
     if (input.place?.askOnly && WANTS_CHANGE.test(input.prompt)) {
       if (!input.continueInWorktree) return "This is the project's main folder, which is read-only. Ask the owner to continue in a new worktree.";
       await sleep(300 * pace, input.signal);
@@ -1022,9 +1026,6 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await input.continueInWorktree(input.prompt.trim());
       return 'Moving this to a new worktree; I’ll continue there.';
     }
-    // The demo's agent as a parent: "start threads: Login tests=codex:finish; Docs=claude:keep working".
-    const kids = /^start threads: (.+)$/im.exec(input.prompt);
-    if (kids && input.threadTools) return mockStartThreads(input, input.threadTools, kids[1]!, pace);
     // A child told to keep working (a run with thread tools): it works until someone stops it.
     if (input.threadTools && /\bkeep working$/i.test(input.prompt.trim())) await sleep(3_600_000, input.signal);
     // Plan mode, and questions back to you, work in the demo too.

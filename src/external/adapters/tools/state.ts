@@ -6,6 +6,7 @@ import { createPlanToolDefs } from '../../../agent/plan-tools.js';
 import { createSentinelToolDefs } from '../../../agent/sentinel-tools.js';
 import type { BoardTools, CallNotesTools, DashboardTools, PlanTools, SentinelTools } from '../../../agent/types.js';
 import { isSecretPath } from '../../../core/shares.js';
+import { withFamily } from '../chat-family.js';
 import { ToolRefusal } from '../../domain/decide.js';
 import { reachedProjects, reachesProject, type Grant } from '../../domain/grant.js';
 import type { AgentId, ChatControl } from '../../ports/chat-control.js';
@@ -163,7 +164,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       // project null moves it to Your Mac, which no grant holds.
       { name: 'sentinel_update', resolve: (a, g) => withAsk(also(sentinelTarget(a.id, g), ...(a.project !== undefined ? [a.project !== null && named(a.project, g)] : [])), g) },
       { name: 'sentinel_pause', resolve: (a, g) => sentinelTarget(a.id, g) },
-      { name: 'sentinel_delete_runs', resolve: (a, g) => sentinelTarget(a.id, g) },
+      { name: 'sentinel_delete_runs', resolve: (a, g) => withFamily(sentinelTarget(a.id, g), port.familyOfRuns(String(a.id), a.runs as readonly string[] | undefined), g) },
       { name: 'sentinel_remove', resolve: (a, g) => sentinelTarget(a.id, g) },
     ]),
     // What was said in every call you were in: only for a grant that reaches all your chats.

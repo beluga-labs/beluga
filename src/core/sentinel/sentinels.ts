@@ -1495,12 +1495,22 @@ export class Sentinels {
     for (const r of mine) if (!keepsChat(keep, r, latest)) this.putAwayChats(r);
   }
 
+  /** Runs whose chats are on their way to the archive. */
+  private readonly puttingAway = new Set<string>();
+
   private putAwayChats(run: RunSummary): void {
     const putAway = this.deps.places?.putAway;
     if (!putAway) return;
-    for (const channel of chatsOf(run)) void putAway(channel).catch(() => undefined);
-    const now = this.runs.find((r) => r.id === run.id);
-    if (now) this.recordSummary({ ...now, putAway: true });
+    if (this.puttingAway.has(run.id)) return;
+    this.puttingAway.add(run.id);
+    // One that has to stay for now (a thread of it works, you have it open) is tried again when the next run ends.
+    const all = async (): Promise<void> => {
+      // Project chats first: they can have to stay, and a Your Mac one is deleted, so it goes only when they went.
+      for (const channel of projectFirst(chatsOf(run))) if (!(await putAway(channel).catch(() => false))) return;
+      const now = this.runs.find((r) => r.id === run.id);
+      if (now) this.recordSummary({ ...now, putAway: true });
+    };
+    void all().finally(() => this.puttingAway.delete(run.id));
   }
 
   /**
@@ -1508,34 +1518,48 @@ export class Sentinels {
    * run, its report and outputs stay). `run`: those, and the run itself: its folder (report, outputs,
    * documents) and its line in the history. A worktree it made stays (it's work, archived or not on
    * its own); numbers it kept stay on their charts. Not while it runs: stop it first.
+   * → `archived`: a conversation of it has threads, so that one was archived with them, and nothing was
+   * deleted: the run and its other conversations stay.
    */
-  async runDelete(runId: string, what: RunDeleteWhat): Promise<void> {
+  async runDelete(runId: string, what: RunDeleteWhat): Promise<RunDeleted> {
     const run = this.runs.find((r) => r.id === runId);
     if (!run) throw new Error('That run is gone (only the last 200 of each sentinel are kept)');
     if (isLive(run.state)) throw new Error(run.state === 'needs-you' ? 'This run waits for you: Merge it or Not Now first' : 'This run is still going: stop it first');
-    const deleteChat = this.deps.places?.deleteChat;
-    for (const channel of run.chatDeleted ? [] : chatsOf(run)) await deleteChat?.(channel).catch(() => undefined);
+    const places = this.deps.places;
+    const chats = run.chatDeleted ? [] : projectFirst(chatsOf(run));
+    // All of them looked at before the first one goes: a deleted conversation cannot come back.
+    const held = chats.filter((channel) => places?.hasThreads?.(channel));
+    let archived = 0;
+    for (const channel of held.length ? held : chats) if ((await places?.deleteChat?.(channel)) === 'archived') archived++;
+    const now = this.runs.find((r) => r.id === runId);
+    if (archived) {
+      // Away only when no conversation is left to open from its page.
+      if (now) this.recordSummary({ ...now, ...(archived === chats.length ? { putAway: true } : {}), chatArchived: true });
+      return 'archived';
+    }
     if (what === 'chat') {
-      const now = this.runs.find((r) => r.id === runId);
       if (now && !now.chatDeleted) this.recordSummary({ ...now, putAway: true, chatDeleted: true });
-      return;
+      return 'deleted';
     }
     this.runs = this.runs.filter((r) => r.id !== runId);
     this.folders.remove(runId);
     this.deps.store.dispatch({ type: 'sentinel_runs_gone', ids: [runId] });
     this.save();
+    return 'deleted';
   }
 
   /**
    * Delete several of a sentinel's runs at once (your agent's sentinel_delete_runs, always through your
-   * approval): by id, or those that ended in a state and/or started before a time → how many.
+   * approval): by id, or those that ended in a state and/or started before a time → how many, and how many stayed with
+   * their chat archived (it has threads).
    */
-  async runsDelete(ref: string, which: RunsWhich, what: RunDeleteWhat): Promise<number> {
+  async runsDelete(ref: string, which: RunsWhich, what: RunDeleteWhat): Promise<{ readonly deleted: number; readonly archived: number }> {
     const s = this.need(ref);
     const ids = which.runs ? new Set(which.runs) : undefined;
     const picked = this.runs.filter((r) => r.sentinelId === s.id && !isLive(r.state) && (!ids || ids.has(r.id)) && (!which.state || r.state === which.state) && (which.before === undefined || r.startedAt < which.before) && (what === 'run' || (!r.chatDeleted && chatsOf(r).length > 0)));
-    for (const r of picked) await this.runDelete(r.id, what);
-    return picked.length;
+    let archived = 0;
+    for (const r of picked) if ((await this.runDelete(r.id, what)) === 'archived') archived++;
+    return { deleted: picked.length - archived, archived };
   }
 
   private prune(): void {
@@ -2367,9 +2391,11 @@ export class Sentinels {
         if (which.state !== undefined && !(RUN_STATES as readonly string[]).includes(which.state)) throw new Error(`A run’s state is one of ${RUN_STATES.join(', ')}`);
         if (!which.runs?.length && which.state === undefined && before === undefined) throw new Error('Say which runs: their ids, a state, or before when (all of them: before "0d")');
         if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: ask from another conversation');
-        const n = await this.runsDelete(s.id, { ...(which.runs ? { runs: which.runs } : {}), ...(which.state ? { state: which.state as RunSummary['state'] } : {}), ...(before !== undefined ? { before } : {}) }, what);
-        if (!n) return 'No run matched (one still going is never deleted).';
-        return what === 'chat' ? `Deleted the agent chats of ${n} run${n === 1 ? '' : 's'} of “${s.name}”. Their reports and outputs stay on their pages.` : `Deleted ${n} run${n === 1 ? '' : 's'} of “${s.name}”: their chats, reports and outputs. Worktrees they made and numbers they kept stay.`;
+        const { deleted: n, archived } = await this.runsDelete(s.id, { ...(which.runs ? { runs: which.runs } : {}), ...(which.state ? { state: which.state as RunSummary['state'] } : {}), ...(before !== undefined ? { before } : {}) }, what);
+        const kept = archived ? `The agent chat of ${archived} run${archived === 1 ? ' has' : 's has'} threads, so Beluga archived that chat with its threads and deleted nothing of ${archived === 1 ? 'that run' : 'those runs'}. The user can restore it, or delete it in Overview.` : '';
+        if (!n) return kept || 'No run matched (one still going is never deleted).';
+        const done = what === 'chat' ? `Deleted the agent chats of ${n} run${n === 1 ? '' : 's'} of “${s.name}”. Their reports and outputs stay on their pages.` : `Deleted ${n} run${n === 1 ? '' : 's'} of “${s.name}”: their chats, reports and outputs. Worktrees they made and numbers they kept stay.`;
+        return [done, kept].filter(Boolean).join(' ');
       },
     };
   }
@@ -2377,6 +2403,8 @@ export class Sentinels {
 
 /** What deleting a run takes: its agents' chats only, or the whole run (BLG-577). */
 export type RunDeleteWhat = 'chat' | 'run';
+/** How it went: a run whose conversation has threads keeps all of it, with the conversation in the archive. */
+export type RunDeleted = 'deleted' | 'archived';
 /** Which of a sentinel's runs: these ids, those that ended so, those that started before then. */
 export interface RunsWhich {
   readonly runs?: readonly string[];
@@ -2390,6 +2418,9 @@ function chatsOf(run: Pick<RunSummary, 'channel' | 'steps' | 'worktreeId'>): str
   const all = [run.channel, ...run.steps.map((s) => s.channel)].filter((c): c is string => Boolean(c) && c !== worktree);
   return [...new Set(all)];
 }
+
+/** A run's chats, those in a project (archived, and back when you want) before Your Mac's (gone for good). */
+const projectFirst = (channels: readonly string[]): string[] => [...channels.filter((c) => c.startsWith('ws:')), ...channels.filter((c) => !c.startsWith('ws:'))];
 
 /** Runs per day 0 is no limit, the same as none: kept as none. */
 function limitsOf(l: Limits): Limits {

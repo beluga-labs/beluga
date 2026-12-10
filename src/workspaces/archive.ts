@@ -219,6 +219,13 @@ export function readManifest(archivesDir: string, id: string): ArchiveManifest |
   }
 }
 
+/** How many uncommitted files an archive keeps (a delete of it drops them). It throws when the archive cannot be read. */
+export async function archivedChanges(repo: string, archivesDir: string, id: string): Promise<number> {
+  const m = readManifest(archivesDir, id);
+  if (!m?.head) throw new ArchiveError('Its archive can’t be read');
+  return (await git(repo, ['diff-tree', '-r', '--name-only', '--no-commit-id', m.head, m.snapshot])).split('\n').filter(Boolean).length;
+}
+
 export interface ArchiveOptions {
   /** The repo's main checkout (where `git worktree` runs). */
   readonly repo: string;

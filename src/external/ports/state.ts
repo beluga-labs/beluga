@@ -1,5 +1,6 @@
 import type { BoardTools, CallNotesTools, DashboardTools, PlanTools, SentinelTools } from '../../agent/types.js';
 import type { AgentId } from './chat-control.js';
+import type { FamilyMember } from './family.js';
 
 /**
  * What the board, sentinel, dashboard and plan tools may reach. The look-ups say what a call touches,
@@ -28,6 +29,8 @@ export interface StatePort {
   /** The repos of a board, by its name or key prefix. */
   boardRepos(name: string): readonly string[] | undefined;
   sentinel(ref: string): { readonly id: string; readonly projectId?: string } | undefined;
+  /** What goes with the chats of a sentinel's runs (these, or all it has). */
+  familyOfRuns(sentinel: string, runs?: readonly string[]): readonly FamilyMember[];
   dashboard(ref: string): { readonly id: string } | undefined;
   plans(): readonly PlanRef[];
   /** The chat of a plan's started task. */

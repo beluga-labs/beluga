@@ -13,6 +13,8 @@ import { OFFER_DETAIL, offerWords, waitingOn, waitingWords, workingOn, workingWo
 import { type Issue, STATUS_INFO, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
 import type { CcAgent } from '../core/claude-code/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
+import { heldNews } from '../core/threads/family.js';
+import { heldIn, rowHolders } from '../core/threads/holder.js';
 import { chatsWithThreadsWorking } from '../core/threads/model.js';
 import { type TaskView as GwTask, isFinal, requestGist, stateLabel, stateTone, targetLabel } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -42,7 +44,6 @@ import { chatReactions, reactableChannel } from '../core/chat-reactions.js';
 import { resumeOf } from '../core/auto-continue.js';
 import { chatPeople, claudePill, offlineNote, waitingIn, waitingLabel } from '../core/chat-people.js';
 import { type AgentRef, CLAUDE_AGENT, type Profile, defaultAgentOf } from '../protocol.js';
-import { threadNesting } from '../ui/thread-tree.js';
 import { type RuntimeReadiness, providerCards } from '../ui/usage-cards.js';
 import { type AgentWeek, agentWeek } from '../ui/agent-week.js';
 import type { StatsSnapshot } from '../shared/stats.js';
@@ -604,10 +605,14 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
   // A note about a steered message ("reads this after its current step") isn't the last thing said.
   const last = [...items].reverse().find((l) => (l.type === 'chat' || (l.type === 'agent' && !steerWaiting(l) && l.text !== STEERED_IN && l.text !== TAKEN_BACK)) && (l.type === 'chat' ? l.text : l.text || l.prompt));
   const lastText = last?.type === 'chat' ? last.text : last?.type === 'agent' ? last.text || last.prompt || '' : '';
-  const status: ConvSummary['status'] = waiting.has(topic) ? 'waiting' : running.length || chatsWithThreadsWorking(state).has(conv.channel) ? 'working' : lastAgent && (lastAgent.status === 'error' || lastAgent.status === 'denied') ? 'failed' : 'idle';
+  // A chat's threads have no row, here or on the Mac: what they need shows on the chat's.
+  const held = conv.channel.startsWith('ws:') ? heldIn(state, conv.channel.slice(3)) : [];
+  const asks = waiting.has(topic) || held.some((id) => waiting.has(`conv:ws:${id}`));
+  const status: ConvSummary['status'] = asks ? 'waiting' : running.length || chatsWithThreadsWorking(state).has(conv.channel) ? 'working' : lastAgent && (lastAgent.status === 'error' || lastAgent.status === 'denied') ? 'failed' : 'idle';
   const lastAt = Math.max(0, ...items.map((l) => (l.type === 'agent' ? (l.lastAt ?? l.endTs ?? l.ts) : l.ts)));
   const subs = running.reduce((n, a) => n + a.subagents.filter((s) => s.status === 'running' && s.kind !== 'background').length, 0);
-  const unread = state.unread[conv.channel] ?? 0;
+  const news = held.length ? state.projects.flatMap((p) => p.workspaces).filter((w) => held.includes(w.id) && heldNews(state, w)).length : 0;
+  const unread = (state.unread[conv.channel] ?? 0) + news;
   const fresh = freshOutputs(state, ctx, conv);
   // While it works, its line is what it's doing now (as the conversation's live step says it).
   const liveLine = running.length ? liveStep(running.at(-1)!) : undefined;
@@ -619,7 +624,7 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
     ...(liveLine && status === 'working' ? { last: liveLine } : lastText ? { last: plainLine(refWords(state, lastText), 300) } : {}),
     ...(lastAt ? { lastAt } : {}),
     ...(unread ? { unread } : {}),
-    ...(waiting.has(topic) ? { needsYou: true } : {}),
+    ...(asks ? { needsYou: true } : {}),
     ...(subs ? { agents: subs } : {}),
     ...(conv.projectId && conv.projectId !== 'asked' ? { projectId: clip(conv.projectId, 200), ...iconOf(ctx, conv.projectId) } : {}),
     ...(fresh ? { fresh } : {}),
@@ -656,6 +661,12 @@ function refWords(state: DomainState, text: string): string {
   });
 }
 
+/** The conversations that Home and Work list: all but the threads a chat's row stands for, as in the Mac's sidebar. The chat's Threads sheet opens those. */
+function rowsOf(state: DomainState): Conversation[] {
+  const holders = rowHolders(state);
+  return conversations(state).filter((c) => !c.channel.startsWith('ws:') || !holders.has(c.channel.slice(3)));
+}
+
 const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items.flatMap((n) => (n.topic ? [n.topic] : [])));
 
 // ---- the views
@@ -663,10 +674,10 @@ const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items
 export function homeView(state: DomainState, ctx: ViewContext): HomeView {
   const items = needsYou(state);
   const waiting = waitingTopics(items);
-  const convs = conversations(state);
+  const convs = rowsOf(state);
   const summaries = convs.flatMap((c) => summaryOf(state, c, waiting, ctx) ?? []);
   const running = summaries.filter((s) => s.status === 'working' || s.status === 'waiting').sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
-  const work = convs.reduce((n, c) => n + (state.unread[c.channel] ?? 0), 0);
+  const work = summaries.reduce((n, c) => n + (c.unread ?? 0), 0);
   const chats = state.network.friends.reduce((n, f) => n + f.unread, 0) + state.network.groups.reduce((n, g) => n + g.unread, 0);
   const review = boardIssues(state).filter((i) => i.status === 'in_review');
   const first = review[0] ? taskTopic(review[0].id) : undefined;
@@ -692,8 +703,7 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
 
 export function workView(state: DomainState, ctx?: ViewContext): WorkView {
   const waiting = waitingTopics(needsYou(state));
-  const convs = conversations(state);
-  const nesting = threadNesting(state);
+  const convs = rowsOf(state);
   const byProject = new Map<string, { id: string; name: string; conversations: ConvSummary[]; icon?: string }>();
   // Your Mac has its own places (Home, the Ask sheet's first target).
   for (const c of convs) {
@@ -702,7 +712,7 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
     if (!s) continue;
     const key = c.projectId ?? (c.channel === 'room' ? 'room' : `shared:${c.project ?? ''}`);
     const entry = byProject.get(key) ?? { id: clip(key, 200), name: clip(c.project ?? c.title, 200), conversations: [], ...(c.projectId ? iconOf(ctx, c.projectId) : {}) };
-    entry.conversations.push({ ...s, ...threadRowOf(state, c.channel, nesting), ...triageFields(state, c.channel) });
+    entry.conversations.push({ ...s, ...threadRowOf(state, c.channel), ...triageFields(state, c.channel) });
     byProject.set(key, entry);
   }
   // Every project of yours, even one with nothing in it yet (one just added on a server): the Ask

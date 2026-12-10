@@ -90,13 +90,17 @@ export interface SentinelPlaces {
   /**
    * Put a run's chat away, as its sentinel keeps them (BLG-566): a project chat is archived (it can be
    * restored), a Your Mac one deleted (its report and outputs stay with the run). Never a worktree.
+   * → whether it is away now: not while you have it open, or while a thread of it works or needs you.
    */
-  putAway?(channel: string): Promise<unknown>;
+  putAway?(channel: string): Promise<boolean>;
   /**
    * Delete a run's chat for good, as you asked (BLG-577): a project chat and its conversation, a Your
-   * Mac chat; its agent stops first. Never a worktree.
+   * Mac chat; its agent stops first. Never a worktree. A chat with threads is archived with them
+   * instead: their branches and worktrees are work, and the run's dialog does not name it.
    */
-  deleteChat?(channel: string): Promise<unknown>;
+  deleteChat?(channel: string): Promise<'deleted' | 'archived'>;
+  /** Whether a run's project chat has threads, archived ones too: then deleting the run deletes nothing. */
+  hasThreads?(channel: string): boolean;
   /** Whether a worktree has commits or changes of its own (undefined: can't tell, so it stays). */
   madeChanges(workspaceId: string): Promise<boolean | undefined>;
   /** Archive a worktree quietly (nothing of yours is lost). */
@@ -718,8 +722,8 @@ export class SentinelRunner {
     let archived = false;
     if (where.workspaceId && this.deps.places) {
       try {
-        await this.deps.places.archive(where.workspaceId);
-        archived = true;
+        // Refused while a thread of it works: it stays.
+        archived = (await this.deps.places.archive(where.workspaceId)) !== false;
       } catch {
         // It stays; nothing is lost.
       }

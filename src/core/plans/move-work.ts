@@ -184,7 +184,7 @@ export class PlanMover {
     const ctl = this.deps.controller;
     if (ctl) {
       const put = [plan.home, ...Object.values(plan.runs).flatMap((r) => [...(r.agent ? [r.agent.worktree, ...(r.agent.along ?? []).map((a) => a.worktree)].map((w) => `${WS}${w}`) : []), r.checker ? `${WS}${r.checker}` : ''])].filter((c) => c.startsWith(WS));
-      for (const c of new Set(put)) await ctl.archive(c.slice(WS.length), false, { quiet: true }).catch(() => undefined);
+      for (const c of new Set(put)) await ctl.retire(c.slice(WS.length)).catch(() => undefined);
     }
     return after;
   }

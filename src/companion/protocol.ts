@@ -121,8 +121,8 @@ export const COMPANION_PROTO = { major: 1, minor: 66 } as const;
  * (`plans.fixReview`). An older Mac leaves them out: Approve as before.
  * 1.47 (BLG-172): child threads: each chat's harness and parent in Work (`ConvSummary.harness` /
  * `parent`), a chat's family (`ConvView.threadFamily`, Stop with `threads.stop`), which thread a need
- * belongs to (`NeedsYou.thread`), and what archive and delete would take with them
- * (`BranchView.threads`, answered in `companion.branchStep`'s third argument). An older Mac leaves them
+ * belongs to (`NeedsYou.thread`), and what archive and delete take with them
+ * (`BranchView.threads`, acknowledged in `companion.branchStep`'s third argument). An older Mac leaves them
  * out: flat rows, no Threads sheet, no question. The phone sends the third argument only to a Mac with
  * SINCE.threads: an older Mac refuses an argument it doesn't know, so its children stay.
  * SINCE.threadAgents: a family also lists the chat's native sub-agents (`ThreadFamilyView.agents`),
@@ -582,7 +582,7 @@ export const ConvSummary = z.object({
   notOnPr: z.object({ count: z.number().int().min(1).max(100_000), pr: z.number().int().positive() }).optional(),
   /** 1.47, with threads on: the agent this chat runs, for its mark. */
   harness: AgentRefView.optional(),
-  /** 1.47: the chat it sits under in Work. Only a live parent in the same project; a kept child has none. */
+  /** 1.47: the chat it sits under in Work. Only from an older Mac: a newer one lists no threads, and their chat's row stands for them. */
   parent: Topic.optional(),
   /** 1.55 (BLG-940): a worktree of yours shared with this many people (friends, or your room), the Mac row's green dot. */
   shared: z.number().int().min(1).max(1000).optional(),

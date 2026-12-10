@@ -86,7 +86,7 @@ export function setup(opts: KitOptions = {}) {
     },
     renameChat: async () => undefined,
     allowFixup: (channel: string, dir?: string) => void (dir ? fixing.set(channel, dir) : fixing.delete(channel)),
-    archive: async () => true,
+    archive: async () => true, retire: async () => true,
     manager: { setAgent: () => undefined, find: (id: string) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id) },
   } as unknown as WorkspaceController;
   const asked: Array<{ prompt: string; channel: string }> = [];

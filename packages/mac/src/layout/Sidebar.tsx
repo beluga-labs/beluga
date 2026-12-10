@@ -19,8 +19,8 @@ import { ChatsMenu } from './ChatsMenu.js';
 import { Projects, ProjectsAddMenu } from './ProjectTree.js';
 import { SharedProjects } from './SharedProjects.js';
 import { useChatDrag } from './chat-drag.js';
-import { WorkspaceWithAgents } from './SubAgents.js';
-import { threadNesting } from '../threads/threads-model.js';
+import { rowHolders } from '@beluga/core/threads/holder.js';
+import { WorkspaceRow } from './workspace-row.js';
 import { ChatSelectionCount, SidebarChatSelection } from './chat-selection-view.js';
 import { UnreadSection } from './UnreadSection.js';
 import { CategorySections } from './CategorySections.js';
@@ -110,8 +110,8 @@ export function Sidebar() {
     };
     return {
       tabs: macTabs(state),
-      // A plan opened in a chat is that chat's row (as under a project).
-      liveChats: chats?.workspaces.filter((w) => !w.archived && !isPlanOwned(state, w.id)) ?? [],
+      // A plan opened in a chat is that chat's row (as under a project); a thread has no row: its chat's row stands for it.
+      liveChats: chats?.workspaces.filter((w) => !w.archived && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
       chatPlans: chats ? projectPlans(state, chats) : [],
       view: state.view,
       badges,
@@ -119,8 +119,6 @@ export function Sidebar() {
     };
   }, sameDeep);
   const later = useLater();
-  // A child thread sits under its parent's row (SubAgents.tsx); put off till later, it is in Later.
-  const { nested } = useApp(threadNesting);
   const overview = tabs.find((t) => t.kind === 'overview');
   const files = tabs.find((t) => t.kind === 'files');
   return (
@@ -186,8 +184,8 @@ export function Sidebar() {
               }
             >
               {chatPlans.map((plan) => <PlanRow key={plan.id} plan={plan} indent={0} />)}
-              {liveChats.filter((w) => !nested.has(w.id) && notLater(later, w)).map((w) => (
-                <WorkspaceWithAgents key={w.id} ws={w} indent={0} threadsOnly />
+              {liveChats.filter((w) => notLater(later, w)).map((w) => (
+                <WorkspaceRow key={w.id} ws={w} indent={0} />
               ))}
               {/* Put off till later (Remind Me Later): folded at the bottom. */}
               <LaterRows list={laterOf(later, liveChats)} indent={0} foldKey="later:chats" />
