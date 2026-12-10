@@ -707,7 +707,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `triage.setAutoSettle` | ✓ the daemon's API, off until `chatCategories` is on: the sidebar's right-click menu › Auto-settle |
 | `team.answer` | ✓ the offer strip on a project's home and at the top of its Tasks (Team Up; ••• › Not Now, or Take Back while you wait for them); project ••• › Invite to Team ▸ (friends with the repository who aren't on the team, BLG-510); project ••• › Team Up With ▸ when it has no team yet (friends with the repository, even after Not Now, BLG-1039); the phone's card (Team Up / Not Now) |
 | `team.ackAssignment` | ✓ Got It on the strip a task a teammate gave you shows on its page; the phone's card (Got It) |
-| `team.sharePlan` | ✓ a plan's ••• › Share Plan with Team / Stop Sharing with Team (only in a project worked on as a team) |
+| `team.sharePlan` | ✓ a plan's ••• › Share Plan with Team / Stop Sharing with Team (only when a project of it is worked on as a team) |
 | `team.reviewPlan` | ✓ a teammate's shared plan (Plans › Shared by Your Team): Approve, Comment, and Suggest a Change… on a task or milestone; the phone's card (Approve, or words as a comment) |
 | `team.applySuggestion` | ✓ Apply on a suggestion in Team Reviews on your plan's page; the phone's card (Apply) |
 | `team.dismissSuggestion` | ✓ ••• › Set Aside on a suggestion in Team Reviews; the phone's card (Set Aside) |
@@ -723,13 +723,13 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `team.envRefresh` | ✓ opening a teamed project's Environment settings (no control of its own) |
 | `team.befriend` | ✓ the team badge on a project's row › its card › Add Friend beside someone on the team who isn't a friend (BLG-510); and Tasks › the faces beside Active and Backlog › someone › their card › Add Friend (BLG-906); they Accept like any friend request |
 | `team.leave` | ✓ project ••• › Leave Team with Ata (Leave Team with several teammates: off it for everyone, BLG-510) |
-| `plans.create` | ✓ Plans › New Plan (a goal; the agent plans in a conversation of its own in the project's main folder; Project › No project, or New Plan with no projects yet: Beluga makes the plan a new folder of its own in your code folder and adds it as a project, BLG-37; How it runs › Autopilot › Never wait for me is Full Autopilot, BLG-981; Agents says “Planned, built and checked by …”, its Mix Agents a picker per part, BLG-982); the phone's Ask › a project › Plan (1.5); Your Mac's `start_plan` (quietly) |
+| `plans.create` | ✓ Plans › New Plan (a goal; the agent plans in a conversation of its own in the project's main folder; Project › No project: in your Chats, and each task says where it runs; Project › New project, or New Plan with no projects yet: Beluga makes a new folder in your code folder and adds it as a project, BLG-37; How it runs › Autopilot › Never wait for me is Full Autopilot, BLG-981; Agents says “Planned, built and checked by …”, its Mix Agents a picker per part, BLG-982); the phone's Ask › a project › Plan (1.5); Your Mac's `start_plan` (quietly) |
 | `plans.here` | ✓ the composer's mode menu › Advanced Planning (the agent plans in the conversation you're in) |
-| `plans.approve` | ✓ Approve Plan / Apply Changes on a plan's page and its strip above the conversation; Approve Plan's ▾ › Approve, worked by ▸ (BLG-506: `plans.setWorkAgent`, then approve) |
+| `plans.approve` | ✓ Approve Plan / Apply Changes on a plan's page and its strip above the conversation (refused while a task has no project, naming it); Approve Plan's ▾ › Approve, worked by ▸ (BLG-506: `plans.setWorkAgent`, then approve) |
 | `plans.discard` | ✓ Discard Draft / Discard Changes on a plan's page |
 | `plans.verify` | ✓ Approve Plan's ▾ › Verify, Then Approve on a plan's page and its strip above the conversation; ••• › Verify the Plan; Verify, Then Approve on the findings line once Fix was sent (BLG-772); the phone's approve card |
 | `plans.fixReview` | ✓ Fix on the findings line and the plan page's main button, when verifying found something (BLG-772); the phone's card too |
-| `plans.edit` | ✓ editing a plan's outline (rename, criteria, move, remove, what waits on what; a task's project, by name or id, for a plan across projects, BLG-1183) |
+| `plans.edit` | ✓ editing a plan's outline (rename, criteria, move, remove, what waits on what; a task's project, by name or id: Runs In ▸ and Pick a Project, BLG-1183) |
 | `plans.setAutonomy` | ✓ Step by Step · Check-ins · Autopilot on a plan's page (a milestone's own from its menu), and a plan's ⋯ › Plan Settings… › How it runs (what changes is said before Save); the phone plan page's autonomy chip (1.5) |
 | `plans.setPaused` | ✓ Pause / Resume on a plan's page |
 | `plans.close` | ✓ Close Plan in a chat's Plan tab, after a confirm (the `chatPlans` pref; refused with it off); the chat's agent closes it with `plan_close` when you ask; the phone can call it (1.64) |
@@ -741,11 +741,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.setTestsAt` | ✓ a plan's ⋯ › When to Run Tests ▸ (each milestone, or once at the end), and ⋯ › Plan Settings… › When to run tests |
 | `plans.pass` | ✓ Pass Milestone on a plan's page |
 | `plans.recheck` | ✓ Check Again on a milestone the agent is checking or that failed its check |
-| `plans.openPr` | ✓ Open PR on a plan whose every milestone passed (plan/<slug> → main) |
+| `plans.openPr` | ✓ Open PR on a plan whose every milestone passed (plan/<slug> → main, one in each of its projects) |
 | `plans.mergePr` | ✓ Merge on GitHub (or Merge When Checks Pass, ⋯ › Merge Now) once the plan's pull request is open |
 | `plans.mergeLocal` | ✓ ⋯ › Merge into Main Locally on a plan ready to ship |
-| `plans.finish` | ✓ Move Tasks to In Review / Done, or Ask Your Agent, on a plan ready to ship whose project's beluga.json says so |
-| `plans.bringInMain` | ✓ Resolve Conflicts on a plan whose pull request conflicts with main |
+| `plans.finish` | ✓ Move Tasks to In Review / Done, or Ask Your Agent, on a plan ready to ship, for each project whose beluga.json says so |
+| `plans.bringInMain` | ✓ Resolve Conflicts on a plan whose pull request conflicts with main (in the project where it does) |
 | `plans.retryConflicts` | ✓ Ask Claude Again on a plan's conflict that waits for you |
 | `plans.showConflict` | ✓ Show in Finder on a plan's conflict that waits for you |
 | `plans.sendBack` | ✓ Not Yet… on a milestone waiting for you |
