@@ -726,6 +726,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'calls.decline': 'drive',
   'calls.set': 'drive',
   'calls.signal': 'drive',
+  'calls.ice': 'drive',
   'calls.notes': 'drive',
   'calls.forgetNotes': 'drive',
   'calls.list': 'drive',

@@ -1,4 +1,4 @@
-import { allCalls, callNotesOf, callsFor, callsWithPast } from '../core/calls/launch.js';
+import { allCalls, callNotesOf, callsFor, callsWithPast, iceOf } from '../core/calls/launch.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
 
@@ -24,5 +24,6 @@ export const CALLS_HANDLERS = {
     return calls.sendNotes(id, phrases);
   },
   'calls.forgetNotes': (s, id) => callNotesOf(s)?.forget(id),
+  'calls.ice': (s) => iceOf(s),
   'calls.list': (s) => allCalls(s),
 } satisfies CallsHandlers;
