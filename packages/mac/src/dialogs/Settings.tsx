@@ -491,6 +491,7 @@ function AgentPane() {
       <ParallelSettings />
       <HeavyWorkSettings />
       <ChatLimitSettings />
+      <AgentThreadsSettings />
       {p.agentThreads ? <ThreadLimitsSettings /> : null}
       <Group title="Scratch folder">
         <Row label="Give your agent a scratch folder" detail="Screenshots, JSON, logs and notes your agent makes while it works go to the workspace’s .beluga/scratch/ folder (kept out of git; never touches other tools’ .context/).">
@@ -824,7 +825,6 @@ function Advanced() {
   return (
     <>
       <WebAccessSettings />
-      <AgentThreadsSettings />
     </>
   );
 }

@@ -254,6 +254,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
   }
   const current = currentQuestion(q, at);
   if (!current) return null;
+  if (q.beluga) return <BelugaChoice qid={q.qid} question={current} />;
   const chosen = chosenOf(q.picked, current);
   return (
     <div className={s.card}>
@@ -288,6 +289,45 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
         <div className={s.hint}>Pick one, or type your own answer below.</div>
       )}
       <SendGroup q={q} />
+    </div>
+  );
+}
+
+/** The icon for each of Beluga's own choices (core/thread-offer.ts): a new agent, or this chat moving. */
+const CHOICE_ICONS: Readonly<Record<string, 'bot' | 'branch'>> = { 'Start a thread': 'bot', 'Move this chat': 'branch' };
+
+/**
+ * A question Beluga asks itself, not an agent (core/thread-offer.ts): its own card, with Beluga's
+ * name in a tinted header, the choices as rows with icons (the first is the one we suggest), and
+ * Not now. No "type your own answer": it is a choice of Beluga's, not a conversation.
+ */
+function BelugaChoice({ qid, question }: { qid: string; question: { readonly question: string; readonly options: readonly { readonly label: string; readonly description: string }[] } }) {
+  const actions = useActions();
+  return (
+    <div className={cx(s.card, s.beluga)} role="alertdialog" aria-label="Beluga asks">
+      <div className={cx(s.head, s.belugaHead)}>
+        <Icon name="sparkles" size={13} />
+        <span className={s.title}>Beluga</span>
+        <Button size="small" variant="quiet" onClick={() => actions.run({ type: 'answer', qid, pick: 'skip' })}>
+          Not now
+        </Button>
+      </div>
+      <div className={`${s.question} selectable`}>{question.question}</div>
+      <div className={s.options}>
+        {question.options.map((o, i) => (
+          <button key={o.label} type="button" className={cx(s.option, i === 0 && s.optionFirst)} onClick={() => actions.run({ type: 'answer', qid, pick: 'option', label: o.label, question: question.question })}>
+            <Icon name={CHOICE_ICONS[o.label] ?? 'chevronRight'} size={14} className={s.choiceIcon} />
+            <span className={s.optionText}>
+              <span className={s.optionLabel}>
+                {o.label}
+                {i === 0 ? <span className={s.suggested}>Suggested</span> : null}
+              </span>
+              {o.description ? <span className={s.optionDesc}>{o.description}</span> : null}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className={s.hint}>Change this any time in Settings › Agent.</div>
     </div>
   );
 }

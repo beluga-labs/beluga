@@ -1,3 +1,4 @@
+import { WorkspaceWithAgents } from './SubAgents.js';
 import { useEffect, useRef, useState } from 'react';
 import { overviewNews } from '@beluga/ui/workspace-models.js';
 import { macTabs } from '../lib/go.js';
@@ -110,7 +111,7 @@ export function Sidebar() {
     };
     return {
       tabs: macTabs(state),
-      // A plan opened in a chat is that chat's row (as under a project); a thread has no row: its chat's row stands for it.
+      // A plan opened in a chat is that chat's row (as under a project). A thread has no row of its own here: it sits under its chat's row, which stands for it.
       liveChats: chats?.workspaces.filter((w) => !w.archived && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
       chatPlans: chats ? projectPlans(state, chats) : [],
       view: state.view,
@@ -184,8 +185,9 @@ export function Sidebar() {
               }
             >
               {chatPlans.map((plan) => <PlanRow key={plan.id} plan={plan} indent={0} />)}
+              {/* A chat's threads and sub-agents fold under it, as in a project. */}
               {liveChats.filter((w) => notLater(later, w)).map((w) => (
-                <WorkspaceRow key={w.id} ws={w} indent={0} />
+                <WorkspaceWithAgents key={w.id} ws={w} indent={0} />
               ))}
               {/* Put off till later (Remind Me Later): folded at the bottom. */}
               <LaterRows list={laterOf(later, liveChats)} indent={0} foldKey="later:chats" />

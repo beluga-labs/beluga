@@ -97,6 +97,8 @@ export interface WorkspaceFold {
   readonly running: number;
   /** "2 sub-agents · 1 running". */
   readonly summary: string;
+  /** The threads that have a row under it while it's open: opening one selects that row, not this one. */
+  readonly shows?: readonly string[];
   readonly toggle: () => void;
 }
 
@@ -104,7 +106,8 @@ export interface WorkspaceFold {
  * A chat or worktree in the sidebar. What it waits on sits at the row's right edge: a hand
  * when it needs you (the row faintly tinted), a count and a bold name when Claude finished or
  * someone wrote while you were elsewhere, Claude's pulse while it works; otherwise its git state.
- * Its threads have no row: what they need shows here, and it's the selected row while you're in one.
+ * Its threads have no row of their own elsewhere: what they need shows here, and it's the selected row while
+ * you're in one, unless that thread's row is open under it.
  * `extras`: what a list of conversations (the categories, Unread) adds to it; it stays this row.
  */
 export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extras }: { ws: Workspace; indent: number; fold?: WorkspaceFold; extras?: RowExtras }) {
@@ -114,7 +117,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
   const { selected, threads, st, signal, where, archiving, gap, scheduled } = useApp(
     (state) => ({
-      selected: state.view.kind === 'workspace' && (rowHolders(state).get(state.view.id) ?? state.view.id) === ws.id,
+      selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
       threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
       st: stateOf(state, ws, 0),
       signal: workspaceSignal(state, ws),

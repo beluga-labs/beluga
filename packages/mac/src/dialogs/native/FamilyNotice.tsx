@@ -61,7 +61,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
       ) : null}
       {done ? null : <p className={s.muted}>Checking the threads for work that would be lost…</p>}
       {hand ? (
-        <p>{`${hand === 1 ? 'One worktree in the chat’s folder is' : `${hand} worktrees in the chat’s folder are`} removed too. Branches stay. A worktree with uncommitted changes, with ignored files of yours (like .env), or with something at work in it, is kept.`}</p>
+        <p>{`${hand === 1 ? 'One worktree in the chat’s folder goes' : `${hand} worktrees in the chat’s folder go`} too. Branches stay, and one with work of yours in it is kept.`}</p>
       ) : null}
     </div>
   );
