@@ -128,6 +128,27 @@ const failureOf = (run: RunInfo | undefined): RunFailure | undefined => (run?.st
 /** When a run stopped by your usage limit may go on (the reset, or a guess when it's unknown). */
 const limitUntil = (run: RunInfo, f: RunFailure): number => f.resetsAt ?? run.lastAt + LIMIT_UNKNOWN_MS;
 
+/** Whether a run stopped by your usage limit at `until` goes on by itself: Settings, the chat and this session say (shared/auto-continue.ts). */
+export function limitResumesFor(prefs: Parameters<typeof autoContinueFor>[0], channel: string, until: number): boolean {
+  return autoContinueFor(prefs, channel, until + LIMIT_MARGIN_MS).kind === 'scheduled';
+}
+
+/**
+ * A conversation whose last run stopped on your usage limit, still held by it: when the limit
+ * resets (undefined: not held). Held until a moment after the reset, or for good while going on by
+ * itself is off (`resumes`). Nothing is sent there meanwhile: it would be refused, and count as
+ * not answering.
+ */
+export function limitHolds(run: RunInfo | undefined, now: number, resumes: (until: number) => boolean): number | undefined {
+  const failure = failureOf(run);
+  if (failure?.kind !== 'usage_limit') return undefined;
+  const until = limitUntil(run!, failure);
+  return now < until + LIMIT_MARGIN_MS || !resumes(until) ? until : undefined;
+}
+
+/** Whether a conversation's last run stopped on your usage limit (held or not any more). */
+export const stoppedByLimit = (run: RunInfo | undefined): boolean => failureOf(run)?.kind === 'usage_limit';
+
 /** Why a run that's over ended, in words. */
 function endedWhy(run: RunInfo | undefined): string {
   if (!run) return 'no agent is working on it';
@@ -488,7 +509,7 @@ export class TaskWatchdog {
 
   /** Whether a run stopped by your usage limit (reset at `until`) goes on by itself: Settings, the chat and this session say (shared/auto-continue.ts). */
   private limitResumes(channel: string, until: number): boolean {
-    return autoContinueFor(this.deps.store.getState().prefs, channel, until + LIMIT_MARGIN_MS).kind === 'scheduled';
+    return limitResumesFor(this.deps.store.getState().prefs, channel, until);
   }
 
   private wake(plan: Plan, t: TaskView, issue: Issue, channel: string, reason: string, run: RunInfo | undefined, line: string, { counts = true }: { counts?: boolean } = {}): void {
