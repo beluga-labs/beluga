@@ -25,5 +25,6 @@ export const CALLS_HANDLERS = {
   },
   'calls.forgetNotes': (s, id) => callNotesOf(s)?.forget(id),
   'calls.ice': (s) => iceOf(s),
+  'calls.bridge': (s, conversation, peerId) => callsFor(s, conversation).bridgeTo(conversation, peerId),
   'calls.list': (s) => allCalls(s),
 } satisfies CallsHandlers;

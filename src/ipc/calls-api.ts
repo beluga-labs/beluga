@@ -31,6 +31,9 @@ export const CALLS_API = {
   // How the window's call lines may connect (BLG-1232) → IceView: TURN servers with short-lived
   // logins from the mailbox Worker when there's a relay (used only when a direct path fails).
   'calls.ice': { args: z.tuple([]) },
+  // The port on 127.0.0.1 the window adds to its line to this person, the path of last resort through
+  // the friends' link when no direct or relayed one works (BLG-1237) → number, or null when it can't be.
+  'calls.bridge': { args: z.tuple([conversation, peerId]) },
   // The calls in your conversations → CallsView.
   'calls.list': { args: z.tuple([]) },
 } as const;

@@ -4,7 +4,7 @@ import { generateIdentity } from '../src/net/crypto.js';
 import { MAIL_LABEL } from '../src/net/mailbox/handler.js';
 import { ICE_TTL_S, type IceEnv, handleIce, iceText, usableIceServers } from '../src/net/mailbox/ice.js';
 import { signText } from '../src/net/mesh/keys.js';
-import { RELAY_ONLY_PREF, STUN_SERVERS, iceConfig, linePath, lineWords, renewIn, unreachableWords } from '../packages/mac/src/call/ice.js';
+import { RELAY_ONLY_PREF, STUN_SERVERS, bridgeCandidate, iceConfig, linePath, lineWords, renewIn, unreachableWords } from '../packages/mac/src/call/ice.js';
 import type { IceView } from '../src/shared/calls.js';
 
 /** BLG-1232: calls fall back to a TURN relay when two computers can't connect directly. */
@@ -246,6 +246,14 @@ describe('call health: direct or relayed', () => {
     expect(linePath(stats('relay', 'srflx'))).toBe('relayed');
     expect(linePath(stats('srflx', 'relay', false))).toBe('relayed');
     expect(linePath([{ id: 'P1', type: 'candidate-pair', state: 'in-progress' }])).toBeUndefined();
+  });
+
+  it('knows a line through the friends’ link by its candidate (BLG-1237), even where WebKit hides the address', () => {
+    const viaLink = stats('host', 'host').map((r) => (r.id === 'R1' ? { ...r, foundation: 'beluga', address: null } : r));
+    expect(linePath(viaLink)).toBe('linked');
+    expect(linePath(stats('host', 'host').map((r) => (r.id === 'R1' ? { ...r, address: '127.0.0.1' } : r)))).toBe('linked');
+    expect(bridgeCandidate(51234)).toEqual({ candidate: 'candidate:beluga 1 udp 1 127.0.0.1 51234 typ host', sdpMLineIndex: 0 });
+    expect(lineWords({ state: 'connected', rtt: 120, path: 'linked' })).toBe('120 ms away · through Beluga');
   });
 
   it('shows it in the line’s tooltip', () => {
