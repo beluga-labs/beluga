@@ -49,6 +49,24 @@ endpoint's key stays in the daemon; Claude Code only gets the translator's own t
 Beluga starts, and the translator answers nothing without it. Anthropic-only features (prompt
 caching marks, web search and other server tools) don't go along.
 
+## A decision model for the capability search
+
+With **Settings › Experimental › Your own connections** on, Beluga measures how well a search would have
+found the tools and skills your agents used. A small decision model on this computer can put the best 20
+matches in order, and Beluga then compares it with the other methods. It needs a server with
+`POST /v1/systemone`: llama.cpp's `llama-server` has it, Ollama does not.
+
+1. Get a decision model as a GGUF file. `vllm-d3-lite-Q8_0` (Apache-2.0, 1.1 GB) did well in our test: on 106
+   written requests it put the right tool first for 90%, and hybrid search alone for 70%.
+2. Start the server, with a short name for the model:
+   `llama-server -m vllm-d3-lite-Q8_0.gguf --alias d3-lite --offline --port 8080 -np 1 -c 16384 -b 16384 -ub 16384`
+3. Add `http://localhost:8080` in **Settings › Claude › Local models › Add Endpoint**.
+4. Pick it in **Settings › Experimental › Your own connections › Local decision model**. Beluga tries it once first.
+
+Beluga takes only an address on this computer (`localhost`, `127.…` or `[::1]`), follows no redirect and uses no
+proxy, so your words go to no other computer. An answer that takes longer than 3 seconds, or a server that
+stopped, keeps the order of hybrid search.
+
 ## How it works
 
 An endpoint is config, not a new agent (`src/agent/runtime/local.ts`): a run on one is the Claude

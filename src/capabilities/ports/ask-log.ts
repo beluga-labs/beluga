@@ -10,6 +10,8 @@ export interface AskLog {
   resultOf(id: string): AskResult | undefined;
   /** What the methods made of an ask. Goes when the ask gets another call. */
   settle(id: string, result: AskResult): void;
+  /** Forget what a decision model other than this one made of them. */
+  keepDecisionsOf(model: string | undefined): void;
   flush(): void;
   /** Forget everything, on disk too. */
   clear(): void;

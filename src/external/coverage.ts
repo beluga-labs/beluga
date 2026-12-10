@@ -641,6 +641,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'capabilities.renameAccount': { refused: SIGN_IN },
   'capabilities.removeAccount': { refused: SIGN_IN },
   'capabilities.removeSignIns': { refused: SIGN_IN },
+  'capabilities.comparison': { refused: STATS },
+  'capabilities.pickDecisionModel': { refused: CONNECTIONS },
   'preview.open': { refused: PREVIEW },
   'preview.snapshot': { refused: PREVIEW },
   'apps.get': { refused: MCP_APP },

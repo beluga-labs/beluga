@@ -1,12 +1,10 @@
-import { type Ask, ASK_KINDS, type AskKind, byTime } from './ask.js';
+import { ASK_KINDS, type AskKind, BAR, COMPARED_METHODS, type ComparedMethod, type Comparison, type MethodScore, type MissedCall } from '../../shared/capability-compare.js';
+import { type Ask, byTime } from './ask.js';
 
 /**
  * How well each method would have found what the agents then used, counted from what was kept for
  * each ask. Nothing is ranked here: the same asks give the same numbers. Pure.
  */
-
-export const COMPARED_METHODS = ['bm25', 'semantic', 'hybrid', 'semantic-adaptive', 'hybrid-adaptive'] as const;
-export type ComparedMethod = (typeof COMPARED_METHODS)[number];
 
 /** The methods that also learn from earlier asks, and the same one without it. */
 export const ADAPTIVE: Readonly<Partial<Record<ComparedMethod, ComparedMethod>>> = { 'semantic-adaptive': 'semantic', 'hybrid-adaptive': 'hybrid' };
@@ -17,6 +15,8 @@ export interface MethodResult {
   /** The first few of the ranking that weren't used: what stood above a missed one. */
   readonly above: readonly string[];
   readonly ms: number;
+  /** `decision`: the model that ranked. Another one's results don't mix with it. */
+  readonly model?: string;
 }
 
 export interface AskResult {
@@ -39,42 +39,6 @@ export function ranksOf(ids: readonly string[], used: ReadonlyArray<readonly str
   return { ranks, above: others.slice(0, ABOVE) };
 }
 const ABOVE = 5;
-
-/** What has to be true before Beluga proposes the switch. */
-export const BAR = { calls: 100, days: 7, top5: 0.9 } as const;
-
-export interface MethodScore {
-  readonly method: ComparedMethod;
-  readonly calls: number;
-  /** Shares from 0 to 1. */
-  readonly top1: number;
-  readonly top5: number;
-  /** The middle time of one search. */
-  readonly ms: number;
-}
-
-export interface MissedCall {
-  readonly capability: string;
-  readonly at: number;
-  readonly project?: string;
-  /** Its place, 0 when it wasn't found. */
-  readonly rank: number;
-  readonly candidates: number;
-  readonly above: readonly string[];
-}
-
-export interface Comparison {
-  /** The kind the numbers for the bar use: what agents searched with, once there is enough of it. */
-  readonly kind: AskKind;
-  readonly scores: Readonly<Record<AskKind, readonly MethodScore[]>>;
-  /** The method the search would use. */
-  readonly best?: ComparedMethod;
-  readonly bar: { readonly calls: number; readonly days: number; readonly top5: number; readonly met: boolean };
-  /** The best method's misses, the last first. */
-  readonly missed: readonly MissedCall[];
-  /** Calls that can't be compared, as their capability isn't in the catalog: by server (`skill` for skills), most first. Beluga isn't signed in there, it's off or it's gone. */
-  readonly left: ReadonlyArray<{ readonly server: string; readonly calls: number }>;
-}
 
 interface Compared {
   readonly ask: Ask;

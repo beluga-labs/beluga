@@ -2,16 +2,19 @@ import { createHash } from 'node:crypto';
 import type { LearnedGraph, LearningEngine, MeaningEngine, SemanticIndex } from '../external/adapters/semantic-search.js';
 import { bm25Ranking, type ToolRanking } from '../external/domain/tool-search.js';
 import type { CatalogEntry } from './catalog.js';
+import type { DecisionModel } from './ports/decision-model.js';
 import { rankedText } from './domain/ranked-text.js';
 
 /**
- * Ranks a catalog's tools and skills for a request, with one of three methods behind one interface.
+ * Ranks a catalog's tools and skills for a request, with each method behind one interface.
  * BM25 is plain code and always there. The two that rank by meaning need the copy of Ratel that is
  * fetched on demand (external/adapters/semantic-fetch.ts). Whatever is missing, still getting ready
  * or broken, BM25 ranks instead, at once, and a failure is said one time.
+ * `decision` gives the best of `hybrid` to a decision model on this computer, when the owner picked
+ * one. Without its answer in time, the order of `hybrid` stays.
  */
 
-export const RANK_METHODS = ['bm25', 'semantic', 'hybrid'] as const;
+export const RANK_METHODS = ['bm25', 'semantic', 'hybrid', 'decision'] as const;
 export type RankMethod = (typeof RANK_METHODS)[number];
 
 export interface Ranked {
@@ -19,6 +22,8 @@ export interface Ranked {
   readonly ids: readonly string[];
   /** The method that ranked them: `bm25` when the one asked for couldn't. */
   readonly by: RankMethod;
+  /** The decision model that had the last word. */
+  readonly model?: string;
 }
 
 export interface CatalogRanking {
@@ -34,8 +39,12 @@ export interface RankerDeps {
   readonly semantic: () => SemanticIndex | undefined;
   /** Ranking by meaning failed here. Told once for each copy of Ratel. */
   readonly failed: (error: string) => void;
+  /** The decision model the owner picked, if any. */
+  readonly decision?: () => DecisionModel | undefined;
 }
 
+/** How many of the first method's best the decision model puts in order. */
+const DECIDED = 20;
 /** Catalogs kept ready: one for each project you work in, give or take. */
 const KEPT = 4;
 
@@ -80,18 +89,33 @@ export class CapabilityRanker {
       }
       return opened;
     };
-    return {
-      rank: async (query, method) => {
-        const now = method === 'bm25' ? undefined : open();
-        if (now?.engine && method !== 'bm25') {
-          try {
-            return { ids: await now.engine.rank(query, method), by: method };
-          } catch (err) {
-            this.fail(now.index, err);
-          }
+    const texts = new Map(docs.map((d) => [d.id, `${d.name} ${d.description}`]));
+    const rank = async (query: string, method: Exclude<RankMethod, 'decision'>): Promise<Ranked> => {
+      const now = method === 'bm25' ? undefined : open();
+      if (now?.engine && method !== 'bm25') {
+        try {
+          return { ids: await now.engine.rank(query, method), by: method };
+        } catch (err) {
+          this.fail(now.index, err);
         }
-        return { ids: (words ??= bm25Ranking(docs))(query), by: 'bm25' };
-      },
+      }
+      return { ids: (words ??= bm25Ranking(docs))(query), by: 'bm25' };
+    };
+    const decide = async (query: string): Promise<Ranked> => {
+      const first = await rank(query, 'hybrid');
+      const model = this.deps.decision?.();
+      // It only orders what a good first method found: after BM25 it did worse (BLG-5).
+      if (!model || first.by !== 'hybrid') return first;
+      const best = first.ids.slice(0, DECIDED);
+      try {
+        const ids = await model.order(query, best.map((id) => ({ id, text: texts.get(id) ?? id })));
+        return { ids: [...ids, ...first.ids.slice(DECIDED)], by: 'decision', model: model.id };
+      } catch {
+        return first;
+      }
+    };
+    return {
+      rank: (query, method) => (method === 'decision' ? decide(query) : rank(query, method)),
       settled: async () => open()?.opening,
       learning: async (graph) => {
         const now = open();

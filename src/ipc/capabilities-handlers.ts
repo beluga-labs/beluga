@@ -1,4 +1,5 @@
-import { capabilityReportOf, ownConnectionsOf } from '../capabilities/launch.js';
+import { pickDecisionModel } from '../capabilities/decision.js';
+import { capabilityReportOf, comparisonViewOf, ownConnectionsOf } from '../capabilities/launch.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
 
@@ -15,4 +16,6 @@ export const CAPABILITIES_HANDLERS = {
   'capabilities.renameAccount': (s, { account, name }) => ownConnectionsOf(s).rename(account, name),
   'capabilities.removeAccount': (s, { account }) => ownConnectionsOf(s).remove(account),
   'capabilities.removeSignIns': (s) => ownConnectionsOf(s).removeAll(),
+  'capabilities.comparison': (s) => comparisonViewOf(s),
+  'capabilities.pickDecisionModel': (s, { model }) => pickDecisionModel(s, model),
 } satisfies CapabilitiesHandlers;

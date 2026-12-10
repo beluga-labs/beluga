@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { type Ask, ASK_KINDS, byTime } from '../domain/ask.js';
+import { ASK_KINDS } from '../../shared/capability-compare.js';
+import { type Ask, byTime } from '../domain/ask.js';
 import type { AskResult } from '../domain/compare.js';
 import type { AskLog } from '../ports/ask-log.js';
 
@@ -17,7 +18,7 @@ export const ASKS_DAYS = 30;
 const ASKS_MAX = 1_000;
 const FLUSH_MS = 2_000;
 
-const Result = z.object({ ranks: z.array(z.number().int().min(0)), above: z.array(z.string()), ms: z.number().min(0) });
+const Result = z.object({ ranks: z.array(z.number().int().min(0)), above: z.array(z.string()), ms: z.number().min(0), model: z.string().optional() });
 const Kept = z.object({
   id: z.string(),
   kind: z.enum(ASK_KINDS),
@@ -68,6 +69,15 @@ export class AskFile implements AskLog {
     if (!kept) return;
     kept.result = result;
     this.later();
+  }
+
+  keepDecisionsOf(model: string | undefined): void {
+    for (const kept of this.asks.values()) {
+      const { decision, ...methods } = kept.result?.methods ?? {};
+      if (!kept.result || !decision || decision.model === model) continue;
+      kept.result = { ...kept.result, methods };
+      this.later();
+    }
   }
 
   flush(): void {

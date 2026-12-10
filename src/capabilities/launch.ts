@@ -6,6 +6,7 @@ import { belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
 import type { Store } from '../core/store.js';
 import type { CapabilityReport, ReportDays } from '../shared/capabilities.js';
+import type { ComparisonView } from '../shared/capability-compare.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { Project } from '../workspaces/types.js';
 import { claudeServers } from './adapters/claude-servers.js';
@@ -28,10 +29,12 @@ import { demoComparison, demoSkills, demoUses } from './demo.js';
 import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
 import { addonFor, removeSemantic, semanticDir } from '../external/adapters/semantic-fetch.js';
 import { openIndex, semanticFeature, type SemanticFeature, type SemanticIndex } from '../external/adapters/semantic-search.js';
+import { decisionModelView, pickedDecisionModel } from './decision.js';
 import type { ServerSetup, SkillSetup } from './domain/setup.js';
 import { SkillBook } from './domain/skill-book.js';
 import { TranscriptImporter } from './importer.js';
 import { OwnConnections } from './own-connections.js';
+import type { DecisionModel } from './ports/decision-model.js';
 import type { RunUses } from './ports/run-uses.js';
 import type { OpenLink } from './ports/server-link.js';
 import { CapabilityRanker } from './ranker.js';
@@ -47,6 +50,7 @@ interface Capabilities {
   readonly report: (days: ReportDays, fresh?: boolean) => CapabilityReport;
   readonly own: OwnConnections;
   readonly comparison: SilentComparison;
+  readonly meaning: () => ComparisonView['meaning'];
 }
 const running = new WeakMap<object, Capabilities>();
 
@@ -70,8 +74,16 @@ export function ownConnectionsOf(session: object): OwnConnections {
   return here.own;
 }
 
+/** How well the search would have found what your agents used (Settings › Experimental). */
+export function comparisonViewOf(session: Host['session'] & object): ComparisonView {
+  const here = running.get(session);
+  if (!here) throw new Error('The comparison lives in the Beluga desktop app (its daemon).');
+  const on = experimentOn(session.store.getState().prefs.experiments, 'capabilities');
+  return { on, busy: on && here.comparison.busy, ...here.comparison.view(), meaning: here.meaning(), decision: decisionModelView(session) };
+}
+
 interface Host {
-  readonly session: Pick<Session, 'backend' | 'env' | 'toast'>;
+  readonly session: Pick<Session, 'backend' | 'env' | 'toast' | 'local' | 'store' | 'setPrefs'>;
   readonly store: Store;
   readonly demo: boolean;
 }
@@ -129,12 +141,14 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
     list: async () => (await host.session.backend?.mcpConnectors?.()) ?? [],
     call: (server, tool, args) => host.session.backend?.mcpConnectorCall?.(server, tool, args) ?? Promise.reject(new Error('Claude Code isn’t running here.')),
   })));
-  const { feature, ranker } = meaning(host, () => comparison.soon());
+  const decision = pickedDecisionModel(host.session);
+  const { feature, ranker } = meaning(host, decision, () => comparison.soon());
   const past = new PastAsks({ claudeHome: claudeHome(), codexHome: codexHome(), servers, projectOf, yours: (call) => log.get(call) !== undefined });
   const comparison: SilentComparison = new SilentComparison({
     on: capabilitiesOn(host),
     log: new AskFile({ file: kept(ASK_FILE) }),
     ranker,
+    decision: () => decision()?.id,
     catalog: (project) => settledCatalog(own, project),
     past: {
       // The record of used capabilities says which past calls are yours: it's read first.
@@ -154,6 +168,7 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   running.set(host.session, {
     own,
     comparison,
+    meaning: () => (addonFor() ? feature.status() : { state: 'unsupported' }),
     recorder: new CapabilityRecorder({ log, servers, skills, projectOf, comparison }),
     report: (days, fresh) => {
       // Opened before the first import began: it begins now.
@@ -195,7 +210,7 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
     skills: async () => [],
     accounts: (url) => signIns.accounts(url),
   }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
-  running.set(host.session, { own, comparison: demoComparison(), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  running.set(host.session, { own, comparison: demoComparison(), meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => {
     own.close();
     running.delete(host.session);
@@ -228,7 +243,7 @@ async function settledCatalog(own: OwnConnections, project: string | undefined):
 const SETTLE_TRIES = 6;
 
 /** Ranking by meaning for your own runs: Ratel gets ready once the experiment is on, and its files go when nothing uses them. */
-function meaning(host: Host, onReady: () => void): { readonly feature: SemanticFeature<SemanticIndex>; readonly ranker: CapabilityRanker } {
+function meaning(host: Host, decision: () => DecisionModel | undefined, onReady: () => void): { readonly feature: SemanticFeature<SemanticIndex>; readonly ranker: CapabilityRanker } {
   const enabled = (): readonly string[] | undefined => host.store.getState().prefs.experiments;
   const on = capabilitiesOn(host);
   const feature = semanticFeature<SemanticIndex>({
@@ -249,7 +264,7 @@ function meaning(host: Host, onReady: () => void): { readonly feature: SemanticF
       failed: (error) => `The search of your tools by meaning could not get ready (${error}). The built-in search is used instead.`,
     },
   });
-  const ranker = new CapabilityRanker({ semantic: feature.engine, failed: (error) => host.session.toast(`The search of your tools by meaning failed (${error}). The built-in search is used instead.`, 'warn') });
+  const ranker = new CapabilityRanker({ semantic: feature.engine, decision, failed: (error) => host.session.toast(`The search of your tools by meaning failed (${error}). The built-in search is used instead.`, 'warn') });
   return { feature, ranker };
 }
 

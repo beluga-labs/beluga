@@ -12,11 +12,12 @@ import type { CatalogEntry } from '../src/capabilities/catalog.js';
 import { type ComparisonDeps, SilentComparison } from '../src/capabilities/comparison.js';
 import { type Ask, AskReader } from '../src/capabilities/domain/ask.js';
 import { ownWords } from '../src/capabilities/domain/ask-transcript.js';
-import { type AskResult, BAR, comparisonOf, ranksOf } from '../src/capabilities/domain/compare.js';
+import { type AskResult, comparisonOf, ranksOf } from '../src/capabilities/domain/compare.js';
 import { CapabilityRanker } from '../src/capabilities/ranker.js';
 import { CapabilityRecorder } from '../src/capabilities/recorder.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { initialState, Store } from '../src/core/store.js';
+import { BAR } from '../src/shared/capability-compare.js';
 import type { LearnedGraph, SemanticIndex } from '../src/external/adapters/semantic-search.js';
 import { waitFor } from './helpers.js';
 

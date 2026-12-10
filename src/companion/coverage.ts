@@ -398,6 +398,8 @@ export const PHONE: Record<Method, Side> = {
   'capabilities.renameAccount': 'mac',
   'capabilities.removeAccount': 'mac',
   'capabilities.removeSignIns': 'mac',
+  'capabilities.comparison': 'mac',
+  'capabilities.pickDecisionModel': 'mac',
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',

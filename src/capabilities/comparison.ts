@@ -1,8 +1,9 @@
 import { setImmediate as breathe } from 'node:timers/promises';
 import type { LearnedGraph } from '../external/adapters/semantic-search.js';
 import type { CatalogEntry } from './catalog.js';
-import { type Ask, ASK_KINDS, type AskKind, AskReader } from './domain/ask.js';
-import { ADAPTIVE, type AskResult, type Comparison, comparisonOf, type ComparedMethod, type MethodResult, ranksOf } from './domain/compare.js';
+import { ASK_KINDS, type AskKind, type ComparedMethod, type Comparison } from '../shared/capability-compare.js';
+import { type Ask, AskReader } from './domain/ask.js';
+import { ADAPTIVE, type AskResult, comparisonOf, type MethodResult, ranksOf } from './domain/compare.js';
 import { alwaysVisible } from './domain/visible.js';
 import type { AskLog } from './ports/ask-log.js';
 import type { CapabilityRanker, CatalogRanking } from './ranker.js';
@@ -29,6 +30,8 @@ export interface ComparisonDeps {
   readonly catalog: (project: string | undefined) => Promise<ComparedCatalog | undefined>;
   /** The asks of your past conversations, since the last time. */
   readonly past: { read(keep: (ask: Ask) => void, goOn: () => boolean): Promise<void>; forget(): void };
+  /** The decision model the owner picked, if any. */
+  readonly decision?: () => string | undefined;
   readonly now?: () => number;
   readonly quietMs?: number;
 }
@@ -60,6 +63,7 @@ export class SilentComparison {
   private active = false;
   /** Goes up when it's turned off: work under way ends without keeping anything. */
   private turn = 0;
+  private model?: string;
   private going?: Promise<void>;
   private again = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -69,6 +73,12 @@ export class SilentComparison {
   /** Call on each change of the settings, and once at the start. */
   follow(): void {
     const on = this.deps.on();
+    const model = this.deps.decision?.();
+    if (on && (model !== this.model || !this.active)) {
+      this.model = model;
+      this.deps.log.keepDecisionsOf(model);
+      this.soon();
+    }
     if (on === this.active) {
       // Off since before this start: nothing may be left of an earlier time.
       if (!on && this.turn === 0) this.forget();
@@ -123,6 +133,11 @@ export class SilentComparison {
     return this.going;
   }
 
+  /** It reads or ranks now. */
+  get busy(): boolean {
+    return this.going !== undefined;
+  }
+
   view(): Comparison {
     return comparisonOf(this.active ? this.deps.log.all() : [], (id) => this.deps.log.resultOf(id));
   }
@@ -155,6 +170,8 @@ export class SilentComparison {
     log.flush();
     for (const ranking of new Set(rows.map((r) => r.ranking))) await ranking.settled();
     for (const row of rows) for (const method of ['semantic', 'hybrid'] as const) if (!(await this.rank(row, method, goOn))) return;
+    // Its server stopped or is slow: the rest waits for the next time, not each for its own time limit.
+    for (const row of rows) if (this.lacks(row, 'decision') && !(await this.decide(row, goOn))) break;
     for (const kind of ASK_KINDS) await this.rankLearning(kind, rows.filter((r) => r.ask.kind === kind), goOn);
     if (goOn()) log.flush();
   }
@@ -197,6 +214,18 @@ export class SilentComparison {
     // BM25 stood in for a method that isn't ready: that says nothing about the method.
     if (goOn() && ranked.by === method) this.keep(row, method, ranked.ids, performance.now() - started);
     return goOn();
+  }
+
+  /** The decision model on one ask, after the method it starts from. False: it gave no answer. */
+  private async decide(row: Row, goOn: () => boolean): Promise<boolean> {
+    const model = this.model;
+    if (!goOn() || model === undefined) return false;
+    await breathe();
+    const started = performance.now();
+    const ranked = await row.ranking.rank(row.ask.query, 'decision');
+    if (!goOn() || ranked.by !== 'decision' || ranked.model !== model || this.model !== model) return false;
+    this.keep(row, 'decision', ranked.ids, performance.now() - started, model);
+    return true;
   }
 
   /**
@@ -244,11 +273,11 @@ export class SilentComparison {
     return result && row.used.every((u) => result.compared.includes(u.call)) ? result : undefined;
   }
 
-  private keep(row: Row, method: ComparedMethod, ids: readonly string[], ms: number): void {
+  private keep(row: Row, method: ComparedMethod, ids: readonly string[], ms: number, model?: string): void {
     const had = this.known(row);
     const compared = had?.compared ?? row.used.map((u) => u.call);
     const { ranks, above } = ranksOf(ids, compared.map((call) => row.used.find((u) => u.call === call)?.ids ?? []));
-    const result: MethodResult = { ranks, above, ms: Math.round(ms * 10) / 10 };
+    const result: MethodResult = { ranks, above, ms: Math.round(ms * 10) / 10, ...(model ? { model } : {}) };
     this.deps.log.settle(row.ask.id, { compared, candidates: had?.candidates ?? row.candidates, methods: { ...had?.methods, [method]: result } });
   }
 

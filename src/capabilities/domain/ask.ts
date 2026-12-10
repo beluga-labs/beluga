@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { AskKind } from '../../shared/capability-compare.js';
 import { redactSecrets } from '../../shared/steps.js';
 import { alwaysVisible } from './visible.js';
 
@@ -6,14 +7,6 @@ import { alwaysVisible } from './visible.js';
  * An ask: words that led an agent to capabilities, and the ones it then used. Two kinds, never
  * counted together. Pure.
  */
-
-/**
- * `agent`: the words an agent searched its tools with (Claude Code's ToolSearch). Closest to what a
- * search gets after the switch. `owner`: your message in the turn that led to the call. It names the
- * topic more than the action, so a search does worse with it than it would in real use.
- */
-export const ASK_KINDS = ['agent', 'owner'] as const;
-export type AskKind = (typeof ASK_KINDS)[number];
 
 export interface AskedCall {
   readonly call: string;

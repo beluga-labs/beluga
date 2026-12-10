@@ -389,6 +389,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'capabilities.renameAccount': 'drive',
   'capabilities.removeAccount': 'drive',
   'capabilities.removeSignIns': 'drive',
+  'capabilities.comparison': 'drive',
+  'capabilities.pickDecisionModel': 'drive',
   // ---- diagnostics
   'diagnostics.report': 'drive',
   // The window couldn't load a part of itself (#370): noted in that computer's black box.
