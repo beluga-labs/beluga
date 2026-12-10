@@ -1567,6 +1567,26 @@ export class PlanPilot {
     if (!merge.catchUp) this.passed(planId, milestoneId, merge.by);
     // Cleared away in the background: the next merge (another milestone passed) doesn't wait for archiving.
     void this.retireAll(plan, tasks, branch);
+    void this.publish(planId);
+  }
+
+  /**
+   * The plan's branch pushed to origin where it isn't GitHub (cnb.cool, GitLab, Gitee…), after each
+   * milestone merges into it: it's there to see and to open a merge request from. GitHub's goes up with its PR.
+   */
+  private async publish(planId: string): Promise<void> {
+    const git = this.deps.git;
+    const plan = this.deps.plans.get(planId);
+    if (!git?.publish || !plan?.branch) return;
+    for (const project of new Set([plan.projectId, ...Object.keys(plan.along ?? {})])) {
+      try {
+        const out = await git.publish(project, plan.branch);
+        if (out && project === plan.projectId) this.deps.plans.setPublished(planId, out.url);
+      } catch (err) {
+        const where = project === plan.projectId ? '' : ` in ${this.projectName(project)}`;
+        this.deps.plans.note(planId, 'problem', `couldn’t push ${plan.branch} to origin${where}: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`, { kind: 'beluga' });
+      }
+    }
   }
 
   /** Merged tasks' worktrees archived and branches deleted (a shared one once). */
@@ -1802,6 +1822,15 @@ export class PlanPilot {
         throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
+      // An origin that isn't GitHub (cnb.cool, GitLab…): main goes up too, so the plan reaches it, not only this Mac.
+      if (git.pushMain) {
+        try {
+          const main = await git.pushMain(project);
+          if (main) this.deps.plans.note(planId, 'note', `pushed ${main} to origin${where}`, { kind: 'beluga' });
+        } catch (err) {
+          this.deps.plans.note(planId, 'problem', `merged into main here${where}, but couldn’t push it to origin: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`, { kind: 'beluga' });
+        }
+      }
     }
     return this.deps.plans.need(planId);
   }

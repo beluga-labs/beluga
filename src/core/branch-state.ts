@@ -103,6 +103,8 @@ const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remote
 export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
   const project = state.projects.find((p) => p.id === ws.projectId);
   const sync = project?.sync;
+  // On cnb.cool: its pull requests go through its OpenAPI, so gh isn't needed.
+  if (project?.cnb) return !sync || Boolean(sync.upstream);
   // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
   return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
