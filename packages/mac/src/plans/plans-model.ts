@@ -114,6 +114,23 @@ export function milestoneNowWords(m: Pick<MilestoneView, 'agentNow' | 'agent' | 
   return w ? { label: w.label, tone: w.asking ? 'warn' : 'claude', ...(w.sub ? { sub: w.sub } : {}), onCard: w.onCard } : undefined;
 }
 
+/** The milestones that wait for you (a question, a task of yours, a gate to pass), first to last: what the canvas opens on. */
+export function waitingMilestones(next: NextStep): string[] {
+  switch (next.kind) {
+    case 'answer':
+    case 'stalled':
+    case 'start':
+      return [...new Set(next.tasks.map((t) => t.milestoneId))];
+    case 'pass':
+    case 'failed':
+      return [next.milestone.milestone.id];
+    case 'merging':
+      return next.milestone.merging?.conflict?.stuck ? [next.milestone.milestone.id] : [];
+    default:
+      return [];
+  }
+}
+
 /** The one thing to do next, in words (the page's main button and its line). */
 export function nextWords(next: NextStep): { readonly title: string; readonly detail?: string } {
   switch (next.kind) {

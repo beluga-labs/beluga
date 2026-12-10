@@ -4,7 +4,7 @@ import type { Plan } from '../src/core/plans/model.js';
 import { planView } from '../src/core/plans/progress.js';
 import { NO_BOARD } from '../src/core/board/model.js';
 import { planDoneOr } from '../src/shared/plan-done.js';
-import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, shipAction, taskHeadline, taskNodeId } from '../packages/mac/src/plans/plans-model.js';
+import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, shipAction, taskHeadline, taskNodeId, waitingMilestones } from '../packages/mac/src/plans/plans-model.js';
 import type { PlanPr } from '../src/core/plans/model.js';
 import type { PlanEvent } from '../src/core/plans/model.js';
 import type { PlanView } from '../src/core/plans/progress.js';
@@ -84,6 +84,14 @@ describe('words for a plan', () => {
     expect([...changeMarks(p)]).toEqual([['f', 'added']]);
     expect(changeWords(p)).toBe('1 new');
     expect(planStatus(planView(p, NO_BOARD)).label).toBe('Changes proposed');
+  });
+
+  it('the canvas opens on the milestone that waits for you, if one does', () => {
+    const running = (over: Partial<Plan>) => waitingMilestones(planView(plan({ status: 'active', body, draft: undefined, ...over }), NO_BOARD).next);
+    const [first] = body.milestones;
+    expect(running({ runs: { [first!.id]: { check: { at: 1, results: [] } } } })).toEqual([first!.id]);
+    expect(running({ paused: true })).toEqual([]);
+    expect(waitingMilestones(planView(plan(), NO_BOARD).next)).toEqual([]);
   });
 
   it('a closed plan reads as closed, not as one to approve or resume', () => {
