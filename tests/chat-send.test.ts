@@ -314,22 +314,32 @@ describe('a private chat’s title in a chat you share (BLG-305)', () => {
   });
 });
 
-describe('mode_wider', () => {
-  it('your launch flags count: a chat whose agent never asks is out of reach of one that asks (BLG-304)', async () => {
+describe('your own chats have no permission levels between them: the target runs with its own', () => {
+  /** A message from SOURCE is delivered, and the target chat runs it. */
+  const reaches = async (t: ReturnType<typeof setup>, from: ChatTools): Promise<void> => {
+    expect(parsed(await from.send(refOf(TARGET), 'hi', {})).delivery).toBe('started');
+    await waitFor(() => t.runsIn(TARGET).length === 1);
+    await t.end(SOURCE, TARGET);
+  };
+
+  it('a chat that asks reaches a chat whose agent never asks', async () => {
     const t = setup({ runtimeOf: (channel) => (channel === SOURCE ? 'codex' : 'claude') });
     t.store.dispatch({ type: 'prefs', prefs: { claudeArgs: ['--dangerously-skip-permissions'] } } as never);
-    const from = await t.working(SOURCE);
-    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    expect(t.runsIn(TARGET)).toEqual([]);
+    await reaches(t, await t.working(SOURCE));
   });
 
-  it('a Codex approval mode that never asks counts too, and the chat that never asks reaches the other one', async () => {
-    const t = setup({ runtimeOf: (channel) => (channel === TARGET ? 'codex' : 'claude') });
-    t.store.dispatch({ type: 'prefs', prefs: { codexArgs: ['-a', 'never'] } } as never);
+  it('a chat in plan mode reaches a chat that can act, and that chat is not put in plan mode', async () => {
+    const t = setup();
     const from = await t.working(SOURCE);
-    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    const back = await t.working(TARGET);
-    expect(parsed(await back.send(refOf(SOURCE), 'hi', {})).delivery).not.toBe('refused');
+    t.store.dispatch({ type: 'plan_mode', channel: SOURCE, on: true });
+    await reaches(t, from);
+    expect(t.plans.filter(([c]) => c === TARGET)).toEqual([[TARGET, false]]);
+  });
+
+  it('a read-only chat reaches a chat that edits', async () => {
+    const t = setup();
+    t.places.set(SOURCE, { askOnly: { project: 'p' } } as never);
+    await reaches(t, await t.working(SOURCE));
   });
 
   it('a chat in plan mode stays in plan mode for a message from another chat', async () => {
@@ -340,27 +350,6 @@ describe('mode_wider', () => {
     await waitFor(() => t.runsIn(TARGET).length === 1);
     expect(t.plans.filter(([c]) => c === TARGET)).toEqual([[TARGET, true]]);
     await t.end(SOURCE, TARGET);
-  });
-
-  it('a chat in plan mode cannot send to a chat that can act', async () => {
-    const t = setup();
-    const from = await t.working(SOURCE);
-    t.store.dispatch({ type: 'plan_mode', channel: SOURCE, on: true });
-    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    expect(t.runsIn(TARGET)).toEqual([]);
-    await t.end(SOURCE);
-  });
-
-  it('a read-only chat cannot send to a chat that edits; a chat that edits can send to a read-only one', async () => {
-    const t = setup();
-    t.places.set(SOURCE, { askOnly: { project: 'p' } } as never);
-    const narrow = await t.working(SOURCE);
-    await expect(narrow.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    await t.end(SOURCE);
-
-    const wide = await t.working(TARGET);
-    expect(parsed(await wide.send(refOf(SOURCE), 'hi', {})).delivery).toBe('started');
-    await t.end(TARGET, SOURCE);
   });
 });
 

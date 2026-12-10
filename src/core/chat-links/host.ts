@@ -7,7 +7,6 @@ import { oneLine } from '../gateway/model.js';
 import type { Store } from '../store.js';
 import { peerSendAccess } from './access.js';
 import { chatMessageAsker, chatMessagePrompt, withoutSkillMentions } from './message-prompt.js';
-import { permissionRank } from './permission.js';
 import { type SourceReaders, originSeenBy, originSeenByAll } from './private-title.js';
 import { resolveChat } from './resolve.js';
 import { ChatSendService, type ChatSendDeps, refusalText } from './service.js';
@@ -44,8 +43,6 @@ export interface HostChatLinksDeps {
   };
   readonly agentRef?: (channel?: string) => AgentRef;
   readonly terminalDriving?: (channel: string) => boolean;
-  /** Where a chat of yours runs, for how far its run can act (see permission.ts). */
-  readonly placeOf: (channel: string) => { readonly askOnly?: unknown; readonly autoEdit?: boolean } | undefined;
   /** Load a chat's saved conversation. */
   readonly load: (channel: string) => void;
   /** How many messages from chats wait at this chat. */
@@ -81,7 +78,6 @@ export class HostChatLinks {
       queuedFromChats: deps.queuedFromChats,
       deliver: deps.deliver,
       deliverTo: (owner, body) => deps.send(body, owner),
-      permissionRank: (channel) => this.permissionRank(channel),
       agentIn: (channel) => this.agentIn(channel),
       terminalDriving: (channel) => deps.terminalDriving?.(channel) ?? false,
       load: deps.load,
@@ -237,12 +233,6 @@ export class HostChatLinks {
     // Not in a place other people see (the room, friends' chats, a worktree you share): their words could ask it to quote your chats there.
     // Not an external agent's run: the tools reach every chat of yours, outside its grant.
     return from === this.self && !external && isAddressableChannel(channel) && this.deps.sharing.recipients(channel).length === 0;
-  }
-
-  /** How far a chat's run can act on its own, your launch flags included (permission.ts). */
-  private permissionRank(channel: string): number {
-    const state = this.deps.store.getState();
-    return permissionRank({ planMode: state.planMode[channel] === true, place: this.deps.placeOf(channel), runtime: this.agentIn(channel).runtime, flags: { claude: state.prefs.claudeArgs, codex: state.prefs.codexArgs } });
   }
 
   /** Who reads which of your chats, for a private chat's title (private-title.ts). */
