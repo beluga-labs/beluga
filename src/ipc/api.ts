@@ -374,6 +374,7 @@ export const API = {
   // Here: the new one runs there, this one is archived (saying where it went). There: a landed one whose move didn't finish, archived again.
   'workspaces.moveDone': args(id, z.string().min(1).max(80)),
   'workspaces.moveUndo': args(id),
+  // `children`: from a screen of before threads followed their chat; "keep" is refused (core/threads/family.ts).
   // `quiet`: no success toast; a batch says it once for all its chats (the sidebar's chat selection).
   'workspaces.archive': args(id, opt(bool), opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
   'workspaces.restore': args(id),
@@ -381,6 +382,8 @@ export const API = {
   'workspaces.archivePlan': args(id),
   // What deleting would lose that archiving keeps → DeletePlan (none: nothing pushed nowhere, or not a worktree of ours).
   'workspaces.deletePlan': args(id),
+  // The work that deleting it drops, read now → DeleteLoss: uncommitted files (an archived one's too) and commits pushed nowhere. It rejects when Beluga cannot tell.
+  'workspaces.deleteLoss': args(id),
   // What deleting or archiving would close → LeavePreview: its servers and ports, processes, Docker containers and terminals (BLG-1173).
   'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
@@ -391,8 +394,9 @@ export const API = {
   'workspaces.takeTurn': args(id),
   /** The task holding the main folder gives it back to you (its work parked for its next turn). → whether it did. */
   'workspaces.giveTurnBack': args(id),
-  // `quiet`: as for archive.
-  'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
+  // `children` and `quiet`: as for archive.
+  // `told`: the threads whose losses the dialog named. Work in a thread that is not in it stops the delete. → whether it went.
+  'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool), told: opt(z.array(id).max(1000).readonly()) }).strict())),
   'workspaces.commit': args(id, opt(z.string().max(2000))),
   'workspaces.merge': args(id),
   // Straight to main: land a worktree's work on its base in the main folder now (rebased, fast-forwarded, nothing pushed) → how it went.

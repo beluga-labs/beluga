@@ -1,7 +1,7 @@
 import os from 'node:os';
 import type { AgentRef } from '../protocol.js';
 import { buildGraphAppend } from './graph-prompt.js';
-import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, loginShellSetup } from './prompt.js';
+import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, buildThreadsAppend, loginShellSetup } from './prompt.js';
 import { buildForkedAppend } from './fork-prompt.js';
 import { buildLeanAppend, buildTurnAppend } from './lean-prompt.js';
 import { buildSyncMainAppend } from './sync-main.js';
@@ -42,6 +42,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (input.taskBrief ?? '') +
     (input.planBrief ?? '') +
     (input.macBrief ?? '') +
+    (input.threadTools && !input.planBrief ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays) }) : '') +
     (input.orchestrateBrief ?? '') +
     (input.sharedBrief ?? '') +
     (input.phoneBrief ?? '') +
@@ -60,7 +61,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (place?.forked && !askOnly ? buildForkedAppend(place.forked) : '') +
     (place?.lean && !askOnly ? buildLeanAppend(place.lean) : '') +
     (place?.turn && !askOnly ? buildTurnAppend(place.turn) : '') +
-    (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board))) : '') +
+    (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board), Boolean(input.threadTools))) : '') +
     (input.terminal ? buildTerminalAppend() : '') +
     (input.env?.BELUGA_REMOTE_CLIENT ? buildRemoteClientAppend() : '')
   );

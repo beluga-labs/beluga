@@ -98,7 +98,7 @@ describe('merging a plan task’s worktree locally always warns first (⌘K, ⇧
     const sheet = currentSheet();
     expect(sheet).toMatchObject({ kind: 'confirm', confirm: 'Merge Anyway' });
     if (sheet?.kind !== 'confirm') throw new Error('no sheet');
-    sheet.run();
+    sheet.run([]);
     closeSheet();
     expect(ran).toEqual([{ type: 'ws', id: 't1', action: 'merge_claude' }]);
     // The solve you confirmed goes through once.

@@ -264,7 +264,7 @@ export class DemoTransport implements Transport {
       macChats: [...w.convs.values()].filter((c) => isMacTopic(c.topic)).map((c) => ({ ...this.summary(c), title: c.turns.find((t) => t.who === 'you')?.prose.text.split('\n')[0]?.slice(0, 60) || 'New chat' })),
       usage: w.usage,
       needsYou: w.needs,
-      running: [...w.convs.values()].filter((c) => c.working || w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
+      running: [...w.convs.values()].filter((c) => !c.threadFamily?.parent).filter((c) => c.working || w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
       // Outputs live with their conversation (1.3); Home hints at new ones per worktree.
       outputs: [],
       unread: { work: 1, chats: [...w.chats.values()].reduce((n, c) => n + c.unread, 0) },

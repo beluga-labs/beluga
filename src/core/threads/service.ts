@@ -26,6 +26,8 @@ const WS = 'ws:';
 const STILL_WORKING: readonly ThreadState[] = ['queued', 'running', 'waiting_limit'];
 /** What a run that a person's Stop reached gets when it tries to do more. */
 const RUN_STOPPED = 'A person stopped this chat, so this run cannot start threads or message them. Beluga did nothing. End your turn.';
+/** The same, when the chat was archived or deleted before the new thread could begin. */
+const CHAT_WENT = 'This chat was archived or deleted, so its new thread did not start. Beluga put the thread away with the chat. End your turn.';
 
 export interface ThreadServiceDeps {
   readonly store: Store;
@@ -53,6 +55,8 @@ export interface ThreadServiceDeps {
   readonly terminalDriving: (channel: string) => boolean;
   /** A person's archive or delete of this chat is under way: results wait to see how it ends. */
   readonly leaving?: (id: string) => boolean;
+  /** A thread just made, whose chat may have gone meanwhile: it goes where the chat went. → whether it did (false: the chat is here). */
+  readonly goWith?: (child: string, parent: string) => Promise<boolean>;
   readonly wakeMs?: number;
 }
 
@@ -216,6 +220,8 @@ export class ThreadService {
       this.deps.setThread(child.id, { ...thread, owed: [], stopped: { by: 'person', at: Date.now() }, outcome: { state: 'stopped', summary: 'A person stopped the parent before this thread began.', at: Date.now(), delivered: true } });
       throw new Error(RUN_STOPPED);
     }
+    // Its chat was archived or deleted while it was being made, so no family held it: it starts nothing, and goes too.
+    if (parent.startsWith(WS) && (await this.deps.goWith?.(child.id, parent.slice(WS.length)))) throw new Error(CHAT_WENT);
     if (agent && where.kind === 'read') this.deps.setAgent(child.id, agent);
     this.deps.followPick(child.id, parent);
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);

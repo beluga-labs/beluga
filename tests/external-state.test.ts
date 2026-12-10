@@ -430,7 +430,7 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
 
     it('plan_set_paused only pauses: only a person resumes', async () => {
       const plan = await activePlan();
-      const tool = methodTools(ALL_METHOD_ROWS, { projects: () => [], chats: () => [] } as never, { call: async () => undefined, projectsOf: () => ["api"] } as never, () => undefined).find((t) => t.name === 'plan_set_paused')!;
+      const tool = methodTools(ALL_METHOD_ROWS, { projects: () => [], chats: () => [] } as never, { call: async () => undefined, projectsOf: () => ["api"], family: () => [], chatsOf: () => [] } as never, () => undefined).find((t) => t.name === 'plan_set_paused')!;
       const grant = service.grants.create({ name: 'A', clientId: 'c', redirectHost: 'x', route: 'local', level: 'full', projects: 'all', expiresAt: Date.now() + 1000 }).grant;
       expect(tool.resolve({ plan: plan.id, paused: false }, grant)).toMatchObject({ denial: 'needs_person' });
       expect(tool.resolve({ plan: plan.id, paused: true }, grant)).toMatchObject({ inScope: true });

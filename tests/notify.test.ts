@@ -102,7 +102,7 @@ describe('detectNotices: runs', () => {
 
   it('ignores quiet errors you caused yourself', () => {
     const running = apply(base(), ev('me', 'me', 'started'));
-    for (const text of ['Interrupted by a newer message', 'Cancelled by owner', 'Stopped by owner.']) {
+    for (const text of ['Interrupted by a newer message', 'Cancelled by owner', 'Stopped by owner.', 'Stopped: its worktree was archived']) {
       expect(detectNotices(running, apply(running, ev('me', 'me', 'error', text)))).toEqual([]);
     }
   });
