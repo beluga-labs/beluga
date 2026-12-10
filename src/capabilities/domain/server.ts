@@ -1,0 +1,139 @@
+import { createHash } from 'node:crypto';
+import { normalizeServer } from '../../mcp-apps/domain/tool-name.js';
+
+/**
+ * One of your MCP servers as an agent's configuration has it, whole: what Beluga needs to connect to
+ * it by itself. It never leaves the daemon, because it can hold keys. Pure.
+ */
+
+/** Your own sign-in settings for a server, from its configuration. */
+export interface OAuthSetup {
+  readonly clientId?: string;
+  readonly callbackPort?: number;
+  readonly scopes?: readonly string[];
+  readonly resource?: string;
+}
+
+export type Reach =
+  | {
+      readonly kind: 'stdio';
+      readonly command: string;
+      readonly args: readonly string[];
+      /** The variables its configuration sets, values filled in. */
+      readonly env: Readonly<Record<string, string>>;
+      /** What it gets besides: everything (Claude), or the few every program needs (Codex). */
+      readonly inherits: 'all' | 'few';
+      readonly cwd?: string;
+    }
+  | { readonly kind: 'http' | 'sse'; readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly oauth?: OAuthSetup }
+  /** A claude.ai connector: only Claude Code reaches it. */
+  | { readonly kind: 'connector' }
+  | { readonly kind: 'unsupported'; readonly why: string };
+
+export interface McpServer {
+  readonly runtime: 'claude' | 'codex';
+  /** Its name in that agent's configuration. */
+  readonly name: string;
+  /** The name to show: a plugin's server without its plugin. */
+  readonly label: string;
+  readonly from: 'user' | 'project' | 'plugin' | 'claude.ai';
+  /** Its plugin's or its project's name. */
+  readonly where?: string;
+  /** from 'project': the folder it is set for. */
+  readonly project?: string;
+  readonly reach: Reach;
+  /** Turned off in the agent's configuration, or by a rule there: never connected to. */
+  readonly off?: true;
+  /** Only these tools, when its configuration names them. */
+  readonly only?: readonly string[];
+  /** Never these tools: names, or patterns with `*`. */
+  readonly except: readonly string[];
+  readonly startMs?: number;
+  readonly callMs?: number;
+}
+
+/** Whether the owner lets this tool be used: a server that is off has none. */
+export function allowsTool(server: Pick<McpServer, 'off' | 'only' | 'except'>, tool: string): boolean {
+  if (server.off) return false;
+  if (server.only && !server.only.includes(tool)) return false;
+  // Claude Code's rules name a tool with its odd characters replaced.
+  return !server.except.some((e) => wildcard(e).test(tool) || wildcard(e).test(normalizeServer(tool)));
+}
+
+/** What tells two servers apart: the command or address, its arguments and the account (its variables or headers). Hashed: it holds keys. */
+export function sameServer(reach: Reach, name: string): string {
+  return digest(
+    reach.kind === 'stdio'
+      ? ['stdio', reach.command, reach.args, sorted(reach.env)]
+      : reach.kind === 'http' || reach.kind === 'sse'
+        ? ['web', webAddress(reach.url), sorted(Object.fromEntries(Object.entries(reach.headers).map(([k, v]) => [k.toLowerCase(), v])))]
+        : [reach.kind, name],
+  );
+}
+
+/** What one connection is for: the server, and the folder it runs in. */
+export const connectionKey = (server: Pick<McpServer, 'reach' | 'name'>): string => digest([sameServer(server.reach, server.name), server.reach.kind === 'stdio' ? (server.reach.cwd ?? '') : '']);
+
+/** An address as two configurations may both write it: no trailing slash, no fragment. */
+export function webAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    u.hash = '';
+    u.pathname = u.pathname.replace(/\/+$/, '');
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+/** The values in a server's configuration that no one may read: a message never repeats them. */
+export function secretsOf(reach: Reach): string[] {
+  if (reach.kind === 'stdio') return Object.values(reach.env);
+  if (reach.kind !== 'http' && reach.kind !== 'sse') return [];
+  const query = URL.canParse(reach.url) ? [...new URL(reach.url).searchParams.values()] : [];
+  // "Bearer abc": the word before is no secret, the rest is.
+  return [...Object.values(reach.headers).flatMap((h) => [h, h.replace(/^\w+\s+/, '')]), ...query];
+}
+
+/** Claude Code's rules on MCP servers, from settings.json and your administrator's. */
+export interface ClaudeRules {
+  /** permissions.deny. */
+  readonly deny: readonly string[];
+  readonly deniedServers: readonly ServerRule[];
+  /** Unset: every server is allowed. */
+  readonly allowedServers?: readonly ServerRule[];
+}
+export interface ServerRule {
+  readonly serverName?: string;
+  readonly serverCommand?: readonly string[];
+  readonly serverUrl?: string;
+}
+
+/** The server with Claude Code's rules on it: off, or without the tools a rule denies. */
+export function underClaudeRules(server: McpServer, rules: ClaudeRules): McpServer {
+  const prefix = `mcp__${normalizeServer(server.name)}`;
+  // A rule on some uses of a tool (`mcp__x__y(...)`) can't be checked here: the tool stays out.
+  const deny = rules.deny.map((r) => r.replace(/\(.*\)$/s, '').trim()).filter((r) => r.startsWith('mcp__'));
+  const whole = deny.some((r) => wildcard(r).test(prefix) || r === `${prefix}__*`);
+  const listed = (list: readonly ServerRule[]): boolean => list.some((r) => matchesServer(server, r));
+  const off = server.off || whole || listed(rules.deniedServers) || (rules.allowedServers !== undefined && !listed(rules.allowedServers));
+  return { ...server, ...(off ? { off: true as const } : {}), except: [...server.except, ...deny.flatMap((r) => toolPart(r, prefix))] };
+}
+
+/** The tool names a deny rule names on this server: `mcp__figma__get_*` → `get_*`. */
+function toolPart(rule: string, prefix: string): string[] {
+  const at = rule.indexOf('__', 'mcp__'.length);
+  if (at < 0) return [];
+  return wildcard(rule.slice(0, at)).test(prefix) ? [rule.slice(at + 2)] : rule.startsWith(`${prefix}__`) ? [rule.slice(prefix.length + 2)] : [];
+}
+
+function matchesServer(server: McpServer, rule: ServerRule): boolean {
+  const { reach } = server;
+  if (rule.serverName !== undefined && rule.serverName === server.name) return true;
+  if (rule.serverCommand && reach.kind === 'stdio' && JSON.stringify(rule.serverCommand) === JSON.stringify([reach.command, ...reach.args])) return true;
+  return rule.serverUrl !== undefined && (reach.kind === 'http' || reach.kind === 'sse') && wildcard(rule.serverUrl).test(reach.url);
+}
+
+const wildcard = (pattern: string): RegExp => new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's');
+const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
+const sorted = (record: Readonly<Record<string, string>>): Array<[string, string]> => Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
