@@ -113,7 +113,7 @@ export function MergeSheet({ topic, visible, onClose }: { readonly topic: Topic;
               })}
             </View>
             {check.conflicts?.length ? <Files files={check.conflicts} /> : null}
-            <T v="caption">A merge commit is made in {w.your}’s main folder, so its files change. Nothing is pushed.</T>
+            <T v="caption">Its commits become one commit in {w.your}’s main folder, so its files change. Nothing is pushed.</T>
           </Animated.View>
         )}
       </ScrollView>

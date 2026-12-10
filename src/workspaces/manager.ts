@@ -8,6 +8,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout } from './discovery.js';
 import * as g from './git.js';
+import { prFromCommits } from './pr.js';
 import * as sync from './sync.js';
 import { type EnvChange, applyEnvChanges, copyEnvFiles, envChanges, envChangesAsync, envHashes, envSnapshot, followMainEnv, followMainEnvAsync } from './env.js';
 import { WorkspaceStore } from './store.js';
@@ -1985,7 +1986,9 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
     if ((ws.status?.changed ?? 0) > 0) throw new WorkspaceError(`${ws.name} has uncommitted changes. Commit them first.`);
-    const result = await g.mergeInto(ws.projectRoot, ws.branch, this.mergeTarget(ws));
+    const target = this.mergeTarget(ws);
+    // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge.
+    const result = await g.mergeInto(ws.projectRoot, ws.branch, target, { squash: await squashMessage(ws.projectRoot, ws.branch, target ?? 'HEAD') });
     await this.refresh();
     return result;
   }
@@ -2171,4 +2174,12 @@ function dropKeys(record: Readonly<Record<string, string>> | undefined, keys: re
   if (!record) return undefined;
   const out = Object.fromEntries(Object.entries(record).filter(([k]) => !keys.includes(k)));
   return Object.keys(out).length ? out : undefined;
+}
+
+/** A squash commit's message: a lone commit keeps its own; several are titled from the branch, their subjects listed. */
+async function squashMessage(repo: string, branch: string, into: string): Promise<string> {
+  const subjects = ((await g.tryGit(repo, ['log', '--format=%s', `${into}..${branch}`])) ?? '').split('\n').filter((l) => l.trim());
+  if (subjects.length === 1) return (await g.tryGit(repo, ['log', '-1', '--format=%B', branch]))?.trim() || subjects[0]!;
+  const { title, body } = prFromCommits(branch, subjects);
+  return body ? `${title}\n\n${body}` : title;
 }

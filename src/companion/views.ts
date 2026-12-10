@@ -912,8 +912,8 @@ function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined
   if (!b) return undefined;
   const next = b.steps[0];
   const url = state.prs[ws.id]?.url;
-  // Create PR with Instructions is the Mac's sheet: the phone has the other ways.
-  const phoneSteps = b.steps.filter((s) => s.id !== 'pr_custom');
+  // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".
+  const phoneSteps = b.steps.map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
   return {
     kind: b.kind,
     label: clip(b.label, 80),
