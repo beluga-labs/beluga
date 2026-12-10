@@ -359,18 +359,24 @@
   container: plan-tab / inline-size;
 }
 .tabPage .pageHead {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px 10px;
+  gap: 1px 10px;
   padding: 6px 12px 7px;
+}
+/* The end of the first row. */
+.tabPage .pageHead::after {
+  content: '';
+  order: 2;
+  flex-basis: 100%;
 }
 .tabPage .headMain,
 .tabPage .headActions {
   display: contents;
 }
 .tabPage .titleRow {
-  grid-area: 1 / 1;
+  order: 1;
+  flex: 1 1 0;
 }
 .tabPage .title {
   font-size: 16px;
@@ -380,14 +386,15 @@
   max-height: none;
 }
 .tabPage .headDo {
-  grid-area: 1 / 2;
+  order: 1;
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 4px;
 }
 .tabPage .headNow {
-  grid-area: 2 / 1;
+  order: 3;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -405,12 +412,24 @@
   margin: 0 0 0 -4px;
 }
 .tabPage .headHow {
-  grid-area: 2 / 2;
+  order: 3;
+  margin-left: auto;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 2px;
-  min-width: 0;
+}
+/* With pull requests to show, the rest of how it runs steps down first; where it runs is on the page and in Plan Settings. */
+@container plan-tab (max-width: 960px) {
+  .tabPage .headHow:has(.prChip) [data-runs-on] {
+    display: none;
+  }
+  .tabPage .headHow:has(.prChip) > button:not(.prChip) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 /* A narrow tab: how it runs steps down to its icons (their names stay for VoiceOver and the tooltips). */
 @container plan-tab (max-width: 620px) {
