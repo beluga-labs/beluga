@@ -1028,7 +1028,7 @@ describe('auto-settle', () => {
     it('a friend’s chat and a plan’s row are never archived', () => {
       writeFileSync(file, JSON.stringify({ chats: { 'ws:f1': { ...settledLongAgo, shared: true }, 'plan:p': settledLongAgo } }));
       const base = makeStore().getState();
-      const plan = { id: 'p', projectId: 'p1', home: 'ws:w1', status: 'done', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
+      const plan = { id: 'p', defaultProject: 'p1', home: 'ws:w1', status: 'done', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
       serve(new Store({ ...base, shared: [{ id: 'f1' }] as unknown as DomainState['shared'], plans: { ...base.plans, plans: [plan] } }));
       after(1);
       expect(archived).toEqual([]);
