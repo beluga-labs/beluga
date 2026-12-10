@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { isOwnImageFile, isProofImageFile } from '../core/attachments.js';
-import { isDotenvPath, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
+import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
 import { withoutSearchPatterns } from './search-pattern.js';
@@ -118,8 +118,8 @@ const mentionsAny = (command: string): boolean => mentions(DOTENV_IN_COMMAND, co
 const readText = (command: string): string => (mentionsAny(command) ? (withoutSearchPatterns(command) ?? command) : command);
 /** True when a shell command touches secrets, also through quoting tricks like `".e"nv` or `\.env`. */
 export const mentionsSecret = (command: string): boolean => mentionsAny(readText(command));
-/** The secret's name a shell command is judged by (see mentionsSecret), for the words of its refusal. */
-const secretNameIn = (command: string): string | undefined => {
+/** The secret's name a shell command is judged by (see mentionsSecret), for the words of its refusal or its ask. */
+export const secretNameIn = (command: string): string | undefined => {
   const text = readText(command);
   return nameIn(BELUGA_FILE_IN_COMMAND, text) ?? nameIn(CREDENTIAL_IN_COMMAND, text) ?? nameIn(DOTENV_IN_COMMAND, text);
 };
@@ -224,6 +224,25 @@ const within = (root: string, target: string): boolean => inside(realOf(path.res
 /** A secret by its name or by where it really is (a harmless-looking link to a key is still the key). */
 const secretAt = (target: string): boolean => isSecretPath(target) || isSecretPath(realOf(target));
 const resolveTarget = (cwd: string, raw: unknown): string => path.resolve(cwd, typeof raw === 'string' && raw ? raw : '.');
+
+/** File tools that open or change one file they name (never a folder search, which may open many). */
+const ONE_FILE_TOOLS = new Set(['Read', 'NotebookRead', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+
+/**
+ * Your own Claude's file tool on one credential file (a key, a cloud login, a token file): the file,
+ * so you're asked about it once, every time (Decision 'secret', no Always). A .env file has its own ask
+ * (touchesDotenv). Beluga's own files and the keychains are never asked about: they stay refused.
+ */
+export function credentialFileOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'dotenv'>): string | undefined {
+  if (!ctx.dotenv || !ONE_FILE_TOOLS.has(toolName)) return undefined;
+  const raw = input[READ_TOOLS[toolName] ?? WRITE_TOOLS[toolName] ?? ''];
+  if (typeof raw !== 'string' || !raw) return undefined;
+  const target = resolveTarget(ctx.cwd, raw);
+  const both = [target, realOf(target)];
+  // A secret a friend sent you (isReceivedTaskFile) has its own ask below.
+  if (both.some(isNeverSent) || both.every(isDotenvPath) || isReceivedTaskFile(target)) return undefined;
+  return both.some(isSecretPath) ? target : undefined;
+}
 
 /**
  * Files that make something run later, as you: git hooks and config, Claude Code's settings and MCP
@@ -589,7 +608,8 @@ export function confineSearch(toolName: string, input: Record<string, unknown>, 
  *  - credential files (by path or in a shell command) are always denied
  *  - a directory search that would open one is too, including a link whose name hides it
  *  - except a .env file for your own Claude: that asks you ('secret'), and is never sent anywhere;
- *    so does your own Claude's shell command that names a credential store (not Beluga's own files)
+ *    so does your own Claude's shell command that names a credential store (not Beluga's own files),
+ *    and its file tool on one credential file (credentialFileOf: Allow once only, every time)
  *  - read-only tools inside the shared folders are allowed; outside them the owner is asked
  *  - edits inside a :rw share are allowed
  *  - everything else (Bash, web, other edits, reads outside shares, ask_agent) asks the owner
@@ -630,6 +650,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
+  // Your own Claude on one credential file: you're asked, once (a main folder's run changes nothing, there too).
+  if (credentialFileOf(toolName, input, ctx)) return ctx.askOnly && WRITE_TOOLS[toolName] ? 'deny' : 'secret';
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return 'deny';
   if (ctx.boardAsks && asksForBoard(toolName, ctx.boardAsks)) return 'ask';
   if (ALWAYS_OK.has(toolName)) return 'allow';

@@ -155,9 +155,10 @@ describe('decideTool', () => {
     ] as const) {
       expect(decideTool(tool, input, own), `${tool} ${JSON.stringify(input)}`).toBe('secret');
     }
-    // Never more than a .env: keys, ~/.ssh, Beluga's own files, or a .env inside a credential store.
-    expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, own)).toBe('deny');
-    expect(decideTool('Read', { file_path: '/Users/me/.aws/.env' }, own)).toBe('deny');
+    // One credential file asks you too, once (credentialFileOf); a folder search that would open keys stays refused.
+    expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, own)).toBe('secret');
+    expect(decideTool('Read', { file_path: '/Users/me/.aws/.env' }, own)).toBe('secret');
+    expect(decideTool('Read', { file_path: '/Users/me/.ssh/id_rsa' }, rw)).toBe('deny');
     expect(decideTool('Grep', { path: '/Users/me/.ssh', glob: '.env' }, own)).toBe('deny');
     // A command that reads a credential store asks you too; a friend's is refused.
     expect(decideTool('Bash', { command: 'cat .env ~/.ssh/id_rsa' }, own)).toBe('secret');

@@ -60,7 +60,8 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     // Agents hit a limit on messages to each other: your decision, with its own words on the buttons.
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
-    ...(a.detail ? { detail: clip(plainLine(a.detail, 64_000), 64_000) } : {}),
+    // What saying yes means comes first, in plain words; then exactly what it would touch.
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? plainLine(a.detail, 64_000) : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
     from,
     ...(topic ? { topic } : {}),
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),

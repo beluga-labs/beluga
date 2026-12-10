@@ -69,9 +69,20 @@ function Approvals({ channel }: { channel?: string }) {
         ) : null}
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
-      {first.detail ? <pre className={`${s.detail} selectable`}>{first.detail}</pre> : null}
-      {first.kind === 'secret' ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
-      {first.kind === 'secret' ? (
+      {first.why ? <p className={s.why}>{first.why}</p> : null}
+      {first.detail ? <Detail key={first.id} text={first.detail} /> : null}
+      {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
+      {first.kind === 'secret' && first.once ? (
+        // A credential file itself (a key, a cloud login): once or not, every time. Nothing makes it Always.
+        <div className={s.actions}>
+          <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
+            Allow once
+          </Button>
+          <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', first.id)}>
+            Don’t allow
+          </Button>
+        </div>
+      ) : first.kind === 'secret' ? (
         // A .env file, or a command naming a credential file: once, always for this project, or always (Settings › Environment takes it back).
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
@@ -144,6 +155,28 @@ function Approvals({ channel }: { channel?: string }) {
             </li>
           ))}
         </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** Longer than this, an approval's command shows its first line, and "Show all" opens the rest. */
+const SHORT_DETAIL = 160;
+
+/** Exactly what the approval would touch (a path, a command): short, so the words above it are what you read first. */
+function Detail({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const firstLine = text.split('\n')[0] ?? '';
+  const long = text.length > SHORT_DETAIL || text.includes('\n');
+  const shown = open || !long ? text : `${firstLine.slice(0, SHORT_DETAIL)}…`;
+  return (
+    <div className={s.detailWrap}>
+      <pre className={`${s.detail} selectable`}>{shown}</pre>
+      {long ? (
+        <button type="button" className={s.moreButton} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show all'}
+          <Icon name={open ? 'chevronUp' : 'chevronDown'} size={10} />
+        </button>
       ) : null}
     </div>
   );
