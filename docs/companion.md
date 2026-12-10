@@ -356,8 +356,10 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
 **Answering.** Every needs-you item carries its buttons as calls (`actions`), and, when it takes
 picks or words, an `answer` template: call `method` with `args` after putting the answer at
 `slot` (a path into the args; several picks joined with `join`). Your agent's questions use
-`questions.pick` for the earlier questions of a prompt and `questions.answer` for the last; a
-friend's agent's question `gateway.answer`; a milestone sent back `plans.sendBack`. Someone at the
+`questions.answer` for one asked alone. Several asked at once (1.64) are each kept with
+`questions.pick` (Skip too: it picks the words that tell the agent so), then one last item sends
+them all. `NeedsYou.group` carries the questions you can go back to, each with your answer; an
+older phone goes through them in order and sends. A friend's agent's question `gateway.answer`; a milestone sent back `plans.sendBack`. Someone at the
 door with your link: `invites.letIn` / `invites.decline`; someone asking to join a channel you
 run: `network.groups.approve` / `decline`. Nothing appears without a way to answer it.
 
