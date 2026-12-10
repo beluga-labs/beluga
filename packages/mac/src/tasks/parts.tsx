@@ -138,7 +138,8 @@ export function IssueMeta({ issue, compact, labels = true, labelIcons = false, p
       ) : null}
       <IssueMark issue={issue} compact={compact} />
       {from ? <OnBoardChip boardId={from} compact={compact} /> : null}
-      {several && !from ? <RepoChip projectId={issue.projectId} compact={compact} /> : null}
+      {/* A plan's epics run nowhere: their tasks say where. */}
+      {several && !from && !epic ? <RepoChip projectId={issue.projectId} compact={compact} /> : null}
       {labels ? issue.labels.slice(0, compact ? 3 : 4).map((l) => <LabelChip key={l} label={l} projectId={boardOf(issue)} iconOnly={compact || labelIcons} />) : null}
       {due ? (
         <span className={cx(t.due, due.late && STATUS_INFO[issue.status].open && t.dueLate)}>

@@ -278,7 +278,7 @@ export function headline(view: PlanView, doneIn?: (project: string) => PlanDone,
     if (review === 'findings' && !plan.review?.fixAsked) return { who: 'you', text: `Verifying found ${count(plan.review!.findings.length, 'thing')} to fix in the plan: Fix, or approve anyway` };
   }
   const unplaced = tasksWithoutProject(plan.draft);
-  if (unplaced.length) return { who: 'you', text: `Pick the project ${unplaced.length === 1 ? `“${unplaced[0]!.title}” runs in` : `${count(unplaced.length, 'task')} run in`}, then approve the ${plan.body ? 'changes' : 'plan'}` };
+  if (unplaced.length) return { who: 'you', text: `Pick a project for ${unplaced.length === 1 ? `“${unplaced[0]!.title}”` : count(unplaced.length, 'task')}, then approve the ${plan.body ? 'changes' : 'plan'}` };
   if (!plan.body) return view.milestones.length ? { who: 'you', text: `Approve the plan: ${count(view.milestones.length, 'milestone')} · ${count(view.total, 'task')} · a draft, not on the board yet` } : { who: 'claude', text: 'Your agent is writing the plan' };
   if (plan.draft) return { who: 'you', text: `Review your agent’s changes: ${changeWords(plan)}` };
   if (next.kind !== 'done' && next.kind !== 'answer' && next.kind !== 'failed') {
