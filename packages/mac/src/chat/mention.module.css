@@ -156,6 +156,12 @@
 .highlighter[data-ink] .mark {
   color: inherit;
 }
+/* The words that say when a schedule sends ("in 10 minutes"): blue, whatever your accent. */
+.highlighter[data-ink] .mark[data-kind='time'] {
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--info) 12%, transparent);
+}
 .inkBehind {
   color: transparent !important;
   -webkit-text-fill-color: transparent;

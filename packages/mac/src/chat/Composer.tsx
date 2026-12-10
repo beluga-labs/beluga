@@ -908,7 +908,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
         <DictationStrip box={ref} />
         <div className={s.inputWrap}>
           {keys.marks}
-          <MentionHighlighter text={buffer} world={mentionWorld} input={ref} className={s.input ?? ""} keys={keys.names} entering={keys.entering} commands={commandNames} />
+          <MentionHighlighter text={buffer} world={mentionWorld} input={ref} className={s.input ?? ""} keys={keys.names} entering={keys.entering} commands={commandNames} time={sched.span} />
           <textarea
             ref={ref}
             className={`${s.input} ${s.overHighlight} selectable`}
@@ -1014,7 +1014,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               </button>
             </Tip>
           ) : sched.on ? (
-            sched.button(Boolean(buffer.trim()), () => send(false), sendKeys)
+            sched.button(() => send(false), sendKeys)
           ) : aside ? (
             <Tip label="Ask on the side: the answer shows above the box, the conversation never sees it" keys={sendKeys}>
               <button type="button" className={cx(s.send, buffer.trim() && s.sendReady)} onClick={() => send(false)} aria-label="Ask on the side" disabled={!buffer.trim()}>

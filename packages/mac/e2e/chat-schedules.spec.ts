@@ -96,6 +96,53 @@ test('/schedule turns the box into a schedule: a banner says when, the When chip
   await shoot(page, '05-made');
 });
 
+test('a time at the start of the message is when it sends; a preset picked wins over it, and Custom… opens at it', async ({ page }) => {
+  test.setTimeout(90_000);
+  // The page's clock: Thursday 14 January 2027, 08:00 here (later than the daemon's own now, so the moment is ahead).
+  await page.clock.setFixedTime(new Date(2027, 0, 14, 8, 0));
+  await openChat(page);
+  const chip = composer(page).getByRole('button', { name: /^When: / });
+  const schedule = composer(page).getByRole('button', { name: 'Schedule', exact: true });
+  const banner = composer(page).getByRole('status');
+  await box(page).pressSequentially('/schedule in 10 minutes');
+  await expect(banner).toContainText('today at 8:10');
+  // Only a time: nothing to send yet.
+  await expect(schedule).toBeDisabled();
+  await box(page).pressSequentially(' check the nightly build');
+  await expect(box(page)).toHaveValue('in 10 minutes check the nightly build');
+  await expect(chip).toHaveAccessibleName('When: Today at 8:10');
+  const marked = composer(page).locator('mark[data-kind="time"]');
+  await expect(marked).toHaveText('in 10 minutes');
+  await expect(schedule).toBeEnabled();
+  await shoot(page, '08-words');
+
+  // A preset wins over the words, and the menu gives them back their say.
+  await chip.click();
+  await page.getByRole('menuitem', { name: /Tomorrow morning/ }).click();
+  await expect(banner).toContainText('tomorrow at 9:00');
+  await expect(marked).toHaveCount(0);
+  await chip.click();
+  await page.getByRole('menuitem', { name: /in 10 minutes/ }).click();
+  await expect(banner).toContainText('today at 8:10');
+
+  // Custom… takes the message and the time apart.
+  await chip.click();
+  await page.getByRole('menuitem', { name: /Custom/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Schedule a Message' });
+  await expect(sheet.getByRole('textbox', { name: 'Message' })).toHaveValue('check the nightly build');
+  await expect(sheet.getByRole('radio', { name: 'In an amount of time' })).toBeChecked();
+  await expect(sheet.getByRole('spinbutton', { name: 'How many' })).toHaveValue('10');
+  await shoot(page, '09-custom-words');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  await schedule.click();
+  await expect(box(page)).toHaveValue('');
+  const row = inspector(page).locator('[data-schedule]').filter({ hasText: 'check the nightly build' });
+  await expect(row).toContainText('Once, Thu 14 Jan 8:10 · next');
+  await expect(row).not.toContainText('in 10 minutes');
+});
+
 test('esc leaves the mode; Custom… opens the sheet with the words, and making it there clears the box', async ({ page }) => {
   test.setTimeout(90_000);
   await openChat(page);

@@ -8,6 +8,7 @@ import { IMAGE_REF, refOf } from "./image-refs.js";
 import {
   type MentionPiece,
   type MentionWorld,
+  markTime,
   splitMentions,
 } from "./mentions.js";
 import m from "./mention.module.css";
@@ -155,7 +156,7 @@ function chipSpans(pieces: readonly MentionPiece[]): { all: ChipSpan[]; whole: C
  *
  * An image's reference is drawn as a chip (an icon and the end of its file name) over the room
  * its words take, and so is a pasted worktree link (its branch icon and name): while there is one, the words show from here and the box's own go see-through
- * (its caret and selection stay). The words under a chip are one piece: the caret steps over them
+ * (its caret and selection stay). So are the words that say when a schedule sends, in blue. The words under a chip are one piece: the caret steps over them
  * and Backspace takes them whole (use-chip-caret.ts).
  */
 /** A box with no mentions to mark (only its images). */
@@ -175,6 +176,7 @@ export function MentionHighlighter({
   keys = NO_KEYS,
   entering = NO_KEYS,
   commands = NO_KEYS,
+  time,
 }: {
   text: string;
   world?: MentionWorld;
@@ -186,23 +188,28 @@ export function MentionHighlighter({
   entering?: readonly string[];
   /** Commands and skills the / list offers here: one picked at the start shows as a chip (BLG-1187). */
   commands?: readonly string[];
+  /** Where the words are that say when a schedule sends: shown in blue. */
+  time?: { readonly start: number; readonly end: number } | undefined;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { client } = useBeluga();
   const known = useApp((st) => (text.includes("worktree:") || text.includes("\u2007") ? worktreeNames(st.projects) : "[]"));
   // Chats' titles too: a short mention whose chat was renamed or removed is found again (or not).
   const chatTitles = useApp((st) => (text.includes("[@\u2007") ? st.projects : undefined));
+  const { start, end } = time ?? {};
   const pieces = useMemo(() => {
     const names = new Map(JSON.parse(known) as [string, string][]);
     const refOf = chatTitles ? chatRefOf(client.store.getState()) : undefined;
     const keyNames = new Set(keys);
-    return withCommand(splitMentions(text, world), new Set(commands))
+    const drawn = withCommand(splitMentions(text, world), new Set(commands))
       .flatMap((p) => withKeys(p, keyNames))
       .flatMap((p) => withChats(p, refOf))
       .flatMap(withImages)
       .flatMap((p) => withWorktrees(p, names));
-  }, [text, world, known, chatTitles, client, keys, commands]);
-  const chips = pieces.some(isChip);
+    return start === undefined || end === undefined ? drawn : markTime(drawn, { start, end });
+  }, [text, world, known, chatTitles, client, keys, commands, start, end]);
+  // A chip covers its words and a time is in its own colour: the words are drawn here, not by the box.
+  const inked = pieces.some((p) => isChip(p) || ("ref" in p && p.ref.kind === "time"));
   const spans = useMemo(() => chipSpans(pieces), [pieces]);
   useChipCaret(input, text, spans.all, spans.whole);
   useKeyChipFit(layer, pieces);
@@ -210,9 +217,9 @@ export function MentionHighlighter({
   useEffect(() => {
     const el = input.current;
     if (!el) return;
-    el.classList.toggle(m.inkBehind!, chips);
+    el.classList.toggle(m.inkBehind!, inked);
     return () => el.classList.remove(m.inkBehind!);
-  }, [input, chips]);
+  }, [input, inked]);
   useEffect(() => {
     const el = input.current;
     if (!el) return;
@@ -230,7 +237,7 @@ export function MentionHighlighter({
       className={`${className} ${m.highlighter}`}
       aria-hidden="true"
       data-testid="mention-highlighter"
-      data-ink={chips || undefined}
+      data-ink={inked || undefined}
     >
       {pieces.map((p, i) =>
         "ref" in p && p.ref.kind === "key" ? (
