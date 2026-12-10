@@ -57,7 +57,6 @@ export type BranchStepId =
   | 'pr_original'
   | 'pr_own'
   | 'merge'
-  | 'merge_base'
   | 'land'
   | 'land_on'
   | 'land_off'
@@ -382,18 +381,17 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const ahead = st?.ahead ?? 0;
   const ship: BranchStep | false = !planned && (github
     ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left, pushes' : 'Pushes'} ${ws.branch} and opens a pull request into ${into}, titled from its commits` }
-    : { id: 'merge', label: `Merge into ${into}…`, hint: `Shows what would merge into ${into} on ${THIS_COMPUTER} and checks it first` });
+    : { id: 'merge', label: `Merge into ${into}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
   // Create PR's other ways, under its chevron.
   const prWays: BranchStep[] =
     !planned && github
       ? [
-          { id: 'pr_claude', label: 'Create PR with Your Agent', hint: 'Your agent commits what belongs, then writes the title and description: what, why, how to test', claude: true },
-          { id: 'pr_custom', label: 'Create PR with Instructions…', hint: 'Tell your agent anything extra for this one (a draft, an issue to mention…)', claude: true },
+          // One agent way: the Mac opens its sheet (instructions optional), the phone runs it at once.
+          { id: 'pr_claude', label: 'Create PR with Your Agent…', hint: 'Your agent commits what belongs, then writes the title and description. Add anything extra for this one if you like', claude: true },
           { id: 'pr_draft', label: 'Create Draft PR', hint: `Like Create PR, as a draft: it can’t merge until it’s marked ready` },
           ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
-          // No pull request (BLG-1201): into main everywhere (GitHub, then the main folder), or on this computer only.
-          { id: 'merge_base', label: `Merge into ${into}…`, hint: `No pull request: ${changed ? 'commits what’s left, ' : ''}merges ${ws.branch} into ${into} on GitHub, then updates ${into} on ${THIS_COMPUTER}` },
-          { id: 'merge', label: `Merge into ${into} on This ${COMPUTER_WORD} Only…`, hint: `No pull request, nothing pushed: shows what would merge into ${into} in your main folder and checks it first. Push ${into} later from here` },
+          // No pull request: one merge, checked in the main folder first; Push main leads after it (BLG-1201, BLG-1234).
+          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
         ]
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
