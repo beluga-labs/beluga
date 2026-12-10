@@ -5,6 +5,7 @@ import { HEAVY_WORK_DEFAULT, HeavyWork } from './heavy-work.js';
 import { PARALLEL_RUNS_DEFAULT, PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from './run-slots.js';
 import { CHAT_LIMIT_DEFAULT, CHAT_LIMIT_MAX } from './chat-limit.js';
 import { AUTO_CONTINUE_OFF_MAX } from './auto-continue.js';
+import { SubscriptionSettings, readPicks } from './subscriptions.js';
 import { MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH } from './agent-args.js';
 import { THREAD_LIMITS_DEFAULT, THREAD_LIMITS_MAX } from './threads.js';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
@@ -168,6 +169,10 @@ export const Settings = z.object({
   autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX).catch([]).default([]),
   /** "Not this session": limit resumes due at or before this time (epoch ms) aren't sent; 0: none. */
   autoContinueSkip: z.number().int().min(0).catch(0).default(0),
+  /** Your subscriptions per agent provider, beyond the sign-in it already has (shared/subscriptions.ts). */
+  subscriptions: SubscriptionSettings.catch({}).default({}),
+  /** Which one each chat without a record of its own runs on (a worktree's is on its record). */
+  subscriptionPicks: z.unknown().transform(readPicks).default({}),
   /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). Off until you turn it on. */
   opusAtFableLimit: z.boolean().default(false),
   /** How many conversations your Claude works in at once; a message past it waits for one to finish (and says so). */

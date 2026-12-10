@@ -39,6 +39,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...o }),
     newChat: (projectId, title, o) => controller.newChat(projectId, title, undefined, { quiet: true, ...o }),
     setAgent: (id, agent) => manager.setAgent(id, agent),
+    followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
     setEffort: (id, effort) => manager.setEffort(id, effort),
     ask: (prompt, channel, requestId, o) => {
       controller.ensureLoaded(channel.slice(3));

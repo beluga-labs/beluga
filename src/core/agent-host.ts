@@ -69,6 +69,8 @@ export interface AgentHostDeps {
   /** Which agent this Mac runs (named on its run events; default: Claude). */
   /** The agent that runs in `channel` (its place's pick, else your default; BLG-448). */
   readonly agentRef?: (channel?: string) => AgentRef;
+  /** That agent with the model its run there is really on (core/subscriptions.ts). */
+  readonly runsAs?: (channel: string, agent: AgentRef) => AgentRef;
   /** The agents your card lists: a friend's room ask may name one of those (BLG-520). */
   readonly agents?: () => readonly AgentRef[];
   /** Whether this Mac runs that agent now (unset: only your default). */
@@ -992,7 +994,8 @@ export class AgentHost {
     if (final) this.requestVia.delete(asked);
     // Pictures it shows by their path here: the others reading it get a copy they can fetch.
     if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
-    const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: answeredBy(named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT, this.standIns.get(channel)), ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}) };
+    const agent = named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
+    const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: answeredBy(this.deps.runsAs?.(channel, agent) ?? agent, this.standIns.get(channel)), ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}) };
     // Workspace conversations are private: events go to you and the people you invited, never to the room.
     const targets = channel === 'room' ? [{ keep: final }] : [this.selfId, ...this.agentRecipients(channel)].map((to) => ({ to }));
     for (const opts of targets) {
@@ -1626,7 +1629,7 @@ export class AgentHost {
       const callNotes = from === this.selfId ? this.deps.callNotes?.() : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
+      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forChannel?.(body.channel) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       const previewBrief = from === this.selfId && place && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // A plan's home conversation (a main folder's chat, often): the plan's tools.

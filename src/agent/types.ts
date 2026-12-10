@@ -98,6 +98,8 @@ export interface AgentRunInput {
   readonly place?: AgentPlace;
   /** The conversation this run answers in: its room tools (send_chat, asks) post there. */
   readonly channel?: string;
+  /** Compacting: the conversation it's for, so it runs on that one's subscription. Nothing else of a conversation's run is its. */
+  readonly compacts?: string;
   /** Called with absolute paths the agent wrote to, so the room can follow along. */
   readonly onFileTouched: (absPath: string) => void;
   /**
@@ -623,8 +625,8 @@ export interface TerminalSink {
 export interface TerminalLaunch {
   readonly file: string;
   readonly args: readonly string[];
-  /** Over the terminal's own (your variables, the worktree's tag, a local model's endpoint). */
-  readonly env: Readonly<Record<string, string>>;
+  /** Over the terminal's own (your variables, the worktree's tag, a local model's endpoint); undefined: not there at all. */
+  readonly env: Readonly<Record<string, string | undefined>>;
   /** Where its transcripts are kept, when not the agent's usual folder (the demo's stand-in). */
   readonly transcriptHome?: string;
   /** The conversation it writes to (Claude Code's session: resumed, or a new id it was given up front). */
@@ -641,6 +643,8 @@ export interface AgentBackend {
   terminal?(input: AgentRunInput, sink: TerminalSink): Promise<TerminalLaunch>;
   /** Fetch current plan usage without running a turn, when supported. */
   refreshUsage?(): Promise<PlanUsage | undefined>;
+  /** The backend `channel` runs on, where a provider has several subscriptions (runtime/subscribed.ts): an MCP sign-in from a chat is its subscription's. */
+  forChannel?(channel: string): AgentBackend;
   /** A short worktree name for a task (a small model names it), following your rule for names when given. */
   nameTask?(prompt: string, rule?: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */

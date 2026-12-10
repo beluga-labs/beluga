@@ -373,6 +373,9 @@ export interface Prefs {
   readonly outsideEdits: 'ask' | 'never';
   readonly autoContinueOff: readonly string[];
   readonly autoContinueSkip: number;
+  /** Your subscriptions per agent provider (shared/subscriptions.ts): this computer's, changed only through core/subscriptions.ts. */
+  readonly subscriptions: Settings['subscriptions'];
+  readonly subscriptionPicks: Settings['subscriptionPicks'];
   /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). */
   readonly opusAtFableLimit: boolean;
   /** How many conversations your Claude works in at once (see shared/run-slots.ts). */
@@ -842,6 +845,8 @@ export const DEFAULT_PREFS: Prefs = {
   outsideEdits: 'ask',
   autoContinueOff: [],
   autoContinueSkip: 0,
+  subscriptions: {},
+  subscriptionPicks: {},
   opusAtFableLimit: false,
   parallelRuns: PARALLEL_RUNS_DEFAULT,
   heavyWork: HEAVY_WORK_DEFAULT,
@@ -1410,6 +1415,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'models':
     // Which agents run here and their models (BLG-462: dropped before, so Codex stayed greyed in the picker).
     case 'runtimes':
+    case 'subscription_state':
     case 'disk':
     case 'archiving':
     case 'pr':

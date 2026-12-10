@@ -200,6 +200,7 @@ describe('a kept thread, on the real records', () => {
       newWorktree: async () => undefined,
       newChat: (p, title, o) => ctl.newChat(p, title, undefined, { quiet: true, ...o }),
       setAgent: () => undefined,
+      followPick: () => undefined,
       setEffort: () => undefined,
       ask: (_prompt, channel, id) => void asks.push({ channel, id }),
       stopRun: (channel) => void stops.push(channel),

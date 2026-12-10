@@ -80,7 +80,21 @@ function belugaHomes(): string[] {
  */
 const OPEN_IN_HOME = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work']];
 
+/**
+ * Through a link of another subscription's folder (agent/runtime/subscription-home.ts) to what's
+ * yours in ~/.claude or ~/.codex (a skill's files, say), where the link leads is what counts. What
+ * that folder holds itself (its sign-in) is no link, and stays secret.
+ */
+function throughSubscription(abs: string): boolean {
+  const homes = belugaHomes();
+  const here = fold(abs);
+  if (!homes.some((home) => here.startsWith(path.join(home, 'subscriptions') + path.sep))) return false;
+  const real = fold(realOf(abs));
+  return !homes.some((home) => real === home || real.startsWith(home + path.sep));
+}
+
 function secretInHome(abs: string): boolean {
+  if (throughSubscription(abs)) return false;
   for (const candidate of new Set([fold(abs), fold(realOf(abs))])) {
     for (const home of belugaHomes()) {
       if (candidate === home) return true;

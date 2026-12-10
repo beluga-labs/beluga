@@ -372,6 +372,13 @@ describe('the views of a known Mac', () => {
     expect(n.choices).toBeUndefined();
   });
 
+  it('its models are its own subscription’s, with nothing that says which one that is', () => {
+    const on = { ...state, prefs: { ...state.prefs, subscriptions: { claude: { extra: [{ id: 'sub-aaaaaaaa', name: 'Secret Client' }] } } }, projects: state.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, subscription: 'claude:sub-aaaaaaaa' } : w)) })), subscriptionState: { 'claude:sub-aaaaaaaa': { usage: { plan: 'Max 20x', updatedAt: 1 }, models: [{ value: '', label: 'Only Theirs', description: '' }] } } };
+    const view = ConvView.parse(viewOf(on, ctx, 'conv:ws:w1'));
+    expect(view.agent?.groups[0]?.models.map((m) => m.label)).toEqual(['Only Theirs']);
+    expect(JSON.stringify([view, viewOf(on, ctx, 'home')])).not.toMatch(/Secret Client|sub-aaaaaaaa|Max 20x/);
+  });
+
   it("a conversation of yours carries its agent picker (1.32), runtimes as groups", () => {
     const w1 = ConvView.parse(viewOf(state, ctx, 'conv:ws:w1'));
     expect(w1.agent?.runtime).toBe('claude');
