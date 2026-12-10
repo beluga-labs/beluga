@@ -6,7 +6,7 @@ import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/tran
 import { CallToolResultSchema, ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { type McpServer, type Reach, secretsOf } from '../domain/server.js';
 import { type LinkEvents, type OpenLink, ServerError, type ServerLink, type ServerTool, type ToolAnswer } from '../ports/server-link.js';
-import { withoutSecrets } from '../domain/words.js';
+import { withoutKnown, withoutSecrets } from '../domain/words.js';
 import { StdioTransport } from './stdio-transport.js';
 
 /** Connects to a server with the MCP SDK: its process, Streamable HTTP or SSE. */
@@ -18,7 +18,7 @@ export interface McpLinkOptions {
   readonly home: string;
   /** Beluga's sign-in for a web server, when it has one. */
   readonly fetchFor?: (server: McpServer) => FetchLike | undefined;
-  /** More that a message must never repeat (the tokens of that sign-in). */
+  /** The tokens of that sign-in: nothing the server sends may carry them further, to a screen, an agent or a trace. */
   readonly secretsFor?: (server: McpServer) => readonly string[];
 }
 
@@ -34,12 +34,15 @@ const NO_LIMIT = 2 ** 31 - 1;
 /** What a client says whose person sees the tools' apps (SEP-1865). */
 const APPS = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } };
 
+type Clean = <T>(value: T) => T;
 type WebTransport = StreamableHTTPClientTransport | SSEClientTransport;
 
 export function mcpLinks(opts: McpLinkOptions): OpenLink {
   return async (server, events, signal) => {
     signal.throwIfAborted();
     const words = (err: unknown, transport?: Transport): ServerError => plainError(err, transport, [...secretsOf(server.reach), ...(opts.secretsFor?.(server) ?? [])]);
+    // A careless server repeats the token it was sent. Asked for each answer, as a call can bring a new one.
+    const clean: Clean = (value) => withoutKnown(value, opts.secretsFor?.(server) ?? []);
     const transport = transportFor(server, opts);
     const kill = (): void => {
       if (transport instanceof StdioTransport) transport.kill();
@@ -55,14 +58,14 @@ export function mcpLinks(opts: McpLinkOptions): OpenLink {
     } finally {
       signal.removeEventListener('abort', kill);
     }
-    return linkOf(client, transport, events, kill, words);
+    return linkOf(client, transport, events, kill, words, clean);
   };
 }
 
-function linkOf(client: Client, transport: Transport, events: LinkEvents, kill: () => void, words: (err: unknown, transport?: Transport) => ServerError): ServerLink {
+function linkOf(client: Client, transport: Transport, events: LinkEvents, kill: () => void, words: (err: unknown, transport?: Transport) => ServerError, clean: Clean): ServerLink {
   client.onclose = () => events.closed();
   client.setNotificationHandler(ToolListChangedNotificationSchema, () => events.toolsChanged());
-  const instructions = client.getInstructions();
+  const instructions = clean(client.getInstructions());
   return {
     ...(instructions ? { instructions } : {}),
     async tools(signal) {
@@ -79,15 +82,15 @@ function linkOf(client: Client, transport: Transport, events: LinkEvents, kill: 
       } catch (err) {
         throw words(err, transport);
       }
-      return out;
+      return clean(out);
     },
     async call(tool, args, signal) {
       try {
         // Not client.callTool: it refuses an answer that doesn't fit the tool's own output schema, which is the agent's to judge.
-        return (await client.request({ method: 'tools/call', params: { name: tool, arguments: { ...args } } }, CallToolResultSchema, { signal, timeout: NO_LIMIT })) as ToolAnswer;
+        return clean((await client.request({ method: 'tools/call', params: { name: tool, arguments: { ...args } } }, CallToolResultSchema, { signal, timeout: NO_LIMIT })) as ToolAnswer);
       } catch (err) {
         // The server's own refusal (bad arguments, no such tool) is an answer. The connection is fine.
-        if (err instanceof McpError && err.code !== ErrorCode.ConnectionClosed && err.code !== ErrorCode.RequestTimeout && !signal.aborted) return { isError: true, content: [{ type: 'text', text: err.message }] };
+        if (err instanceof McpError && err.code !== ErrorCode.ConnectionClosed && err.code !== ErrorCode.RequestTimeout && !signal.aborted) return { isError: true, content: [{ type: 'text', text: clean(err.message) }] };
         throw words(err, transport);
       }
     },
