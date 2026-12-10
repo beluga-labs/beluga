@@ -65,7 +65,8 @@ matches in order, and Beluga then compares it with the other methods. It needs a
 
 Beluga takes only an address on this computer (`localhost`, `127.…` or `[::1]`), follows no redirect and uses no
 proxy, so your words go to no other computer. An answer that takes longer than 3 seconds, or a server that
-stopped, keeps the order of hybrid search.
+stopped, keeps the order of hybrid search. A request that the model refuses, for example because it is too long, is
+left out of that model's numbers and is not sent to it again. So the model can show fewer calls than the other methods.
 
 ## How it works
 

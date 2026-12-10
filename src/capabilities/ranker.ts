@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { LearnedGraph, LearningEngine, MeaningEngine, SemanticIndex } from '../external/adapters/semantic-search.js';
 import { bm25Ranking, type ToolRanking } from '../external/domain/tool-search.js';
 import type { CatalogEntry } from './catalog.js';
-import type { DecisionModel } from './ports/decision-model.js';
+import { type DecisionModel, DecisionRefused } from './ports/decision-model.js';
 import { rankedText } from './domain/ranked-text.js';
 
 /**
@@ -24,6 +24,8 @@ export interface Ranked {
   readonly by: RankMethod;
   /** The decision model that had the last word. */
   readonly model?: string;
+  /** The decision model that works and refused this request: the first method's order stayed. */
+  readonly refusedBy?: string;
 }
 
 export interface CatalogRanking {
@@ -110,8 +112,8 @@ export class CapabilityRanker {
       try {
         const ids = await model.order(query, best.map((id) => ({ id, text: texts.get(id) ?? id })));
         return { ids: [...ids, ...first.ids.slice(DECIDED)], by: 'decision', model: model.id };
-      } catch {
-        return first;
+      } catch (err) {
+        return err instanceof DecisionRefused ? { ...first, refusedBy: model.id } : first;
       }
     };
     return {

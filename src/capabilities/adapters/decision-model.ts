@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { z } from 'zod';
-import type { DecisionModel } from '../ports/decision-model.js';
+import { type DecisionModel, DecisionRefused } from '../ports/decision-model.js';
 
 /**
  * A decision model on this computer puts the best candidates of a search in order. It asks a server
@@ -63,11 +63,20 @@ function post(url: URL, body: string, key: string | undefined, ms: number): Prom
         if (text.length > ANSWER_MAX) req.destroy(new Error('Its answer is too long.'));
       });
       res.on('error', reject);
-      res.on('end', () => (res.statusCode === 200 ? resolve(text) : reject(new Error(res.statusCode === 404 ? 'That server can’t rank: it has no /v1/systemone. llama.cpp’s llama-server has it.' : `It answered ${res.statusCode}.`))));
+      res.on('end', () => (res.statusCode === 200 ? resolve(text) : reject(failure(res.statusCode ?? 0, text))));
     });
     req.on('error', (err: NodeJS.ErrnoException) => reject(err.name === 'TimeoutError' || err.name === 'AbortError' ? new Error(`It took longer than ${ms / 1000} seconds.`) : err.code === 'ECONNREFUSED' ? new Error('It isn’t running.') : err));
     req.end(body);
   });
+}
+
+const REFUSALS = new Set([400, 413, 422]);
+/** llama-server calls a request that doesn't fit a server error (500): only its words tell it from a broken server. */
+const TOO_LONG = /too (?:large|long)|exceed/i;
+
+function failure(status: number, text: string): Error {
+  if (status === 404) return new Error('That server can’t rank: it has no /v1/systemone. llama.cpp’s llama-server has it.');
+  return REFUSALS.has(status) || (status === 500 && TOO_LONG.test(text)) ? new DecisionRefused(`It refused the request (${status}).`) : new Error(`It answered ${status}.`);
 }
 
 function parsed(text: string): unknown {

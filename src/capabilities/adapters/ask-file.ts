@@ -27,7 +27,7 @@ const Kept = z.object({
   runtime: z.string(),
   project: z.string().optional(),
   calls: z.array(z.object({ call: z.string(), capability: z.string() })),
-  result: z.object({ compared: z.array(z.string()), candidates: z.number(), methods: z.record(z.string(), Result) }).optional(),
+  result: z.object({ compared: z.array(z.string()), candidates: z.number(), methods: z.record(z.string(), Result), refusedBy: z.string().optional() }).optional(),
 });
 const File = z.object({ v: z.literal(1), asks: z.array(Kept) });
 
@@ -73,9 +73,13 @@ export class AskFile implements AskLog {
 
   keepDecisionsOf(model: string | undefined): void {
     for (const kept of this.asks.values()) {
-      const { decision, ...methods } = kept.result?.methods ?? {};
-      if (!kept.result || !decision || decision.model === model) continue;
-      kept.result = { ...kept.result, methods };
+      if (!kept.result) continue;
+      const { refusedBy, ...result } = kept.result;
+      const { decision, ...methods } = result.methods;
+      const stale = decision !== undefined && decision.model !== model;
+      const refusal = refusedBy !== undefined && refusedBy !== model;
+      if (!stale && !refusal) continue;
+      kept.result = { ...result, ...(stale ? { methods } : {}), ...(refusedBy && !refusal ? { refusedBy } : {}) };
       this.later();
     }
   }

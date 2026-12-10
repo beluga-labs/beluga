@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AskFile } from '../src/capabilities/adapters/ask-file.js';
 import { decisionModel, onThisComputer } from '../src/capabilities/adapters/decision-model.js';
@@ -183,5 +186,108 @@ describe('picking one', () => {
     const h = await host([endpoint('ollama', s.url)]);
     expect((await pickDecisionModel(h, 'ollama/d3-lite')).error).toContain('/v1/systemone');
     expect(decisionModelView(h).picked).toBeUndefined();
+  });
+});
+
+describe('a call the model can’t answer', () => {
+  const TOO_LONG = JSON.stringify({ error: { code: 500, message: 'input (6090 tokens) is too large to process. increase the physical batch size (current batch size: 512)', type: 'server_error' } });
+  const CALLS = ['first', 'second', 'third'];
+
+  /** Three calls of yours, and a comparison whose model, server and log can be looked at. */
+  function three(url: () => string, ms = 2_000, file: string | null = null) {
+    let name = 'one';
+    const models = new Map<string, ReturnType<typeof decisionModel>>();
+    const model = () => {
+      const key = `${name}@${url()}`;
+      if (!models.has(key)) models.set(key, decisionModel(`llama/${name}`, { baseUrl: url(), model: name }, { ms }));
+      return models.get(key)!;
+    };
+    const log = new AskFile({ file, now: () => 10 });
+    for (const [i, query] of CALLS.entries()) log.put({ id: query, kind: 'owner', at: i + 1, query, runtime: 'claude', calls: [{ call: query, capability: 'mcp:x/tool_3' }] });
+    const c = new SilentComparison({
+      on: () => true,
+      log,
+      ranker: new CapabilityRanker({ semantic: () => index, failed: () => undefined, decision: model }),
+      decision: () => model().id,
+      catalog: async () => ({ entries: () => CATALOG, idsOf: (id) => [id] }),
+      past: { read: async () => undefined, forget: () => undefined },
+    });
+    closing.push(() => c.close());
+    c.follow();
+    return { c, log, pick: (next: string) => ((name = next), c.follow()), decided: () => CALLS.filter((q) => log.resultOf(q)?.methods.decision) };
+  }
+  const refusing = (status: number, body: string) => (asked: Asked, res: http.ServerResponse): void => (asked.body.state === 'first' && asked.body.model === 'one' ? void res.writeHead(status).end(body) : choose('merge')(asked, res));
+
+  it.each([
+    ['llama-server’s “too large”', 500, TOO_LONG],
+    ['a bad request', 400, '{}'],
+    ['too much at once', 413, ''],
+  ])('%s: the other calls get their result in the same pass, and it is no hit and no miss', async (_what, status, body) => {
+    const s = await server(refusing(status, body));
+    const t = three(() => s.url);
+    await t.c.run();
+    expect(t.decided()).toEqual(['second', 'third']);
+    const scores = t.c.view().scores.owner;
+    expect(scores.find((m) => m.method === 'decision')).toMatchObject({ calls: 2, top1: 1, top5: 1 });
+    expect(scores.find((m) => m.method === 'hybrid')).toMatchObject({ calls: 3 });
+  });
+
+  it('is not sent again after a restart', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'decision-'));
+    closing.push(() => rmSync(dir, { recursive: true, force: true }));
+    const s = await server(refusing(500, TOO_LONG));
+    const before = three(() => s.url, 2_000, path.join(dir, 'asks.json'));
+    await before.c.run();
+    before.c.close();
+    const after = three(() => s.url, 2_000, path.join(dir, 'asks.json'));
+    await after.c.run();
+    expect(s.asked.map((a) => a.body.state)).toEqual(CALLS);
+    expect(after.decided()).toEqual(['second', 'third']);
+  });
+
+  it('is not sent again, and another model gets it', async () => {
+    const s = await server(refusing(500, TOO_LONG));
+    const t = three(() => s.url);
+    await t.c.run();
+    await t.c.run();
+    expect(s.asked.map((a) => a.body.state)).toEqual(CALLS);
+    expect(t.log.resultOf('first')).toMatchObject({ refusedBy: 'llama/one' });
+    t.pick('two');
+    await t.c.run();
+    expect(t.decided()).toEqual(CALLS);
+    expect(s.asked.slice(3).map((a) => [a.body.model, a.body.state])).toEqual(CALLS.map((q) => ['two', q]));
+    // Back to the first: it's a change of model too.
+    t.pick('one');
+    await t.c.run();
+    expect(s.asked.slice(6).map((a) => a.body.state)).toEqual(CALLS);
+  });
+
+  it.each<[string, Parameters<typeof server>[0]]>([
+    ['over the time limit', () => undefined],
+    ['still loading its model', (_a, res) => res.writeHead(503).end('{"error":{"message":"Loading model"}}')],
+    ['broken', (_a, res) => res.writeHead(500).end('{"error":{"message":"internal error"}}')],
+  ])('a server %s stops the pass at the first call, and the next pass goes on', async (_what, down) => {
+    let up = false;
+    const s = await server((a, res) => (up ? choose('merge')(a, res) : down!(a, res)));
+    const t = three(() => s.url, 100);
+    await t.c.run();
+    expect(s.asked.map((a) => a.body.state)).toEqual(['first']);
+    expect(t.decided()).toEqual([]);
+    up = true;
+    await t.c.run();
+    expect(t.decided()).toEqual(CALLS);
+  });
+
+  it('a stopped server stops the pass too', async () => {
+    const gone = await server();
+    gone.stop();
+    let url = gone.url;
+    const t = three(() => url);
+    await t.c.run();
+    expect(t.decided()).toEqual([]);
+    expect(t.log.resultOf('first')?.refusedBy).toBeUndefined();
+    url = (await server()).url;
+    await t.c.run();
+    expect(t.decided()).toEqual(CALLS);
   });
 });

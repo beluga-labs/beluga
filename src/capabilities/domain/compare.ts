@@ -25,6 +25,8 @@ export interface AskResult {
   /** How many tools and skills were ranked. */
   readonly candidates: number;
   readonly methods: Readonly<Partial<Record<ComparedMethod, MethodResult>>>;
+  /** The decision model that won't take these words: it isn't asked again, and the ask counts for nothing there. */
+  readonly refusedBy?: string;
 }
 
 /** Each used capability's place among those that weren't: two used for one ask don't push each other down. */

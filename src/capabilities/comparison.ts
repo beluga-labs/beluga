@@ -171,7 +171,7 @@ export class SilentComparison {
     for (const ranking of new Set(rows.map((r) => r.ranking))) await ranking.settled();
     for (const row of rows) for (const method of ['semantic', 'hybrid'] as const) if (!(await this.rank(row, method, goOn))) return;
     // Its server stopped or is slow: the rest waits for the next time, not each for its own time limit.
-    for (const row of rows) if (this.lacks(row, 'decision') && !(await this.decide(row, goOn))) break;
+    for (const row of rows) if (this.lacks(row, 'decision') && this.known(row)?.refusedBy !== this.model && !(await this.decide(row, goOn))) break;
     for (const kind of ASK_KINDS) await this.rankLearning(kind, rows.filter((r) => r.ask.kind === kind), goOn);
     if (goOn()) log.flush();
   }
@@ -216,14 +216,20 @@ export class SilentComparison {
     return goOn();
   }
 
-  /** The decision model on one ask, after the method it starts from. False: it gave no answer. */
+  /** The decision model on one ask, after the method it starts from. False: it can't answer now. A refusal is of this ask only, and kept. */
   private async decide(row: Row, goOn: () => boolean): Promise<boolean> {
     const model = this.model;
     if (!goOn() || model === undefined) return false;
     await breathe();
     const started = performance.now();
     const ranked = await row.ranking.rank(row.ask.query, 'decision');
-    if (!goOn() || ranked.by !== 'decision' || ranked.model !== model || this.model !== model) return false;
+    if (!goOn() || this.model !== model) return false;
+    if (ranked.refusedBy === model) {
+      const had = this.known(row);
+      this.deps.log.settle(row.ask.id, { compared: had?.compared ?? row.used.map((u) => u.call), candidates: had?.candidates ?? row.candidates, methods: had?.methods ?? {}, refusedBy: model });
+      return true;
+    }
+    if (ranked.by !== 'decision' || ranked.model !== model) return false;
     this.keep(row, 'decision', ranked.ids, performance.now() - started, model);
     return true;
   }
@@ -278,7 +284,7 @@ export class SilentComparison {
     const compared = had?.compared ?? row.used.map((u) => u.call);
     const { ranks, above } = ranksOf(ids, compared.map((call) => row.used.find((u) => u.call === call)?.ids ?? []));
     const result: MethodResult = { ranks, above, ms: Math.round(ms * 10) / 10, ...(model ? { model } : {}) };
-    this.deps.log.settle(row.ask.id, { compared, candidates: had?.candidates ?? row.candidates, methods: { ...had?.methods, [method]: result } });
+    this.deps.log.settle(row.ask.id, { ...had, compared, candidates: had?.candidates ?? row.candidates, methods: { ...had?.methods, [method]: result } });
   }
 
   private later(ms: number): void {
