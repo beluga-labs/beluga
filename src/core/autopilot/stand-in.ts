@@ -191,7 +191,7 @@ export class AutopilotStandIn {
    * the stand-in approves it or tells the planner what to change. → whether to look again (a draft still settling).
    */
   private draft(plan: Plan): boolean {
-    if (!plan.fullAuto || plan.status !== 'draft' || plan.body || plan.movedTo || !this.deps.approvePlan) return false;
+    if (!plan.fullAuto || plan.status !== 'draft' || plan.body || plan.movedTo || plan.closedAt || !this.deps.approvePlan) return false;
     if (!plan.draft?.milestones.length) return false;
     const key = `d:${plan.id}:${plan.draftRev}`;
     if (this.done.has(key)) return false;
@@ -215,7 +215,7 @@ export class AutopilotStandIn {
     if (!plan) return;
     const { raw, trouble } = await this.decide(planPrompt(standInContext(this.deps.store.getState(), plan.home, plan), draftText(plan)), plan.home, plan);
     const now = at();
-    if (!now || now.draftRev !== rev || now.body || !this.still(now.home, () => Boolean(now.fullAuto))) return;
+    if (!now || now.draftRev !== rev || now.body || now.closedAt || !this.still(now.home, () => Boolean(now.fullAuto))) return;
     const d = readPlan(raw);
     if (d.answer.kind === 'plan' && !d.answer.approve) {
       this.deps.tell?.(now.home, `The user’s stand-in (Full Autopilot) read the draft and wants changes before approving it: ${d.answer.feedback}`);

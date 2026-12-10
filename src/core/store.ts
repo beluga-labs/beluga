@@ -408,6 +408,8 @@ export interface Prefs {
   readonly autopilotWait: number;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
+  /** A project chat's agent can turn the conversation into a plan of the chat's own, and close it (plan_open, plan_close). Off by default. */
+  readonly chatPlans: boolean;
   /** How your agents write their prose (shared/writing-style.ts): what each run is told. */
   readonly writingStyle: Settings['writingStyle'];
   /** Experimental features that are on (shared/experiments.ts), off until you turn each on. */
@@ -863,6 +865,7 @@ export const DEFAULT_PREFS: Prefs = {
   prOnReview: false,
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
+  chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
   experiments: [],
   subagents: 'full',

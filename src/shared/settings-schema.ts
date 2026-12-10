@@ -205,6 +205,8 @@ export const Settings = z.object({
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
+  /** A project chat's agent can open and close plans of the chat's own (plan_open, plan_close). Off until you turn it on. */
+  chatPlans: z.boolean().default(false),
   /** How your agents write their prose (shared/writing-style.ts, BLG-1083): Plain English until you pick another. */
   writingStyle: z.enum(WRITING_STYLES).catch(WRITING_STYLE_DEFAULT),
   /** How much of Claude's sub-agent work the chat shows. */
