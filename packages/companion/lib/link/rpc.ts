@@ -61,7 +61,7 @@ export type UiToWorklet =
    * `gen`: which open this is; the link's phases carry it back, so a late `closed` from a link
    * already replaced isn't taken for the new one's (BLG-105).
    */
-  | { readonly op: 'open'; readonly pairing: Pairing; readonly secret: DeviceSecret; readonly hello: string; readonly hints?: LinkHints; readonly gen?: number }
+  | { readonly op: 'open'; readonly pairing: Pairing; readonly secret: DeviceSecret; readonly hello: string; readonly hints?: LinkHints; readonly gen?: number; /** What the computer is called (Mac, PC, Linux): its link's errors say it. */ readonly computer?: string }
   /** One PhoneFrame, already JSON. */
   | { readonly op: 'frame'; readonly json: string }
   /** Close the stream and destroy the DHT node (no UDP, no keepalives). */
@@ -98,20 +98,47 @@ export type WorkletToUi =
   /** `base`: http://127.0.0.1:<port>/<token>, the player's URLs go under it; `error` when it couldn't start. */
   | { readonly ev: 'media'; readonly id: number; readonly base?: string; readonly error?: string };
 
-/** Newline-delimited JSON over a byte stream, both ways. */
-export function lineDecoder(onLine: (line: string) => void): (chunk: Uint8Array | string) => void {
-  let buffered = '';
+/**
+ * Newline-delimited JSON over a byte stream, both ways. Lines are cut on the newline byte and each
+ * whole line decoded as UTF-8, so a character split across chunks arrives whole. Bare (the
+ * worklet) has no TextDecoder: it passes `utf8` (b4a), or Chinese typed on the phone reached the
+ * Mac as Latin-1 mojibake.
+ */
+export function lineDecoder(onLine: (line: string) => void, utf8?: (bytes: Uint8Array) => string): (chunk: Uint8Array | string) => void {
   const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : undefined;
+  const decode = utf8 ?? ((b: Uint8Array): string => {
+    if (!decoder) throw new Error('lineDecoder: no TextDecoder here, pass utf8');
+    return decoder.decode(b);
+  });
+  let text = '';
+  let bytes: Uint8Array = new Uint8Array(0);
+  const emit = (line: string): void => void (line && onLine(line));
   return (chunk) => {
-    buffered += typeof chunk === 'string' ? chunk : decoder ? decoder.decode(chunk, { stream: true }) : String.fromCharCode(...chunk);
-    let nl = buffered.indexOf('\n');
-    while (nl >= 0) {
-      const line = buffered.slice(0, nl);
-      buffered = buffered.slice(nl + 1);
-      if (line) onLine(line);
-      nl = buffered.indexOf('\n');
+    if (typeof chunk === 'string') {
+      text += chunk;
+      let nl = text.indexOf('\n');
+      while (nl >= 0) {
+        emit(text.slice(0, nl));
+        text = text.slice(nl + 1);
+        nl = text.indexOf('\n');
+      }
+      return;
     }
+    const all = bytes.length ? concat(bytes, chunk) : chunk;
+    let start = 0;
+    for (let i = all.indexOf(10); i >= 0; i = all.indexOf(10, start)) {
+      emit(decode(all.subarray(start, i)));
+      start = i + 1;
+    }
+    bytes = all.slice(start);
   };
+}
+
+function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
 }
 
 export const encodeLine = (msg: UiToWorklet | WorkletToUi): string => `${JSON.stringify(msg)}\n`;

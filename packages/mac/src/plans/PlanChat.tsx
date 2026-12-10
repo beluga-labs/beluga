@@ -11,9 +11,11 @@ import { caretAfterDraw, useDraftChips } from "../chat/draft-chips.js";
 import { boxChats } from "../chat/chat-box.js";
 import { withChatWords } from "@beluga/shared/chat-ref.js";
 import { useSuggestions } from "../chat/Suggestions.js";
-import { suggest } from "@beluga/ui/suggest.js";
+import { caretAfter, suggest, suggestAt } from "@beluga/ui/suggest.js";
+import { useCaret } from "../chat/use-caret.js";
 import { MaxFire } from "../chat/MaxFire.js";
 import { effectsOn, fireVars } from "../chat/fire-look.js";
+import { effortIn } from "@beluga/shared/agent-picker.js";
 import m from "../chat/max.module.css";
 import { usePrefs } from "../lib/prefs.js";
 import { useAttachments } from "../chat/use-attachments.js";
@@ -98,7 +100,7 @@ export function PlanChat({
   // The box burns here as in every message box (Settings › Fire & Confetti).
   const form = useRef<HTMLFormElement>(null);
   const fire = usePrefs().maxFire;
-  const effort = useApp((st) => st.prefs.effort);
+  const effort = useApp((st) => effortIn(st, channel));
   const effects = effectsOn(fire, effort);
   const burning = effects && fire.show !== "off";
   const busy = useApp((st) => activityOf(st.log, channel).running);
@@ -133,10 +135,12 @@ export function PlanChat({
   const selfId = useApp((st) => st.selfId);
   const friends = useApp((st) => st.network.friends);
   const projects = useApp((st) => st.projects);
+  // "@" typed in the middle of the words too: what's typed up to the caret.
+  const caret = useCaret(text, box);
   const suggestions = useMemo(
     () =>
       text
-        ? suggest(text, {
+        ? suggestAt(text, caret, (head) => suggest(head, {
             peers,
             selfId,
             dirCache: {},
@@ -144,15 +148,16 @@ export function PlanChat({
             projects: projects.filter((x) => x.root),
             ...(world.entries ? { entries: world.entries } : {}),
             ...(world.tasks ? { tasks: world.tasks } : {}),
-          })
+          }))
         : [],
-    [text, world, peers, selfId, friends, projects],
+    [text, caret, world, peers, selfId, friends, projects],
   );
   const sug = useSuggestions(suggestions, text, (picked) => {
     setText(picked.value);
     requestAnimationFrame(() => {
       box.current?.focus();
-      box.current?.setSelectionRange(picked.value.length, picked.value.length);
+      const at = caretAfter(picked, picked.value);
+      box.current?.setSelectionRange(at, at);
     });
   });
   const loading = !useConversationLoaded(channel);
@@ -199,6 +204,8 @@ export function PlanChat({
   };
   /** While Claude works, your message reaches it now unless you queue it (⌥↩). */
   const send = (queue = false): void => {
+    // A long paste still being kept as a file (BLG-988): this goes once it is.
+    if (att.whenSaved(() => send(queue))) return;
     const { text: message, images, shown } = att.take(text.trim());
     if (!message) return;
     setText("");
@@ -250,7 +257,7 @@ export function PlanChat({
         ) : null}
         <span className={p.grow} />
         {wsId ? (
-          <IconButton
+          <IconButton size="small"
             icon="expand"
             label="Open the Whole Conversation"
             onClick={() =>
@@ -258,7 +265,7 @@ export function PlanChat({
             }
           />
         ) : null}
-        <IconButton icon="x" label="Hide the Conversation" onClick={onClose} />
+        <IconButton size="small" icon="x" label="Hide the Conversation" onClick={onClose} />
       </header>
       <div className={p.chatLog}>
         {/* A narrow pane: what you asked first folds to a few lines, so the conversation reads from the top; while the plan is being written, the line under it is Claude's one status. */}

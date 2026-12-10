@@ -23,6 +23,7 @@ import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { togglePanel } from '../lib/panel.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { navBack, navForward, useNavAbility } from '../lib/nav.js';
 import { panelFits } from '../lib/panel-model.js';
 import { mod } from '../lib/system.js';
@@ -32,12 +33,13 @@ import { useConversationHeader } from '../network/ConversationHeader.js';
 import { ContextNote } from '../chat/ContextMeter.js';
 import { PeopleHere } from './PeopleHere.js';
 import { ForkToMacButton } from '../dialogs/native/ForkToMacSheet.js';
-import { PrivateMark, shareWithTeamItems } from '../team/Team.js';
+import { shareWithTeamItems } from '../team/Team.js';
 import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
+import { useProjectIcon } from '../lib/projects.js';
 import { AppMenu } from './AppMenu.js';
 
 /** Room the title keeps, and the window buttons on the right (search, bell, panel). */
@@ -67,7 +69,21 @@ function useToolbarWidth(): [React.RefObject<HTMLElement | null>, number] {
 function SearchButton() {
   const actions = useActions();
   const on = useApp((st) => st.view.kind === 'search');
-  return <IconButton icon="search" label="Search" keys={shortcutKeys('find')} active={on} onClick={() => actions.run({ type: 'view', view: { kind: 'search' } })} />;
+  return <IconButton size="large" icon="search" label="Search" keys={shortcutKeys('find')} active={on} onClick={() => actions.run({ type: 'view', view: { kind: 'search' } })} />;
+}
+
+/**
+ * A project's name in the header, with its own icon small before it when it has one (no letter
+ * tile: without an icon the name reads as it always did). `crumb` is the "project ›" before a page's name.
+ */
+function ProjectName({ id, name, crumb = true }: { id: string; name: string; crumb?: boolean }) {
+  const icon = useProjectIcon(id);
+  return (
+    <span className={crumb ? s.crumb : s.name}>
+      {icon ? <img className={s.projectIcon} src={icon} alt="" draggable={false} /> : null}
+      {name}
+    </span>
+  );
 }
 
 /** Back and forward between pages, with what was open on each (⌘[ ⌘]; off with nowhere to go). */
@@ -75,8 +91,8 @@ function NavButtons() {
   const can = useNavAbility();
   return (
     <span className={s.nav} role="group" aria-label="Back and forward">
-      <IconButton icon="back" label="Go back" keys={shortcutKeys('nav-back')} disabled={!can.back} onClick={() => void navBack()} />
-      <IconButton icon="forward" label="Go forward" keys={shortcutKeys('nav-forward')} disabled={!can.forward} onClick={() => void navForward()} />
+      <IconButton size="large" icon="back" label="Go back" keys={shortcutKeys('nav-back')} disabled={!can.back} onClick={() => void navBack()} />
+      <IconButton size="large" icon="forward" label="Go forward" keys={shortcutKeys('nav-forward')} disabled={!can.forward} onClick={() => void navForward()} />
     </span>
   );
 }
@@ -87,6 +103,8 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
   // A plan's page has no panel: its chat is its right side (the plan's header shows and hides it, ⌥⌘0 too).
   // Nor do the pages that have the whole window (Tasks, a task, Sentinel): there the button isn't shown.
   const fits = panelFits(view);
+  // A phone (BLG-6): the browser has back and forward of its own, and the drawer has the menu; the title gets the room.
+  const phone = usePhoneLayout();
   // Only what every view needs: search, what's new, the panel. The terminal (⌘J) is a panel tab,
   // and everything you can do is ⌘K and the menu bar.
   return (
@@ -94,11 +112,11 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
       {prefs.sidebar ? null : (
         <span className={s.lead}>
           {/* The sidebar's menu-bar button (a browser's), beside it while the sidebar is hidden. */}
-          <AppMenu />
-          <IconButton icon="sidebar" label="Show sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: true })} />
+          {phone ? null : <AppMenu />}
+          <IconButton size="large" icon="sidebar" label="Show sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: true })} />
         </span>
       )}
-      <NavButtons />
+      {phone ? null : <NavButtons />}
       <div className={s.titles} data-tauri-drag-region>
         <div className={s.title}>
           <MachineTag />
@@ -119,7 +137,7 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
         </AtHome>
         {/* No panel here, no button for it: a button that can only say so is nothing to click. */}
         {fits ? (
-          <IconButton
+          <IconButton size="large"
             icon="panelRight"
             label={prefs.inspector ? 'Hide the panel' : 'Show the panel: changes, files, terminal, info'}
             keys={shortcutKeys('toggle-inspector')}
@@ -173,6 +191,8 @@ export function Toolbar() {
   const beluga = useBeluga();
   const { client } = beluga;
   const state = useApp(toolbarPick, sameToolbar);
+  // Drawn again when a preference it reads changes (the Chat · Terminal · Both switch follows Settings › Terminal).
+  const termView = usePrefs().termView;
   const view = state.view;
   // Continue On ▸ another computer of yours (BLG-808).
   const continueItem = useContinueOn(view.kind === 'workspace' ? state.ws : undefined);
@@ -189,7 +209,7 @@ export function Toolbar() {
           headerRef={headerRef}
           title={
             <>
-              {project?.root ? <span className={s.crumb}>{project.name}</span> : null}
+              {project?.root ? <ProjectName id={project.id} name={project.name} /> : null}
               <span className={s.name}>{sub ? agentTitle(sub.agent) : 'Sub-agent'}</span>
             </>
           }
@@ -205,7 +225,7 @@ export function Toolbar() {
     const stepW = (fold: BranchFold): number => (branch?.steps[0] ? (fold === 'all' ? shortLabel(branch.steps[0]).length * 7.4 + 42 : branch.steps[0].label.length * 7.4 + 42) + 34 : 0);
     const primaryW = (fold: BranchFold): number => (primary ? (fold === 'all' ? shortOf(primary).length * 7.4 + 48 : primary.label.length * 7.4 + 48) : 0);
     // The Chat · Terminal · Both switch (BLG-534): with its words while there's room, then its icons.
-    const switchW = getPrefs().termView && terminalCapable(client.store.getState(), ws.id) ? (width >= 1180 ? SWITCH_W : SWITCH_ICONS_W) : 0;
+    const switchW = termView && terminalCapable(client.store.getState(), ws.id) ? (width >= 1180 ? SWITCH_W : SWITCH_ICONS_W) : 0;
     const fixedAt = (fold: BranchFold): number => TITLE_MIN + NAV_W + RIGHT_FIXED + switchW + pillW(fold) + stepW(fold) + primaryW(fold) + 34;
     const fold = FOLDS.find((f) => fixedAt(f) <= width) ?? 'all';
     const fit = Math.max(0, Math.min(icons.length, Math.floor((width - fixedAt(fold)) / 30)));
@@ -231,7 +251,7 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            {project?.root ? <span className={s.crumb}>{project.name}</span> : null}
+            {project?.root ? <ProjectName id={project.id} name={project.name} /> : null}
             <span className={s.name}>{ws.name}</span>
             {branch ? (
               <span className={s.branchPill}>
@@ -256,7 +276,7 @@ export function Toolbar() {
                 <span className={s.ellipsis}>{ws.branch}</span>
               </span>
             ) : ws.kind === 'chat' ? (
-              <span className={s.meta}>{ws.askOnly ? (planForHome(state.plans, `ws:${ws.id}`) ? 'The plan’s conversation · main folder' : 'Questions only · main folder') : 'Agent chat'}</span>
+              <span className={s.meta}>{ws.turn ? (ws.turnAt === 'holding' ? `Has the main folder · ${ws.turn.branch}` : 'Waiting for the main folder') : ws.askOnly ? (planForHome(state.plans, `ws:${ws.id}`) ? 'The plan’s conversation · main folder' : 'Questions only · main folder') : 'Agent chat'}</span>
             ) : null}
             {pr && !branch ? (
               <span className={cx(s.meta, s.metaPr, pr.state === 'MERGED' && s.metaMerged)} title={describePr(pr)} data-pr-state={pr.state}>
@@ -269,19 +289,18 @@ export function Toolbar() {
         center={switchW ? <ConvoSwitch wsId={ws.id} iconOnly={switchW === SWITCH_ICONS_W} /> : undefined}
         right={
           <>
-            {/* Friends you shared it with over the network, each with how they're doing (or that only you see it). */}
-            <PrivateMark wsId={ws.id} projectId={project?.id} />
+            {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {branch ? <BranchControl wsId={ws.id} branch={branch} fold={fold} /> : null}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}
-            {ws.askOnly && !planForHome(state.plans, `ws:${ws.id}`) ? (
+            {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
               <span className={s.primaryWrap}>
                 <ContinueButton wsId={ws.id} className={s.primary} />
               </span>
             ) : primary ? (
               <Tip label={fold === 'all' ? `${primary.label}: ${primary.hint}` : primary.hint} keys={primary.keys}>
                 <span className={s.primaryWrap}>
-                  <Button variant={primary.action === 'merge' ? 'merge' : 'primary'} icon={primary.icon} aria-label={fold === 'all' ? primary.label : undefined} className={cx(s.primary, primary.tone === 'error' && s.primaryError)} aria-disabled={primary.disabled} data-tool={primary.action} data-tool-ws={ws.id} onClick={() => run(primary)}>
+                  <Button size="large" variant={primary.action === 'merge' ? 'merge' : 'primary'} icon={primary.icon} aria-label={fold === 'all' ? primary.label : undefined} className={cx(s.primary, primary.tone === 'error' && s.primaryError)} aria-disabled={primary.disabled} data-tool={primary.action} data-tool-ws={ws.id} onClick={() => run(primary)}>
                     {fold === 'all' ? shortOf(primary) : primary.label}
                   </Button>
                 </span>
@@ -289,11 +308,11 @@ export function Toolbar() {
             ) : null}
             <span className={s.tools} role="group" aria-label="Workspace actions">
               {icons.slice(0, fit).map((a) => (
-                <IconButton key={a.id} icon={a.icon} label={a.disabled ? `${a.label}: ${a.hint}` : (a.tip ?? `${a.label} · ${a.hint}`)} keys={a.keys} aria-disabled={a.disabled} data-tool={a.action} data-tool-ws={ws.id} className={cx(a.disabled && s.off, a.tone === 'error' && s.toolError)} onClick={() => run(a)} />
+                <IconButton size="large" key={a.id} icon={a.icon} label={a.disabled ? `${a.label}: ${a.hint}` : (a.tip ?? `${a.label} · ${a.hint}`)} keys={a.keys} aria-disabled={a.disabled} data-tool={a.action} data-tool-ws={ws.id} className={cx(a.disabled && s.off, a.tone === 'error' && s.toolError)} onClick={() => run(a)} />
               ))}
               {overflow.length || teamItems.length || continueItem || linkItems.length ? (
                 <ActionsDropdown items={[...menu.map(({ a, separate }) => ({ label: a.label, icon: a.icon, hint: a.disabled ? a.hint : undefined, keys: a.keys, disabled: a.disabled, danger: a.danger, separate, onSelect: () => requestAnimationFrame(() => run(a)) })), ...teamItems, ...(continueItem ? [continueItem] : []), ...linkItems]}>
-                  <IconButton icon="more" label="More for this workspace" data-tool="more" data-tool-ws={ws.id} />
+                  <IconButton size="large" icon="more" label="More for this workspace" data-tool="more" data-tool-ws={ws.id} />
                 </ActionsDropdown>
               ) : null}
             </span>
@@ -323,7 +342,7 @@ export function Toolbar() {
         // A friend's plain chat has no project folder: no Files, no Diff (its Scratch is in the panel).
         center={
           w?.chat ? undefined : (
-            <Segmented
+            <Segmented size="large"
               label="Views"
               value={view.tab === 'terminal' ? 'files' : view.tab}
               onChange={(tab) => actions.run({ type: 'open_shared', owner: view.owner, id: view.id, tab })}
@@ -339,7 +358,7 @@ export function Toolbar() {
           <>
             <ForkToMacButton owner={view.owner} wsId={view.id} />
             <PeopleHere wsId={view.id} />
-            <IconButton icon="people" label={`About ${w?.name ?? 'this workspace'}: who's here, leave`} onClick={() => ui.openMenu({ kind: 'shared', owner: view.owner, id: view.id })} />
+            <IconButton size="large" icon="people" label={`About ${w?.name ?? 'this workspace'}: who's here, leave`} onClick={() => ui.openMenu({ kind: 'shared', owner: view.owner, id: view.id })} />
           </>
         }
       />
@@ -366,7 +385,7 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            {project ? <span className={s.crumb}>{project.name}</span> : null}
+            {project ? <ProjectName id={project.id} name={project.name} /> : null}
             <span className={s.name}>{worktree ? 'New Worktree' : 'New Chat'}</span>
           </>
         }
@@ -389,7 +408,7 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>{project?.name ?? (item ? ASSISTANT_TITLE : 'Sentinel')}</span>
+            {project ? <ProjectName id={project.id} name={project.name} /> : <span className={s.crumb}>{item ? ASSISTANT_TITLE : 'Sentinel'}</span>}
             <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Sentinel'} · Run` : (item?.name ?? 'Sentinel')}</span>
           </>
         }
@@ -417,7 +436,7 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>{project?.name ?? 'Actions'}</span>
+            {project ? <ProjectName id={project.id} name={project.name} /> : <span className={s.crumb}>Actions</span>}
             <span className={s.name}>Workflow Run</span>
           </>
         }
@@ -432,7 +451,7 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>{project?.name ?? 'Issues'}</span>
+            {project ? <ProjectName id={project.id} name={project.name} /> : <span className={s.crumb}>Issues</span>}
             <span className={s.name}>Issue #{view.number}</span>
           </>
         }
@@ -450,7 +469,7 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>{project?.name ?? 'Plans'}</span>
+            {project ? <ProjectName id={project.id} name={project.name} /> : <span className={s.crumb}>Plans</span>}
             <span className={s.name}>Plan</span>
           </>
         }
@@ -467,7 +486,7 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>{project?.name ?? 'Tasks'}</span>
+            {project ? <ProjectName id={project.id} name={project.name} /> : <span className={s.crumb}>Tasks</span>}
             <span className={s.name}>{issue?.key ?? 'Task'}</span>
           </>
         }
@@ -484,7 +503,7 @@ export function Toolbar() {
           headerRef={headerRef}
           title={
             <>
-              {project ? <span className={s.crumb}>{project.name}</span> : null}
+              {project ? <ProjectName id={project.id} name={project.name} /> : null}
               <span className={s.name}>History</span>
             </>
           }
@@ -492,7 +511,7 @@ export function Toolbar() {
         />
       );
     }
-    return <Shell headerRef={headerRef} title={project?.name ?? 'Project'} subtitle={<span className={s.meta}>Work happens in worktrees · the main folder is for questions</span>} />;
+    return <Shell headerRef={headerRef} title={project ? <ProjectName id={project.id} name={project.name} crumb={false} /> : 'Project'} subtitle={<span className={s.meta}>{project?.scripts?.copy?.mode === 'turns' ? 'Tasks take turns in the main folder, one at a time' : 'Work happens in worktrees · the main folder is for questions'}</span>} />;
   }
 
   return <Shell headerRef={headerRef} title={TITLES[view.kind] ?? 'Beluga'} />;

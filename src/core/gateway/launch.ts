@@ -69,10 +69,11 @@ export function approvals(session: Pick<Session, 'host' | 'store'>): (kind: 'req
   return (kind, title, detail, peer, task, opts = {}) => {
     const before = new Set(session.store.getState().approvals.map((a) => a.id));
     // A request from a chat points at that chat (its card is there); the rest at the room as before.
-    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}) });
+    let expired = false;
+    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}), onExpired: () => (expired = true) });
     // ask() shows its card right away: find it, so it can be withdrawn.
     const id = session.store.getState().approvals.find((a) => !before.has(a.id))?.id;
-    return { answer, withdraw: () => void (id && session.host.answerApproval('no', id)) };
+    return { answer, withdraw: () => void (id && session.host.answerApproval('no', id)), expired: () => expired };
   };
 }
 
@@ -118,7 +119,7 @@ export function launchGateway(host: GatewayHost): () => void {
       session.runFor(session.selfId, channel, prompt);
     },
     projectRoot: (name) => projects().find((p) => p.name === name)?.root,
-    board: (project, friend) => boardOf(session)?.forFriendIn(project, friend),
+    board: (project, friend, chat) => boardOf(session)?.forFriendIn(project, friend, chat),
     projects: () => (store.getState().prefs.friendWorktrees === 'ask' ? projects().map((p) => p.name) : []),
     // From disk each time: your Always On taking your network, or this Mac standing in, writes it (BLG-848).
     loadNote: () => (host.demo ? note : (loadSettings().askMeFor ?? '')),

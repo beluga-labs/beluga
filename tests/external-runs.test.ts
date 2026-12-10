@@ -70,6 +70,24 @@ function fixture(level: TrustLevel | undefined, opts: { selfApproval?: 'ask' | '
   return { h, store, inputs, grant, started, card, status, owned };
 }
 
+describe('MCP Apps shown (appsShown): the runs whose apps you watch', () => {
+  it('is set on a run you sent yourself', async () => {
+    const f = fixture(undefined);
+    f.h.runFor(ME, 'ws:w1', 'work');
+    await waitFor(() => f.inputs.length > 0);
+    expect(f.inputs[0]).toMatchObject({ ownerMcp: true, appsShown: true });
+  });
+
+  it('is not set on a Sentinel run: its report is what anyone reads', async () => {
+    const f = fixture(undefined);
+    f.owned.sentinel.mockReturnValue({ tools: {}, brief: 'watch', inRun: true });
+    f.h.runFor(ME, 'ws:w1', 'work');
+    await waitFor(() => f.inputs.length > 0);
+    expect(f.inputs[0]?.ownerMcp).toBe(true);
+    expect(f.inputs[0]?.appsShown).toBeUndefined();
+  });
+});
+
 describe('a run an external agent starts', () => {
   it('counts among its running channels until it stops', async () => {
     const f = fixture('trusted');
@@ -90,6 +108,8 @@ describe('a run an external agent starts', () => {
     expect(input.ownerMcp).toBe(true);
     expect(input.env?.TOKEN).toBe('mine');
     expect(input.viaAgent).toBe(false);
+    // It reads only the answer: its MCP servers aren't told an app shows the rest.
+    expect(input.appsShown).toBeUndefined();
     for (const own of Object.values(f.owned)) expect(own).toHaveBeenCalled();
     expect(f.status()).toMatchObject({ requester: ME, requesterName: 'GrokBot' });
     expect(f.h.viaIn('ws:w1')).toMatchObject({ name: 'GrokBot' });
@@ -373,7 +393,7 @@ describe('level ask needs a runtime that asks before each step', () => {
       toast: () => undefined,
       runsAgent: () => true,
       host: { externalLevel: () => level, runExternal: () => 'started', runningIn: () => false, mayRestartExternal: () => true },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => chatAgent, newChat, startWorktree, refresh: async () => undefined, manager: { setStartedBy: () => undefined, setAgent: () => undefined, setModel: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => chatAgent, newChat, startWorktree, refresh: async () => undefined, manager: { find: (id: string) => ({ id }), setStartedBy: () => undefined, setAgent: () => undefined, setModel: () => undefined } },
     } as unknown as Session;
     return { control: sessionControl(session), sendChat, newChat, startWorktree };
   };
@@ -407,8 +427,31 @@ describe('level ask needs a runtime that asks before each step', () => {
     await expect(control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).rejects.toMatchObject({ denial: 'level_denied' });
   });
 
+  it('refuses a runtime with neither a gate nor a sandbox below Full, and takes it at Full', async () => {
+    const agy = { runtime: 'antigravity', label: 'Antigravity' };
+    const p = port('trusted', agy, agy);
+    await expect(p.control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).rejects.toMatchObject({ denial: 'level_denied', message: expect.stringContaining('reads files without asking') });
+    await expect(p.control.launch({ by, projectId: 'p', message: 'm', strategy: 'root', runtime: 'antigravity' })).rejects.toMatchObject({ denial: 'level_denied' });
+    expect(p.sendChat).not.toHaveBeenCalled();
+    expect(p.newChat).not.toHaveBeenCalled();
+    const full = port('full', agy, agy);
+    await expect(full.control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
+  });
+
+  it('beluga_capabilities marks an unconfined runtime unavailable below Full', async () => {
+    const reads = { projects: () => [], runtimes: async () => [{ id: 'claude', ready: true, asksEachStep: true, models: [] }, { id: 'codex', ready: true, asksEachStep: false, confined: true, models: [] }, { id: 'antigravity', ready: true, asksEachStep: false, confined: false, models: [] }] } as unknown as ChatRead;
+    const caps = readTools(reads).find((t) => t.name === 'beluga_capabilities')!;
+    const grant = (level: Grant['level']): Grant => ({ id: 'g', name: 'GrokBot', clientId: 'c', redirectHost: 'h', route: 'local', level, projects: [], chats: { dms: false, groups: false }, createdAt: 0, expiresAt: 1, lastSeen: 0 });
+    const at = (await caps.run({}, grant('trusted'))) as { runtimes: Array<{ id: string; available: boolean; why?: string; confined?: boolean }> };
+    expect(at.runtimes.map((r) => [r.id, r.available])).toEqual([['claude', true], ['codex', true], ['antigravity', false]]);
+    expect(at.runtimes.find((r) => r.id === 'antigravity')?.why).toContain('reads files without asking');
+    expect(at.runtimes.some((r) => 'confined' in r)).toBe(false);
+    const full = (await caps.run({}, grant('full'))) as { runtimes: Array<{ available: boolean }> };
+    expect(full.runtimes.every((r) => r.available)).toBe(true);
+  });
+
   it('beluga_capabilities marks Codex as unavailable at ask', async () => {
-    const reads = { projects: () => [], runtimes: async () => [{ id: 'claude', ready: true, asksEachStep: true, models: [] }, { id: 'codex', ready: true, asksEachStep: false, models: [] }] } as unknown as ChatRead;
+    const reads = { projects: () => [], runtimes: async () => [{ id: 'claude', ready: true, asksEachStep: true, models: [] }, { id: 'codex', ready: true, asksEachStep: false, confined: true, models: [] }] } as unknown as ChatRead;
     const caps = readTools(reads).find((t) => t.name === 'beluga_capabilities')!;
     const grant = (level: Grant['level']): Grant => ({ id: 'g', name: 'GrokBot', clientId: 'c', redirectHost: 'h', route: 'local', level, projects: [], chats: { dms: false, groups: false }, createdAt: 0, expiresAt: 1, lastSeen: 0 });
     const at = (await caps.run({}, grant('ask'))) as { runtimes: Array<{ id: string; available: boolean; why?: string }> };

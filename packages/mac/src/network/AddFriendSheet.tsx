@@ -6,6 +6,7 @@ import { inApp } from '../lib/boot.js';
 import { copyText } from '../lib/copy.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { Sheet, useFlash } from '../dialogs/native/parts.js';
+import { FindFriends } from './FindFriends.js';
 import { QrCode } from './QrCode.js';
 import { acceptError, expiryLabel, findInvitation, openFriendInvitation, timeLeft } from './net-model.js';
 import { closeNet } from './net-sheets.js';
@@ -282,7 +283,8 @@ function AcceptHalf({ preset, group }: { preset?: string; group?: boolean }) {
 
 /**
  * Add a Friend: invite someone (a code, a link and a QR code to send) beside using someone
- * else's. A beluga://add link opens it with the invitation filled in, ready to accept.
+ * else's, and below, find friends of your friends by name (BLG-1042). A beluga://add link opens
+ * it with the invitation filled in, ready to accept.
  */
 export function AddFriendSheet({ accept }: { accept?: string }) {
   return (
@@ -305,6 +307,7 @@ export function AddFriendSheet({ accept }: { accept?: string }) {
         <InviteHalf />
         <AcceptHalf {...(accept ? { preset: accept } : {})} />
       </div>
+      <FindFriends />
     </Sheet>
   );
 }

@@ -1,9 +1,13 @@
 name: Desktop app on Linux and Windows
 
-# Every pull request: the native shell compiles, passes clippy and its tests on Linux and Windows
-# (macOS is mac.yml). Placeholders stand in for the bundled daemon and Node.
+# A pull request that changes the native shell: it compiles, passes clippy and its tests on Linux
+# and Windows (macOS is mac.yml). Placeholders stand in for the bundled daemon and Node. A PR that
+# doesn't touch src-tauri can't break it, so it doesn't run (the release builds it anyway).
 on:
   pull_request:
+    paths:
+      - packages/mac/src-tauri/**
+      - .github/workflows/desktop.yml
   workflow_dispatch:
 
 concurrency:

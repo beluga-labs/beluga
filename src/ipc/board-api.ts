@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentRef } from '../protocol.js';
 import { LABEL_COLORS, LABEL_ICONS } from '../core/board/labels.js';
-import { BRIEF_SECTIONS, ISSUE_STATUSES, MAX_PROJECT_CONTEXT, PRIORITIES, SYNC_PROVIDERS, personOf } from '../core/board/model.js';
+import { BRIEF_SECTIONS, ISSUE_STATUSES, MAX_PROJECT_CONTEXT, MAX_STAGES, MAX_STAGE_NAME, PRIORITIES, SYNC_PROVIDERS, personOf } from '../core/board/model.js';
 
 /**
  * Tasks (the board) in the API (see api.ts): the Mac app's Tasks view and task pages. You act
@@ -22,7 +22,8 @@ const assignee = z.union([z.object({ kind: z.literal('person'), id: peer, name: 
 const labels = z.array(z.string().min(1).max(32)).max(12);
 const provider = z.enum(SYNC_PROVIDERS);
 // The core checks the key's exact shape and says what's wrong.
-const trackerKey = z.string().trim().min(1).max(400);
+// A Linear key, or Jira's site, email and token a line each (tracker-keys.ts).
+const trackerKey = z.string().trim().min(1).max(1200);
 
 export const BOARD_API = {
   // A new task (a sub-task with parent) → the task. With describe instead of a title, your Claude
@@ -37,6 +38,8 @@ export const BOARD_API = {
         title: z.string().min(1).max(200).optional(),
         describe: z.string().min(1).max(8000).optional(),
         status: status.optional(),
+        // A stage of the board's pipeline on that status (a column's +); left out: the status's first.
+        stage: z.string().min(1).max(40).optional(),
         priority: priority.optional(),
         assignee: assignee.optional(),
         labels: labels.optional(),
@@ -49,6 +52,8 @@ export const BOARD_API = {
         agent: AgentRef.optional(),
         // Only you see it (BLG-501). Left out: private when the description asks for it ("just for me").
         private: z.boolean().optional(),
+        // Start with your agent: every task it makes gets a worktree with your agent on it; answers at once, a start that fails is a toast.
+        start: z.boolean().optional(),
       }).refine((t) => Boolean(t.title?.trim() || t.describe?.trim()), 'A task needs a title or a description'),
     ]),
   },
@@ -72,7 +77,8 @@ export const BOARD_API = {
   // Only you see it (true), or the team does again (false): its sub-tasks go with it (BLG-501).
   'board.setPrivate': { args: z.tuple([ref, z.boolean()]) },
   // Drop a task in a status, between two others (their keys or ids).
-  'board.move': { args: z.tuple([ref, status, z.object({ before: ref.optional(), after: ref.optional() }).optional()]) },
+  // To a stage of its board's pipeline (its id) or a status (that status's first stage), between two others.
+  'board.move': { args: z.tuple([ref, z.string().min(1).max(40), z.object({ before: ref.optional(), after: ref.optional() }).optional()]) },
   // Write one section of a task's brief (the old text is kept as a revision).
   'board.editBrief': { args: z.tuple([ref, z.enum(BRIEF_SECTIONS), z.string().max(20_000), z.string().max(200).optional()]) },
   'board.restoreRevision': { args: z.tuple([ref, z.string().min(1).max(40)]) },
@@ -87,7 +93,7 @@ export const BOARD_API = {
   'board.setAgent': { args: z.tuple([ref, AgentRef.nullish()]) },
   // Start a worktree for a task (and open it); with claude, your agent starts on it there → the workspace id.
   // `agent`: this start only, instead of the task's own agent (or your default).
-  'board.start': { args: z.tuple([ref, z.object({ claude: z.boolean().optional(), base: z.string().min(1).max(200).optional(), agent: AgentRef.optional() }).optional()]) },
+  'board.start': { args: z.tuple([ref, z.object({ claude: z.boolean().optional(), base: z.string().min(1).max(200).optional(), agent: AgentRef.optional(), mode: z.enum(['plan', 'tasks']).optional() }).optional()]) },
   // The Archive: one finished task (and its finished sub-tasks), or every Done one (in a project); back out; deleted for good.
   'board.archive': { args: z.tuple([ref]) },
   'board.archiveDone': { args: z.tuple([projectId.optional()]) },
@@ -110,7 +116,9 @@ export const BOARD_API = {
   'board.removeLabel': { args: z.tuple([projectId, z.string().min(1).max(32)]) },
   // What the project is about, for Claude writing its tasks (empty: none); shared with its teammates (BLG-298).
   'board.setContext': { args: z.tuple([projectId, z.string().max(MAX_PROJECT_CONTEXT)]) },
-  // Sync with another tracker (Linear), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
+  // A board's own pipeline: its stages in order, each a name on a status (empty: the built-in one) → the stages. Not on a synced board.
+  'board.setPipeline': { args: z.tuple([boardId, z.array(z.object({ id: z.string().min(1).max(40).optional(), name: z.string().min(1).max(MAX_STAGE_NAME), status })).max(MAX_STAGES)]) },
+  // Sync with another tracker (Linear, Jira), per project. Check a key → { ok: true, workspace?, teams } or { ok: false, error }.
   'board.syncTeams': { args: z.tuple([provider, trackerKey]) },
   // Link a project to a team (the key stays on this computer) and sync now → { ok: true, team } or { ok: false, error }.
   'board.syncConnect': { args: z.tuple([projectId, z.object({ provider, key: trackerKey, teamId: z.string().min(1).max(200), auto: z.boolean().optional(), pushExisting: z.boolean().optional() })]) },

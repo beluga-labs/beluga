@@ -29,7 +29,39 @@ export interface Suggestion {
   readonly kind?: SuggestionKind;
   /** An agent's tag ("@bob:codex", BLG-520): its mark, drawn instead of the kind's icon. */
   readonly mark?: AgentMark;
+  /** Where the caret goes in `value` once picked (unset: the end); see suggestAt and caretAfter. */
+  readonly caret?: number;
 }
+
+/**
+ * Where a box's caret is, for its suggestions: undefined is the end (or not known), a number a
+ * place in the words being typed at, false a place the caret was moved to (nothing is offered there).
+ */
+export type CaretAt = number | undefined | false;
+
+/**
+ * Suggestions for what's typed up to the caret: `list` as ever at the end; in the middle of the
+ * words only an "@…" that ends at the caret (a space or line after it). Picking one fills it in
+ * there and keeps the words after it.
+ */
+export function suggestAt<T extends Suggestion>(buffer: string, caret: CaretAt, list: (head: string) => readonly T[]): T[] {
+  if (caret === undefined || (caret !== false && caret >= buffer.length)) return [...list(buffer)];
+  if (caret === false) return [];
+  const head = buffer.slice(0, caret);
+  const after = buffer.slice(caret);
+  if (head.startsWith('/') || !/^\s/.test(after) || typedMention(head) === undefined) return [];
+  return list(head)
+    .filter((s) => s.enter === 'complete' && s.value.startsWith(head.slice(0, head.lastIndexOf('@'))))
+    .map((s) => {
+      // Its own space, and one already there: one is enough, the caret after it.
+      const both = s.value.endsWith(' ') && after.startsWith(' ');
+      const filled = both ? s.value.slice(0, -1) : s.value;
+      return { ...s, value: filled + after, caret: filled.length + (both ? 1 : 0) };
+    });
+}
+
+/** Where the caret goes once `sug` is picked and the box wrote it as `written` (shorter, for a chat's chip): before the same words after it. */
+export const caretAfter = (sug: Suggestion, written: string): number => written.length - (sug.value.length - (sug.caret ?? sug.value.length));
 
 export interface SuggestContext {
   readonly peers: readonly PeerInfo[];
@@ -250,13 +282,13 @@ function mentionSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
       .filter((p) => p.agent && p.peerId !== ctx.selfId && notOwner(p.name))
       .map((p) => ({ label: `@claude:${p.name}`, hint: `ask ${agentLabel(defaultAgentOf(p), p.name, false)} (on their machine)`, kind: 'claude' as const })),
     ...(ctx.peers.length > 1 ? [{ label: '@claudes', hint: 'ask every agent in the room', kind: 'claude' as const }] : []),
-    // Each friend twice: their Claude ("@claude:ata", asked on their Mac) and the person ("@ata", told you mentioned them).
+    // Each friend twice: their Claude ("@claude:ata", asked on their Mac) and the person ("@ata", only named: nobody messages them).
     ...(ctx.friends ?? [])
       .filter((f) => friendMention(f.name).length > 1 && notOwner(f.name) && !ctx.peers.some((p) => p.agent && p.peerId !== ctx.selfId && p.name.toLowerCase() === f.name.toLowerCase()))
       .map((f) => ({ label: `@claude:${friendMention(f.name).slice(1)}`, hint: `ask ${f.name}'s agent, on their computer${f.online ? '' : ' (offline: it goes when they’re back)'}`, kind: 'claude' as const, name: friendMention(f.name) })),
     ...(ctx.friends ?? [])
       .filter((f) => friendMention(f.name).length > 1)
-      .map((f) => ({ label: friendMention(f.name), hint: `${f.name}, the person: they're told you mentioned them`, kind: 'person' as const })),
+      .map((f) => ({ label: friendMention(f.name), hint: `${f.name}, the person: only named, not messaged`, kind: 'person' as const })),
     ...(ctx.projects ?? []).map((p) => ({ label: `@${p.name}`, hint: 'a project', kind: 'project' as const })),
     // Only at the start: "@add-auth …" sends the whole message to that workspace's Claude.
     ...(before.trim() ? [] : (ctx.workspaces ?? []).map((w) => ({ ...w, kind: 'workspace' as const }))),
@@ -276,7 +308,7 @@ function mentionSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
   const paths = pathMentions(typed, ctx)
     .filter((o) => !seen.has(o.label.toLowerCase()))
     .map((o) => ({ label: o.label, hint: o.hint, value: `${before}${o.label}${o.folder ? '' : ' '}`, enter: 'complete' as const, kind: o.folder ? ('folder' as const) : ('file' as const) }));
-  return [...keyMentions(typed, before, ctx), ...named, ...tasks, ...chatMentions(typed, before, ctx), ...paths, ...elsewhere];
+  return [...keyMentions(typed, before, ctx), ...named, ...tasks, ...chatMentions(typed, before, ctx.chats), ...paths, ...elsewhere];
 }
 
 /** This chat's keys a typed "@…" may mean (a lone @ lists them all, "@open" finds OPENAI_API_KEY): first, as you're likely to want one. */
@@ -289,9 +321,12 @@ function keyMentions(typed: string, before: string, ctx: SuggestContext): Sugges
 }
 const MAX_KEY_SUGGESTIONS = 4;
 
-/** The chats a typed "@…" may mean, best first (as tasks: a word of the title, nothing for a lone @). */
-function chatMentions(typed: string, before: string, ctx: SuggestContext): Suggestion[] {
-  return (ctx.chats ?? [])
+/**
+ * The chats a typed "@…" may mean, best first (as tasks: a word of the title, nothing for a lone @).
+ * Also a friends' conversation's box (network/chat-model.ts).
+ */
+export function chatMentions(typed: string, before: string, chats: SuggestContext['chats']): Suggestion[] {
+  return (chats ?? [])
     .flatMap((c) => {
       const rank = titleRank(typed, c.title);
       const ref = parseChatRef(c.ref);

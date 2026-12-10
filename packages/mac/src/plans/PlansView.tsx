@@ -37,6 +37,7 @@ export function PlansView() {
   const project = projectToShow(board, projects, view.kind === 'plans' ? view.projectId : undefined, prefs.project);
   const here = projects.find((x) => x.id === project);
   const plans = plansOf(state, project);
+  const shared = useApp((s) => s.team.plans.some((x) => x.projectId === project));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -53,7 +54,8 @@ export function PlansView() {
   }, [project]);
 
   if (!state.enabled) return <Empty icon="flag" title="Plans need the Beluga app" detail="Open the Beluga app to plan big work with your agent." />;
-  if (!here) return <NoProjects icon="flag" detail="Plans belong to a project. Add one to plan its work here." />;
+  // No project yet: add one, or plan without one (BLG-37: Beluga makes the plan a folder of its own).
+  if (!here) return <NoProjects icon="flag" detail="Add a project to plan its work here, or start a plan with no project: Beluga makes it a new folder of its own." also={{ label: 'New Plan', onClick: () => openSheet({ kind: 'new_plan' }) }} />;
   return (
     <div className={p.list}>
       <div className={p.listBar}>
@@ -69,36 +71,46 @@ export function PlansView() {
         </PickMenu>
         <span className={p.grow} />
         <ActionsDropdown items={[{ label: 'Planning Style…', onSelect: () => openSheet({ kind: 'plan_style' }) }]}>
-          <IconButton icon="more" label="Plans Options" />
+          <IconButton size="small" icon="more" label="Plans Options" />
         </ActionsDropdown>
         <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'new_plan', projectId: here.id })} title={`New Plan${shortcutKeys('page-new') ? ` (${shortcutKeys('page-new')})` : ''}`}>
           New Plan
         </Button>
       </div>
-      {plans.length ? (
-        <ul className={p.rows} aria-label="Plans">
-          {plans.map((plan) => (
-            <PlanRow key={plan.id} plan={plan} />
-          ))}
-        </ul>
-      ) : (
-        <Empty
-          icon="flag"
-          mark={<ProjectIcon id={here.id} name={here.name} size={28} />}
-          title={`No plans in ${here.name} yet`}
-          detail="Say what you want built. Your agent reads the code and cuts it into milestones and tasks that run side by side, each with what proves it’s done. You talk it through; nothing reaches the board until you approve."
-          action={
-            <EmptyActions>
-              <Button variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_plan', projectId: here.id })}>
-                {`Plan in ${here.name}`}
-              </Button>
-            </EmptyActions>
-          }
-        />
-      )}
-      <SharedPlansList projectId={here.id} />
-      {/* The same project's plans on your computers (BLG-785). */}
-      <RemotePlans project={here.name} />
+      <div className={v.body}>
+        {plans.length ? (
+          <ul className={p.rows} aria-label="Plans">
+            {plans.map((plan) => (
+              <PlanRow key={plan.id} plan={plan} />
+            ))}
+          </ul>
+        ) : shared ? (
+          // Teammates' plans are here: a short line instead of the big empty state, so theirs sit up top.
+          <div className={v.noneYet}>
+            <span>No plans of yours in {here.name} yet.</span>
+            <Button size="small" icon="plus" onClick={() => openSheet({ kind: 'new_plan', projectId: here.id })}>
+              New Plan
+            </Button>
+          </div>
+        ) : (
+          <Empty
+            icon="flag"
+            mark={<ProjectIcon id={here.id} name={here.name} size={28} />}
+            title={`No plans in ${here.name} yet`}
+            detail="Say what you want built. Your agent reads the code and cuts it into milestones and tasks that run side by side, each with what proves it’s done. You talk it through; nothing reaches the board until you approve."
+            action={
+              <EmptyActions>
+                <Button size="small" variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_plan', projectId: here.id })}>
+                  {`Plan in ${here.name}`}
+                </Button>
+              </EmptyActions>
+            }
+          />
+        )}
+        <SharedPlansList projectId={here.id} />
+        {/* The same project's plans on your computers (BLG-785). */}
+        <RemotePlans project={here.name} />
+      </div>
     </div>
   );
 }

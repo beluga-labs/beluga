@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
-import { mentionDir, peopleSuggestions, suggest, type Suggestion } from '@beluga/ui/suggest.js';
+import { caretAfter, mentionDir, peopleSuggestions, suggest, suggestAt, type Suggestion } from '@beluga/ui/suggest.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -9,6 +9,9 @@ import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { handleInvite } from '../lib/invite-command.js';
 import { MAX_LISTED, SuggestionBody, sectionOf } from './Suggestions.js';
+import { caretOnDraw, useCaret } from './use-caret.js';
+import { useSkills } from './use-skills.js';
+import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import s from './composer.module.css';
 
 /**
@@ -16,21 +19,25 @@ import s from './composer.module.css';
  * commands, people, projects, and with `filesOf` a folder's files for "@src/au". Returns the
  * list to draw (above the box) and a key handler that says whether it took the key.
  * With `people`, "@" offers only them (New Task: who the words are about), and nothing else.
+ * With `skillsIn`, "/" also offers Claude's skills and custom commands from that folder.
  */
 export function useBoxSuggestions({
   text,
   setText,
   filesOf,
   people,
+  skillsIn,
   className,
 }: {
   text: string;
   setText: (text: string) => void;
   filesOf?: string | undefined;
   people?: ReadonlyArray<{ readonly name: string; readonly hint: string }>;
+  /** The folder whose Claude skills "/" offers (the project home: its main folder). */
+  skillsIn?: string | undefined;
   /** Where the list sits, when not above the box. */
   className?: string;
-}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean } {
+}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean; commands: readonly string[] } {
   const api = useApi();
   const { client, ui } = useBeluga();
   const actions = useActions();
@@ -39,7 +46,12 @@ export function useBoxSuggestions({
   const [selected, setSelected] = useState(0);
   const [hidden, setHidden] = useState(false);
   const share = filesOf ? shareNameOf(filesOf) : undefined;
-  const atDir = share ? mentionDir(text) : undefined;
+  // "@" typed in the middle of the words too: what's typed up to the caret.
+  const caret = useCaret(text);
+  const skills = useSkills(skillsIn ? 'draft' : '', Boolean(skillsIn) && text.startsWith('/') && !text.includes(' '), skillsIn);
+  // What a picked "/name " may be, for its chip in the box (BLG-1187).
+  const commands = useMemo(() => (people ? [] : [...BELUGA_COMMAND_NAMES, ...skills.map((k) => k.name)]), [people, skills]);
+  const atDir = share ? mentionDir(typeof caret === 'number' ? text.slice(0, caret) : text) : undefined;
   useEffect(() => {
     if (share && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share, path: atDir });
   }, [share, atDir, state.selfId]);
@@ -51,9 +63,9 @@ export function useBoxSuggestions({
     () =>
       hidden || !text
         ? []
-        : people
-          ? peopleSuggestions(text, people)
-          : suggest(text, {
+        : suggestAt(text, caret, (head) => people
+          ? peopleSuggestions(head, people)
+          : suggest(head, {
             peers: state.peers,
             selfId: state.selfId,
             dirCache: state.dirCache,
@@ -62,8 +74,9 @@ export function useBoxSuggestions({
             friends: state.network.friends,
             projects: state.projects.filter((p) => p.root),
             ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`] } : {}),
-          }),
-    [text, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share],
+            ...(skills.length ? { skills } : {}),
+          })),
+    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share, skills],
   );
   const listed = Math.min(suggestions.length, MAX_LISTED);
   const pick = Math.min(selected, Math.max(0, listed - 1));
@@ -79,7 +92,10 @@ export function useBoxSuggestions({
       if (!handleInvite(client, ui, sug.value)) actions.submit(sug.value);
       return;
     }
+    // Picked in the middle of the words: the caret right after it, the rest as it was.
+    const box = document.activeElement;
     setText(sug.value);
+    if (sug.caret !== undefined && (box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement)) caretOnDraw(box, caretAfter(sug, sug.value));
   };
   const onKey = (e: React.KeyboardEvent): boolean => {
     if (!suggestions.length || e.nativeEvent.isComposing) return false;
@@ -117,5 +133,5 @@ export function useBoxSuggestions({
       ))}
     </div>
   ) : null;
-  return { list, onKey, open: suggestions.length > 0 };
+  return { list, onKey, open: suggestions.length > 0, commands };
 }

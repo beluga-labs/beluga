@@ -10,37 +10,42 @@ import { agentLabel, agentName } from '../shared/agent-label.js';
 import { waitingNote } from '../core/friend-share-people.js';
 import { criteria, tally } from '../core/board/criteria.js';
 import { OFFER_DETAIL, offerWords, waitingOn, waitingWords, workingOn, workingWords } from '../core/team/model.js';
-import { type Issue, STATUS_INFO, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
+import { type Issue, STATUS_INFO, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
 import type { CcAgent } from '../core/claude-code/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { chatsWithThreadsWorking } from '../core/threads/model.js';
 import { type TaskView as GwTask, isFinal, requestGist, stateLabel, stateTone, targetLabel } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
-import { type Plan, planForHome, planTitle, plansOfHome, reviewState } from '../core/plans/model.js';
+import { type Plan, planForHome, planProjects, planTitle, plansOfHome, reviewState } from '../core/plans/model.js';
+import { autopilotIn } from '../core/autopilot/model.js';
 import { verifyProgress } from '../core/plans/verify-progress.js';
 import { planOwnerOf } from '../core/plans/owner.js';
 import { branchState, notOnPr } from '../core/branch-state.js';
 import { worktreeSharedWith } from '../ui/worktree-share.js';
 import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
-import { experimentOn } from '../shared/experiments.js';
 import { type Dashboard, type Tile, metricOf, outputLook, tileColumns, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
 import { widgetSnapshot } from '../core/sentinel/widgets.js';
 import { COMPARE, changeText, deltaOf, formatMetric } from '../core/sentinel/metrics.js';
 import type { Workspace } from '../workspaces/types.js';
-import { type MilestoneView, type PlanView as PlanProgress, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
+import { type MilestoneView, type PlanView as PlanProgress, type TaskView, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
+import { taskTimes } from '../core/plans/times.js';
+import { planAgentsQuiet, taskAgentSeen } from '../core/plans/task-agent.js';
 import { triageFacts } from '../core/triage/facts.js';
 import { categoryOf, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
-import type { MessageView, PersonView } from '../net/mesh/views.js';
+import type { LiveClaude, MessageView, PersonView } from '../net/mesh/views.js';
+import { liveStepLine } from '../shared/live-step.js';
 import { type Reaction, quickReactions } from '../shared/reactions.js';
 import { chatReactions, reactableChannel } from '../core/chat-reactions.js';
 import { resumeOf } from '../core/auto-continue.js';
 import { chatPeople, claudePill, offlineNote, waitingIn, waitingLabel } from '../core/chat-people.js';
 import { type AgentRef, CLAUDE_AGENT, type Profile, defaultAgentOf } from '../protocol.js';
 import { threadNesting } from '../ui/thread-tree.js';
-import { providerCards } from '../ui/usage-cards.js';
+import { type RuntimeReadiness, providerCards } from '../ui/usage-cards.js';
+import { type AgentWeek, agentWeek } from '../ui/agent-week.js';
+import type { StatsSnapshot } from '../shared/stats.js';
 import {
   type BranchView,
   type ChatMessageView,
@@ -57,6 +62,7 @@ import {
   type ProseView,
   type PeopleView,
   type PlansView,
+  type PlanTaskView,
   type PlanView,
   type SentinelPageView,
   type SentinelRunView,
@@ -84,7 +90,7 @@ import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
-import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, activeAssistantChannel, assistantChatTitle, isAssistant } from '../shared/assistant.js';
+import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
 import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
@@ -156,6 +162,8 @@ export interface ViewContext {
   readonly merges?: (workspaceId: string) => MergeView | undefined;
   /** MCP Apps: the lines of a Claude card's steps whose tool has an app (drawn on the Mac only). */
   readonly appSteps?: (channel: string, itemId: string) => ReadonlySet<string>;
+  /** Your stats' days (core/stats), for an ACP agent's week on its usage card. */
+  readonly statsDays?: () => StatsSnapshot['days'] | undefined;
 }
 
 // ---- small helpers
@@ -175,22 +183,31 @@ const PHONE_WINDOW: Readonly<Record<string, string>> = { '5-hour': '5 hours', We
  * plan windows where they have them, tokens and speed where not; their default first. A provider
  * that has said nothing yet is left out, unless it's signed out.
  */
-export function usageViews(p: Pick<Profile, 'usage' | 'usages' | 'agents'> | undefined, defaultAgent: AgentRef | undefined): UsageView[] {
-  const cards = providerCards(p, defaultAgent)
-    .filter((c) => c.shape !== 'empty' || !c.signedIn)
+export function usageViews(p: Pick<Profile, 'usage' | 'usages' | 'agents'> | undefined, defaultAgent: AgentRef | undefined, runtimes?: RuntimeReadiness, weekOf?: (runtime: string) => AgentWeek | undefined): UsageView[] {
+  const cards = providerCards(p, defaultAgent, runtimes, weekOf)
+    // An ACP agent with its week shows, a quiet week too (1.60).
+    .filter((c) => c.shape !== 'empty' || !c.signedIn || c.week)
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
   return cards.slice(0, 8).map((c) => ({
     provider: c.key === CLAUDE_AGENT.runtime ? 'Claude Code' : clip(c.agent.label, 40),
     ...(c.plan ? { plan: clip(c.plan, 40) } : {}),
-    windows: c.windows.slice(0, 8).map((w) => ({ label: clip(PHONE_WINDOW[w.label] ?? w.label, 40), pct: Math.max(0, Math.min(100, w.pct)), ...(w.resetsAt !== undefined ? { resetsAt: Math.round(w.resetsAt) } : {}) })),
+    // A window of a group of models says which (Antigravity's "Gemini Models · 5 hours").
+    windows: c.windows.slice(0, 8).map((w) => ({ label: clip([w.group, PHONE_WINDOW[w.label] ?? w.label].filter(Boolean).join(' · '), 40), pct: Math.max(0, Math.min(100, w.pct)), ...(w.resetsAt !== undefined ? { resetsAt: Math.round(w.resetsAt) } : {}) })),
     updatedAt: Math.round(c.updatedAt ?? 0),
     runtime: c.key,
     isDefault: c.isDefault,
     ...(c.tokens ? { tokens: c.tokens } : {}),
     ...(c.tokensPerSec !== undefined ? { tokensPerSec: c.tokensPerSec } : {}),
     ...(c.signedIn ? {} : { signedIn: false }),
+    ...(c.week ? { week: { runs: c.week.runs, agentMs: Math.round(c.week.agentMs), tokens: c.week.tokens, ...(c.week.cost > 0 ? { cost: c.week.cost } : {}), days: c.week.days.map((ms) => Math.round(ms)) } } : {}),
   }));
 }
+
+/** An ACP agent's week from your stats, when the daemon has them. */
+const weekFrom = (ctx: ViewContext | undefined, now: number): ((runtime: string) => AgentWeek | undefined) | undefined => {
+  const days = ctx?.statsDays?.();
+  return days ? (runtime) => agentWeek(days, runtime, now) : undefined;
+};
 
 // ---- conversations
 
@@ -274,7 +291,7 @@ function taskStatus(t: GwTask): { status: NonNullable<TurnView['status']>; step?
     case 'sent':
       return { status: 'queued', step: `Sent to ${who}` };
     case 'queued':
-      return { status: 'queued', step: `Waiting its turn on ${who}'s Mac` };
+      return { status: 'queued', step: `Waiting its turn on ${who}'s computer` };
     case 'awaiting_approval':
       return { status: 'working', step: `Waiting for ${who} to approve` };
     case 'working':
@@ -482,14 +499,14 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
       };
     }
     if (item.said) return { id: item.id, who: item.said.byAgent ? 'claude' : item.said.from === me ? 'you' : 'friend', name: clip(item.said.name, 100), prose: proseOf(item.said.text), ts: item.said.ts };
-    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too.
-    if (item.level === 'info' && !item.merged && !item.shipped) return undefined;
+    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so is a plan you answered.
+    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan) return undefined;
     return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts };
   }
   if (item.type === 'shell') {
     // A command on a friend's Mac: that it ran and how it went, not the command or its output.
     const how = item.status === 'done' ? 'finished' : item.status === 'failed' ? 'failed' : item.status === 'declined' ? 'was declined' : item.status === 'waiting' ? 'waits for their approval' : 'is running';
-    return { id: item.id, who: 'system', name: 'Beluga', prose: { text: `${clip(item.by, 60)} ran a command on ${clip(item.ownerName, 60)}'s Mac: it ${how}.`, code: [] }, ts: item.ts };
+    return { id: item.id, who: 'system', name: 'Beluga', prose: { text: `${clip(item.by, 60)} ran a command on ${clip(item.ownerName, 60)}'s computer: it ${how}.`, code: [] }, ts: item.ts };
   }
   const end = item.endTs ?? Number.POSITIVE_INFINITY;
   const status = turnStatus(item);
@@ -662,7 +679,8 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
     // 1.14: all of Your Mac's chats, for the phone's chat list.
     ...(macChats.length ? { macChats } : {}),
     me: { name: clip(myName(state), 64), peerId: myId(state) },
-    usage: usageViews(state.peers.find((p) => p.peerId === state.self?.peerId) ?? state.self, state.prefs.defaultAgent),
+    // Yours: only the agents ready on this Mac, as on the Mac's Usage tab.
+    usage: usageViews(state.peers.find((p) => p.peerId === state.self?.peerId) ?? state.self, state.prefs.defaultAgent, state.runtimes, weekFrom(ctx, Date.now())),
     needsYou: items,
     running: running.slice(0, 20),
     // Outputs live with their conversation now (ConvView `outputs`); Home only hints (`fresh`).
@@ -781,12 +799,20 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     ...terminalOf(state, channel),
     ...(reactableChannel(channel) ? { quick: quickRow(state) } : {}),
     ...schedulesOf(state, channel),
+    ...autopilotOf(state, channel),
   };
 }
 
-/** The sentinels that send into this chat on a schedule (BLG-401), behind chat-schedules: run and pause only. */
+/** Full Autopilot here (BLG-981): on in this chat, or through the plan it works for (named; a plan's own conversation is the plan's switch). */
+function autopilotOf(state: DomainState, channel: string): Pick<ConvView, 'autopilot'> {
+  const on = autopilotIn(state, channel);
+  if (!on) return {};
+  return { autopilot: on.plan && on.plan.home !== channel ? { plan: clip(planTitle(on.plan), 300) } : {} };
+}
+
+/** The sentinels that send into this chat on a schedule (BLG-401): run and pause only. */
 function schedulesOf(state: DomainState, channel: string): Pick<ConvView, 'schedules'> {
-  if (!experimentOn(state.prefs.experiments, 'chat-schedules') || !state.selfId) return {};
+  if (!state.selfId) return {};
   const rows = chatSchedules(state.sentinel, `${state.selfId}/${channel}`).slice(0, 20);
   const nameOf = (id: string): string | undefined => state.sentinel.items.find((i) => i.id === id)?.name;
   return rows.length ? { schedules: rows.map((r) => ({ id: r.id, name: clip(r.name, 200), sentence: clip(scheduleSentence(r.trigger, nameOf), 200), ...(r.nextAt !== undefined ? { nextAt: r.nextAt } : {}), paused: r.paused, running: r.running })) } : {};
@@ -887,8 +913,8 @@ function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined
   if (!b) return undefined;
   const next = b.steps[0];
   const url = state.prs[ws.id]?.url;
-  // Create PR with Instructions is the Mac's sheet: the phone has the other ways.
-  const phoneSteps = b.steps.filter((s) => s.id !== 'pr_custom');
+  // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".
+  const phoneSteps = b.steps.map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
   return {
     kind: b.kind,
     label: clip(b.label, 80),
@@ -940,6 +966,12 @@ function checkerOfMilestone(state: DomainState, checker: string | undefined): { 
   return topic ? { checker: topic } : {};
 }
 
+/** Who works a plan's task (1.61), as the Mac's task cards say it: its worktree's agent at work, else who will. */
+function taskAgentOf(plan: Plan, t: TaskView, state: DomainState): { readonly agent?: AgentRef; readonly agentAtWork?: true } {
+  const seen = taskAgentSeen(plan, t, { projects: state.projects, prefs: { ...(state.prefs.projectAgents ? { projectAgents: state.prefs.projectAgents } : {}) } });
+  return seen.agent ? { agent: agentRefView(seen.agent), ...(seen.ran ? { agentAtWork: true as const } : {}) } : {};
+}
+
 export function planPageView(state: DomainState, id: string): PlanView | undefined {
   const plan = state.plans.plans.find((p) => p.id === id);
   if (!plan) return undefined;
@@ -948,12 +980,14 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
   const home = convTopic(plan.home);
   const goal = (plan.body ?? plan.draft)?.goal;
   const topic = planTopic(plan.id);
+  // Every task on the planning chat's agent: no task names it (as on the Mac).
+  const quietAgents = planAgentsQuiet(plan, progress.milestones.flatMap((m) => m.tasks), { projects: state.projects, prefs: { ...(state.prefs.projectAgents ? { projectAgents: state.prefs.projectAgents } : {}) } });
   return {
     id: clip(plan.id, 200),
     title: clip(planTitle(plan), 300),
     ...(goal ? { goal: clip(plainLine(goal, 4000), 4000) } : {}),
     state: planState(plan, progress),
-    // 1.58 (BLG-419): closed in its chat: read-only, nothing to pick or run.
+    // 1.64 (BLG-419): closed in its chat: read-only, nothing to pick or run.
     ...(plan.closedAt ? { closedAt: plan.closedAt } : {}),
     ...(home ? { topic: home } : {}),
     milestones: progress.milestones.slice(0, 50).map((m) => ({
@@ -976,6 +1010,9 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
           ...(t.task.acceptance.length ? { acceptance: t.task.acceptance.slice(0, 20).map((a) => clip(plainLine(a, 400), 400)) } : {}),
           ...(waits.length ? { blockedBy: waits.slice(0, 20).map((b) => clip(b, 200)) } : {}),
           ...(t.why ? { why: clip(plainLine(t.why, 300), 300) } : {}),
+          ...timesOf(t),
+          ...(quietAgents ? {} : taskAgentOf(plan, t, state)),
+          ...projectOfTask(state, t),
         };
       }),
       ...(m.dependsOn.length ? { dependsOn: m.dependsOn.slice(0, 20).map((d) => clip(d, 200)) } : {}),
@@ -994,9 +1031,41 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
     // 1.35 (BLG-498): who works its milestones and tasks (none: your default), and the list to change it from.
     ...(plan.agent ? { agent: agentRefView(plan.agent) } : {}),
     ...(plan.status !== 'done' && !plan.closedAt ? { agents: workPicker(state, plan.agent) } : {}),
+    // 1.58 (BLG-982, BLG-981): who plans and checks it when not its builder, and Full Autopilot.
+    ...(plan.planner ? { planner: agentRefView(plan.planner) } : {}),
+    ...(plan.checker ? { checker: agentRefView(plan.checker) } : {}),
+    ...(plan.fullAuto ? { fullAuto: true } : {}),
+    ...prsOf(state, plan),
     // 1.45 (BLG-772): its decisions, and its draft's review.
     ...decisionsAndReview(state, plan),
   };
+}
+
+/** 1.62: the project a plan's task runs in, by name, when it isn't the plan's own (never its folder). */
+function projectOfTask(state: DomainState, t: TaskView): Pick<PlanTaskView, 'project'> {
+  const name = t.task.project ? state.projects.find((p) => p.id === t.task.project)?.name : undefined;
+  return name ? { project: clip(name, 80) } : {};
+}
+
+/** 1.62: a plan across projects: each project's pull request (or that it's in main there), by project name. */
+function prsOf(state: DomainState, plan: Plan): Pick<PlanView, 'prs'> {
+  const projects = planProjects(plan);
+  if (projects.length < 2) return {};
+  const prs = projects.slice(0, 20).map((id) => {
+    const along = plan.along?.[id];
+    const pr = id === plan.projectId ? (plan.pr ?? along?.pr) : along?.pr;
+    const shipped = along?.shipped ?? (plan.shipped && id === plan.projectId ? plan.shipped : undefined);
+    const name = clip(state.projects.find((p) => p.id === id)?.name ?? 'project', 80);
+    return { project: name, ...(pr ? { number: pr.number, url: clip(pr.url, 400) } : {}), state: shipped ? 'MERGED' : (pr?.state ?? 'NONE') };
+  });
+  return { prs };
+}
+
+/** 1.59: a plan task's times (on the board only): since it reached its state, and its last change. */
+function timesOf(t: TaskView): Pick<PlanTaskView, 'since' | 'updatedAt'> {
+  const at = t.issue && taskTimes(t.issue, t.pulse);
+  if (!at) return {};
+  return { since: at.since, updatedAt: at.updated };
 }
 
 /** A verification under way, from its agent's run: so the phone shows it moving, never stuck. */
@@ -1052,6 +1121,7 @@ function taskSummary(state: DomainState, i: Issue, listedOn?: string): TaskSumma
   // On a board of several repos: which one it runs in.
   const repo = reposOf(state.board, boardOf(i)).length > 1 ? state.projects.find((p) => p.id === i.projectId)?.name : undefined;
   const onBoard = listedOn && isVisiting(i, listedOn) ? boardName(state.board, boardOf(i), (id) => state.projects.find((p) => p.id === id)?.name) : undefined;
+  const stage = stageName(state.board, i);
   return {
     id: clip(i.id, 200),
     topic,
@@ -1069,6 +1139,7 @@ function taskSummary(state: DomainState, i: Issue, listedOn?: string): TaskSumma
     ...(epicKey ? { epicKey: clip(epicKey, 40) } : {}),
     ...(repo && !onBoard ? { repo: clip(repo, 200) } : {}),
     ...(onBoard ? { onBoard: clip(onBoard, 200) } : {}),
+    ...(stage !== STATUS_INFO[i.status].label ? { stage: clip(stage, 40) } : {}),
     ...(i.private ? { private: true as const } : {}),
     ...(held ? { needsChecks: held } : {}),
     updatedAt: Math.round(i.updatedAt),
@@ -1151,7 +1222,8 @@ export function taskPageView(state: DomainState, id: string, ctx?: ViewContext):
     })),
     ...(worktree ? { worktree: clip(worktree, 200) } : {}),
     ...(i.pr ? { pr: { number: i.pr.number, state: i.pr.state, title: clip(plainLine(i.pr.title, 300), 300), checks: i.pr.checks } } : {}),
-    moves: MOVES.filter((s) => s !== i.status).map((s) => ({ status: s, label: STATUS_INFO[s].label })),
+    // On a board's own pipeline: each status's first stage, by its name (the phone moves by status).
+    moves: MOVES.filter((s) => s !== i.status).map((s) => ({ status: s, label: clip(stageOf({ status: s }, stagesOf(state.board, boardOf(i))).name, 40) })),
     // Who works it (BLG-498), shown only (BLG-569): with a worktree on it, the agent and model running
     // there (changed in its conversation); else its own (none: your default). The list is for Start with….
     ...(live ? { agent: agentRefView(live) } : i.agent ? { agent: agentRefView(i.agent) } : {}),
@@ -1488,7 +1560,7 @@ function chatTaskOf(state: DomainState, m: MessageView): ChatMessageView['task']
   // Whose it is, as the Mac's chat heads it (BLG-210): "Your Claude · asked ata’s Claude", "mia’s Claude · asked your Mac".
   const sent = t.direction === 'sent';
   const owner = t.by === 'agent' ? (sent ? 'Your agent' : `${t.peerName}’s agent`) : sent ? 'You' : t.peerName;
-  const who = `${owner} · asked ${sent ? targetLabel(t) : t.kind === 'ask' ? 'your agent' : 'your Mac'}`;
+  const who = `${owner} · asked ${sent ? targetLabel(t) : t.kind === 'ask' ? 'your agent' : YOUR_COMPUTER}`;
   return {
     id: clip(t.id, 200),
     title: clip(title, 200),
@@ -1537,11 +1609,25 @@ export function chatView(state: DomainState, ctx: ViewContext, topic: Topic): Ch
     messages,
     more,
     live: (net.live?.[conversation] ?? []).slice(0, 20).map((l) => clip(`${l.name}'s agent`, 100)),
+    ...answeringIn(net.live?.[conversation], net.self?.peerId ?? myId(state)),
     members: chatMembers(state, dm, group, people),
     ...(waiting.length ? { waiting: waiting.slice(0, 10).map((w) => ({ text: clip(waitingLabel(w), 300), you: w.on === 'you', ...(w.target.kind === 'task' ? { task: clip(w.target.id, 200) } : {}) })) } : {}),
     ...(note ? { note: clip(note, 200) } : {}),
     ...(unread ? { unread } : {}),
     quick: quickRow(state),
+  };
+}
+
+/** BLG-1191: the agents answering in a chat (fresh ones), and the step each is on. */
+function answeringIn(live: readonly LiveClaude[] | undefined, me: string): Pick<ChatView, 'answering'> {
+  const now = Date.now();
+  const fresh = (live ?? []).filter((l) => now - l.since < 3 * 60_000).slice(-20);
+  if (!fresh.length) return {};
+  return {
+    answering: fresh.map((l) => {
+      const step = liveStepLine(l.step, l.steps);
+      return { who: clip(l.peerId === me ? 'Your agent' : `${l.name}'s agent`, 100), ...(step ? { step: clip(step, 100) } : {}) };
+    }),
   };
 }
 

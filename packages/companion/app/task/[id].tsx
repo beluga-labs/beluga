@@ -15,7 +15,7 @@ import { Header, Screen, useScrolled } from '../../components/Screen';
 import { PRIORITY, statusOf } from '../../components/Tasks';
 import { TaskWords } from '../../components/render/TaskChip';
 import { Avatar, Button, Card, haptic, IconBadge, More, Pill, Press, T, toneBg, toneInk } from '../../components/ui';
-import { ago, useSupports, useView } from '../../lib/hooks';
+import { ago, useSupports, useView, useComputerWords } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { TaskPageView, Topic } from '../../lib/link/protocol';
 import { agentPicksSupported } from '../../lib/agent-picks';
@@ -31,6 +31,7 @@ import { checksWords } from '../../../../src/shared/task-checks';
  * worktree with Claude, or move it along, from here. Editing the brief stays on the Mac.
  */
 export default function Task() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { id } = useLocalSearchParams<{ id: string }>();
   const topic = `task:${decodeURIComponent(id ?? '')}` as Topic;
@@ -80,14 +81,14 @@ export default function Task() {
         lead={t ? <ProjectMark name={t.project} icon={t.icon} size={30} /> : undefined}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {st ? <Pill label={st.label} tone={st.tone} Icon={st.Icon} /> : null}
+            {st ? <Pill label={t?.stage ?? st.label} tone={st.tone} Icon={st.Icon} /> : null}
             <More onPress={() => setMenu(true)} label="Task options" />
           </View>
         }
       />
       <KeyboardLift>
         <ScrollView onScroll={onScroll} scrollEventThrottle={32} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 20, gap: 14 }} keyboardDismissMode="interactive">
-          {!t ? <T v="callout" style={{ textAlign: 'center', marginTop: 40 }}>{tasksOn ? 'Opening the task…' : 'Update Beluga on your Mac to see tasks here.'}</T> : null}
+          {!t ? <T v="callout" style={{ textAlign: 'center', marginTop: 40 }}>{tasksOn ? 'Opening the task…' : `Update Beluga on ${w.your} to see tasks here.`}</T> : null}
           {t ? (
             <Animated.View entering={FadeIn.duration(220)} style={{ gap: 14 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -224,8 +225,8 @@ export default function Task() {
         options={[
           { Icon: Play, label: startLabel, sub: `A new worktree, ${t?.agent ? agentName(t.agent) : 'your agent'} working on it`, tone: 'peach', hidden: !canStart, onPress: () => void start() },
           { Icon: markIcon(runtimeMark(agentRuntime)), label: 'Start with…', sub: 'Another agent or model, for this start only', tone: 'mint', hidden: !canStartWith, onPress: () => setStartWith(true) },
-          { Icon: ArrowRightLeft, label: 'Move to…', sub: st ? `Now ${st.label}` : undefined, tone: 'sky', hidden: !t?.moves.length, onPress: () => setMoving(true) },
-          { Icon: Monitor, label: 'Open on your Mac', sub: 'Its brief, proof and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
+          { Icon: ArrowRightLeft, label: 'Move to…', sub: st ? `Now ${t?.stage ?? st.label}` : undefined, tone: 'sky', hidden: !t?.moves.length, onPress: () => setMoving(true) },
+          { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Its brief, proof and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />
       <Options

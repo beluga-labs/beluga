@@ -39,7 +39,7 @@ type PhoneDraft = { title: string; goal: string; acceptance: string[]; labels: s
 
 export const calls = {
   /** Since 1.13 (BLG-127): keep the Mac awake for the phone, never, on power or always. */
-  keepAwake: (mode: 'off' | 'power' | 'always'): Call => make('companion.keepAwake', [mode], 'Keep your Mac awake'),
+  keepAwake: (mode: 'off' | 'power' | 'always'): Call => make('companion.keepAwake', [mode], 'Keep your computer awake'),
   telemetry: (level: 'off' | 'limited' | 'on'): Call => make('telemetry.choose', [level, 'settings'], 'Usage statistics'),
   /** Since 1.32 (BLG-459): one of your providers (by its runtime) becomes your default agent. */
   defaultAgent: (runtime: string): Call => make('companion.defaultAgent', [runtime], 'Make it your default agent'),
@@ -69,12 +69,14 @@ export const calls = {
   createPlan: (project: string, goal: string): Call => make('plans.create', [{ projectId: project, goal }], `Plan "${short(goal)}"`),
   /** How a plan runs (1.5): Step by Step, Check-ins or Autopilot. */
   setAutonomy: (plan: string, autonomy: 'step' | 'gated' | 'autopilot', label: string): Call => make('plans.setAutonomy', [plan, autonomy], `Run as ${label}`),
-  /** 1.58: a chat's plans, newest first (its current one, then the closed or done ones). */
+  /** 1.64: a chat's plans, newest first (its current one, then the closed or done ones). */
   plansOfHome: (topic: Topic): Call => make('plans.ofHome', [channelOf(topic)], 'The chat’s plans'),
   /** 1.32 (BLG-446): a model of this conversation's runtime, or another runtime's agent (null: your default again). */
   setModel: (topic: Topic, value: string, label: string): Call => make('workbench.setModel', [channelOf(topic), value], `Use ${label}`),
   setAgent: (topic: Topic, agent: { runtime: string; label: string; model?: string } | null, label: string): Call => make('workbench.setAgent', [channelOf(topic), agent], `Use ${label}`),
   stop: (topic: Topic): Call => make('host.stopRun', [channelOf(topic)], 'Stop'),
+  /** 1.58 (BLG-981): Full Autopilot in a conversation (a plan's own: the plan). */
+  setAutopilot: (topic: Topic, on: boolean): Call => make('session.setAutopilot', [channelOf(topic), on], on ? 'Full Autopilot' : 'Autopilot off'),
   /** 1.38 (BLG-122): external agents: who holds a grant, what they did, and stopping them. */
   externalAgents: (): Call => make('external.agents', [], 'External agents'),
   externalActivity: (kind?: 'allowed' | 'asked' | 'refused'): Call => make('external.activity', [kind ? { kind } : {}], 'Activity'),
@@ -112,6 +114,10 @@ export const calls = {
   setTaskAgent: (key: string, agent: { runtime: string; label: string; model?: string } | null, label: string): Call => make('board.setAgent', [key, agent], `${key}: ${label}`),
   /** 1.35 (BLG-498): who works a plan's milestones and tasks from here on (null: your default) → in words. */
   setPlanAgent: (planId: string, agent: { runtime: string; label: string; model?: string } | null, label: string): Call => make('plans.setWorkAgent', [planId, agent], `Plan's agent: ${label}`),
+  /** 1.58 (BLG-982): who plans, builds or checks a plan from here on (null: back to the builder's). */
+  setPlanRole: (planId: string, role: 'planner' | 'builder' | 'checker', agent: { runtime: string; label: string; model?: string } | null, label: string): Call => make('plans.setRoleAgent', [planId, role, agent], `${role === 'planner' ? 'Planned' : role === 'builder' ? 'Built' : 'Checked'} by ${label}`),
+  /** 1.58 (BLG-981): Full Autopilot on a plan. */
+  setFullAuto: (planId: string, on: boolean): Call => make('plans.setFullAuto', [planId, on], on ? 'Full Autopilot' : 'Autopilot, answering yourself'),
   /** A task described in words: Claude's draft first, then it's added. */
   // 1.24 (BLG-322) `several`: only to a Mac that has it (SINCE.severalTasks); an older one drafts one task.
   draftTask: (projectId: string, text: string, several = false): Call => make('companion.draftTask', [{ projectId, text, ...(several ? { several } : {}) }], 'Draft a task'),
@@ -151,8 +157,8 @@ export const calls = {
   /** 1.11: which conversations files were saved from are archived or deleted on the Mac. */
   gone: (topics: readonly string[]): Call => make('companion.gone', [[...topics]], 'Check saved files'),
   /** 1.16 (BLG-140): the Mac's voice models, getting one there now, and a recording it writes down. */
-  voice: (): Call => make('companion.voice', [], 'Voice on your Mac'),
-  voicePrepare: (model: VoiceModelId): Call => make('companion.voicePrepare', [model], 'Get a voice model on your Mac'),
+  voice: (): Call => make('companion.voice', [], 'Voice on your computer'),
+  voicePrepare: (model: VoiceModelId): Call => make('companion.voicePrepare', [model], 'Get a voice model on your computer'),
   transcribe: (audio: string, model: VoiceModelId, language: string, prompt?: string): Call => make('companion.transcribe', [{ audio, model, language, ...(prompt ? { prompt } : {}) }], 'Write down what you said'),
   /** Write in a friends' chat (with photos, or asking Claude). */
   /** Ask a friend's Claude to do it on their Mac (their chat answer offered it): a request, as from their card. */
@@ -187,8 +193,8 @@ export const calls = {
   sentinelRunRow: (sentinelId: string, metric: string, column: string, row: Record<string, string | number | boolean | null>, words: string): Call => make('sentinel.runRow', [sentinelId, metric, column, row], short(words)),
   /** 1.29 (BLG-392): what a sentinel keeps (its metrics' histories and runs' files, as refs), and a run's file opened on the Mac. */
   dataList: (sentinelId: string): Call => make('sentinel.dataList', [sentinelId], 'Read what it keeps'),
-  runFileOpen: (runId: string, name: string, label: string): Call => make('sentinel.runFileOpen', [runId, name], `Open ${short(label)} on your Mac`),
-  documentOpen: (sentinelId: string, metric: string, column: string, value: string, storage: boolean, name: string): Call => make(storage ? 'sentinel.storageOpen' : 'sentinel.documentOpen', [sentinelId, metric, column, value], `Open ${short(name)} on your Mac`),
+  runFileOpen: (runId: string, name: string, label: string): Call => make('sentinel.runFileOpen', [runId, name], `Open ${short(label)} on your computer`),
+  documentOpen: (sentinelId: string, metric: string, column: string, value: string, storage: boolean, name: string): Call => make(storage ? 'sentinel.storageOpen' : 'sentinel.documentOpen', [sentinelId, metric, column, value], `Open ${short(name)} on your computer`),
   /** This phone signs out on the Mac (its certificate goes). */
   signOut: (): Call => make('companion.signOut', [], 'Sign out'),
 

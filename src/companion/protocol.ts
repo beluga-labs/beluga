@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 58 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 64 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -150,12 +150,29 @@ export const COMPANION_PROTO = { major: 1, minor: 58 } as const;
  * neither ticked nor explained, and whether its work already merged. An older Mac sends none; an older phone shows none.
  * 1.57 (BLG-401): `ConvView.schedules`, `TurnView.origin.sentinel`, `queue[].origin.sentinel`: a chat's
  * schedules (Run and Pause only), and a message one of your sentinels sent says so.
- * 1.58 (BLG-416): a chat's own plans (the chatPlans pref): `plans.close`, `plans.ofHome` (the chat's
+ * 1.58 (BLG-981, BLG-982): Full Autopilot, a stand-in agent answering for you: a chat's
+ * (`ConvView.autopilot`, `session.setAutopilot`) and a plan's (`PlanView.fullAuto`, `plans.setFullAuto`);
+ * and who plans, builds and checks a plan (`PlanView.planner` / `checker`, `plans.setRoleAgent`). An
+ * older Mac sends none, and the phone offers neither.
+ * 1.59: when a plan's task reached the state it's in and when it last changed
+ * (`PlanTaskView.since` / `updatedAt`), so every task says how fresh it is, not only those at work.
+ * An older Mac sends neither; an older phone shows neither.
+ * 1.60: an ACP agent's usage card says its week on your Mac (`UsageView.week`): runs, agent time,
+ * tokens, what it said it cost, and its agent time on each of the last 7 days. An older Mac sends
+ * none; an older phone shows the card as before.
+ * 1.61: a plan's task says who works it (`PlanTaskView.agent`, `agentAtWork`), as the Mac's task
+ * cards do: its worktree's agent once it's at work, else who will. An older Mac sends neither; an
+ * older phone shows neither.
+ * 1.62 (BLG-1185): a plan across projects: the project a task runs in when it isn't the plan's own
+ * (`PlanTaskView.project`, its name only), and each project's pull request (`PlanView.prs`). An older
+ * Mac sends neither; an older phone shows neither.
+ * 1.63 (BLG-1191): whose agent is answering in a chat and what it's doing now, in a few words made
+ * from its tool's name only (`ChatView.answering`). An older Mac leaves it out; an older phone drops it.
+ * 1.64 (BLG-416): a chat's own plans (the chatPlans pref): `plans.close`, `plans.ofHome` (the chat's
  * plans, newest first), `ConvView.plan.earlier`, how many earlier plans the chat has, and a closed
- * plan's `PlanView.closedAt` (its state reads `closed`). An older
- * Mac sends none and refuses both methods.
+ * plan's `PlanView.closedAt` (its state reads `closed`). An older Mac sends none and refuses both methods.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, chatPlans: 58 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 64 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -269,6 +286,10 @@ export const UsageView = z.object({
   tokensPerSec: z.number().min(0).optional(),
   /** 1.33: false when it's installed on the Mac but not signed in. */
   signedIn: z.boolean().optional(),
+  /** 1.60: an ACP agent's week on your Mac (yours only: friends' cards never have it). */
+  week: z
+    .object({ runs: z.number().int().min(0), agentMs: z.number().min(0), tokens: z.number().min(0), cost: z.number().min(0).optional(), days: z.array(z.number().min(0)).length(7) })
+    .optional(),
 });
 export type UsageView = z.infer<typeof UsageView>;
 
@@ -584,9 +605,10 @@ export type MergeView = z.infer<typeof MergeView>;
  * (core/branch-state.ts) but Merge into the main folder (its own sheet, companion.merge) and Open
  * PR (the phone's browser). Since BLG-753 also Push (an open PR's commits not pushed yet) and Re-run
  * Failed Checks, added at the end (an older Mac never offers them); since BLG-948 Open Your Own PR
- * (a fork's pull request that can't be pushed to).
+ * (a fork's pull request that can't be pushed to); since BLG-973 Straight to main's Land Now, on and off;
+ * since BLG-985 Push main (what Straight to main committed, to origin).
  */
-export const PHONE_BRANCH_STEPS = ['merge_pr', 'merge_auto', 'merge_admin', 'cancel_auto', 'update_branch', 'mark_ready', 'resolve_pr', 'fix_checks', 'merge_claude', 'review_claude', 'commit', 'pr', 'pr_claude', 'pr_draft', 'pr_original', 'continue_after_merge', 'archive', 'delete', 'push', 'rerun_checks', 'pr_own'] as const;
+export const PHONE_BRANCH_STEPS = ['merge_pr', 'merge_auto', 'merge_admin', 'cancel_auto', 'update_branch', 'mark_ready', 'resolve_pr', 'fix_checks', 'merge_claude', 'review_claude', 'commit', 'pr', 'pr_claude', 'pr_draft', 'pr_original', 'continue_after_merge', 'archive', 'delete', 'push', 'rerun_checks', 'pr_own', 'land', 'land_on', 'land_off', 'push_main', 'update_main'] as const;
 export type PhoneBranchStep = (typeof PHONE_BRANCH_STEPS)[number];
 
 /** 1.8: one of a branch's steps (core/branch-state.ts BranchStep). */
@@ -726,7 +748,7 @@ export const ConvView = z.object({
   /** 1.6: a worktree's branch: merged, ready to merge, conflicts, checks… (BranchView). */
   branch: BranchView.optional(),
   /** 1.15: the plan this conversation writes and runs (its home): its page, name, state and progress. */
-  plan: z.object({ topic: Topic, title: z.string().max(300), state: z.string().max(20), done: z.number().int(), total: z.number().int(), milestones: z.number().int(), /** 1.58: the chat's earlier plans (closed or done), besides this one. */ earlier: z.number().int().optional() }).optional(),
+  plan: z.object({ topic: Topic, title: z.string().max(300), state: z.string().max(20), done: z.number().int(), total: z.number().int(), milestones: z.number().int(), /** 1.64: the chat's earlier plans (closed or done), besides this one. */ earlier: z.number().int().optional() }).optional(),
   /** A friend's worktree shared over the network whose owner's Mac is offline: what the message box says (what you send waits for it). */
   waiting: z.string().max(200).optional(),
   /** 1.32: your conversation's agent picker (src/ui/agent-picker.ts): the chip's words, and runtimes as groups with their models. */
@@ -741,11 +763,16 @@ export const ConvView = z.object({
   /** 1.41 (BLG-702): your quick reactions, for a reactable turn's long-press (the room's or a workspace's chat). */
   quick: z.array(z.string().min(1).max(32)).max(8).optional(),
   /**
-   * 1.57 (BLG-401): the sentinels that send into this chat on a schedule (chat-schedules experiment):
+   * 1.57 (BLG-401): the sentinels that send into this chat on a schedule:
    * its name, when it runs in words, its next time, whether it's off or running. The phone runs
    * (sentinel.run) and pauses or turns on (sentinel.pause) one; it never makes or changes one.
    */
   schedules: z.array(z.object({ id, name: z.string().max(200), sentence: z.string().max(200), nextAt: z.number().optional(), paused: z.boolean(), running: z.boolean() })).max(20).optional(),
+  /**
+   * 1.58 (BLG-981): Full Autopilot is on here: a stand-in agent answers what your agent asks. `plan`:
+   * on through the plan it works for (named; switched on the plan, not here). Off: left out.
+   */
+  autopilot: z.object({ plan: z.string().max(300).optional() }).optional(),
 });
 export type ConvView = z.infer<typeof ConvView>;
 
@@ -760,7 +787,17 @@ export const PlanTaskView = z.object({
   acceptance: z.array(z.string().max(400)).max(20).optional(),
   blockedBy: z.array(id).max(20).optional(),
   why: z.string().max(300).optional(),
+  /** 1.59: when it reached the state it's in, and when it last changed (ms); none until it's on the board. */
+  since: z.number().optional(),
+  updatedAt: z.number().optional(),
+  /** 1.61: who works it, with its model (src/core/plans/task-agent.ts); none: your default agent, or it's yours. */
+  agent: AgentRefView.optional(),
+  /** 1.61: `agent` is at work on it now (its worktree's), not only the one it will start on. */
+  agentAtWork: z.boolean().optional(),
+  /** 1.62: the project it runs in, by name, when it isn't the plan's own (a plan across projects). */
+  project: z.string().max(80).optional(),
 });
+export type PlanTaskView = z.infer<typeof PlanTaskView>;
 /** How a plan runs (1.5): Step by Step (you start each task), Check-ins (waits at each milestone), Autopilot. */
 export const PlanAutonomy = z.union([z.enum(['step', 'gated', 'autopilot']), z.string().max(20)]);
 export const PlanView = z.object({
@@ -768,7 +805,7 @@ export const PlanView = z.object({
   title: z.string().max(300),
   goal: z.string().max(4000).optional(),
   state: z.string().max(40),
-  /** 1.58 (BLG-419): when it was closed in its chat (its state is then `closed`): read-only. */
+  /** 1.64 (BLG-419): when it was closed in its chat (its state is then `closed`): read-only. */
   closedAt: z.number().optional(),
   topic: Topic.optional(),
   milestones: z
@@ -798,6 +835,12 @@ export const PlanView = z.object({
   /** 1.35 (BLG-498): who works its milestones and tasks from here on (none: your default), and the list to change it from (`plans.setWorkAgent`). */
   agent: AgentRefView.optional(),
   agents: AgentPickerView.optional(),
+  /** 1.58 (BLG-982): who plans it and who checks it, when not `agent` (`plans.setRoleAgent`); BLG-981: Full Autopilot (`plans.setFullAuto`). */
+  planner: AgentRefView.optional(),
+  checker: AgentRefView.optional(),
+  fullAuto: z.boolean().optional(),
+  /** 1.62: a plan across projects: each project's pull request (by project name), or that it's in main there. */
+  prs: z.array(z.object({ project: z.string().max(80), number: z.number().int().optional(), state: z.string().max(20), url: z.string().max(400).optional() })).max(20).optional(),
   /** 1.45 (BLG-772): what the plan has decided, in order (a replaced one marked), and its draft's review before approval. */
   decisions: z.array(z.object({ text: z.string().max(1000), replaced: z.boolean().optional() })).max(60).optional(),
   review: z
@@ -849,7 +892,9 @@ export const TaskSummary = z.object({
   repo: z.string().max(200).optional(),
   /** The board it's on (its name), when listed on its repo's own board from another (1.37). */
   onBoard: z.string().max(200).optional(),
-  /** Only you see it (BLG-501): it never reaches teammates or Linear. */
+  /** Its stage, when its board has a pipeline of its own and the stage isn't called as its status is: "QA". */
+  stage: z.string().max(40).optional(),
+  /** Only you see it (BLG-501): it never reaches teammates, Linear or Jira. */
   private: z.literal(true).optional(),
   /**
    * 1.56 (BLG-952): held for its checks, as the Mac's "Needs its checks": `open` criteria are neither
@@ -1189,6 +1234,8 @@ export const ChatView = z.object({
   messages: z.array(ChatMessageView).max(200),
   more: z.boolean(),
   live: z.array(z.string().max(100)).max(20),
+  /** 1.63 (BLG-1191): agents answering here now: "Mege's agent", and what it's on ("Taking a screenshot · step 4"). */
+  answering: z.array(z.object({ who: z.string().max(100), step: z.string().max(100).optional() })).max(20).optional(),
   /** Who's in it, you first (1.2; older Macs leave it out). */
   members: z.array(ChatMemberView).max(200).optional(),
   /** 1.20 (BLG-210): what waits here: on you ("Waiting on you: …"), or on someone else; `task`: its card. */

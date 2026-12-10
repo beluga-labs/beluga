@@ -45,7 +45,8 @@ const askedPatterns = (v: unknown): PermissionValue => (v && typeof v === 'objec
  */
 export function askEverything(yours: Permission | undefined, extra: Readonly<Record<string, Action>> = {}): Record<string, PermissionValue> {
   const own = yours && typeof yours === 'object' ? Object.fromEntries(Object.entries(yours).map(([k, v]) => [k, askedPatterns(v)])) : {};
-  const all: Record<string, PermissionValue> = { ...own, '*': yours === 'deny' ? 'deny' : 'ask' };
+  // `*` first: OpenCode 2 reads the keys in order as rules, and the last one that matches wins.
+  const all: Record<string, PermissionValue> = { '*': yours === 'deny' ? 'deny' : 'ask', ...own };
   for (const key of PERMISSION_KEYS) if (!(key in own)) all[key] = 'ask';
   return { ...all, question: 'deny', ...extra };
 }
@@ -60,9 +61,23 @@ export interface RunConfigOptions {
 /** OPENCODE_CONFIG_CONTENT for a run: your config made to ask about everything, and Beluga's instructions. */
 export function runConfig(resolved: ResolvedConfig | undefined, opts: RunConfigOptions = {}): Record<string, unknown> {
   const names = new Set<string>([...BUILT_IN_AGENTS, ...Object.keys(resolved?.agent ?? {}), ...Object.keys(resolved?.mode ?? {})]);
-  const agent = Object.fromEntries([...names].map((name) => [name, { permission: askEverything(resolved?.agent?.[name]?.permission ?? resolved?.mode?.[name]?.permission, name === 'plan' ? { edit: 'deny' } : {}) }]));
+  const top = resolved?.permission;
+  // An agent's own rules win over the top-level ones, so a top-level deny (a whole tool or a pattern) is carried into each.
+  const denied: Record<string, PermissionValue> = {};
+  if (top && typeof top === 'object') {
+    for (const [k, v] of Object.entries(top)) {
+      const patterns = v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, a]) => a === 'deny')) : {};
+      if (v === 'deny') denied[k] = v;
+      else if (Object.keys(patterns).length) denied[k] = patterns;
+    }
+  }
+  const own = (name: string): Permission | undefined => {
+    const p = resolved?.agent?.[name]?.permission ?? resolved?.mode?.[name]?.permission;
+    return p === 'deny' ? p : { ...denied, ...(p && typeof p === 'object' ? p : {}) };
+  };
+  const agent = Object.fromEntries([...names].map((name) => [name, { permission: askEverything(own(name), name === 'plan' ? { edit: 'deny' } : {}) }]));
   return {
-    permission: askEverything(resolved?.permission),
+    permission: askEverything(top),
     agent,
     experimental: { continue_loop_on_deny: true },
     ...(opts.instructions ? { instructions: [opts.instructions] } : {}),
@@ -84,6 +99,62 @@ export function sideConfig(system: string): Record<string, unknown> {
   };
 }
 
+/** OPENCODE_CONFIG_CONTENT for Beluga's config on top of yours (that variable's own value), so a setting of yours there isn't lost. */
+export function configContent(beluga: Record<string, unknown>, yours: string | undefined): string {
+  let own: unknown;
+  try {
+    own = yours ? JSON.parse(yours) : undefined;
+  } catch {
+    console.warn('OPENCODE_CONFIG_CONTENT isn’t JSON, so Beluga’s run leaves it out.');
+    own = undefined;
+  }
+  return JSON.stringify(isObject(own) ? merged(own, beluga) : beluga);
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+function merged(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    const b = out[k];
+    // Beluga's permissions replace yours whole: a rule of yours it doesn't list would go unasked.
+    out[k] = k === 'permission' ? v : isObject(b) && isObject(v) ? merged(b, v) : k === 'instructions' && Array.isArray(b) && Array.isArray(v) ? [...new Set([...b, ...v])] : v;
+  }
+  return out;
+}
+
+interface Rule {
+  readonly action?: unknown;
+  readonly resource?: unknown;
+  readonly effect?: unknown;
+}
+
+/** OpenCode 2's rules (`permissions`: one rule or a list) as OpenCode 1's permission block, added to `into`. */
+function addRules(into: Record<string, PermissionValue>, rules: unknown): void {
+  for (const r of [rules].flat() as Rule[]) {
+    if (!r || typeof r.action !== 'string' || !['allow', 'ask', 'deny'].includes(r.effect as string)) continue;
+    const effect = r.effect as Action;
+    const resource = typeof r.resource === 'string' ? r.resource : '*';
+    const was = into[r.action];
+    into[r.action] = resource === '*' ? effect : { ...(typeof was === 'object' ? was : was ? { '*': was } : {}), [resource]: effect };
+  }
+}
+
+/**
+ * OpenCode 2's `debug config` (each source of its config, lowest precedence first) as the merged
+ * config OpenCode 1 gives: the permissions and agents, so a tool you turned off stays off.
+ */
+export function fromSources(sources: unknown): ResolvedConfig | undefined {
+  if (!Array.isArray(sources)) return undefined;
+  const permission: Record<string, PermissionValue> = {};
+  const agent: Record<string, { permission: Record<string, PermissionValue> }> = {};
+  for (const s of sources as { info?: { permissions?: unknown; agents?: Record<string, { permissions?: unknown } | null> } }[]) {
+    addRules(permission, s?.info?.permissions);
+    for (const [name, a] of Object.entries(s?.info?.agents ?? {})) addRules((agent[name] ??= { permission: {} }).permission, a?.permissions);
+  }
+  return { permission, agent };
+}
+
 const RESOLVE_TIMEOUT_MS = 15_000;
 const CACHE_MS = 30_000;
 const cache = new Map<string, { readonly at: number; readonly config: Promise<ResolvedConfig | undefined> }>();
@@ -102,6 +173,8 @@ export function resolveConfig(bin: string, cwd: string, env: Readonly<Record<str
     execFile(how.command, [...how.args], { cwd, env: { ...env }, timeout: RESOLVE_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, shell: how.shell, windowsHide: true }, (err, stdout) => {
       if (err) return resolve(undefined);
       try {
+        // OpenCode 2 lists its config's sources here, not the merged config.
+        if (stdout.trimStart().startsWith('[')) return resolve(fromSources(JSON.parse(stdout)));
         const start = stdout.indexOf('{');
         resolve(start === -1 ? undefined : (JSON.parse(stdout.slice(start)) as ResolvedConfig));
       } catch {

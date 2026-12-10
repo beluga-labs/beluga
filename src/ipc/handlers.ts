@@ -1,18 +1,27 @@
+import { setProjectNaming } from '../core/naming-rules.js';
+import { heavyStatus } from '../workspaces/heavy-work.js';
+import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
 import { needFriendShares } from '../core/friend-share/launch.js';
 import { remoteScratch } from '../core/friend-share/scratch.js';
-import type { AddResult, WorkspaceController } from '../core/workspace-controller.js';
+import type { AddResult, OwnPick, WorkspaceController } from '../core/workspace-controller.js';
 import type { Workbench } from '../core/workbench.js';
 import { browseDir, listLocalDirs, localDirKey, openWithSystem } from '../core/local.js';
-import { ATTACHMENT_SHARE, type FetchShared, attachmentOnDisk, chipText, expandChips, importImageFitting, mediaTypeOf, pathInfo, publishForRoom, reattach, readAttachment, registerAttachment, roomAttachmentsDir, saveImageBytes } from '../core/attachments.js';
+import { ATTACHMENT_SHARE, type FetchShared, attachmentOnDisk, chipText, expandChips, importImageFitting, mediaTypeOf, pathInfo, publishForRoom, reattach, readAttachment, registerAttachment, roomAttachmentsDir, saveImageBytes, savePastedText } from '../core/attachments.js';
 import { fetchBytes } from '../core/downloads.js';
 import { testDatabase } from '../core/views/sources.js';
 import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assistantOf } from '../core/assistant/registry.js';
+import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
+import { runningIn } from '../workspaces/dev-drive.js';
+import { busyChannels } from '../core/store.js';
+import { closePreviews } from '../preview/off.js';
+import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
@@ -25,6 +34,9 @@ import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
+import { CHROME_ACCESS_HANDLERS } from './chrome-access-handlers.js';
+import { ACP_HANDLERS } from './acp-handlers.js';
+import { TRACES_HANDLERS } from './traces-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
 import { maybeStatsOf } from '../core/stats/counter.js';
 import { WEB_HANDLERS } from './web-handlers.js';
@@ -71,6 +83,8 @@ export type Handlers = { readonly [M in Method]: Handler<M> };
 
 // Without projects (some tests, the guest-only mode) these do nothing, as before.
 const ctl = (s: Session): WorkspaceController | undefined => s.workspaces;
+/** The model and effort a new chat or worktree was given on its page (unset: Settings'). */
+const ownPick = (opts: { model?: string; effort?: OwnPick['effort'] } | undefined): OwnPick => ({ ...(opts?.model ? { model: opts.model } : {}), ...(opts?.effort ? { effort: opts.effort } : {}) });
 /** Continue On's part here (BLG-808): it needs the workspaces. */
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
@@ -98,7 +112,10 @@ export const HANDLERS = {
   'session.copyLastAnswer': (s) => s.copyLastAnswer(),
   'session.copyText': (s, text, success) => s.copyText(text, success),
   'session.setPrefs': (s, prefs) => s.setPrefs(prefs),
+  'session.heavyWork': (s) => heavyStatus(s.store.getState().prefs.heavyWork),
   'session.setPlanMode': (s, channel, on) => s.setPlanMode(channel, on),
+  'session.setAutopilot': (s, channel, on) => s.setAutopilot(channel, on),
+  'session.setBuildWith': (s, channel, agent) => s.setBuildWith(channel, agent ?? null),
   'session.setClaudeSharing': (s, policy) => s.setClaudeSharing(policy),
   'session.rename': (s, name) => s.rename(name),
   'session.zoom': (s, dir) => s.zoom(dir),
@@ -171,6 +188,8 @@ export const HANDLERS = {
   'sharing.earlier': (s, owner, wsId) => needFriendShares(s).earlier(owner, wsId),
   'sharing.runHere': (s, owner, wsId, prompt) => needFriendShares(s).runHere(owner, wsId, prompt),
   'sharing.fork': (s, owner, wsId, name) => needFriendShares(s).fork(owner, wsId, name),
+  'sharing.forkCarry': (s, wsId, picks) => needFriendShares(s).forkCarry(wsId, picks),
+  'sharing.setForkCarry': (s, wsId, picks) => needFriendShares(s).setForkCarry(wsId, picks),
   'sharing.scratch': (s, owner, wsId) => {
     if (!s.store.getState().shared.some((w) => w.owner === owner && w.id === wsId)) throw new Error('That worktree isn’t shared with you');
     return remoteScratch(owner, wsId, (at, o) => s.listFiles(at, o));
@@ -221,15 +240,15 @@ export const HANDLERS = {
   'workspaces.open': (s, id, tab, o) => ctl(s)?.open(id, tab, o?.req),
   'workspaces.load': (s, id) => void ctl(s)?.ensureLoaded(id),
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
-  'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}) }))?.id,
+  'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
   'workspaces.newChat': async (s, projectId, title, dir) => (await ctl(s)?.newChat(projectId, title, dir))?.id,
-  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}) }))),
+  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...ownPick(opts) }))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
     const preset = vars.length > 0 && Boolean(opts?.id) && s.env.presetWorktree(opts!.id!, vars);
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt) => s.nameTask(prompt), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), nameLater: true })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule) => s.nameTask(prompt, rule), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
       // Made under another id (or not at all): the preset goes.
@@ -241,11 +260,11 @@ export const HANDLERS = {
     }
   },
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
-  'workspaces.fork': async (s, id, name) => (await ctl(s)?.fork(id, name))?.id,
+  'workspaces.fork': async (s, id, name, opts) => (await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
   'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
-    (await ctl(s)?.continueInWorktree(id, (prompt) => s.nameTask(prompt), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
+    (await ctl(s)?.continueInWorktree(id, (prompt, rule) => s.nameTask(prompt, rule), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
   'workspaces.moveCheck': (s, id) => moverIn(s).check(id),
   'workspaces.movePack': (s, id, opts) => moverIn(s).packOut(id, opts),
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
@@ -257,10 +276,16 @@ export const HANDLERS = {
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
+  'workspaces.leavePreview': (s, id) => ctl(s)?.leavePreview(id),
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
+  'workspaces.fillIn': (s, id) => ctl(s)?.fillIn(id),
+  'workspaces.takeTurn': (s, id) => ctl(s)?.takeTurn(id),
+  'workspaces.giveTurnBack': (s, id) => ctl(s)?.giveTurnBack(id),
   'workspaces.remove': (s, id, opts) => ctl(s)?.remove(id, opts),
   'workspaces.commit': (s, id, message) => ctl(s)?.commit(id, message),
   'workspaces.merge': (s, id) => ctl(s)?.merge(id),
+  'workspaces.land': (s, id) => ctl(s)?.land(id),
+  'workspaces.setLandOnBase': (s, id, on) => ctl(s)?.setLandOnBase(id, on),
   'workspaces.prepareRemoval': (s, id) => ctl(s)?.prepareRemoval(id),
   'workspaces.applyEnvBack': (s, id, removed) => ctl(s)?.applyEnvBack(id, removed),
   'workspaces.keepEnvHere': (s, id) => ctl(s)?.keepEnvHere(id),
@@ -308,6 +333,7 @@ export const HANDLERS = {
   'workbench.shareScripts': (s, projectId) => bench(s)?.shareScripts(projectId),
   'workbench.setAgent': (s, channel, agent, mode) => s.workbench?.setAgent(channel, agent ?? undefined, mode) ?? false,
   'workbench.setModel': (s, channel, value) => (s.workbench ? s.workbench.setModel(channel, value) : s.setPrefs({ model: value || undefined })),
+  'workbench.setEffort': (s, channel, effort) => (s.workbench ? s.workbench.setEffort(channel, effort) : s.setPrefs({ effort: effort === 'auto' ? undefined : effort })),
   'workbench.createPr': (s, id, extra) => bench(s)?.createPr(id, extra),
   'workbench.quickPr': (s, id, opts) => bench(s)?.quickPr(id, opts),
   'workbench.mergeToBase': (s, id, opts) => bench(s)?.mergeToBase(id, opts),
@@ -351,7 +377,7 @@ export const HANDLERS = {
   // The values go back only to the screen that asked (Settings), never into the shared state.
   'env.get': (s, projectId) => s.env.get(projectId),
   'env.set': (s, projectId, rows, dotenv) => s.env.set(projectId, rows, dotenv),
-  'env.claudeDotenv': (s, projectId, on) => s.env.setClaudeDotenv(projectId, on),
+  'env.claudeDotenv': (s, projectId, on, kind) => s.env.setClaudeDotenv(projectId, on, kind),
   'env.testDatabase': (s, projectId) => testDatabase(s.env.viewEnvOf(projectId)),
   'env.importDotenv': (s, projectId) => s.env.importDotenv(projectId),
   'env.newKeysBack': (s, projectId, on) => s.env.setNewKeysBack(projectId, on),
@@ -360,6 +386,7 @@ export const HANDLERS = {
   'env.carryWorktree': (s, id) => s.env.carryWorktree(id),
   'env.pastedKeys': (s, where, text) => s.env.pastedKeys(where, text),
   'env.keepPasted': (s, where, rows) => s.env.keepPasted(where, rows),
+  'env.notAKey': (s, prefix, on) => s.env.notAKey(prefix, on),
   'env.overview': (s, projectId) => s.env.overview(projectId),
   'env.addToExample': (s, projectId) => s.env.addToExample(projectId),
   'env.exampleSync': (s, projectId, on) => s.env.setExampleSync(projectId, on),
@@ -391,6 +418,7 @@ export const HANDLERS = {
     const a = registerAttachment(saved, statSync(saved).size);
     return { n: a.n, chip: chipText(a.n), file: path.basename(saved) };
   },
+  'attachments.addText': (_s, text) => savePastedText(text),
   'attachments.reattach': (_s, file) => {
     const a = reattach(file);
     if (!a) throw new Error('That image is gone from this computer');
@@ -444,6 +472,85 @@ export const HANDLERS = {
     if (!root) return null;
     return (await git(root, ['remote', 'get-url', 'origin'], 5_000).catch(() => '')).trim() || null;
   },
+  'projects.copyChoice': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.copyChoice(projectId);
+  },
+  'projects.setCopy': async (s, projectId, mode, team) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    c.manager.setCopy(projectId, mode, { inRepo: Boolean(team) });
+    await c.refresh();
+    return c.manager.copyChoice(projectId);
+  },
+  'projects.devDriveChat': async (s, projectId) => {
+    const c = ctl(s);
+    const project = c?.manager.list.find((p) => p.id === projectId && p.root);
+    const assistant = assistantOf(s);
+    if (!c || !project) throw new Error('No such project');
+    if (!assistant) throw new Error('Your PC’s assistant needs the Beluga app');
+    const choice = await c.manager.copyChoice(projectId);
+    const w = choice.weight;
+    const brief = devDriveBrief({
+      name: project.name,
+      root: project.root,
+      trackedBytes: w?.trackedBytes ?? 0,
+      ...(w?.ignoredBytes !== undefined ? { ignoredBytes: w.ignoredBytes } : {}),
+      freeBytes: w?.freeBytes ?? 0,
+      drive: path.win32.parse(path.win32.resolve(project.root)).root,
+      worktrees: project.workspaces.filter((x) => x.kind === 'worktree' && !x.archived).length,
+    });
+    // A chat of its own; you see one line, Your PC gets the whole brief.
+    const chat = assistant.newChat();
+    s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));
+    return chat;
+  },
+  'projects.devDrivePlan': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.devDrivePlan(projectId);
+  },
+  'projects.makeDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    return c.manager.makeDevDrive(projectId);
+  },
+  'projects.moveToDevDrive': async (s, projectId) => {
+    const c = ctl(s);
+    const project = c?.manager.list.find((p) => p.id === projectId && p.root);
+    if (!c || !project) throw new Error('No such project');
+    // A run in the main folder is waited for; Beluga's own terminals and file watchers there let go, so the folder can be renamed.
+    const running = runningIn(project, busyChannels(s.store.getState().log));
+    if (running) throw new Error(`An agent is working in ${running}. Try again when it’s done. Nothing was changed.`);
+    for (const w of project.workspaces) if (w.path === project.root) bench(s)?.closeTerminals(w.id);
+    s.shareService.unwatchUnder(project.root);
+    await closePreviews();
+    const moved = await c.manager.moveToDevDrive(projectId);
+    await c.refresh();
+    return moved;
+  },
+  'projects.openDevDrive': (s, projectId) => {
+    const c = ctl(s);
+    if (!c?.manager.list.some((p) => p.id === projectId && p.root)) throw new Error('No such project');
+    return c.manager.openDevDriveSettings();
+  },
+  'projects.setNaming': async (s, projectId, patch, team) => {
+    const project = s.store.getState().projects.find((p) => p.id === projectId && p.root);
+    if (!project) throw new Error('No such project');
+    const where = setProjectNaming({ project, yours: s.store.getState().prefs.projectNaming, setYours: (all) => s.setPrefs({ projectNaming: all }) }, patch, team);
+    // beluga.json changed: the project reads it again, so its rule shows (and counts) at once.
+    if (where !== 'yours') await ctl(s)?.refresh();
+    return where;
+  },
+  'projects.setPlanDone': async (s, projectId, planDone) => {
+    const project = s.store.getState().projects.find((p) => p.id === projectId && p.root);
+    if (!project) throw new Error('No such project');
+    const name = saveProjectPlanDone(project.root, planDone ?? undefined);
+    // beluga.json changed: the project reads it again, so its plans follow it at once.
+    await ctl(s)?.refresh();
+    return name;
+  },
   'projects.iconAt': (_s, dir) => readProjectIcon(expandHome(dir)),
   // Every repo found (the sheet shows the newest, and its Filter searches them all).
   'projects.suggest': (s) => suggestProjects(s.store.getState().projects.map((p) => p.root).filter(Boolean), undefined, SUGGEST_ALL),
@@ -481,6 +588,9 @@ export const HANDLERS = {
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,
+  ...CHROME_ACCESS_HANDLERS,
+  ...ACP_HANDLERS,
+  ...TRACES_HANDLERS,
   ...STATS_HANDLERS,
   ...WEB_HANDLERS,
   ...DIAGNOSTICS_HANDLERS,

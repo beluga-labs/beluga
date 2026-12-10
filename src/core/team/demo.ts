@@ -6,6 +6,8 @@ import type { Project } from '../../workspaces/types.js';
 import { TeamBoardSync } from './board-sync.js';
 import { TeamKnocks } from './knock.js';
 import { TeamBoards } from './service.js';
+import { TeamEnv } from './env-share.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 /**
  * BELUGA_DEMO_SCENE=team (BLG-417): bob's Mac runs team boards of its own for the demo's bob-api,
@@ -13,6 +15,11 @@ import { TeamBoards } from './service.js';
  * you're a team he works on "Rate-limit the login endpoint" in a worktree of his (Knock to Join on
  * its page; he lets you in as an editor), and knocks on your worktree doing "Idempotent webhook
  * retries" (its card in that worktree's chat, the bell).
+ *
+ * The team's env (BLG-1071): bob's api has a SENTRY_DSN, the same DATABASE_URL and his own
+ * STRIPE_KEY, so his Mac asks yours for the keys it lacks (an ask on its page, the bell), yours asks
+ * his for the DSN (Asked bob…, he sends it after a few seconds), and he shares his STRIPE_KEY with
+ * the team (a share: Use Them).
  */
 
 const PROJECT = 'pb-demo';
@@ -30,6 +37,12 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
   const board = new Board({ store, dir: null, projectName: () => 'api' });
   const live = new Set<string>();
   const team = new TeamBoards({ store, mesh: bob, dir: null, repoOf: async (id) => (id === PROJECT ? demoRepo('bob-api') : undefined) });
+  const root = `${dir}/api`;
+  mkdirSync(root, { recursive: true });
+  writeFileSync(`${root}/.env`, 'SENTRY_DSN=https://demo@o1.ingest.sentry.io/42\nDATABASE_URL=postgres://localhost/api\nSTRIPE_KEY=sk_test_bob_456\n');
+  let kept: Record<string, string> = {};
+  const env = new TeamEnv(team, { root: () => root, projectName: () => 'api', kept: { vars: () => kept, add: (_id, vars) => ((kept = { ...kept, ...vars }), Object.keys(vars).length) }, dir: null, retellMs: 5_000 });
+  team.use(env);
   const knocks = new TeamKnocks(team, { board, store, live: (id) => live.has(id), letIn: () => undefined, dir: null });
   team.use(new TeamBoardSync(team, { board, live: (id) => live.has(id), dir: null }));
   team.use(knocks);
@@ -43,6 +56,7 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
   let asked = false;
   let working = false;
   let knocked = false;
+  let shared = false;
   const answered = new Set<string>();
   const step = (): void => {
     const st = store.getState();
@@ -64,6 +78,17 @@ export async function startDemoTeam(bob: Mesh, meId: string, dir: string): Promi
       knocked = true;
       later(1500, () => knocks.knock(yours.id, meId, 'I wrote the Stripe client, happy to pair on retries'));
     }
+    // He shares his STRIPE_KEY with the team once you're one.
+    if (!shared) {
+      shared = true;
+      later(3000, () => void env.share(PROJECT, [{ path: '.env', key: 'STRIPE_KEY' }]).catch(() => undefined));
+    }
+    // Your Mac asks his for the env it lacks: he sends it after a few seconds.
+    for (const a of st.team.envAsks ?? [])
+      if (!answered.has(a.id)) {
+        answered.add(a.id);
+        later(6000, () => void env.decide(a.id, 'once').catch(() => undefined));
+      }
     // Your knock on his worktree: he lets you in after a moment.
     for (const k of st.team.knocks ?? [])
       if (!answered.has(k.id)) {

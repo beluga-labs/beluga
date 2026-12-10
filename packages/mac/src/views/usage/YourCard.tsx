@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState } from '@beluga/core/store.js';
 import { type StatsSnapshot, dailySeries, streaks, totalsBy, totalsOf } from '@beluga/shared/stats.js';
 import { Icon } from '../../components/Icon.js';
 import { Button, cx, personColor } from '../../components/ui.js';
 import { useAvatarUrl } from '../../lib/avatars.js';
 import { drawBack, drawFront, drawStrap, loadPicture } from './card-face.js';
+import { FlatPass, type PassFaces } from './FlatPass.js';
 import { calendar, duration } from './stats-model.js';
 import { type Title, titlesOf } from './titles.js';
 import { Mark } from '../../onboarding/Mark.js';
@@ -18,9 +19,38 @@ import s from './your-card.module.css';
 // three.js comes only with the Usage tab, and only once the card is drawn.
 const Lanyard = lazy(() => import('../../components/reactbits/lanyard-props.js'));
 type LanyardProps = import('../../components/reactbits/lanyard-props.js').LanyardProps;
+type LanyardFailure = import('../../components/reactbits/lanyard-props.js').LanyardFailure;
 
 /** Your pass on its lanyard (one at a time: the recap's last slide takes it while it's open). */
-const pass = (faces: Faces, color: string, size: number, more: Partial<LanyardProps> = {}) => <Lanyard frontImage={faces.front} backImage={faces.back} strapImage={faces.strap} cardColor="#fbfbfd" strapColor={color} finish="glossy" metal="silver" size={size} strapLength={0.42} breeze={0} {...more} />;
+const pass = (faces: PassFaces, color: string, size: number, drawn: Drawn, more: Partial<LanyardProps> = {}) => <Lanyard key={drawn.attempt} frontImage={faces.front} backImage={faces.back} strapImage={faces.strap} cardColor="#fbfbfd" strapColor={color} finish="glossy" metal="silver" size={size} strapLength={0.42} breeze={0} onFail={drawn.onFail} {...more} />;
+
+/** How many times a context the GPU took back is asked for again before the pass is drawn flat. */
+const CONTEXT_RETRIES = 2;
+/** In the recap, where the flat pass hangs: as the 3D one does there (69% across, half the window tall). */
+const RECAP_FLAT = { x: '69%', top: '27vh', height: '50vh' } as const;
+
+interface Drawn {
+  /** The 3D pass can't be drawn here: the flat one shows in its place. */
+  readonly flat: boolean;
+  /** Goes up when the 3D pass starts over (a new context after a lost one). */
+  readonly attempt: number;
+  readonly onFail: (reason: LanyardFailure, detail?: string) => void;
+}
+
+/**
+ * Whether the 3D pass can be drawn in this window. A webview without WebGL (Windows with no GPU
+ * it may use, a remote desktop, a virtual machine), a driver that won't take the shaders, or a
+ * context lost for good: the pass is drawn flat instead (FlatPass), and the console says why once.
+ */
+function useDrawn(): Drawn {
+  const [state, setState] = useState({ flat: false, attempt: 0 });
+  const onFail = useCallback((reason: LanyardFailure, detail?: string) => {
+    // A warning, on purpose: it's the only trace of why the pass is flat on someone's computer.
+    console.warn(`[usage] The 3D pass can't be drawn here (${reason})${detail ? `: ${detail}` : ''}`);
+    setState((prev) => (prev.flat ? prev : reason === 'context-lost' && prev.attempt < CONTEXT_RETRIES ? { flat: false, attempt: prev.attempt + 1 } : { flat: true, attempt: prev.attempt }));
+  }, []);
+  return useMemo(() => ({ ...state, onFail }), [state, onFail]);
+}
 
 /** How tall the card hangs (px), and how far below the box's bottom it reaches (so it hangs out of its box). */
 const CARD_PX = 430;
@@ -46,7 +76,7 @@ function clipperOf(el: HTMLElement): HTMLElement | null {
  * over the card. Lanyard sizes the card to the layer and hangs it a share of the way across, so it's
  * given the size and the place that keep the card where it belongs.
  */
-function useLayer(): { ref: React.RefObject<HTMLElement | null>; size: number; strapLength: number; anchor: number; style: React.CSSProperties } {
+function useLayer(): { ref: React.RefObject<HTMLElement | null>; size: number; strapLength: number; anchor: number; style: React.CSSProperties; flat: { x: number; top: number; height: number } } {
   const ref = useRef<HTMLElement | null>(null);
   // `left`: from the box's left side to the left edge of the page around it.
   const [box, setBox] = useState({ width: 1000, height: 580, left: 40 });
@@ -73,14 +103,12 @@ function useLayer(): { ref: React.RefObject<HTMLElement | null>; size: number; s
   // Where the strap hangs, from the box's left side: the middle when narrow, else over the left column.
   const hangX = narrow ? box.width / 2 : 0.27 * (box.width + 80) - 40;
   const anchor = (box.left + hangX) / (box.left + box.width + BLEED_RIGHT);
-  return { ref, size, strapLength, anchor, style: { top: 0, left: -box.left, right: -BLEED_RIGHT, height: tall } };
+  // The same place for the flat pass (FlatPass), from the box's own corner.
+  const flat = { x: hangX, top: cardTop, height: CARD_PX };
+  return { ref, size, strapLength, anchor, style: { top: 0, left: -box.left, right: -BLEED_RIGHT, height: tall }, flat };
 }
 
-interface Faces {
-  readonly front: string;
-  readonly back: string;
-  readonly strap: string;
-}
+type Faces = PassFaces;
 
 /** Your pass number: four digits that are always yours (from your id). */
 export function serialOf(id: string): string {
@@ -185,11 +213,16 @@ export function YourCard({ state, stats, now }: { state: AppState; stats: StatsS
   const key = `${you.name}|${you.picture ?? ''}|${title.id}|${figures.map((f) => f.value).join(',')}|${since}|${stats.hours.join('')}|${active}`;
   useEffect(() => {
     let alive = true;
-    void loadPicture(you.picture).then((picture) => {
-      if (!alive) return;
-      const face = { name: you.name, title: title.name, color: title.color, personColor: personColor(you.id), figures, hours: stats.hours, year, since, serial: serialOf(you.id), active, ...(picture ? { picture } : {}) };
-      setFaces({ front: drawFront(face), back: drawBack(face), strap: drawStrap(title.color) });
-    });
+    void loadPicture(you.picture)
+      .then((picture) => {
+        if (!alive) return;
+        const face = { name: you.name, title: title.name, color: title.color, personColor: personColor(you.id), figures, hours: stats.hours, year, since, serial: serialOf(you.id), active, ...(picture ? { picture } : {}) };
+        setFaces({ front: drawFront(face), back: drawBack(face), strap: drawStrap(title.color) });
+      })
+      .catch((error: unknown) => {
+        // Nothing to hang: said here rather than as an unhandled rejection.
+        console.warn(`[usage] The pass's faces can't be drawn: ${error instanceof Error ? error.message : String(error)}`);
+      });
     return () => {
       alive = false;
     };
@@ -217,13 +250,15 @@ export function YourCard({ state, stats, now }: { state: AppState; stats: StatsS
     [faces, title, since, figures, all, longest, active],
   );
   const layer = useLayer();
+  const drawn = useDrawn();
   return (
     <section ref={layer.ref} className={s.hero} aria-label="Your card">
       {/* Its place in the layout; the pass itself hangs in the layer below. */}
       <div className={s.lanyard} />
       <div className={s.layer} style={layer.style}>
-        {faces && !recap ? <Suspense fallback={null}>{pass(faces, title.color, layer.size, { strapLength: layer.strapLength, passThrough: true, anchor: layer.anchor, wiggle: 1 })}</Suspense> : null}
+        {faces && !recap && !drawn.flat ? <Suspense fallback={null}>{pass(faces, title.color, layer.size, drawn, { strapLength: layer.strapLength, passThrough: true, anchor: layer.anchor, wiggle: 1 })}</Suspense> : null}
       </div>
+      {faces && !recap && drawn.flat ? <FlatPass faces={faces} {...layer.flat} /> : null}
       <div className={s.words}>
         <span className={s.brand}>
           <Mark size={22} delay={0.3} />
@@ -243,15 +278,15 @@ export function YourCard({ state, stats, now }: { state: AppState; stats: StatsS
         </p>
         {titles.length > 1 ? <TitleList titles={titles} worn={title.id} onWear={setWorn} /> : null}
         <div className={s.foot}>
-          <Button variant="primary" icon="play" onClick={() => setRecap(true)}>
+          <Button size="small" variant="primary" icon="play" onClick={() => setRecap(true)}>
             Play Your Recap
           </Button>
-          <Button variant="plain" icon="share" onClick={() => setSharing(true)} disabled={!faces}>
+          <Button size="small" variant="plain" icon="share" onClick={() => setSharing(true)} disabled={!faces}>
             Share…
           </Button>
         </div>
       </div>
-      {recap ? <Recap state={state} stats={stats} now={now} title={title} pass={faces ? <Suspense fallback={null}>{pass(faces, title.color, 0.5, { passThrough: true, anchor: 0.69 })}</Suspense> : undefined} onShare={() => (setRecap(false), setSharing(true))} onClose={() => setRecap(false)} /> : null}
+      {recap ? <Recap state={state} stats={stats} now={now} title={title} pass={faces ? drawn.flat ? <FlatPass faces={faces} {...RECAP_FLAT} /> : <Suspense fallback={null}>{pass(faces, title.color, 0.5, drawn, { passThrough: true, anchor: 0.69 })}</Suspense> : undefined} onShare={() => (setRecap(false), setSharing(true))} onClose={() => setRecap(false)} /> : null}
       {sharing && shareInput ? <ShareSheet input={shareInput} onClose={() => setSharing(false)} /> : null}
     </section>
   );

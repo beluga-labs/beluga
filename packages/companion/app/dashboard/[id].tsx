@@ -10,7 +10,7 @@ import { Segments } from '../../components/Segments';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { More, T } from '../../components/ui';
 import { homeWidgets } from '../../modules/home-widgets';
-import { useSupports, useView } from '../../lib/hooks';
+import { useSupports, useView, useComputerWords } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { DashboardView, Topic } from '../../lib/link/protocol';
 import { openOnMac } from '../../lib/mac';
@@ -25,6 +25,7 @@ import { color } from '../../lib/theme';
  * 2 of 3"). Arranging tiles stays on the Mac.
  */
 export default function DashboardPage() {
+  const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -80,7 +81,7 @@ export default function DashboardPage() {
       >
         {!on ? (
           <T v="callout" style={{ textAlign: 'center', marginTop: 40, paddingHorizontal: 24 }}>
-            Update Beluga on your Mac to see your dashboards here.
+            Update Beluga on {w.your} to see your dashboards here.
           </T>
         ) : !d ? (
           <T v="callout" style={{ textAlign: 'center', marginTop: 40, paddingHorizontal: 24 }}>
@@ -102,7 +103,7 @@ export default function DashboardPage() {
               <Tiles tiles={d.tiles} compare={shown} />
             ) : (
               <T v="callout" style={{ textAlign: 'center', marginTop: 24, paddingHorizontal: 24 }}>
-                No tiles yet. Add them on the Dashboard page on your Mac.
+                No tiles yet. Add them on the Dashboard page on {w.your}.
               </T>
             )}
             <T v="caption" c={color.text3} style={{ textAlign: 'center', paddingHorizontal: 24, marginTop: 6 }}>
@@ -118,7 +119,7 @@ export default function DashboardPage() {
         options={[
           { Icon: RefreshCw, label: 'Refresh', sub: 'Run every sentinel it draws from (or pull down)', tone: 'sky', hidden: Boolean(refreshing), onPress: () => void refresh() },
           { Icon: Grid2x2Plus, label: 'Add to Home screen', sub: 'One of its tiles, as a widget', tone: 'mint', hidden: !canPin || !pinnable.length, onPress: () => setPinning(true) },
-          { Icon: Monitor, label: 'Open on your Mac', sub: 'Arrange its tiles, add numbers', tone: 'plain', onPress: () => void openOnMac({ topic }) },
+          { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Arrange its tiles, add numbers', tone: 'plain', onPress: () => void openOnMac({ topic }) },
         ]}
       />
       <Options

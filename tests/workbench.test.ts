@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { attachAssistant } from '../src/core/assistant/registry.js';
@@ -22,6 +22,7 @@ import { endedWords, runId, setupId } from '../src/core/workbench.js';
 import { ASSISTANT_TITLE, assistantChannel } from '../src/shared/assistant.js';
 import { attach, waitFor } from './helpers.js';
 import { posixSh } from '../src/terminal/pty.js';
+import { canClone } from '../src/workspaces/clone-tree.js';
 
 /** Windows' runners make worktrees and start Git Bash several times slower. */
 const SLOW = process.platform === 'win32' ? 3 : 1;
@@ -129,6 +130,8 @@ describe('setup and run scripts', () => {
     // It comes from the repository, so the first time it asks; "always" remembers this command.
     await waitFor(() => kay.state().approvals.length === 1, 4000);
     expect(kay.state().approvals[0]?.title).toBe("app's klaud.json wants to run its setup in new worktrees");
+    // Asked about that worktree: its notification opens its chat, not Your Mac.
+    expect(kay.state().approvals[0]?.channel).toBe(`ws:${ws!.id}`);
     kay.session.answerApproval('always');
     // A new worktree and a login shell can take a while on a busy CI runner: generous waits. Flaky on
     // CI's Linux runner only (its shell stopped with no output): if it hangs again, say how it ended.
@@ -149,6 +152,42 @@ describe('setup and run scripts', () => {
     await waitFor(() => !terminals.get(runId(ws!.id))?.running, 8000);
   }, 90_000);
 
+  it.skipIf(process.platform === 'win32')('reuses the main folder’s installed packages, and installs from scratch when setup fails with them (BLG-1065)', async () => {
+    hub = await startHub({ keys });
+    const lock = JSON.stringify({ name: 'app', lockfileVersion: 3, packages: { '': { name: 'app' }, 'node_modules/left-pad': { version: '1.3.0' } } });
+    // The first setup in a worktree with the reused packages fails (as if they didn't fit); from scratch it works.
+    const setup = 'if [ -f node_modules/left-pad/index.js ]; then echo "with the reused ones"; exit 4; fi; touch .ready';
+    const dir = repo({ 'package-lock.json': lock, 'package.json': '{"name":"app"}', '.gitignore': 'node_modules/\n', 'klaud.json': JSON.stringify({ scripts: { setup } }) });
+    // Only where the disk clones (a Mac always does; Linux on btrfs or XFS).
+    const clones = (await canClone(dir, path.join(base, 'home', 'workspaces'))).ok;
+    if (process.platform !== 'darwin' && !clones) return;
+    expect(clones).toBe(true);
+    mkdirSync(path.join(dir, 'node_modules', 'left-pad'), { recursive: true });
+    writeFileSync(path.join(dir, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
+    writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { 'node_modules/left-pad': { version: '1.3.0' } } }));
+    const kay = await solo(dir);
+    const ws = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'reuse');
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    kay.session.answerApproval('yes');
+    await waitFor(() => kay.state().setup[ws!.id]?.status === 'done', SLOW * 20_000).catch((err: unknown) => {
+      throw new Error(`${String(err)}: ${JSON.stringify({ setup: kay.state().setup[ws!.id], terminal: terminals.get(setupId(ws!.id))?.backlog().slice(-400) })}`);
+    });
+    expect(existsSync(path.join(ws!.path, '.ready'))).toBe(true);
+    // What was reused went before it ran again.
+    expect(existsSync(path.join(ws!.path, 'node_modules'))).toBe(false);
+    expect(terminals.get(setupId(ws!.id))!.backlog()).not.toContain('Reused node_modules');
+
+    // When it fits, it stays, and the terminal says where it came from.
+    rmSync(path.join(dir, 'klaud.json'));
+    kay.bench.setScript(projectOf(kay.workspaces).id, 'setup', 'test -f node_modules/left-pad/index.js && touch .ready');
+    const next = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'reuse-two');
+    await waitFor(() => kay.state().setup[next!.id]?.status === 'done', SLOW * 20_000).catch((err: unknown) => {
+      throw new Error(`${String(err)}: ${JSON.stringify({ setup: kay.state().setup[next!.id], terminal: terminals.get(setupId(next!.id))?.backlog().slice(-400) })}`);
+    });
+    expect(terminals.get(setupId(next!.id))!.backlog()).toContain('Reused node_modules from the main folder (same package-lock.json)');
+    expect(existsSync(path.join(next!.path, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
+  }, 90_000);
+
   it('tells you when setup fails, and can be turned off', async () => {
     hub = await startHub({ keys });
     const dir = repo({ 'klaud.json': JSON.stringify({ scripts: { setup: 'exit 3' } }) });
@@ -163,6 +202,7 @@ describe('setup and run scripts', () => {
     // Your Claude is on, so it offers to fix it; yes sends it the failure, in that worktree.
     await waitFor(() => kay.state().approvals.length === 1, 4000);
     expect(kay.state().approvals[0]?.title).toBe("The setup didn't work in broken. Do you want me to fix it?");
+    expect(kay.state().approvals[0]?.channel).toBe(`ws:${ws!.id}`);
     kay.session.answerApproval('yes');
     await waitFor(() => kay.runs.some((r) => r.prompt.includes('`exit 3` stopped with exit code 3')), 4000);
     kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
@@ -230,6 +270,7 @@ describe('setup and run scripts', () => {
     // It came from reading the repository, so it asks before running by itself.
     await waitFor(() => kay.state().approvals.length >= 1, 4000);
     expect(kay.state().approvals[0]?.title).toBe("Claude worked out app's setup for new worktrees");
+    expect([`ws:${one!.id}`, `ws:${two!.id}`]).toContain(kay.state().approvals[0]?.channel);
     kay.session.answerApproval('always');
     // Flaky on CI's runners only (BLG-268 PR): if it hangs again, say how far each worktree got.
     await waitFor(() => kay.state().setup[one!.id]?.status === 'done' && kay.state().setup[two!.id]?.status === 'done', 20_000).catch((err: unknown) => {
@@ -462,6 +503,60 @@ describe('models, usage, space and search', () => {
     await waitFor(() => kay.runs.length === 2, 4000);
     expect(kay.runs[1]).toMatchObject({ model: 'opus', effort: 'high' });
     expect(kay.workspaces.find(ws!.id)?.model).toBe('opus');
+  });
+
+  it('keeps each conversation’s own effort: another chat’s pick never changes it', async () => {
+    hub = await startHub({ keys });
+    const kay = await solo(repo());
+    const project = projectOf(kay.workspaces).id;
+    const a = (await kay.session.workspaces!.newWorktree(project, 'a'))!;
+    const b = (await kay.session.workspaces!.newWorktree(project, 'b'))!;
+    kay.bench.setEffort(`ws:${a.id}`, 'max');
+    kay.bench.setEffort(`ws:${b.id}`, 'low');
+    // The default for new conversations moves; the two chats keep theirs.
+    kay.bench.setEffort(undefined, 'high');
+    expect(kay.state().prefs.effort).toBe('high');
+    kay.session.askOwnClaude('hard', `ws:${a.id}`);
+    await waitFor(() => kay.runs.length === 1, 4000);
+    kay.session.askOwnClaude('quick', `ws:${b.id}`);
+    await waitFor(() => kay.runs.length === 2, 4000);
+    expect(kay.runs.map((r) => r.effort)).toEqual(['max', 'low']);
+    // Auto in one chat is Auto there, whatever the default says.
+    kay.bench.setEffort(`ws:${b.id}`, 'auto');
+    expect(kay.workspaces.find(b.id)?.effort).toBeNull();
+    kay.session.askOwnClaude('again', `ws:${b.id}`);
+    await waitFor(() => kay.runs.length === 3, 4000);
+    expect(kay.runs[2]?.effort).toBeUndefined();
+  });
+
+  it('shows a conversation’s new model, effort and agent at once, without reading every project’s git again', async () => {
+    hub = await startHub({ keys });
+    const kay = await solo(repo());
+    const ws = (await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'quick'))!;
+    await waitFor(() => kay.state().projects.some((p) => p.workspaces.some((w) => w.id === ws.id)), 4000);
+    const refresh = vi.spyOn(kay.workspaces, 'refresh');
+    const shown = () => kay.state().projects.flatMap((p) => p.workspaces).find((w) => w.id === ws.id);
+    kay.bench.setModel(`ws:${ws.id}`, 'opus');
+    expect(shown()?.model).toBe('opus');
+    kay.bench.setEffort(`ws:${ws.id}`, 'low');
+    expect(shown()?.effort).toBe('low');
+    kay.bench.setAgent(`ws:${ws.id}`, { runtime: 'claude', label: 'Claude', model: 'haiku' });
+    await waitFor(() => shown()?.model === 'haiku', 4000);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('starts a new conversation on the default model and effort, and keeps them when the default moves', async () => {
+    hub = await startHub({ keys });
+    const kay = await solo(repo());
+    kay.bench.setModel(undefined, 'opus');
+    kay.bench.setEffort(undefined, 'xhigh');
+    const ws = (await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'kept'))!;
+    expect(kay.workspaces.find(ws.id)).toMatchObject({ model: 'opus', effort: 'xhigh' });
+    kay.bench.setModel(undefined, 'haiku');
+    kay.bench.setEffort(undefined, 'auto');
+    kay.session.askOwnClaude('hi', `ws:${ws.id}`);
+    await waitFor(() => kay.runs.length === 1, 4000);
+    expect(kay.runs[0]).toMatchObject({ model: 'opus', effort: 'xhigh' });
   });
 
   it('adds up tokens and cost per workspace and measures its folder', async () => {

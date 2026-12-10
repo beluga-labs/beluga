@@ -212,7 +212,7 @@ describe('inviting someone into one project by link', () => {
     // The link was single-use: a second person is turned away at the door.
     const zed = person('zed', { secret });
     await waitFor(() => zed.state().log.some((l) => l.type === 'system' && /expired|used|turned off/.test(l.text)));
-  }, process.platform === 'win32' ? 120_000 : 20_000); // the demo's repositories are made with real git: 22-40 s on Windows' runners, and past 60 s on a busy one
+  }, process.platform === 'win32' ? 120_000 : 60_000); // the demo's repositories are made with real git: 22-40 s on Windows' runners, past 60 s on a busy one, and past 20 s on a busy Mac
 
   it('decline turns them away; invite to everything makes them a member', async () => {
     hub = await startHub({ keys: roomKeys, hostId: HOST.peerId });

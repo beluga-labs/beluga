@@ -15,11 +15,9 @@ import { openPerson } from '../dialogs/native/PersonPopover.js';
 import { PersonContextMenu } from '../dialogs/native/PersonMenu.js';
 import { PersonButton } from './PersonProfile.js';
 import { GroupAvatar, PersonAvatar } from './Avatars.js';
-import { type RoomBits, type RoomPerson, dmId, groupId, incomingOffers, membersLine, notFriendsYet, offerSent, openGroupInvitation, presenceLine, roomBits, shownState, sortFriends, sortGroups } from './net-model.js';
+import { type RoomBits, type RoomPerson, dmId, groupId, incomingOffers, membersLine, notFriendsYet, offerSent, offerWords, openGroupInvitation, presenceLine, roomBits, shownState, sortFriends, sortGroups } from './net-model.js';
 import { openNet } from './net-sheets.js';
 import { answerOffer, befriend, errorText, openDm, openFriendCard, openGroup, quietly, useNetwork, useSay } from './use-net.js';
-import { channelName, isMain } from './chat-model.js';
-import { openMain } from './ChatTabs.js';
 import side from '../layout/Sidebar.module.css';
 import s from './network.module.css';
 
@@ -135,6 +133,8 @@ function FriendRow({ f, groups }: { f: FriendView; groups: readonly GroupView[] 
     <ActionsContext items={() => friendItems(f, groups, { open: () => openDm(client, f.peerId), card: () => openFriendCard(client, f.peerId), say, addTo, room })}>
       <Row
         data-friend-row={f.peerId}
+        // A worktree's or a chat's row dropped here: its chip in your message to them (layout/chat-drag.tsx).
+        data-drop-row={dmId(f.peerId)}
         data-person-row={bits ? f.peerId : undefined}
         selected={selected}
         icon={
@@ -239,8 +239,6 @@ function groupItems(g: GroupView, ctx: { open: () => void; rename: () => void; c
 function GroupRow({ g }: { g: GroupView }) {
   const { client } = useBeluga();
   const say = useSay();
-  const net = useNetwork();
-  const main = isMain(net, g);
   const invitations = useApp((st) => st.network.invitations);
   const selected = useApp((st) => st.view.kind === 'conversation' && st.view.id === groupId(g.id));
   const [renaming, setRenaming] = useState(false);
@@ -254,14 +252,15 @@ function GroupRow({ g }: { g: GroupView }) {
     <ActionsContext items={() => groupItems(g, { open: () => openGroup(client, g.id), rename: () => setRenaming(true), copyLink: () => void copyLink().catch(() => undefined), read: () => void client.api.network.read(groupId(g.id)) })}>
       <Row
         data-group-row={g.id}
+        data-drop-row={g.active ? groupId(g.id) : undefined}
         selected={selected}
         className={g.active ? undefined : s.left}
-        icon={main ? <span className={s.mainIcon}><Icon name="people" size={12} /></span> : <GroupAvatar name={g.name} id={g.id} size={18} muted={!g.active} />}
-        aria-label={`Channel ${channelName(net, g)}${g.unread ? `, ${g.unread} unread` : ''}`}
-        label={renaming ? <RenameField g={g} done={() => setRenaming(false)} /> : <span className={cx(s.whoName, g.unread > 0 && g.active && s.unreadName)}>{channelName(net, g)}</span>}
-        detail={main ? `Your main channel: all your friends · ${membersLine(g.members)}` : g.active ? `${g.name} · ${membersLine(g.members)}` : `${g.name} · you’re no longer in this channel`}
+        icon={<GroupAvatar name={g.name} id={g.id} size={18} muted={!g.active} />}
+        aria-label={`Channel ${g.name}${g.unread ? `, ${g.unread} unread` : ''}`}
+        label={renaming ? <RenameField g={g} done={() => setRenaming(false)} /> : <span className={cx(s.whoName, g.unread > 0 && g.active && s.unreadName)}>{g.name}</span>}
+        detail={g.active ? `${g.name} · ${membersLine(g.members)}` : `${g.name} · you’re no longer in this channel`}
         onClick={() => (renaming ? undefined : openGroup(client, g.id))}
-        onDoubleClick={() => g.active && !main && setRenaming(true)}
+        onDoubleClick={() => g.active && setRenaming(true)}
         trailing={
           <>
             {requests ? (
@@ -277,9 +276,11 @@ function GroupRow({ g }: { g: GroupView }) {
   );
 }
 
-/** Someone in your room asks to be friends: one main action (Accept); Not Now on right-click. */
+/** Someone asks to be friends: one main action (Accept); Not Now on right-click. */
 function OfferRow({ o }: { o: FriendOfferView }) {
   const { client } = useBeluga();
+  const inRoom = useApp((st) => st.peers.some((p) => p.peerId === o.peerId));
+  const words = offerWords(o, inRoom);
   return (
     <ActionsContext
       items={() => [
@@ -290,9 +291,9 @@ function OfferRow({ o }: { o: FriendOfferView }) {
       <Row
         data-offer-row={o.peerId}
         icon={<Avatar name={o.name} id={o.peerId} size={18} />}
-        aria-label={o.via ? `${o.name} from the ${o.via} team wants to add you as a friend` : `${o.name} wants to add you as a friend`}
+        aria-label={words.label}
         label={<span className={s.whoName}>{o.name} wants to add you</span>}
-        detail={o.via ? `${o.name} is on the ${o.via} team with you and asks to be friends on the Beluga network` : `${o.name} is in your room and asks to be friends on the Beluga network`}
+        detail={words.detail}
         onClick={() => void answerOffer(client, o.peerId, o.name, true)}
         trailing={
           <Button size="small" variant="primary" onClick={(e) => (e.stopPropagation(), void answerOffer(client, o.peerId, o.name, true))}>
@@ -340,7 +341,7 @@ export function FriendsSection() {
   const offers = incomingOffers(net.offers);
   const strangers = useApp((st) => notFriendsYet(st.peers, { selfId: st.self?.peerId, friends: st.network.friends, guests: st.guests }), sameDeep);
   return (
-    <Section id="friends" title="Friends" action={net.enabled ? <IconButton icon="plus" label="Add a friend" onClick={() => openNet({ kind: 'add_friend' })} /> : undefined}>
+    <Section id="friends" title="Friends" action={net.enabled ? <IconButton size="small" icon="plus" label="Add a friend" onClick={() => openNet({ kind: 'add_friend' })} /> : undefined}>
       <div className={s.sidebarList}>
         {offers.map((o) => (
           <OfferRow key={o.peerId} o={o} />
@@ -370,26 +371,6 @@ export function FriendsSection() {
         ) : null}
       </div>
     </Section>
-  );
-}
-
-/** Your main channel before it exists: one click makes it, with all your friends. */
-function MainRow() {
-  const { client } = useBeluga();
-  const say = useSay();
-  return (
-    <Row
-      data-main-row
-      icon={
-        <span className={s.mainIcon}>
-          <Icon name="people" size={12} />
-        </span>
-      }
-      aria-label="Channel All Friends"
-      label={<span className={s.whoName}>All Friends</span>}
-      detail="Your main channel: everyone you’ve added, in one conversation"
-      onClick={() => void openMain(client).catch((err) => say(errorText(err), 'error'))}
-    />
   );
 }
 
@@ -432,7 +413,7 @@ function RoomChatRow() {
   );
 }
 
-/** Channels you're in (the room's group chat while there's one, then your main one; ones you left, dimmed, with their history). */
+/** Channels you're in (the room's group chat while there's one; ones you left, dimmed, with their history). */
 export function GroupsSection() {
   const net = useNetwork();
   const roomChat = useApp(groupChatOpen);
@@ -445,13 +426,11 @@ export function GroupsSection() {
       </Section>
     ) : null;
   }
-  const groups = sortGroups(net.groups).filter((g) => g.id !== net.main);
-  const main = net.main ? net.groups.find((g) => g.id === net.main) : undefined;
+  const groups = sortGroups(net.groups);
   return (
-    <Section id="net-groups" title="Channels" action={<IconButton icon="plus" label="New channel" onClick={() => openNet({ kind: 'new_group' })} />}>
+    <Section id="net-groups" title="Channels" action={<IconButton size="small" icon="plus" label="New channel" onClick={() => openNet({ kind: 'new_group' })} />}>
       <div className={s.sidebarList}>
         {roomChat ? <RoomChatRow /> : null}
-        {main ? <GroupRow g={main} /> : <MainRow />}
         {groups.map((g) => (
           <GroupRow key={g.id} g={g} />
         ))}

@@ -1,11 +1,14 @@
 import { actingVia, asActingAgent } from './acting-agent.js';
+import { type OrchestrateOpts, buildOrchestrateAppend, vetChatRun } from '../agent/orchestrate.js';
+import { isWorkChat } from '../shared/chat-work.js';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
-import { ALWAYS_ASK_YOU, writesCode } from '../agent/policy.js';
+import { ALWAYS_ASK_YOU, mentionsOnlyDotenv, writesCode } from '../agent/policy.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
-import { type ChromeAccess, chromeCard, chromeOffByFlags } from '../agent/chrome.js';
+import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
+import { ChromeAccessBook } from './chrome-access.js';
 import { outsideYourHand } from './by-hand.js';
 import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, MAX_TEXT, type MessageVia } from '../protocol.js';
 import { mcpSignInTools } from './mcp-sign-in.js';
@@ -18,6 +21,7 @@ import { type ExternalLookup, externalRequester, isExternalRequester, requesterT
 import type { WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
+import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
 import { BtwDesk } from './btw.js';
 import { SCRATCH_DIR, ensureScratch } from '../workspaces/scratch.js';
@@ -44,6 +48,7 @@ import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { fromMachine } from './client-context.js';
 import { buildPreviewAppend } from '../agent/preview-prompt.js';
+import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 
 /** How an external agent's message goes in, and what happened to it. */
@@ -81,10 +86,12 @@ export interface AgentHostDeps {
   readonly envFor?: (channel: string, dir?: string) => Record<string, string>;
   /** Whether your own Claude may read .env files there without asking, and remembering when you said always (env-vars.ts). */
   readonly dotenvAccess?: DotenvAccess;
+  /** Claude in Chrome's Always for a project and your answers (default: ~/.beluga/chrome-access.json). */
+  readonly chromeAccess?: ChromeAccessBook;
   /** Stop the test runs a worktree's Claude started and left behind (see workspaces/test-procs.ts). */
   readonly stopTests?: (dir: string) => Promise<unknown>;
   /** A short worktree name for a task (a small model names it). */
-  readonly nameTask?: (prompt: string) => Promise<string>;
+  readonly nameTask?: (prompt: string, rule?: string) => Promise<string>;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
   /** Guests invited into one project only (not the whole room). */
@@ -119,6 +126,8 @@ export interface AgentHostDeps {
   readonly phoneUse?: () => 'off' | 'ask' | 'use' | 'full';
   /** The agent's own terminal is driving this conversation now (BLG-534): the chat waits until you take over. */
   readonly terminalDriving?: (channel: string) => boolean;
+  /** An answer's pictures from this computer, made visible to the others who read it there (core/answer-images.ts). */
+  readonly shareImages?: (text: string, channel: string, requester: string) => string;
 }
 
 /** File tools an Edit guest may use without asking, and the input naming their file. */
@@ -314,6 +323,8 @@ export class AgentHost {
   private readonly yourRequests = new Set<string>();
   /** "person:project" pairs you said Always to (this session). */
   private readonly alwaysProjects = new Set<string>();
+  /** Claude in Chrome: the projects you said Always for, and your last answers (Settings › People & access). */
+  readonly chromeAccess: ChromeAccessBook;
   /**
    * One queue per conversation: each workspace's Claude works on its own, at the same time as
    * the others, while messages within one conversation run in order (urgent ones jump the line).
@@ -342,7 +353,7 @@ export class AgentHost {
   /** The agent behind a friend's request (`<from>:<request id>`), until its final event: every event of it says so. */
   private readonly requestVia = new Map<string, MessageVia>();
   /** Turns in friends' chats waiting for their answer (runChat), by request id. */
-  private readonly chatWaiters = new Map<string, { resolve: (text: string) => void; reject: (err: Error) => void }>();
+  private readonly chatWaiters = new Map<string, { resolve: (text: string) => void; reject: (err: Error) => void; onStep?: (step: string) => void }>();
   /** Waiting for a conversation's current run to end (see idle). */
   private readonly idleWaiters = new Map<string, Array<() => void>>();
   /** Final agent events that could not be sent while disconnected. */
@@ -350,6 +361,8 @@ export class AgentHost {
 
   /** Every step of your Claude's runs in detail, for the screens on this computer (see step-book.ts). */
   readonly steps: StepBook;
+  /** Your messages whose worktree is still being made: their card's first step (see before-run.ts). */
+  readonly beforeRuns: BeforeRuns;
   /** Compacting conversations, by hand or when they're nearly full (see compactor.ts). */
   private readonly compactor: Compactor;
   /** Side questions (/btw), answered beside conversations (see btw.ts). */
@@ -359,6 +372,8 @@ export class AgentHost {
 
   constructor(private readonly deps: AgentHostDeps) {
     this.steps = deps.steps ?? new StepBook();
+    this.chromeAccess = deps.chromeAccess ?? new ChromeAccessBook();
+    this.beforeRuns = new BeforeRuns({ emit: (requestId, event, text, channel) => this.emitAgent(requestId, this.selfId, event, text, channel), put: (requestId, record) => this.steps.put(runKey(requestId), record) });
     this.compactor = new Compactor({
       store: deps.store,
       agent: () => this.agent,
@@ -416,7 +431,7 @@ export class AgentHost {
     return this.links.sends;
   }
 
-  /** Why this conversation's runtime can't be compacted by Beluga (Codex compacts itself); undefined when it can. */
+  /** Why this conversation's runtime can't be compacted by Beluga (an ACP agent keeps its own); undefined when it can. */
   private noCompact(channel: string): string | undefined {
     if (this.deps.terminalDriving?.(channel)) return TERMINAL_DRIVING;
     return fallbackFor(this.deps.agentRef?.(channel).runtime, 'compact');
@@ -574,7 +589,7 @@ export class AgentHost {
       const answer = await this.ask('request', `${requesterName}'s request wants to continue in a new worktree`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined moving to a new worktree. Stay read-only here and say so.';
     }
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p) => this.deps.nameTask?.(p) ?? Promise.resolve('worktree'), { task, after: finished });
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule) => this.deps.nameTask?.(p, rule) ?? Promise.resolve('worktree'), { task, after: finished });
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything here; tell the user briefly.";
@@ -625,11 +640,11 @@ export class AgentHost {
    * works in Your Mac's folder: see assistant.forChat), and the answer comes back here for the chat.
    * It goes in that chat's lane like any run of yours; a stop or a failure is an error.
    */
-  runChat(channel: string, prompt: string): Promise<string> {
+  runChat(channel: string, prompt: string, onStep?: (step: string) => void): Promise<string> {
     const requestId = randomUUID();
     const body: BodyOf<'agent_request'> = { kind: 'agent_request', requestId, prompt: prompt.slice(0, MAX_TEXT), viaAgent: false, channel, urgent: false, plan: false };
     this.deps.questions.track(requestId, this.selfId, channel);
-    const answer = new Promise<string>((resolve, reject) => this.chatWaiters.set(requestId, { resolve, reject }));
+    const answer = new Promise<string>((resolve, reject) => this.chatWaiters.set(requestId, { resolve, reject, ...(onStep ? { onStep } : {}) }));
     void this.onAgentRequest(this.selfId, body);
     return answer;
   }
@@ -712,6 +727,13 @@ export class AgentHost {
     const lane = this.lanes.get(channel);
     const mine = lane?.waiting.filter((w) => w.from === this.selfId) ?? [];
     const threads = opts.threads ? `${opts.threads} thread${opts.threads === 1 ? '' : 's'}` : '';
+    // Messages still waiting for their worktree to be made (before-run.ts): taken back, nothing ran yet.
+    const early = this.beforeRuns.stop(channel);
+    if (early.length && (!lane || (!lane.current && !mine.length))) {
+      const back = `${early.length} message${early.length === 1 ? '' : 's'} back in the box`;
+      if (!opts.quiet) this.toast(`Stopped your agent here${threads ? ` and ${threads}` : ''} · ${back}`, 'success');
+      return { stopped: true, returned: early };
+    }
     if (!lane || (!lane.current && !mine.length)) {
       if (threads) this.toast(`Stopped ${threads}`, 'success');
       else if (!opts.quiet) this.toast([...this.lanes.values()].some((l) => l.current || l.waiting.length) ? "Your agent isn't working here" : 'Your agent is not running anything');
@@ -731,10 +753,10 @@ export class AgentHost {
     }
     // A message from another chat is dropped, never put in your box as your words.
     const yours = mine.filter((w) => !w.compact && !w.body.origin);
-    const n = yours.length;
+    const n = yours.length + early.length;
     const back = n ? ` · ${n} queued message${n === 1 ? '' : 's'} back in the box` : '';
     if (!opts.quiet) this.toast(`Stopped your agent here${threads ? ` and ${threads}` : ''}${back}`, 'success');
-    return { stopped: true, returned: yours.map((w) => w.body.prompt) };
+    return { stopped: true, returned: [...early, ...yours.map((w) => w.body.prompt)] };
   }
 
   /**
@@ -904,6 +926,23 @@ export class AgentHost {
     }
   }
 
+  /**
+   * Put new words in one of your waiting requests, in its place in line (Beluga's own notices fold
+   * the next one into it, so the queue keeps one row). False when it isn't waiting any more.
+   */
+  rewriteQueued(requestId: string, prompt: string): boolean {
+    for (const lane of this.lanes.values()) {
+      const i = lane.waiting.findIndex((w) => w.body.requestId === requestId && w.from === this.selfId && !w.compact);
+      if (i < 0) continue;
+      const item = lane.waiting[i]!;
+      const body = { ...item.body, prompt: prompt.slice(0, MAX_TEXT) };
+      lane.waiting = lane.waiting.map((w, k) => (k === i ? { ...item, body } : w));
+      this.emitAgent(requestId, item.from, 'queued', body.prompt, body.channel);
+      return true;
+    }
+    return false;
+  }
+
   /** Drop one of your waiting requests before it starts. */
   cancelQueued(requestId: string): boolean {
     for (const lane of this.lanes.values()) {
@@ -919,6 +958,8 @@ export class AgentHost {
   private emitAgent(requestId: string, requester: string, event: BodyOf<'agent_event'>['event'], text = '', channel = 'room', slotWait?: SlotWait): void {
     const final = event === 'done' || event === 'error' || event === 'denied';
     // A turn in a friends' chat (runChat): its answer goes back for the chat.
+    // Each step of it, as the chat's "answering" line says it (its tool's line; see shared/live-step.ts).
+    if (event === 'tool') this.chatWaiters.get(requestId)?.onStep?.(text);
     const waiter = final ? this.chatWaiters.get(requestId) : undefined;
     if (waiter) {
       this.chatWaiters.delete(requestId);
@@ -934,6 +975,8 @@ export class AgentHost {
     const asked = `${requester}:${requestId}`;
     const via = this.requestVia.get(asked) ?? this.viaOf(requester);
     if (final) this.requestVia.delete(asked);
+    // Pictures it shows by their path here: the others reading it get a copy they can fetch.
+    if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
     const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT, ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}) };
     // Workspace conversations are private: events go to you and the people you invited, never to the room.
     const targets = channel === 'room' ? [{ keep: final }] : [this.selfId, ...this.agentRecipients(channel)].map((to) => ({ to }));
@@ -1465,12 +1508,12 @@ export class AgentHost {
   }
 
   /** Ask you to approve something; `peer` is who it's for (each person can have a few waiting at most). */
-  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal } = {}): Promise<'yes' | 'no' | 'always'> {
+  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void } = {}): Promise<'yes' | 'no' | 'always'> {
     // Only a secret offers "for this project": anywhere else it's a plain yes. `once` offers no Always: one that comes anyway is a yes.
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void } = {}): Promise<ApprovalAnswer> {
     if (this.approvals.size >= MAX_PENDING_APPROVALS) return Promise.resolve('no');
     if (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON) return Promise.resolve('no');
     if (peer) this.approvalsBy.set(peer, (this.approvalsBy.get(peer) ?? 0) + 1);
@@ -1480,6 +1523,8 @@ export class AgentHost {
     return new Promise((resolve) => {
       // Nobody should be stuck waiting forever on an approval you didn't see.
       const expiry = setTimeout(() => {
+        // Said apart from a no: nobody answered, so nobody declined (BLG-1227).
+        if (this.approvals.has(id)) meta.onExpired?.();
         if (this.answerApproval('no', id)) this.toast(`An approval expired after ${Math.round(this.approvalTimeoutMs / 60_000)} min without an answer`, 'warn');
       }, this.approvalTimeoutMs);
       expiry.unref();
@@ -1579,12 +1624,14 @@ export class AgentHost {
       lane.runPlanTools = Boolean(planHome || place?.syncMain);
       // Your own runs get the board: a run doing a task gets it, and the tools to keep it true. A main
       // folder's chat too (BLG-626): the board is Beluga's, not a file there, so the folder stays read-only.
-      // A plan's own conversation too, for tasks outside the plan. Not while syncing main, nor in a
-      // milestone's checker (it has only plan_get and plan_gate).
+      // A plan's own conversation too, for tasks outside the plan. Not while syncing main. A
+      // milestone's checker gets only what its check asks of it: reading the tasks and ticking what
+      // it checked (task_get, task_list, task_brief_edit, task_attach_proof; board-tools.ts CHECK_TOOLS).
       const planFirst = body.plan && !planHome;
       // Sentinels (your own runs): a sentinel run's Claude step gets its brief, and the task tools (it makes tasks).
       const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from) : undefined;
-      const noBoard = place?.syncMain || (place?.askOnly && plans?.checker && !sentinel?.inRun);
+      const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
+      const noBoard = place?.syncMain;
       // A friend's run gets its repo's board too, as their trust allows (BLG-701; see boardAccess).
       const friendBoard = from === this.selfId ? undefined : this.boardAccess(from);
       const runBoard = noBoard || (from !== this.selfId && !friendBoard) ? undefined : this.deps.board?.(body.channel, from, { plan: planFirst && from === this.selfId, ...(friendBoard ? { friend: { id: from, name: requesterName } } : {}) });
@@ -1630,8 +1677,8 @@ export class AgentHost {
       const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
-        ...(board?.tools ? { board: board.tools } : {}),
-        ...(board?.brief ? { taskBrief: board.brief } : {}),
+        ...(board?.tools ? { board: board.tools, ...(checking ? { boardCheckOnly: true } : {}) } : {}),
+        ...(board?.brief && !checking ? { taskBrief: board.brief } : {}),
         ...(board?.needsDefinition && board.planApproved ? { planTask: { needsDefinition: board.needsDefinition, approved: board.planApproved } } : {}),
         ...(plans?.tools ? { planTools: plans.tools } : {}),
         ...(plans?.brief ? { planBrief: plans.brief } : {}),
@@ -1643,7 +1690,8 @@ export class AgentHost {
         ...(mcpTools ? { mcpTools } : {}),
         ...(chats ? { chatTools: chats } : {}),
         ...(previewBrief ? { previewBrief } : {}),
-        ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
+        ...this.writingOf(),
+        ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).
         prompt: withAppContext(this.promptOf(body, from, lane.sent), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
         ...this.promptIdOf(body),
@@ -1676,7 +1724,7 @@ export class AgentHost {
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
-        ...(external ? this.externalRunGates(external) : {}),
+        ...this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !sentinel?.inRun, ...(from !== this.selfId ? { askedBy: requesterName } : {}) }),
         askUser: (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
@@ -1700,8 +1748,11 @@ export class AgentHost {
         ...this.modelFor(place?.model, place?.agent ?? named, place?.effort),
         // Your MCP servers (your logins: Figma, Linear…) are for runs you asked for, never a friend's.
         ...(yours ? { ownerMcp: true } : {}),
+        // Its MCP Apps are drawn for you to see (a server may tell the model so and say less): not for a
+        // Sentinel run's report, an external agent or another chat's agent, who read only the answer.
+        ...(yours && !external && !sentinel?.inRun && !body.viaAgent ? { appsShown: true } : {}),
         // Claude in Chrome: as usual on what you sent yourself, asking you on anything else (a Sentinel run included).
-        ...this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun), channel: body.channel, who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) }),
+        ...this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun), channel: body.channel, ...(place?.cwd ? { dir: place.cwd } : {}), who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) }),
         // Your own flags for `claude` and `codex` (Settings › Agents), never on a friend's run or an agent's below full.
         ...(yours ? this.launchArgs() : {}),
         // Your variables can hold secrets: only runs you asked for get them, never a friend's.
@@ -1753,6 +1804,12 @@ export class AgentHost {
     }
   }
 
+  /** How you want your agent to write (Settings › Agent › Writing style, BLG-1083): every run here, a friend's too (it is your agent). */
+  private writingOf(): { readonly writingBrief?: string } {
+    const brief = buildWritingStyleAppend(this.store.getState().prefs.writingStyle);
+    return brief ? { writingBrief: brief } : {};
+  }
+
   /**
    * What the agent's own terminal on a conversation is given (BLG-534): what your own run there
    * would get (its folder and session, the task and its tools, your phone, your variables, the
@@ -1794,6 +1851,7 @@ export class AgentHost {
         ...(board?.tools ? { board: board.tools } : {}),
         ...(board?.brief ? { taskBrief: board.brief } : {}),
         ...(phone ? { phoneTools: phone.tools, phoneBrief: phone.brief } : {}),
+        ...this.writingOf(),
         ...(setup ? { setup } : {}),
         ...this.modelFor(place.model, place.agent, place.effort),
         ownerMcp: true,
@@ -1819,6 +1877,7 @@ export class AgentHost {
       requesterName,
       viaAgent: false,
       context: [],
+      ...this.writingOf(),
       ...input,
       scope: input.scope ?? 'full',
       channel,
@@ -1831,7 +1890,7 @@ export class AgentHost {
       askUser: (question) => this.deps.questions.ask(this.selfId, requestId, channel, question),
       ...(opts.defaultModel ? this.modelFor(opts.place?.model, opts.place?.agent, opts.place?.effort) : {}),
       // A dialogue's turn is your agents talking: Chrome asks you first.
-      ...this.chromeFor({ from: this.selfId, guest: false, automatic: true, channel, who: 'Your agent (in a dialogue)' }),
+      ...this.chromeFor({ from: this.selfId, guest: false, automatic: true, channel, ...(opts.place?.cwd ? { dir: opts.place.cwd } : {}), who: 'Your agent (in a dialogue)' }),
     });
     return { text, tokens };
   }
@@ -1846,18 +1905,44 @@ export class AgentHost {
    * Claude in Chrome for a run (agent/chrome.ts). Off for a guest, and for every run when your
    * launch flags say `--no-chrome`. As usual when you sent this request yourself; anything else (a
    * Sentinel firing, a friend, an external agent, a thread, a plan's step, a dialogue) asks you
-   * first, once per request, with no Always: even a fully trusted friend's, as your Chrome is signed in as you.
+   * first, once per request. Your own agent's runs in a project also offer Always for that project
+   * (kept in chromeAccess); a friend's or an external agent's never do, as your Chrome is signed in as you.
+   * Every answer is kept for Settings › People & access.
    */
-  private chromeFor(run: { readonly requestId?: string; readonly from: string; readonly external?: string; readonly guest: boolean; readonly automatic: boolean; readonly channel: string; readonly who: string }): { chrome?: ChromeAccess } {
+  private chromeFor(run: { readonly requestId?: string; readonly from: string; readonly external?: string; readonly guest: boolean; readonly automatic: boolean; readonly channel: string; readonly dir?: string; readonly who: string }): { chrome?: ChromeAccess } {
     if (run.guest || chromeOffByFlags(this.store.getState().prefs.claudeArgs)) return {};
     const typed = run.requestId !== undefined && this.yourRequests.has(run.requestId);
     if (typed && run.from === this.selfId && !run.external && !run.automatic) return { chrome: {} };
     const requester = run.external ?? run.from;
+    const own = requester === this.selfId;
     const ask = async (toolName: string, input: Record<string, unknown>): Promise<boolean> => {
-      const card = chromeCard(run.who, toolName, input);
-      return (await this.askTool(requester, card.title, card.detail, run.channel, { once: true })) !== 'no';
+      const project = own ? this.projectAt(run.dir, run.channel) : undefined;
+      const step = chromeStep(toolName, input);
+      const note = { who: run.who, step, ...(project ? { project: project.name } : {}) };
+      if (project && this.chromeAccess.allowed(project.root)) {
+        this.chromeAccess.record({ ...note, answer: 'auto' });
+        return true;
+      }
+      const card = chromeCard(run.who, toolName, input, Boolean(project));
+      const answer = own ? await this.pose('tool', card.title, card.detail, requester, run.channel, { once: true, ...(project ? { project: project.name } : {}) }) : await this.askTool(requester, card.title, card.detail, run.channel, { once: true });
+      if (answer === 'project' && project) this.chromeAccess.allow(project.root, project.name);
+      this.chromeAccess.record({ ...note, answer: answer === 'no' ? 'declined' : answer === 'project' && project ? 'always' : 'allowed' });
+      return answer !== 'no';
     };
     return { chrome: { ask } };
+  }
+
+  /** The project a run works in: by its folder (the project's own or one of its worktrees), else its worktree's conversation. */
+  private projectAt(dir: string | undefined, channel: string): { root: string; name: string } | undefined {
+    const projects = this.deps.workspaces?.manager.list ?? [];
+    const within = (d: string, root: string): boolean => {
+      const rel = path.relative(root, d);
+      return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    };
+    const abs = dir ? path.resolve(dir) : undefined;
+    const wsId = channel.startsWith('ws:') ? channel.slice(3) : undefined;
+    const found = projects.find((p) => p.root && ((abs && (within(abs, p.root) || p.workspaces.some((w) => within(abs, w.path)))) || (wsId && p.workspaces.some((w) => w.id === wsId))));
+    return found ? { root: found.root, name: found.name } : undefined;
   }
 
   /** Your launch flags per runtime (Settings › Agents › Launch flags), when you set any. */
@@ -1869,12 +1954,12 @@ export class AgentHost {
   /**
    * The model and effort for a run: the conversation's own pick, else its agent's (a project's own
    * agent, or yours), else Settings' model, which is Claude's: another runtime then takes its default.
-   * The effort: the conversation's own (a Sentinel step's), else Settings'.
+   * The effort: the conversation's own (its composer's, a Sentinel step's; null is Auto there), else Settings'.
    */
   private modelFor(own: string | undefined, agent?: AgentRef, ownEffort?: AgentPlace['effort']): { model?: string; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' } {
     const prefs = this.store.getState().prefs;
     const model = own ?? agent?.model ?? (agent && agent.runtime !== CLAUDE_AGENT.runtime ? undefined : prefs.model);
-    const effort = ownEffort ?? prefs.effort;
+    const effort = ownEffort === null ? undefined : (ownEffort ?? prefs.effort);
     return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
   }
 
@@ -1936,6 +2021,17 @@ export class AgentHost {
   }
 
   /** What an external agent's level asks of your run: re-read at each step, so a revoke or a lower level counts at the next one. */
+  /**
+   * A run answering in a chat (the room, a DM, a group) orchestrates (BLG-1172): it's told to start
+   * code work in a worktree of its own, and a worktree or a clone made by hand is refused. Other
+   * runs keep `gates` as they are; a chat run's check comes before theirs.
+   */
+  private chatRunGates(channel: string, gates: Pick<AgentRunInput, 'asOwner' | 'vetTool' | 'asksFirst' | 'askBeforeCommands'>, opts: OrchestrateOpts): Pick<AgentRunInput, 'asOwner' | 'vetTool' | 'asksFirst' | 'askBeforeCommands' | 'orchestrateBrief'> {
+    if (!isWorkChat(channel)) return gates;
+    const before = gates.vetTool;
+    return { ...gates, orchestrateBrief: buildOrchestrateAppend(opts), vetTool: (tool, input) => vetChatRun(tool, input, opts.canStart) ?? before?.(tool, input) };
+  }
+
   private externalRunGates(requester: string): Pick<AgentRunInput, 'asOwner' | 'vetTool' | 'asksFirst' | 'askBeforeCommands'> {
     const { level } = this.trustIn(requester);
     return {
@@ -2003,9 +2099,17 @@ export class AgentHost {
    */
   private async authorizeSecret(toolName: string, input: Record<string, unknown>, channel = 'room', cwd?: string, external?: string): Promise<boolean> {
     const access = this.deps.dotenvAccess;
-    if (access?.allowed(cwd)) return true;
-    const project = access?.project(cwd);
     const command = typeof input.command === 'string' ? input.command : undefined;
+    const project = access?.project(cwd);
+    // A command naming a credential store (keys, cloud logins, tokens): its own Always, apart from .env files'.
+    if (command !== undefined && !mentionsOnlyDotenv(command)) {
+      if (access?.allowed(cwd, 'keys')) return true;
+      const answer = await this.pose('secret', `Your agent wants to run a command that names a credential file${project ? ` in ${project}` : ''}`, command, external, channel, project ? { project } : {});
+      if (answer === 'project' && project) access?.allow(cwd, 'project', 'keys');
+      if (answer === 'always') access?.allow(cwd, 'everywhere', 'keys');
+      return answer !== 'no';
+    }
+    if (access?.allowed(cwd)) return true;
     const file = ['file_path', 'notebook_path', 'path'].map((k) => input[k]).find((v): v is string => typeof v === 'string');
     const verb = command ? 'run a command that reads' : READS_FILE.has(toolName) ? 'read' : 'change';
     const what = command ? 'a .env file' : path.basename(file ?? '.env');

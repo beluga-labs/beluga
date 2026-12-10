@@ -1,5 +1,6 @@
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
+import { PipelineSheet } from '../../tasks/PipelineSheet.js';
 import { EnvironmentSheet, WorktreeEnvSheet } from '../EnvironmentSheet.js';
 import { NewTaskSheet } from '../../tasks/NewTaskSheet.js';
 import { BoardSheet } from '../../tasks/boards.js';
@@ -11,6 +12,7 @@ import { DataSheet } from '../../sentinel/DataSheet.js';
 import { ShareProjectSheet } from './ShareProjectSheet.js';
 import { SyncSheet } from '../../tasks/SyncSheet.js';
 import { NewPlanSheet, PlanModeSheet, PlanStyleSheet, SendBackSheet } from '../../plans/PlanSheets.js';
+import { PlanSettingsSheet } from '../../plans/PlanSettingsSheet.js';
 import { useState } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import { canRunOn } from '@beluga/core/trust.js';
@@ -20,16 +22,18 @@ import { Alert } from '../../components/Alert.js';
 import { Field, FormSheet, Popup, TextInput } from '../../components/FormSheet.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
-import { type NativeSheet, closeSheet, useSheet } from '../../lib/sheets.js';
+import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
 import { TemplateEditorSheet } from './TemplatesSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
 import { ForkToMacSheet } from './ForkToMacSheet.js';
+import { ForkCarrySheet } from './ForkCarrySheet.js';
 import { ImportConversationSheet } from './ImportConversationSheet.js';
 import { CleanUpWorktreesAlert } from './CleanUpWorktrees.js';
 import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
+import { DevDriveSheet } from './DevDriveSheet.js';
 
 /** The folder and branch name Beluga makes from a name (as the core's `slug` does). */
 const slug = (name: string): string =>
@@ -176,6 +180,8 @@ export function NativeSheets() {
       return <ContinueSheet key={sheet.wsId} wsId={sheet.wsId} close={close} />;
     case 'fork_to_mac':
       return <ForkToMacSheet key={sheet.wsId} owner={sheet.owner} wsId={sheet.wsId} close={close} />;
+    case 'fork_carry':
+      return <ForkCarrySheet key={sheet.wsId} wsId={sheet.wsId} close={close} />;
     case 'peer_run':
       return <PeerRunSheet key={sheet.peerId ?? ''} {...(sheet.peerId ? { peerId: sheet.peerId } : {})} close={close} />;
     case 'template':
@@ -186,6 +192,8 @@ export function NativeSheets() {
       return <OptionAlert sheet={sheet} close={close} />;
     case 'work':
       return <WorkConfirm key={`${sheet.wsId}:${sheet.action}`} wsId={sheet.wsId} action={sheet.action} close={close} />;
+    case 'dev_drive':
+      return <DevDriveSheet key={sheet.projectId} projectId={sheet.projectId} close={close} back={sheet.fromSettings ? () => openSheet({ kind: 'project_env', projectId: sheet.projectId, tab: 'general' }) : close} />;
     case 'clean_up_worktrees':
       return <CleanUpWorktreesAlert key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'delete_project':
@@ -195,7 +203,7 @@ export function NativeSheets() {
     case 'share_project':
       return <ShareProjectSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'new_task':
-      return <NewTaskSheet {...(sheet.boardId ? { boardId: sheet.boardId } : {})} {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.status ? { status: sheet.status } : {})} {...(sheet.parent ? { parent: sheet.parent } : {})} close={close} />;
+      return <NewTaskSheet {...(sheet.boardId ? { boardId: sheet.boardId } : {})} {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.status ? { status: sheet.status } : {})} {...(sheet.stage ? { stage: sheet.stage } : {})} {...(sheet.parent ? { parent: sheet.parent } : {})} close={close} />;
     case 'task_board':
       return <BoardSheet key={sheet.boardId ?? 'new'} {...(sheet.boardId ? { boardId: sheet.boardId } : {})} {...(sheet.repos ? { repos: sheet.repos } : {})} close={close} />;
     case 'new_label':
@@ -204,6 +212,8 @@ export function NativeSheets() {
       return <SyncSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'project_context':
       return <ProjectContextSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
+    case 'task_pipeline':
+      return <PipelineSheet key={sheet.boardId} boardId={sheet.boardId} close={close} />;
     case 'project_env':
       return <EnvironmentSheet key={sheet.projectId} projectId={sheet.projectId} {...(sheet.tab ? { tab: sheet.tab } : {})} close={close} />;
     case 'worktree_env':
@@ -213,7 +223,7 @@ export function NativeSheets() {
     case 'new_sentinel':
       return <NewSentinelSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.way ? { way: sheet.way } : {})} close={close} />;
     case 'schedule':
-      return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} close={close} />;
+      return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
     case 'add_tile':
       return <AddTileSheet key={sheet.dashboardId} dashboardId={sheet.dashboardId} close={close} />;
     case 'sentinel_data':
@@ -226,6 +236,8 @@ export function NativeSheets() {
       return <SendBackSheet planId={sheet.planId} milestone={sheet.milestone} close={close} />;
     case 'plan_mode':
       return <PlanModeSheet key={sheet.planId} planId={sheet.planId} close={close} />;
+    case 'plan_settings':
+      return <PlanSettingsSheet key={sheet.planId} planId={sheet.planId} close={close} />;
     case 'git_trouble':
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
     case 'share_copy':

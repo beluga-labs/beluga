@@ -126,6 +126,8 @@ const sameNode = (a: GraphNode, b: GraphNode): boolean => a === b || JSON.string
 
 /** How small you can zoom out: always far enough to see the whole graph. */
 const MIN_ZOOM = 0.15;
+/** How long a graph waits for its nodes to be measured before it lays out with what it has. */
+const MEASURE_WAIT_MS = 1500;
 
 function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidOut, cacheKey, onOpen, openLabel, live, pack, startAt }: FlowGraphProps) {
   const uid = useId().replace(/[^\w-]/g, '');
@@ -343,6 +345,18 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
     void lay(direction, true);
   }, [initialized, phase]);
 
+  // Some webviews never report every node measured (a graph stayed on "Laying out…" on Windows):
+  // rather than wait forever, lay out with the sizes known by then, the rest at elkGraph's default.
+  useEffect(() => {
+    if (phase !== 'measuring') return;
+    const timer = setTimeout(() => {
+      if (phaseRef.current !== 'measuring') return;
+      measure();
+      void lay(direction, true);
+    }, MEASURE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [phase, lay]);
+
   // A live graph changed shape: once its new nodes are measured, lay it out again where you are.
   useEffect(() => {
     if (!reshaped || !initialized || phaseRef.current === 'measuring' || !allMeasured()) return;
@@ -526,16 +540,16 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
         <Background variant={BackgroundVariant.Dots} gap={16} size={1.2} className={g.dots} />
         {!inline ? <MiniMap pannable zoomable className={g.minimap} nodeClassName={(n) => (n.type === 'group' ? g.miniGroup! : g.miniNode!)} /> : null}
         <Panel position="top-right" className={g.tools}>
-          {steps.length ? <IconButton icon="play" label={step >= 0 ? 'Leave the Walkthrough' : 'Walk Me Through It'} active={step >= 0} onClick={() => goStep(step >= 0 ? -1 : 0)} /> : null}
-          <IconButton icon={across ? 'chevronDown' : 'chevronRight'} label={across ? 'Lay Out Top to Bottom' : 'Lay Out Left to Right'} onClick={turn} />
-          <IconButton icon="outline" label="Fit to View" onClick={() => frameAll(duration)} />
-          {onCopy ? <IconButton icon="copy" label="Copy as JSON" onClick={onCopy} /> : null}
-          {onExpand ? <IconButton icon="expand" label="Open in Full Window" onClick={onExpand} /> : null}
+          {steps.length ? <IconButton size="small" icon="play" label={step >= 0 ? 'Leave the Walkthrough' : 'Walk Me Through It'} active={step >= 0} onClick={() => goStep(step >= 0 ? -1 : 0)} /> : null}
+          <IconButton size="small" icon={across ? 'chevronDown' : 'chevronRight'} label={across ? 'Lay Out Top to Bottom' : 'Lay Out Left to Right'} onClick={turn} />
+          <IconButton size="small" icon="outline" label="Fit to View" onClick={() => frameAll(duration)} />
+          {onCopy ? <IconButton size="small" icon="copy" label="Copy as JSON" onClick={onCopy} /> : null}
+          {onExpand ? <IconButton size="small" icon="expand" label="Open in Full Window" onClick={onExpand} /> : null}
         </Panel>
         {!inline ? (
           <Panel position="bottom-left" className={g.zoom}>
-            <IconButton icon="minus" label="Zoom Out" onClick={() => void flow.zoomOut({ duration })} />
-            <IconButton icon="plus" label="Zoom In" onClick={() => void flow.zoomIn({ duration })} />
+            <IconButton size="small" icon="minus" label="Zoom Out" onClick={() => void flow.zoomOut({ duration })} />
+            <IconButton size="small" icon="plus" label="Zoom In" onClick={() => void flow.zoomIn({ duration })} />
           </Panel>
         ) : null}
       </ReactFlow>

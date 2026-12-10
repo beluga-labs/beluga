@@ -16,7 +16,7 @@ import type { Identity } from '../net/crypto.js';
 import { listScratch } from '../workspaces/scratch.js';
 import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
-import { ASSISTANT_CHANNEL, isAssistant } from '../shared/assistant.js';
+import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { DeviceBook } from './devices.js';
 import { CompanionHost } from './host.js';
 import { idleWhenWatched } from './push.js';
@@ -38,6 +38,7 @@ import { gateNetwork } from '../core/network.js';
 import { type SwappableIdentity, swappableIdentity } from '../core/identity.js';
 import { networkSummaryOf, networkSwitchOf } from '../core/network.js';
 import { pinCompanionSeed } from './host.js';
+import { maybeStatsOf } from '../core/stats/counter.js';
 
 /**
  * Start the phone companion for the daemon (the Mac app's Beluga): the device book in
@@ -168,7 +169,7 @@ function macName(): string {
   } catch {
     // no scutil: the host name will do
   }
-  named ??= os.hostname().replace(/\.local$/, '').replace(/-/g, ' ') || (process.platform === 'darwin' ? 'Your Mac' : 'Your computer');
+  named ??= os.hostname().replace(/\.local$/, '').replace(/-/g, ' ') || upFirst(YOUR_COMPUTER);
   return named;
 }
 
@@ -298,7 +299,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // A phone's certificate is signed by your identity: while your Always On holds it, phones pair there.
     cannotPair: () => {
       const at = opts.demo ? undefined : alwaysOn?.view();
-      return at && !at.here ? `${at.name ?? 'Your Always On'} holds your identity now: make this Mac Always On again (Settings › Your Computers) to pair a phone here.` : undefined;
+      return at && !at.here ? `${at.name ?? 'Your Always On'} holds your identity now: make ${THIS_COMPUTER} Always On again (Settings › Your Computers) to pair a phone here.` : undefined;
     },
     store: opts.store,
     devices,
@@ -309,6 +310,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     thumbsDir: path.join(dir, 'companion', 'thumbs'),
     macrosFile: path.join(dir, 'phone-macros.json'),
     outputs: outputs.get,
+    // Your stats' days, for an ACP agent's week on its usage card (none where the daemon keeps no stats).
+    statsDays: () => maybeStatsOf(opts.session)?.snapshot().days,
     // MCP Apps: a step whose tool has an app says so on the phone (the step book is read only for turns with MCP steps: views.ts).
     appSteps: (channel, itemId) => new Set(opts.session.host.stepsFor(channel, itemId).steps.filter((x) => x.hasApp).map((x) => x.title)),
     // A kept table's documents and storage objects, streamed to the phone from memory (BLG-386).

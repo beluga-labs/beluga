@@ -138,6 +138,8 @@ export const isPresence = (name: string): boolean => name.startsWith('working.')
 export function fieldsOf(issue: Issue, self: string, working: boolean, running = false): Record<string, unknown> {
   const out: Record<string, unknown> = {
     title: issue.title,
+    // The key's number (BLG-1059): the same on every Mac, each showing it with its board's prefix.
+    number: issue.number,
     status: issue.status,
     priority: issue.priority,
     labels: [...issue.labels],
@@ -148,6 +150,8 @@ export function fieldsOf(issue: Issue, self: string, working: boolean, running =
     blockedBy: [...issue.blockedBy],
     related: [...issue.related],
     github: issue.github ?? null,
+    // The same task in Linear or Jira (its id there, not this Mac's sync bookkeeping): teammates' Macs link it too.
+    tracker: issue.link ? { provider: issue.link.provider, ...(issue.link.team ? { team: issue.link.team } : {}), id: issue.link.id, key: issue.link.key, url: issue.link.url } : null,
     deleted: false,
     [`working.${self}`]: working ? true : null,
     [`running.${self}`]: working && running ? true : null,
@@ -170,5 +174,7 @@ export function onBoard(name: string, v: unknown, has: (id: string) => boolean):
 export function fromBoard(name: string, mine: unknown, team: unknown, has: (id: string) => boolean): unknown {
   if ((name === 'blockedBy' || name === 'related') && Array.isArray(team) && Array.isArray(mine)) return [...new Set([...mine, ...team.filter((id) => typeof id === 'string' && !has(id))])];
   if (name === 'parent' && mine === null && typeof team === 'string' && !has(team)) return team;
+  // Unlinked here only (sync turned off on this Mac): the team's link, or a teammate's claim to send it, stays.
+  if (name === 'tracker' && mine === null && team) return team;
   return mine;
 }

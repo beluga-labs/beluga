@@ -1,5 +1,5 @@
 import { type ReactElement, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AUTONOMIES, AUTONOMY_INFO, type Autonomy, MAX_PARALLEL, type Plan, TESTS_AT, TESTS_AT_INFO, reviewState, shownBody } from '@beluga/core/plans/model.js';
+import { AUTONOMIES, AUTONOMY_INFO, type Autonomy, FULL_AUTOPILOT_INFO, MAX_PARALLEL, type Plan, type PlanRole, TESTS_AT, TESTS_AT_INFO, reviewState, shownBody, startsByItself } from '@beluga/core/plans/model.js';
 import { type PlanView, tidyOffer } from '@beluga/core/plans/progress.js';
 import { CONTINUE_PROMPT, decodeFailure, resetWords } from '@beluga/shared/run-failure.js';
 import { formatDuration } from '@beluga/shared/text.js';
@@ -13,11 +13,10 @@ import { Button, Empty, IconButton, Segmented, Tip, Working, cx } from '../compo
 import { copyText } from '../lib/copy.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { RunsOnLabel } from '../chat/RunsOn.js';
-import { YOUR_AGENT, agentMenuItems, useAgentEntries, useStartWith } from '../components/agent-options.js';
+import { useStartWith } from '../components/agent-options.js';
 import { SplitButton } from '../components/SplitButton.js';
 import { agentName, useMyAgent } from '../lib/agent-words.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
-import { agentForChoice } from '@beluga/ui/agent-choice.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import { openSheet } from '../lib/sheets.js';
 import { mod, openExternal } from '../lib/system.js';
@@ -28,7 +27,7 @@ import { ReviewLine } from './ReviewLine.js';
 import { DEFAULT_PLAN_LAYOUT, type Display, PLAN_LAYOUT_KEY, type PlanLayout, readPlanLayout } from './plan-layout.js';
 import { PlanReadOnly } from './read-only.js';
 import { barColumns, changeWords, headline, nextWords, shipAction, titleOf } from './plans-model.js';
-import { useCheckerChat, useConversationLoaded, usePlanActions, usePlanStep, usePlanView, usePlans } from './use-plans.js';
+import { useCheckerChat, useConversationLoaded, usePlanActions, usePlanDone, usePlanStep, usePlanView, usePlans } from './use-plans.js';
 import p from './plans.module.css';
 import { TeamReviews, usePlanTeamItems } from '../team/SharedPlans.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -36,6 +35,7 @@ import { revealLabel } from '../lib/os-words.js';
 import { useActions } from '../lib/actions.js';
 import { onMachine } from '../machines/pane-model.js';
 import { useMoveTo } from './move-to.js';
+import { PlanAgentsButton } from './AgentRoles.js';
 
 const PlanCanvas = lazy(() => import('./PlanCanvas.js'));
 
@@ -84,7 +84,7 @@ export function PlanStage({ planId, task, readOnly = false, back = true, chat, d
   useEffect(() => {
     if (picked && view && picked !== FEED && picked !== BRANCH && picked !== DECISIONS && !picked.startsWith('gate:') && !view.milestones.some((m) => m.tasks.some((t) => t.task.id === picked))) setPicked(undefined);
   }, [view, picked]);
-  if (!plan || !view) return <Empty icon="flag" title="This plan is gone" detail="It was deleted. Its tasks stay on the board." action={back ? <Button onClick={() => openList()}>Back to Plans</Button> : undefined} />;
+  if (!plan || !view) return <Empty icon="flag" title="This plan is gone" detail="It was deleted. Its tasks stay on the board." action={back ? <Button size="small" onClick={() => openList()}>Back to Plans</Button> : undefined} />;
   return (
     <PlanReadOnly.Provider value={readOnly}>
       <Stage view={view} prefs={prefs} picked={picked} setPicked={setPicked} readOnly={readOnly} back={back} chat={chat} decide={decide} beside={beside} />
@@ -194,8 +194,6 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
   const showChat = useCallback((open: boolean) => (show ? show(open) : open ? decide?.() : undefined), [show, decide]);
   const { api, act, openList, openWorktree } = usePlanActions();
   const { client } = useBeluga();
-  const runtimes = useApp((s) => s.runtimes);
-  const agents = useAgentEntries();
   const startWith = useStartWith();
   const mine = useMyAgent();
   // The plan's conversation (its chat, the head Claude's last turn) loads with the page, the chat shown or not.
@@ -208,7 +206,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
     // Yours never start in a worktree: their button is Decide…, which opens the plan's conversation (its card asks you).
     const yours = view.ready.filter((t) => t.forYou).map((t) => t.task.id);
     if (view.active.length >= plan.maxParallel) return new Set(yours);
-    const step = new Set(view.open.filter((m) => m.autonomy === 'step').map((m) => m.milestone.id));
+    const step = new Set(view.open.filter((m) => !startsByItself(plan, m.autonomy)).map((m) => m.milestone.id));
     return new Set([...yours, ...view.ready.filter((t) => !t.forYou && (plan.paused || step.has(t.milestoneId))).map((t) => t.task.id)]);
   }, [view, plan, readOnly]);
   const start = useCallback(
@@ -218,7 +216,8 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
   const next = view.next;
   const words = nextWords(next);
   const checker = useCheckerChat(next.kind === 'checking' ? next.milestone : undefined);
-  const line = headline(view);
+  const done = usePlanDone(plan.projectId);
+  const line = headline(view, done);
   // Claude is writing the first plan: one placeholder and one line say so, nothing else.
   const drafting = !plan.body && !body?.milestones.length;
 
@@ -234,6 +233,8 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
   const mergeNow = (auto: boolean): void =>
     void step.run(auto ? `turn on Merge When Checks Pass for #${pr?.number}` : `merge #${pr?.number} on GitHub`, auto ? 'Turning On…' : 'Merging…', () => api.mergePr(plan.id, auto ? { auto: true } : {}), auto ? `#${pr?.number} merges once its checks pass` : `Merged #${pr?.number}: the plan’s tasks are Done`);
   const openPr = (): void => void step.run('open the plan’s pull request', 'Opening PR…', () => api.openPr(plan.id), 'Opened the plan’s pull request');
+  const mergeHere = (branch: string): void =>
+    openSheet({ kind: 'confirm', title: `Merge ${branch} into main here?`, message: 'The main folder must be on main with no uncommitted changes. The plan’s tasks go to Done.', confirm: 'Merge', run: () => void step.run(`merge ${branch} into main here`, 'Merging…', () => api.mergeLocal(plan.id), 'Merged into main: the plan’s tasks are Done') });
 
   // Start with ▸ (BLG-506): "Your agent" over a plan with its own agent is yours by name (none would mean the plan's again).
   const startTasks = (tasks: readonly { readonly task: { readonly id: string } }[], agent?: AgentRef): void => tasks.forEach((t) => void act(() => api.startTask(plan.id, t.task.id, agent)));
@@ -302,8 +303,16 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
         return { label: 'Not Yet…', run: () => openSheet({ kind: 'plan_send_back', planId: plan.id, milestone: next.milestone.milestone.id }) };
       case 'ship': {
         // One pull request for the whole plan (plan/<slug> → main): opened, brought up to date with main when it conflicts, merged.
-        const a = shipAction(plan, next.pr);
+        const a = shipAction(plan, next.pr, done);
         switch (a.kind) {
+          case 'local':
+            return { label: 'Merge into Main', icon: 'merge', run: () => mergeHere(next.branch) };
+          case 'status': {
+            const to = a.status === 'done' ? 'Done' : 'In Review';
+            return { label: `Move Tasks to ${to}`, icon: 'check', run: () => void step.run(`move the plan’s tasks to ${to}`, 'Moving…', async () => api.finish(plan.id), `The plan’s tasks are ${to}`) };
+          }
+          case 'agent':
+            return { label: `Ask ${who}`, icon: agentMark(mine), run: () => void step.run(`ask ${who} to do the next steps`, `Asking ${who}…`, async () => api.finish(plan.id), `${who} is on the next steps`) };
           case 'open':
             return { label: a.again ? 'Open PR Again' : 'Open PR', icon: 'pr', run: openPr };
           case 'catching_up':
@@ -315,11 +324,12 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
           case 'resolve':
             return { label: 'Resolve Conflicts', icon: 'merge', run: () => void step.run(`bring main into ${next.branch}`, 'Bringing Main In…', () => api.bringInMain(plan.id)) };
           case 'draft':
-            return { label: 'Mark Ready on GitHub', icon: 'external', run: () => void openExternal(next.pr!.url) };
+            // Marked ready and merged from here: now if its checks passed, else once they pass.
+            return shipAction(plan, next.pr && { ...next.pr, draft: false }, done).kind === 'merge' ? { label: 'Mark Ready and Merge', icon: 'merge', run: () => mergeNow(false) } : { label: 'Mark Ready, Merge When Checks Pass', icon: 'check', run: () => mergeNow(true) };
           case 'wait':
             return { label: 'Merge When Checks Pass', icon: 'check', run: () => mergeNow(true) };
           case 'merge':
-            return { label: 'Merge on GitHub', icon: 'check', run: () => mergeNow(false) };
+            return { label: 'Merge', icon: 'merge', run: () => mergeNow(false) };
           default:
             return undefined;
         }
@@ -336,18 +346,22 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
   const teamItems = usePlanTeamItems(plan.id, plan.projectId);
   // Move To ▸ another computer of yours (BLG-806): Pause and Move To while something runs in it.
   const moveTo = useMoveTo(plan, view, step);
-  // Agent for Its Work ▸ (BLG-498): who works what starts from now on; milestones at work keep theirs (the toast says so).
-  const workAgent = (v: string): void =>
-    void act(() => api.setWorkAgent(plan.id, v === YOUR_AGENT ? null : agentForChoice(v, runtimes))).then((said) => {
+  // Who plans, builds and checks it (BLG-982), from the header's Agents: from now on; milestones at work keep theirs (the toast says so).
+  const roleAgent = (role: PlanRole, agent: AgentRef | null): void =>
+    void act(() => api.setRoleAgent(plan.id, role, agent)).then((said) => {
       if (typeof said === 'string') toast(client, said, 'success');
     });
-  // An earlier plan: only what reads it (its PR, the Markdown).
+  // Where its work went: its pull request, or its branch on an origin that isn't GitHub (cnb.cool, GitLab…), whose merge request is opened there.
+  const links: ActionItem[] = [
+    ...(pr ? [{ label: `View PR #${pr.number} on ${/\/\/(dev\.azure\.com|[\w-]+\.visualstudio\.com)\//.test(pr.url) ? 'Azure DevOps' : 'GitHub'}`, onSelect: () => void openExternal(pr.url) }] : []),
+    ...(!pr && plan.published?.url && plan.branch ? [{ label: `Open ${plan.branch} on ${hostOf(plan.published.url)}`, onSelect: () => void openExternal(plan.published!.url!) }] : []),
+  ];
+  // An earlier plan: only what reads it (where its work went, the Markdown).
   const more: ActionItem[] = readOnly
-    ? [...(pr ? [{ label: `View PR #${pr.number} on GitHub`, onSelect: () => void openExternal(pr.url) }] : []), { label: 'Copy as Markdown', onSelect: () => void copyText(markdownOf(view)) }]
+    ? [...links, { label: 'Copy as Markdown', onSelect: () => void copyText(markdownOf(view)) }]
     : [
     ...(plan.body && plan.status === 'active' ? [{ label: plan.paused ? 'Resume' : 'Pause', onSelect: () => void act(() => api.setPaused(plan.id, !plan.paused)) }] : []),
     { label: 'Run at Once', submenu: [1, 2, 3, 4, 6, MAX_PARALLEL].map((n) => ({ label: `${n} ${n === 1 ? 'milestone' : 'milestones'}`, checked: plan.maxParallel === n, onSelect: () => void act(() => api.setParallel(plan.id, n)) })), onSelect: () => undefined },
-    ...(plan.status !== 'done' ? [{ label: 'Agent for Its Work', submenu: agentMenuItems(agents, plan.agent, workAgent), onSelect: () => undefined }] : []),
     { label: 'When to Run Tests', submenu: TESTS_AT.map((t) => ({ label: TESTS_AT_INFO[t].label, hint: TESTS_AT_INFO[t].hint, checked: plan.testsAt === t, onSelect: () => void act(() => api.setTestsAt(plan.id, t), t === 'end' ? 'From now on, milestone checks skip the test suites; they all run once, in the final step' : 'From now on, each milestone’s check runs the full suites once, on its combined work') })), onSelect: () => undefined },
     ...(review === 'reviewing' ? [{ label: 'Approve Without Waiting', onSelect: approvePlan }] : []),
     ...(review !== 'off' && review !== 'reviewing' ? [{ label: review === 'none' ? 'Verify the Plan' : 'Verify the Plan Again', onSelect: () => verify(false) }] : []),
@@ -359,12 +373,12 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
           { label: 'Pass Anyway', onSelect: () => void act(() => api.pass(plan.id, next.milestone.milestone.id)) },
         ]
       : []),
-    ...(pr ? [{ label: `View PR #${pr.number} on GitHub`, onSelect: () => void openExternal(pr.url) }] : []),
+    ...links,
     ...(next.kind === 'ship'
       ? [
-          ...(shipAction(plan, next.pr).kind === 'wait' ? [{ label: 'Merge Now', onSelect: () => mergeNow(false) }] : []),
+          ...(shipAction(plan, next.pr, done).kind === 'wait' ? [{ label: 'Merge Now', onSelect: () => mergeNow(false) }] : []),
           ...(next.pr?.state === 'OPEN' && !next.pr.conflicts && !plan.mainMerge ? [{ label: 'Bring Main In', hint: `Merge main into ${next.branch} now`, onSelect: () => void step.run(`bring main into ${next.branch}`, 'Bringing Main In…', () => api.bringInMain(plan.id), `Main is in ${next.branch}`) }] : []),
-          { label: 'Merge into Main Locally', onSelect: () => openSheet({ kind: 'confirm', title: `Merge ${next.branch} into main here?`, message: 'The main folder must be on main with no uncommitted changes. The plan’s tasks go to Done.', confirm: 'Merge', run: () => void step.run(`merge ${next.branch} into main here`, 'Merging…', () => api.mergeLocal(plan.id), 'Merged into main: the plan’s tasks are Done') }) },
+          ...(shipAction(plan, next.pr, done).kind === 'local' ? [] : [{ label: 'Merge into Main Locally', onSelect: () => mergeHere(next.branch) }]),
         ]
       : []),
     ...(conflictWaits && primary?.run !== askAgain ? [{ label: `Ask ${who} Again`, onSelect: askAgain }] : []),
@@ -374,6 +388,8 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
     ...(moveTo ? [moveTo] : []),
     { label: 'Copy as Markdown', separate: true, onSelect: () => void copyText(markdownOf(view)) },
     { label: 'Planning Style…', onSelect: () => openSheet({ kind: 'plan_style' }) },
+    // How it runs and when its tests run, in one sheet (plans/PlanSettingsSheet.tsx).
+    ...(plan.status !== 'done' ? [{ label: 'Plan Settings…', onSelect: () => openSheet({ kind: 'plan_settings', planId: plan.id }) }] : []),
     ...(plan.draft ? [{ label: plan.body ? 'Discard Changes' : 'Discard Draft', danger: true, separate: true, onSelect: () => openSheet({ kind: 'confirm', title: plan.body ? 'Discard the proposed changes?' : 'Discard this draft?', message: plan.body ? 'The plan stays as you approved it.' : 'Nothing was put on the board, so nothing else changes.', confirm: 'Discard', destructive: true, run: () => void act(() => api.discard(plan.id)) }) }] : []),
     ...(plan.body ? [{ label: 'Delete Plan…', danger: true, separate: !plan.draft, onSelect: () => openSheet({ kind: 'confirm', title: `Delete “${titleOf(plan)}”?`, message: 'Its tasks stay on the board; only the plan goes.', confirm: 'Delete', destructive: true, run: () => void act(() => api.remove(plan.id)).then(() => openList(plan.projectId)) }) }] : []),
   ];
@@ -382,7 +398,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
     <div className={p.stage}>
       <div className={p.stageTools}>
         {drafting ? null : (
-          <Segmented<Display>
+          <Segmented<Display> size="small"
             label="Show"
             value={prefs.display}
             onChange={(display) => setPlanLayout((l) => ({ ...l, display }))}
@@ -428,7 +444,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
       <header className={p.pageHead}>
         <div className={p.headMain}>
           <div className={p.titleRow}>
-            {back ? <IconButton icon="back" label="All Plans" className={p.back} onClick={() => openList(plan.projectId)} /> : null}
+            {back ? <IconButton size="small" icon="back" label="All Plans" className={p.back} onClick={() => openList(plan.projectId)} /> : null}
             <TitleField value={titleOf(plan)} readOnly={readOnly} onSave={(title) => void act(() => api.edit(plan.id, [{ op: 'retitle', title }]))} />
           </div>
           {drafting ? null : (
@@ -447,11 +463,13 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
           {pr ? <PlanPrChip pr={pr} /> : null}
           {/* How it runs: nothing to run while Claude writes it. A real decision: its sheet says what changes. */}
           {drafting || readOnly ? null : (
-            <Button size="small" variant="quiet" icon="gauge" title={AUTONOMY_INFO[plan.autonomy].hint} onClick={() => openSheet({ kind: 'plan_mode', planId: plan.id })}>
-              Runs on {AUTONOMY_INFO[plan.autonomy].label}
-              {view.milestones.some((m) => m.milestone.autonomy && m.milestone.autonomy !== plan.autonomy) ? ' (mixed)' : ''}
+            <Button size="small" variant="quiet" icon={plan.fullAuto ? 'bot' : 'gauge'} title={plan.fullAuto ? FULL_AUTOPILOT_INFO.hint : AUTONOMY_INFO[plan.autonomy].hint} onClick={() => openSheet({ kind: 'plan_mode', planId: plan.id })}>
+              Runs on {plan.fullAuto ? FULL_AUTOPILOT_INFO.label : AUTONOMY_INFO[plan.autonomy].label}
+              {!plan.fullAuto && view.milestones.some((m) => m.milestone.autonomy && m.milestone.autonomy !== plan.autonomy) ? ' (mixed)' : ''}
             </Button>
           )}
+          {/* Who plans, builds and checks it (BLG-982): one name, or how many; each part changed from its menu. */}
+          {plan.status !== 'done' && !readOnly ? <PlanAgentsButton plan={plan} pick={roleAgent} /> : null}
           {/* The orchestrator's chat beside the plan, in and out: always here, whichever way it is. */}
           {chat ? (
             <Tip label={chat.open ? 'Hide the orchestrator’s chat' : 'Open the orchestrator’s chat'} keys={shortcutKeys('toggle-inspector')}>
@@ -461,7 +479,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
             </Tip>
           ) : null}
           <ActionsDropdown items={more}>
-            <IconButton icon="more" label="Plan Options" />
+            <IconButton size="small" icon="more" label="Plan Options" />
           </ActionsDropdown>
           {primary?.with && !primary.busy ? (
             <SplitButton label={primary.with.label} items={primary.with.items}>
@@ -714,4 +732,13 @@ function MergeFailed({ view, onPass }: { view: PlanView; onPass: (milestoneId: s
       ))}
     </>
   );
+}
+
+/** "cnb.cool" from a page's address (the address itself when it isn't one). */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }

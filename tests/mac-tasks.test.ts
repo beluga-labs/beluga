@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { type Actor, activityText, prefixFor, titleFromName } from '../src/core/board/model.js';
+import { type Actor, type Issue, activityText, prefixFor, titleFromName } from '../src/core/board/model.js';
 import { Store, initialState } from '../src/core/store.js';
 import { createMockBackend } from '../src/agent/mock.js';
 import type { RoomBridge } from '../src/agent/types.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { DEFAULT_TASKS_PREFS, assigneeChoices, boardChoices, boardRepos, boardToShow, pickedRepos, reposLabel, fromV1TasksPrefs, assigneeKey, assigneesIn, checklist, connected, dueText, isFor, isSolo, onIt, onItTip, onItWords, projectToShow, readTasksPrefs, scopeCounts, scoped, statusesFor, taskGraph, toggleCheck, toggleOpened, untucked, workGoingOn } from '../packages/mac/src/tasks/tasks-model.js';
+import { DEFAULT_TASKS_PREFS, filterLabels, hasLabel, labelsFilterLabel, assigneeChoices, boardChoices, boardRepos, boardToShow, pickedRepos, reposLabel, fromV1TasksPrefs, assigneeKey, assigneesIn, checklist, connected, dueText, isFor, isSolo, onIt, onItTip, onItWords, projectToShow, readTasksPrefs, scopeCounts, taskOrder, scoped, statusesFor, taskGraph, toggleCheck, toggleOpened, untucked, workGoingOn } from '../packages/mac/src/tasks/tasks-model.js';
 import { parseGraph } from '../src/shared/graph-spec.js';
 import { NO_TEAM, canAssign } from '../src/core/team/model.js';
 import type { Project } from '../src/workspaces/types.js';
@@ -50,10 +50,27 @@ describe('the Tasks view', () => {
   it('reads saved prefs kindly', () => {
     expect(readTasksPrefs(null)).toEqual(DEFAULT_TASKS_PREFS);
     expect(readTasksPrefs('{oops')).toEqual(DEFAULT_TASKS_PREFS);
-    expect(readTasksPrefs(JSON.stringify({ scope: 'backlog', display: 'board', project: 'api', who: 'claude:p-me', folded: ['done', 'nope'], opened: ['i-1', 2] }))).toEqual({ scope: 'backlog', display: 'board', project: 'api', board: '', repos: [], who: 'claude:p-me', folded: ['done'], opened: ['i-1'] });
+    expect(readTasksPrefs(JSON.stringify({ scope: 'backlog', display: 'board', project: 'api', who: 'claude:p-me', folded: ['done', 'nope'], opened: ['i-1', 2] }))).toEqual({ scope: 'backlog', display: 'board', project: 'api', board: '', repos: [], who: 'claude:p-me', labels: [], folded: ['done'], opened: ['i-1'], sort: 'default' });
     // "My Tasks" mixed projects: it's gone (an old window's choice reads as Active).
     expect(readTasksPrefs(JSON.stringify({ scope: 'mine', display: 1 }))).toMatchObject({ scope: 'active', display: 'board', who: '' });
     expect(readTasksPrefs(fromV1TasksPrefs(JSON.stringify({ scope: 'backlog', display: 'list' })))).toMatchObject({ scope: 'backlog', display: 'board' });
+    expect(readTasksPrefs(JSON.stringify({ sort: 'updated' })).sort).toBe('updated');
+    expect(readTasksPrefs(JSON.stringify({ sort: 'sideways' })).sort).toBe('default');
+  });
+
+  it('orders a status group by the sort picked, falling back to the default order', () => {
+    const task = (id: string, o: Partial<Issue>): Issue => ({ id, title: id, priority: 'none', rank: 0, number: 0, createdAt: 0, updatedAt: 0, ...o }) as Issue;
+    const a = task('a', { title: 'beta', priority: 'low', rank: 1, createdAt: 3, updatedAt: 1, due: '2026-12-10' });
+    const b = task('b', { title: 'Alpha', priority: 'urgent', rank: 3, createdAt: 1, updatedAt: 3 });
+    const c = task('c', { title: 'gamma', priority: 'high', rank: 2, createdAt: 2, updatedAt: 2, due: '2026-12-05' });
+    const ids = (sort: Parameters<typeof taskOrder>[0], display: 'list' | 'board'): string[] => [a, b, c].sort(taskOrder(sort, display)).map((i) => i.id);
+    expect(ids('default', 'list')).toEqual(['b', 'c', 'a']);
+    expect(ids('default', 'board')).toEqual(['a', 'c', 'b']);
+    expect(ids('priority', 'board')).toEqual(['b', 'c', 'a']);
+    expect(ids('updated', 'list')).toEqual(['b', 'c', 'a']);
+    expect(ids('created', 'list')).toEqual(['a', 'c', 'b']);
+    expect(ids('due', 'list')).toEqual(['c', 'a', 'b']);
+    expect(ids('title', 'list')).toEqual(['b', 'a', 'c']);
   });
 
   it('shows the statuses a scope is about', () => {
@@ -289,5 +306,35 @@ describe('the demo’s Claude', () => {
     expect(now.brief.decisions).toContain('middleware');
     expect(now.brief.handoff).toContain('Next:');
     expect(now.activity.filter((a) => a.by.kind === 'claude')).toHaveLength(3);
+  });
+});
+
+describe('only some labels: bugs, features (BLG-1205)', () => {
+  it('shows the tasks with one of the picked labels, and counts them in the tabs', () => {
+    const { store, b } = board();
+    b.create({ projectId: 'api', title: 'Login breaks', labels: ['bug'] }, me);
+    b.create({ projectId: 'api', title: 'Dark mode', labels: ['feature', 'design'] }, me);
+    b.create({ projectId: 'api', title: 'Bump deps', labels: ['chore'] }, me);
+    b.create({ projectId: 'api', title: 'No label' }, me);
+    const s = store.getState().board;
+    const titles = (labels: string[]): string[] => scoped(s, { scope: 'all', project: 'api', who: '', labels }, 'p-me').map((i) => i.title).sort();
+    expect(titles([])).toHaveLength(4);
+    expect(titles(['bug'])).toEqual(['Login breaks']);
+    expect(titles(['bug', 'feature'])).toEqual(['Dark mode', 'Login breaks']);
+    expect(titles(['docs'])).toEqual([]);
+    expect(scopeCounts(s, 'api', '', 'p-me', Date.now(), [], ['feature']).active).toBe(1);
+    expect(hasLabel({ labels: ['Bug'] }, ['bug'])).toBe(true);
+  });
+
+  it('offers the set and the labels tasks carry, and keeps what was picked', () => {
+    expect(filterLabels(['bug', 'feature'], [{ labels: ['from-linear', 'bug'] }], ['old'])).toEqual(['bug', 'feature', 'from-linear', 'old']);
+    expect(labelsFilterLabel([], (n) => n.toUpperCase())).toBe('All labels');
+    expect(labelsFilterLabel(['bug'], (n) => n.toUpperCase())).toBe('BUG');
+    expect(labelsFilterLabel(['bug', 'feature'], (n) => n)).toBe('2 labels');
+  });
+
+  it('is kept with the other prefs, read kindly', () => {
+    expect(readTasksPrefs(JSON.stringify({ labels: ['Bug', 'bug', 3, '', 'feature'] })).labels).toEqual(['bug', 'feature']);
+    expect(readTasksPrefs(JSON.stringify({ labels: 'bug' })).labels).toEqual([]);
   });
 });

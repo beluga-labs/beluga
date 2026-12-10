@@ -2,6 +2,7 @@ import { syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/syn
 import { conflictedFiles } from '../workspaces/git.js';
 import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork, fetchGitHubInfo, ghHosts, mergeUpstream, parseGitHubRemote, runGh } from '../workspaces/github.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
+import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
@@ -13,7 +14,7 @@ import { pace } from './power-saver.js';
  * never, if you turned it off), and when you open a project, fast-forwarding
  * the default branch, setting uncommitted changes aside or into a worktree, and handing anything
  * harder to Claude: in a worktree of its own, or (for what's stuck in the main folder's own files)
- * in a run there that may only sync git. Never pushes; never discards.
+ * in a run there that may only sync git. Pushes only when you ask (Push main); never discards.
  */
 
 export interface MainSyncDeps {
@@ -37,6 +38,8 @@ export interface MainSyncDeps {
   readonly saving?: () => boolean;
   /** Minutes between background fetches, as chosen now (0: never on its own); default: every 15. */
   readonly fetchEvery?: () => number;
+  /** Update main on its own after a fetch finds new commits (Settings › Workspaces); default: off. */
+  readonly autoUpdate?: () => boolean;
   /** Hosts gh is signed in to (enterprise GitHub under any name); default: gh's hosts.yml. */
   readonly ghHosts?: () => string[];
   readonly now?: () => number;
@@ -123,6 +126,9 @@ export class MainSync {
   /** Run one change to a project's main folder at a time (a double click, or two windows, wait their turn: no). */
   private async alone<T>(projectId: string, job: () => Promise<T>): Promise<T> {
     if (this.exclusive.has(projectId)) throw new Error('Beluga is already updating this project’s main folder');
+    // A task holds the main folder (turns, BLG-1068): it's on that task's branch, not yours.
+    const holder = this.deps.manager.turnLine(this.project(projectId).root).holder;
+    if (holder) throw new Error(`${this.deps.manager.find(holder)?.name ?? 'A task'} has the main folder now (turns): give it back first`);
     this.exclusive.add(projectId);
     try {
       return await job();
@@ -155,6 +161,7 @@ export class MainSync {
       if (result.remoteDefault) this.deps.manager.learnRemoteDefault(projectId, result.remoteDefault);
       this.deps.manager.setFetchState(projectId, {});
       await this.deps.refresh();
+      await this.autoUpdate(projectId).catch(() => undefined);
       // A fork: how far behind the original it is now (for Sync fork). Never in the way of the fetch.
       void this.learnFork(projectId).catch(() => undefined);
       return { ok: true };
@@ -199,12 +206,31 @@ export class MainSync {
     }
   }
 
-  /** "Update main": fetch and fast-forward the default branch. Anything else comes back to decide about. */
-  update(projectId: string): Promise<sync.UpdateOutcome> {
-    return this.alone(projectId, () => this.doUpdate(projectId));
+  /**
+   * Update main on its own, when you chose it: after a fetch, only a clean fast-forward (main
+   * behind its remote, with no commits of its own and nothing stopped halfway). Anything that
+   * needs a decision stays quiet: the Update main button is still there for it.
+   */
+  private async autoUpdate(projectId: string): Promise<void> {
+    if (!this.deps.autoUpdate?.()) return;
+    const project = this.project(projectId);
+    const line = project.sync;
+    if (!line?.upstream || !line.local || line.behind <= 0 || line.ahead > 0 || line.operation) return;
+    if (this.exclusive.has(projectId) || this.deps.manager.turnLine(project.root).holder) return;
+    const outcome = await this.alone(projectId, () => sync.updateDefault(project.root, project.base, { fetch: false }));
+    await this.deps.refresh();
+    if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} updated on its own${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}`, 'success');
   }
 
-  private async doUpdate(projectId: string, extra = ''): Promise<sync.UpdateOutcome> {
+  /**
+   * "Update main": fetch and fast-forward the default branch. Anything else comes back to decide about.
+   * `quiet`: no toast (the caller says how it went, as Merge into main does).
+   */
+  update(projectId: string, opts: { readonly quiet?: boolean } = {}): Promise<sync.UpdateOutcome> {
+    return this.alone(projectId, () => this.doUpdate(projectId, '', opts.quiet));
+  }
+
+  private async doUpdate(projectId: string, extra = '', quiet = false): Promise<sync.UpdateOutcome> {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
@@ -212,7 +238,7 @@ export class MainSync {
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
     await this.deps.refresh();
-    this.report(outcome, extra);
+    if (!quiet) this.report(outcome, extra);
     return outcome;
   }
 
@@ -222,6 +248,25 @@ export class MainSync {
     else if (outcome.kind === 'up_to_date') this.deps.toast(`${outcome.branch} is already up to date with ${outcome.upstream}${outcome.ahead ? ` (and ${outcome.ahead} ahead)` : ''}${extra}`, 'info');
     else if (outcome.kind === 'fetch_failed') this.deps.toast(outcome.message, outcome.reason === 'auth' ? 'warn' : 'error');
     else if (outcome.kind === 'no_upstream') this.deps.toast(`${outcome.branch} doesn’t track a remote branch, so there’s nothing to update from`, 'info');
+  }
+
+  /**
+   * "Push main": the default branch's own commits (what Straight to main landed) go to its remote,
+   * on top of anything new there, never forced. How it went is a toast; the outcome comes back too.
+   */
+  push(projectId: string): Promise<PushMainOutcome> {
+    return this.alone(projectId, async () => {
+      const project = this.project(projectId);
+      this.deps.manager.setFetchState(projectId, { fetching: true });
+      this.deps.publish();
+      const outcome = await pushDefault(project.root, project.base).catch((err: unknown): PushMainOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+      this.tried.set(projectId, this.now);
+      this.deps.manager.setFetchState(projectId, {});
+      await this.deps.refresh();
+      const words = pushWords(outcome);
+      this.deps.toast(words.text, words.level);
+      return outcome;
+    });
   }
 
   /** "Stash, update, and put them back". */

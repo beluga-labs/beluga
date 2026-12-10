@@ -116,6 +116,44 @@ export function verifyText(publicKey: string, label: string, text: string, signa
   }
 }
 
+const ED25519_PKCS8 = Buffer.from('302e020100300506032b657004220420', 'hex');
+const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');
+
+/** Sign with your address key (hyperdht's key pair: libsodium's secret key is the seed, then the public key). */
+export function signWithAddress(keyPair: KeyPair, label: string, text: string): string {
+  const key = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8, keyPair.secretKey.subarray(0, 32)]), format: 'der', type: 'pkcs8' });
+  return sign(null, Buffer.from(`${label}:${text}`), key).toString('base64');
+}
+
+/** `sig` was made by the key behind this address (hex). */
+export function verifyAddress(address: string, label: string, text: string, sig: string): boolean {
+  try {
+    if (!HEX32.test(address)) return false;
+    const key = createPublicKey({ key: Buffer.concat([ED25519_SPKI, Buffer.from(address, 'hex')]), format: 'der', type: 'spki' });
+    return verify(null, Buffer.from(`${label}:${text}`), key, Buffer.from(sig, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
+/** Proof, on one connection, that whoever is on it holds a card's identity key and its address key. */
+export interface Ownership {
+  readonly id: string;
+  readonly addr: string;
+}
+
+const OWN_LABEL = 'klaud-pair-own-v1';
+
+export const proveOwnership = (keys: Pick<MeshKeys, 'identity' | 'keyPair'>, handshakeHash: Buffer): Ownership => {
+  const text = handshakeHash.toString('hex');
+  return { id: signText(keys.identity, OWN_LABEL, text), addr: signWithAddress(keys.keyPair, OWN_LABEL, text) };
+};
+
+export const checkOwnership = (card: Card, handshakeHash: Buffer, own: Ownership): boolean => {
+  const text = handshakeHash.toString('hex');
+  return verifyText(card.publicKey, OWN_LABEL, text, own.id) && verifyAddress(card.address, OWN_LABEL, text, own.addr);
+};
+
 /** Something sealed for one person's box key: only they can open it. */
 export interface Sealed {
   readonly epk: string;

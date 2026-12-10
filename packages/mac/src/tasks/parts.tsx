@@ -2,11 +2,13 @@ import { activityOf } from '@beluga/ui/workspace-models.js';
 import { liveFrom } from '@beluga/core/plans/progress.js';
 import { planEpicOf, planTitle } from '@beluga/core/plans/model.js';
 import { pulseOf, pulseWords } from '@beluga/core/plans/watchdog.js';
-import { type Issue, ISSUE_STATUSES, PRIORITIES, PRIORITY_INFO, STATUS_INFO, boardOf, childrenOf, isArchived, isOpen, isStartable, issueById, openBlockers, progressOf, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITIES, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, boardOf, childrenOf, stageOf, stagesOf, isArchived, isOpen, isStartable, issueById, openBlockers, progressOf, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Dot, IconButton, Tip, cx } from '../components/ui.js';
 import { copyText } from '../lib/copy.js';
+import { taskAsMarkdown } from '@beluga/core/board/task-copy.js';
+import { taskLink } from '@beluga/shared/task-link.js';
 import { useApp, useBeluga, toast } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import { useClock } from '../plans/use-plans.js';
@@ -22,10 +24,12 @@ import { askAboutTask } from '../network/chat-model.js';
 import { draftIn } from '../network/NetComposer.js';
 import { IssueMark } from '../issues/task-bits.js';
 import { useStartWith } from '../components/agent-options.js';
+import { type StartMode, canPlanTasks, startModes } from './use-task-start.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { agentName } from '@beluga/shared/agent-label.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import t from './tasks.module.css';
+import { PersonButton } from '../network/PersonProfile.js';
 
 const NONE: readonly never[] = [];
 
@@ -37,8 +41,11 @@ function liveOf(log: readonly LogItem[]): ReturnType<typeof liveFrom> {
   return live;
 }
 
-/** What a row and a card show besides the title: sub-tasks done, what blocks it, its worktree, labels, due date, pull request. `presence`: whether Claude at work there shows here (a card shows it under itself, in OnItLine). */
-export function IssueMeta({ issue, compact, labels = true, progress: ring = true, presence = true }: { issue: Issue; compact?: boolean; labels?: boolean; progress?: boolean; presence?: boolean }) {
+/**
+ * What a row and a card show besides the title: sub-tasks done, what blocks it, its worktree, labels, due date, pull request. `presence`: whether Claude at work there shows here (a card shows it under itself, in OnItLine).
+ * `labelIcons`: labels as their icons alone, the name on hover (a list row: a quieter line).
+ */
+export function IssueMeta({ issue, compact, labels = true, labelIcons = false, progress: ring = true, presence = true }: { issue: Issue; compact?: boolean; labels?: boolean; labelIcons?: boolean; progress?: boolean; presence?: boolean }) {
   // Only what this issue shows, as plain values: a change elsewhere on the board doesn't render every card again.
   const done = useApp((s) => progressOf(s.board, issue).done);
   const total = useApp((s) => progressOf(s.board, issue).total);
@@ -132,7 +139,7 @@ export function IssueMeta({ issue, compact, labels = true, progress: ring = true
       <IssueMark issue={issue} compact={compact} />
       {from ? <OnBoardChip boardId={from} compact={compact} /> : null}
       {several && !from ? <RepoChip projectId={issue.projectId} compact={compact} /> : null}
-      {labels ? issue.labels.slice(0, compact ? 3 : 4).map((l) => <LabelChip key={l} label={l} projectId={boardOf(issue)} iconOnly={compact} />) : null}
+      {labels ? issue.labels.slice(0, compact ? 3 : 4).map((l) => <LabelChip key={l} label={l} projectId={boardOf(issue)} iconOnly={compact || labelIcons} />) : null}
       {due ? (
         <span className={cx(t.due, due.late && STATUS_INFO[issue.status].open && t.dueLate)}>
           <Icon name="calendar" size={11} />
@@ -182,7 +189,13 @@ export function OnItLine({ issue, self }: { issue: Issue; self: { readonly id: s
         {people.slice(0, 3).map((p) => (
           <Tip key={p.peerId} label={onItTip(p, p.you ? doing : undefined)}>
             <span className={cx(t.onItFace, p.running && t.onItLive)} aria-label={onItTip(p, p.you ? doing : undefined)}>
-              <Avatar name={p.name} id={p.peerId} size={16} />
+              {p.you ? (
+                <Avatar name={p.name} id={p.peerId} size={16} />
+              ) : (
+                <PersonButton peerId={p.peerId} name={p.name}>
+                  <Avatar name={p.name} id={p.peerId} size={16} />
+                </PersonButton>
+              )}
             </span>
           </Tip>
         ))}
@@ -248,7 +261,7 @@ export function TuckButton({ issue }: { issue: Issue }) {
 
 /** Right-click (and ⋯) on a task: open it, its worktree, start one (or reopen a finished one), change it, copy, delete. */
 /**
- * Whether a project's tasks reach anyone but you (teammates on its team board, or Linear): only
+ * Whether a project's tasks reach anyone but you (teammates on its team board, or Linear or Jira): only
  * then is a task's privacy worth offering (BLG-501). Its words when it does: who'd see it.
  */
 export function useSharedWith(): (projectId: string) => string | undefined {
@@ -256,7 +269,7 @@ export function useSharedWith(): (projectId: string) => string | undefined {
   const sync = useApp((s) => s.board.sync);
   return (projectId) => {
     const mates = teammatesOf(team, projectId).map((m) => m.name);
-    const tracker = sync?.[projectId] ? 'Linear' : undefined;
+    const tracker = sync?.[projectId] ? PROVIDER_INFO[sync[projectId]!.provider].label : undefined;
     const all = [...mates, ...(tracker ? [tracker] : [])];
     return all.length ? (all.length === 1 ? all[0] : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`) : undefined;
   };
@@ -293,7 +306,8 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   const plans = useApp((s) => s.plans.plans);
   /** Its own agent, else its plan's (BLG-497); none: yours. */
   const ownAgent = (issue: Issue): AgentRef | undefined => issue.agent ?? (issue.plan ? plans.find((p) => p.id === issue.plan!.id)?.agent : undefined);
-  const startIt = (issue: Issue, agent: AgentRef | undefined): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}) }));
+  const plansOn = useApp((s) => s.plans.enabled);
+  const startIt = (issue: Issue, agent: AgentRef | undefined, mode?: StartMode): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}), ...(mode ? { mode } : {}) }));
   /** Start with ▸ (BLG-506): every agent and model, this start only; "your agent" over its own is yours by name. */
   const startWithMenu = (issue: Issue): ActionItem => {
     const own = ownAgent(issue);
@@ -322,6 +336,24 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       },
     ];
   };
+  /** Copy ▸: the whole task as Markdown, its title, key, both, or its link (BLG-1209). */
+  const copyMenu = (issue: Issue): ActionItem => {
+    const copy = (text: string, said: string): void => void copyText(text).then(() => toast(client, said, 'success'));
+    const link = taskLink(issue.key);
+    return {
+      label: 'Copy',
+      icon: 'copy',
+      separate: true,
+      submenu: [
+        { label: 'Task as Markdown', hint: 'Title, details and the whole brief', onSelect: () => copy(taskAsMarkdown(issue), `Copied ${issue.key}`) },
+        { label: 'Title', onSelect: () => copy(issue.title, 'Title copied') },
+        { label: 'Key', hint: issue.key, onSelect: () => copy(issue.key, `Copied ${issue.key}`) },
+        { label: 'Title and Key', onSelect: () => copy(`${issue.key} ${issue.title}`, 'Copied') },
+        ...(link ? [{ label: 'Link', icon: 'link' as const, hint: 'Opens it in Beluga', onSelect: () => copy(link, 'Link copied') }] : []),
+      ],
+      onSelect: () => undefined,
+    };
+  };
   return (issue) => {
     // Only a worktree that's still here (an archived one can be restored from its page): its own, or one carrying its work.
     const worktree = worktreeDoing(issue, (id) => projects.some((p) => p.workspaces.some((w) => w.id === id && !w.archived)));
@@ -331,7 +363,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       return [
         { label: 'Open', icon: 'task', onSelect: () => open(issue) },
         { label: 'Restore from Archive', icon: 'refresh', separate: true, onSelect: () => void act(() => api.unarchive(issue.id), `${issue.key} is back on the board`) },
-        { label: 'Copy Key', icon: 'copy', separate: true, hint: issue.key, onSelect: () => void copyText(issue.key).then(() => toast(client, `Copied ${issue.key}`, 'success')) },
+        copyMenu(issue),
         { label: 'Delete for Good…', danger: true, separate: true, onSelect: () => confirmDelete(issue, () => void act(() => api.remove(issue.id), `Deleted ${issue.key}`)) },
       ];
     }
@@ -343,6 +375,8 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
           ? [
               // Its agent is still writing it: starting waits for the brief (BLG-598).
               { label: 'Start', icon: 'play' as const, hint: issue.drafting ? 'Once its brief is written' : `A new worktree, ${ownAgent(issue) ? agentName(ownAgent(issue)) : 'your agent'} working on it`, disabled: Boolean(issue.drafting), onSelect: () => startIt(issue, ownAgent(issue)) },
+              // Planning first (Plan First, Advanced Planning), with its own agent.
+              ...startModes(canPlanTasks(issue, plansOn), (m) => startIt(issue, ownAgent(issue), m)).map((it) => ({ ...it, disabled: Boolean(issue.drafting) })),
               { ...startWithMenu(issue), disabled: Boolean(issue.drafting) },
               { label: 'Start Worktree Only', icon: 'branch' as const, hint: 'Without the agent', disabled: Boolean(issue.drafting), onSelect: () => void act(() => api.start(issue.id, {})) },
             ]
@@ -353,7 +387,8 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       {
         label: 'Status',
         separate: true,
-        submenu: ISSUE_STATUSES.map((s) => ({ label: STATUS_INFO[s].label, checked: issue.status === s, onSelect: () => void act(() => api.update(issue.id, { status: s })) })),
+        // Read when the menu opens: a hook on the whole board would draw every row again on any change.
+        submenu: stagesOf(client.store.getState().board, boardOf(issue)).map((s, _n, stages) => ({ label: s.name, checked: stageOf(issue, stages).id === s.id, onSelect: () => void act(() => api.move(issue.id, s.id)) })),
         onSelect: () => undefined,
       },
       {
@@ -364,8 +399,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
       { label: 'Add Sub-task…', icon: 'plus', onSelect: () => openSheet({ kind: 'new_task', projectId: issue.projectId, parent: issue.id }) },
       ...privacyItem(issue, sharedWith(issue.projectId), (on) => void act(() => api.setPrivate(issue.id, on), on ? `${issue.key} is private: only you see it` : `Shared ${issue.key} with the team`)),
       ...(isOpen(issue.status) ? [] : [{ label: 'Archive', icon: 'archive' as const, hint: 'Off the board; its proof files let go', onSelect: () => void act(() => api.archive(issue.id), `Archived ${issue.key}`) }]),
-      { label: 'Copy Key', icon: 'copy', separate: true, hint: issue.key, onSelect: () => void copyText(issue.key).then(() => toast(client, `Copied ${issue.key}`, 'success')) },
-      { label: 'Copy Title and Key', onSelect: () => void copyText(`${issue.key} ${issue.title}`).then(() => toast(client, 'Copied', 'success')) },
+      copyMenu(issue),
       { label: 'Delete Task…', danger: true, onSelect: () => confirmDelete(issue, () => void act(() => api.remove(issue.id), `Deleted ${issue.key}`)) },
     ];
   };
@@ -387,5 +421,5 @@ export function ArchiveDoneButton({ projectId }: { projectId?: string }) {
   const { api, act } = useTaskActions();
   const n = useApp((s) => doneCount(s.board, projectId));
   if (!n || !projectId) return null;
-  return <IconButton icon="archive" label={`Archive ${n} Done ${n === 1 ? 'Task' : 'Tasks'}`} onClick={() => void act(() => api.archiveDone(projectId), `Archived ${n} done ${n === 1 ? 'task' : 'tasks'}: they’re in the Archive`)} />;
+  return <IconButton size="small" icon="archive" label={`Archive ${n} Done ${n === 1 ? 'Task' : 'Tasks'}`} onClick={() => void act(() => api.archiveDone(projectId), `Archived ${n} done ${n === 1 ? 'task' : 'tasks'}: they’re in the Archive`)} />;
 }

@@ -1,9 +1,11 @@
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { Intent } from '@beluga/core/intents.js';
+import type { IceView } from '@beluga/shared/calls.js';
 import { type CallView, type ShareMode, type StageMessage, CLIP_PART, HEARTBEAT_MS, SHARE_KBPS, parseStage, shareChildren, shareTreeBy, sharerOf } from '@beluga/shared/calls.js';
 import { inApp } from '../lib/boot.js';
 import { Levels } from './levels.js';
 import { type CameraSize, type LineState, Peer } from './peer.js';
+import { type IceConfig, type LinePath, RELAY_ONLY_PREF, iceConfig, renewIn, unreachableWords } from './ice.js';
 import { demoCamera, demoClicked, demoPointer, demoScreen, demoVoice } from './demo-media.js';
 import { NoiseFilter } from './noise-filter.js';
 import { repeat } from './repeat.js';
@@ -12,7 +14,7 @@ import { type NotePhrase, Scribe, type Words, demoPhrases, scribeModels } from '
 import { type ScribeStatus, bestModel, pickScribe } from '@beluga/shared/scribe-plan.js';
 import type { LanguageCount } from '@beluga/shared/call-language.js';
 import type { VoiceModelId } from '@beluga/shared/voice-models.js';
-import { cameraSettings, microphoneSettings, screenShareHint } from '../lib/os-words.js';
+import { cameraSettings, microphoneSettings, screenShareProblem } from '../lib/os-words.js';
 
 /**
  * Your side of a call, made in this window (BLG-706). The daemon says who's in the call
@@ -31,8 +33,8 @@ export interface CallLive {
   readonly call?: string;
   /** Who's talking now (peer ids, yours too). */
   readonly speaking: ReadonlySet<string>;
-  /** Each line's state, and how long a round trip takes. */
-  readonly lines: Readonly<Record<string, { readonly state: LineState; readonly rtt?: number }>>;
+  /** Each line's state, how long a round trip takes, and whether it's direct or through the relay (BLG-1232). */
+  readonly lines: Readonly<Record<string, { readonly state: LineState; readonly rtt?: number; readonly path?: LinePath }>>;
   /** The screen on the stage: whose it is, and the picture (yours too, when you share). */
   readonly stage?: { readonly by: string; readonly stream: MediaStream };
   /** The microphone couldn't be opened (why), or sharing failed. */
@@ -63,6 +65,12 @@ const EMPTY: CallLive = { speaking: new Set(), lines: {}, asks: [], cameras: {},
 
 /** How long a line may take to connect before the strip says it can't reach them. */
 const LINE_PATIENCE_MS = 12_000;
+/** With no relay (none set up, or it didn't answer), ask again this often while the call goes on. */
+const ICE_RETRY_MS = 10 * 60_000;
+/** After `calls.ice` itself failed (the daemon restarting), ask again this soon. */
+const ICE_FAILED_RETRY_MS = 60_000;
+/** How long a call's start waits for the relay's servers. */
+const ICE_WAIT_MS = 1_500;
 
 /** A picture from someone: its track, and whether frames are coming. */
 interface Incoming {
@@ -126,6 +134,10 @@ export class CallEngine {
   /** When each line started, and whether the strip says it can't reach someone now. */
   private readonly lineSince = new Map<string, number>();
   private unreachableSaid = false;
+  /** The relay's servers for this call (BLG-1232), when there's one, and when to ask for new ones. */
+  private ice: IceView | undefined;
+  private iceSaid = '';
+  private iceTimer: ReturnType<typeof setTimeout> | undefined;
   private micAsked: Promise<MediaStream | undefined> | undefined;
   /** Bumped when a call ends: a microphone that opens after that is stopped at once, not kept. */
   private micToken = 0;
@@ -164,9 +176,25 @@ export class CallEngine {
     return this.client.store.getState().network.self?.peerId ?? '';
   }
 
-  /** The microphones and speakers on this Mac, and which ones the call uses (BLG-737). */
-  async devices(): Promise<AudioDevices> {
-    const all = await navigator.mediaDevices?.enumerateDevices().catch(() => []) ?? [];
+  /**
+   * The microphones and speakers on this computer, and which ones the call uses (BLG-737). Chromium
+   * (Windows' WebView2) lists them without ids or names until the microphone was allowed: `ask`
+   * (a click) opens it once to get them (BLG-70).
+   */
+  async devices(ask = false): Promise<AudioDevices> {
+    const list = async (): Promise<MediaDeviceInfo[]> => (await navigator.mediaDevices?.enumerateDevices().catch(() => [])) ?? [];
+    let all = await list();
+    if (ask && !this.view?.demo && !all.some((d) => d.kind === 'audioinput' && d.deviceId && d.label)) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+        all = await list();
+        // Allowed now, in a call whose microphone didn't open: the others hear you from here on.
+        if (this.view && !this.mic) void this.openMic();
+      } catch {
+        // Not allowed: the list stays as it is, and the call says where to allow it.
+      }
+    }
     const named = (kind: MediaDeviceKind): AudioDevice[] =>
       all.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, label: d.label || (kind === 'audioinput' ? `Microphone ${i + 1}` : `Speaker ${i + 1}`) }));
     return {
@@ -229,11 +257,13 @@ export class CallEngine {
     this.scribe?.listen(stream);
   }
 
-  /** Use this microphone (undefined: macOS's own) from now on; in a call, the others hear it at once. */
+  /** Use this microphone (undefined: the system's own) from now on; in a call, the others hear it at once. */
   async pickMic(id: string | undefined): Promise<void> {
     this.micId = id;
     writePref(MIC_PREF, id);
-    if (!this.view || this.view.demo || !this.mic) return;
+    if (!this.view || this.view.demo) return;
+    // The microphone didn't open when the call began (not allowed then): picking one tries again.
+    if (!this.mic) return void this.openMic();
     const token = this.micToken;
     try {
       const raw = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(id) });
@@ -254,7 +284,7 @@ export class CallEngine {
     }
   }
 
-  /** Play everyone's voices on this speaker (undefined: macOS's own). */
+  /** Play everyone's voices on this speaker (undefined: the system's own). */
   pickSpeaker(id: string | undefined): void {
     this.speakerId = id;
     writePref(SPEAKER_PREF, id);
@@ -299,6 +329,7 @@ export class CallEngine {
   async share(): Promise<void> {
     const c = this.live.conversation;
     if (!c) return;
+    const asked = Date.now();
     try {
       // The one you share now keeps going until you pick another (a cancelled picker changes nothing).
       const next = this.view?.demo ? demoScreen('you') : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: false });
@@ -313,8 +344,8 @@ export class CallEngine {
       this.stageSend({ k: 'mode', by: this.me, mode: this.live.mode });
       this.reconcile();
     } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      if (name !== 'NotAllowedError' && name !== 'AbortError') this.patch({ problem: `Couldn’t share your screen.${screenShareHint()}` });
+      const problem = screenShareProblem(err instanceof Error ? err.name : '', Date.now() - asked);
+      if (problem) this.patch({ problem });
     }
   }
 
@@ -605,7 +636,10 @@ export class CallEngine {
     keep();
     this.stopBeat = repeat(keep, HEARTBEAT_MS - 2_000);
     this.stopStats = repeat(() => void this.measure(), 2_000);
-    const mic = await this.openMic();
+    // The relay's servers come with the microphone, so lines made after this have both paths from
+    // the start; a slow mailbox holds the call up no longer than ICE_WAIT_MS (lines get them later).
+    const ice = this.loadIce(call.id);
+    const [mic] = await Promise.all([this.openMic(), Promise.race([ice, new Promise<void>((done) => setTimeout(done, ICE_WAIT_MS))])]);
     if (this.view?.id !== call.id) return;
     if (mic) this.levels.watch(this.me, mic);
     // The microphone opened before the call's state was fresh: say again whether the filter runs.
@@ -641,7 +675,44 @@ export class CallEngine {
     })();
   }
 
+  /**
+   * The relay's servers for the lines (BLG-1232), asked again before they expire. Without them the
+   * lines use STUN only, as before, and it asks again now and then: a relay that comes back helps
+   * a call that couldn't connect.
+   */
+  private async loadIce(callId: string): Promise<void> {
+    clearTimeout(this.iceTimer);
+    let failed = false;
+    const asked = await this.client.api.calls.ice().catch((err: unknown) => {
+      console.warn('calls: couldn’t ask for relay servers', err);
+      failed = true;
+      return undefined;
+    });
+    if (this.view?.id !== callId) return;
+    // Servers that still work are kept through a failed ask: a relayed line must not lose its relay.
+    const kept = this.ice?.expiresAt !== undefined && this.ice.expiresAt > Date.now() ? this.ice : undefined;
+    const view = asked?.relay ? asked : (kept ?? asked);
+    this.ice = view;
+    const config = this.iceConfig();
+    const said = JSON.stringify(config);
+    if (said !== this.iceSaid) {
+      this.iceSaid = said;
+      for (const p of this.peers.values()) void p.setIce(config);
+    }
+    const renew = view === asked ? renewIn(view, Date.now()) : undefined;
+    this.iceTimer = setTimeout(() => void this.loadIce(callId), renew ?? (failed || view !== asked ? ICE_FAILED_RETRY_MS : ICE_RETRY_MS));
+  }
+
+  /** The servers a line uses now (a forced relay is for testing it: RELAY_ONLY_PREF). */
+  private iceConfig(): IceConfig {
+    return iceConfig(this.ice, readPref(RELAY_ONLY_PREF) === '1');
+  }
+
   private end(): void {
+    clearTimeout(this.iceTimer);
+    this.iceTimer = undefined;
+    this.ice = undefined;
+    this.iceSaid = '';
     if (this.view) this.sendNotes(this.view);
     this.notesFor = undefined;
     this.stopBeat?.();
@@ -811,6 +882,18 @@ export class CallEngine {
     const conversation = call.conversation;
     const mic = this.mic?.getAudioTracks()[0];
     this.lineSince.set(peerId, Date.now());
+    const peer = this.makeLine(conversation, peerId, mic);
+    // The path of last resort, through the friends' link (BLG-1237): your daemon's port for this line.
+    if (!call.demo) {
+      void this.client.api.calls
+        .bridge(conversation, peerId)
+        .then((port) => (typeof port === 'number' ? peer.setBridge(port) : undefined))
+        .catch(() => undefined);
+    }
+    return peer;
+  }
+
+  private makeLine(conversation: string, peerId: string, mic: MediaStreamTrack | undefined): Peer {
     return new Peer(
       {
         me: this.me,
@@ -879,6 +962,7 @@ export class CallEngine {
         },
       },
       mic,
+      this.iceConfig(),
     );
   }
 
@@ -939,7 +1023,7 @@ export class CallEngine {
     if (this.live.problem && !said) return;
     const names = stuck.map((id) => this.view?.people.find((p) => p.peerId === id)?.name ?? 'them');
     const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-    const problem = `Can’t reach ${who} for sound: your Macs can’t connect directly. A VPN like Cloudflare WARP can block calls.`;
+    const problem = unreachableWords(who ?? 'them', this.ice);
     this.unreachableSaid = true;
     if (problem !== this.live.problem) this.patch({ problem });
   }
@@ -952,8 +1036,9 @@ export class CallEngine {
     let best: number | undefined;
     for (const [id, h] of entries) {
       if (h.send !== undefined) best = Math.max(best ?? 0, h.send);
-      if (h.rtt === undefined || lines[id]?.rtt === h.rtt) continue;
-      lines[id] = { state: lines[id]?.state ?? 'connected', rtt: h.rtt };
+      const was = lines[id];
+      if ((h.rtt === undefined || was?.rtt === h.rtt) && (h.path === undefined || was?.path === h.path)) continue;
+      lines[id] = { state: was?.state ?? 'connected', ...((h.rtt ?? was?.rtt) !== undefined ? { rtt: h.rtt ?? was?.rtt } : {}), ...((h.path ?? was?.path) ? { path: h.path ?? was?.path } : {}) };
       changed = true;
     }
     if (changed) this.patch({ lines });
@@ -972,9 +1057,9 @@ export class CallEngine {
 
   /** The demo's friends make no sound of their own: their voices and screens are played here. */
   private reconcileDemo(call: CallView): void {
-    const lines: Record<string, { state: LineState; rtt?: number }> = {};
+    const lines: Record<string, { state: LineState; rtt?: number; path?: LinePath }> = {};
     for (const p of call.people.filter((x) => !x.me)) {
-      lines[p.peerId] = { state: 'connected', rtt: 18 + (p.peerId.charCodeAt(0) % 20) };
+      lines[p.peerId] = { state: 'connected', rtt: 18 + (p.peerId.charCodeAt(0) % 20), path: 'direct' };
       if (!this.demoVoices.has(p.peerId)) {
         this.levels.pretend(p.peerId, demoVoice(p.peerId));
         this.demoVoices.add(p.peerId);

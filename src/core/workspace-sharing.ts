@@ -1,4 +1,5 @@
 import { defaultAgentOf, wsWireName } from '../protocol.js';
+import type { ForkGrant } from '../shared/share-levels.js';
 import { placeAgent } from '../shared/agent-picker.js';
 import type { BodyInput, BodyOf, GuestCan, WsRole } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
@@ -15,6 +16,8 @@ export interface FriendShareInput {
   readonly projectId?: string;
   readonly workspaceId?: string;
   readonly role: WsRole;
+  /** They may also fork its worktrees (with `contribute`), and with the secrets you ticked (BLG-1019); `none`: not any more. Unset: as it was. */
+  readonly fork?: ForkGrant | 'none';
   /** The whole project, even for a friend who has only some of its worktrees (without it, their scope stays). */
   readonly whole?: boolean;
 }
@@ -23,6 +26,8 @@ export interface FriendShareInput {
 export interface FriendSharing {
   shareWithFriend(share: FriendShareInput): void;
   unshareFriend(share: Omit<FriendShareInput, 'role'>): void;
+  /** The friends a project is shared with, and how (`only`: just those worktrees). */
+  grantsOf?(projectId: string): Readonly<Record<string, { readonly role: WsRole; readonly only?: readonly string[] }>>;
 }
 
 export interface SharingDeps {

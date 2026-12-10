@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BelugaClient } from '@beluga/ipc/client.js';
-import { inApp, webServed } from './boot.js';
+import { inApp, webServed, windowsApp } from './boot.js';
 import { useBeluga } from './beluga.js';
 import { t } from '../i18n/index.js';
 
@@ -66,8 +66,11 @@ export async function pickFolders(title: string, opts: { machine?: string | unde
     const picked = await browseFolder(title, { on: { name, browse: (dir) => client.api.local.browse(dir) } });
     return picked ? [picked] : undefined;
   }
-  if (!inApp()) {
-    if (!webServed()) return undefined;
+  // On Windows the system folder window fails silently and never shows (BLG-68): Beluga's own picker.
+  // Its path bar lists every drive there.
+  const windows = windowsApp();
+  if (!inApp() || windows) {
+    if (!webServed() && !windows) return undefined;
     const { browseFolder } = await import('../dialogs/FolderBrowser.js');
     const picked = await browseFolder(title);
     return picked ? [picked] : undefined;

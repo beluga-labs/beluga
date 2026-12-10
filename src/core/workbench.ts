@@ -1,25 +1,29 @@
+import { namingFor } from '../shared/naming.js';
 import { existsSync } from 'node:fs';
 import { chmod, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { type PtyProcess, type TerminalManager, defaultShell, listShells, scriptShell } from '../terminal/index.js';
+import { type PtyProcess, type TerminalManager, defaultShell, installedMonoFonts, listShells, scriptShell, watchFontDirs } from '../terminal/index.js';
 import { type ShellChoice, commandArgs, shellArgs } from '../shared/shells.js';
 import type { EnvPlace } from './env-vars.js';
-import { systemOpen } from './os-open.js';
+import { type OsCommand, spawnOptions, systemOpen } from './os-open.js';
+import { shQuote as shWord, signInScript } from './sign-in-script.js';
 import { editorCommand } from './editor-command.js';
 import { tilde } from './paths.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import type { Workspace } from '../workspaces/types.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
-import { formatBytes, measureAll } from '../workspaces/disk.js';
+import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
-import { fetchRemote } from '../workspaces/sync.js';
+import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
 import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, runningRunIds } from './branch-state.js';
-import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, scriptEnv } from '../workspaces/scripts.js';
-import { clonedSetup } from '../workspaces/setup-clone.js';
+import { PROJECT_FILES, type ProjectScripts, checkSetup, projectFileName, sameLockfiles, scriptEnv } from '../workspaces/scripts.js';
+import { isVenv, leaveOut } from '../workspaces/clone-tree.js';
+import { reuseBanner, setupAfterReuse } from '../workspaces/setup-clone.js';
+import { type ReuseResult, reuseDependencies, scrubCopiedDeps, undoReuse } from '../workspaces/dep-reuse.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
 import type { SetupTools } from '../agent/types.js';
 import { buildSetupAppend } from '../agent/prompt.js';
@@ -28,6 +32,7 @@ import { CONTINUE_PROMPT } from '../shared/run-failure.js';
 import type { NoticeEvent } from './notify.js';
 import { type SearchSource, searchConversations } from './search.js';
 import { type LogItem, type MergedMark, type Prefs, type Store, mergedText, shippedText } from './store.js';
+import type { Effort } from '../shared/settings-schema.js';
 import { lastLogAt } from './triage/facts.js';
 import { triageKey } from './triage/model.js';
 import { addTemplate, loadTemplates, removeTemplate } from './templates.js';
@@ -44,7 +49,7 @@ import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import type { RuntimeChoice } from '../shared/agent-runtimes.js';
 import type { HandoffMode } from '../shared/agent-handoff.js';
-import { type GitFixId, type GitSetup, type GitTrouble, explainGitTrouble, httpsRemoteOf, troubleLine } from '../shared/git-trouble.js';
+import { type GitFixId, type GitSetup, type GitTrouble, explainGitTrouble, httpsRemoteOf, otherGitTrouble, troubleLine } from '../shared/git-trouble.js';
 
 export interface WorkbenchDeps {
   readonly store: Store;
@@ -63,7 +68,8 @@ export interface WorkbenchDeps {
   readonly loadSavedChat?: (id: string) => void;
   readonly setPrefs: (prefs: Partial<Prefs>) => void;
   /** Ask you before something runs by itself the first time (e.g. a repo's own setup command). */
-  readonly confirm?: (title: string, detail: string) => Promise<'yes' | 'no' | 'always'>;
+  /** `channel`: the conversation it's about (a worktree's), so its notification opens there and not Your Mac. */
+  readonly confirm?: (title: string, detail: string, channel?: string) => Promise<'yes' | 'no' | 'always'>;
   /** Open a URL or a file with the system's default app. */
   readonly open?: (target: string) => void;
   /** Models your Claude Code offers (asked at start, and again once Claude Code moved to a newer one). */
@@ -78,6 +84,12 @@ export interface WorkbenchDeps {
   readonly runtimeStatus?: () => Promise<ReadonlyArray<{ readonly id: string } & RuntimeStatus>>;
   /** How to sign in to a runtime, as a command for Terminal (BLG-507); undefined: it has none. */
   readonly signInCommand?: (id: string) => Promise<readonly string[] | undefined>;
+  /** The system Sign In writes its script for (injected in tests; default: this one). */
+  readonly platform?: NodeJS.Platform;
+  /** Whether a program is on PATH (injected in tests: which Linux terminal there is). */
+  readonly hasProgram?: (name: string) => boolean;
+  /** Start a program, detached (injected in tests: the Linux terminal Sign In starts). */
+  readonly startProgram?: (command: OsCommand) => void;
   /** Look for a pull request (injected in tests). */
   readonly findPr?: (dir: string, branch: string) => Promise<PullRequest | undefined>;
   /** A repository's recent PRs by branch, in one call (injected in tests; without it, with an injected findPr, PRs are looked up one by one). */
@@ -119,6 +131,10 @@ export interface WorkbenchDeps {
   readonly envFor?: (where: EnvPlace) => Record<string, string>;
   /** The shells you can pick (injected in tests). */
   readonly listShells?: () => ShellChoice[];
+  /** The monospace fonts installed here, for the terminal's font (injected in tests). */
+  readonly listFonts?: (fresh: boolean) => Promise<string[]>;
+  /** Calls back when fonts are installed or removed; returns how to stop (injected in tests). */
+  readonly watchFonts?: (onChange: () => void) => () => void;
   /** What a project's setup should be after it failed in `dir` (a small model looks). */
   readonly fixSetup?: (dir: string, failed: string, output: string) => Promise<SetupFix | undefined>;
   /** What a project's run command should be after it failed in `dir` (a model looks). */
@@ -152,6 +168,8 @@ const AGENT_FIRST_CHECK_MS = 60_000;
 const AGENT_CHECK_EVERY_MS = 6 * 60 * 60_000;
 /** How often to see which PRs are due a look (cheap: no gh unless one is). */
 const PR_TICK_MS = 5_000;
+/** gh read as not ready (logged out, not installed): asked again this often, so signing in later is seen without a restart (BLG-1199). */
+const GH_RECHECK_MS = 60_000;
 
 /** How a command ended, in words: its exit code, or the signal that stopped it ("stopped by SIGHUP"). */
 export function endedWords(code: number | null, signal?: number): string {
@@ -162,6 +180,8 @@ export function endedWords(code: number | null, signal?: number): string {
 }
 /** PRs with checks running, or a branch just pushed. */
 export const PR_FAST_MS = 15_000;
+/** A PR GitHub is still checking for conflicts (just opened or pushed): it says which in a few seconds. */
+export const PR_CHECKING_MS = 4_000;
 /** Other open PRs, and worktrees with commits but no PR yet. */
 export const PR_SLOW_MS = 60_000;
 /** Checks can take a moment to show up after a push: with none at all, Merge When Ready merges only after this long. */
@@ -196,6 +216,32 @@ export function fixFailedPrompt(kind: 'setup' | 'run', command: string, code: nu
     .join('\n\n');
 }
 
+/** How much of a failed GitHub step's error goes to the agent (the end, where git puts the reason). */
+const FIX_GIT_CHARS = 6000;
+
+/** What the step was, for the agent to do again once it's fixed. */
+const GIT_RETRY_STEP: Record<GitRetry, string> = {
+  pr: 'push this branch and open its pull request (`gh pr create`, titled from the commits)',
+  pr_draft: 'push this branch and open its pull request as a draft (`gh pr create --draft`)',
+  pr_original: 'push this branch and open its pull request on the repository this project was forked from',
+  merge_base: 'merge this branch into its base and push the base',
+  none: 'tell me it’s fixed, so I can press the button again',
+};
+
+/**
+ * A GitHub step failed for a reason Beluga has no card for (a hook in the project, a repository
+ * rule, a missing tool): the worktree's agent finds the cause, fixes it and does the step again (BLG-1222).
+ */
+export function fixGitStepPrompt(what: string, raw: string, retry: GitRetry): string {
+  const tail = raw.replace(ANSI, '').trim().slice(-FIX_GIT_CHARS);
+  return [
+    `Beluga tried a GitHub step for this worktree and it failed: ${what}.`,
+    `What git or gh said:\n\n\`\`\`\n${tail}\n\`\`\``,
+    'Find out why and fix the cause. When it is a check in the project (a git hook), make the check pass: never skip it with --no-verify or turn it off. When the fix needs something outside this worktree (cloning or installing something, changing a setting, a login), say what and ask me first.',
+    `Once it is fixed, ${GIT_RETRY_STEP[retry]}.`,
+  ].join('\n\n');
+}
+
 export { shellId, setupId, runId, githubId, globalShellId, isGlobalShell, globalShellNumber, globalShellDir } from '../shared/terminal-keys.js';
 import { agentTermId, githubId, runId, setupId, shellId, isGlobalShell, globalShellNumber, cleanTerminalName } from '../shared/terminal-keys.js';
 import { pace, paced } from './power-saver.js';
@@ -210,7 +256,8 @@ const EDITOR_MISSING_MS = 3000;
 export function prNews(name: string, channel: string, before: PullRequest | undefined, pr: PullRequest, asked = false): NoticeEvent[] {
   if (!before) return asked && pr.state === 'OPEN' ? [{ kind: 'pr', title: `Pull request #${pr.number} is open for ${name}`, body: pr.title, channel }] : [];
   const out: NoticeEvent[] = [];
-  if (before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel });
+  // A PR already merged or closed (Merge Now, Skipping Checks shows it merged at once) has no checks news left to tell.
+  if (before.state === 'OPEN' && before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel });
   if (before.state !== 'MERGED' && pr.state === 'MERGED') out.push({ kind: 'pr', title: `PR #${pr.number} was merged`, body: name, channel });
   if (before.state === 'OPEN' && pr.state === 'CLOSED') out.push({ kind: 'pr', title: `PR #${pr.number} was closed without merging`, body: name, channel });
   if (before.review !== pr.review && pr.review === 'CHANGES_REQUESTED') out.push({ kind: 'pr', title: `Changes requested on PR #${pr.number}`, body: name, channel });
@@ -235,6 +282,8 @@ export function mergedLineDue(pr: PullRequest | undefined, before: PullRequest |
  * (merged or closed). `pushedAt`: when its branch was last pushed.
  */
 export function prCadence(pr: PullRequest | undefined, pushedAt: number | undefined, now: number): number | undefined {
+  // GitHub still working out whether it conflicts: look again soon, so Checking turns into Ready or Conflicts quickly.
+  if (pr?.state === 'OPEN' && pr.mergeState === 'checking') return PR_CHECKING_MS;
   if (pushedAt !== undefined && now - pushedAt < PR_PUSHED_FOR_MS) return PR_FAST_MS;
   if (!pr) return PR_SLOW_MS;
   if (pr.state !== 'OPEN') return undefined;
@@ -279,6 +328,8 @@ const samePr = (a: PullRequest | undefined, b: PullRequest | undefined): boolean
 const repoOfPr = (url: string): string => url.replace(/\/pull\/\d+.*$/, '').toLowerCase();
 
 /** All an error said (a push's whole output, not just its line). */
+/** GitHub's answer when the branch adds nothing to its base. */
+const NOTHING_TO_PR = /No commits between/i;
 const rawOf = (err: unknown): string => (err && typeof err === 'object' && 'raw' in err && typeof err.raw === 'string' ? err.raw : err instanceof Error ? err.message : String(err));
 /** An error's first line ("no reason given" when it has none). */
 const firstLine = (err: unknown): string => (err instanceof Error ? err.message : String(err)).split('\n').find((l) => l.trim())?.trim() ?? 'no reason given';
@@ -301,6 +352,8 @@ export class Workbench {
   /** The round of measuring under way: a second ask joins it rather than walking every folder again. */
   private measuring?: Promise<void>;
   private prTimer?: NodeJS.Timeout;
+  /** When gh was last asked about while it read as not ready (pollPrs asks again every GH_RECHECK_MS). */
+  private ghAskedAt = 0;
   private runtimeTimer?: NodeJS.Timeout;
   /** What the runtimes last said about themselves, kept so a new list (a local endpoint answering) doesn't wipe it. */
   private runtimeFound: ReadonlyArray<{ readonly id: string } & RuntimeStatus> = [];
@@ -343,6 +396,8 @@ export class Workbench {
   private readonly stopping = new Set<string>();
   /** Worktrees asked "do you want me to fix it?" right now, by `<ws>:<setup|run>` (one question at a time). */
   private readonly offered = new Set<string>();
+  /** Stops watching the font folders. */
+  private unwatchFonts?: () => void;
 
   constructor(private readonly deps: WorkbenchDeps) {}
 
@@ -358,9 +413,12 @@ export class Workbench {
     this.deps.store.dispatch({ type: 'templates', templates: loadTemplates() });
     this.deps.store.dispatch({ type: 'pr_custom', custom: Boolean(customPrPrompt()) });
     this.deps.store.dispatch({ type: 'shell_choices', shells: (this.deps.listShells ?? listShells)() });
+    this.refreshFonts(false);
+    this.unwatchFonts = (this.deps.watchFonts ?? watchFontDirs)(() => this.refreshFonts(true));
     void (this.deps.hasGh ?? hasGh)().then((ok) => {
       this.deps.store.dispatch({ type: 'gh', ok });
-      if (ok) void this.refreshPrs();
+      // Without gh, cnb.cool projects' pull requests are still looked at (its OpenAPI, not gh).
+      void this.refreshPrs();
     });
     const runtimes = this.deps.listRuntimes?.();
     if (runtimes) this.deps.store.dispatch({ type: 'runtimes', runtimes });
@@ -382,6 +440,14 @@ export class Workbench {
   }
 
   /** Ask Claude Code for its models again (at start, and after it moved to a newer one). */
+  /** Reads which monospace fonts are installed (a Nerd Font you just added shows in Settings › Terminal). */
+  refreshFonts(fresh: boolean): void {
+    void (this.deps.listFonts ?? installedMonoFonts)(fresh).then(
+      (fonts) => this.deps.store.dispatch({ type: 'font_choices', fonts }),
+      () => undefined, // Fonts unreadable: the app falls back to the ones it knows.
+    );
+  }
+
   refreshModels(): void {
     void this.deps.listModels?.().then((models) => models && this.deps.store.dispatch({ type: 'models', models }), () => undefined);
   }
@@ -393,6 +459,7 @@ export class Workbench {
     clearInterval(this.prTimer);
     clearTimeout(this.runtimeTimer);
     for (const off of this.watchers.values()) off();
+    this.unwatchFonts?.();
     this.deps.terminals?.closeAll();
   }
 
@@ -404,12 +471,27 @@ export class Workbench {
     const id = channel?.startsWith('ws:') ? channel.slice(3) : undefined;
     if (id && this.manager.find(id)) {
       this.manager.setModel(id, value || undefined);
-      void this.deps.controller.refresh();
+      this.deps.controller.show();
       this.deps.toast(`${label} in this conversation from the next message`, 'success');
       return;
     }
     this.deps.setPrefs({ model: value || undefined });
     this.deps.toast(`New conversations use ${label}`, 'success');
+  }
+
+  /**
+   * Pick how hard a conversation's agent thinks ('auto': it decides, whatever Settings says); a
+   * conversation keeps its own, so another chat's pick never changes it. `channel` undefined (or
+   * not a conversation) sets the default for new ones.
+   */
+  setEffort(channel: string | undefined, effort: Effort | 'auto'): void {
+    const id = channel?.startsWith('ws:') ? channel.slice(3) : undefined;
+    if (id && this.manager.find(id)) {
+      this.manager.setEffort(id, effort === 'auto' ? null : effort);
+      this.deps.controller.show();
+      return;
+    }
+    this.deps.setPrefs({ effort: effort === 'auto' ? undefined : effort });
   }
 
   /**
@@ -420,10 +502,11 @@ export class Workbench {
     const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
     if (!id || !this.manager.find(id)) return false;
     // Another runtime on a live conversation is a handoff (a note, or the recent conversation with your next message), never a silent swap.
-    if (this.deps.switchAgent) void this.deps.switchAgent(channel, agent, mode).finally(() => void this.deps.controller.refresh());
+    // Only this conversation's record changes: shown at once, with no project's git read again.
+    if (this.deps.switchAgent) void this.deps.switchAgent(channel, agent, mode).finally(() => this.deps.controller.show());
     else {
       this.manager.setAgent(id, agent);
-      void this.deps.controller.refresh();
+      this.deps.controller.show();
     }
     return true;
   }
@@ -446,12 +529,18 @@ export class Workbench {
   createPr(id: string, extra = '', opts: { readonly auto?: boolean } = {}): void {
     const ws = this.worktree(id);
     if (!ws?.branch) return;
+    // cnb.cool: Beluga opens it through cnb.cool's OpenAPI, titled from the commits (the agent's way uses gh).
+    if (this.onCnb(ws)) {
+      void this.quickPr(id);
+      return;
+    }
     if (this.deps.store.getState().gh === false) {
       this.deps.toast('Install the GitHub CLI first: brew install gh, then gh auth login', 'warn');
       return;
     }
     const project = this.manager.list.find((p) => p.id === ws.projectId);
-    const prompt = buildPrPrompt({ branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', projectPrompt: project?.scripts?.prPrompt, extra });
+    const titleRule = namingFor(this.deps.store.getState().prefs, project).prTitle?.value;
+    const prompt = buildPrPrompt({ branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', projectPrompt: project?.scripts?.prPrompt, extra, ...(titleRule ? { titleRule } : {}) });
     if (!this.deps.store.getState().prs[ws.id]) this.prAsked.add(ws.id);
     if (!opts.auto) this.deps.controller.open(ws.id);
     const ask = (): void => this.deps.askClaude(prompt, `ws:${ws.id}`);
@@ -472,7 +561,7 @@ export class Workbench {
     };
     const ws = this.worktree(id);
     if (!ws?.branch) return { ok: false, message: 'Pull requests are for worktrees (a branch of their own)' };
-    if (this.deps.store.getState().gh === false) {
+    if (this.deps.store.getState().gh === false && !this.onCnb(ws)) {
       // Maybe it was installed or logged in to since: ask again before saying it isn't.
       forgetGh();
       const state = this.deps.hasGh ? ((await this.deps.hasGh()) ? 'ok' : 'logged_out') : await ghState();
@@ -512,6 +601,12 @@ export class Workbench {
       try {
         pr = await (this.deps.createPr ?? createPr)(ws.path, { base: fork?.branch ?? base, head: branch, ...text, ...(opts.draft ? { draft: true } : {}), ...(opts.https ? { https: true } : {}), ...(fork ? { to: fork } : {}) });
       } catch (err) {
+        // Its work is already on the base (merged or pushed there before): there's nothing to review, so no error.
+        if (NOTHING_TO_PR.test(rawOf(err))) {
+          const message = `Nothing to open a pull request for: everything on ${branch} is already on ${fork ? `${fork.owner}/${fork.repo}’s ` : ''}${fork?.branch ?? base}`;
+          this.deps.toast(message, 'info');
+          return { ok: false, message };
+        }
         return this.troubleOr(ws, err, 'GitHub didn’t open the pull request');
       }
       this.troubles.delete(id);
@@ -562,13 +657,40 @@ export class Workbench {
         return warn(`${branch} conflicts with origin/${base} (${files}): nothing was pushed. Create a PR, or ask your agent to bring ${base} in first`);
       }
       this.sayMerged(id, { into: base });
-      void this.deps.controller.refresh();
+      await this.manager.markMerged(id);
       void this.refreshPrs(id);
-      const message = `Merged ${branch} into ${base} on GitHub${result.how === 'fast_forward' ? '' : ' (a merge commit)'}`;
-      this.deps.toast(message, 'success');
+      // Then main in the main folder (BLG-1201): merged everywhere in one go. When it can't fast-forward,
+      // the branch's next step is Update main, and the project's main bar says why.
+      const here = await this.updateMainHere(ws.projectId);
+      void this.deps.controller.refresh();
+      const how = result.how === 'fast_forward' ? '' : ' (a merge commit)';
+      const message = here.ok ? `Merged ${branch} into ${base} on GitHub and on ${THIS_COMPUTER}${how}` : `Merged ${branch} into ${base} on GitHub${how}. ${base} on ${THIS_COMPUTER} isn’t updated yet: ${here.why}`;
+      this.deps.toast(message, here.ok ? 'success' : 'info');
       return { ok: true, message };
     } finally {
       this.creatingPr.delete(id);
+    }
+  }
+
+  /** Fast-forward the main folder's main after Merge into main pushed it: ok, or why not in a few words. */
+  private async updateMainHere(projectId: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly why: string }> {
+    const mainSync = this.deps.controller.mainSync as WorkspaceController['mainSync'] | undefined;
+    if (!mainSync) return { ok: false, why: 'use Update on its project' };
+    const out = await mainSync.update(projectId, { quiet: true }).catch((err: unknown): UpdateOutcome => ({ kind: 'failed', message: firstLine(err) }));
+    switch (out.kind) {
+      case 'updated':
+      case 'up_to_date':
+        return { ok: true };
+      case 'dirty':
+        return { ok: false, why: 'files you’re editing in the main folder are in the way' };
+      case 'diverged':
+        return { ok: false, why: `it has ${out.ahead} commit${out.ahead === 1 ? '' : 's'} of its own` };
+      case 'busy':
+        return { ok: false, why: `a ${out.operation} is stopped halfway in the main folder` };
+      case 'no_upstream':
+        return { ok: false, why: `it doesn’t track a remote branch` };
+      default:
+        return { ok: false, why: out.message };
     }
   }
 
@@ -593,7 +715,11 @@ export class Workbench {
     }
     const message = `${what}: ${firstLine(err)}`;
     this.deps.toast(message, 'error');
-    return { ok: false, message };
+    // Not about reaching GitHub (a hook, a rule…): the card still offers a way on, with the agent (BLG-1222).
+    const other = otherGitTrouble(rawOf(err), what, this.agent());
+    if (!other) return { ok: false, message };
+    this.troubles.set(ws.id, other);
+    return { ok: false, message, trouble: other };
   }
 
   /**
@@ -631,6 +757,15 @@ export class Workbench {
       }
       case 'link':
         return { ok: false, message: `Links open on ${THE_COMPUTER}` };
+      case 'ask_claude': {
+        const trouble = this.troubles.get(id);
+        if (!trouble) return { ok: false, message: 'There’s no error to look at: try it again first' };
+        this.deps.controller.open(ws.id);
+        this.deps.askClaude(fixGitStepPrompt(trouble.title, trouble.raw, retry), `ws:${ws.id}`);
+        const message = `${this.agent()} is looking at why it failed…`;
+        this.deps.toast(message);
+        return { ok: true, message };
+      }
       case 'install_gh':
       case 'gh_login':
       case 'add_ssh_key':
@@ -810,9 +945,8 @@ export class Workbench {
     this.merging.add(id);
     try {
       // GitHub merges what it has: commits made here since the last push would be left behind, and lost with the worktree. Push them first.
-      const unpushed = await (this.deps.unpushedCommits ?? unpushedCommits)(ws.path, ws.branch);
       // The PR's own head too: origin/<branch> can be stale, or not the PR's branch at all.
-      const here = await (this.deps.headCarries ?? headCarries)(ws.path, pr.head);
+      const [unpushed, here] = await Promise.all([(this.deps.unpushedCommits ?? unpushedCommits)(ws.path, ws.branch), (this.deps.headCarries ?? headCarries)(ws.path, pr.head)]);
       // GitHub merges exactly the head that was checked here, or nothing if it moved since.
       let matchHead = here.carries ? pr.head : undefined;
       if (unpushed > 0 || here.carries === false) {
@@ -846,6 +980,14 @@ export class Workbench {
           return { ok: true, result: 'queued', message };
         }
       }
+      // A draft can't merge: marked ready here first, so you never go to GitHub for it.
+      if (pr.draft) {
+        try {
+          await (this.deps.prStep ?? prStep)(ws.path, pr.number, 'ready');
+        } catch (err) {
+          return fail('draft', `GitHub didn’t mark PR #${pr.number} ready for review, so it isn’t merged: ${firstLine(err)}`);
+        }
+      }
       if (opts.auto) return await this.mergeWhenReady(ws, pr, opts, matchHead !== pr.head ? matchHead : undefined);
       try {
         await (this.deps.mergePr ?? mergePr)(ws.path, pr.number, matchHead && !opts.matchHead ? { ...opts, matchHead } : opts);
@@ -864,14 +1006,21 @@ export class Workbench {
       }
       // You merged it: no "was merged" notification on top.
       this.prEnded.add(`${id}#${pr.number}:MERGED`);
+      // Past its checks, `gh pr merge --admin` only succeeds by merging (no queue to wait in): it shows
+      // Merged at once, and looking again, deleting the branch and stopping its checks happen after.
+      if (opts.admin) {
+        this.gotPr(ws, { ...pr, state: 'MERGED', draft: false, mergedAt: this.now(), ...(matchHead ? { head: matchHead } : {}) }, false);
+        void this.afterAdminMerge(ws, pr, opts);
+        const message = `Merged PR #${pr.number}`;
+        this.deps.toast(message, 'success');
+        return { ok: true, result: 'merged', message };
+      }
       await this.refreshPrs(id);
       const merged = this.deps.store.getState().prs[id]?.state === 'MERGED';
       if (merged && opts.deleteBranch) {
         await (this.deps.deleteRemoteBranch ?? deleteRemoteBranch)(ws.path, ws.branch).catch((err: unknown) => this.deps.toast(`Merged, but the branch on GitHub wasn’t deleted: ${err instanceof Error ? err.message : String(err)}`, 'warn'));
       }
-      // Merged past its checks: the ones still running check nothing anymore, so they stop (no CI minutes spent on them).
-      const stopped = merged && opts.admin ? await this.cancelRunning(ws, pr) : 0;
-      const message = merged ? `Merged PR #${pr.number}${stopped ? `, and stopped its ${stopped === 1 ? 'running check' : `${stopped} running checks`}` : ''}` : opts.auto ? `PR #${pr.number} merges when its checks pass` : `PR #${pr.number} is queued to merge`;
+      const message = merged ? `Merged PR #${pr.number}` : opts.auto ? `PR #${pr.number} merges when its checks pass` : `PR #${pr.number} is queued to merge`;
       this.deps.toast(message, 'success');
       return { ok: true, result: merged ? 'merged' : 'queued', message };
     } finally {
@@ -885,11 +1034,23 @@ export class Workbench {
    * that finished meanwhile can't be cancelled: that's fine, the merge stands either way.
    */
   private async cancelRunning(ws: Workspace, before: PullRequest): Promise<number> {
-    const after = this.deps.store.getState().prs[ws.id];
-    const runs = [...new Set([...runningRunIds(before), ...(after ? runningRunIds(after) : [])])];
     const cancel = this.deps.cancelRun ?? cancelRun;
-    const done = await Promise.all(runs.map((run) => cancel(ws.path, run).then(() => true, () => false)));
-    return done.filter(Boolean).length;
+    const stop = (runs: readonly number[]): Promise<number> => Promise.all(runs.map((run) => cancel(ws.path, run).then(() => true, () => false))).then((done) => done.filter(Boolean).length);
+    // The runs seen before are stopped while GitHub is asked again (each call takes seconds), then any that started in between.
+    const first = runningRunIds(before);
+    const [stopped] = await Promise.all([stop(first), this.refreshPrs(ws.id)]);
+    const after = this.deps.store.getState().prs[ws.id];
+    const late = after ? runningRunIds(after).filter((run) => !first.includes(run)) : [];
+    return stopped + (late.length ? await stop(late) : 0);
+  }
+
+  /** What follows Merge Now, Skipping Checks, once it already shows Merged: GitHub's own state, the branch deleted, its checks stopped. */
+  private async afterAdminMerge(ws: Workspace, before: PullRequest, opts: MergeOptions): Promise<void> {
+    const stopped = await this.cancelRunning(ws, before).catch(() => 0);
+    if (stopped) this.deps.toast(`Stopped ${stopped === 1 ? 'the running check' : `${stopped} running checks`} on PR #${before.number}`, 'success');
+    if (opts.deleteBranch && this.deps.store.getState().prs[ws.id]?.state === 'MERGED') {
+      await (this.deps.deleteRemoteBranch ?? deleteRemoteBranch)(ws.path, ws.branch!).catch((err: unknown) => this.deps.toast(`Merged, but the branch on GitHub wasn’t deleted: ${err instanceof Error ? err.message : String(err)}`, 'warn'));
+    }
   }
 
   /**
@@ -969,7 +1130,7 @@ export class Workbench {
     if (pr.checks === 'failing') return stop(`Checks failed on PR #${pr.number}: not merging it`);
     if (pr.review === 'CHANGES_REQUESTED') return stop(`Changes were requested on PR #${pr.number}: not merging it`);
     if (pr.draft) return stop(`PR #${pr.number} is a draft: mark it ready, then merge`);
-    if (pr.checks === 'pending') return;
+    if (pr.checks === 'pending' || pr.mergeState === 'checking') return;
     if (pr.checks === 'none' && this.now() - wait.since < NO_CHECKS_GRACE_MS) return;
     // Waiting on a review, or the branch's rules: those can pass later.
     if (pr.review === 'REVIEW_REQUIRED' || pr.mergeState === 'blocked' || pr.mergeState === 'behind') return;
@@ -1178,18 +1339,30 @@ export class Workbench {
    * Look up PRs for your worktrees with commits (and notice when one you asked for opens, or
    * checks finish). Worktrees other tools made (Claude Code sub-agents, Conductor…) are theirs to watch.
    */
+  /**
+   * gh read as not ready: ask again on its own, every GH_RECHECK_MS (or when you come back to the window), so
+   * signing in, installing gh or a check that once failed fixes itself. The check is local (`gh auth token`): cheap.
+   */
+  private async recheckGh(focus: boolean): Promise<void> {
+    const now = this.now();
+    if (!focus && now - this.ghAskedAt < GH_RECHECK_MS) return;
+    this.ghAskedAt = now;
+    await this.refreshPrs(undefined, true);
+  }
+
   async refreshPrs(only?: string, recheckGh = false): Promise<void> {
-    if (this.deps.store.getState().gh === false) {
+    if (this.deps.store.getState().gh === false && recheckGh) {
       // "Check Again" (the Mac's Connect GitHub sheet): maybe gh was installed or signed in to since.
-      if (!recheckGh) return;
       forgetGh();
-      if (!(await (this.deps.hasGh ?? hasGh)())) return;
-      this.deps.store.dispatch({ type: 'gh', ok: true });
+      if (await (this.deps.hasGh ?? hasGh)()) this.deps.store.dispatch({ type: 'gh', ok: true });
     }
+    // Without gh: only cnb.cool's pull requests (its OpenAPI) are looked at.
+    const list = this.prWorktrees(only).filter((ws) => this.deps.store.getState().gh !== false || this.onCnb(ws));
+    if (!list.length && this.deps.store.getState().gh === false) return;
     // The first look after starting only learns what exists; news is what changes after that.
     const quiet = !this.prsSeeded && !only;
-    for (const ws of this.prWorktrees(only)) this.pushed(ws);
-    await this.lookUpPrs(this.prWorktrees(only), quiet);
+    for (const ws of list) this.pushed(ws);
+    await this.lookUpPrs(list, quiet);
     if (!only) {
       this.prsSeeded = true;
       await this.runQueuedPolls();
@@ -1202,7 +1375,10 @@ export class Workbench {
    * at in the last few seconds is; `push`: a branch was pushed (`id`, or any).
    */
   async pollPrs(reason: 'tick' | 'focus' | 'push' = 'tick', id?: string): Promise<void> {
-    if (this.deps.store.getState().gh !== true) return;
+    if (this.deps.store.getState().gh === false) await this.recheckGh(reason === 'focus');
+    // Without gh (missing, or not known yet): only cnb.cool's pull requests, through its OpenAPI.
+    const cnbOnly = this.deps.store.getState().gh !== true;
+    if (cnbOnly && !this.manager.list.some((p) => p.cnb)) return;
     if (!this.prsSeeded || this.polling) {
       // Another tick comes in a few seconds; focus and push are asked once, so they wait their turn.
       if (reason !== 'tick' && !this.pollQueue.some((q) => q.reason === reason && q.id === id)) this.pollQueue.push({ reason, ...(id ? { id } : {}) });
@@ -1213,6 +1389,7 @@ export class Workbench {
       const now = this.now();
       const prs = this.deps.store.getState().prs;
       const due = this.prWorktrees().filter((ws) => {
+        if (cnbOnly && !this.onCnb(ws)) return false;
         const pushed = this.pushed(ws) || (reason === 'push' && ws.id === id);
         if (pushed) this.pushedAt.set(ws.id, now);
         // Merge When Ready waits on it: looked at often, so it merges soon after its checks pass.
@@ -1235,6 +1412,11 @@ export class Workbench {
 
   private now(): number {
     return (this.deps.now ?? Date.now)();
+  }
+
+  /** Its project is on cnb.cool: its pull requests go through cnb.cool's OpenAPI, so gh isn't needed. */
+  private onCnb(ws: Workspace): boolean {
+    return Boolean(this.manager.list.find((p) => p.id === ws.projectId)?.cnb);
   }
 
   /** Your worktrees whose PRs are watched: with commits, or a PR already (or just `only`). Other tools' worktrees are theirs to watch. */
@@ -1560,7 +1742,7 @@ export class Workbench {
       const key = `${project.id}\n${command}`;
       let asking = this.askingSetup.get(key);
       if (!asking) {
-        asking = this.deps.confirm(title, `${command}\n\n${from}. Allow it if you trust what's in it. "Always" remembers this exact command.`).finally(() => this.askingSetup.delete(key));
+        asking = this.deps.confirm(title, `${command}\n\n${from}. Allow it if you trust what's in it. "Always" remembers this exact command.`, `ws:${ws.id}`).finally(() => this.askingSetup.delete(key));
         this.askingSetup.set(key, asking);
       }
       void asking.then((answer) => {
@@ -1584,26 +1766,62 @@ export class Workbench {
     }
   }
 
-  /** `learn`: if it fails, a small model works out the right setup once, and that runs instead. */
-  private startSetup(ws: Workspace, command: string, learn = true): void {
-    const wsId = ws.id;
-    this.closeTerminal(setupId(wsId));
-    // Its npm installs copied from a checkout that already has them (BLG-366): not from one still setting up.
+  /**
+   * Other checkouts of the worktree's project to reuse installed packages from (BLG-1065): the main
+   * folder first, then worktrees that aren't being made or set up themselves.
+   */
+  private reuseSources(ws: Workspace): { sources: string[]; checkouts: string[]; name: (dir: string) => string } {
     const setups = this.deps.store.getState().setup;
     const project = this.manager.list.find((p) => p.id === ws.projectId);
-    const sources = project ? [project.root, ...project.workspaces.filter((w) => w.id !== wsId && !w.pending && setups[w.id]?.status !== 'running').map((w) => w.path)] : [];
-    const session = this.openSession(setupId(wsId), ws, clonedSetup(command, ws.path, sources) ?? command);
-    if (!session) return;
+    const others = project ? project.workspaces.filter((w) => w.id !== ws.id && w.kind === 'worktree' && !w.pending && !w.archived && setups[w.id]?.status !== 'running') : [];
+    const sources = project?.root ? [project.root, ...others.map((w) => w.path)] : [];
+    const name = (dir: string): string => (dir === project?.root ? 'the main folder' : (others.find((w) => w.path === dir)?.name ?? path.basename(dir)));
+    // Every other checkout of it, set up or not: nothing reused may name one.
+    const checkouts = project ? [project.root, ...project.workspaces.filter((w) => w.id !== ws.id && w.kind === 'worktree' && w.path).map((w) => w.path)] : [];
+    return { sources, checkouts, name };
+  }
+
+  /**
+   * `learn`: if it fails, a small model works out the right setup once, and that runs instead.
+   * `fresh`: nothing is reused (it failed with what was: BLG-1065).
+   */
+  private startSetup(ws: Workspace, command: string, learn = true, fresh = false): void {
+    const wsId = ws.id;
+    this.closeTerminal(setupId(wsId));
+    const project = this.manager.list.find((p) => p.id === ws.projectId);
     // Quiet while it runs (the command is in its Terminal tab): one short toast when it's done.
     this.deps.store.dispatch({ type: 'setup', id: wsId, run: { status: 'running', command } });
-    this.watchExit(setupId(wsId), session, (code) => {
-      if (code === 0) {
-        this.deps.store.dispatch({ type: 'setup', id: wsId, run: { status: 'done', command } });
-        this.deps.toast(`${project?.name ?? ws.name}'s worktree is set up`, 'success');
-        return;
+    // Installed packages reused from a checkout that has them, so nothing is downloaded again (BLG-1065).
+    const { sources, checkouts, name } = this.reuseSources(ws);
+    const none: ReuseResult = { reused: [], passed: [] };
+    void (fresh ? Promise.resolve(none) : reuseDependencies(ws.path, sources, { checkouts }).catch(() => none)).then((reuse) => {
+      if (!this.manager.find(wsId) && !existsSync(ws.path)) return void this.deps.store.dispatch({ type: 'setup', id: wsId });
+      const banner = reuseBanner(reuse, name);
+      let after = command;
+      try {
+        after = setupAfterReuse(command, ws.path, reuse.reused) ?? command;
+      } catch {
+        // A package.json it can't read: npm's own install runs, as it would have.
       }
-      if (learn && this.deps.fixSetup) return void this.retrySetup(ws, command, code, session.backlog(), session.exited?.signal);
-      this.setupFailed(ws, command, code, session.backlog(), session.exited?.signal);
+      const session = this.openSession(setupId(wsId), ws, banner ? `${banner} && ${after}` : after);
+      if (!session) return void this.deps.store.dispatch({ type: 'setup', id: wsId });
+      this.watchExit(setupId(wsId), session, (code) => {
+        if (code === 0) {
+          this.deps.store.dispatch({ type: 'setup', id: wsId, run: { status: 'done', command } });
+          this.deps.toast(`${project?.name ?? ws.name}'s worktree is set up${reuse.reused.length ? ', with packages reused from another checkout' : ''}`, 'success');
+          return;
+        }
+        // Never worse than without it: what was reused goes, and setup runs once more from scratch.
+        if (reuse.reused.length) {
+          this.deps.toast(`Setup failed in ${ws.name} with reused packages. Installing them from scratch…`);
+          void undoReuse(ws.path, reuse.reused)
+            .catch(() => undefined)
+            .then(() => this.startSetup(ws, command, learn, true));
+          return;
+        }
+        if (learn && this.deps.fixSetup) return void this.retrySetup(ws, command, code, session.backlog(), session.exited?.signal);
+        this.setupFailed(ws, command, code, session.backlog(), session.exited?.signal);
+      });
     });
   }
 
@@ -1627,7 +1845,7 @@ export class Workbench {
     const what = kind === 'run' ? 'The run' : 'The setup';
     const tail = output.replace(ANSI, '').trimEnd().slice(-FAIL_TAIL_CHARS);
     void this.deps
-      .confirm(`${what} didn't work in ${ws.name}. Do you want me to fix it?`, `${command}\nstopped with exit code ${code ?? '?'}.${tail ? `\n\n${tail}` : ''}`)
+      .confirm(`${what} didn't work in ${ws.name}. Do you want me to fix it?`, `${command}\nstopped with exit code ${code ?? '?'}.${tail ? `\n\n${tail}` : ''}`, `ws:${ws.id}`)
       .then((answer) => {
         this.offered.delete(key);
         if (answer !== 'no') return this.fixFailed(ws, kind, command, code, output);
@@ -1684,11 +1902,36 @@ export class Workbench {
   onWorktreeCreated(ws: Workspace): void {
     // Still there (not deleted while Claude looked): the list, or its folder if the list is mid-refresh.
     const setup = (): void => {
-      if (this.deps.store.getState().prefs.autoSetup && (this.manager.find(ws.id) || existsSync(ws.path))) this.runSetup(ws.id, true, ws);
+      if (!this.deps.store.getState().prefs.autoSetup || !(this.manager.find(ws.id) || existsSync(ws.path))) return;
+      // Only a copy with its caches came with what the main folder installed; a clean one is set up (reusing it, BLG-1065).
+      if (ws.copy !== 'cached') return this.runSetup(ws.id, true, ws);
+      void this.copiedReady(ws).then((ready) => {
+        if (!ready) return this.runSetup(ws.id, true, ws);
+        this.deps.toast(`${ws.name} is an instant copy with its dependencies already in it, so setup was skipped. Run it from the Inspector if you need it.`, 'info');
+      });
     };
     const looking = this.workOut(ws);
     if (looking) void looking.then(setup);
     else setup();
+  }
+
+  /**
+   * An instant copy with caches (BLG-1051, BLG-1066) came with what its source had installed: setup only matters when a
+   * lockfile in it differs from the source's (its base moved them on, or it's a fork of a worktree that did).
+   * A Python venv is left out of the copy (it names the main folder): it's reused and moved over
+   * (BLG-1065), and when that can't be done, setup makes it.
+   */
+  private async copiedReady(ws: Workspace): Promise<boolean> {
+    const source = (ws.forkedFrom ? this.manager.find(ws.forkedFrom)?.path : undefined) ?? ws.projectRoot;
+    if (!source || !sameLockfiles(source, ws.path)) return false;
+    const { checkouts } = this.reuseSources(ws);
+    // Its node_modules came with it: any that names another checkout goes, and setup installs it again.
+    const scrubbed = await scrubCopiedDeps(ws.path, checkouts).catch(() => ['?']);
+    if (scrubbed.length) return false;
+    const venvs = leaveOut(source).filter((rel) => isVenv(source, rel));
+    if (!venvs.length) return true;
+    await reuseDependencies(ws.path, [source], { checkouts }).catch(() => undefined);
+    return venvs.every((rel) => existsSync(path.join(ws.path, ...rel.split('/'))));
   }
 
   /**
@@ -1776,6 +2019,11 @@ export class Workbench {
    */
   run(wsId: string): PtyProcess | undefined {
     const ws = this.manager.find(wsId);
+    // A task waiting for its turn in the main folder (BLG-1068): the folder is on another task's branch.
+    if (ws?.turn && ws.turnAt !== 'holding') {
+      this.deps.toast(`${ws.name} runs once it has the main folder (Take It Now gives it the folder)`, 'warn');
+      return undefined;
+    }
     const project = ws ? this.manager.list.find((p) => p.id === ws.projectId) : undefined;
     const command = project ? this.manager.scripts(project.id).run?.command : undefined;
     if (!ws || !command) {
@@ -1923,20 +2171,29 @@ export class Workbench {
   }
 
   /**
-   * Sign in to a runtime (Claude Code, Codex): its own sign-in, in Terminal, since it asks there
-   * (a browser page, then back). A `.command` file Terminal opens; Check Again sees the result.
+   * Sign in to a runtime (Claude Code, Codex): its own sign-in, in a console window, since it asks
+   * there (a browser page, then back). A script for this system (core/sign-in-script.ts): a `.command`
+   * Terminal runs on a Mac, a `.cmd` on Windows, a `.sh` in a terminal found on Linux (#692).
+   * Check Again sees the result.
    */
   async agentSignIn(id: string): Promise<boolean> {
     const command = await this.deps.signInCommand?.(id);
     if (!command || !this.deps.open) {
-      this.deps.toast('Signing in from here isn’t available. Run its sign-in in Terminal.', 'warn');
+      this.deps.toast('Signing in from here isn’t available. Run its sign-in in a terminal.', 'warn');
       return false;
     }
-    const file = path.join(os.tmpdir(), `beluga-sign-in-${id.replace(/[^\w-]/g, '')}.command`);
-    const quote = (arg: string): string => (/^[\w./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
-    await writeFile(file, `#!/bin/sh\nclear\n${command.map(quote).join(' ')}\necho\necho 'Done? Go back to Beluga and press Check Again.'\n`, { mode: 0o700 });
+    const script = signInScript(id, command, this.deps.platform ?? process.platform, this.deps.hasProgram);
+    if (!script) {
+      this.deps.toast(`No terminal app found. Run this in a terminal, then press Check Again: ${command.map(shWord).join(' ')}`, 'warn');
+      return false;
+    }
+    const file = path.join(os.tmpdir(), script.name);
+    await writeFile(file, script.content, { mode: 0o700 });
     await chmod(file, 0o700);
-    this.deps.open(file);
+    if (script.terminal) {
+      const terminal = { ...script.terminal, args: script.terminal.args.map((a) => (a === '{file}' ? file : a)) };
+      (this.deps.startProgram ?? startDetached)(terminal);
+    } else this.deps.open(file);
     return true;
   }
 
@@ -1950,8 +2207,11 @@ export class Workbench {
       .flatMap((p) => p.workspaces)
       .filter((w) => !w.archived && (w.kind === 'worktree' || w.kind === 'main' || (w.kind === 'chat' && !w.projectRoot)))
       .sort((a, b) => Number(a.kind === 'main') - Number(b.kind === 'main'))
-      .map((w) => ({ id: w.id, path: w.path }));
-    await measureAll(dirs, this.deps.measure, (id, size) => this.deps.store.dispatch({ type: 'disk', sizes: { [id]: size } }));
+      .map((w) => ({ id: w.id, path: w.path, since: w.copy ? w.copiedAt : undefined }));
+    // An instant copy counts only the space that's its own, not what it shares with where it came from (BLG-1058).
+    const since = new Map(dirs.filter((d) => d.since).map((d) => [d.path, d.since!]));
+    const measure = this.deps.measure ?? folderSize;
+    await measureAll(dirs, (dir) => (since.has(dir) ? ownSize(dir, since.get(dir)!) : measure(dir)), (id, size) => this.deps.store.dispatch({ type: 'disk', sizes: { [id]: size } }));
   }
 
   /** "1.2 GB · 340k tokens" for a workspace. */
@@ -2050,4 +2310,11 @@ export class Workbench {
     this.deps.toast('Template removed', 'success');
   }
 
+}
+
+/** Start a program on its own (a terminal for Sign In); a missing one is no error. */
+function startDetached(command: OsCommand): void {
+  spawn(command.cmd, [...command.args], spawnOptions(command))
+    .on('error', () => undefined)
+    .unref();
 }

@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
+import { isReportChat } from '../../shared/chat-work.js';
 import { existsSync, mkdirSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dropAgentSession } from '../../agent/runtime/drop-session.js';
 import type { AgentPlace, MacTools } from '../../agent/types.js';
-import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, CHAT_ID, FIRST_CHAT, THIS_COMPUTER, type AssistantChats, assistantChannel, assistantChatOf } from '../../shared/assistant.js';
-import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, listScratch, scratchTotal, tidyScratch } from '../../workspaces/scratch.js';
+import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChannel, assistantChatOf, CHAT_ID, COMPUTER_WORD, FIRST_CHAT, THE_COMPUTER, THIS_COMPUTER, type AssistantChats } from '../../shared/assistant.js';
+import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, listScratch, scratchTotalSoon, tidyScratch } from '../../workspaces/scratch.js';
 import { isSentPath, sentFolder } from '../../shared/scratch-dir.js';
 import { moveToTrash } from '../../workspaces/trash.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from '../gateway/device.js';
@@ -47,9 +48,10 @@ export interface AssistantDeps {
   /** The screen and the device (a pretend Mac in the demo and the tests). */
   readonly system?: SystemPort;
   /** Starting work: a worktree with its Claude on a message (workspace-controller's startWorktree). */
-  readonly startWorktree?: (projectId: string, message: string, opts: { readonly name?: string; readonly plan?: boolean }) => Promise<Workspace | undefined>;
+  /** `chat`: the chat it was asked in, where the worktree reports back (BLG-1172). */
+  readonly startWorktree?: (projectId: string, message: string, opts: { readonly name?: string; readonly plan?: boolean; readonly chat?: string }) => Promise<Workspace | undefined>;
   /** A board task started in its own worktree with Claude (board's start) → the worktree's id. */
-  readonly startTask?: (key: string) => Promise<string>;
+  readonly startTask?: (key: string, chat?: string) => Promise<string>;
   /** A plan drafted in its own conversation (plans' create) → its id. */
   readonly startPlan?: (projectId: string, goal: string) => Promise<{ readonly id: string }>;
   /** Archive a worktree (workspace-controller's archive) → whether it was. */
@@ -266,7 +268,7 @@ export class MacAssistant {
     if (!opts.auto) {
       const limit = this.deps.store.getState().prefs.chatLimit;
       const yours = this.list.chats.filter((c) => !c.auto).length;
-      if (!chatFits(yours, limit)) throw new Error(chatLimitMessage(yours, limit, 'Your Mac chats'));
+      if (!chatFits(yours, limit)) throw new Error(chatLimitMessage(yours, limit, `${ASSISTANT_TITLE} chats`));
     }
     let id = '';
     do id = randomBytes(5).toString('hex');
@@ -375,7 +377,7 @@ export class MacAssistant {
       this.fresh(id);
       this.save({ ...this.list, chats: [{ id, createdAt: this.now }, ...this.list.chats] });
     }
-    return { place: this.place(channel), tools: this.tools(), brief: assistantBrief() };
+    return { place: this.place(channel), tools: this.tools(channel), brief: assistantBrief() };
   }
 
   /**
@@ -385,7 +387,7 @@ export class MacAssistant {
    */
   forChat(channel: string, from: string): { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string } | undefined {
     if (from !== this.deps.selfId() || !/^(dm|group):/.test(channel)) return undefined;
-    return { place: { cwd: this.workDir, additionalDirectories: [], autoEdit: true, agent: this.agent(), onSession: () => undefined }, tools: this.tools(), brief: chatBrief() };
+    return { place: { cwd: this.workDir, additionalDirectories: [], autoEdit: true, agent: this.agent(), onSession: () => undefined }, tools: this.tools(channel), brief: chatBrief() };
   }
 
   private tidySoon(when: AssistantDeps['tidy'], next: 'first' | 'again'): void {
@@ -410,9 +412,10 @@ export class MacAssistant {
   }
 
   /** Its scratch folder for the Mac's Scratch tab: what's in it, newest first, and how much it holds. */
-  async scratch(): Promise<{ root: string; dir: string; files: ScratchFile[]; total: ScratchTotal }> {
-    const [files, total] = await Promise.all([listScratch(this.workDir), scratchTotal(this.workDir, this.now)]);
-    return { root: this.workDir, dir: path.join(this.workDir, SCRATCH_DIR), files, total };
+  async scratch(): Promise<{ root: string; dir: string; files: ScratchFile[]; total?: ScratchTotal }> {
+    // A folder too big to count in a moment is listed now, its total coming with a later look.
+    const [files, total] = await Promise.all([listScratch(this.workDir), scratchTotalSoon(this.workDir, undefined, this.now)]);
+    return { root: this.workDir, dir: path.join(this.workDir, SCRATCH_DIR), files, ...(total ? { total } : {}) };
   }
 
   /** Its outputs (what's in its scratch folder), newest first: what the phone shows with it. */
@@ -430,8 +433,10 @@ export class MacAssistant {
     return p;
   }
 
-  tools(): MacTools {
+  /** Its tools, for a run in `chat` (what it starts there reports back to it). */
+  tools(chat?: string): MacTools {
     const sys = this.deps.system ?? realSystem;
+    const back = isReportChat(chat) ? ' It reports back into this chat when it finishes, fails or needs input.' : '';
     return {
       screenshot: async (app) => {
         const shot = await captureScreen(sys, path.join(this.workDir, SCRATCH_DIR, 'screens'), app ? { app } : {});
@@ -440,7 +445,7 @@ export class MacAssistant {
         if (shot.view && shot.view !== shot.file) await fs.rm(shot.view, { force: true });
         const rel = path.relative(this.workDir, shot.file);
         return {
-          text: `Screenshot of ${shot.of} (${Math.round(shot.bytes / 1024)} KB), saved as ${rel}: it shows as an output on the owner's phone and Mac with your answer. Say what it shows in a line; don't describe the path.`,
+          text: `Screenshot of ${shot.of} (${Math.round(shot.bytes / 1024)} KB), saved as ${rel}: it shows as an output on the owner's phone and ${COMPUTER_WORD} with your answer. Say what it shows in a line; don't describe the path.`,
           ...(view ? { image: { data: view.toString('base64'), mimeType: shot.view?.endsWith('.png') ? 'image/png' : 'image/jpeg' } } : {}),
         };
       },
@@ -452,15 +457,15 @@ export class MacAssistant {
       startWorktree: async ({ project, message, name, plan }) => {
         if (!this.deps.startWorktree) throw new Error('Worktrees need the Beluga app');
         const p = this.project(project);
-        const ws = await this.deps.startWorktree(p.id, message, { ...(name ? { name } : {}), ...(plan ? { plan: true } : {}) });
+        const ws = await this.deps.startWorktree(p.id, message, { ...(name ? { name } : {}), ...(plan ? { plan: true } : {}), ...(chat ? { chat } : {}) });
         if (!ws) throw new Error(`Couldn't create the worktree in ${p.name} (Beluga showed the owner why)`);
-        return `Started the worktree "${ws.name}" in ${p.name} (branch ${ws.branch ?? ws.name}, from ${ws.base ?? 'the latest origin'}); its agent is ${plan ? 'planning it first' : 'working on it now'}. Name it in your answer as \`worktree:${ws.id}\` (a link on both screens).`;
+        return `Started the worktree "${ws.name}" in ${p.name} (branch ${ws.branch ?? ws.name}, from ${ws.base ?? 'the latest origin'}); its agent is ${plan ? 'planning it first' : 'working on it now'}.${back} Name it in your answer as \`worktree:${ws.id}\` (a link on both screens).`;
       },
       startTask: async (key) => {
         if (!this.deps.startTask) throw new Error('Tasks need the Beluga app');
-        const wsId = await this.deps.startTask(key);
+        const wsId = await this.deps.startTask(key, chat);
         const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId);
-        return `Started ${key.toUpperCase()} in the worktree "${ws?.name ?? wsId}", with an agent carrying it through. Name both in your answer: \`task:${key.toUpperCase()}\` and \`worktree:${wsId}\`.`;
+        return `Started ${key.toUpperCase()} in the worktree "${ws?.name ?? wsId}", with an agent carrying it through.${back} Name both in your answer: \`task:${key.toUpperCase()}\` and \`worktree:${wsId}\`.`;
       },
       startPlan: async ({ project, goal }) => {
         if (!this.deps.startPlan) throw new Error('Plans need the Beluga app');
@@ -502,13 +507,13 @@ export function assistantBrief(): string {
     '',
     '',
     `You are "${ASSISTANT_TITLE}": the owner's assistant for ${THIS_COMPUTER} as a whole, not one project. They talk to you`,
-    'from their phone or from the Mac (this conversation is the same on both), often away from the Mac, so answer',
+    `from their phone or from ${THE_COMPUTER} (this conversation is the same on both), often away from ${THE_COMPUTER}, so answer`,
     'short and in plain words, and send back what they asked for rather than describing it.',
     '',
     'Your tools (mcp__beluga_mac__*):',
     '- screenshot: the main display or one app’s window. It is saved in your scratch folder, so it reaches the',
     '  owner as an output with your answer. "Send me a screenshot" is this.',
-    '- device_info: the Mac’s model, macOS, memory, disk, battery, network, apps. For what is using the CPU or',
+    `- device_info: ${THE_COMPUTER}’s model, its system, memory, disk, battery, network, apps. For what is using the CPU or`,
     '  memory right now, run a read-only command (`ps -Ao pid,pcpu,pmem,comm -r | head -15`, `top -l 1 -n 10`).',
     '- list_work: the projects (and what each is about), their worktrees and chats (ids), what agents are working on,',
     '  the plans. Check it before starting anything or writing a task, and to answer "what\'s running?".',
@@ -521,7 +526,7 @@ export function assistantBrief(): string {
     '  covers several repos, as list_work shows), board_create (a board for work across a few repos, when none',
     '  covers them yet), task_update, task_list…; start_task',
     '  starts one in its own worktree. start_plan: a plan in a project, drafted by its own agent for approval.',
-    '- Commands (Bash) run on this Mac with the owner’s usual approvals.',
+    `- Commands (Bash) run on ${THIS_COMPUTER} with the owner’s usual approvals.`,
     '',
     'Files the owner should get (a report, a log, a CSV, an image): write them into your scratch folder; each one',
     'shows as an output on their phone. Never put secrets there.',
@@ -540,10 +545,11 @@ export function chatBrief(): string {
     'is posted into that chat as your owner’s agent, where everyone in it reads it: keep it short, as a chat reply,',
     'and never put secrets in it.',
     '',
-    'Here you have your tools: commands on this Mac (with the owner’s usual approvals), the screenshot and',
-    'device_info tools (mcp__beluga_mac__*), and the gateway: who_can, ask_person (their agent on their Mac),',
-    'run_on (one command on their Mac), get_file (one file from their Mac), wait_for, check. "Ask bob to…",',
-    '"get the log from ata’s Mac" mean those. A request to a friend shows as a card in your chat with them, on',
+    `Here you have your tools: commands on ${THIS_COMPUTER} (with the owner’s usual approvals), the screenshot and`,
+    'device_info tools (mcp__beluga_mac__*), and the gateway: who_can, ask_person (their agent on their computer),',
+    'run_on (one command on their computer), get_file (one file from their computer), message_person (a direct message',
+    'to a friend, marked as written by you), wait_for, check. "Ask bob to…",',
+    '"get the log from ata’s computer" mean those. A request to a friend shows as a card in your chat with them, on',
     'both sides; their answer comes back to you here.',
     '',
     'You work in a scratch folder of your own, not in a project: for project work, start a worktree',
@@ -561,7 +567,7 @@ export function listWork(store: Store): string {
   const busy = new Set([...busyChannels(state.log), ...chatsWithThreadsWorking(state)]);
   const lines: string[] = [];
   const projects = state.projects.filter((p) => p.root);
-  if (!projects.length) lines.push('No projects yet (the owner adds them in Beluga on the Mac).');
+  if (!projects.length) lines.push(`No projects yet (the owner adds them in Beluga on ${THE_COMPUTER}).`);
   for (const p of projects) {
     lines.push(`${p.name} · ${tilde(p.root)} · default branch ${p.base}`);
     // What it's about, as its people wrote it (BLG-298): enough to write its tasks in its terms.

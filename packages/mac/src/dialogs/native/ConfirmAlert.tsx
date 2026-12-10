@@ -3,12 +3,14 @@ import type { ArchivePreview } from '@beluga/workspaces/archive.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import type { EnvChange } from '@beluga/workspaces/env.js';
 import type { DeletePlan } from '@beluga/workspaces/types.js';
+import { archiveOptionId } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Alert, Checkbox } from '../../components/Alert.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import type { NativeMenuProps } from './index.js';
 import { count, usePick } from './pick.js';
 import { useThreadsChoice } from './ThreadsChoice.js';
+import { WhatCloses, useLeavePreview } from './WhatCloses.js';
 import s from './menus.module.css';
 
 const NO_ENV: readonly EnvChange[] = [];
@@ -92,6 +94,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const api = useApi();
   const threads = useThreadsChoice(menu.id, menu.action);
   const pick = usePick(threads.children ? { ...menu, children: threads.children } : menu);
+  // Archive Instead picks from the archive menu: the delete menu has no archive options, so picking there did nothing.
+  const pickArchive = usePick({ kind: 'confirm', action: 'archive', id: menu.id, ...(threads.children ? { children: threads.children } : {}) });
   const ws = useApp((st) => findWorkspace(st.projects, menu.id));
   const env = useApp((st) => st.envChanges[menu.id] ?? NO_ENV);
   // Variables set for this worktree alone (BLG-924): carried to the project unless you untick it.
@@ -103,7 +107,29 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const [removeToo, setRemoveToo] = useState(false);
   const plan = useArchivePlan(menu.id, menu.action !== 'delete' && ws?.kind === 'worktree' && !ws.archived);
   const lose = useDeletePlan(menu.id, menu.action === 'delete' && ws?.kind === 'worktree' && !ws.external);
+  // What it has running (servers, Docker containers, processes, terminals): all of it stops (BLG-1173).
+  const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
+  // Delete pressed before the commit check answered: it goes as soon as the check finds nothing to lose.
+  const [deleteAsked, setDeleteAsked] = useState(false);
+  const removed = env.flatMap((c) => c.removed);
+  const withEnv = copyEnv && env.length > 0;
+  const all = withEnv && removeToo && removed.length ? '-all' : '';
+  /** Carry its variables and save in Beluga first (it reads the worktree's files, so before they go), then the option. */
+  const go = (option: string, from = pick): void => {
+    const first = [...(carry && ownVars.length ? [api.env.carryWorktree(menu.id)] : []), ...(saveEnv && env.length ? [api.workspaces.saveEnvInBeluga(menu.id)] : [])];
+    void Promise.allSettled(first).then(() => from(option));
+  };
+  const remove = (): void => go(withEnv ? `confirm-delete-env${all}` : 'confirm-delete');
+  useEffect(() => {
+    // Nothing would be lost: delete now. Commits would be lost: the warning shows instead. Not known in time: you choose again.
+    if (!deleteAsked || lose === undefined) return;
+    if (lose === null) remove();
+    else setDeleteAsked(false);
+  }, [deleteAsked, lose]);
   if (!ws) return null;
+  // A worktree's lists what closes with it: wide, so its rows and commands read on one line.
+  const wide = ws.kind === 'worktree';
+  const closes = ws.kind === 'worktree' ? <WhatCloses open={open} action={menu.action === 'delete' ? 'delete' : 'archive'} /> : null;
   const changed = ws.status?.changed ?? 0;
   const table = env.length
     ? {
@@ -112,7 +138,6 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         rows: env.map((c) => [<code key="f">{c.file}</code>, <EnvKeys key="k" change={c} />]),
       }
     : undefined;
-  const removed = env.flatMap((c) => c.removed);
   // Where its env changes go before it does: the main folder's file, Beluga, both, or nowhere (BLG-369),
   // and its own variables to the project's (BLG-924), so nothing it worked out is lost.
   const envBox =
@@ -125,28 +150,24 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       </>
     ) : null;
   const boxes =
-    envBox || threads.box ? (
+    closes || envBox || threads.box ? (
       <>
+        {closes}
         {threads.box}
         {envBox}
       </>
     ) : null;
-  const withEnv = copyEnv && env.length > 0;
-  const all = withEnv && removeToo && removed.length ? '-all' : '';
-  /** Carry its variables and save in Beluga first (it reads the worktree's files, so before they go), then the option. */
-  const go = (option: string): void => {
-    const first = [...(carry && ownVars.length ? [api.env.carryWorktree(menu.id)] : []), ...(saveEnv && env.length ? [api.workspaces.saveEnvInBeluga(menu.id)] : [])];
-    void Promise.allSettled(first).then(() => pick(option));
-  };
+  const archiveOption = archiveOptionId(withEnv, Boolean(all));
 
   if (menu.action === 'delete') {
     const worktree = ws.kind === 'worktree' && !ws.external;
-    const remove = (): void => go(withEnv ? `confirm-delete-env${all}` : 'confirm-delete');
-    // Delete waits until it's known whether unpushed commits would go with it, and says so (BLG-946).
+    // Delete never waits to be pressed: pressed while it's still known whether unpushed commits would go
+    // with it (BLG-946), it deletes once that's known to be nothing, or shows the warning.
     const asking = lose === undefined;
+    const waiting = asking && deleteAsked;
     // No answer in time: Delete is yours to choose, with Archive (which keeps everything) beside it.
     const late = lose === 'late';
-    const archiveInstead = (): void => go(withEnv ? `confirm-archive-env${all}` : 'confirm-archive');
+    const archiveInstead = (): void => go(archiveOption, pickArchive);
     // Commits pushed nowhere (BLG-617): say how many, and Archive (which keeps them) is the main button.
     if (lose && lose !== 'late') {
       const it = lose.unpushed === 1 ? 'it' : 'them';
@@ -174,6 +195,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
           confirm={ws.archived ? { label: 'Keep It', onClick: close } : { label: 'Archive Instead', onClick: archiveInstead }}
           alternative={{ label: 'Delete Anyway', destructive: true, onClick: remove }}
           onCancel={close}
+          wide={wide}
         >
           {boxes}
         </Alert>
@@ -196,14 +218,15 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               )}
             </p>
             <p>You can’t undo this.</p>
-            {asking ? <p className={s.muted}>Checking for commits that were never pushed…</p> : null}
+            {waiting ? <p className={s.muted}>Checking for commits that were never pushed, then deleting…</p> : null}
             {late ? <p className={s.muted}>Beluga couldn’t finish checking for commits that were never pushed. {ws.archived ? 'Keep it archived if you’re not sure.' : 'If you’re not sure, Archive keeps the branch and the conversation.'}</p> : null}
           </>
         }
         table={table}
-        confirm={{ label: 'Delete', destructive: true, disabled: asking, onClick: remove }}
+        confirm={{ label: waiting ? 'Deleting…' : 'Delete', destructive: true, disabled: waiting, onClick: asking ? () => setDeleteAsked(true) : remove }}
         {...(late && !ws.archived ? { alternative: { label: 'Archive Instead', onClick: archiveInstead } } : {})}
         onCancel={close}
+        wide={wide}
       >
         {boxes}
       </Alert>
@@ -231,7 +254,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
     </>
   );
   // With env changes, "copy them first" goes before whichever way you archive.
-  const archive = (): void => go(withEnv ? `confirm-archive-env${all}` : 'confirm-archive');
+  const archive = (): void => go(archiveOption);
   const commitAndArchive = (): void => {
     if (withEnv) void api.workspaces.applyEnvBack(menu.id, Boolean(all)).then(() => go('confirm-commit-archive'));
     else go('confirm-commit-archive');
@@ -246,6 +269,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       confirm={{ label: 'Archive', onClick: archive }}
       {...(changed ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
       onCancel={close}
+      wide={wide}
     >
       {boxes}
     </Alert>

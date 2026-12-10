@@ -133,6 +133,23 @@ export function isOwnImageFile(target: string, dir = attachmentsDir()): boolean 
   return rel === path.basename(real) && isAttachmentName(rel) && isFile(real);
 }
 
+/**
+ * A task's proof image, as Beluga keeps it (~/.beluga/proof/<task id>/<file>, core/board/proof-files.ts),
+ * where it really is: an image right in one task's folder, never deeper, beside it, or a link out.
+ */
+export function isProofImageFile(target: string, home = belugaHome()): boolean {
+  let real: string;
+  let realDir: string;
+  try {
+    real = realpathSync.native(target);
+    realDir = realpathSync.native(path.join(home, 'proof'));
+  } catch {
+    return false;
+  }
+  const parts = path.relative(realDir, real).split(path.sep);
+  return parts.length === 2 && parts.every((p) => p && p !== '..') && isAttachmentName(parts[1]!) && isFile(real);
+}
+
 export const mediaTypeOf = (file: string): 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' => {
   const ext = path.extname(file).toLowerCase();
   return ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.gif' ? 'image/gif' : ext === '.webp' ? 'image/webp' : 'image/png';
@@ -361,6 +378,23 @@ export async function saveImageBytes(bytes: Uint8Array, ext: string, dir = attac
   const file = path.join(dir, `${stamp()}.${ext.toLowerCase().replace(/^\./, '')}`);
   await fs.writeFile(file, bytes);
   return file;
+}
+
+/** Long texts pasted into a message box, kept as files (they go as their path, not their words). */
+export const pastesDir = (): string => path.join(attachmentsDir(), 'pastes');
+/** Longest paste kept as a file (in characters; it has to fit in one message to the daemon). */
+export const MAX_PASTE_CHARS = 2_000_000;
+
+/**
+ * A long paste saved as a text file (BLG-988), so the agent reads it when it needs to instead of
+ * getting all of it in the prompt. → the file, as a pasted path to it would be.
+ */
+export async function savePastedText(text: string, dir = pastesDir()): Promise<PathInfo> {
+  if (text.length > MAX_PASTE_CHARS) throw new Error(`That paste is too long to keep (${text.length.toLocaleString('en-US')} characters; up to ${MAX_PASTE_CHARS.toLocaleString('en-US')})`);
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, `pasted-${stamp()}.txt`);
+  await fs.writeFile(file, text, 'utf8');
+  return { path: file, name: path.basename(file), kind: 'file', size: Buffer.byteLength(text, 'utf8'), image: false };
 }
 
 /** Put a copy where friends can fetch it; returns the file name to link to. */

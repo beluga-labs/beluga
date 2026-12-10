@@ -1,6 +1,7 @@
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
+import type { AskedFrom } from '../shared/chat-work.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
@@ -69,6 +70,8 @@ export interface WorkspaceRecord {
   readonly archived?: boolean;
   /** Archived smartly: how much space it freed, what it kept, and what makes the rest again. */
   readonly archive?: { readonly freedBytes: number; readonly keptBytes: number; readonly remake: readonly string[]; readonly at: number };
+  /** Its own Docker Compose projects whose containers archiving removed: their volumes, networks and images go when it's deleted (BLG-1173). */
+  readonly dockerProjects?: readonly string[];
   /** The conversation to resume in this workspace (its runtime's own id: see sessionRuntime). */
   readonly sessionId?: string;
   /** The runtime sessionId and forkFromSession belong to (unset: 'claude'); another runtime never resumes them. */
@@ -88,8 +91,11 @@ export interface WorkspaceRecord {
   readonly envKept?: Readonly<Record<string, string>>;
   /** Model picked for this conversation (unset: your default). */
   readonly model?: string;
-  /** Thinking effort picked for this conversation (a Sentinel step's, BLG-498; unset: Settings'). */
-  readonly effort?: Effort;
+  /**
+   * Thinking effort picked for this conversation (its composer, or a Sentinel step's, BLG-498):
+   * null is Auto picked here (the agent decides, whatever Settings says); unset: Settings'.
+   */
+  readonly effort?: Effort | null;
   readonly usage?: WorkspaceUsage;
   /** Handed off to a friend (their name), who continues it on their computer. */
   readonly handedTo?: string;
@@ -97,6 +103,10 @@ export interface WorkspaceRecord {
   readonly handedFrom?: string;
   /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
   readonly startedByAgent?: { readonly id: string; readonly name: string };
+  /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
+  readonly askedFrom?: AskedFrom;
+  /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
+  readonly startedInChat?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */
@@ -121,6 +131,25 @@ export interface WorkspaceRecord {
    * if they fail or it conflicts). Not GitHub's auto-merge: that merges at once when no check is required.
    */
   readonly mergeWhenReady?: MergeWait;
+  /**
+   * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
+   * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.
+   */
+  readonly landOnBase?: boolean;
+  /**
+   * Made as an instant copy of the main folder (or of the worktree it was forked from), sharing its
+   * space (BLG-1051): as clean as a full copy, or `cached` with what git ignores (BLG-1066).
+   */
+  readonly copy?: 'instant' | 'cached' | 'lean';
+  /**
+   * A task that takes turns in the project's main folder (BLG-1068): a chat there with a branch of
+   * its own, made from `base`, which the main folder is switched to while it holds the turn.
+   */
+  readonly turn?: { readonly branch: string; readonly base: string };
+  /** A code-only worktree's (`copy: 'lean'`, BLG-1063): the folders it leaves out, until they're brought in. */
+  readonly leftOut?: readonly string[];
+  /** When an instant copy's files were cloned (epoch ms): what's changed since is its own space (BLG-1058). */
+  readonly copiedAt?: number;
   /**
    * Remind Me Later from before BLG-770 (epoch ms): read once at start, carried into triage.json
    * (core/triage/service.ts, which keeps Remind Me Later now, per person), then cleared.
@@ -165,8 +194,12 @@ export interface Workspace extends WorkspaceRecord {
    * and answer but changes nothing; work moves to a new worktree.
    */
   readonly askOnly?: boolean;
+  /** A turn task's place (BLG-1068): holding the main folder now, or waiting (1 is next). */
+  readonly turnAt?: 'holding' | number;
   /** Being made: its row and page show at once, while git makes the folder (see core/optimistic.ts). */
   readonly pending?: boolean;
+  /** Being made as an instant or a full copy, when that was picked for it (BLG-1051); unset: as its project's setting says. */
+  readonly copying?: 'full' | 'instant' | 'cached' | 'lean';
 }
 
 export interface Project {
@@ -182,6 +215,10 @@ export interface Project {
   readonly sync?: ProjectSync;
   /** Origin is a GitHub fork: the original repository, and how far behind it the fork is (learned with gh after a fetch). */
   readonly fork?: ForkOf;
+  /** Origin is on GitHub (read from the git config): pull requests can be opened. */
+  readonly github?: boolean;
+  /** Origin is on cnb.cool: its pull requests go through cnb.cool's OpenAPI (workspaces/cnb.ts), not gh. */
+  readonly cnb?: boolean;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */

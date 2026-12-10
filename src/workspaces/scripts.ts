@@ -2,6 +2,9 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { belugaEnvBoth } from '../core/beluga-env.js';
+import { NamingRules } from '../shared/naming.js';
+import { PlanDone } from '../shared/plan-done.js';
+import { COPY_MODES, type CopyMode } from '../shared/worktree-copy.js';
 
 /** Commands a project runs in its workspaces: `setup` once per new worktree, `run` on demand. */
 export interface ProjectScripts {
@@ -13,6 +16,8 @@ export interface ProjectScripts {
   readonly looked?: boolean;
   /** Which of your commands Claude worked out (setting one yourself takes it off). */
   readonly byClaude?: ReadonlyArray<'setup' | 'run'>;
+  /** How new worktrees are made (BLG-1051): Automatic when unset. */
+  readonly copy?: CopyMode;
 }
 
 /** The project's own file: beluga.json, or klaud.json from before the rename (read, and kept up to date, where it's the one there). */
@@ -26,6 +31,12 @@ export interface ResolvedScripts {
   readonly run?: { readonly command: string; readonly source: ScriptSource };
   /** Extra pull request instructions for this project (beluga.json "prPrompt"). */
   readonly prPrompt?: string;
+  /** The team's naming rules (beluga.json "naming": branchPrefix, prTitle, taskName; BLG-1033). */
+  readonly naming?: NamingRules;
+  /** How new worktrees are made, when it's set (yours, else beluga.json "worktreeCopy"). */
+  readonly copy?: { readonly mode: CopyMode; readonly source: 'yours' | ProjectFileName };
+  /** What a plan does once every milestone passed (beluga.json "planDone"). */
+  readonly planDone?: PlanDone;
 }
 
 const Command = z.string().trim().min(1).max(2000);
@@ -34,6 +45,10 @@ const Command = z.string().trim().min(1).max(2000);
 export const ProjectFile = z.object({
   scripts: z.object({ setup: Command.optional(), run: Command.optional() }).partial().default({}),
   prPrompt: z.string().max(8000).optional(),
+  planDone: PlanDone.optional().catch(undefined),
+  // A bad rule is dropped, never the whole file (its scripts still count).
+  naming: NamingRules.optional().catch(undefined),
+  worktreeCopy: z.enum(COPY_MODES).optional().catch(undefined),
 });
 export type ProjectFile = z.infer<typeof ProjectFile>;
 
@@ -45,6 +60,17 @@ function readJson(file: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The project's own file as it is, to change one field of it: {} when there's none yet. One that's
+ * there but isn't JSON (a stray comma) is never written over: saving says to fix it first.
+ */
+function editableJson(file: string): Record<string, unknown> {
+  if (!existsSync(file)) return {};
+  const parsed = readJson(file);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${path.basename(file)} isn’t valid JSON, so it wasn’t changed. Fix it first, then save again.`);
+  return parsed as Record<string, unknown>;
 }
 
 /** Which of the project's own files it has: beluga.json, else an older klaud.json, else (to make) beluga.json. */
@@ -69,6 +95,37 @@ const LOCKFILES: ReadonlyArray<readonly [string, string]> = [
   ['Gemfile.lock', 'bundle install'],
   ['composer.lock', 'composer install'],
 ];
+
+/** Lockfiles of tools that install into the project (dependencies an instant copy brings along). */
+const DEP_LOCKS = [...LOCKFILES.map(([f]) => f), 'Cargo.lock', 'go.sum', 'Podfile.lock', 'Package.resolved', 'pubspec.lock', 'mix.lock', 'requirements.txt', 'Pipfile.lock'];
+const LOCK_SKIP = new Set(['.git', 'node_modules', '.beluga']);
+
+/**
+ * Whether the dependencies installed in `from` fit `to` (BLG-1051): every lockfile in `to`, at the
+ * top and two levels down, is the same in `from`. An instant copy of `from` then needs no setup.
+ */
+export function sameLockfiles(from: string, to: string): boolean {
+  const dirs = [''];
+  for (let depth = 0, level = ['']; depth < 2; depth++) {
+    level = level.flatMap((rel) => {
+      try {
+        return readdirSync(path.join(to, rel), { withFileTypes: true })
+          .filter((e) => e.isDirectory() && !LOCK_SKIP.has(e.name))
+          .map((e) => path.join(rel, e.name));
+      } catch {
+        return [];
+      }
+    });
+    dirs.push(...level);
+  }
+  for (const rel of dirs) {
+    for (const lock of DEP_LOCKS) {
+      const mine = readText(path.join(to, rel, lock));
+      if (mine !== undefined && mine !== readText(path.join(from, rel, lock))) return false;
+    }
+  }
+  return true;
+}
 
 const MAKEFILES = ['GNUmakefile', 'makefile', 'Makefile'];
 const JUSTFILES = ['justfile', 'Justfile', '.justfile'];
@@ -208,16 +265,44 @@ export function resolveScripts(root: string, yours: ProjectScripts = {}): Resolv
   };
   const setup = yours.skipSetup && !yours.setup ? undefined : pick('setup', detectSetup);
   const run = pick('run', detectRun);
-  return { ...(setup ? { setup } : {}), ...(run ? { run } : {}), ...(file?.prPrompt ? { prPrompt: file.prPrompt } : {}) };
+  const copy = yours.copy ? { mode: yours.copy, source: 'yours' as const } : file?.worktreeCopy ? { mode: file.worktreeCopy, source: name } : undefined;
+  return { ...(setup ? { setup } : {}), ...(run ? { run } : {}), ...(copy ? { copy } : {}), ...(file?.prPrompt ? { prPrompt: file.prPrompt } : {}), ...(file?.naming && Object.keys(file.naming).length ? { naming: file.naming } : {}), ...(file?.planDone ? { planDone: file.planDone } : {}) };
 }
 
 /** Write the scripts into the project's beluga.json (or its older klaud.json) so teammates get them too (keeps other fields). */
 export function saveProjectFile(root: string, scripts: ProjectScripts): ProjectFileName {
   const name = projectFileName(root);
   const file = path.join(root, name);
-  const current = (readJson(file) as Record<string, unknown> | undefined) ?? {};
+  const current = editableJson(file);
   const merged = { ...current, scripts: { ...((current.scripts as object | undefined) ?? {}), ...scripts } };
   writeFileSync(file, `${JSON.stringify(merged, null, 2)}\n`);
+  return name;
+}
+
+/** Write the team's naming rules into the project's beluga.json (keeps other fields); none left: the key goes. */
+export function saveProjectNaming(root: string, naming: NamingRules | undefined): ProjectFileName {
+  const name = projectFileName(root);
+  const file = path.join(root, name);
+  const { naming: _old, ...rest } = editableJson(file);
+  writeFileSync(file, `${JSON.stringify(naming ? { ...rest, naming } : rest, null, 2)}\n`);
+  return name;
+}
+
+/** Write what the team's plans do once every milestone passed into the project's beluga.json (keeps other fields); unset: the key goes. */
+export function saveProjectPlanDone(root: string, planDone: PlanDone | undefined): ProjectFileName {
+  const name = projectFileName(root);
+  const file = path.join(root, name);
+  const { planDone: _old, ...rest } = editableJson(file);
+  writeFileSync(file, `${JSON.stringify(planDone ? { ...rest, planDone } : rest, null, 2)}\n`);
+  return name;
+}
+
+/** Write how the team's worktrees are made into the project's beluga.json (keeps other fields); unset: the key goes. */
+export function saveProjectCopy(root: string, mode: CopyMode | undefined): ProjectFileName {
+  const name = projectFileName(root);
+  const file = path.join(root, name);
+  const { worktreeCopy: _old, ...rest } = editableJson(file);
+  writeFileSync(file, `${JSON.stringify(mode ? { ...rest, worktreeCopy: mode } : rest, null, 2)}\n`);
   return name;
 }
 

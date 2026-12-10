@@ -4,7 +4,7 @@ import type { KeyPair, NoiseSocket, Server } from 'hyperdht';
 import { type MessageSocket, fromStream } from '../transport.js';
 import { canonical } from './files.js';
 import { FAILURE_WINDOW_MS, type InvitationBook, type InvitationRecord, MAX_FAILURES, type Ticket, checkProof, pairProof, pairingSecrets } from './invitations.js';
-import { verifyCard } from './keys.js';
+import { type Ownership, checkOwnership, verifyCard } from './keys.js';
 import type { Profile } from './schemas.js';
 import { PROTO, type PairMessage, parsePair } from './wire.js';
 
@@ -46,6 +46,8 @@ export interface PairingHostOptions {
   readonly node: DHT;
   readonly book: InvitationBook;
   readonly me: () => Profile;
+  /** Signs this connection with the keys of your card (BLG-1076). */
+  readonly prove: (handshakeHash: Buffer) => Ownership;
   readonly timeoutMs: number;
   /** Someone proved they hold the invitation: let them in (or not). */
   readonly decide: (record: InvitationRecord, profile: Profile) => PairingDecision;
@@ -163,7 +165,7 @@ export class PairingHost {
       if (!decision.ok) return refuse(decision.reason);
       this.opts.book.update(id, { uses: record.uses + 1 });
       const me = this.opts.me();
-      send(socket, { t: 'pair_ok', mac: pairProof(auth, 'inviter', hh, canonical(me)), profile: me, kind: decision.kind, ...(decision.kind === 'group' ? { group: decision.group } : {}) });
+      send(socket, { t: 'pair_ok', mac: pairProof(auth, 'inviter', hh, canonical(me)), profile: me, kind: decision.kind, ...(decision.kind === 'group' ? { group: decision.group } : {}), own: this.opts.prove(hh) });
       socket.close(1000);
       if (record.kind === 'friend') void this.stop(id);
       else this.opts.onChange();
@@ -175,6 +177,8 @@ export interface PairResult {
   readonly profile: Profile;
   readonly kind: 'friend' | 'group';
   readonly group?: { readonly id: string; readonly name: string; readonly status: 'joined' | 'waiting' };
+  /** They proved they hold their card's keys (BLG-1076); a Mac from before it can't. */
+  readonly proven: boolean;
 }
 
 /** Use an invitation: find whoever made it, prove you hold it, and learn who they are. */
@@ -211,7 +215,9 @@ export async function pairWith(node: DHT, keyPair: KeyPair, me: Profile, ticket:
       if (msg?.t === 'pair_refused') return settle(() => reject(new Error(msg.reason)));
       if (msg?.t !== 'pair_ok' || !hh) return settle(() => reject(new Error('The other side answered something Beluga does not understand')));
       if (!checkProof(secrets.auth, 'inviter', hh, canonical(msg.profile), msg.mac) || !verifyCard(msg.profile.card)) return settle(() => reject(new Error("The other side couldn't prove it made that invitation")));
-      settle(() => resolve({ profile: msg.profile, kind: msg.kind, ...(msg.group ? { group: msg.group } : {}) }));
+      // Whoever made an invitation could send anyone's (public) card: only signatures with its keys show it's theirs.
+      if (msg.own && !checkOwnership(msg.profile.card, hh, msg.own)) return settle(() => reject(new Error("The other side sent someone else's keys")));
+      settle(() => resolve({ profile: msg.profile, kind: msg.kind, ...(msg.group ? { group: msg.group } : {}), proven: Boolean(msg.own) }));
     });
     socket.once('close', () => settle(() => reject(new Error(pairFailure(code)))));
   });

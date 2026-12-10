@@ -36,6 +36,13 @@ export const NETWORK_API = {
   'network.friends.addFromRoom': { args: z.tuple([peerId]) },
   // Answer a friend request someone in your room sent you (true: accept it, pairing your Macs): → who you're now friends with.
   'network.friends.answerOffer': { args: z.tuple([peerId, z.boolean()]) },
+  // Ask anyone to be friends (BLG-1041): someone in your room, or someone you share a channel with: → { name, waiting? }
+  // (waiting, BLG-1080: they're offline, so it goes the next time you're both online).
+  'network.friends.ask': { args: z.tuple([peerId]) },
+  // Friends of your friends whose names match (BLG-1042), from friends who answer searches: → [{ peerId, name, via: [{ peerId, name }] }].
+  'network.friends.search': { args: z.tuple([z.string().trim().min(2).max(40)]) },
+  // Ask a friend of a friend, passed on by that friend (`via`): → { name }.
+  'network.friends.askThrough': { args: z.tuple([peerId, peerId, name]) },
   'network.dm.send': { args: z.tuple([peerId, text]) },
   'network.dm.history': { args: z.tuple([peerId, page.optional()]) },
   'network.groups.list': { args: z.tuple([]) },
@@ -79,8 +86,6 @@ export const NETWORK_API = {
   'network.files.saveTo': { args: z.tuple([sha, z.string().min(1).max(4096)]) },
   // A picture's bytes to show in the chat: → { mime, b64 }.
   'network.files.preview': { args: z.tuple([sha]) },
-  // Your main channel (a group with all your friends), made now if there isn't one: → its group id.
-  'network.channels.main': { args: z.tuple([]) },
   // Delete a message from a direct conversation on this Mac; `everyone`: one of yours, from your friend's Mac too.
   'network.messages.delete': { args: z.tuple([conversation, z.string().regex(/^[\w-]{8,64}$/), z.object({ everyone: z.boolean().optional() }).optional()]) },
   // Change the text of a message you sent in a direct conversation (your friend sees it edited): → the message.

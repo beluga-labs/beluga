@@ -30,7 +30,7 @@ export const TaskDraftResult = OneDraft.extend({ more: z.array(OneDraft).optiona
 export type TaskDraftResult = z.infer<typeof TaskDraftResult>;
 /** What `put` answers: a piece taken, then the file's ref. */
 /** A sentinel's run as the phone reads it (src/core/sentinel/model.ts RunSummary; more fields pass through). */
-/** 1.58: one plan of a chat (plans.ofHome; src/core/plans/work.ts HomePlan). */
+/** 1.64: one plan of a chat (plans.ofHome; src/core/plans/work.ts HomePlan). */
 export const HomePlanResult = z.object({ id: z.string(), title: z.string(), status: z.string(), createdAt: z.number(), closedAt: z.number().optional(), current: z.boolean() });
 
 export const SentinelRunResult = z.object({ id: z.string(), sentinelId: z.string(), state: z.string(), startedAt: z.number(), headline: z.string() }).passthrough();
@@ -42,6 +42,7 @@ export const PhoneCalls = {
   'session.submit': entry('session.submit', done),
   // 1.41 (BLG-702): an emoji reaction in a worktree's or the room's chat.
   'session.react': entry('session.react', done),
+  'session.setAutopilot': entry('session.setAutopilot', done),
   'host.answerApproval': entry('host.answerApproval', done),
   'host.promote': entry('host.promote', done),
   'host.sendNext': entry('host.sendNext', done),
@@ -97,6 +98,11 @@ export const PhoneCalls = {
   'team.dismissSuggestion': entry('team.dismissSuggestion', done),
   // A teammate knocking on your worktree (its card): let in as a viewer or an editor, or not now.
   'team.answerKnock': entry('team.answerKnock', done),
+  // A teammate asking for .env keys (its card): Send Once, Always for This Team, or Don't Send.
+  'team.envDecide': entry('team.envDecide', done),
+  // A teammate's share (its card): Use Them, or Not Now.
+  'team.envUse': entry('team.envUse', done),
+  'team.envSkip': entry('team.envSkip', done),
   'network.dm.send': entry('network.dm.send', done),
   'network.dm.history': entry('network.dm.history', done),
   'network.groups.list': entry('network.groups.list', done),
@@ -112,7 +118,6 @@ export const PhoneCalls = {
   'network.files.download': entry('network.files.download', done),
   'network.files.cancel': entry('network.files.cancel', done),
   'network.files.preview': entry('network.files.preview', z.object({ mime: z.string(), b64: z.string() }).passthrough().optional()),
-  'network.channels.main': entry('network.channels.main', z.string().optional()),
   'network.read': entry('network.read', done),
   // 1.30 (BLG-429): a direct message deleted or your own edited, and a direct chat cleared on the Mac.
   'network.messages.delete': entry('network.messages.delete', done),
@@ -144,7 +149,7 @@ export const PhoneCalls = {
   'plans.discard': entry('plans.discard', done),
   'plans.fixReview': entry('plans.fixReview', done),
   'plans.verify': entry('plans.verify', done),
-  // 1.58: close a chat's plan, and list a chat's plans (newest first).
+  // 1.64: close a chat's plan, and list a chat's plans (newest first).
   'plans.close': entry('plans.close', done),
   'plans.ofHome': entry('plans.ofHome', z.array(HomePlanResult)),
   'plans.pass': entry('plans.pass', done),
@@ -183,6 +188,8 @@ export const PhoneCalls = {
   // 1.35 (BLG-498): who works a task, and a plan's work, from their next start → what happened, in words.
   'board.setAgent': entry('board.setAgent', z.string()),
   'plans.setWorkAgent': entry('plans.setWorkAgent', z.string()),
+  'plans.setRoleAgent': entry('plans.setRoleAgent', z.string()),
+  'plans.setFullAuto': entry('plans.setFullAuto', done),
   // 1.7: a worktree's files (read-only) and terminals (shared with the Mac).
   'companion.files.list': entry('companion.files.list', FolderView),
   'companion.files.find': entry('companion.files.find', FoundView),

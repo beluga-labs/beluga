@@ -1,3 +1,4 @@
+import { handle } from '../agent-message.js';
 import { type AgentRef, CLAUDE_AGENT, defaultAgentOf, type MessageVia } from '../../protocol.js';
 import { usagesOf } from '../../agent/usage.js';
 import { randomBytes } from 'node:crypto';
@@ -19,6 +20,7 @@ import { FileFetcher, mergeFiles, wantedFiles } from './transfer.js';
 import { Courier, type MeshPort, type RoomPort, type Via } from './transport.js';
 import { type Feature, cannotTake, featureForTask, shortVersion } from '../../net/mesh/features.js';
 import { THIS_COMPUTER, YOUR_COMPUTER } from '../../shared/assistant.js';
+import { failureText } from '../../shared/run-failure.js';
 
 /**
  * The gateway: tasks between Claudes. Your Claude (or you) asks a friend's Claude to do
@@ -398,7 +400,7 @@ export class Gateway {
     const peer = this.resolve(input.person);
     const kind = input.kind ?? 'ask';
     if (kind === 'run' && !input.command) throw new Error('Say which command to run');
-    if (kind === 'file' && !input.path?.trim()) throw new Error('Say which file (its full path on their Mac)');
+    if (kind === 'file' && !input.path?.trim()) throw new Error('Say which file (its full path on their computer)');
     const ask = (input.ask || input.command || (input.path ? `Send me ${input.path}` : '')).trim();
     if (!ask) throw new Error('Say what to ask');
     if (input.expects && input.expects !== 'files' && validateSchema(input.expects)) throw new Error(`The expects schema isn't usable: ${validateSchema(input.expects)}`);
@@ -461,7 +463,7 @@ export class Gateway {
       ...(input.agent && kind === 'ask' ? { onAgent: input.agent } : {}),
     });
     if (confirm) {
-      this.deps.notify?.({ kind: 'needsYou', tag: 'approval', title: `${input.via ? oneLine(input.via.name) : 'Your agent'} wants to ask ${peer.name}${kind === 'run' ? `’s Mac to run a command` : kind === 'file' ? '’s Mac for a file' : '’s agent'}`, body: oneLine(input.summary?.trim() || ask, 140), need: `confirm:${task.id}`, ...(input.conversation ? { channel: input.conversation } : {}) });
+      this.deps.notify?.({ kind: 'needsYou', tag: 'approval', title: `${input.via ? oneLine(input.via.name) : 'Your agent'} wants to ask ${peer.name}${kind === 'run' ? `’s computer to run a command` : kind === 'file' ? '’s Mac for a file' : '’s agent'}`, body: oneLine(input.summary?.trim() || ask, 140), need: `confirm:${task.id}`, ...(input.conversation ? { channel: input.conversation } : {}) });
       const timer = setTimeout(() => this.confirm(task.id, false, undefined, 'Not sent: nobody answered in time'), this.deps.confirmTimeoutMs ?? DEFAULT_CONFIRM_MS);
       timer.unref();
       this.confirmTimers.set(task.id, timer);
@@ -759,7 +761,13 @@ export class Gateway {
   private resolve(person: string): { peerId: string; name: string } {
     const wanted = person.trim().replace(/^@/, '').toLowerCase();
     const people = this.whoCan();
-    const hit = people.find((p) => p.peerId === person.trim()) ?? people.find((p) => p.name.toLowerCase() === wanted && p.via !== 'room') ?? people.find((p) => p.name.toLowerCase() === wanted);
+    // Then as written after "@" (BLG-1229): "safalevent" finds "Safa Levent".
+    const hit =
+      people.find((p) => p.peerId === person.trim()) ??
+      people.find((p) => p.name.toLowerCase() === wanted && p.via !== 'room') ??
+      people.find((p) => p.name.toLowerCase() === wanted) ??
+      people.find((p) => handle(p.name) === handle(wanted) && p.via !== 'room') ??
+      people.find((p) => handle(p.name) === handle(wanted));
     if (!hit) throw new Error(`Nobody called "${person}" among your friends or the people in this room. Call who_can to see who's there.`);
     if (!this.courier.knows(hit.peerId)) throw new Error(`${hit.name} can't be reached`);
     return { peerId: hit.peerId, name: hit.name };
@@ -796,9 +804,9 @@ export class Gateway {
     const who = task.by === 'agent' ? `${me}'s agent` : me;
     const what =
       task.kind === 'run'
-        ? `asked to run \`${oneLine(task.command ?? '', 80)}\` on ${task.peerName}'s Mac`
+        ? `asked to run \`${oneLine(task.command ?? '', 80)}\` on ${task.peerName}'s computer`
         : task.kind === 'file'
-          ? `asked ${task.peerName}'s Mac for ${(task.path ?? '').split(/[\\/]/).pop() || 'a file'}`
+          ? `asked ${task.peerName}'s computer for ${(task.path ?? '').split(/[\\/]/).pop() || 'a file'}`
           : `asked ${task.peerName}'s agent: ${oneLine(task.summary?.trim() || task.ask, 140)}`;
     try {
       this.mesh?.post?.(chat, `${who} ${what}`, { task: { id: task.id, role: 'request' } });
@@ -859,7 +867,7 @@ export class Gateway {
     if (o.frame.m.t !== 'task_request') return;
     const task = this.book.get(o.frame.m.id);
     if (!task || task.direction !== 'sent' || isFinal(task.state)) return;
-    const step = `Reached ${task.peerName}'s Mac`;
+    const step = `Reached ${task.peerName}'s computer`;
     if (!task.steps.includes(step)) this.put({ ...task, steps: [...task.steps, step].slice(-MAX_STEPS), updatedAt: this.now() });
   }
 
@@ -972,7 +980,8 @@ export class Gateway {
 
   private complete(task: TaskView, msg: TaskResult, files: readonly TaskFile[], missed: readonly string[] = []): void {
     const checked = task.expects && task.expects !== 'files' && msg.status === 'done' ? (msg.data === undefined ? ['No structured data came back'] : validate(msg.data, task.expects)) : task.expects === 'files' && msg.status === 'done' && !files.some((f) => f.path) ? ['No files came back'] : [];
-    const problems = [...checked, ...missed];
+    // What their Beluga says didn't come back (BLG-1228), each once.
+    const problems = [...new Set([...checked, ...missed, ...(msg.problems ?? [])])];
     const { question: _q, incoming: _in, answerDraft: _d, ...plain } = task;
     this.toAsk.delete(task.id);
     const done = this.put({
@@ -980,7 +989,8 @@ export class Gateway {
       state: msg.status,
       result: {
         status: msg.status,
-        summary: msg.summary,
+        // An older friend's Beluga still sends a failed run's facts after the marker.
+        summary: failureText(msg.summary),
         files,
         log: msg.log,
         ...(msg.data !== undefined ? { data: msg.data } : {}),
@@ -999,7 +1009,7 @@ export class Gateway {
   private announce(task: TaskView): void {
     // Your Claude asked from a conversation: it hands the answer on there (one place, not two). A dialogue's chair posts its turns.
     if ((task.by === 'agent' && task.conversation) || task.dialogue) return;
-    const who = task.kind === 'run' ? `Your command on ${task.peerName}'s Mac` : task.kind === 'file' ? `Your file request to ${task.peerName}'s Mac` : `${task.peerName}'s agent`;
+    const who = task.kind === 'run' ? `Your command on ${task.peerName}'s computer` : task.kind === 'file' ? `Your file request to ${task.peerName}'s computer` : `${task.peerName}'s agent`;
     const verb = task.state === 'done' ? (task.kind === 'run' ? 'finished' : 'replied') : task.state === 'declined' ? 'was declined' : task.state === 'cancelled' ? 'was cancelled' : 'failed';
     this.deps.notify?.({ kind: task.state === 'done' ? 'done' : 'problems', title: `${who} ${verb}`, body: oneLine((task.result?.summary ?? task.ask).replace(/[*_`#>]/g, ''), 140), ...(task.conversation ? { channel: task.conversation } : {}) });
   }

@@ -9,6 +9,9 @@ import { VOICE_MODELS, type VoiceModelId } from '@beluga/shared/voice-models.js'
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { CallAvatar } from './CallAvatar.js';
 import { useCallEngine, useCallLive, useCallUnreachable, useConversationCall, useSecond } from './use-call.js';
+import { osName, systemSettingsName } from '../lib/os-words.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
+import { lineWords } from './ice.js';
 import c from './call.module.css';
 
 /** "bob", "bob and mia", "bob, mia and 2 more". */
@@ -18,14 +21,6 @@ export function namesOf(people: readonly Pick<CallPersonView, 'name'>[]): string
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
   return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
-}
-
-/** A line's quality in words for a tooltip ("24 ms", "connecting…"). */
-function lineWords(line: { state: string; rtt?: number } | undefined): string {
-  if (!line) return 'connecting…';
-  if (line.state === 'failed') return 'can’t reach them right now';
-  if (line.state === 'connecting') return 'connecting…';
-  return line.rtt !== undefined ? `${line.rtt} ms away` : 'connected';
 }
 
 function People({ call }: { call: CallView }) {
@@ -104,8 +99,10 @@ function DevicesButton() {
     };
   }, [engine]);
   const reload = (): void => void engine.devices().then(setDevices);
+  // Opening the menu is the click that may ask for the microphone, so Windows names the devices.
+  const open = (): void => void engine.devices(true).then(setDevices);
   const choices = (list: AudioDevices['mics'], current: string | undefined, pick: (id: string | undefined) => void): ActionItem[] => [
-    { label: 'Same as macOS', checked: !current || !list.some((d) => d.id === current), onSelect: () => pick(undefined) },
+    { label: `Same as ${osName()}`, checked: !current || !list.some((d) => d.id === current), onSelect: () => pick(undefined) },
     ...list.map((d, i) => ({ label: d.label, checked: d.id === current, ...(i === 0 ? { separate: true } : {}), onSelect: () => pick(d.id) })),
   ];
   const items: ActionItem[] = [
@@ -120,7 +117,7 @@ function DevicesButton() {
           onSelect: () => void engine.setQuiet(live.quiet !== 'on'),
         },
     devices?.canPickSpeaker === false
-      ? { label: 'Speaker', icon: 'speaker', hint: 'As set in macOS (Control Center › Sound)', disabled: true, onSelect: () => undefined }
+      ? { label: 'Speaker', icon: 'speaker', hint: keyPlatform() === 'mac' ? 'As set in macOS (Control Center › Sound)' : `As set in ${systemSettingsName()} › Sound`, disabled: true, onSelect: () => undefined }
       : {
           label: 'Speaker',
           icon: 'speaker',
@@ -133,7 +130,7 @@ function DevicesButton() {
   ];
   return (
     <ActionsDropdown items={items} align="start">
-      <button type="button" className={cx(c.control, c.controlMore)} aria-label="Microphone and Speaker" onPointerDown={reload}>
+      <button type="button" className={cx(c.control, c.controlMore)} aria-label="Microphone and Speaker" onPointerDown={open}>
         <Icon name="chevronDown" size={12} />
       </button>
     </ActionsDropdown>
@@ -157,7 +154,7 @@ export function scribingWords(call: CallView, scribing: { readonly writers: Read
     if (!p) continue;
     byModel.set(model, [...(byModel.get(model) ?? []), p.me ? 'yours' : `${p.name}’s`]);
   }
-  const who = [...byModel].map(([model, names]) => `${VOICE_MODELS[model].label} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} Macs` : `${names[0]} Mac`}`);
+  const who = [...byModel].map(([model, names]) => `${VOICE_MODELS[model].label} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} computers` : `${names[0]} computer`}`);
   const lang = scribing.language ? `in ${languageName(scribing.language)}` : 'the language is settled once a few phrases were heard';
   return [...who, lang].join(' · ');
 }
@@ -203,7 +200,7 @@ export function CallStrip({ id }: { id: string }) {
     return (
       <div className={cx(c.strip, c.stripIn)} role="region" aria-label="Call">
         <span className={c.liveDot} aria-hidden="true" />
-        <span className={c.stripTime}>{alone ? 'Ringing…' : callLength(now - call.startedAt)}</span>
+        <span className={c.stripTime}>{alone ? (call.reach === 'calling' ? 'Calling…' : 'Ringing…') : callLength(now - call.startedAt)}</span>
         <People call={call} />
         <span className={c.stripNote}>{alone ? 'Waiting for them to pick up' : talking ? `${talking.name} is talking` : sharer ? (sharer.me ? 'You’re sharing your screen' : `${sharer.name} is sharing`) : ''}</span>
         <span className={c.grow} />

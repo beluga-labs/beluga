@@ -1,5 +1,7 @@
 import { CHAT_LINK_PREFIX, chatLinkOf } from '@beluga/shared/chat-ref.js';
 import { openChatLink } from './chat-links.js';
+import { taskLinkOf } from '@beluga/shared/task-link.js';
+import { openTaskLink } from './task-links.js';
 import { sumCounts } from '@beluga/machines/attention.js';
 import { onRemoteAttention, remoteAttention } from '../machines/remote-attention.js';
 import { untag } from '@beluga/machines/attention.js';
@@ -177,6 +179,14 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
           void openChatLink(client, actions, ref);
           return;
         }
+        // A task's link (Copy ▸ Link), as often as you like.
+        const taskKey = taskLinkOf(url);
+        if (taskKey) {
+          if (lastClick?.url === url && Date.now() - lastClick.at < 1000) return;
+          lastClick = { url, at: Date.now() };
+          openTaskLink(client, actions, taskKey);
+          return;
+        }
         if (handled.has(url)) return;
         // beluga://add… and beluga://join#…: a friend's or a group's invitation (the Beluga network).
         if (openNetworkLink(url)) return void handled.add(url);
@@ -231,6 +241,11 @@ export function menuBarCounts(st: ReturnType<SocketClient['store']['getState']>)
 const invokeTray = (cmd: string, args: Record<string, unknown>): void => {
   void import('@tauri-apps/api/core').then(({ invoke }) => invoke(cmd, args)).catch(() => undefined);
 };
+
+/** Windows: the menu bar's menus, opened at a place in the window (layout/AppMenu.tsx). */
+export function popupAppMenu(x: number, y: number): void {
+  invokeTray('popup_app_menu', { x, y });
+}
 
 /** Spout once in the real menu bar now (Settings' "Try It"). */
 export function playTraySpout(): void {

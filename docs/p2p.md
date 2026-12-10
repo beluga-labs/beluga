@@ -66,6 +66,18 @@ frame, so a removed peer stops reconnecting over P2P exactly as it does over web
 - By default this is the public Hyperswarm network (bootstrap: `node1-3.hyperdht.org`).
   Tests use a local testnet and never touch it.
 
+## Friend requests and friends of friends
+
+Friend requests over the network (`src/net/mesh/friend-asks.ts`, BLG-1041/1042) are frames on the
+same Noise links as messages, between Macs that already know each other's keys (friends, people in a
+channel you share). A request carries a one-time invitation only its receiver may use; accepting it
+pairs the two Macs over the DHT like any invitation, so a friend who passes a request on can't pose as
+the sender. Finding friends of friends asks only your friends' Macs, and each answers with names and ids
+of its own friends who said they may be found, for a query of at least two letters, at most 8 people.
+A request to someone in your channel who's offline waits on your Mac (`waiting-asks.ts`, BLG-1080) and
+goes straight to them over your own link the next time both Macs are online: it's never stored on, or
+passed through, a third Mac.
+
 ## NAT traversal limits
 
 Hole-punching works on most home and mobile networks. It fails when **both** sides are behind

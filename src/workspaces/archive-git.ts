@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { GIT_IN_ENGLISH } from './git.js';
 
 /**
  * The git side of a smart archive (archive.ts): running git and tar, the checks that keep it
@@ -27,7 +28,7 @@ export const RAW_ARGS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false
 
 export function run(cmd: string, args: readonly string[], opts: { cwd: string; env?: Partial<NodeJS.ProcessEnv>; timeoutMs?: number; input?: string }): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(cmd, [...args], { cwd: opts.cwd, timeout: opts.timeoutMs ?? 120_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...opts.env } }, (err, stdout, stderr) => {
+    const child = execFile(cmd, [...args], { cwd: opts.cwd, timeout: opts.timeoutMs ?? 120_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', ...opts.env } }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || err.message).trim()));
       else resolve(stdout);
     });
@@ -203,19 +204,33 @@ export async function unpackKeeping(file: string, dir: string): Promise<void> {
  */
 const XZ_LEVEL = 6;
 
-/** Pack these (relative) paths of `dir` into an xz file, and check every one is in it. */
-export async function pack(dir: string, rels: readonly string[], file: string): Promise<void> {
+/**
+ * Pack these (relative) paths of `dir` into `base` + `.xz` (or `.gz` when this tar can't write xz:
+ * the tar.exe Windows ships often has no xz), and check every one is in it. → the file written.
+ * Both tars find the compression on their own when unpacking, so restore takes either.
+ */
+export async function pack(dir: string, rels: readonly string[], base: string): Promise<string> {
   const names = rels.map((r) => r.replace(/\/$/, ''));
-  const list = `${file}.list`;
+  const list = `${base}.list`;
   writeFileSync(list, names.join('\0'));
   try {
-    // bsdtar takes xz's level as an option; GNU tar runs xz, which reads it from XZ_OPT.
     const gnu = (await tarFlavor()) === 'gnu';
-    const level = gnu ? [] : ['--options', `xz:compression-level=${XZ_LEVEL}`];
-    await run('tar', ['-c', '-J', ...level, '-f', file, '-C', dir, '--null', '-T', list], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(gnu ? { env: { XZ_OPT: `-${XZ_LEVEL}` } } : {}) });
+    const xz = `${base}.xz`;
+    const gz = `${base}.gz`;
+    const create = (file: string, args: readonly string[], env?: Record<string, string>): Promise<string> => run('tar', ['-c', ...args, '-f', file, '-C', dir, '--null', '-T', list], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS, ...(env ? { env } : {}) });
+    let file = xz;
+    try {
+      // bsdtar takes xz's level as an option; GNU tar runs xz, which reads it from XZ_OPT.
+      await create(xz, gnu ? ['-J'] : ['-J', '--options', `xz:compression-level=${XZ_LEVEL}`], gnu ? { XZ_OPT: `-${XZ_LEVEL}` } : undefined);
+    } catch {
+      rmSync(xz, { force: true });
+      file = gz;
+      await create(gz, ['-z']);
+    }
     const listed = new Set((await run('tar', ['-t', '-f', file], { cwd: dir, timeoutMs: TAR_TIMEOUT_MS })).split(/\r?\n/).map((l) => l.replace(/\/$/, '')));
     const missing = names.find((n) => !listed.has(n));
     if (missing) throw new ArchiveError(`Couldn’t pack ${missing}`);
+    return file;
   } finally {
     rmSync(list, { force: true });
   }

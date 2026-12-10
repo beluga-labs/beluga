@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { type FsEntry, MAX_DOWNLOAD_BYTES, MAX_FILE_BYTES, type ShareInfo } from '../protocol.js';
+import { windowsFileName } from '../shared/os-path.js';
 import { MAX_RANGE, type TextRange, textEnd } from '../shared/text-range.js';
 import { belugaEnv } from './beluga-env.js';
 import type { SecretKind } from './gateway/model.js';
@@ -39,7 +40,8 @@ export class ShareError extends Error {}
 
 const MAX_WATCHED = 200;
 
-const segmentsOf = (p: string): string[] => p.split(/[\\/]/).filter(Boolean).map((s) => s.toLowerCase());
+/** A path's names, lowercased and as Windows opens them (a trailing "." or a ":stream" is the same file there). */
+const segmentsOf = (p: string): string[] => p.split(/[\\/]/).filter(Boolean).map((s) => windowsFileName(s).toLowerCase());
 
 /** Your home folder: $HOME where it's set (tests set it), else the system's (Windows has no $HOME). */
 const userHome = (): string => process.env.HOME || os.homedir();
@@ -105,6 +107,18 @@ export function isSecretPath(p: string): boolean {
   const base = segments.at(-1) ?? '';
   if (DOTENV_TEMPLATE.test(base)) return false;
   return SECRET_FILE.some((re) => re.test(base));
+}
+
+/**
+ * A secret only for being in Beluga's own folder (~/.beluga, not one of its open folders): by its
+ * name and path it's no credential (a proof screenshot, a log), so a refusal says where it is.
+ */
+export function isOnlyBelugaPrivate(p: string): boolean {
+  if (!path.isAbsolute(p) || !secretInHome(path.resolve(p))) return false;
+  const segments = segmentsOf(p);
+  if (segments.some((s) => SECRET_SEGMENTS.has(s)) || SECRET_PATHS.some((re) => re.test(p))) return false;
+  const base = segments.at(-1) ?? '';
+  return DOTENV_TEMPLATE.test(base) || !SECRET_FILE.some((re) => re.test(base));
 }
 
 /** The macOS keychains: never sent to anyone, whoever approves. */
@@ -398,6 +412,16 @@ export class ShareService {
     }
     this.watched.add(abs);
     this.watcher.add(abs);
+  }
+
+  /** Let go of the files watched under `dir` (its folder is moving); opened again, they're watched again. */
+  unwatchUnder(dir: string): void {
+    const under = path.resolve(dir) + path.sep;
+    for (const abs of [...this.watched]) {
+      if (!path.resolve(abs).startsWith(under)) continue;
+      this.watched.delete(abs);
+      this.watcher?.unwatch(abs);
+    }
   }
 
   async close(): Promise<void> {

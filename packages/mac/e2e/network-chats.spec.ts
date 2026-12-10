@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
 
 /**
- * Chats against the demo: the main channel and chat tabs, files shared Mac to Mac, and
+ * Chats against the demo: chat tabs, files shared Mac to Mac, and
  * Claudes that answer only when asked (bob's and mia's are simulated on their pretend Macs,
  * yours by the demo backend). Turns the network on first and off at the end, so the other
  * specs see the sidebar as before.
@@ -28,17 +28,13 @@ test.beforeEach(async ({ page }) => {
   await expect(sidebar(page)).toBeVisible();
 });
 
-test('the main channel is one click away and has all your friends', async ({ page }) => {
+test('turning the network on shows your channels, and a channel opens as a tab you can close', async ({ page }) => {
   const card = sidebar(page).getByRole('group', { name: 'Talk with friends' });
   if (await card.isVisible()) await card.getByRole('button', { name: 'Turn On' }).click();
   await expect(channel(page, 'launch')).toBeVisible({ timeout: 30_000 });
-  await channel(page, 'All Friends').click();
-  const log = page.getByRole('log', { name: 'Channel All Friends' });
-  await expect(log).toContainText('Your main channel', { timeout: 15_000 });
-  await expect(log).toContainText(/bob, mia and you|mia, bob and you/);
-  await expect(tabs(page).getByRole('tab', { name: 'All Friends' })).toHaveAttribute('aria-selected', 'true');
-  // Your own main channel can't be closed.
-  await expect(tabs(page).getByRole('button', { name: 'Close All Friends' })).toHaveCount(0);
+  await channel(page, 'launch').click();
+  await expect(tabs(page).getByRole('tab', { name: 'launch' })).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs(page).getByRole('button', { name: 'Close launch' })).toBeVisible();
 });
 
 test('a friend’s files come straight from their Mac; pictures show in the chat', async ({ page }) => {

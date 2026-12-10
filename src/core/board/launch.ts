@@ -1,4 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { namingFor } from '../../shared/naming.js';
+import { reportBackOf } from '../chat-work/launch.js';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHome } from '../home.js';
@@ -18,22 +20,28 @@ import { attachCi, detachCi } from '../ci/registry.js';
 import { Board } from './board.js';
 import { seedDemoBoard } from './demo.js';
 import { TaskSync, attachSync, detachSync } from './sync/sync.js';
-import { demoLinear } from './sync/demo.js';
+import { demoTracker } from './sync/demo.js';
 import { belugaEnv } from '../beluga-env.js';
 import { attachBoard, detachBoard } from './registry.js';
 import { BoardWork, busyChannels } from './work.js';
 import { ReviewPr } from './review-pr.js';
 import { Plans } from '../plans/plans.js';
 import { PlansWork } from '../plans/work.js';
-import { attachPlans, detachPlans } from '../plans/registry.js';
+import { freeName } from '../plans/own-folder.js';
+import { createProject, defaultProjectsHome } from '../../workspaces/new-project.js';
+import { attachPlans, detachPlans, needPlans } from '../plans/registry.js';
 import { seedDemoPlan } from '../plans/demo.js';
 import { PlanDecisions } from '../plans/decisions.js';
+import { roleAgent } from '../plans/model.js';
+import { AutopilotStandIn } from '../autopilot/stand-in.js';
 import { launchTeam } from '../team/launch.js';
 import { BRAKE_WINDOW_MS, TeamBoardSync } from '../team/board-sync.js';
 import { TeamAssign } from '../team/assign.js';
 import { TeamContext } from '../team/context-share.js';
 import { TeamKnocks } from '../team/knock.js';
 import { TeamPlans } from '../team/plan-share.js';
+import { TeamEnv } from '../team/env-share.js';
+import { envRecord } from '../../shared/env-vars.js';
 import { blackbox } from '../blackbox/recorder.js';
 
 /**
@@ -69,6 +77,10 @@ export function launchBoard(host: BoardHost): () => void {
     ...(session.draftsTasks ? { draftTask: (text: string, ctx: DraftContext) => session.draftTask(text, ctx) } : {}),
     ...(session.describesProjects ? { describeProject: (dir: string, project: string) => session.describeProject(dir, project) } : {}),
     toast: (text: string) => session.toast(text, 'info'),
+    // A task started from a chat reports back there (BLG-1172).
+    startedFrom: (worktree, from) => reportBackOf(session)?.started(worktree, from),
+    // A task started in Advanced Planning: its worktree is a draft plan's home.
+    planHere: (channel) => void needPlans(session).here(channel),
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}
@@ -94,7 +106,8 @@ export function launchBoard(host: BoardHost): () => void {
     askClaude: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown ?? true),
     prPrompt: (ws) => {
       const project = projectOf(ws.projectId);
-      return buildPrPrompt({ branch: ws.branch ?? ws.name, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', ...(project?.scripts?.prPrompt ? { projectPrompt: project.scripts.prPrompt } : {}) });
+      const titleRule = namingFor(store.getState().prefs, project).prTitle?.value;
+      return buildPrPrompt({ branch: ws.branch ?? ws.name, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', ...(project?.scripts?.prPrompt ? { projectPrompt: project.scripts.prPrompt } : {}), ...(titleRule ? { titleRule } : {}) });
     },
   });
   attachIssues(session, issues);
@@ -107,11 +120,12 @@ export function launchBoard(host: BoardHost): () => void {
     source: host.demo ? demoCiSource() : ghCiSource(runGhCli),
   });
   attachCi(session, ci);
-  // Two-way sync with Linear, per project. The demo has a pretend Linear and keeps keys in memory only;
-  // BELUGA_LINEAR_API points the real one at a fake Linear.
+  // Two-way sync with Linear or Jira, per project. The demo has pretend ones and keeps keys in memory only;
+  // BELUGA_LINEAR_API and BELUGA_JIRA_API point the real ones at a fake tracker.
   const linearBase = belugaEnv('LINEAR_API');
-  const pretend = host.demo ? demoLinear() : undefined;
-  const sync = new TaskSync({ store, board, ...(pretend ? { file: null, provider: () => pretend } : {}), ...(linearBase ? { linear: { base: linearBase } } : {}) });
+  const jiraBase = belugaEnv('JIRA_API');
+  const pretend = host.demo ? { linear: demoTracker('linear'), jira: demoTracker('jira') } : undefined;
+  const sync = new TaskSync({ store, board, ...(pretend ? { file: null, provider: (kind) => pretend[kind] } : {}), ...(linearBase ? { linear: { base: linearBase } } : {}), ...(jiraBase ? { jira: { base: jiraBase } } : {}) });
   attachSync(session, sync);
   sync.start();
   // Plans: drafted in a conversation, approved onto the board, run milestone by milestone.
@@ -137,6 +151,18 @@ export function launchBoard(host: BoardHost): () => void {
     // A milestone check you passed past: its run stops, so nothing the plan asks next waits behind it.
     cancel: (requestId) => void session.host.cancelRun(requestId, 'Stopped by Beluga: the milestone was passed without this check'),
     titlePlan: (goal) => session.titlePlan(goal),
+    // A plan with no project (BLG-37): a new project for it in your code folder (the demo's: its own temporary one).
+    ...(session.workspaces
+      ? {
+          newProject: async (name: string) => {
+            const parent = host.demo ? path.join(dir, 'plan-projects') : defaultProjectsHome();
+            const folder = await createProject(freeName(name, (n) => existsSync(path.join(parent, n))), parent);
+            const added = await session.workspaces!.addProject(folder);
+            if (!added.project) throw new Error(added.error ?? 'Couldn’t add the plan’s new folder as a project');
+            return added.project.id;
+          },
+        }
+      : {}),
     // Tasks only you can do came up: their decision cards (below) go up now.
     forYou: () => decisions?.sync(true),
     // The plan's conversation runs on the agent picked for its work, switched as its own picker switches it.
@@ -149,8 +175,20 @@ export function launchBoard(host: BoardHost): () => void {
     plans,
     board: work,
     questions: session.questions,
-    askClaude: (prompt, channel) => void session.askOwnClaude(prompt, channel, false, false),
+    askClaude: (prompt, channel) => session.askOwnClaude(prompt, channel, false, false),
+    // Decided while its head Claude works: the next answer joins the notice already waiting.
+    rewriteQueued: (requestId, prompt) => session.host.rewriteQueued(requestId, prompt),
     schedule: () => planWork.pilot.schedule(),
+  });
+  // Full Autopilot (BLG-981): a stand-in agent (a plan's planner, else your default) answers what would wait on you.
+  const standIn = new AutopilotStandIn({
+    store,
+    selfId: () => session.selfId,
+    ask: ({ prompt, system, plan }) => session.standIn({ prompt, system }, plan ? roleAgent(plan, 'planner') : undefined),
+    answerQuestion: (qid, answer) => session.questions.answer(qid, answer),
+    answerApproval: (id, answer) => void session.answerApproval(answer, id),
+    approvePlan: (planId) => void planWork.approve(planId),
+    tell: (channel, text) => void session.askOwnClaude(text, channel, false, false),
   });
   // Team boards: friends on the same GitHub repository keep one board (core/team), once both say yes.
   const stopTeam = launchTeam({
@@ -178,6 +216,8 @@ export function launchBoard(host: BoardHost): () => void {
         blackbox.record('log', `team board: ${board.get(id)?.key ?? id} was sent on ${sends} times in ${BRAKE_WINDOW_MS / 1000} s; held, then sent whole`);
       };
       const teamSync = new TeamBoardSync(team, { board, live, running, dir: teamDir, onBrake });
+      // Linear / Jira on a team board: links travel with tasks, and only one Mac sends a new one there.
+      sync.useTeam(teamSync);
       // Plans you choose to share with the team: teammates review them, you apply what you like.
       const teamPlans = new TeamPlans(team, { edit: (id, ops) => void planWork.edit(id, ops), dir: teamDir });
       // What the project is about (for Claude writing tasks): one text for the whole team.
@@ -190,7 +230,16 @@ export function launchBoard(host: BoardHost): () => void {
         intend: (intent) => session.intend(intent),
         dir: teamDir,
       });
-      return [teamSync, new TeamAssign(team, { board, sync: teamSync, dir: teamDir }), teamPlans, new TeamContext(team, board), knocks];
+      // A teamed project's missing .env keys, asked of a teammate by name and sent once they say yes (BLG-1071).
+      const projectOfId = (id: string) => store.getState().projects.find((p) => p.id === id);
+      const teamEnv = new TeamEnv(team, {
+        root: (id) => projectOfId(id)?.root,
+        projectName: (id) => projectOfId(id)?.name ?? 'this project',
+        kept: { vars: (id) => envRecord(session.env.get(id).vars), add: (id, vars) => session.env.merge(id, vars) },
+        dir: teamDir,
+        log: (line) => blackbox.record('log', line),
+      });
+      return [teamSync, new TeamAssign(team, { board, sync: teamSync, dir: teamDir }), teamPlans, new TeamContext(team, board), knocks, teamEnv];
     },
   });
   let stopSeed = (): void => undefined;
@@ -200,7 +249,9 @@ export function launchBoard(host: BoardHost): () => void {
   return () => {
     stopSeed();
     stopTeam();
+    sync.useTeam(undefined);
     decisions?.stop();
+    standIn.stop();
     detachPlans(session);
     planWork.stop();
     detachIssues(session);

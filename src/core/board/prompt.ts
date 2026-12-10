@@ -64,7 +64,7 @@ export function briefPrompt(board: BoardState, issue: Issue): string {
   return [
     '',
     `This worktree is doing task ${issue.key} in Beluga's Tasks: "${issue.title}" (${STATUS_INFO[issue.status].label}${issue.priority !== 'none' ? `, ${PRIORITY_INFO[issue.priority].label} priority` : ''}).`,
-    issue.private ? 'It’s private: only the user sees it (never their teammates or Linear) until they Share with Team. Don’t bring it up in chats with friends or teammates.' : '',
+    issue.private ? 'It’s private: only the user sees it (never their teammates, Linear or Jira) until they Share with Team. Don’t bring it up in chats with friends or teammates.' : '',
     parent ? `It's a sub-task of the epic ${line(parent)}.` : '',
     issue.github ? gitHubLine(issue.github) : '',
     blockers.length ? `It waits on: ${blockers.map(line).join('; ')}.` : '',
@@ -89,7 +89,9 @@ export function briefPrompt(board: BoardState, issue: Issue): string {
     'Keep this task true as you work, with the task tools (mcp__beluga_board__*): record each real decision',
     'with task_brief_edit (section "decisions", mode "append", one line with the why) when you make it; tick',
     'acceptance criteria ("- [x]") as they become true (one you can\'t make true gets a short reason on its line,',
-    '"- [ ] … — deferred: why" or "— not done: why": it can\'t go to In Review while one is neither); split off or found work as sub-tasks with task_create',
+    '"- [ ] … — deferred: why" or "— not done: why": it can\'t go to In Review while one is neither). In a turn that',
+    'commits, settle every criterion before you end it: the pull request is often opened and merged right after,',
+    'and a merge only makes the task Done once each is ticked or explained. Split off or found work as sub-tasks with task_create',
     '(parent: this task); attach proof (screenshots in the scratch folder, URLs, a beluga-graph) with',
     'task_attach_proof. Before ending a turn that changed things, rewrite "handoff" (notes for the next agent:',
     'where things stand, what is left, gotchas). Don\'t mark it Done yourself unless asked: In Review and Done',
@@ -115,6 +117,8 @@ const HOW_TASKS_WORK = [
   'Starting one: task_start makes a task\'s worktree (in whichever repo it runs in, this project or another) with',
   'an agent working it from its brief, as the user\'s Start does. Use it when the user asks you to start, kick off or',
   'hand off work, never for every task you open: a task you create waits in Ready until someone starts it.',
+  'Who it\'s for: task_update (or task_create) with assign: a teammate\'s name assigns or reassigns it ("me" is the user,',
+  '"nobody" takes it off). Do it when the user asks ("give BLG-12 to Mia"), then tell that person with message_person if asked.',
   'Use tasks unasked when one message asks for two or more separate things (fixes, features, changes): before',
   'working, open one task per thing with task_create (under a parent task when they belong together), then work',
   'through them: task_update to in_progress when you start one, in_review once it\'s built and checked (tick its',
@@ -199,7 +203,8 @@ export function boardNote(): string {
 export function friendNote(name: string): string {
   return [
     '',
-    `${name} asked this, and may use this repo's task board through you: list, read, open and change its tasks.`,
+    `${name} asked this, and may use this repo's task board through you: list, read, open, change and start its tasks.`,
+    'Code changes they ask for go in a task of their own: task_create, then task_start. Its worktree reports back to them in your chat.',
     'Only this board: never another repo’s or board’s, never a private task, never a new board. What you change shows as yours, for them.',
   ].join('\n');
 }
@@ -216,6 +221,9 @@ export function ownTaskPrompt(): string {
     'open its task with mcp__beluga_board__task_define before you start (a short title, the goal in your own words,',
     'acceptance criteria). It is linked to this worktree, assigned to the user, and private: only they see it until',
     'they Share with Team. Then say in your answer that you opened it and that it is private, with its `task:KEY`.',
+    'Before you end the turn that commits its work, settle its acceptance criteria with one task_brief_edit (section',
+    'acceptance): tick each one that is true ("- [x]"), give each other one its reason on its line ("— deferred: why"',
+    'or "— not done: why"). Its pull request merging makes it Done only then.',
     'A question, a look around or a quick one-off gets no task: say nothing about tasks then.',
   ].join('\n');
 }
@@ -244,7 +252,7 @@ export function describeIssue(board: BoardState, issue: Issue, selfId: string, r
   const facts = [
     `# ${issue.key}: ${issue.title}`,
     kids.length ? 'Epic: a task with sub-tasks (it follows them to Done)' : '',
-    issue.private ? 'Private: only the user sees it (never their teammates or Linear). Don’t bring it up in chats with friends or teammates.' : '',
+    issue.private ? 'Private: only the user sees it (never their teammates, Linear or Jira). Don’t bring it up in chats with friends or teammates.' : '',
     repoName ? `Board: ${boardName(board, boardOf(issue), repoName)} · Runs in the repo: ${repoName(issue.projectId) ?? issue.projectId}` : '',
     `Status: ${STATUS_INFO[issue.status].label} · Priority: ${PRIORITY_INFO[issue.priority].label} · Assigned to: ${assigneeName(issue.assignee, selfId)}`,
     issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '',

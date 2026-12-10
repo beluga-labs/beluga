@@ -18,6 +18,12 @@ The same Beluga runs on Linux and Windows. Some things stay Mac only.
 | Packages | .dmg | AppImage (updates itself), .deb, .rpm | installer (updates itself) |
 | Sound and media in the window | built in | GStreamer: the AppImage carries its plugins (so it works on Arch, CachyOS and the like); the .deb and .rpm depend on the base and good plugins | built in |
 
+Your pass on the Usage tab is drawn in 3D with WebGL. Where the window has none (a computer
+whose GPU the web view won't use, a remote desktop, a virtual machine), the driver won't take
+its shaders, or the GPU keeps taking the context back, the pass is drawn flat in the same place
+(`views/usage/FlatPass.tsx`), and the console says why once (`[usage] The 3D pass can't be drawn
+here (…)`). Lanyard reports it through `onFail` instead of leaving its place empty.
+
 Mac only: desktop widgets, Focus, the macOS permission steps in the welcome, the Dock badge,
 sleeping only after the outbox is mailed (BLG-277), and notification sounds played from files
 (on Linux and Windows the window plays them).
@@ -43,12 +49,24 @@ Archive has no key (it's in the menu and ⌘K).
   on Linux they start with an empty menu, because taking the app's menu off a GTK window makes GTK
   warn once per shortcut ("no accelerator … installed in accel group"). A language switch clears
   the old menu's shortcuts (`menu::clear_keys`) before swapping it out, for the same reason.
+- Windows shows no menu bar across the main window (`menu::hide_main_bar`: hidden, not removed, so
+  its shortcuts still work). The beluga with three dots at the window's top left
+  (`layout/AppMenu.tsx`), or F10, opens the same menus as one menu (`popup_app_menu`). Linux keeps
+  its menu bar.
+- Windows has no title bar either (`decorations: false` in `tauri.windows.conf.json`). The app
+  draws minimize, maximize and close at the top right (`layout/WindowControls.tsx`). What sits
+  under them keeps clear with `--window-controls-w`: the toolbar while the panel is closed, the
+  panel's top right strip while it is open. The window state plugin does not restore decorations
+  there. Without a title bar, hovering maximize shows no Windows 11 snap layouts (Win+Z still does).
 
 ## Checks and releases
 
-- `ci.yml` runs the tests on Ubuntu, macOS and Windows. Windows doesn't block a merge until it
-  has passed once.
-- `desktop.yml` builds the Rust shell with clippy and runs its tests on Linux and Windows.
+- `ci.yml` runs the types check and the tests on Ubuntu for every pull request. macOS and Windows
+  run on every push to main, and on a PR that changes how the tests run (`ci.yml`,
+  `vitest.config.ts`, the test scripts and helpers, the root dependencies). `gh workflow run CI
+  --ref <branch>` runs all three for any branch. A failed test runs again up to twice on CI.
+- `desktop.yml` builds the Rust shell with clippy and runs its tests on Linux and Windows, for a
+  PR that changes `packages/mac/src-tauri`.
 - `release-desktop.yml` runs when a `-mac` release is published (or by hand for a tag). It
   builds the Linux and Windows packages, uploads them to the same release, and adds
   `linux-x86_64` and `windows-x86_64` to its `latest.json`. `release-mac.mjs` keeps those

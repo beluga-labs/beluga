@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { EnvVars, loadEnvFile } from '../src/core/env-vars.js';
+import { DATABASE_URL_NAMES } from '../src/core/views/database-url.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -65,6 +66,7 @@ describe('EnvVars (kept by the core)', () => {
   beforeEach(() => {
     dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-env-')));
   });
+  afterEach(() => vi.unstubAllEnvs());
 
   const project = (root: string, wsPath: string): Project => ({ id: 'p1', name: 'app', root, base: 'origin/main', workspaces: [{ id: 'w1', projectId: 'p1', path: wsPath, name: 'feature', kind: 'worktree', projectRoot: root, external: false } as never] });
 
@@ -157,6 +159,41 @@ describe('EnvVars (kept by the core)', () => {
     expect(env.envFor({ workspaceId: 'w1' })).toEqual({ SHARED: 'dotenv', ONLY_YOURS: '1', FROM_DOTENV: 'worktree' });
   });
 
+  it('says where there is a database, from what a view there would use', () => {
+    // A developer's own shell mustn't decide it.
+    for (const name of [...DATABASE_URL_NAMES, 'SUPABASE_URL', 'SUPABASE_PROJECT_REF', 'SUPABASE_PROJECT_ID', 'SUPABASE_REF']) vi.stubEnv(name, '');
+    const root = path.join(dir, 'app');
+    const other = path.join(dir, 'site');
+    mkdirSync(root);
+    mkdirSync(other);
+    const store = new Store(initialState('t'));
+    store.dispatch({ type: 'projects', projects: [project(root, path.join(dir, 'wt')), { id: 'p2', name: 'site', root: other, base: 'origin/main', workspaces: [] }] });
+    const env = new EnvVars({ store, file: path.join(dir, 'env.json') });
+    env.set(undefined, [{ key: 'API_TOKEN', value: 'sk-secret-1' }]);
+    expect(env.get().database).toBe(false);
+    expect(env.get('p1').database).toBe(false);
+
+    // The project's own variables.
+    env.set('p1', [{ key: 'DATABASE_URL', value: 'postgres://u:p@h/db' }]);
+    expect(env.get('p1').database).toBe(true);
+    expect(env.get('p2').database).toBe(false);
+    expect(env.get().database).toBe(false);
+    env.set('p1', []);
+    expect(env.get('p1').database).toBe(false);
+
+    // Its .env, also when it isn't loaded for shells: a view reads it all the same.
+    writeFileSync(path.join(root, '.env'), 'NEXT_PUBLIC_SUPABASE_URL=https://abcdefghijklmnopqrst.supabase.co\n');
+    expect(env.get('p1').database).toBe(true);
+    env.set('p1', [], false);
+    expect(env.get('p1').database).toBe(true);
+    expect(env.get('p2').database).toBe(false);
+
+    // Yours reach every project.
+    env.set(undefined, [{ key: 'POSTGRES_URL', value: 'postgres://u:p@h/db' }]);
+    expect(env.get().database).toBe(true);
+    expect(env.get('p2').database).toBe(true);
+  });
+
   it('reads .env.local over .env, and copies them into Beluga on request (BLG-369)', () => {
     const root = path.join(dir, 'app');
     mkdirSync(root);
@@ -242,6 +279,19 @@ describe('EnvVars (kept by the core)', () => {
     access.allow(os.homedir(), 'everywhere');
     expect(access.allowed(os.homedir())).toBe(true);
     expect(env.get().claudeDotenv).toBe(true);
+    // Commands naming credential files have their own Always: the .env one doesn't cover them, nor the other way.
+    expect(access.allowed(wt, 'keys')).toBe(false);
+    access.allow(wt, 'project', 'keys');
+    expect(access.allowed(wt, 'keys')).toBe(true);
+    expect(access.allowed(os.homedir(), 'keys')).toBe(false);
+    expect(new EnvVars({ store, file }).get('p1').claudeKeys).toBe(true);
+    env.setClaudeDotenv('p1', false, 'keys');
+    expect(access.allowed(wt, 'keys')).toBe(false);
+    expect(env.get('p1').claudeKeys).toBe(false);
+    env.setClaudeDotenv(undefined, false);
+    access.allow(undefined, 'everywhere', 'keys');
+    expect(env.get()).toMatchObject({ claudeKeys: true, claudeDotenv: false });
+    expect(access.allowed(wt)).toBe(false);
   });
 
   it('sets and removes one at a time (/env)', () => {

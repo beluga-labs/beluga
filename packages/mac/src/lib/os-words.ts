@@ -22,16 +22,19 @@ export const openFolderLabel = (p: KeyPlatform = keyPlatform()): string => (p ==
 /** A phrase at the start of a sentence: "This Mac", "Your PC". */
 export { upFirst };
 
-/** The computer in a sentence: "this Mac", "this PC", "this computer". */
+/** The computer in a sentence: "this Mac", "this PC", "this Linux". */
 export const thisComputer = (p: KeyPlatform = keyPlatform()): string => thisComputerFor(p);
 
-/** The computer's own word, for "my Mac" or "the PC": Mac, PC, computer. */
+/** Settings › Agent › Tests and builds' row, and its search entry: "Take turns on this PC". */
+export const takeTurnsLabel = (p: KeyPlatform = keyPlatform()): string => `Take turns on ${thisComputer(p)}`;
+
+/** The computer's own word, for "my Mac" or "the PC": Mac, PC, Linux. */
 export const computerWord = (p: KeyPlatform = keyPlatform()): string => computerWordFor(p);
 
-/** Yours in a sentence: "your Mac", "your PC", "your computer". */
+/** Yours in a sentence: "your Mac", "your PC", "your Linux". */
 export const yourComputer = (p: KeyPlatform = keyPlatform()): string => `your ${computerWord(p)}`;
 
-/** The same in a Title Case label ("Delete from This Computer…"): Mac, PC, Computer. */
+/** The same in a Title Case label ("Delete from This PC…"): Mac, PC, Linux. */
 export const computerTitle = (p: KeyPlatform = keyPlatform()): string => upFirst(computerWord(p));
 
 /** The system's settings app: System Settings on a Mac, Settings elsewhere. */
@@ -62,6 +65,19 @@ export const cameraSettings = (p: KeyPlatform = keyPlatform()): string =>
 
 /** What to check when sharing the screen fails: only macOS asks for Screen Recording. */
 export const screenShareHint = (p: KeyPlatform = keyPlatform()): string => (p === 'mac' ? ' Check Screen Recording in System Settings › Privacy & Security.' : '');
+
+/** Faster than anyone picks Cancel: the share was refused before a picker could show. */
+export const PICKER_NEVER_SHOWN_MS = 400;
+
+/**
+ * What a failed screen share says, or nothing when you cancelled the picker. On Windows and Linux
+ * a refusal faster than anyone can cancel means no picker came up: that says so, never nothing.
+ */
+export const screenShareProblem = (name: string, ms: number, p: KeyPlatform = keyPlatform()): string | undefined => {
+  if (name === 'NotAllowedError' && p !== 'mac' && ms < PICKER_NEVER_SHOWN_MS) return `${osName(p)} didn’t open the screen picker, so nothing is shared.`;
+  if (name === 'NotAllowedError' || name === 'AbortError') return undefined;
+  return `Couldn’t share your screen.${screenShareHint(p)}`;
+};
 
 /** Where Beluga is let use the microphone. */
 export const microphoneSettings = (p: KeyPlatform = keyPlatform()): string =>

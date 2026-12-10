@@ -1,5 +1,5 @@
 import type { Assignee, BoardState, Issue, IssueStatus } from '../../../../src/core/board/model.js';
-import { ISSUE_STATUSES, STATUS_INFO, boardName, boardOf, childrenOf, filterIssues, isOpen, isOwnBoard, openBlockers, reposOf, showsOn } from '../../../../src/core/board/model.js';
+import { ISSUE_STATUSES, PRIORITY_INFO, STAGE_ID, STATUS_INFO, boardName, byRank, isStatus, boardOf, childrenOf, filterIssues, isOpen, isOwnBoard, openBlockers, reposOf, showsOn } from '../../../../src/core/board/model.js';
 import { type Tally, parseCriterion, tally } from '../../../../src/core/board/criteria.js';
 import type { Graph, GraphNode, GraphEdge } from '../../../../src/shared/graph-spec.js';
 
@@ -10,6 +10,37 @@ import type { Graph, GraphNode, GraphEdge } from '../../../../src/shared/graph-s
 
 export type Scope = 'active' | 'backlog' | 'all' | 'archived';
 export type Display = 'list' | 'board' | 'graph';
+/** How tasks are ordered inside each status group: 'default' is the list's priority, the board's drag order. */
+export type TaskSort = 'default' | 'priority' | 'updated' | 'created' | 'due' | 'title';
+
+export const TASK_SORTS: ReadonlyArray<{ readonly value: TaskSort; readonly label: string }> = [
+  { value: 'default', label: 'Default' },
+  { value: 'priority', label: 'Priority' },
+  { value: 'updated', label: 'Recently Updated' },
+  { value: 'created', label: 'Newest First' },
+  { value: 'due', label: 'Due Date' },
+  { value: 'title', label: 'Title' },
+];
+
+const byPriority = (a: Issue, b: Issue): number => PRIORITY_INFO[a.priority].rank - PRIORITY_INFO[b.priority].rank;
+const byDue = (a: Issue, b: Issue): number => (a.due ? (b.due ? a.due.localeCompare(b.due) : -1) : b.due ? 1 : 0);
+
+/**
+ * The order for a status group. `display` picks what Default means: the list puts priority first,
+ * the board its drag order. Ties fall back to that same default, so the order is always stable.
+ */
+export function taskOrder(sort: TaskSort, display: 'list' | 'board'): (a: Issue, b: Issue) => number {
+  const fallback = display === 'board' ? (a: Issue, b: Issue) => byRank(a, b) || byPriority(a, b) : (a: Issue, b: Issue) => byPriority(a, b) || byRank(a, b);
+  const first: Record<TaskSort, (a: Issue, b: Issue) => number> = {
+    default: () => 0,
+    priority: byPriority,
+    updated: (a, b) => b.updatedAt - a.updatedAt,
+    created: (a, b) => b.createdAt - a.createdAt,
+    due: byDue,
+    title: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }),
+  };
+  return (a, b) => first[sort](a, b) || fallback(a, b);
+}
 
 export interface TasksPrefs {
   readonly scope: Scope;
@@ -22,16 +53,20 @@ export interface TasksPrefs {
   readonly repos: readonly string[];
   /** Whose tasks ('' = everyone's): an assignee key (assigneeKey), 'nobody', or 'private' (BLG-501). */
   readonly who: string;
-  /** Status groups folded in the list. */
-  readonly folded: readonly IssueStatus[];
+  /** Only tasks with one of these labels ([] = any): "only bugs", "bugs and features". Names, lowercase. */
+  readonly labels: readonly string[];
+  /** Groups folded in the list: statuses, or stages of a board's own pipeline (their ids). */
+  readonly folded: readonly string[];
   /**
    * Epics whose sub-tasks you opened out (their ids). The rest keep theirs tucked under them, the
    * epic's card standing for them. Yours alone: kept in this window, never on the shared board.
    */
   readonly opened: readonly string[];
+  /** How tasks are ordered inside each status group, in the list and on the board. */
+  readonly sort: TaskSort;
 }
 
-export const DEFAULT_TASKS_PREFS: TasksPrefs = { scope: 'active', display: 'board', project: '', board: '', repos: [], who: '', folded: ['canceled'], opened: [] };
+export const DEFAULT_TASKS_PREFS: TasksPrefs = { scope: 'active', display: 'board', project: '', board: '', repos: [], who: '', labels: [], folded: ['canceled'], opened: [], sort: 'default' };
 
 export const SCOPES: ReadonlyArray<{ readonly value: Scope; readonly label: string; readonly hint: string }> = [
   { value: 'active', label: 'Active', hint: 'Ready, In Progress and In Review' },
@@ -51,8 +86,10 @@ export function readTasksPrefs(raw: string | null): TasksPrefs {
       board: typeof p.board === 'string' ? p.board : '',
       repos: Array.isArray(p.repos) ? p.repos.filter((r): r is string => typeof r === 'string') : [],
       who: typeof p.who === 'string' ? p.who : '',
-      folded: Array.isArray(p.folded) ? p.folded.filter((s): s is IssueStatus => (ISSUE_STATUSES as readonly string[]).includes(s)) : DEFAULT_TASKS_PREFS.folded,
+      labels: Array.isArray(p.labels) ? [...new Set(p.labels.filter((l): l is string => typeof l === 'string' && l.length > 0 && l.length <= 32).map((l) => l.toLowerCase()))] : [],
+      folded: Array.isArray(p.folded) ? p.folded.filter((s): s is string => typeof s === 'string' && (isStatus(s) || STAGE_ID.test(s))) : DEFAULT_TASKS_PREFS.folded,
       opened: Array.isArray(p.opened) ? p.opened.filter((id): id is string => typeof id === 'string') : DEFAULT_TASKS_PREFS.opened,
+      sort: TASK_SORTS.some((s) => s.value === p.sort) ? p.sort! : DEFAULT_TASKS_PREFS.sort,
     };
   } catch {
     return DEFAULT_TASKS_PREFS;
@@ -118,19 +155,38 @@ export const toggleOpened = (opened: readonly string[], epicId: string): string[
 /** Whether a task is for `who` ('' = anyone, 'nobody' = unassigned, 'private' = only you see it, else an assignee key). */
 export const isFor = (issue: Issue, who: string): boolean => (!who ? true : who === 'nobody' ? !issue.assignee : who === 'private' ? Boolean(issue.private) : assigneeKey(issue.assignee) === who);
 
+/** Whether a task has one of `labels` ([] = any task). */
+export const hasLabel = (issue: Pick<Issue, 'labels'>, labels: readonly string[]): boolean => !labels.length || issue.labels.some((l) => labels.includes(l.toLowerCase()));
+
 /**
  * One board's tasks in a scope, for someone, matching words, in list order (`project` is the board;
- * `repos`: only those running in these, none or empty: all). A repo's own board also shows the tasks
- * running in its repo from other boards (`showsOn`).
+ * `repos`: only those running in these, none or empty: all; `labels`: only those with one of them).
+ * A repo's own board also shows the tasks running in its repo from other boards (`showsOn`).
  */
-export function scoped(board: BoardState, prefs: Pick<TasksPrefs, 'scope' | 'project' | 'who'> & { readonly repos?: readonly string[] }, selfId: string, query = '', now = Date.now()): Issue[] {
-  return filterIssues(board, { scope: prefs.scope, selfId, now, boardId: prefs.project, visiting: true, ...(prefs.repos?.length ? { repos: prefs.repos } : {}), ...(query.trim() ? { query } : {}) }).filter((i) => isFor(i, prefs.who));
+export function scoped(board: BoardState, prefs: Pick<TasksPrefs, 'scope' | 'project' | 'who'> & { readonly repos?: readonly string[]; readonly labels?: readonly string[] }, selfId: string, query = '', now = Date.now()): Issue[] {
+  const labels = prefs.labels ?? [];
+  return filterIssues(board, { scope: prefs.scope, selfId, now, boardId: prefs.project, visiting: true, ...(prefs.repos?.length ? { repos: prefs.repos } : {}), ...(query.trim() ? { query } : {}) }).filter((i) => isFor(i, prefs.who) && hasLabel(i, labels));
 }
 
-/** How many unfinished tasks each scope has on a board (for someone, in some repos), and how many are archived: the tabs' counts. */
-export function scopeCounts(board: BoardState, project: string, who: string, selfId: string, now = Date.now(), repos: readonly string[] = []): Readonly<Record<Scope, number>> {
-  const count = (scope: Scope): number => scoped(board, { scope, project, who, repos }, selfId, '', now).filter((i) => isOpen(i.status)).length;
-  return { active: count('active'), backlog: count('backlog'), all: count('all'), archived: scoped(board, { scope: 'archived', project, who, repos }, selfId, '', now).length };
+/** How many unfinished tasks each scope has on a board (for someone, in some repos, with some labels), and how many are archived: the tabs' counts. */
+export function scopeCounts(board: BoardState, project: string, who: string, selfId: string, now = Date.now(), repos: readonly string[] = [], labels: readonly string[] = []): Readonly<Record<Scope, number>> {
+  const count = (scope: Scope): number => scoped(board, { scope, project, who, repos, labels }, selfId, '', now).filter((i) => isOpen(i.status)).length;
+  return { active: count('active'), backlog: count('backlog'), all: count('all'), archived: scoped(board, { scope: 'archived', project, who, repos, labels }, selfId, '', now).length };
+}
+
+/**
+ * The labels a board's filter offers: its set (built-in and its own), then any its tasks carry that
+ * aren't in it (from Linear, from before), each once. `picked` ones always stay, so they can be unticked.
+ */
+export function filterLabels(set: readonly string[], issues: readonly Pick<Issue, 'labels'>[], picked: readonly string[] = []): string[] {
+  const extra = issues.flatMap((i) => i.labels.map((l) => l.toLowerCase()));
+  return [...new Set([...set, ...extra, ...picked])];
+}
+
+/** A label filter's words: "All labels", one's title, or "2 labels". */
+export function labelsFilterLabel(picked: readonly string[], title: (name: string) => string): string {
+  if (!picked.length) return 'All labels';
+  return picked.length === 1 ? title(picked[0]!) : `${picked.length} labels`;
 }
 
 /** Done tasks a board shows (not archived yet): what Archive Done takes. */

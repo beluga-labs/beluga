@@ -91,13 +91,14 @@ function ShellGroup() {
 /** How the terminal looks in this window (kept on this computer). */
 function LookGroup() {
   const prefs = usePrefs();
+  const installed = useApp((st) => st.fontChoices);
   return (
     <Group title={`Appearance on ${thisComputer()}`}>
       <div className={t.previewRow}>
         <TermPreview prefs={prefs} />
       </div>
       <Row label="Font">
-        <Select label="Terminal font" value={prefs.termFont} onChange={(v) => setPrefs({ termFont: v })} options={fontChoices(prefs.termFont)} />
+        <Select label="Terminal font" value={prefs.termFont} onChange={(v) => setPrefs({ termFont: v })} options={fontChoices(prefs.termFont, installed)} />
       </Row>
       <Row label="Size" detail={`${prefs.termFontSize} pt`}>
         <input className={s.slider} aria-label="Terminal font size" type="range" min={9} max={22} step={0.5} value={prefs.termFontSize} onChange={(e) => setPrefs({ termFontSize: Number(e.target.value) })} />
@@ -142,12 +143,15 @@ function PlaceGroup() {
         <Segmented
           label="Where the terminal opens"
           value={prefs.termIn}
-          onChange={(v) => setPrefs({ termIn: v, ...(v === 'panel' ? { drawer: false } : {}) })}
+          onChange={(v) => setPrefs({ termIn: v })}
           options={[
             { value: 'drawer', label: 'Bottom Drawer', icon: 'panelBottom' },
             { value: 'panel', label: 'Right Panel', icon: 'panelRight' },
           ]}
         />
+      </Row>
+      <Row label="Start a shell automatically" detail={prefs.termAutoStart ? 'A shell starts as soon as a terminal shows, in every chat and project you open.' : 'A terminal waits with a Start Shell button until you want one. A shell that’s already running just shows.'}>
+        <Switch label="Start a shell automatically" on={prefs.termAutoStart} onChange={(v) => setPrefs({ termAutoStart: v })} />
       </Row>
     </Group>
   );

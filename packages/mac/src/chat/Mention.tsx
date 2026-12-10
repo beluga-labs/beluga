@@ -18,8 +18,8 @@ import s from './mention.module.css';
  * project, the worktree, the file, the task).
  */
 
-const ICON: Readonly<Record<MentionKind, IconName>> = { friend: 'person', claude: 'claude', project: 'grid', workspace: 'branch', folder: 'folder', file: 'file', task: 'task', chat: 'chat', image: 'image', worktree: 'branch', key: 'key' };
-const WHAT: Readonly<Record<MentionKind, string>> = { friend: 'Friend', claude: 'Agent', project: 'Project', workspace: 'Worktree', folder: 'Folder', file: 'File', task: 'Task', chat: 'Chat', image: 'Image', worktree: 'Worktree', key: 'Key' };
+const ICON: Readonly<Record<MentionKind, IconName>> = { friend: 'person', claude: 'claude', project: 'grid', workspace: 'branch', folder: 'folder', file: 'file', task: 'task', chat: 'chat', image: 'image', worktree: 'branch', key: 'key', command: 'sparkles' };
+const WHAT: Readonly<Record<MentionKind, string>> = { friend: 'Friend', claude: 'Agent', project: 'Project', workspace: 'Worktree', folder: 'Folder', file: 'File', task: 'Task', chat: 'Chat', image: 'Image', worktree: 'Worktree', key: 'Key', command: 'Command' };
 
 /** The worktree a conversation is in ("ws:<id>"), if it is one. */
 export const worktreeOf = (channel: string | undefined): string | undefined => (channel?.startsWith('ws:') ? channel.slice(3) : undefined);
@@ -35,7 +35,7 @@ export function useTaskMentions(here?: string): readonly TaskMention[] {
     const nameOf = (id: string): string => projects.find((p) => p.id === id)?.name ?? 'another project';
     return issues
       .filter((i) => !i.archivedAt)
-      .map((i) => ({ key: i.key, title: i.title, status: i.status, open: isOpen(i.status), ...(here && i.projectId !== here ? { elsewhere: nameOf(i.projectId) } : {}) }));
+      .map((i) => ({ key: i.key, title: i.title, status: i.status, open: isOpen(i.status), ...(here && i.projectId !== here ? { elsewhere: nameOf(i.projectId) } : {}), ...(i.aliases?.length && !i.movedTo ? { aliases: i.aliases } : {}) }));
   }, [issues, projects, here]);
 }
 

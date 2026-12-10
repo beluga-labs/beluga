@@ -15,14 +15,14 @@ import type { Store } from '../store.js';
 import { trustOf } from '../trust.js';
 import { ChatClaude } from './claude.js';
 import { ChatFiles } from './files.js';
-import { MainChannel } from './main-channel.js';
+import { retireMainChannel } from './main-channel.js';
 import { AnswerRequests } from './requests.js';
 import { localMentions } from '../team/mentions.js';
 import { chatNotesOf } from '../calls/launch.js';
 
 /**
- * Chats for the daemon (the Mac app's Beluga), whenever the network is on: files in chats,
- * Claudes called into chats, and your main channel. The demo keeps its files in a temporary
+ * Chats for the daemon (the Mac app's Beluga), whenever the network is on: files in chats and
+ * Claudes called into chats (and, once, retiring the old main channel: BLG-1038). The demo keeps its files in a temporary
  * folder; otherwise they live in ~/.beluga/chat-files/.
  */
 
@@ -30,7 +30,6 @@ export interface Chat {
   readonly mesh: Mesh;
   readonly files: ChatFiles;
   readonly claude: ChatClaude;
-  readonly main: MainChannel;
   readonly requests: AnswerRequests;
   stop(): void;
 }
@@ -50,8 +49,11 @@ export interface ChatHost {
   readonly demo: boolean;
 }
 
-/** Start chats on a mesh: files, Claudes and the main channel, all mirrored into the store. */
-export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; dir: string; loadMain: () => string | undefined; saveMain: (id: string) => void }): Chat {
+/**
+ * Start chats on a mesh: files and Claudes, mirrored into the store. `loadMain`: the old main
+ * channel's id, if one was saved; it's retired now and `clearMain` forgets it (BLG-1038).
+ */
+export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; dir: string; loadMain?: () => string | undefined; clearMain?: () => void }): Chat {
   const { mesh, store, session } = opts;
   const files = new ChatFiles({ mesh, dir: path.join(opts.dir, 'chat-files'), onState: (patch) => store.dispatch({ type: 'net_files', files: patch }) });
   const nameOf = (peerId: string): string => (peerId === mesh.peerId ? (mesh.summary().self?.name ?? 'you') : mesh.nameFor(peerId));
@@ -62,7 +64,7 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     answer: session?.answersChats ? (req) => session.answerChat(req) : undefined,
     // You asking your own Claude: a real turn with its tools, in this chat (BLG-207).
     // It works in Your Mac's folder: only where that is (the Mac app's daemon).
-    ...(session?.backend ? { act: (conversation: string, prompt: string) => session.host.runChat(conversation, prompt), canAct: () => Boolean(assistantOf(session)) } : {}),
+    ...(session?.backend ? { act: (conversation: string, prompt: string, onStep?: (stepLine: string) => void) => session.host.runChat(conversation, prompt, onStep), canAct: () => Boolean(assistantOf(session)) } : {}),
     policy: () => store.getState().prefs.chatClaude,
     trustOf: (peerId) => trustOf(store.getState(), peerId),
     model: () => store.getState().prefs.model,
@@ -70,7 +72,7 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     localize: (text) => localMentions(text, store.getState().board.issues),
     ...(session ? { notes: (conversation: string) => chatNotesOf(session, conversation) } : {}),
     handledFile: path.join(opts.dir, 'chat-claude.json'),
-    onLive: (conversation, id, state, agent) => store.dispatch({ type: 'net_live', conversation, state, live: { peerId: mesh.peerId, name: nameOf(mesh.peerId), for: id, since: Date.now(), agent } }),
+    onLive: (conversation, id, state, agent, progress) => store.dispatch({ type: 'net_live', conversation, state, live: { peerId: mesh.peerId, name: nameOf(mesh.peerId), for: id, since: Date.now(), agent, ...progress } }),
     onProblem: (conversation, text) => session?.notifier.notify({ kind: 'problems', title: `${agentLabel(session.agentRef, undefined, true, { capital: true })} couldn’t answer`, body: text, channel: conversation }),
   });
   // A friend's Claude answering your ask with something for their Mac: it goes there as your request (BLG-353).
@@ -81,43 +83,30 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
       if (!gateway) throw new Error('Tasks between agents are off here');
       return gateway.ask(input);
     },
-    onProblem: (conversation, name, text) => session?.notifier.notify({ kind: 'problems', title: `Couldn’t send it to ${name}’s Mac`, body: text, channel: conversation }),
+    onProblem: (conversation, name, text) => session?.notifier.notify({ kind: 'problems', title: `Couldn’t send it to ${name}’s computer`, body: text, channel: conversation }),
     handledFile: path.join(opts.dir, 'chat-requests.json'),
   });
   // Someone's Claude is answering: only for an ask you have that called their Claude in.
-  const onLive = (e: { conversation: string; from: string; for: string; state: 'thinking' | 'idle'; agent?: AgentRef }): void => {
+  const onLive = (e: { conversation: string; from: string; for: string; state: 'thinking' | 'idle'; agent?: AgentRef; step?: string; steps?: number }): void => {
     const known = store.getState().network.messages[e.conversation]?.some((m) => m.id === e.for && asks(m, e.from));
-    if (known || e.state === 'idle') store.dispatch({ type: 'net_live', conversation: e.conversation, state: e.state, live: { peerId: e.from, name: nameOf(e.from), for: e.for, since: Date.now(), ...(e.agent ? { agent: e.agent } : {}) } });
+    if (known || e.state === 'idle') store.dispatch({ type: 'net_live', conversation: e.conversation, state: e.state, live: { peerId: e.from, name: nameOf(e.from), for: e.for, since: Date.now(), ...(e.agent ? { agent: e.agent } : {}), ...(e.step ? { step: e.step } : {}), ...(e.steps ? { steps: e.steps } : {}) } });
   };
   mesh.on('live', onLive);
-  const main = new MainChannel(mesh, opts.loadMain, (id) => {
-    opts.saveMain(id);
-    store.dispatch({ type: 'net_main', groupId: id });
-  });
-  // New friends join your main channel; it shows as main once it exists.
-  let friends = mesh.summary().friends.length;
-  const onChange = (): void => {
-    const now = mesh.summary().friends.length;
-    if (now !== friends) {
-      friends = now;
-      main.sync();
-    }
-  };
-  mesh.on('change', onChange);
-  store.dispatch({ type: 'net_main', groupId: main.id });
-  main.sync();
+  const old = opts.loadMain?.();
+  if (old) {
+    retireMainChannel(mesh, old);
+    opts.clearMain?.();
+  }
   return {
     mesh,
     files,
     claude,
-    main,
     requests,
     stop: () => {
       claude.stop();
       requests.stop();
       files.stop();
       mesh.off('live', onLive);
-      mesh.off('change', onChange);
     },
   };
 }
@@ -125,7 +114,6 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
 export function launchChat(host: ChatHost): () => void {
   const { session, store } = host;
   const dir = host.demo ? mkdtempSync(path.join(os.tmpdir(), 'beluga-demo-chat-')) : belugaHome();
-  let demoMain: string | undefined;
   let current: Chat | undefined;
   const off = watchNetwork(session, (service) => {
     if (current) {
@@ -139,11 +127,7 @@ export function launchChat(host: ChatHost): () => void {
       store,
       session,
       dir,
-      loadMain: () => (host.demo ? demoMain : loadSettings().mainChannel),
-      saveMain: (id) => {
-        if (host.demo) demoMain = id;
-        else saveSettings({ mainChannel: id });
-      },
+      ...(host.demo ? {} : { loadMain: () => loadSettings().mainChannel, clearMain: () => saveSettings({ mainChannel: undefined }) }),
     });
     chats.set(session, current);
   });

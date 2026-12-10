@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useMemo, useRef, useState } from 'react';
-import { type IssueStatus, PRIORITY_INFO, type Priority, STATUS_INFO, asksPrivate, boardOf, issueById, reposOf } from '@beluga/core/board/model.js';
+import { type IssueStatus, PRIORITY_INFO, type Priority, asksPrivate, boardOf, issueById, reposOf, stageOf, stagesOf } from '@beluga/core/board/model.js';
 import { agentForChoice } from '@beluga/ui/agent-choice.js';
 import { YOUR_AGENT, useAgentEntries } from '../components/agent-options.js';
 import { Checkbox, Field, FormSheet, Popup, TextArea, TextInput } from '../components/FormSheet.js';
@@ -9,6 +9,9 @@ import { Icon } from '../components/Icon.js';
 import f from '../components/form.module.css';
 import { cx } from '../components/ui.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
+import { useProjectsState } from '../lib/projects-state.js';
+import { stillLoading } from '../lib/projects-state-model.js';
+import { LOADING_PROJECTS } from '../work/NoProjects.js';
 import { PriorityIcon } from './marks.js';
 import { useSharedWith } from './parts.js';
 import { assigneeChoices, boardChoices } from './tasks-model.js';
@@ -31,7 +34,23 @@ const SCALE: readonly Priority[] = ['none', 'low', 'medium', 'high', 'urgent'];
  * several. Start with your agent makes the worktree (in that repo) and puts your agent on it.
  * Agent (BLG-497): who works it when it starts (Codex, a local model…); your default unless you pick.
  */
-export function NewTaskSheet({ boardId, projectId, status, parent, close }: { boardId?: string; projectId?: string; status?: IssueStatus; parent?: string; close: () => void }) {
+interface NewTaskProps {
+  boardId?: string;
+  projectId?: string;
+  status?: IssueStatus;
+  /** The stage of the board's own pipeline it was opened from (the column's +), when not its status's first. */
+  stage?: string;
+  parent?: string;
+  close: () => void;
+}
+
+export function NewTaskSheet(props: NewTaskProps) {
+  // Opened while Beluga is still finding your projects: wait for them, so the form starts from the ones you have.
+  if (stillLoading(useProjectsState())) return <FormSheet title="New Task" intro={LOADING_PROJECTS} submitLabel="Done" hideSubmit onSubmit={() => undefined} onCancel={props.close} />;
+  return <NewTaskForm {...props} />;
+}
+
+function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTaskProps) {
   const board = useBoard();
   const prefs = useTasksPrefs();
   const allProjects = useApp((s) => s.projects);
@@ -88,7 +107,9 @@ export function NewTaskSheet({ boardId, projectId, status, parent, close }: { bo
   // Where it goes, quietly: the board (unless you pick it below) and the column; the repo when the board has several.
   const pickBoard = !known(boardId) && !parentIssue && boards.length > 1;
   const pickRepo = repos.length > 1;
-  const where = [pickBoard ? '' : boards.find((b) => b.id === onBoard)?.name, STATUS_INFO[start ? 'todo' : column].label].filter(Boolean).join(' · ');
+  const inStage = !start && stage && onBoard === firstBoard ? stage : undefined;
+  const stageLabel = stageOf({ status: start ? 'todo' : column, stage: inStage }, stagesOf(board, onBoard)).name;
+  const where = [pickBoard ? '' : boards.find((b) => b.id === onBoard)?.name, stageLabel].filter(Boolean).join(' · ');
   return (
     <FormSheet
       title={parentIssue ? `New Sub-task of ${parentIssue.key}` : 'New Task'}
@@ -101,21 +122,26 @@ export function NewTaskSheet({ boardId, projectId, status, parent, close }: { bo
       footer={<Checkbox checked={start} onChange={setStart} label="Start with your agent" detail="A new worktree, with your agent working on it" />}
       onSubmit={async () => {
         const who = choices.find((c) => c.key === assignee)?.assignee;
-        const created = await api.create({
+        const fields = {
           projectId: project,
           board: onBoard,
           ...(mine ? { title: title.trim(), ...(goal.trim() ? { goal: goal.trim() } : {}) } : { describe: describe.trim() }),
           status: start ? 'todo' : column,
+          ...(inStage ? { stage: inStage } : {}),
           priority,
           ...(who ? { assignee: who } : {}),
           ...(parentIssue ? { parent: parentIssue.id } : {}),
           ...(agent !== YOUR_AGENT ? { agent: agentForChoice(agent, runtimes) } : {}),
           private: isPrivate,
-        });
-        close();
-        // (The sheet is gone: a problem starting shows as a toast, and the task is there to start again.)
-        if (start) await act(() => api.start(created.id, { claude: true }));
-        else {
+        };
+        if (start) {
+          // Every task the words make starts. The sheet is gone first: a problem starting
+          // shows as a toast, and the tasks are there to start again.
+          close();
+          await act(() => api.create({ ...fields, start: true }));
+        } else {
+          const created = await api.create(fields);
+          close();
           toast(client, `Created ${created.key}${created.private ? ', private' : ''}`, 'success');
           if (parentIssue) open(parentIssue);
         }
@@ -179,7 +205,7 @@ export function NewTaskSheet({ boardId, projectId, status, parent, close }: { bo
       <Field label="Priority">
         <PriorityScale value={priority} onChange={setPriority} />
       </Field>
-      {/* Only worth asking when someone else would see it (teammates, Linear), or it's under a private task. */}
+      {/* Only worth asking when someone else would see it (teammates, Linear, Jira), or it's under a private task. */}
       {sharedWith || forced ? (
         <Field label="Who Sees It" hint={forced ? 'Its parent is private, so it is too' : isPrivate ? (only === undefined ? 'Your words asked to keep it to yourself' : undefined) : sharedWith ? `Everyone on the team: ${sharedWith}, and whoever they team up with` : undefined}>
           <div className={n.scale} role="radiogroup" aria-label="Who sees it">

@@ -1,7 +1,8 @@
-import type { ChatFile, GroupView, LiveClaude, MessageView, NetworkState } from '../../../../src/net/mesh/views.js';
-import { type Suggestion, friendMention, typedMention } from '../../../../src/ui/suggest.js';
+import type { ChatFile, LiveClaude, MessageView, NetworkState } from '../../../../src/net/mesh/views.js';
+import { type SuggestContext, type Suggestion, chatMentions, friendMention, typedMention } from '../../../../src/ui/suggest.js';
 import { MENTION, type MentionWorld } from '../chat/mentions.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
+import { liveStepLine } from '../../../../src/shared/live-step.js';
 import { continues } from './net-model.js';
 import { type TaskMention, matchTasks } from '../../../../src/shared/task-refs.js';
 import type { Issue } from '../../../../src/core/board/model.js';
@@ -54,12 +55,34 @@ const COMMANDS: ReadonlyArray<{ name: ChannelCommand; hint: string; when?: 'othe
   { name: 'add-people', hint: 'Add people to this channel…', when: 'admin' },
 ];
 
+/** A project of yours, as "@" names it. */
+export interface ProjectMention {
+  readonly name: string;
+  readonly id: string;
+}
+
+/** A name "@" takes whole (mentions.ts's MENTION): a project called "My App" can't be one. */
+const MENTIONABLE = /^[\p{L}\p{N}_][\p{L}\p{N}_.:/+-]*$/u;
+/** What "@" already means in a channel: an agent's word, never a project's. */
+const TAKEN = /^claudes?(:|$)/i;
+
+/** Your projects a friends' conversation can name: those "@" takes whole, none that reads as an agent or a person here. */
+export function mentionableProjects(projects: readonly ProjectMention[], people: readonly Member[] = []): ProjectMention[] {
+  const handles = new Set(people.map((p) => handle(p.name).toLowerCase()));
+  return projects.filter((p) => MENTIONABLE.test(p.name) && !TAKEN.test(p.name) && !handles.has(p.name.toLowerCase()));
+}
+
 /**
  * What to list for the words in a channel's box: "/" at the start → the channel's commands;
- * "@…" → your Claude, each member's Claude, everyone's, the people themselves, then the tasks of
- * repositories you're teamed up on with them (`tasks`, BLG-263: you ask their Claude about one here).
+ * "@…" → your Claude, each member's Claude, everyone's, the people themselves, your projects, then
+ * the tasks of repositories you're teamed up on with them (`tasks`, BLG-263: you ask their Claude
+ * about one here), then your chats and worktrees by a word of their title (`chats`: their chip
+ * goes in the box, as a dropped row's does).
  */
-export function channelSuggestions(text: string, ctx: { people: readonly Member[]; admin?: boolean; friends?: readonly Member[]; tasks?: readonly TaskMention[] }): ChannelSuggestion[] {
+export function channelSuggestions(
+  text: string,
+  ctx: { people: readonly Member[]; admin?: boolean; friends?: readonly Member[]; tasks?: readonly TaskMention[]; projects?: readonly ProjectMention[]; chats?: SuggestContext['chats'] },
+): ChannelSuggestion[] {
   if (/^\/[\w-]*$/.test(text)) {
     const typed = text.slice(1).toLowerCase();
     const commands: ChannelSuggestion[] = COMMANDS.filter((c) => c.name.startsWith(typed) && (c.when !== 'others' || ctx.people.length > 0) && (c.when !== 'admin' || ctx.admin)).map((c) => ({ label: `/${c.name}`, hint: c.hint, value: '', enter: 'complete', command: c.name }));
@@ -81,13 +104,14 @@ export function channelSuggestions(text: string, ctx: { people: readonly Member[
     ...ctx.people.map((p) => ({ label: `${p.name}’s agent`, insert: `@claude:${handle(p.name)}`, hint: `answers from ${p.name}’s computer` })),
     ...(ctx.people.length ? [{ label: 'Everyone’s agent', insert: '@claudes', hint: 'each answers from their own computer' }] : []),
     ...ctx.people.filter((p) => handle(p.name)).map((p) => ({ label: p.name, insert: `@${handle(p.name)}`, hint: 'the person, not their agent' })),
+    ...mentionableProjects(ctx.projects ?? [], ctx.people).map((p) => ({ label: p.name, insert: `@${p.name}`, hint: 'your project' })),
   ];
   const t = typed.toLowerCase();
   const named: ChannelSuggestion[] = options
     .filter((o) => o.insert.slice(1).toLowerCase().startsWith(t) || o.label.toLowerCase().startsWith(t))
     .map((o) => ({ label: o.label, hint: `${o.insert} · ${o.hint}`, value: `${before}${o.insert} `, enter: 'complete' }));
   const tasks: ChannelSuggestion[] = matchTasks(typed, ctx.tasks ?? []).map((task) => ({ label: `@${task.key}`, hint: task.title, value: `${before}@${task.key} `, enter: 'complete' }));
-  return [...named, ...tasks];
+  return [...named, ...tasks, ...chatMentions(typed, before, ctx.chats)];
 }
 
 /**
@@ -127,11 +151,15 @@ export function mergeAsk(a: 'all' | readonly string[] | undefined, b: 'all' | re
   return [...new Set([...(a ?? []), ...(b ?? [])])];
 }
 
-/** What "@…" in a channel's messages names, for the pills: its members (you too, for "@claude:you"), and the tasks you share with them. */
-export const channelWorld = (me: Member | undefined, people: readonly Member[], tasks?: readonly TaskMention[]): MentionWorld => ({
+/**
+ * What "@…" in a channel's messages names, for the pills: its members (you too, for "@claude:you"),
+ * the tasks you share with them, and your projects (a friend's "@beluga" is your copy of it, if you
+ * have one by that name).
+ */
+export const channelWorld = (me: Member | undefined, people: readonly Member[], tasks?: readonly TaskMention[], projects: readonly ProjectMention[] = []): MentionWorld => ({
   friends: people,
   peers: me ? [me, ...people] : people,
-  projects: [],
+  projects: mentionableProjects(projects, people),
   workspaces: [],
   ...(tasks?.length ? { tasks } : {}),
 });
@@ -179,6 +207,12 @@ export function liveLine(live: readonly LiveClaude[], me: string | undefined): s
   return `${list} ${names.length === 1 ? 'is' : 'are'} answering…`;
 }
 
+/** BLG-1191: what the newest of them is doing now: "Taking a screenshot · step 4" (nothing when its Mac doesn't say). */
+export function liveDetail(live: readonly LiveClaude[]): string {
+  const latest = [...live].reverse().find((l) => l.step || l.steps);
+  return latest ? liveStepLine(latest.step, latest.steps) : '';
+}
+
 // ---- runs of messages (BLG-210)
 
 /** Where a message sits in its run: the first (its name above), the last (the avatar, the tail, the time). */
@@ -198,29 +232,19 @@ export function runPlaces(messages: readonly MessageView[]): RunPlace[] {
 
 // ---- chat tabs
 
-/** The main channel's tab: always first, there even before the channel exists. */
-export const MAIN_TAB = 'main';
-
-/** Tabs to show: the main channel first, then the ones you opened (that still exist), and the one on screen. */
-export function chatTabs(open: readonly string[], shown: string | undefined, state: Pick<NetworkState, 'main' | 'friends' | 'groups'>): string[] {
-  const main = state.main ? `group:${state.main}` : undefined;
+/** Tabs to show: the ones you opened (that still exist), and the one on screen. */
+export function chatTabs(open: readonly string[], shown: string | undefined, state: Pick<NetworkState, 'friends' | 'groups'>): string[] {
   const exists = (id: string): boolean => (id.startsWith('dm:') ? state.friends.some((f) => `dm:${f.peerId}` === id) : state.groups.some((g) => `group:${g.id}` === id));
-  const list = [...open, ...(shown && !open.includes(shown) ? [shown] : [])].filter((id) => id !== main && id !== MAIN_TAB && exists(id));
-  return [MAIN_TAB, ...new Set(list)];
+  const list = [...open, ...(shown && !open.includes(shown) ? [shown] : [])].filter(exists);
+  return [...new Set(list)];
 }
 
 /** Open a conversation's tab (at the end, if it isn't open already). */
 export const openTab = (open: readonly string[], id: string): string[] => (open.includes(id) ? [...open] : [...open, id]);
 
-/** Close a tab; → the tabs left and where to go if it was the one on screen (its neighbour, else the main channel). */
-export function closeTab(open: readonly string[], id: string): { open: string[]; next: string } {
+/** Close a tab; → the tabs left and where to go if it was the one on screen (its neighbour, none if it was the last). */
+export function closeTab(open: readonly string[], id: string): { open: string[]; next: string | undefined } {
   const at = open.indexOf(id);
   const left = open.filter((t) => t !== id);
-  return { open: left, next: left[Math.min(Math.max(at, 0), left.length - 1)] ?? MAIN_TAB };
+  return { open: left, next: left[Math.min(Math.max(at, 0), left.length - 1)] };
 }
-
-/** Is this group the main channel (yours)? */
-export const isMain = (state: Pick<NetworkState, 'main'>, g: Pick<GroupView, 'id'> | undefined): boolean => Boolean(g && state.main === g.id);
-
-/** A channel's name as you see it: yours is "All Friends". */
-export const channelName = (state: Pick<NetworkState, 'main'>, g: Pick<GroupView, 'id' | 'name'>): string => (isMain(state, g) ? 'All Friends' : g.name);

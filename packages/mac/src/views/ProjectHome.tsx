@@ -44,7 +44,13 @@ import {
 import { type Issue, STATUS_INFO } from "@beluga/core/board/model.js";
 import { StatusIcon } from "../tasks/marks.js";
 import { useTaskActions } from "../tasks/use-tasks.js";
-import { branchOptions } from "../chat/WorktreeDraft.js";
+import { ThenField, branchOptions } from "../chat/WorktreeDraft.js";
+import { CopyField, useCopyChoice } from "../chat/CopyField.js";
+import { TurnsNote } from "../chat/TurnsNote.js";
+import { useAskDevDriveOnce } from "../chat/dev-drive-ask.js";
+import type { CopyKind } from "@beluga/shared/worktree-copy.js";
+import { liveBaseChoice, pruneBaseChoice, rememberBase } from "../chat/base-choice.js";
+import { landChoice } from "../chat/land-choice.js";
 import { useBoxSuggestions } from "../chat/BoxSuggestions.js";
 import { useAttachments } from "../chat/use-attachments.js";
 import { MentionHighlighter } from "../chat/MentionHighlighter.js";
@@ -87,6 +93,8 @@ export function ProjectHome({ id }: { id: string }) {
   const project = useApp((st) =>
     st.projects.find((p) => p.id === id && p.root),
   );
+  // Windows, a heavy project, no way picked yet: asked once how its worktrees should be made (BLG-1069).
+  useAskDevDriveOnce(project?.id);
   const log = useApp((st) => st.log);
   const conflicts = useApp((st) => st.conflicts);
   const prs = useApp((st) => st.prs);
@@ -199,7 +207,7 @@ function Header({ model }: { model: HomeModel }) {
       </div>
       {/* Its settings (General, Environment, Worktrees), in one sheet (BLG-926). */}
       {project.root ? (
-        <IconButton
+        <IconButton size="small"
           icon="gear"
           label="Project Settings…"
           className={s.settingsButton}
@@ -254,6 +262,9 @@ function HomeComposer({ project }: { project: Project }) {
   const [text, setText] = useState("");
   const [base, setBase] = useState<string>();
   const [name, setName] = useState("");
+  // Then (BLG-973): unset, as last time in this project.
+  const [land, setLand] = useState<boolean>();
+  const [copy, setCopy] = useState<CopyKind>();
   const [busy, setBusy] = useState(false);
   const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
   const plans = usePlanActions();
@@ -279,6 +290,8 @@ function HomeComposer({ project }: { project: Project }) {
     setText("");
     setName("");
     setBase(undefined);
+    setLand(undefined);
+    setCopy(undefined);
     setMode("worktree");
     setAutonomy(DEFAULT_AUTONOMY);
     ref.current?.focus();
@@ -291,12 +304,20 @@ function HomeComposer({ project }: { project: Project }) {
   }, [text]);
   const worktree = mode === "worktree";
   const plan = mode === "plan";
+  // Its tasks take turns in the main folder (BLG-1068): no worktree is made, the box says so.
+  const turns = useCopyChoice(project.id)?.turns === true;
   const task = text.trim();
   // A plan with no goal yet opens the sheet, so the button is always ready.
   const ready = worktree
-    ? Boolean(task || name.trim() || att.images.length)
-    : plan || Boolean(task || att.images.length);
-  const chosen = base ?? branches?.base ?? project.base;
+    ? Boolean(task || name.trim() || att.images.length || att.files.length)
+    : plan || Boolean(task || att.images.length || att.files.length);
+  // Based on: picked here, else as last time in this project (BLG-1034), else its default.
+  const fallback = branches?.base ?? project.base;
+  const picked = base ?? liveBaseChoice(project.id, branches?.branches);
+  const chosen = picked ?? fallback;
+  useEffect(() => {
+    if (branches) pruneBaseChoice(project.id, branches.branches);
+  }, [project.id, branches]);
   const options = branches?.branches.length
     ? branches.branches
     : chosen
@@ -305,7 +326,7 @@ function HomeComposer({ project }: { project: Project }) {
   const sendKeys = prefs.sendWith === "enter" ? "↩" : chordLabel('Cmd+Enter');
   // "@src/…" offers the main folder's files (the new worktree starts with the same ones), "/" the commands.
   const mainId = project.workspaces.find((w) => w.kind === "main")?.id;
-  const box = useBoxSuggestions({ text, setText, filesOf: mainId });
+  const box = useBoxSuggestions({ text, setText, filesOf: mainId, skillsIn: project.root || undefined });
   // Create Worktree's ▾ (BLG-506): the same worktree, worked by another agent.
   const startWith = useStartWith();
   const startDeps = useStartDeps();
@@ -328,7 +349,9 @@ function HomeComposer({ project }: { project: Project }) {
         );
       return;
     }
-    if (plan && !task && !att.images.length) {
+    // A long paste still being kept as a file (BLG-988): this goes once it is.
+    if (att.whenSaved(() => void send(agent))) return;
+    if (plan && !task && !att.images.length && !att.files.length) {
       openSheet({ kind: "new_plan", projectId: project.id });
       return;
     }
@@ -351,10 +374,11 @@ function HomeComposer({ project }: { project: Project }) {
     }
     // Runs on one of your computers (BLG-788): the plan, worktree or chat is made there and opens at once.
     const named = name.trim();
+    const straight = !turns && (land ?? landChoice(project.id)) ? { land: true } : {};
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
       : worktree
-        ? { kind: "worktree", text: message, opts: { ...(base ? { base } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}) } }
+        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...straight, ...(copy ? { copy } : {}) } }
         : { kind: "chat", text: message };
     const sent = sendToComputer(startDeps, project.id, agent?.runtime ?? myRuntime(client.store.getState().prefs), there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
@@ -379,12 +403,14 @@ function HomeComposer({ project }: { project: Project }) {
       // The worktree is made in the background, its row and "Making…" page there at once (BLG-942): you can go on right away.
       setText("");
       setName("");
-      const ahead = makeAhead(client, project.id, named || message || "worktree", { ...(base ? { base } : {}), asked: message });
+      const ahead = makeAhead(client, project.id, named || message || "worktree", { ...(picked ? { base: picked } : {}), asked: message });
       void api.workspaces
         .startWorktree(project.id, message, {
-          ...(base ? { base } : {}),
+          ...(picked ? { base: picked } : {}),
           ...(named ? { name: named } : {}),
           ...(agent ? { agent } : {}),
+          ...straight,
+          ...(copy ? { copy } : {}),
           // Seen as its terminal (Settings › Terminal): the terminal opens on this message (BLG-553).
           ...(message.trim() && sendsToTerminal(client.store.getState(), getPrefs(), "draft", agent?.runtime) ? { terminal: true } : {}),
           ...(ahead ? { id: ahead.id } : {}),
@@ -449,7 +475,7 @@ function HomeComposer({ project }: { project: Project }) {
           name={worktree ? "branch" : plan ? "flag" : "chat"}
           size={12}
         />
-        {worktree ? "Create Worktree" : plan ? `Plan with ${agent}` : "Ask"}
+        {worktree ? (turns ? "Start Task" : "Create Worktree") : plan ? `Plan with ${agent}` : "Ask"}
         <span className={d.createKey}>{sendKeys}</span>
       </button>
     </Tip>
@@ -460,7 +486,7 @@ function HomeComposer({ project }: { project: Project }) {
       {att.dropTarget}
       <div className={s.composerHead}>
         <h2 className={s.prompt}>What do you want to do in {project.name}?</h2>
-        <Segmented<Mode>
+        <Segmented<Mode> size="small"
           label="How to start"
           value={mode}
           onChange={(m) => {
@@ -470,9 +496,9 @@ function HomeComposer({ project }: { project: Project }) {
           options={[
             {
               value: "worktree",
-              label: "New Worktree",
+              label: turns ? "New Task" : "New Worktree",
               icon: "branch",
-              hint: "Your agent works on its own branch and folder, made from the latest origin",
+              hint: turns ? "Your agent works on its own branch, taking its turn in the main folder" : "Your agent works on its own branch and folder, made from the latest origin",
             },
             {
               value: "ask",
@@ -508,6 +534,7 @@ function HomeComposer({ project }: { project: Project }) {
             text={text}
             input={ref}
             className={s.input ?? ""}
+            commands={box.commands}
           />
           <textarea
             ref={ref}
@@ -546,7 +573,10 @@ function HomeComposer({ project }: { project: Project }) {
                     mono
                     label="Based on"
                     value={chosen}
-                    onChange={setBase}
+                    onChange={(b) => {
+                      rememberBase(project.id, b, fallback);
+                      setBase(b);
+                    }}
                     options={branchOptions(options, branches?.base)}
                     searchPlaceholder="Find a branch"
                   />
@@ -567,6 +597,14 @@ function HomeComposer({ project }: { project: Project }) {
                   }
                 />
               </label>
+              {turns ? (
+                <TurnsNote projectId={project.id} />
+              ) : (
+                <>
+                  <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
+                  <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
+                </>
+              )}
             </>
           ) : plan ? (
             <span className={s.note}>

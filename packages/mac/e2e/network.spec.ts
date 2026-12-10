@@ -202,6 +202,20 @@ test('Add a Friend shows a code and a link, and says when a code is wrong', asyn
   await expect(sheet).toBeHidden();
 });
 
+test('Add a Friend finds friends of friends by name, from two letters (BLG-1042)', async ({ page }) => {
+  await sidebar(page).getByRole('button', { name: 'Add a friend' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add a Friend' });
+  const find = sheet.getByRole('region', { name: 'Find friends of friends' });
+  await expect(find).toBeVisible();
+  const field = find.getByRole('textbox', { name: 'Name of a friend of a friend' });
+  await field.fill('z');
+  await expect(find).not.toContainText('Asking your friends');
+  await field.fill('zq');
+  await expect(find).toContainText('Nobody by that name among your friends’ friends', { timeout: 15_000 });
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(sheet).toBeHidden();
+});
+
 test('your status: Do Not Disturb from the sidebar, then back to Online', async ({ page }) => {
   await page.getByRole('button', { name: /^Your status/ }).click();
   const card = page.getByRole('dialog', { name: 'Your status' });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AgentRef } from '../protocol.js';
-import { AUTONOMIES, MAX_PARALLEL, TESTS_AT } from '../core/plans/model.js';
+import { AUTONOMIES, MAX_PARALLEL, PLAN_ROLES, TESTS_AT } from '../core/plans/model.js';
 import { PRIORITIES } from '../core/board/model.js';
 
 /**
@@ -24,6 +24,8 @@ const task = z.object({
   labels: z.array(z.string().max(32)).max(8).optional(),
   touches: z.array(z.string().max(200)).max(20).optional(),
   assignee: z.enum(['claude', 'me']).optional(),
+  // The project it runs in (id or name), when not the plan's own (BLG-1183); null: back to the plan's.
+  project: z.string().min(1).max(200).nullable().optional(),
 });
 const autonomy = z.enum(AUTONOMIES);
 /** The computer a plan moves from or to: its device id (none: the app's own Mac) and name. */
@@ -44,8 +46,10 @@ export const PlanOpSchema = z.discriminatedUnion('op', [
 
 export const PLANS_API = {
   // A new plan with Claude: its own conversation (in the project's main folder) and its page → the plan.
-  // `agent`: who works its milestones and tasks (BLG-497); none: your default.
-  'plans.create': { args: z.tuple([z.object({ projectId: z.string().min(1).max(200), goal: z.string().min(1).max(8000), autonomy: autonomy.optional(), testsAt: z.enum(TESTS_AT).optional(), agent: AgentRef.optional() })]) },
+  // `agent`: who works its milestones and tasks (BLG-497); none: your default. `planner` / `checker`: who plans it
+  // and who checks it when not that agent (BLG-982). `fullAuto`: Full Autopilot, a stand-in answers for you (BLG-981).
+  // No `projectId` (or `chats`): no project; the plan gets a new folder of its own, added as a project (BLG-37).
+  'plans.create': { args: z.tuple([z.object({ projectId: z.string().min(1).max(200).optional(), goal: z.string().min(1).max(8000), autonomy: autonomy.optional(), testsAt: z.enum(TESTS_AT).optional(), agent: AgentRef.optional(), planner: AgentRef.optional(), checker: AgentRef.optional(), fullAuto: z.boolean().optional() })]) },
   // Plan in this conversation (the composer's Plan with Tasks) → the plan.
   'plans.here': { args: z.tuple([z.string().min(1).max(200), autonomy.optional()]) },
   // The draft goes on the board (a new plan, or changes to one).
@@ -70,6 +74,10 @@ export const PLANS_API = {
   // Who works the plan's milestones and tasks from here on (BLG-498): an agent, or null for your default.
   // Milestones and tasks already at work keep theirs → what happened, in words.
   'plans.setWorkAgent': { args: z.tuple([id, AgentRef.nullish()]) },
+  // Who plays a part of the plan (BLG-982): planner, builder (= setWorkAgent) or checker; null: back to the builder's → in words.
+  'plans.setRoleAgent': { args: z.tuple([id, z.enum(PLAN_ROLES), AgentRef.nullish()]) },
+  // Full Autopilot on or off (BLG-981): on, Autopilot and a stand-in agent answers what would wait on you → the plan.
+  'plans.setFullAuto': { args: z.tuple([id, z.boolean()]) },
   'plans.tidyUp': { args: z.tuple([id, z.boolean()]) },
   // Pass a milestone (the next one opens), or send it back to the head Claude with what's missing.
   'plans.pass': { args: z.tuple([id, ref]) },
@@ -81,6 +89,8 @@ export const PLANS_API = {
   // auto: GitHub merges it once its checks and reviews pass.
   'plans.mergePr': { args: z.tuple([id, z.object({ auto: z.boolean().optional() }).strict().optional()]) },
   'plans.mergeLocal': { args: z.tuple([id]) },
+  // The project's own last step (beluga.json "planDone"): move the plan's tasks to a status, or ask its agent → the plan.
+  'plans.finish': { args: z.tuple([id]) },
   // Its pull request conflicts with main: main merged into the plan's branch, a conflict fixed by the plan's Claude.
   'plans.bringInMain': { args: z.tuple([id]) },
   // A conflict Claude couldn't fix: ask it again; or show the folder it waits in (Finder).

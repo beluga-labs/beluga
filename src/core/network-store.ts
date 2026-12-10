@@ -37,7 +37,6 @@ export type NetworkAction =
   /** Someone's Claude started (`live`) or stopped (`idle`) answering in a conversation. */
   | { type: 'net_live'; conversation: string; live: LiveClaude; state: 'thinking' | 'idle' }
   /** Your main channel is this group. */
-  | { type: 'net_main'; groupId: string | undefined }
   /** A friend request with someone in your room came or went out (`gone`: it's answered or withdrawn). */
   | { type: 'net_offer'; offer: FriendOfferView }
   | { type: 'net_offer_gone'; peerId: string; dir: 'in' | 'out' }
@@ -86,10 +85,10 @@ export function reduceNetwork(state: NetworkSlice, action: NetworkAction): Netwo
     case 'net_mirror':
       return { network: action.network };
     case 'net_summary': {
-      const { files, live, main, calls, callNotes, missedCalls } = state.network;
+      const { files, live, calls, callNotes, missedCalls } = state.network;
       // A friend request is over once you're friends (either side may have used it).
       const offers = state.network.offers?.filter((o) => !action.summary.friends.some((f) => f.peerId === o.peerId));
-      return { network: { ...action.summary, messages: state.network.messages, ...(files ? { files } : {}), ...(live ? { live } : {}), ...(main ? { main } : {}), ...(offers?.length ? { offers } : {}), ...(calls && Object.keys(calls).length ? { calls } : {}), ...(callNotes ? { callNotes } : {}), ...(missedCalls ? { missedCalls } : {}) } };
+      return { network: { ...action.summary, messages: state.network.messages, ...(files ? { files } : {}), ...(live ? { live } : {}), ...(offers?.length ? { offers } : {}), ...(calls && Object.keys(calls).length ? { calls } : {}), ...(callNotes ? { callNotes } : {}), ...(missedCalls ? { missedCalls } : {}) } };
     }
     case 'net_offer': {
       const o = action.offer;
@@ -133,10 +132,6 @@ export function reduceNetwork(state: NetworkSlice, action: NetworkAction): Netwo
     }
     case 'net_live':
       return { network: { ...state.network, live: { ...state.network.live, [action.conversation]: withLive(state.network.live?.[action.conversation], action.live, action.state) } } };
-    case 'net_main': {
-      const { main: _old, ...rest } = state.network;
-      return { network: action.groupId ? { ...rest, main: action.groupId } : rest };
-    }
     case 'net_calls': {
       const { calls: _was, ...rest } = state.network;
       return { network: Object.keys(action.calls).length ? { ...rest, calls: action.calls } : rest };

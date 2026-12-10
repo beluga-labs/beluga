@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
 import type { PersonView } from '@beluga/net/mesh/views.js';
 import { ZoomAvatar } from '../components/ZoomAvatar.js';
-import { cx } from '../components/ui.js';
+import { Button, cx } from '../components/ui.js';
 import { openPerson } from '../dialogs/native/PersonPopover.js';
 import { Action, AskMeFor, PlanUsage } from '../dialogs/native/PersonCards.js';
 import { Tag } from '../dialogs/native/parts.js';
@@ -11,21 +11,12 @@ import { useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { PresenceDot } from './Avatars.js';
 import { belugaLine, presenceLine, shownState } from './net-model.js';
-import { openDm, openFriendCard } from './use-net.js';
+import { type Known, knownPerson, knownTag, requestWith } from './person-model.js';
+import { answerOffer, askToBeFriends, openDm, openFriendCard } from './use-net.js';
 import p from '../dialogs/native/person.module.css';
 
-/** Someone you know on the network (a friend, or someone in one of your groups), by their id. */
-function usePerson(peerId: string): { person?: PersonView; friend: boolean } {
-  return useApp((st) => {
-    const friend = st.network.friends.find((f) => f.peerId === peerId);
-    if (friend) return { person: friend, friend: true };
-    for (const g of st.network.groups) {
-      const m = g.members.find((x) => x.peerId === peerId && !x.self);
-      if (m) return { person: m, friend: false };
-    }
-    return { friend: false };
-  }, sameDeep);
-}
+/** Someone you know on the network (a friend, someone in one of your channels, a teammate), by their id. */
+const useKnown = (peerId: string): Known | undefined => useApp((st) => knownPerson({ friends: st.network.friends, groups: st.network.groups, teams: st.team.teams }, peerId, st.self?.peerId ?? st.selfId), sameDeep);
 
 /**
  * A person's name or avatar that opens their profile: their room card when they're in your room
@@ -35,9 +26,9 @@ function usePerson(peerId: string): { person?: PersonView; friend: boolean } {
 export function PersonButton({ peerId, name, className, children }: { peerId: string; name: string; className?: string; children: ReactNode }) {
   const { ui } = useBeluga();
   const room = useApp((st) => st.peers.findIndex((x) => x.peerId === peerId && x.peerId !== st.selfId));
-  const { person, friend } = usePerson(peerId);
+  const known = useKnown(peerId);
   const [open, setOpen] = useState(false);
-  if (room < 0 && !person) return <>{children}</>;
+  if (room < 0 && !known) return <>{children}</>;
   const button = (
     <button
       type="button"
@@ -52,7 +43,7 @@ export function PersonButton({ peerId, name, className, children }: { peerId: st
       {children}
     </button>
   );
-  if (room >= 0 || !person) return button;
+  if (room >= 0 || !known) return button;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Anchor asChild>{button}</Popover.Anchor>
@@ -72,15 +63,67 @@ export function PersonButton({ peerId, name, className, children }: { peerId: st
           }}
         >
           <Popover.Arrow className={p.arrow} width={14} height={7} />
-          <ProfileCard person={person} friend={friend} close={() => setOpen(false)} />
+          {known.kind === 'team' ? <TeammateCard known={known} /> : <ProfileCard person={known.person} known={known} close={() => setOpen(false)} />}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
   );
 }
 
+/**
+ * Not your friend yet (BLG-1041): the one thing to do. Add Friend (through the team you share, or
+ * straight to them over the network), Asked while they haven't answered, Accept if they asked you.
+ */
+function BefriendAction({ known }: { known: Known }) {
+  const { client } = useBeluga();
+  const peerId = known.kind === 'team' ? known.peerId : known.person.peerId;
+  const name = known.kind === 'team' ? known.name : known.person.name;
+  const request = useApp((st) => requestWith(st.network.offers, peerId));
+  const [busy, setBusy] = useState(false);
+  if (known.kind === 'friend') return null;
+  if (request === 'theyAsked') {
+    return (
+      <Button size="small" variant="primary" icon="check" onClick={() => void answerOffer(client, peerId, name, true)}>
+        Accept
+      </Button>
+    );
+  }
+  const add = (): void => {
+    setBusy(true);
+    const ask = known.kind === 'team' ? () => client.api.team.befriend(known.projectId, peerId) : undefined;
+    void askToBeFriends(client, peerId, name, ask).finally(() => setBusy(false));
+  };
+  return (
+    <Button size="small" variant="primary" icon="plus" disabled={busy || request === 'asked'} onClick={add}>
+      {request === 'asked' ? 'Asked' : 'Add Friend'}
+    </Button>
+  );
+}
+
+/** Someone on a team you're on, known only through it: who they are, and Add Friend. */
+function TeammateCard({ known }: { known: Extract<Known, { kind: 'team' }> }) {
+  return (
+    <>
+      <div className={p.head}>
+        <ZoomAvatar name={known.name} id={known.peerId} size={56} />
+        <div className={p.who}>
+          <div className={p.name}>{known.name}</div>
+          <div className={p.tags}>
+            <Tag tone="muted">{knownTag(known)}</Tag>
+          </div>
+          <div className={p.line}>They get a friend request and can accept or decline it.</div>
+        </div>
+      </div>
+      <div className={p.actions}>
+        <BefriendAction known={known} />
+      </div>
+    </>
+  );
+}
+
 /** Someone on the network as a card: picture (click to see it large), status, their note, trust. */
-function ProfileCard({ person, friend, close }: { person: PersonView; friend: boolean; close: () => void }) {
+function ProfileCard({ person, known, close }: { person: PersonView; known: Known; close: () => void }) {
+  const friend = known.kind === 'friend';
   const { client } = useBeluga();
   const trust = useApp((st) => trustOf(st, person.peerId));
   // Their plans, as their card told you: only when they share them with you (BLG-597).
@@ -92,7 +135,9 @@ function ProfileCard({ person, friend, close }: { person: PersonView; friend: bo
         <ZoomAvatar name={person.name} id={person.peerId} size={56} />
         <div className={p.who}>
           <div className={p.name}>{person.name}</div>
-          <div className={p.tags}>{friend ? <Tag tone="accent">Friend</Tag> : <Tag tone="muted">In your group</Tag>}</div>
+          <div className={p.tags}>
+            <Tag tone={friend ? 'accent' : 'muted'}>{knownTag(known)}</Tag>
+          </div>
           <div className={cx(p.line, p.presence)}>
             <PresenceDot state={state} size={8} />
             {presenceLine(person)}
@@ -100,6 +145,11 @@ function ProfileCard({ person, friend, close }: { person: PersonView; friend: bo
           {person.beluga || person.update ? <div className={p.line}>Beluga {belugaLine(person)}</div> : null}
         </div>
       </div>
+      {!friend ? (
+        <div className={p.actions}>
+          <BefriendAction known={known} />
+        </div>
+      ) : null}
       {friend ? (
         <div className={p.actions}>
           <Action

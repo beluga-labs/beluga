@@ -7,6 +7,7 @@ import { findTextTables, looksLikeTable, readTextTable } from '../shared/render/
 import { displayMathAt, normalizeMathDelimiters } from '../shared/render/math.js';
 import { richFence } from '../shared/render/rich-fence.js';
 import type { ProseView, ToolKind } from './protocol.js';
+import { YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * What of Claude's words go to the phone: everything but code. Fenced blocks (``` or ~~~, any
@@ -33,7 +34,7 @@ export function blockKind(lang: string): 'view' | 'graph' | 'tasks' | undefined 
  * src/core/attachment-share.ts ATTACHMENT_SCHEME): the phone can't open that link, so only its
  * words stay ("📎 image 1 (png, 6K)"). Kept here, not imported, so this file stays runtime-free.
  */
-const ATTACHMENT_LINK = /\[([^\]\n]*)\]\((?:klaud|beluga)-attachment:[^)\s]*\)/g;
+const ATTACHMENT_LINK = /!?\[([^\]\n]*)\]\((?:klaud|beluga)-attachment:[^)\s]*\)/g;
 
 /** Fences whose body may be a table Claude wrote as text (not a language: plain text, a table, Markdown). */
 const TEXT_FENCE = /^(|text|txt|plain|plaintext|table|md|markdown|console|output)$/;
@@ -118,7 +119,7 @@ export function stripCode(markdown: string): ProseView {
     if (lang === PREVIEW_FENCE) {
       const ref = parsePreviewRef(lines.slice(i + 1, i + 1 + n).join('\n'));
       // Its newest picture where the Mac drew one (views.ts withPictures), else these words.
-      out.push(ref ? `![A live preview of ${previewTitle(ref)}, on your Mac](${STILL_SCHEME}${stillName(ref.target)})` : '_A live preview, on your Mac._');
+      out.push(ref ? `![A live preview of ${previewTitle(ref)}, on ${YOUR_COMPUTER}](${STILL_SCHEME}${stillName(ref.target)})` : `_A live preview, on ${YOUR_COMPUTER}._`);
       i = j;
       continue;
     }
@@ -241,7 +242,7 @@ export function summaryWords(step: { readonly title: string; readonly hasApp?: b
   if (!step.hasApp) return stepWords(step.title);
   const tool = step.title.trim().split(' ')[0] ?? '';
   const name = tool.replace(/^mcp__.+?__/, '').replace(/[_-]+/g, ' ').trim() || 'MCP';
-  const words = clip(`${name.charAt(0).toUpperCase()}${name.slice(1)} app, on your Mac`, 300);
+  const words = clip(`${name.charAt(0).toUpperCase()}${name.slice(1)} app, on ${YOUR_COMPUTER}`, 300);
   return w(words, words, 'tool');
 }
 

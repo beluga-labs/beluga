@@ -567,21 +567,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* One line, always: the box is as wide as its head needs (milestoneHeadWidth in plan-layout.ts); words that wrap here
+   would stand a chip on end ("Auto" one letter a line) and push the head down over its first card. */
 .msSub {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  overflow: hidden;
   font-size: 11.5px;
+  white-space: nowrap;
 }
 .msState {
+  flex: none;
   color: var(--tone, var(--text-3));
   font-weight: 500;
 }
 .msCount {
+  flex: none;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 .msAuto {
+  flex: none;
   padding: 0 6px;
   border-radius: 8px;
   font-size: 10.5px;
@@ -737,6 +745,26 @@
 }
 .forYou {
   color: var(--text-2);
+}
+/* The agent and model on a plan's task card (TaskAgentChip.tsx). */
+.taskAgent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 0;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskAgent > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskAgent[data-ran='no'] {
+  opacity: 0.7;
 }
 .markChip {
   padding: 0 6px;
@@ -1127,6 +1155,13 @@
   gap: 10px;
   padding: 0 8px 0 4px;
   border-radius: 8px;
+  container-type: inline-size;
+}
+/* A narrow row (the outline in two columns): the agent's mark alone, its name in the tooltip, so the task's title keeps its room. */
+@container (max-width: 560px) {
+  .oTaskMeta .taskAgent > span {
+    display: none;
+  }
 }
 .oTask:hover {
   background: var(--bg-hover);
@@ -2252,4 +2287,98 @@ textarea.goalBox {
   .verifyNow {
     animation: none;
   }
+}
+
+/* Who plans, builds and checks (BLG-982): one sentence, its agents the pickers in it. */
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+}
+.rolePart {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rolesWords {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.rolesSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.rolesSwitch:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.rolesSwitch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+/* Full Autopilot under the run modes (BLG-981): only with Autopilot picked. */
+.fullAuto {
+  margin: -2px 0 10px;
+}
+
+/* A phone (BLG-8): the plan fills the screen; its chat covers it while open (its × brings the plan back). */
+@media (max-width: 700px) {
+  .split.splitChat {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .chatSide {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    background: var(--bg);
+  }
+  .chatEdge {
+    display: none;
+  }
+  .pageHead {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px 10px;
+  }
+  .headMain {
+    flex: 1 1 100%;
+  }
+  .headActions {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+}
+
+/* The project a task runs in, on a plan across projects (BLG-1185). */
+.projectChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 120px;
+  height: 17px;
+  padding: 0 6px 0 3px;
+  border-radius: 9px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--bg-hover);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.projectChip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

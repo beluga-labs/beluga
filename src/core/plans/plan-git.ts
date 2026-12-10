@@ -1,5 +1,8 @@
-import type { CombineResult, MergeResult } from '../../workspaces/git.js';
-import { createPr, explainMergeError, findPr, hasGh, mergePr, pushForPr } from '../../workspaces/pr.js';
+import { type CombineResult, type MergeResult, gitTalk, isAncestor, tryGit } from '../../workspaces/git.js';
+import { linkFromPush, mergeRequestPage } from '../../workspaces/forge-link.js';
+import { cnbRepoOf } from '../../workspaces/cnb.js';
+import { originRepo } from '../../workspaces/github.js';
+import { createPr, explainMergeError, findPr, hasGh, mergePr, prStep, pushForPr } from '../../workspaces/pr.js';
 import type { PlanPr } from './model.js';
 import type { WorkspaceController } from '../workspace-controller.js';
 
@@ -26,15 +29,59 @@ export interface PlanGit {
   push(projectId: string, branch: string): Promise<void>;
   /** Merge it now, or (auto) once its checks and reviews pass. Throws gh's error. */
   mergePr(projectId: string, number: number, opts?: { readonly auto?: boolean }): Promise<void>;
+  /** Mark a draft pull request ready for review (gh pr ready), so it can merge. Throws gh's error. */
+  markReady?(projectId: string, number: number): Promise<void>;
   /** Merge the branch into the project's main folder (on main). */
   mergeLocal(projectId: string, branch: string): Promise<MergeResult>;
+  /** Of `branches`, those that are there and not in `into`: work a milestone would pass without. */
+  notIn?(projectId: string, into: string, branches: readonly string[]): Promise<string[]>;
+  /** Of `branches`, those with no branch of that name here (deleted outside Beluga): nothing of them to merge. */
+  gone?(projectId: string, branches: readonly string[]): Promise<string[]>;
+  /**
+   * Where origin isn't GitHub (cnb.cool, GitLab, Gitee, a company server): the plan's branch pushed to
+   * it, with where to open its merge request. Undefined: nothing to push to (no origin, or GitHub,
+   * whose pull request pushes it). Throws git's no.
+   */
+  publish?(projectId: string, branch: string): Promise<{ readonly url?: string } | undefined>;
+  /** Where origin isn't GitHub: main pushed to it after the plan merged into main here → its name (undefined: nothing to push to). */
+  pushMain?(projectId: string): Promise<string | undefined>;
 }
 
 export function planGitOf(controller: WorkspaceController): PlanGit {
   const m = controller.manager;
   const root = (projectId: string): string => m.repoProject(projectId).root;
+  /** origin's address where it isn't GitHub (undefined: none, or GitHub). */
+  const otherOrigin = async (at: string): Promise<string | undefined> => (originRepo(at) || cnbRepoOf(at) ? undefined : (await tryGit(at, ['remote', 'get-url', 'origin']))?.trim() || undefined);
   return {
     ensureBranch: (projectId, branch) => m.planBranch(projectId, branch),
+    notIn: async (projectId, into, branches) => {
+      const at = root(projectId);
+      const out: string[] = [];
+      for (const b of branches) if ((await tryGit(at, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`])) && !(await isAncestor(at, b, into))) out.push(b);
+      return out;
+    },
+    gone: async (projectId, branches) => {
+      const at = root(projectId);
+      const out: string[] = [];
+      for (const b of branches) if (!(await tryGit(at, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]))) out.push(b);
+      return out;
+    },
+    publish: async (projectId, branch) => {
+      const at = root(projectId);
+      const origin = await otherOrigin(at);
+      if (!origin) return undefined;
+      const { said } = await gitTalk(at, ['push', '-u', 'origin', `${branch}:${branch}`]);
+      const url = linkFromPush(said) ?? mergeRequestPage(origin, branch, await m.defaultBranchName(projectId));
+      return url ? { url } : {};
+    },
+    pushMain: async (projectId) => {
+      const at = root(projectId);
+      if (!(await otherOrigin(at))) return undefined;
+      const main = await m.defaultBranchName(projectId);
+      if (main === 'HEAD') return undefined;
+      await gitTalk(at, ['push', 'origin', `${main}:${main}`]);
+      return main;
+    },
     mergeInto: (projectId, into, branches) => m.mergeIntoPlan(projectId, into, branches),
     mainRef: (projectId) => m.latestBase(projectId),
     inMain: (projectId, branch) => m.inDefaultBranch(projectId, branch),
@@ -45,14 +92,25 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
       if (branch) await m.dropBranch(projectId, branch, into).catch(() => undefined);
     },
     findPr: (projectId, branch) => findPr(root(projectId), branch),
-    openPr: async (projectId, branch, title, body) => createPr(root(projectId), { base: await m.defaultBranchName(projectId), head: branch, title, body }),
+    openPr: async (projectId, branch, title, body) => {
+      // No GitHub origin (none, or Plastic): the plan merges into main here.
+      if (!originRepo(root(projectId)) && !cnbRepoOf(root(projectId))) throw new Error('This project isn’t on GitHub: merge the plan into main here instead');
+      return createPr(root(projectId), { base: await m.defaultBranchName(projectId), head: branch, title, body });
+    },
     // A merge commit, keeping each milestone's merges.
     push: async (projectId, branch) => void (await pushForPr(root(projectId), branch)),
     mergePr: async (projectId, number, opts) => {
-      if (!(await hasGh())) throw new Error('Merging on GitHub needs the GitHub CLI (gh), signed in');
+      const cnb = Boolean(cnbRepoOf(root(projectId)));
+      if (!cnb && !(await hasGh())) throw new Error('Merging on GitHub needs the GitHub CLI (gh), signed in');
       // GitHub's no, in plain words (a review is required, it conflicts…).
       await mergePr(root(projectId), number, { method: 'merge', ...(opts?.auto ? { auto: true } : {}) }).catch((err: unknown) => {
-        throw new Error(explainMergeError(err instanceof Error ? err.message : String(err), 'merge').message);
+        throw new Error(cnb ? (err instanceof Error ? err.message : String(err)) : explainMergeError(err instanceof Error ? err.message : String(err), 'merge').message);
+      });
+    },
+    markReady: async (projectId, number) => {
+      if (!(await hasGh())) throw new Error('Marking it ready on GitHub needs the GitHub CLI (gh), signed in');
+      await prStep(root(projectId), number, 'ready').catch((err: unknown) => {
+        throw new Error(`GitHub didn’t mark #${number} ready for review: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`);
       });
     },
     mergeLocal: (projectId, branch) => m.mergeBranchIntoMain(projectId, branch),

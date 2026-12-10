@@ -10,6 +10,7 @@ import { filterIssues, isOpen } from '../board/model.js';
 import { describeList } from '../board/prompt.js';
 import { planTitle } from '../plans/model.js';
 import { dueNow, nextRunAt } from './clock.js';
+import { delayWords, failedOnNetwork, retryDelay, WAKE_SETTLE_MS } from './retry.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
 import { type Dashboard, type MetricRef, OUTPUT_STEP_KINDS, type StepRef, TILE_INFO, dashboardSentinels, layoutTiles, outputFormat, outputSteps } from './dashboard-model.js';
@@ -81,7 +82,7 @@ import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
 import { dashboardAskBrief, describeSentinels, sentinelAskBrief, sentinelChatBrief, sentinelMaterial, sentinelNote } from './prompt.js';
 import { RECIPES } from './recipes.js';
-import { type ActiveRun, CHAT_SCHEDULES_OFF, OUTPUT_KEPT, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, SentinelRunner, type YourAnswer, mergePinned, runSentinelShell } from './runner.js';
+import { type ActiveRun, NO_CHAT_WAKE, OUTPUT_KEPT, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, SentinelRunner, type YourAnswer, mergePinned, runSentinelShell } from './runner.js';
 import { MetricUnitSchema, StepInputSchema, pastOnce } from './schema.js';
 import { withThisChat } from './wake.js';
 import type { ToolDraft, ToolPatch, ToolStep } from './tool-draft.js';
@@ -116,6 +117,8 @@ export interface SentinelsDeps {
   readonly tickMs?: number;
   /** The first look after start (10 s). */
   readonly firstTickMs?: number;
+  /** After the Mac wakes, due runs wait this long for the network (WAKE_SETTLE_MS; tests: 0). */
+  readonly wakeSettleMs?: number;
   readonly saveDelayMs?: number;
   /** How long a cancelled Claude request may take to end before its worktree is looked at (10 s). */
   readonly cancelGraceMs?: number;
@@ -190,6 +193,10 @@ export class Sentinels {
   private readonly waiters: Array<() => void> = [];
   private readonly offs: Array<() => void> = [];
   private lastTick: number | undefined;
+  /** When the tick last saw the Mac wake: due runs wait WAKE_SETTLE_MS from here for the network. */
+  private wokeAt: number | undefined;
+  /** Scheduled runs that failed on the network, by sentinel: the try it's on, and when the next starts. */
+  private readonly retries = new Map<string, { readonly attempt: number; readonly at?: number }>();
   private closed = false;
   /** Events that came while a run went and another waited: the history's note of them, by sentinel. */
   private readonly extra = new Map<string, { readonly runId: string; readonly n: number }>();
@@ -371,8 +378,8 @@ export class Sentinels {
    * (one of yours) or its ref. In the order they were made.
    */
   forChat(chat: string): ChatSchedule[] {
-    // The Chat schedules experiment off: no chat has any (docs/sentinel.md §13).
-    if (!this.deps.wake?.on()) return [];
+    // Nothing can wake a chat here: no chat has any.
+    if (!this.deps.wake) return [];
     const ref = chat.includes('/') ? chat : `${this.deps.selfId()}/${chat}`;
     const nextAt: Record<string, number> = {};
     for (const s of this.items) {
@@ -451,19 +458,16 @@ export class Sentinels {
     return item;
   }
 
-  /**
-   * A sentinel that wakes a chat waits while the Chat schedules experiment is off: its trigger
-   * starts nothing and counts no failure, so turning it back on finds it as it was.
-   */
+  /** A sentinel that wakes a chat waits where nothing can wake one: its trigger starts nothing and counts no failure. */
   private chatsOff(s: Sentinel): boolean {
-    return s.steps.some((st) => st.kind === 'chat') && !this.deps.wake?.on();
+    return s.steps.some((st) => st.kind === 'chat') && !this.deps.wake;
   }
 
-  /** Wake one of your chats: refused while the experiment is off, and for a chat that is not yours alone. */
+  /** Wake one of your chats: refused where nothing can wake one, and for a chat that is not yours alone. */
   private checkChats(steps: readonly Step[]): void {
     for (const st of steps) {
       if (st.kind !== 'chat') continue;
-      if (!this.deps.wake?.on()) throw new Error(capitalFirst(CHAT_SCHEDULES_OFF));
+      if (!this.deps.wake) throw new Error(capitalFirst(NO_CHAT_WAKE));
       const refusal = st.to ? this.deps.wake.refusal(st.to) : undefined;
       if (refusal) throw new Error(capitalFirst(refusal));
     }
@@ -616,7 +620,7 @@ export class Sentinels {
   webhookUrl(ref: string): WebhookAddress {
     const s = this.need(ref);
     if (s.trigger.kind !== 'webhook') throw new Error(`“${s.name}” doesn’t start from a webhook`);
-    if (!this.triggers) return { why: 'Webhooks need the Beluga app for Mac' };
+    if (!this.triggers) return { why: 'Webhooks need the Beluga desktop app' };
     const secret = this.ensureSecret(s);
     const signing = this.signingSecrets[s.id];
     const signingSecret = signing ? { signingSecret: signing } : {};
@@ -831,15 +835,22 @@ export class Sentinels {
     const every = this.deps.tickMs || TICK_MS;
     const woke = this.lastTick !== undefined && now - this.lastTick > 3 * every;
     this.lastTick = now;
+    if (woke) this.wokeAt = now;
+    const seenAt = this.wokeAt;
+    // Just woke: Wi-Fi and DNS take a moment, so what's due waits (and isn't late for the wait).
+    const settling = seenAt !== undefined && now < seenAt + (this.deps.wakeSettleMs ?? WAKE_SETTLE_MS);
+    if (!settling) this.wokeAt = undefined;
     this.expireWaiting();
+    if (!settling) this.retryDue(now);
     for (const s of this.items) {
       if (s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s)) continue;
-      const due = dueNow(s.trigger, s.lastScheduledAt, now, this.deps.tz ? { tz: this.deps.tz } : {});
+      const due = dueNow(s.trigger, s.lastScheduledAt, now, { ...(this.deps.tz ? { tz: this.deps.tz } : {}), ...(seenAt !== undefined ? { seenAt } : {}) });
       if (due.kind === 'wait') {
         // The clock jumped: what the window says comes next is worked out again.
         if (woke) this.put(s);
         continue;
       }
+      if (settling && due.kind === 'run') continue;
       const moved: Sentinel = { ...s, lastScheduledAt: due.slot };
       this.replace(moved);
       const sentence = scheduleSentence(s.trigger);
@@ -848,11 +859,51 @@ export class Sentinels {
         continue;
       }
       try {
+        // A new slot is a fresh start: a retry still waiting for the last one is dropped.
+        this.retries.delete(s.id);
         this.start(moved.id, 'schedule', { kind: 'schedule', summary: due.late ? `${sentence} (caught up: ${THE_COMPUTER} was asleep or Beluga was closed)` : sentence });
       } catch {
         // Deleted or paused meanwhile.
       }
     }
+  }
+
+  /** Start the retries whose wait is over (a sentinel paused or deleted meanwhile drops its retry). */
+  private retryDue(now: number): void {
+    for (const [sid, r] of this.retries) {
+      if (r.at === undefined || now < r.at) continue;
+      const s = this.items.find((i) => i.id === sid);
+      if (!s || s.paused) {
+        this.retries.delete(sid);
+        continue;
+      }
+      this.retries.set(sid, { attempt: r.attempt });
+      try {
+        this.start(sid, 'schedule', { kind: 'schedule', summary: `${scheduleSentence(s.trigger)} (try ${r.attempt + 1}: the last one couldn’t reach the network)` });
+      } catch {
+        this.retries.delete(sid);
+      }
+    }
+  }
+
+  /**
+   * A scheduled run that failed on the network: another try after a wait, while tries are left.
+   * → the run as it ends (its headline says when it tries again), or undefined when it doesn't retry.
+   */
+  private retryLater(s: Sentinel, run: Run): Run | undefined {
+    if (run.by !== 'schedule') {
+      // A run by hand that worked: the waiting retry has nothing left to do.
+      if (run.state === 'done') this.retries.delete(s.id);
+      return undefined;
+    }
+    const attempt = this.retries.get(s.id)?.attempt ?? 0;
+    const wait = run.state === 'failed' && !s.paused && failedOnNetwork(run) ? retryDelay(attempt + 1) : undefined;
+    if (wait === undefined) {
+      this.retries.delete(s.id);
+      return undefined;
+    }
+    this.retries.set(s.id, { attempt: attempt + 1, at: this.now() + wait });
+    return { ...run, headline: `${run.headline} · trying again in ${delayWords(wait)}` };
   }
 
   /** Everything a run of Claude's gets: the tools (your own runs only), and the brief of a sentinel run's Claude step. */
@@ -1202,6 +1253,16 @@ export class Sentinels {
       this.folders.remove(run.id);
       return;
     }
+    // Failed on the network, with tries left: not a failure yet (no notice, no count, nothing after it starts).
+    const retrying = this.retryLater(s, run);
+    if (retrying) {
+      this.record(retrying);
+      this.extra.delete(sid);
+      this.tidyChats(s);
+      this.prune();
+      this.startQueued(sid);
+      return;
+    }
     this.record(run);
     const failures = run.state === 'failed' ? s.failures + 1 : run.state === 'done' || run.state === 'skipped' ? 0 : s.failures;
     const pausing = run.state === 'failed' && s.limits.pauseAfter > 0 && failures >= s.limits.pauseAfter && !s.paused;
@@ -1212,6 +1273,11 @@ export class Sentinels {
     this.extra.delete(sid);
     this.tidyChats(next);
     this.prune();
+    this.startQueued(sid);
+  }
+
+  /** The run that waited for this sentinel's run to end, started (or skipped when it's paused now). */
+  private startQueued(sid: string): void {
     const waiting = this.active.has(sid) ? undefined : this.queued.get(sid);
     if (waiting) {
       this.queued.delete(sid);

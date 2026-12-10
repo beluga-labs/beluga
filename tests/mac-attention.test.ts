@@ -5,7 +5,7 @@ import type { Notice } from '../src/core/work-store.js';
 import type { ChatTriage } from '../src/core/triage/model.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { CATEGORY_TITLES, SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, nextActive, settledWords, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, tally, tallyTip, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
+import { CATEGORY_TITLES, SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, inboxOffersNewChat, nextActive, settledWords, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, tally, tallyTip, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
 
 /** The sidebar's unread and needs-you marks (packages/mac/src/layout/attention-model.ts), and the core's unread counts behind them. */
 
@@ -47,6 +47,17 @@ describe('the core counts what you missed', () => {
     expect(s.unread['ws:auth']).toBeUndefined();
     s = apply(base(), view('auth'), run('started'), overview, run('done'), run('done'));
     expect(s.unread['ws:auth']).toBe(1);
+  });
+
+  it("doesn't count your own first message, nor the run it starts, in a new worktree you left", () => {
+    let s = apply(base(), overview, { type: 'chat', id: 'c1', from: 'me', text: 'Add auth', ts: 1, byAgent: false, channel: 'ws:auth' }, run('queued'), run('started'));
+    expect(s.unread['ws:auth']).toBeUndefined();
+    // Its answer is news.
+    s = apply(s, run('done'));
+    expect(s.unread['ws:auth']).toBe(1);
+    // A friend's message, or your agent posting, still counts.
+    s = apply(base(), overview, { type: 'chat', id: 'c2', from: 'bob', text: 'hi', ts: 2, byAgent: false, channel: 'ws:auth' }, { type: 'chat', id: 'c3', from: 'me', text: 'on it', ts: 3, byAgent: true, channel: 'ws:auth' });
+    expect(s.unread['ws:auth']).toBe(2);
   });
 
   it('counts a Claude Code session in one of your worktrees ending its turn', () => {
@@ -266,6 +277,17 @@ describe('the sidebar categories', () => {
     const news = categoriesOf(s).active.filter((e) => e.kind === 'dm' || e.kind === 'group');
     expect(names(news)).toEqual(['bob', 'crew']);
     expect(news.map((e) => e.key)).toEqual([undefined, undefined]);
+  });
+
+  it('the Inbox offers a new chat while none of yours outside a project is in it, whatever else is', () => {
+    expect(inboxOffersNewChat(categoriesOf(on()).active)).toBe(false);
+    // Your chat settled: worktrees and a friend's message are left, and the way to start one shows.
+    const friend = { peerId: 'b'.repeat(32), name: 'bob', online: true, presence: { state: 'online' as const }, addedAt: 0, unread: 2, last: { id: 'm', from: 'b', name: 'bob', text: 'yo', ts: 99, mine: false } };
+    const settled = apply(on(), triage('ws:q', { settled: { at: 1, why: 'you' } }));
+    const s = { ...settled, network: { ...settled.network, enabled: true, friends: [friend] } } as unknown as AppState;
+    expect(names(categoriesOf(s).active)).toContain('bob');
+    expect(inboxOffersNewChat(categoriesOf(s).active)).toBe(true);
+    expect(inboxOffersNewChat([])).toBe(true);
   });
 
   it('sorts Snoozed by soonest wake and Settled by newest', () => {

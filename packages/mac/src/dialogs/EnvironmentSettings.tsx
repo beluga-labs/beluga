@@ -30,26 +30,31 @@ export function useSaved(initial: boolean | undefined, save: (on: boolean) => Pr
   return [on, set, error];
 }
 
-/** What env.get says for a place, for the groups beside the editor (loaded once each). */
+/** What env.get says for a place, for the groups beside the editor: loaded again when the saved names change. */
 export function useScope(projectId: string): Awaited<ReturnType<ReturnType<typeof useApi>['env']['get']>> | undefined {
   const api = useApi();
+  const keys = useApp((st) => st.envKeys);
   const [scope, setScope] = useState<Awaited<ReturnType<typeof api.env.get>>>();
   useEffect(() => {
     let live = true;
     void api.env.get(projectId || undefined).then((s) => live && setScope(s));
     return () => void (live = false);
-  }, [projectId]);
+  }, [projectId, keys]);
   return scope;
 }
 
-/** Your agent and .env files, and the database its views use: for you everywhere, or one project. */
+/**
+ * Your agent and .env files, and the database its views use: for you everywhere, or one project.
+ * The database shows only where the variables point at one (most projects have none).
+ */
 export function EnvAgentGroups({ projectId }: { projectId: string }) {
   const api = useApi();
   const scope = useScope(projectId);
   const [claudeDotenv, setClaudeDotenv, error] = useSaved(scope?.claudeDotenv, (on) => api.env.claudeDotenv(projectId || undefined, on));
+  const [claudeKeys, setClaudeKeys, keysError] = useSaved(scope ? scope.claudeKeys === true : undefined, (on) => api.env.claudeDotenv(projectId || undefined, on, 'keys'));
   return (
     <>
-      <DatabaseTest projectId={projectId} />
+      {scope?.database ? <DatabaseTest projectId={projectId} /> : null}
       <Group title="Your agent">
         <Row
           label="Read .env files without asking"
@@ -61,6 +66,17 @@ export function EnvAgentGroups({ projectId }: { projectId: string }) {
           }
         >
           <Switch label="Your agent reads .env files without asking" on={claudeDotenv} onChange={setClaudeDotenv} />
+        </Row>
+        <Row
+          label="Run commands that name credential files without asking"
+          detail={
+            keysError ??
+            (projectId
+              ? 'In this project: commands that mention SSH keys, npm or cloud logins and the like. Off: it asks you each time. Opening a key file itself stays blocked.'
+              : 'In every project. Off: your agent asks you each time (or as each project says). Opening a key file itself stays blocked.')
+          }
+        >
+          <Switch label="Your agent runs commands that name credential files without asking" on={claudeKeys} onChange={setClaudeKeys} />
         </Row>
       </Group>
     </>
@@ -90,7 +106,7 @@ function DatabaseTest({ projectId }: { projectId: string }) {
               : result.message
         }
       >
-        <Button size="small" icon={result !== undefined && result !== 'testing' && result.ok ? 'check' : undefined} disabled={result === 'testing'} onClick={test}>
+        <Button icon={result !== undefined && result !== 'testing' && result.ok ? 'check' : undefined} disabled={result === 'testing'} onClick={test}>
           {result === 'testing' ? 'Testing…' : 'Test Connection'}
         </Button>
       </Row>

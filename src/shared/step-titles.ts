@@ -77,6 +77,8 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       const ask = firstLine(str(input.ask) || str(input.prompt), 64);
       return both(`Asked ${possessive(who)} agent${ask ? `: ${ask}` : ''}`, `Asking ${possessive(who)} agent${ask ? `: ${ask}` : ''}`, person ? { person } : {});
     }
+    case 'message_person':
+      return both(`Messaged ${who}`, `Messaging ${who}`, person ? { person } : {});
     case 'wait_for':
       return both('Heard back', 'Waiting for an answer', { wait: true, ...(str(input.task) ? { task: str(input.task) } : {}) });
     case 'check':
@@ -88,12 +90,12 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
     case 'run_on':
     case 'run_on_peer': {
       const cmd = clip(str(input.command), 56);
-      return both(`Ran on ${possessive(who)} Mac${cmd ? `: ${cmd}` : ''}`, `Running on ${possessive(who)} Mac${cmd ? `: ${cmd}` : ''}`, person ? { person } : {});
+      return both(`Ran on ${possessive(who)} computer${cmd ? `: ${cmd}` : ''}`, `Running on ${possessive(who)} computer${cmd ? `: ${cmd}` : ''}`, person ? { person } : {});
     }
     case 'get_file':
     case 'get_peer_file': {
       const file = base(str(input.path)) || 'a file';
-      return both(`Got ${file} from ${possessive(who)} Mac`, `Getting ${file} from ${possessive(who)} Mac`, person ? { person } : {});
+      return both(`Got ${file} from ${possessive(who)} computer`, `Getting ${file} from ${possessive(who)} computer`, person ? { person } : {});
     }
     case 'send_file':
       return both(`Sent ${base(str(input.path)) || 'a file'} to ${who}`, `Sending ${base(str(input.path)) || 'a file'} to ${who}`, person ? { person } : {});
@@ -102,13 +104,18 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
     case 'list_peer_files':
       return both(`Looked at ${possessive(who)} files`, `Looking at ${possessive(who)} files`, person ? { person } : {});
     case 'read_peer_file':
-      return both(`Read ${base(str(input.path))} on ${possessive(who)} Mac`, `Reading ${base(str(input.path))} on ${possessive(who)} Mac`, person ? { person } : {});
+      return both(`Read ${base(str(input.path))} on ${possessive(who)} computer`, `Reading ${base(str(input.path))} on ${possessive(who)} computer`, person ? { person } : {});
     case 'send_chat':
-      return same(`Posted in the chat${str(input.text) ? `: ${firstLine(str(input.text), 60)}` : ''}`);
+      return same(`Posted in the chat${str(input.text ?? input.message) ? `: ${firstLine(str(input.text ?? input.message), 60)}` : ''}`);
     case 'write_report':
       return both(`Wrote the report${str(input.title) ? ` “${clip(str(input.title), 60)}”` : ''}`, 'Writing a report');
     case 'continue_in_worktree':
       return both('Moved this to a new worktree', 'Moving this to a new worktree');
+    // Beluga's, before the agent starts (core/before-run.ts): the worktree you wrote in, being made.
+    case 'make_worktree': {
+      const named = str(input.name) ? ` ${clip(str(input.name), 60)}` : '';
+      return both(`Made the worktree${named}`, `Making the worktree${named}`);
+    }
     case 'screenshot':
       return both(str(input.app) ? `Looked at ${str(input.app)}` : 'Took a screenshot', 'Taking a screenshot');
     case 'device_info':
@@ -222,6 +229,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
   WebSearch: 'query',
   ask_person: 'person',
   ask_agent: 'peer',
+  message_person: 'person',
   run_on: 'command',
   run_on_peer: 'command',
   get_file: 'path',
@@ -231,6 +239,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
   wait_for: 'task',
   check: 'task',
   cancel: 'task',
+  make_worktree: 'name',
   write_report: 'title',
 };
 

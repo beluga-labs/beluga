@@ -4,6 +4,8 @@ import type { PeerSummary, RoomBridge } from '../agent/types.js';
 import type { GatewayBridge } from '../agent/gateway-tools.js';
 import type { TaskView } from './gateway/model.js';
 import { gatewayOf, needGateway } from './gateway/registry.js';
+import { networkOf } from './network.js';
+import { agentMessage, findFriend } from './agent-message.js';
 import { GRANT_INFO, externalRequester } from './trust.js';
 import type { MessageVia, PeerInfo } from '../protocol.js';
 import type { Session } from './session.js';
@@ -92,7 +94,7 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
     return via ? { via, viaFull: session.host.externalLevel(externalRequester(via.id)) === 'full' } : {};
   };
   const told = (t: TaskView): string => {
-    const target = t.kind === 'ask' ? `${t.peerName}'s agent` : `${t.peerName}'s Mac`;
+    const target = t.kind === 'ask' ? `${t.peerName}'s agent` : `${t.peerName}'s computer`;
     const next = `Call wait_for with task "${t.id}" to wait for the answer, or end your turn saying you asked: the answer comes back into this conversation when it arrives.`;
     if (t.state === 'confirm') return `Task ${t.id}: your user is asked first ("Ask ${target}?"), because they haven't marked ${t.peerName} as trusted. ${next} (wait_for waits through their answer too.)`;
     const offline = t.steps.some((s) => s.includes('offline')) ? ` ${t.peerName} is offline right now; it goes out when they're back.` : '';
@@ -132,6 +134,23 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
           ...viaHere(),
         }),
       ),
+    messagePerson: (input) => {
+      const state = session.store.getState();
+      const friend = findFriend(input.person, state.network.friends);
+      const inRoom = state.peers.some((p) => p.peerId !== session.selfId && p.name.toLowerCase() === input.person.trim().replace(/^@/, '').toLowerCase());
+      if (!friend) {
+        throw new Error(
+          inRoom
+            ? `${input.person} is in this room but is not your friend on the Beluga network, so a direct message can't reach them. Use send_chat to write to them here.`
+            : `No friend called "${input.person}". Call who_can to see your friends, or ask your user to add them as a friend in Beluga.`,
+        );
+      }
+      const me = state.self?.name ?? state.network.self?.name ?? 'Your friend';
+      networkOf(session).sendDm(friend.peerId, agentMessage(me, input.text));
+      session.store.dispatch({ type: 'system', text: `Sent ${friend.name} a direct message.`, level: 'info', channel: conversation() });
+      const online = friend.online === false ? ` ${friend.name} is offline: they get it when they're back.` : '';
+      return `Sent to ${friend.name} as a direct message from your user, marked as written by you. It is in your user's chat with ${friend.name} in Beluga.${online} Don't post it in this chat again.`;
+    },
     answerQuestion: (task, answers) => {
       const t = gw().answer(task, answers, 'agent');
       if (t.answerDraft) return `Your user hadn't seen task ${t.id}, so they see your answer before it goes to ${t.peerName}'s agent (they can send it, change it, or let them decide). End your turn or call wait_for: the result comes back here.`;

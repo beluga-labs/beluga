@@ -2,7 +2,10 @@ import { baseName } from '@beluga/shared/os-path.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
-import { BRANCH_PREFIX_RE, EFFORTS, type LowPower } from '@beluga/shared/settings-schema.js';
+import { BRANCH_PREFIX_RE, EFFORTS, type LowPower, START_MODES } from '@beluga/shared/settings-schema.js';
+import { MODE_INFO } from '../chat/compose-mode.js';
+import { PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from '@beluga/shared/naming.js';
+import { WRITING_STYLE_INFO, WRITING_STYLES } from '@beluga/shared/writing-style.js';
 import { FETCH_EVERY_CHOICES, FETCH_EVERY_DEFAULT, fetchEveryWords } from '@beluga/shared/background-fetch.js';
 import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
 import { EFFORT_INFO, agentEntries, modelInfo, myModel, myRuntime, setMyAgent } from '../chat/ModelPicker.js';
@@ -21,18 +24,22 @@ import { themeFor } from '../lib/themes.js';
 import { useDocTheme } from '../components/markdown/use-doc-theme.js';
 import { ThemeGroups } from './ThemePicker.js';
 import { foldsForCategories } from '../layout/attention-model.js';
+import { ChromeAccessSettings } from '../gateway/ChromeAccessSettings.js';
 import { EnvironmentSettings } from './EnvironmentSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
 import { UsageLimitSettings } from './UsageLimitSettings.js';
 import { ParallelSettings } from './ParallelSettings.js';
+import { HeavyWorkSettings } from './HeavyWorkSettings.js';
 import { AgentThreadsSettings, ThreadLimitsSettings } from './AgentThreadsSettings.js';
 import { ChatLimitSettings } from './ChatLimitSettings.js';
+import { AutopilotWaitSettings } from './AutopilotWaitSettings.js';
 import { ArchiveSettledRow } from './ArchiveSettledRow.js';
 import { McpSettings } from './McpSettings.js';
 import { ExternalAgentsSettings } from './ExternalAgentsSettings.js';
 import { LaunchFlagsSettings } from './LaunchFlagsSettings.js';
 import { LocalModelsSettings } from './LocalModelsSettings.js';
+import { AcpAgentsSettings } from './AcpAgentsSettings.js';
 import { EarningsSettings } from './EarningsSettings.js';
 import { NotificationSettings } from './NotificationSettings.js';
 import { VoiceSettings } from './VoiceSettings.js';
@@ -55,6 +62,7 @@ import { MachinesSettings } from './MachinesSettings.js';
 import { AccessSettings } from '../gateway/AccessSettings.js';
 import { UpdateAboutRow, UpdateSettingsGroup } from './UpdateSettings.js';
 import { TelemetrySettingsGroup } from './TelemetrySettings.js';
+import { TracesSettings } from './TracesSettings.js';
 import { GITHUB_URL } from '../lib/support.js';
 import { openExternal } from '../lib/system.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -139,7 +147,9 @@ function General() {
   const api = useApi();
   const state = useApp((st) => st);
   const prefs = usePrefs();
-  const [name, setName] = useState(state.self?.name ?? '');
+  // Your name as you typed it (friends see it so); the room uses its handle (BLG-1229).
+  const shown = state.network.self?.name ?? state.self?.name ?? '';
+  const [name, setName] = useState(shown);
   return (
     <>
       <Group>
@@ -150,7 +160,7 @@ function General() {
               void api.session.rename(name);
             }}
           >
-            <input id="settings-name" aria-label="Your name" className={s.text} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== state.self?.name && void api.session.rename(name)} />
+            <input id="settings-name" aria-label="Your name" className={s.text} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== shown && void api.session.rename(name)} />
           </form>
         </Row>
         <PictureRow />
@@ -261,6 +271,17 @@ function Appearance() {
               <button key={a} type="button" aria-label={a === 'theme' ? `${theme.name}’s own` : a} {...(a === 'theme' ? { title: `${theme.name}’s own` } : {})} aria-pressed={prefs.accent === a} className={cx(s.swatch, prefs.accent === a && s.swatchOn)} style={{ background: a === 'system' ? 'conic-gradient(#3b82f6, #8b5cf6, #e11d48, #d97706, #059669, #3b82f6)' : ACCENTS[a] }} onClick={() => setPrefs({ accent: a })} />
             ))}
           </div>
+        </Row>
+        <Row label="Style" detail={prefs.look === 'macos' ? 'Round buttons and floating glass panes, as macOS 26 draws its apps.' : 'Softly rounded buttons, with the sidebar and panel the window’s full height.'}>
+          <Select
+            label="Style"
+            value={prefs.look}
+            onChange={(v) => setPrefs({ look: v })}
+            options={[
+              { value: 'beluga', label: 'Beluga' },
+              { value: 'macos', label: 'macOS' },
+            ]}
+          />
         </Row>
       </Group>
       <ThemeGroups />
@@ -415,16 +436,34 @@ function AgentPane() {
         <Row label="Thinking effort" detail={efforts.size < EFFORTS.length ? 'Only the levels this model takes.' : undefined}>
           <Select label="Effort" value={p.effort ?? ''} onChange={(v) => void api.session.setPrefs({ effort: (v || null) as (typeof EFFORTS)[number] | null })} options={[{ value: '', label: 'Auto', description: 'Your agent decides, case by case' }, ...effortOptions.map((e) => ({ value: e, label: EFFORT_INFO[e].label, description: EFFORT_INFO[e].detail, ...(efforts.has(e) ? {} : { disabled: true }) }))]} />
         </Row>
+        <Row label="Start new work in" detail="How every new chat and worktree starts. Pick another in the box for that one alone; a chat keeps its own mode.">
+          <Select
+            label="Start new work in"
+            value={p.startMode}
+            onChange={(v) => void api.session.setPrefs({ startMode: v })}
+            options={START_MODES.filter((m) => m !== 'tasks' || state.plans.enabled || p.startMode === 'tasks').map((m) => ({ value: m, label: MODE_INFO[m].label, description: m === 'tasks' ? `${MODE_INFO[m].hint}. A new chat plans first` : MODE_INFO[m].hint }))}
+          />
+        </Row>
+        <Row label="Writing style" detail="How your agents write their answers, summaries and reports in English. Code, quotes and other languages stay as they are, and your own instructions win.">
+          <Select
+            label="Writing style"
+            value={p.writingStyle}
+            onChange={(v) => void api.session.setPrefs({ writingStyle: v })}
+            options={WRITING_STYLES.map((s) => ({ value: s, label: WRITING_STYLE_INFO[s].label, description: WRITING_STYLE_INFO[s].description }))}
+          />
+        </Row>
         <Row label="Ask before running commands" detail="Your own agent. Secrets stay blocked either way.">
           <Switch label="Self approval" on={p.selfApproval === 'ask'} onChange={(v) => void api.session.setPrefs({ selfApproval: v ? 'ask' : 'never' })} />
         </Row>
       </Group>
+      <AutopilotWaitSettings />
       <AgentsGroup mine={runtime} />
       <LaunchFlagsSettings />
       <McpSettings />
       <div id={LOCAL_MODELS_ID}>
         <LocalModelsSettings />
       </div>
+      <AcpAgentsSettings />
       <Group title="In the chat">
         <Row label="Sub-agents">
           <Select
@@ -442,6 +481,7 @@ function AgentPane() {
       <ContextSettings />
       <UsageLimitSettings />
       <ParallelSettings />
+      <HeavyWorkSettings />
       <ChatLimitSettings />
       {p.agentThreads ? <ThreadLimitsSettings /> : null}
       <Group title="Scratch folder">
@@ -508,7 +548,7 @@ function BranchPrefixRow() {
     if (ok && value !== saved) void api.session.setPrefs({ branchPrefix: value });
   };
   return (
-    <Row label="Branch prefix" detail={ok ? `New worktrees get branches like ${value}fix-login. Leave it empty for no prefix.` : 'Use letters, digits and . _ - / only.'}>
+    <Row label="Branch prefix" detail={ok ? `New worktrees get branches like ${value}fix-login. Leave it empty for no prefix. A project can have its own in Project Settings.` : 'Use letters, digits and . _ - / only.'}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -516,6 +556,54 @@ function BranchPrefixRow() {
         }}
       >
         <input aria-label="Branch prefix" className={s.text} value={value} placeholder="none" spellCheck={false} onChange={(e) => setValue(e.target.value.trim())} onBlur={save} />
+      </form>
+    </Row>
+  );
+}
+
+/** How new worktrees are named from their first message, in your words (BLG-1230): saved when you leave the field; empty: no rule. */
+function WorktreeNameRow() {
+  const api = useApi();
+  const saved = useApp((st) => st.prefs.worktreeNameRule) ?? '';
+  const [value, setValue] = useState(saved);
+  useEffect(() => setValue(saved), [saved]);
+  const save = (): void => {
+    const next = value.trim().slice(0, WORKTREE_NAME_RULE_MAX);
+    if (next !== saved) void api.session.setPrefs({ worktreeNameRule: next || null });
+  };
+  return (
+    <Row label="Worktree names" detail="A rule your agent follows when it names a new worktree from your message, for example “Start with fix, feat or chore”. The branch takes the same name, after the prefix. A project can have its own in Project Settings.">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input aria-label="Worktree names" className={s.text} value={value} maxLength={WORKTREE_NAME_RULE_MAX} placeholder="No rule" spellCheck={false} onChange={(e) => setValue(e.target.value)} onBlur={save} />
+      </form>
+    </Row>
+  );
+}
+
+/** How your agent titles pull requests, in your words (BLG-1033): saved when you leave the field; empty: no rule. */
+function PrTitleRow() {
+  const api = useApi();
+  const saved = useApp((st) => st.prefs.prTitleRule) ?? '';
+  const [value, setValue] = useState(saved);
+  useEffect(() => setValue(saved), [saved]);
+  const save = (): void => {
+    const next = value.trim().slice(0, PR_TITLE_RULE_MAX);
+    if (next !== saved) void api.session.setPrefs({ prTitleRule: next || null });
+  };
+  return (
+    <Row label="Pull request titles" detail="A rule your agent follows when it titles a pull request, for example “Conventional commits: feat(scope): summary”. A project can have its own in Project Settings.">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input aria-label="Pull request titles" className={s.text} value={value} maxLength={PR_TITLE_RULE_MAX} placeholder="No rule" spellCheck={false} onChange={(e) => setValue(e.target.value)} onBlur={save} />
       </form>
     </Row>
   );
@@ -549,7 +637,12 @@ function Workspaces() {
           <Switch label="Auto setup" on={p.autoSetup} onChange={(v) => void api.session.setPrefs({ autoSetup: v })} />
         </Row>
         <BranchPrefixRow />
+        <WorktreeNameRow />
+        <PrTitleRow />
         <FetchEveryRow />
+        <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
+          <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
+        </Row>
         <Row label="Keep open pull requests current" detail="When your agent commits in a worktree whose pull request is open, it pushes there as its turn ends. Off: it commits here, and you push from the toolbar.">
           <Switch label="Keep open pull requests current" on={p.pushToPr} onChange={(v) => void api.session.setPrefs({ pushToPr: v })} />
         </Row>
@@ -582,6 +675,7 @@ function People() {
     <>
       <NetworkSettings />
       <AccessSettings />
+      <ChromeAccessSettings />
       {/* Trust is shown here and set on each friend's card (BLG-202). */}
       <Group title="In the room">
         {others.length ? (
@@ -687,6 +781,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   general: General,
   appearance: Appearance,
   claude: AgentPane,
+  traces: TracesSettings,
   notifications: NotificationSettings,
   workspaces: Workspaces,
   terminal: TerminalSettings,

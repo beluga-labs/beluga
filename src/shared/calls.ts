@@ -41,6 +41,25 @@ export interface CallView {
   readonly ringSince?: number;
   /** The demo's network: the others make no sound, so the window plays their side itself. */
   readonly demo?: true;
+  /**
+   * Your call nobody joined yet (BLG-1207): 'calling' until another computer says it rings there,
+   * then 'ringing'. None when nobody it rings can say so (older Beluga), or once someone joined.
+   */
+  readonly reach?: 'calling' | 'ringing';
+}
+
+/**
+ * How a call's lines may connect (BLG-1232, `calls.ice`): TURN servers with short-lived credentials
+ * when the relay is there (a line goes through it only when a direct path fails), none when not.
+ */
+export interface IceView {
+  readonly iceServers: readonly { readonly urls: readonly string[]; readonly username?: string; readonly credential?: string }[];
+  /** When the credentials stop working (ms); the window asks again before then. */
+  readonly expiresAt?: number;
+  /** A TURN relay is in `iceServers`. */
+  readonly relay: boolean;
+  /** Cloudflare WARP is on on this computer (it can keep a direct path from working). */
+  readonly vpn?: 'warp';
 }
 
 /** The calls in your conversations, by conversation id (`dm:…` / `group:…`). */
@@ -67,6 +86,11 @@ export function missedCallText(m: Pick<MissedCallView, 'name' | 'at'>, now = Dat
 
 /** How long a call rings before it counts as missed. */
 export const RING_MS = 45_000;
+/**
+ * How long a caller waits for the other computer to say it's ringing (BLG-1207). A link that reads
+ * as online can still be too slow or stuck to carry the ring: past this, the caller hears so.
+ */
+export const RING_CONFIRM_MS = 10_000;
 /** Each Mac in a call says it's still there this often… */
 export const HEARTBEAT_MS = 10_000;
 /** …and is taken out of the roster when nothing came from it for this long. */

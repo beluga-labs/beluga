@@ -199,22 +199,22 @@ export function WorktreeInfoPage({ ws, agent, origin }: { ws: Workspace; agent?:
 
         <div className={s.actions}>
           {!info?.missing && !agent ? (
-            <Button variant="primary" icon="chat" onClick={start}>
+            <Button size="small" variant="primary" icon="chat" onClick={start}>
               Start a Conversation Here
             </Button>
           ) : null}
           {!info?.missing ? (
-            <Button icon="folder" onClick={() => void showWorktreeFolder(client, ws.id)}>
+            <Button size="small" icon="folder" onClick={() => void showWorktreeFolder(client, ws.id)}>
               {machine ? revealThereLabel('folder') : openFolderLabel()}
             </Button>
           ) : null}
           {!info?.missing ? (
-            <Button icon="terminal" onClick={() => actions.run({ type: 'open_ws', id: ws.id, tab: 'terminal' })}>
+            <Button size="small" icon="terminal" onClick={() => actions.run({ type: 'open_ws', id: ws.id, tab: 'terminal' })}>
               Open in Terminal
             </Button>
           ) : null}
           <span className={s.flex} />
-          <Button variant="danger" icon="archive" onClick={() => setRemoving(true)}>
+          <Button size="small" variant="danger" icon="archive" onClick={() => setRemoving(true)}>
             Remove Worktree…
           </Button>
         </div>
@@ -237,7 +237,7 @@ export function WorktreeInfoPage({ ws, agent, origin }: { ws: Workspace; agent?:
             </Field>
             <Field label="Compared with base">{info ? `${plural(info.ahead, 'commit')} ahead · ${info.behind} behind${info.merged ? ' · all merged' : ''}` : '…'}</Field>
             <Field label="Uncommitted">{info ? (info.changed ? plural(info.changed, 'file') : 'Nothing') : '…'}</Field>
-            <Field label="Size on disk">{size !== undefined ? formatBytes(size) : 'Measuring…'}</Field>
+            <Field label="Size on disk">{size === undefined ? 'Measuring…' : ws.copy ? `${formatBytes(size)} of its own · the rest is shared with ${ws.forkedFrom ? 'the worktree it came from' : 'the main folder'}` : formatBytes(size)}</Field>
             {info?.conductor?.prTitle ? <Field label="Pull request">{info.conductor.prTitle}</Field> : null}
             {info?.creator ? (
               <Field label="Made by">

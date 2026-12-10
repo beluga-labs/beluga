@@ -7,9 +7,11 @@ import {
   CHAT_MIN,
   DEFAULT_PLAN_LAYOUT,
   FOLDED,
+  GATE,
   MILESTONE,
   PLAN_GAPS,
   TASK_CARD,
+  TASK_CARD_MAX,
   TASK_COMPACT,
   arrowHead,
   between,
@@ -23,12 +25,14 @@ import {
   labelAt,
   milestoneAnchors,
   milestoneFrame,
+  milestoneHeadWidth,
   milestoneRoute,
   placeMilestones,
   readFolds,
   readPlanLayout,
   setChatOpen,
   taskSize,
+  taskWidth,
   withFold,
 } from '../packages/mac/src/plans/plan-layout.js';
 
@@ -51,6 +55,13 @@ describe('the plan graph’s geometry', () => {
     // A longer criterion wraps (two lines at most), a narrower gate wraps sooner.
     expect(gateHeight(['x'.repeat(200)], 580)).toBe(gateHeight(['a', 'b'], 580) - 5);
     expect(gateHeight(['x'.repeat(70)], 300)).toBeGreaterThan(gateHeight(['x'.repeat(70)], 600));
+    // Guessed: a Chinese, Japanese or Korean character or a capital takes more room than a small letter.
+    expect(gateHeight(['x'.repeat(60)], 580)).toBe(gateHeight(['a'], 580));
+    for (const wide of ['通'.repeat(60), 'の'.repeat(60), '한'.repeat(60), 'W'.repeat(80)]) expect(gateHeight([wide], 580)).toBe(gateHeight(['x'.repeat(200)], 580));
+    // Measured: whether it fits on one line is the screen's call, a pixel to spare.
+    const room = 580 - 2 * GATE.padX - GATE.bullet;
+    expect(gateHeight(['fits'], 580, () => room - 1)).toBe(gateHeight(['a'], 580));
+    expect(gateHeight(['wraps'], 580, () => room)).toBe(gateHeight(['x'.repeat(200)], 580));
     // Stretched to its row's tallest: the gate stays at the foot.
     const tall = milestoneFrame(inner, ['One', 'Two'], false, f.height + 100);
     expect(tall.height).toBe(f.height + 100);
@@ -61,6 +72,47 @@ describe('the plan graph’s geometry', () => {
     expect(narrow.shiftX).toBe((MILESTONE.minWidth - 292) / 2);
   });
 
+  it('makes an open milestone as wide as its head needs: title, state, count, Auto and its agent at work, all on one line', () => {
+    const head = { title: '常驻对话框与画稿 v73 对齐', state: '进行中', count: '0/3', auto: '自动', live: { label: '正在处理 SHP-466' } };
+    const want = milestoneHeadWidth(head);
+    // More words want more room; each part counts.
+    expect(milestoneHeadWidth({ ...head, title: '短', auto: undefined })).toBeLessThan(milestoneHeadWidth({ ...head, title: '短' }));
+    expect(milestoneHeadWidth({ ...head, title: '短' })).toBeLessThan(want);
+    expect(milestoneHeadWidth({ ...head, live: undefined })).toBeLessThan(want);
+    expect(milestoneHeadWidth({ ...head, live: { label: '正在处理 SHP-466', sub: '运行测试' } })).toBeGreaterThan(want);
+    // One task column (ELK's 292) is no longer the box's width when its head wants more.
+    expect(want).toBeGreaterThan(MILESTONE.minWidth);
+    const f = milestoneFrame({ width: 292, height: 170 }, [], false, undefined, '', undefined, want);
+    expect(f.width).toBe(Math.ceil(want));
+    expect(f.shiftX).toBe(Math.max(0, Math.round((f.width - 292) / 2)));
+    expect(f.gate.width).toBe(f.width - 2 * MILESTONE.inset);
+    // A short head keeps the old width; a huge one stops at MILESTONE.maxWidth (its title ends in an ellipsis there).
+    expect(milestoneFrame({ width: 292, height: 170 }, [], false, undefined, '', undefined, 100).width).toBe(MILESTONE.minWidth);
+    expect(milestoneFrame({ width: 292, height: 170 }, [], false, undefined, '', undefined, 5000).width).toBe(MILESTONE.maxWidth);
+    expect(milestoneFrame({ width: 900, height: 170 }, [], false, undefined, '', undefined, want).width).toBe(900);
+    // Measured in the screen's font: whatever it says is what the head gets.
+    expect(milestoneHeadWidth({ title: 'A', state: 'B', count: 'C' }, () => 10)).toBeLessThan(milestoneHeadWidth({ title: 'A', state: 'B', count: 'C' }, () => 40));
+  });
+
+  it('widens a milestone’s task cards for a long agent name on one, all of them alike', () => {
+    expect(taskWidth([])).toBe(TASK_CARD.width);
+    expect(taskWidth([{ key: 'BOB-3' }])).toBe(TASK_CARD.width);
+    const long = taskWidth([{ key: 'SHP-466', agent: 'Antigravity (Gemini 4 Neon (High))', points: true, chat: true }]);
+    expect(long).toBeGreaterThan(TASK_CARD.width);
+    expect(long).toBeLessThanOrEqual(TASK_CARD_MAX);
+    // The widest card sets the milestone's width.
+    expect(taskWidth([{ key: 'BOB-3' }, { key: 'SHP-466', agent: 'Antigravity (Gemini 4 Neon (High))', points: true, chat: true }])).toBe(long);
+    expect(taskWidth([{ key: 'X', agent: 'y'.repeat(300) }])).toBe(TASK_CARD_MAX);
+    expect(taskSize('ready', long)).toEqual({ width: long, height: TASK_CARD.height });
+    expect(taskSize('done', long)).toEqual({ width: long, height: TASK_COMPACT.height });
+  });
+
+  it('counts a card’s New or Changed chip and its person mark, so its agent isn’t cut short', () => {
+    const top = { key: 'SHP-559', agent: 'Claude (Sonnet 4.6)', chat: true };
+    expect(taskWidth([{ ...top, mark: '已更改' }])).toBeGreaterThan(taskWidth([top]));
+    expect(taskWidth([{ ...top, forYou: true }])).toBeGreaterThan(taskWidth([top]));
+  });
+
   it('folds a milestone into one summary row, whatever its tasks and criteria', () => {
     const f = milestoneFrame({ width: 900, height: 400 }, ['a', 'b', 'c'], true, 700);
     expect(f).toMatchObject({ folded: true, width: FOLDED.maxWidth, height: FOLDED.height, shiftX: 0 });
@@ -68,7 +120,9 @@ describe('the plan graph’s geometry', () => {
     expect(milestoneFrame({ width: 100, height: 400 }, [], true).width).toBe(FOLDED.minWidth);
     expect(milestoneFrame({ width: 400, height: 400 }, [], true).width).toBe(400);
     // Wide enough for its title beside its counts (a long one ends in an ellipsis past FOLDED.maxWidth).
-    expect(milestoneFrame({ width: 292, height: 170 }, [], true, undefined, 'Test-mode foundations').width).toBe(Math.round(FOLDED.chrome + 21 * 7.4));
+    expect(milestoneFrame({ width: 292, height: 170 }, [], true, undefined, 'Test-mode foundations', () => 120).width).toBe(FOLDED.chrome + 120);
+    // A Chinese title of as many characters takes more room than a Latin one.
+    expect(milestoneFrame({ width: 292, height: 170 }, [], true, undefined, '测试模式基础').width).toBeGreaterThan(milestoneFrame({ width: 292, height: 170 }, [], true, undefined, 'abcdef').width);
     expect(milestoneFrame({ width: 292, height: 170 }, [], true, undefined, 'x'.repeat(80)).width).toBe(FOLDED.maxWidth);
   });
 

@@ -12,12 +12,16 @@ const PATHS = {
   chat: 'M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5A1.5 1.5 0 0 1 11.5 11H7l-3 2.5V11h.5A1.5 1.5 0 0 1 3 9.5z',
   folder: 'M2.5 4.5A1 1 0 0 1 3.5 3.5h3l1.5 1.5h4.5a1 1 0 0 1 1 1V11.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z',
   file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3',
+  /** A file of text (a long paste kept as one). */
+  fileText: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3 M6 8.5h4 M6 10.5h4',
   diff: 'M5 3v6 M2 6h6 M8.5 12.5h5.5 M11 2.5l-2 11',
   terminal: 'M2.5 3.5h11v9h-11z M4.5 6.5l2 1.5-2 1.5 M8 10h3',
   plus: 'M8 3.5v9 M3.5 8h9',
   more: 'M4 8h.01 M8 8h.01 M12 8h.01',
   chevronRight: 'M6 4l4 4-4 4',
   arrowRight: 'M2.5 8h11 M9.5 4l4 4-4 4',
+  /** Sort order: an arrow up and an arrow down, side by side. */
+  sort: 'M5 12.5v-9 M2.5 6l2.5-2.5L7.5 6 M11 3.5v9 M8.5 10l2.5 2.5 2.5-2.5',
   chevronDown: 'M4 6l4 4 4-4',
   chevronUp: 'M4 10l4-4 4 4',
   sidebar: 'M2.5 3.5h11v9h-11z M6 3.5v9',
@@ -165,12 +169,34 @@ const PATHS = {
   speaker: 'M2.75 6.25h2.5L8.5 3.5v9L5.25 9.75h-2.5z M10.75 5.75a3 3 0 0 1 0 4.5 M12.5 4a5.5 5.5 0 0 1 0 8',
   // Your computers (BLG-813): a Mac mini, a server in a rack, a cloud machine, one that's always on.
   power: 'M8 2.5v5 M5 4.25a5 5 0 1 0 6 0',
+  /** A Docker container: a box seen from a corner. */
+  container: 'M8 2.5l5 2.75v5.5L8 13.5l-5-2.75v-5.5z M3 5.25L8 8l5-2.75 M8 8v5.5',
 } as const;
 
 /** Agents and model makers (BLG-497) are their makers' own logos, filled (shared/agent-marks.ts; the phone draws the same). */
 export type IconName = keyof typeof PATHS | AgentMark;
 
 const isMark = (name: IconName): name is AgentMark => name in AGENT_MARKS;
+
+/** An icon's outline, for drawing it outside the page (a native menu's row: lib/native-menu.ts). */
+export interface IconShape {
+  readonly d: string;
+  /** The side of its square grid: 16, or an agent mark's own. */
+  readonly grid: number;
+  /** A filled mark (its own colour when it has one); otherwise a 1.5 stroke. */
+  readonly filled: boolean;
+  readonly color?: string;
+  readonly evenOdd?: boolean;
+}
+
+export function iconShape(name: IconName): IconShape {
+  if (isMark(name)) {
+    const mark = AGENT_MARKS[name];
+    const grid = Number(AGENT_MARK_VIEWBOX.split(' ')[2]) || 24;
+    return { d: mark.d, grid, filled: true, ...(mark.color ? { color: mark.color } : {}), ...(mark.evenOdd ? { evenOdd: true } : {}) };
+  }
+  return { d: PATHS[name], grid: 16, filled: false };
+}
 
 export function Icon({ name, size = 16, ...rest }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
   if (isMark(name)) {

@@ -8,3 +8,29 @@
 .switch {
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
+
+/* Everything under the bar scrolls as one: your plans, then your team's, then your computers'. */
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.body > ul {
+  overflow: visible;
+}
+.noneYet {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 12px 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.noneYet > span {
+  flex: 1;
+}

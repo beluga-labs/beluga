@@ -1,5 +1,6 @@
 import type { AgentRef } from '../../protocol.js';
 import type { Actor, IssuePr, Priority } from '../board/model.js';
+import { knownOr } from '../../shared/known-or.js';
 
 /**
  * Plans: a goal cut into milestones, each with tasks and the criteria that say it's passed.
@@ -17,23 +18,44 @@ export type Autonomy = (typeof AUTONOMIES)[number];
  * What each autonomy is called everywhere (the Mac app, Claude's prompt): `label` its name,
  * `summary` the one sentence a choice of it shows, `hint` the longer how-it-runs.
  */
-export const AUTONOMY_INFO: Readonly<Record<Autonomy, { readonly label: string; readonly summary: string; readonly hint: string }>> = {
+export const AUTONOMY_INFO: Readonly<Record<Autonomy, { readonly label: string; readonly summary: string; readonly hint: string }>> = knownOr({
   step: { label: 'Step by Step', summary: 'You start each task', hint: 'Your agent lines up what can start; you start each task' },
   gated: { label: 'Check-ins', summary: 'Runs, then waits for you at each milestone', hint: 'Tasks start by themselves; each milestone waits for you to pass it' },
   autopilot: { label: 'Autopilot', summary: 'Runs to the end, stops only if something fails', hint: 'Milestone to milestone on its own: your agent checks each one; it stops only when something fails' },
-};
+}, (v) => ({ label: v, summary: '', hint: '' }));
 
 /** When a plan runs its e2e and full test suites: once per milestone at its check, or only at the end. */
 export const TESTS_AT = ['milestone', 'end'] as const;
 export type TestsAt = (typeof TESTS_AT)[number];
 
-export const TESTS_AT_INFO: Readonly<Record<TestsAt, { readonly label: string; readonly hint: string }>> = {
+export const TESTS_AT_INFO: Readonly<Record<TestsAt, { readonly label: string; readonly hint: string }>> = knownOr({
   milestone: { label: 'Each Milestone', hint: 'Tasks run typecheck and the tests they touched; each milestone’s check runs the full suites once' },
   end: { label: 'Only at the End', hint: 'Milestone checks read the code and diffs; the full suites run once, in the final step' },
-};
+}, (v) => ({ label: v, hint: '' }));
 
 /** A new plan's autonomy. */
 export const DEFAULT_AUTONOMY: Autonomy = 'gated';
+
+/**
+ * Full Autopilot (BLG-981): Autopilot, and nothing waits for you either: a stand-in agent answers
+ * what the plan's agents would ask you (see core/autopilot). Kept beside the three autonomies, as
+ * how a plan runs, so a screen offers it as a fourth way.
+ */
+export const FULL_AUTOPILOT_INFO = { label: 'Full Autopilot', summary: 'Never waits for you: a stand-in agent answers', hint: 'Autopilot, and what your agents would ask you a stand-in agent answers, so it never waits on you' } as const;
+
+/**
+ * The parts a plan's agents play (BLG-982): who plans it (its own conversation), who builds it (its
+ * milestones and tasks) and who checks it (each milestone's check, a draft's review). One agent
+ * plays all three unless you pick another for a part.
+ */
+export const PLAN_ROLES = ['planner', 'builder', 'checker'] as const;
+export type PlanRole = (typeof PLAN_ROLES)[number];
+
+export const PLAN_ROLE_INFO: Readonly<Record<PlanRole, { readonly label: string; readonly verb: string; readonly hint: string }>> = {
+  planner: { label: 'Planner', verb: 'Planned', hint: 'Writes the plan with you, in its own conversation' },
+  builder: { label: 'Builder', verb: 'built', hint: 'Works the milestones and tasks, each in its worktree' },
+  checker: { label: 'Checker', verb: 'checked', hint: 'Checks each milestone against its criteria, and reviews drafts' },
+};
 
 /** One task of a plan, before and after it's on the board. */
 export interface PlanTask {
@@ -55,6 +77,8 @@ export interface PlanTask {
   readonly touches?: readonly string[];
   /** Who works on it: your Claude (the default) or you. */
   readonly assignee?: 'claude' | 'me';
+  /** The project it runs in (its id), when not the plan's own (BLG-1183): a plan across several projects. */
+  readonly project?: string;
   /** Yours (assignee "me"): what you're asked when it's ready, in the plan's conversation (see decisions.ts). */
   readonly decision?: PlanDecision;
   /** Its task on the board, once the plan is approved. */
@@ -193,6 +217,30 @@ export interface MilestoneAgent {
   readonly at: number;
   /** Plan task ids handed to it so far (more come when a check adds fix tasks). */
   readonly tasks: readonly string[];
+  /** Its worktrees in the plan's other projects (BLG-1184): the same agent works in them too. */
+  readonly along?: readonly MilestoneAlong[];
+}
+
+/** A milestone's worktree in another project of the plan (BLG-1184). */
+export interface MilestoneAlong {
+  readonly project: string;
+  readonly worktree: string;
+  readonly branch?: string;
+}
+
+/** How the plan's work stands in one of its projects (BLG-1184): its pull request there, and whether it reached main. */
+export interface PlanAlong {
+  readonly pr?: PlanPr;
+  readonly shipped?: PlanShipped;
+  /** Its earlier rounds' pull requests in that project (merged already): finding one again ships nothing. */
+  readonly shippedBefore?: readonly number[];
+}
+
+/** The plan's branch as last pushed to an origin that isn't GitHub. */
+export interface PlanPublished {
+  readonly at: number;
+  /** Where its merge request is opened: the page the host named while it was pushed, else a well-known host's, else the repository's. */
+  readonly url?: string;
 }
 
 /** A task that builds on several unmerged tasks: their branches are being combined into its start. */
@@ -231,8 +279,8 @@ export interface PlanPr extends IssuePr {
   readonly conflicts?: boolean;
   /** Auto-merge is on: GitHub merges it once its checks and reviews pass. */
   readonly autoMerge?: boolean;
-  /** Behind main (main needs merging in first), or blocked by main's rules. */
-  readonly mergeState?: 'behind' | 'blocked';
+  /** Behind main (main needs merging in first), blocked by main's rules, or GitHub still checking for conflicts. */
+  readonly mergeState?: 'behind' | 'blocked' | 'checking';
 }
 
 /**
@@ -271,6 +319,8 @@ export interface TaskWatch {
   readonly wokeAt?: number;
   /** It stalled again soon after a wake: it waits for you (Resume, or Open Chat). */
   readonly needsYou?: boolean;
+  /** It stopped on the answer to its own question (often "Not now"): it waits for you from the first stop, never woken (see watchdog.ts). */
+  readonly answered?: boolean;
   /** What it said last when it came to wait for you (often what it needs from you), clipped. */
   readonly said?: string;
   /** The one line it's shown with: “KLD-36 stopped, woke it at 11:13”. */
@@ -293,8 +343,9 @@ export interface PlanShipped {
  * `gate`: Claude was asked to check a milestone, `checked`: its check passed (`failed`: it didn't);
  * `merged`: a milestone's work went into the plan's branch; `autonomy`: the run mode changed.
  */
-export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'closed' | 'note' | 'problem';
+export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'closed' | 'note' | 'problem' | 'ran';
 
+/** 'ran': the project's own last step ran (beluga.json "planDone"). */
 export interface PlanEvent {
   readonly id: string;
   readonly at: number;
@@ -324,6 +375,17 @@ export interface Plan {
   readonly testsAt: TestsAt;
   /** The agent (and model) its milestones and tasks are worked on by (BLG-497); none: your default. A task's own agent beats it. */
   readonly agent?: AgentRef;
+  /** Who plans it (its own conversation), when not the builder (BLG-982). */
+  readonly planner?: AgentRef;
+  /** Who checks its milestones and reviews its drafts, when not the builder (BLG-982). */
+  readonly checker?: AgentRef;
+  /** Full Autopilot (BLG-981): it runs on Autopilot, and a stand-in agent answers what would wait on you. */
+  readonly fullAuto?: boolean;
+  /**
+   * Switched off Step by Step: the new mode holds from now on, but nothing starts by itself until you
+   * press Start (a switch changes how it runs, it never starts the plan). Gone once you start a task.
+   */
+  readonly held?: boolean;
   readonly paused: boolean;
   readonly runs: Readonly<Record<string, MilestoneRun>>;
   /** Tasks whose start is being combined from several branches (by plan task id). */
@@ -338,7 +400,19 @@ export interface Plan {
   readonly mainMerge?: PlanMainMerge;
   /** The branch's pull request into main, as last seen. */
   readonly pr?: PlanPr;
+  /** Its branch pushed to an origin that isn't GitHub (cnb.cool, GitLab…), and where its merge request is opened there. */
+  readonly published?: PlanPublished;
   readonly shipped?: PlanShipped;
+  /**
+   * A plan across projects (BLG-1184): each project's pull request and shipping, by project id (its
+   * own project too, until every one is in main; then `shipped` is set).
+   */
+  readonly along?: Readonly<Record<string, PlanAlong>>;
+  /**
+   * The pull requests of its earlier rounds to main (merged already): work merged into its branch
+   * after it reached main goes in a new one, and finding one of these again ships none of it.
+   */
+  readonly shippedBefore?: readonly number[];
   /** Plans that ran before they had a branch were caught up once (passed milestones merged into one). */
   readonly caughtUp?: boolean;
   /** Its shape on the board: an epic for the plan, one under it per milestone (see epics.ts). */
@@ -512,6 +586,32 @@ export const shownBody = (plan: Plan): PlanBody | undefined => plan.draft ?? pla
 
 export const planTitle = (plan: Plan): string => shownBody(plan)?.title || 'New plan';
 
+/** A milestone's name as an agent may write it: lower case, without quotes or brackets. */
+const milestoneWords = (s: string): string => s.toLowerCase().replace(/[“”"'‘’`[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * The milestone an agent means (plan_gate): its id or its title, exactly; else written the way
+ * checkers write it ("[id auth-api]", "auth-api: Auth API", "Milestone: Auth API"), when that
+ * names one milestone only (BLG-1029). Undefined: none, or more than one.
+ */
+export function findMilestone<M extends { readonly id: string; readonly title: string }>(milestones: readonly M[], said: string): M | undefined {
+  const words = milestoneWords(said);
+  const exact = milestones.find((m) => m.id === said || m.id.toLowerCase() === words || milestoneWords(m.title) === words);
+  if (exact) return exact;
+  const bare = words.replace(/^(?:milestone|id)\s*:?\s*/, '');
+  const named = milestones.find((m) => m.id.toLowerCase() === bare || milestoneWords(m.title) === bare);
+  if (named) return named;
+  // Its id among the words ("[id auth-api] Auth API"), else its title as whole words: when that's one milestone only.
+  const tokens = new Set(words.split(/[^\p{L}\p{N}_-]+/u).filter(Boolean));
+  const one = (hits: readonly M[]): M | undefined => (hits.length === 1 ? hits[0] : undefined);
+  const ids = milestones.filter((m) => tokens.has(m.id.toLowerCase()));
+  // "auth-api: Auth API" names auth-api, not also "auth" (a part of its id, and of its title).
+  const byId = ids.filter((m) => !ids.some((o) => o !== m && o.id.toLowerCase().split('-').includes(m.id.toLowerCase())));
+  if (byId.length) return one(byId);
+  const padded = ` ${words.replace(/[^\p{L}\p{N}_-]+/gu, ' ')} `;
+  return one(milestones.filter((m) => milestoneWords(m.title).length >= 4 && padded.includes(` ${milestoneWords(m.title).replace(/[^\p{L}\p{N}_-]+/gu, ' ')} `)));
+}
+
 /** Every task of a body, with the milestone it's in. */
 export function allTasks(body: PlanBody | undefined): Array<{ readonly task: PlanTask; readonly milestone: PlanMilestone; readonly index: number }> {
   return (body?.milestones ?? []).flatMap((milestone, index) => milestone.tasks.map((task) => ({ task, milestone, index })));
@@ -528,8 +628,21 @@ export function planTaskOfIssue(state: PlansState, issueId: string): { readonly 
   return undefined;
 }
 
-/** A milestone's own autonomy, else its plan's. */
-export const autonomyOf = (plan: Plan, milestone: PlanMilestone | undefined): Autonomy => milestone?.autonomy ?? plan.autonomy;
+/** How the plan runs as a whole: on Full Autopilot it's Autopilot, whatever was picked before. */
+export const planAutonomy = (plan: Pick<Plan, 'autonomy' | 'fullAuto'>): Autonomy => (plan.fullAuto ? 'autopilot' : plan.autonomy);
+
+/** A milestone's own autonomy, else its plan's (Full Autopilot: every milestone's Autopilot). */
+export const autonomyOf = (plan: Plan, milestone: PlanMilestone | undefined): Autonomy => (plan.fullAuto ? 'autopilot' : (milestone?.autonomy ?? plan.autonomy));
+
+/** Whether a milestone run `autonomy` starts its ready tasks by itself: never Step by Step, nor while the plan waits for your Start. */
+export const startsByItself = (plan: Pick<Plan, 'held'>, autonomy: Autonomy): boolean => autonomy !== 'step' && !plan.held;
+
+/** The agent a plan picked for a part (BLG-982): the planner and checker are the builder's unless picked. Undefined: your default. */
+export function roleAgent(plan: Pick<Plan, 'agent' | 'planner' | 'checker'>, role: PlanRole): AgentRef | undefined {
+  if (role === 'planner') return plan.planner ?? plan.agent;
+  if (role === 'checker') return plan.checker ?? plan.agent;
+  return plan.agent;
+}
 
 /**
  * The milestones a milestone waits on (ids): what it says, else the milestones its tasks' blockers
@@ -605,3 +718,9 @@ export function taskSignature(t: PlanTask): string {
 }
 
 export const isEmptyDiff = (d: PlanDiff): boolean => !d.added.length && !d.changed.length && !d.removed.length && !d.milestones;
+
+/** The projects a plan's work runs in (BLG-1184): its own first, then each other one its tasks name. */
+export function planProjects(plan: Pick<Plan, 'projectId' | 'body'>): string[] {
+  const others = allTasks(plan.body).flatMap((t) => (t.task.project && t.task.project !== plan.projectId ? [t.task.project] : []));
+  return [plan.projectId, ...[...new Set(others)].sort()];
+}

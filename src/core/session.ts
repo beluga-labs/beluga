@@ -1,3 +1,5 @@
+import { namingFor } from '../shared/naming.js';
+import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { takeYourHand } from './by-hand.js';
 import { closePreviews } from '../preview/off.js';
@@ -21,21 +23,25 @@ import { localRuntime } from '../agent/runtime/local.js';
 import { LOCAL_RUNTIME } from '../shared/local-endpoints.js';
 import type { LocalEndpoints } from './local-endpoints.js';
 import type { IncomingMessage, PeerClient } from '../net/peer-client.js';
-import { type AgentRef, Body, type BodyInput, type BodyOf, CLAUDE_AGENT, chatMessageId, defaultAgentOf, type FsEntry, MAX_TEXT, type MessageVia, type PeerInfo, type Profile } from '../protocol.js';
+import { type AgentRef, Body, type BodyInput, type BodyOf, CLAUDE_AGENT, type ClaudeAnswer, chatMessageId, defaultAgentOf, type FsEntry, MAX_TEXT, type MessageVia, type PeerInfo, type Profile } from '../protocol.js';
 import { type UsageUpdate, withUsage } from '../agent/usage.js';
 import { dialoguesOf } from './dialogues/registry.js';
 import { agentName } from '../shared/agent-label.js';
 import { parseInput, parseWorkspaceMention, workspaceMentions } from './mentions.js';
-import { networkOf } from './network.js';
-import { mentionNote, personMentions } from './person-mentions.js';
+import { networkOf, networkSwitchOf } from './network.js';
+import { displayNameOf, handleOf } from '../shared/own-name.js';
 import type { SharedWorkspace } from './collab-store.js';
 import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
 import { existsSync } from 'node:fs';
+import { gitBashToWindows } from '../shared/os-path.js';
 import { type Attention, type Location, type MyShare, type Prefs, type Store, peerName } from './store.js';
+import { resetDraftMode } from './draft-mode.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { QuestionBroker } from './questions.js';
-import { isPlanHome } from './plans/model.js';
+import { isPlanHome, planForHome } from './plans/model.js';
+import { plansOf } from './plans/registry.js';
+import type { StandInRequest } from '../agent/stand-in.js';
 import type { Conversation } from '../agent/transcript.js';
 import { slugify } from '../agent/namer.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
@@ -91,6 +97,8 @@ export interface SessionOptions {
   readonly alsoRuntimes?: readonly AgentRuntime[];
   readonly runtime?: {
     readonly runtimes: (id?: RuntimeId) => AgentRuntime | undefined;
+    /** Your ACP agents Beluga has no name for (Cursor, a Registry agent, a command of yours): the pickers list them after the fixed ones. */
+    readonly extra?: () => ReadonlyArray<{ readonly id: RuntimeId; readonly label: string }>;
     readonly agent?: RuntimeId;
     readonly options: Omit<RuntimeOptions, 'bridge'>;
   };
@@ -256,8 +264,14 @@ export class Session {
   private readonly namedAsks = new Map<string, { readonly peer: string; readonly agent: AgentRef }>();
 
   constructor(private readonly opts: SessionOptions) {
-    if (opts.workspaces) opts.workspaces.branchPrefix = () => opts.store.getState().prefs.branchPrefix;
+    // The project's naming rule (yours, else its beluga.json), else Settings' prefix (BLG-1033).
+    if (opts.workspaces) {
+      const manager = opts.workspaces;
+      manager.branchPrefix = (root) => namingFor(opts.store.getState().prefs, manager.list.find((p) => p.root === root)).branchPrefix.value;
+    }
     this.bridge = createRoomBridge(this, () => opts.agentCwd);
+    // New chats and worktrees open in Settings' mode.
+    resetDraftMode(opts.store);
     const parts = createSessionParts(this, opts);
     this.workspaces = parts.workspaces;
     this.notifier = parts.notifier;
@@ -306,7 +320,7 @@ export class Session {
     // Each runtime's turns also reach usage statistics, when you chose to send them (src/telemetry/hook.ts).
     const make = (r: AgentRuntime): AgentBackend => observeRuntime(guardedBackend(r.create({ ...rt.options, bridge: this.bridge, ownEnv: this.ownEnv }), r.capabilities), r.id);
     // Every other runtime that has plan usage reports it too (Codex's windows on the usage tab).
-    const withUsage = KNOWN_RUNTIMES.map((r) => r.id).filter((id) => id !== main.id && rt.runtimes(id)?.capabilities.hasUsage);
+    const withUsage = [...KNOWN_RUNTIMES.map((r) => r.id), ...(rt.extra?.() ?? []).map((r) => r.id)].filter((id) => id !== main.id && rt.runtimes(id)?.capabilities.hasUsage);
     return routedBackend(
       make(main),
       main.id,
@@ -344,6 +358,11 @@ export class Session {
     if (!runtime) return this.runtime?.capabilities.canSteer ?? false;
     const id = runtime === LOCAL_RUNTIME ? CLAUDE_AGENT.runtime : runtime;
     return (this.opts.runtime?.runtimes(id) ?? this.opts.alsoRuntimes?.find((r) => r.id === id))?.capabilities.canSteer ?? false;
+  }
+
+  /** The runtimes this Beluga runs beside its own (the demo's scripted Codex, OpenCode, Copilot and Antigravity). */
+  besideRuntimes(): readonly string[] {
+    return (this.opts.alsoRuntimes ?? []).map((r) => r.id);
   }
 
   /** Whether this Mac can run that agent now: its runtime is here (a local model: its endpoint is set up). */
@@ -390,6 +409,8 @@ export class Session {
     );
     this.opts.client.connect();
     this.powerSaver ??= new PowerSaver({ store: this.store });
+    // Tests and builds your agents start take turns on this computer (workspaces/heavy-work.ts).
+    configureHeavyWork(this.store.getState().prefs.heavyWork);
     this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_REFRESH_MS);
     this.usageTimer.unref();
     this.workbench?.start();
@@ -485,16 +506,12 @@ export class Session {
       // Claude knows to ask Ata's Claude (the room's own parse only knows people in the room).
       const onlyYours = parsed.kind === 'agent' && parsed.unknown.length === 0 && parsed.targets.every((t) => t === this.selfId);
       const prompt = parsed.kind === 'agent' && onlyYours ? parsed.prompt : parsed.text;
+      if (this.holdWhileMaking(prompt, channel, urgent, terminal, id)) return true;
       const ask = (): string | undefined => (terminal ? this.startInTerminal(prompt, channel) : this.askOwnClaude(prompt, channel, urgent));
-      if (!id) {
-        const sent = ask() !== undefined;
-        if (sent) this.tellMentioned(prompt, channel);
-        return sent;
-      }
+      if (!id) return ask() !== undefined;
       if (this.sentById.has(id)) return true;
       const requestId = ask();
       if (requestId === undefined) return false;
-      this.tellMentioned(prompt, channel);
       this.sentById.set(id, requestId);
       if (this.sentById.size > 200) this.sentById.delete(this.sentById.keys().next().value!);
       return true;
@@ -540,7 +557,6 @@ export class Session {
     const ask = sharedAskTarget(raw, peerName(this.store.getState(), shared.owner));
     const requestId = ask.to === 'self' ? this.askOwnAgentIn(shared, raw, ask.prompt, channel, urgent) : this.askOwnClaude(ask.prompt, channel, urgent, raw.trim());
     if (requestId === undefined) return false;
-    this.tellMentioned(ask.prompt, channel);
     if (id) {
       this.sentById.set(id, requestId);
       if (this.sentById.size > 200) this.sentById.delete(this.sentById.keys().next().value!);
@@ -561,33 +577,6 @@ export class Session {
     const requestId = randomUUID();
     this.sendChat(text.trim(), false, channel, requestId);
     return this.requestAgent(this.selfId, prompt, false, channel, urgent, undefined, requestId);
-  }
-
-  /**
-   * "@ata" in what you said to your Claude is Ata, the person: Ata gets it as a direct message saying
-   * where you mentioned them. "@claude:ata" (Ata's Claude) is your Claude's to ask, not a mention.
-   */
-  private tellMentioned(text: string, channel: string): void {
-    const state = this.store.getState();
-    const people = personMentions(text, state.network.friends);
-    if (!people.length) return;
-    let mesh: ReturnType<typeof networkOf>;
-    try {
-      mesh = networkOf(this);
-    } catch {
-      return;
-    }
-    const ws = channel.startsWith('ws:') ? state.projects.flatMap((p) => p.workspaces.map((w) => ({ w, p }))).find(({ w }) => w.id === channel.slice(3)) : undefined;
-    const where = ws ? `${ws.w.name} (${ws.p.name})` : 'a conversation with their agent';
-    const me = state.self?.name ?? state.network.self?.name ?? 'A friend';
-    for (const f of people) {
-      try {
-        mesh.sendDm(f.peerId, mentionNote(me, where, text));
-      } catch {
-        continue;
-      }
-    }
-    this.store.dispatch({ type: 'system', text: `Told ${people.map((f) => f.name).join(', ')} you mentioned them (a direct message).`, level: 'info', channel });
   }
 
   system(text: string, level: 'info' | 'warn' | 'error' = 'info'): void {
@@ -689,6 +678,43 @@ export class Session {
     }
     this.send({ kind: 'agent_request', requestId, prompt: prompt.slice(0, MAX_TEXT), viaAgent, channel, urgent, plan, ...(project ? { project: project.slice(0, 80) } : {}), ...(via ? { via } : {}), ...named, ...(chain ? { chain } : {}) }, { to: target });
     return requestId;
+  }
+
+  /**
+   * A message written in a worktree whose page shows while git still makes it (BLG-942, BLG-1013):
+   * sent like any other, never queued. Its agent's card shows under it at once, making the worktree
+   * as its first step; its agent goes on from there once it's made. If it can't be made, the card
+   * says why. False when the worktree isn't being made (the message goes as usual).
+   */
+  private holdWhileMaking(prompt: string, channel: string, urgent: boolean, terminal: boolean, id: string | undefined): boolean {
+    const ctl = this.workspaces;
+    // A task waiting for its turn in the main folder (BLG-1068): held too, with no card (it can wait for hours; its banner says so).
+    const waiting = ctl?.waitingForTurn(channel);
+    if (ctl && waiting) {
+      if (id && this.sentById.has(id)) return true;
+      const requestId = this.showAsk(prompt, channel);
+      if (id) this.sentById.set(id, requestId);
+      ctl.holdAsk(channel, {
+        go: () => void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId)),
+        drop: () => this.toast(`${waiting.name} went before it got the main folder, so your message wasn’t sent`, 'warn'),
+      });
+      return true;
+    }
+    const ws = ctl?.beingMade(channel);
+    if (!ctl || !ws) return false;
+    if (id && this.sentById.has(id)) return true;
+    const requestId = this.showAsk(prompt, channel);
+    if (id) this.sentById.set(id, requestId);
+    // Seen as its terminal, the message opens that instead of a card: it just waits for the worktree.
+    const step = terminal ? undefined : this.host.beforeRuns.start(channel, requestId, prompt, { tool: 'make_worktree', input: { name: ws.name } });
+    ctl.holdAsk(channel, {
+      go: () => {
+        if (step && !step.finish()) return;
+        void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId));
+      },
+      drop: () => (step ? step.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.') : this.toast('The worktree couldn’t be made, so your message wasn’t sent', 'warn')),
+    });
+    return true;
   }
 
   /**
@@ -812,9 +838,9 @@ export class Session {
     this.host.btw.dismiss(channel);
   }
 
-  /** Ask you to approve something; `peer` is who it's for. */
-  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string): Promise<'yes' | 'no' | 'always'> {
-    return this.host.ask(kind, title, detail, peer);
+  /** Ask you to approve something; `peer` is who it's for, `channel` the conversation it's about (Your Mac when none). */
+  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel?: string): Promise<'yes' | 'no' | 'always'> {
+    return this.host.ask(kind, title, detail, peer, channel);
   }
 
   /**
@@ -860,7 +886,9 @@ export class Session {
    * A file or folder on this computer as something the viewer and Files browser can open: inside
    * one of your shares if it is, else in a private, unannounced share of its folder (only you can open it).
    */
-  localLocation(absPath: string, dir: boolean): Location {
+  localLocation(given: string, dir: boolean): Location {
+    // On Windows an agent in Git Bash names files its way ("/c/Users/me/shot.png"): the same file as "C:\Users\me\shot.png".
+    const absPath = (process.platform === 'win32' && !existsSync(given) ? gitBashToWindows(given) : undefined) ?? given;
     const found = this.opts.shares.locate(absPath);
     if (found) return { owner: this.selfId, ...found };
     const root = dir ? absPath : path.dirname(absPath);
@@ -916,10 +944,14 @@ export class Session {
    * can't run on the endpoint yet), never quietly to Anthropic otherwise. Claude, the demo, tests: the backend's.
    */
   private sideRoute(project?: string): SideRoute {
+    return this.sideRouteOn(this.agentFor(project));
+  }
+
+  /** Where a side call on `agent` goes: its runtime's one-shot call, else Claude's (as sideRoute). */
+  private sideRouteOn(agent: AgentRef): SideRoute {
     const rt = this.opts.runtime;
     if (!this.runtime || !rt) return { claude: () => this.agent };
     const claude = (): AgentBackend | undefined => (this.runtime?.id === CLAUDE_AGENT.runtime ? this.agent : this.backendFor(CLAUDE_AGENT.runtime));
-    const agent = this.agentFor(project);
     if (agent.runtime === CLAUDE_AGENT.runtime) return { claude };
     if (agent.runtime === LOCAL_RUNTIME) return { claude: async () => ((await this.claudeSignedIn()) ? claude() : undefined) };
     const own = rt.runtimes(agent.runtime);
@@ -940,8 +972,8 @@ export class Session {
   }
 
   /** A worktree name for a task: from a small model on your agent (Claude when it can't), else from its words. */
-  async nameTask(prompt: string): Promise<string> {
-    return routeSideCall(this.sideRoute(), (on) => on.nameTask?.(prompt), slugify(prompt));
+  async nameTask(prompt: string, rule?: string): Promise<string> {
+    return routeSideCall(this.sideRoute(), (on) => on.nameTask?.(prompt, rule), slugify(prompt));
   }
 
   /** A short name for a new plan (undefined without an agent to ask, or when the model couldn't). */
@@ -1030,6 +1062,69 @@ export class Session {
   async reviewPr(input: import('../agent/pr-reviewer.js').PrReviewInput): Promise<import('../agent/pr-reviewer.js').PrReview | undefined> {
     return routeSideCall(this.sideRoute(), (on) => on.reviewPr?.(input), undefined);
   }
+
+  /**
+   * Full Autopilot's stand-in (BLG-981): what your agent asked, answered for you by `agent` (a plan's
+   * planner), else your default agent, with Claude when that one can't. Throws when none could answer.
+   */
+  async standIn(req: StandInRequest, agent?: AgentRef): Promise<string> {
+    const out = await routeSideCall(agent ? this.sideRouteOn(agent) : this.sideRoute(), (on) => on.standIn?.(req), undefined);
+    if (out === undefined) throw new Error('no agent here could answer');
+    return out;
+  }
+
+  /**
+   * Full Autopilot in a conversation (BLG-981): a stand-in agent answers what your agent asks there,
+   * so it never waits on you. A plan's own conversation switches its plan (and so all its work).
+   */
+  setAutopilot(channel: string, on: boolean): void {
+    const plan = planForHome(this.store.getState().plans, channel);
+    const plans = plansOf(this);
+    if (plan && plan.status !== 'done' && plans) {
+      plans.setFullAuto(plan.id, on);
+    } else this.store.dispatch({ type: 'autopilot', channel, on });
+    this.toast(on ? 'Full Autopilot: what your agent asks here, a stand-in agent answers for you' : 'Autopilot off: what your agent asks waits for you again', 'success');
+  }
+
+  /**
+   * Plan here, build with another agent (BLG-982): who builds what's planned in this conversation
+   * once you approve it (null: the agent that planned it). Plan First hands the conversation over;
+   * Plan with Tasks makes it the plan's builder (a plan already here: its builder from now on).
+   */
+  setBuildWith(channel: string, agent: AgentRef | null): void {
+    const plan = planForHome(this.store.getState().plans, channel);
+    const plans = plansOf(this);
+    if (plan && plan.status !== 'done' && plans) {
+      this.toast(plans.setRoleAgent(plan.id, 'builder', agent), 'success');
+      return;
+    }
+    this.store.dispatch({ type: 'build_with', channel, ...(agent ? { agent } : {}) });
+    const who = agent ? agentName(agent, { model: true }) : undefined;
+    this.toast(who ? `${who} builds what’s planned here, once you approve it` : 'The agent that plans here builds it too', 'success');
+  }
+
+  /**
+   * You approved a plan your agent proposed in a chat that builds with another agent (QuestionBroker's
+   * handOff): the planning agent is told to stop there, and once its turn ends the conversation moves
+   * to the builder (a quiet handoff: it gets the recent conversation), which is asked to build the plan.
+   * → what the planning agent is told; undefined when the builder is the agent already here.
+   */
+  handOffPlan(channel: string, plan: string): ClaudeAnswer | undefined {
+    const builder = this.store.getState().buildWith[channel];
+    if (!builder) return undefined;
+    const here = this.workspaces?.agentOf(channel, this.agentRef);
+    this.store.dispatch({ type: 'build_with', channel });
+    if (here && here.runtime === builder.runtime && (!builder.model || builder.model === here.model)) return undefined;
+    const who = agentName(builder, { model: true });
+    const planner = here ? agentName(here) : 'Your agent';
+    void this.host.idle(channel).then(() => {
+      if (!this.workbench?.setAgent(channel, builder, 'quiet')) return this.toast(`Couldn’t move this conversation to ${who}`, 'warn');
+      this.store.dispatch({ type: 'system', channel, text: `${planner} planned it; ${who} builds it now.`, level: 'info' });
+      this.askOwnClaude(`The user approved this plan. Build it now, step by step, and say what you did:\n\n${plan}`, channel, false, false);
+    });
+    return { kind: 'plan', approve: false, feedback: `The user approved your plan, and ${who} builds it in this conversation from here. Change nothing more: end your turn now with one line saying the plan is handed over.` };
+  }
+
 
   /** Plan first in this conversation: Claude investigates read-only, then proposes a plan. */
   setPlanMode(channel: string, on: boolean): void {
@@ -1315,8 +1410,9 @@ export class Session {
         receiveRoomCall(this, from, body.p);
         return;
       case 'friend_offer':
-        // Someone in the room wants to be friends on the network (BLG-202): shown, never acted on by itself.
-        return receiveFriendOffer(this, from, body);
+        // Someone in the room wants to be friends on the network (BLG-202): shown, never acted on by
+        // itself, unless they're still your friend here (they removed you): then you pair again (BLG-1040).
+        return receiveFriendOffer(this, from, body, this.meshIfOn());
       case 'room_cleared':
         if (this.store.getState().peers.find((p) => p.peerId === from)?.host) {
           this.store.dispatch({ type: 'clear', channel: 'room' });
@@ -1431,16 +1527,27 @@ export class Session {
     this.opts.saveSettings?.({ policy });
   }
 
-  /** Change your display name for this room and future ones. */
+  /**
+   * Change your name: as typed for friends on the network ("Safa Levent"), and its handle for this
+   * room and future ones ("SafaLevent"), since a room's name takes no spaces (BLG-1229).
+   */
   rename(raw: string | undefined): void {
-    const name = (raw ?? '').replace(/[^\w.-]/g, '').slice(0, 32);
+    const shown = displayNameOf(raw ?? '');
+    const name = handleOf(shown);
     if (!name) {
-      this.toast('Usage: /name <new name> (letters, numbers, . - _)', 'warn');
+      this.toast('Usage: /name <new name> (with at least one letter or number)', 'warn');
       return;
     }
     this.updateProfile({ name });
-    this.opts.saveSettings?.({ name });
-    this.toast(`You're now ${name}`, 'success');
+    this.opts.saveSettings?.({ name, displayName: shown });
+    // Friends hear it now; the next start of the network uses it too.
+    networkSwitchOf(this)?.rename(shown);
+    try {
+      this.meshIfOn()?.rename(shown);
+    } catch (err) {
+      this.toast(`Friends will see your new name next time Beluga connects: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+    }
+    this.toast(`You're now ${shown}`, 'success');
   }
 
   /**
@@ -1464,6 +1571,15 @@ export class Session {
     this.toast(result.message, result.ok ? 'success' : 'warn');
   }
 
+  /** The network's mesh while it's on here, else undefined. */
+  private meshIfOn(): ReturnType<typeof networkOf> | undefined {
+    try {
+      return networkOf(this);
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Update a display preference and remember it. */
   /** Change preferences; a null (or undefined) one goes back to its default. */
   setPrefs(prefs: { readonly [K in keyof Prefs]?: Prefs[K] | null }): void {
@@ -1472,6 +1588,8 @@ export class Session {
     this.store.dispatch({ type: 'prefs', prefs: forScreens });
     this.opts.saveSettings?.(Object.fromEntries(Object.entries(prefs).map(([k, v]) => [k, v === null ? undefined : v])) as Partial<Settings>);
     // Live previews turned off (Settings › Experimental): every one is let go at once.
+    if ('startMode' in prefs) resetDraftMode(this.store);
+    if ('heavyWork' in prefs) configureHeavyWork(this.store.getState().prefs.heavyWork);
     if ('experiments' in prefs && !experimentOn(this.store.getState().prefs.experiments, 'previews')) void closePreviews();
     // Your default agent rides on your peer card: friends see the change at once, no reconnect.
     if ('defaultAgent' in prefs || 'projectAgents' in prefs) {
@@ -1583,8 +1701,8 @@ export class Session {
     const wanted = agentName(asked.agent);
     const answered = agentName(by);
     if (mine) this.system(`Your ${wanted} isn’t set up on ${THIS_COMPUTER}, so your ${answered} answers`, 'warn');
-    else if (body.fallback) this.system(`${name}’s ${wanted} isn’t set up on their Mac, so their ${answered} answers`, 'warn');
-    else this.system(`${name}’s Mac can’t pick an agent by name yet (an older Beluga), so their ${answered} answers`, 'warn');
+    else if (body.fallback) this.system(`${name}’s ${wanted} isn’t set up on their computer, so their ${answered} answers`, 'warn');
+    else this.system(`${name}’s computer can’t pick an agent by name yet (an older Beluga), so their ${answered} answers`, 'warn');
   }
 
   private onAgentEvent(from: string, ts: number, body: BodyOf<'agent_event'>): void {

@@ -269,6 +269,8 @@ dependencies = [
  "dirs 6.0.0",
  "libc",
  "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "objc2-user-notifications",
  "serde",
  "serde_json",
@@ -284,7 +286,10 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tokio",
+ "webkit2gtk",
+ "webview2-com",
  "window-vibrancy 0.6.0",
+ "windows-core",
  "windows-sys 0.59.0",
 ]
 

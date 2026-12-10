@@ -41,6 +41,16 @@ import {
   type Proof,
   SECTION_INFO,
   STATUS_INFO,
+  DEFAULT_STAGES,
+  MAX_STAGE_NAME,
+  MAX_STAGES,
+  STAGE_ID,
+  pipelineProblem,
+  type Stage,
+  isStatus,
+  stageField,
+  stageOf,
+  stagesOf,
   boardOf,
   byRank,
   findIssue,
@@ -82,6 +92,8 @@ export interface NewIssue {
   readonly board?: string;
   readonly title: string;
   readonly status?: IssueStatus;
+  /** A stage of its board's pipeline on that status (the column's +); left out: its status's first. */
+  readonly stage?: string;
   readonly priority?: Priority;
   readonly assignee?: Assignee;
   readonly labels?: readonly string[];
@@ -99,6 +111,8 @@ export interface NewIssue {
   readonly agent?: AgentRef;
   /** Only you see it (BLG-501); a private parent's sub-tasks are private whatever this says. */
   readonly private?: boolean;
+  /** The number it would like (its tracker's: ENG-12 → 12): taken when no task has or had that key on its board, else the next. */
+  readonly number?: number;
 }
 
 /** What Claude wrote for a task made from a description (agent/task-drafter.ts). */
@@ -115,6 +129,8 @@ export interface IssueDraft {
 export interface IssuePatch {
   readonly title?: string;
   readonly status?: IssueStatus;
+  /** A stage of its board's pipeline (null: its status's first); see `move`, which works it out. */
+  readonly stage?: string | null;
   readonly priority?: Priority;
   /** null: no one. */
   readonly assignee?: Assignee | null;
@@ -137,6 +153,8 @@ export interface NewBoard {
 export type Relation = 'blocked_by' | 'blocks' | 'related';
 
 const MAX_TITLE = 200;
+/** Old keys a task keeps answering to after it was renumbered (the newest). */
+const MAX_ALIASES = 10;
 const MAX_SECTION = 20_000;
 const MAX_COMMENT = 8_000;
 const MAX_LABELS = 12;
@@ -156,7 +174,8 @@ const BoardShape = z.object({
     .record(
       z.string(),
       z.object({
-        prefix: z.string().min(1).max(8),
+        // Up to 10: a Jira project's key (sync makes it the board's, BLG-1082).
+        prefix: z.string().min(1).max(10),
         next: z.number().int().positive(),
         // A label that doesn't read any more is left out, not the board.
         labels: z.array(z.unknown()).optional().transform((list) => list?.flatMap((l) => { const r = SavedLabel.safeParse(l); return r.success ? [r.data as LabelDef] : []; })),
@@ -164,6 +183,8 @@ const BoardShape = z.object({
         context: z.unknown().optional().transform((c) => { const r = SavedContext.safeParse(c); return r.success ? r.data : undefined; }),
         name: z.string().max(MAX_BOARD_NAME).optional().catch(undefined),
         repos: z.array(z.string().max(200)).max(MAX_REPOS).optional().catch(undefined),
+        // Its own pipeline: one that doesn't read is left out (the built-in one), not the board.
+        pipeline: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().min(1).max(MAX_STAGE_NAME), status: z.enum(ISSUE_STATUSES) })).max(MAX_STAGES).optional().catch(undefined),
       }),
     )
     .default({}),
@@ -326,9 +347,14 @@ export class Board {
     if (parent && boardOf(parent) !== boardId) throw new Error('A sub-task is on its parent’s board');
     const project = this.covering(this.projectFor(boardId), boardId, input.projectId);
     const status = input.status ?? 'todo';
+    const stages = this.stages(boardId);
+    const inStage = input.stage ? stages.find((s) => s.id === input.stage && s.status === status) : undefined;
+    if (input.stage && !inStage) throw new Error('That stage isn’t on this board’s pipeline');
+    const stage = inStage && stageField(inStage, stages);
     const blockers = (input.blockedBy ?? []).map((ref) => this.need(ref).id);
     const at = this.now();
-    const number = project.next;
+    const wanted = input.number && Number.isInteger(input.number) && input.number > 0 ? `${project.prefix}-${input.number}` : undefined;
+    const number = wanted && !this.issues.some((i) => i.key === wanted || (i.aliases ?? []).includes(wanted)) ? input.number! : project.next;
 
     const brief = Object.fromEntries(
       BRIEF_SECTIONS.flatMap((s) => {
@@ -346,6 +372,7 @@ export class Board {
       ...(input.autoTitle ? { autoTitle: true } : {}),
       ...(input.drafting ? { drafting: true } : {}),
       status,
+      ...(stage ? { stage } : {}),
       priority: input.priority ?? 'none',
       labels: this.allowedLabels(boardId, input.labels ?? [], [], by, origin),
       ...(input.estimate ? { estimate: input.estimate } : {}),
@@ -371,7 +398,7 @@ export class Board {
       ...(isOpen(status) ? {} : { closedAt: at }),
       origin,
     };
-    this.projects = { ...this.projects, [boardId]: { ...project, next: number + 1 } };
+    this.projects = { ...this.projects, [boardId]: { ...project, next: Math.max(project.next, number + 1) } };
     this.issues = [...this.issues, issue];
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
     this.deps.store.dispatch({ type: 'board_issue', issue });
@@ -393,8 +420,23 @@ export class Board {
         notes.push({ kind: 'title', text: `renamed this to “${title}”`, was: issue.title, now: title });
       }
     }
+    // A new status leaves the stage it was in (Beluga's moves land in that status's first stage) unless one is given.
+    if (patch.stage && !this.stages(boardOf(issue)).some((s) => s.id === patch.stage && s.status === (patch.status ?? issue.status))) throw new Error('That stage isn’t on this board’s pipeline');
+    const toStage = patch.stage !== undefined ? (patch.stage ?? undefined) : patch.status && patch.status !== issue.status ? undefined : issue.stage;
+    if (toStage !== issue.stage && !(patch.status && patch.status !== issue.status)) {
+      const stages = this.stages(boardOf(issue));
+      const was = stageOf(issue, stages).name;
+      const now = stageOf({ status: issue.status, stage: toStage }, stages).name;
+      next.stage = toStage;
+      next.rank = this.lastRank(issue.status);
+      if (was !== now) notes.push({ kind: 'status', text: statusText(was, now), was, now });
+    }
     if (patch.status && patch.status !== issue.status) {
-      notes.push({ kind: 'status', text: statusText(STATUS_INFO[issue.status].label, STATUS_INFO[patch.status].label), was: STATUS_INFO[issue.status].label, now: STATUS_INFO[patch.status].label });
+      const stages = this.stages(boardOf(issue));
+      const was = stageOf(issue, stages).name;
+      const now = stageOf({ status: patch.status, stage: toStage }, stages).name;
+      notes.push({ kind: 'status', text: statusText(was, now), was, now });
+      next.stage = toStage;
       next.status = patch.status;
       next.rank = this.lastRank(patch.status);
       // It moved on (a person's choice, or every criterion settled): no longer held for its checks.
@@ -566,10 +608,16 @@ export class Board {
     return this.change(issue, { agent: agent ? { runtime: agent.runtime, label: agent.label, ...(agent.model ? { model: agent.model } : {}) } : undefined }, [this.entry(by, 'note', text)]);
   }
 
-  /** Drop a card in a column, between two others (the board): its status and its place. */
-  move(ref: string, status: IssueStatus, between: { readonly before?: string; readonly after?: string }, by: Actor): Issue {
+  /** Drop a card in a column, between two others (the board): its stage (a stage id of its board's pipeline, or a status) and its place. */
+  move(ref: string, column: string, between: { readonly before?: string; readonly after?: string }, by: Actor): Issue {
     let issue = this.need(ref);
-    if (status !== issue.status) issue = this.update(issue.id, { status }, by);
+    const stages = this.stages(boardOf(issue));
+    const to = stages.find((s) => s.id === column) ?? (isStatus(column) ? stages.find((s) => s.status === column) ?? { id: column, name: STATUS_INFO[column].label, status: column } : undefined);
+    if (!to) throw new Error('That stage isn’t on this board’s pipeline');
+    const status = to.status;
+    // A status with no stage of its own on the pipeline shows in another's: no stage to keep.
+    const stage = stages.includes(to) ? (stageField(to, stages) ?? null) : null;
+    if (status !== issue.status || (stage ?? undefined) !== issue.stage) issue = this.update(issue.id, { status, stage }, by);
     let before = between.before ? this.get(between.before) : undefined;
     let after = between.after ? this.get(between.after) : undefined;
     if (!before && !after) return issue;
@@ -828,11 +876,18 @@ export class Board {
   worktreeGone(workspaceId: string, gone: boolean, how: 'archived' | 'deleted' | 'restored'): void {
     for (const issue of this.issues) {
       if (issue.worktrees.at(-1) !== workspaceId) continue;
-      // Merged into Plan: its work is in the plan's branch, so its worktree going away is expected.
-      const ask = gone && isOpen(issue.status) && issue.status !== 'in_plan';
       // A deleted worktree can't be opened again: it's no longer the task's.
       const worktrees = how === 'deleted' ? issue.worktrees.filter((w) => w !== workspaceId) : issue.worktrees;
-      this.change(issue, { worktreeGone: ask || undefined, worktrees }, [this.entry({ kind: 'beluga' }, 'worktree', `its worktree was ${how}`)]);
+      const note = this.entry({ kind: 'beluga' }, 'worktree', `its worktree was ${how}`);
+      // Held after its merge: the worktree that could settle its criteria is gone, so it's Done (BLG-1022).
+      if (gone && issue.mergedHeld && isOpen(issue.status)) {
+        const done = this.mergedAndGone(issue, `its work is merged and its worktree was ${how}`);
+        this.shipping(() => this.change(issue, { ...done.patch, worktrees }, [note, ...done.notes]));
+        continue;
+      }
+      // Merged into Plan: its work is in the plan's branch, so its worktree going away is expected.
+      const ask = gone && isOpen(issue.status) && issue.status !== 'in_plan';
+      this.change(issue, { worktreeGone: ask || undefined, worktrees }, [note]);
     }
   }
 
@@ -899,13 +954,25 @@ export class Board {
 
   /**
    * Its branch's pull request, found merged after its worktree stopped being watched (archived or
-   * gone, see BoardWork.sweepShipped): Done, like a merge seen live (or held, see landed).
+   * gone, see BoardWork.sweepShipped): Done. No worktree is left to settle its criteria, so open ones
+   * don't hold it (BLG-1022); the line names them.
    */
   branchShipped(ref: string, pr: IssuePr): Issue {
     const issue = this.need(ref);
     if (pr.state !== 'MERGED' || !isOpen(issue.status) || isArchived(issue) || issue.mergedHeld) return issue;
-    const landed = this.landed(issue);
-    return this.shipping(() => this.change(issue, { pr, ...landed.patch, worktreeGone: undefined }, [this.entry({ kind: 'beluga' }, 'pr', `pull request #${pr.number} was merged`), ...landed.notes]));
+    const done = this.mergedAndGone(issue, 'its work is merged and its worktree is gone');
+    return this.shipping(() => this.change(issue, { pr, ...done.patch }, [this.entry({ kind: 'beluga' }, 'pr', `pull request #${pr.number} was merged`), ...done.notes]));
+  }
+
+  /**
+   * Held after its merge (see landed) while its worktree is already gone: nothing can settle its
+   * criteria now, so Done (BLG-1022). For tasks held before worktrees going away released them.
+   */
+  releaseMerged(ref: string): Issue {
+    const issue = this.need(ref);
+    if (!issue.mergedHeld || !isOpen(issue.status) || isArchived(issue)) return issue;
+    const done = this.mergedAndGone(issue, 'its work is merged and its worktree is gone');
+    return this.shipping(() => this.change(issue, done.patch, done.notes));
   }
 
   /** The worktree was merged into the project's main folder here. */
@@ -938,6 +1005,19 @@ export class Board {
   }
 
   /**
+   * Its work merged and the worktree that could settle its criteria is gone (BLG-1022): Done, since the
+   * merge was the user's go and holding it helps nobody. Criteria still open are named on the line.
+   */
+  private mergedAndGone(issue: Issue, why: string): { readonly patch: IssueChange; readonly notes: readonly Activity[] } {
+    const open = unexplained(issue.brief.acceptance);
+    const move = statusText(STATUS_INFO[issue.status].label, STATUS_INFO.done.label);
+    return {
+      patch: { status: 'done', rank: this.lastRank('done'), needsChecks: undefined, mergedHeld: undefined, worktreeGone: undefined },
+      notes: [this.entry({ kind: 'beluga' }, 'status', open.length ? `${why}; ${openWords(open)}: ${move}` : move)],
+    };
+  }
+
+  /**
    * A merge moving a task to Done: only its sub-tasks under way with no worktree of their own go with
    * it (see doneWithParent); ones filed for later stay, ones a worktree does follow that worktree.
    */
@@ -954,7 +1034,7 @@ export class Board {
    * Where a plan's work is now: merged into the plan's branch (Merged into Plan), or into main with the
    * plan (Done). `text` says how ("merged into plan/x", "merged into main via #12").
    */
-  planMoved(ref: string, status: 'in_plan' | 'done', text: string): Issue {
+  planMoved(ref: string, status: 'in_plan' | 'in_review' | 'done', text: string): Issue {
     const issue = this.need(ref);
     if (issue.status === status || issue.status === 'canceled') return issue;
     const beluga: Actor = { kind: 'beluga' };
@@ -1013,20 +1093,59 @@ export class Board {
    * A teammate's task, new here: it keeps its id (the same on every Mac in the team) and gets a
    * key of this project's own. Its activity is what the team has of it; nothing is added here.
    */
-  adoptTeam(input: Omit<Issue, 'key' | 'number' | 'rank' | 'revisions' | 'worktrees' | 'proof' | 'updatedAt'>): Issue {
+  adoptTeam(input: Omit<Issue, 'key' | 'number' | 'rank' | 'revisions' | 'worktrees' | 'proof' | 'updatedAt'>, teamNumber?: number): Issue {
     if (this.issues.some((i) => i.id === input.id)) return this.need(input.id);
     // On this repo's own board here (a teammate's boards are theirs).
     const { board: _theirs, ...task } = input as typeof input & { board?: string };
     const boardId = input.projectId;
     const project = this.projectFor(boardId);
-    const number = project.next;
+    // The number the team gave it (the same on every Mac, BLG-1059); none yet: this board's next.
+    const number = teamNumber ?? project.next;
     const issue: Issue = { ...task, key: `${project.prefix}-${number}`, number, rank: this.lastRank(input.status), revisions: [], worktrees: [], proof: [], updatedAt: this.now(), ...(isOpen(input.status) ? {} : { closedAt: input.closedAt ?? this.now() }) };
-    this.projects = { ...this.projects, [boardId]: { ...project, next: number + 1 } };
+    this.projects = { ...this.projects, [boardId]: { ...project, next: Math.max(project.next, number + 1) } };
     this.issues = [...this.issues, issue];
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
     this.deps.store.dispatch({ type: 'board_issue', issue, origin: 'team' });
     this.save();
     return issue;
+  }
+
+  /** The task here that holds `number` on `ref`'s board (its key), other than `ref` itself. */
+  holderOf(ref: string, number: number): Issue | undefined {
+    const issue = this.need(ref);
+    const key = `${this.projectFor(boardOf(issue)).prefix}-${number}`;
+    return this.issues.find((i) => i.id !== issue.id && i.key === key);
+  }
+
+  /**
+   * Whether `number` on `ref`'s board names no other task: none has that key now, and none had it
+   * before (its aliases). A key once said in a chat or a commit then never comes to mean another task.
+   */
+  numberFree(ref: string, number: number): boolean {
+    const issue = this.need(ref);
+    const key = `${this.projectFor(boardOf(issue)).prefix}-${number}`;
+    return !this.issues.some((i) => i.id !== issue.id && (i.key === key || (i.aliases ?? []).includes(key)));
+  }
+
+  /** The number past every one in use on `ref`'s board. */
+  nextNumber(ref: string): number {
+    return this.projectFor(boardOf(this.need(ref))).next;
+  }
+
+  /**
+   * A task takes another number (BLG-1059: the one its team gave it, or a free one when two
+   * clashed): its key follows, the old one stays as an alias (links to it still open it), and the
+   * board's next number passes it. Quiet: no activity, its time untouched.
+   */
+  renumber(ref: string, number: number): Issue {
+    const issue = this.need(ref);
+    const boardId = boardOf(issue);
+    const project = this.projectFor(boardId);
+    const key = `${project.prefix}-${number}`;
+    if (issue.key === key) return issue;
+    if (project.next <= number) this.meta({ ...this.projects, [boardId]: { ...project, next: number + 1 } });
+    const aliases = [...new Set([...(issue.aliases ?? []), issue.key])].filter((k) => k !== key).slice(-MAX_ALIASES);
+    return this.change(issue, { key, number, aliases }, [], false);
   }
 
   /**
@@ -1070,9 +1189,9 @@ export class Board {
     this.save();
   }
 
-  /** Keys start with this from now on (tasks keep the keys they have). */
-  setPrefix(projectId: string, prefix: string): void {
-    const clean = this.freePrefix(prefix, projectId);
+  /** Keys start with this from now on (tasks keep the keys they have). `upTo`: longer, as a tracker's own key (a Jira project's) may be. */
+  setPrefix(projectId: string, prefix: string, upTo = 6): void {
+    const clean = this.freePrefix(prefix, projectId, upTo);
     const project = this.projectFor(projectId);
     this.projects = { ...this.projects, [projectId]: { ...project, prefix: clean } };
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
@@ -1122,6 +1241,43 @@ export class Board {
     this.deps.store.dispatch({ type: 'board_meta', projects: this.projects, autoTasks: this.autoTasks });
     this.save();
     return true;
+  }
+
+  /**
+   * A board's own pipeline: its stages in order, each a name on a status. Empty: back to the
+   * built-in one. A board synced with a tracker follows the tracker's states, so it can't have one.
+   * Stages that keep their id keep their tasks; a task whose stage went lands in its status's first.
+   */
+  setPipeline(boardId: string, input: ReadonlyArray<{ readonly id?: string; readonly name: string; readonly status: IssueStatus }>): readonly Stage[] {
+    if (this.deps.store.getState().board.sync?.[boardId]) throw new Error('This board follows its tracker’s workflow: change the stages there');
+    const project = this.projectFor(boardId);
+    const problem = pipelineProblem(input);
+    if (problem) throw new Error(problem);
+    const ids = new Set<string>();
+    const stages: Stage[] = input.map((s) => {
+      const name = oneLine(s.name, MAX_STAGE_NAME);
+      if (!ISSUE_STATUSES.includes(s.status)) throw new Error(`There’s no status "${s.status}"`);
+      // A built-in stage's id is its status's; any other is `st_…`.
+      const id = s.id && (s.id === s.status || STAGE_ID.test(s.id)) && !ids.has(s.id) ? s.id : short('st');
+      ids.add(id);
+      return { id, name, status: s.status };
+    });
+    // The built-in pipeline, as it is: nothing of its own to keep.
+    const same = stages.length === DEFAULT_STAGES.length && stages.every((s, n) => s.id === DEFAULT_STAGES[n]!.id && s.name === DEFAULT_STAGES[n]!.name);
+    const old = this.stages(boardId);
+    const { pipeline: _old, ...rest } = project;
+    this.meta({ ...this.projects, [boardId]: stages.length && !same ? { ...rest, pipeline: stages } : rest });
+    // A task stays in the stage it was in while that stage stays on its status, even when another is
+    // now first (where a task with no stage of its own shows); one whose stage went lands in its status's first.
+    const kept = this.stages(boardId);
+    for (const issue of this.issues) {
+      if (boardOf(issue) !== boardId) continue;
+      const was = stageOf(issue, old);
+      const still = was.status === issue.status ? kept.find((s) => s.id === was.id && s.status === was.status) : undefined;
+      const stage = still && stageField(still, kept);
+      if (stage !== issue.stage) this.change(issue, { stage }, [], false);
+    }
+    return kept;
   }
 
   // ------------------------------------------------------------------ boards (many to many with repos)
@@ -1237,11 +1393,16 @@ export class Board {
   }
 
   /** A prefix as keys write it, free for this board: no other board has it, and no other board's tasks still use it. */
-  private freePrefix(prefix: string, boardId?: string): string {
-    const clean = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    if (clean.length < 2) throw new Error('A prefix is 2 to 6 letters or digits');
+  private freePrefix(prefix: string, boardId?: string, upTo = 6): string {
+    const clean = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, upTo);
+    if (clean.length < 2) throw new Error(`A prefix is 2 to ${upTo} letters or digits`);
     if (Object.entries(this.projects).some(([id, p]) => id !== boardId && p.prefix === clean) || this.issues.some((i) => boardOf(i) !== boardId && i.key.startsWith(`${clean}-`))) throw new Error(`Another board's keys already start with ${clean}`);
     return clean;
+  }
+
+  /** A board's pipeline as screens see it (a synced board's is the built-in one). */
+  private stages(boardId: string): readonly Stage[] {
+    return stagesOf({ projects: this.projects, sync: this.deps.store.getState().board.sync }, boardId);
   }
 
   /** Boards changed: every screen hears, and it's saved. */
@@ -1275,6 +1436,8 @@ export class Board {
     for (const [k, v] of Object.entries(patch)) if (v === undefined) delete merged[k];
     const status = (patch.status ?? issue.status) as IssueStatus;
     if (patch.status) {
+      // Beluga moved it on: it lands in its new status's first stage.
+      if (status !== issue.status && !('stage' in patch)) delete merged.stage;
       if (isOpen(status)) delete merged.closedAt;
       else merged.closedAt = at;
     }

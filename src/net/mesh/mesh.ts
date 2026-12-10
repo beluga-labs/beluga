@@ -9,14 +9,16 @@ import { type Dm, DmBook, type DmChange } from './dms.js';
 import { DmReactions } from './dm-reactions.js';
 import { type Reaction, type ReactionEvent, reactionChange, reactionsOf } from '../../shared/reactions.js';
 import { reactNote, splitReactions } from './groups/reactions.js';
-import { type BelugaInfo, type Feature, MESH_FEATURES } from './features.js';
+import { type BelugaInfo, FIND_FEATURES, type Feature, MESH_FEATURES } from './features.js';
+import { type FriendAsk, FriendAsks } from './friend-asks.js';
+import { WaitingAsks } from './waiting-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { readJson, writeJson } from './files.js';
 import { FriendBook } from './friends.js';
 import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
 import { GroupHub } from './groups/hub.js';
 import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } from './invitations.js';
-import { type MeshKeys, meshKeys } from './keys.js';
+import { type MeshKeys, meshKeys, proveOwnership } from './keys.js';
 import { type MailChannel, Mailbox, type MailboxOptions } from './mailbox.js';
 import { CLOSE, type MeshLink } from './link.js';
 import { type Contacts, DEFAULT_TIMING, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
@@ -29,8 +31,16 @@ import { type LinkMessage, PROTO } from './wire.js';
 import { isLate } from '../patient-timer.js';
 import { blackbox } from '../../core/blackbox/recorder.js';
 import { type BudgetOptions, InboundBudget } from './inbound-budget.js';
+import { slowLinkNote } from './link-health.js';
 import type { AgentRef } from '../../protocol.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { LIVE_STEP_MAX } from '../../shared/live-step.js';
+
+/** BLG-1191: how far an answering agent has got (shared/live-step.ts). */
+export interface LiveProgress {
+  readonly step?: string;
+  readonly steps?: number;
+}
 
 /**
  * Your Mac on the Beluga network: no server and no host. It listens at an address derived from
@@ -90,15 +100,23 @@ interface MeshEvents {
   /** A link to someone came up (what waited for them can go now). */
   link: [string];
   /** Someone's Claude started or stopped answering message `for` in a conversation. */
-  live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef }];
+  live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef; readonly step?: string; readonly steps?: number }];
   /** A chat file frame (f_get / f_data / f_err) from someone you're linked to (core/chat-files checks it). */
   file: [string, FileFrame];
+  /** A friend request over the network (friend-asks.ts): from someone you share a channel with, or passed on by a friend. */
+  friendAsk: [FriendAsk];
+  /** Someone you asked to be friends said not now. */
+  friendNo: [string];
+  /** A friend request that waited for them to come online went out (BLG-1080): it lasts until then. */
+  friendAskSent: [{ readonly peerId: string; readonly expiresAt: number }];
 }
 
 /** The frames chat files travel in. */
 export type FileFrame = Extract<LinkMessage, { t: 'f_get' | 'f_data' | 'f_err' }>;
 
 const MAX_FRAME = 2 * 1024 * 1024;
+/** How long a friend request sent over the network lasts (its invitation's link). */
+const ASK_TTL_MS = 24 * 60 * 60_000;
 /** How long leaving waits for the mailbox before it goes anyway. */
 const LEAVING_MS = 4_000;
 const HISTORY_PAGE = 50;
@@ -146,8 +164,15 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private readonly inbound: InboundBudget;
   /** When each person's waiting frames were last noted in the black box. */
   private readonly busyNoted = new Map<string, number>();
+  /** When each person's slow link was last noted in the black box (BLG-1207). */
+  private readonly slowNoted = new Map<string, number>();
   /** Who you're pulling chat files from now (set by core/chat/files.ts). */
   private filesFrom: (peerId: string) => boolean = () => false;
+  /** Friend requests over the network: asking, finding friends of friends, passing on (BLG-1041, BLG-1042). */
+  readonly asks: FriendAsks;
+
+  /** The name you go by on the network (rename changes it). */
+  private myName: string;
 
   private constructor(
     private readonly opts: MeshOptions,
@@ -156,6 +181,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     NoiseStream: LinkManagerOptions['NoiseStream'],
   ) {
     super();
+    this.myName = opts.name;
     this.timing = { ...DEFAULT_TIMING, ...opts.timing };
     this.inbound = new InboundBudget({
       ...opts.inbound,
@@ -166,7 +192,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.busyNoted.set(peerId, now);
         blackbox.record('log', `${this.nameFor(peerId)}'s Beluga is sending more than its share of ${THIS_COMPUTER}'s time: theirs are handled in turn (${waiting} waiting${dropped ? ', more let go until it eases' : ''})`);
       },
-      onError: (err) => blackbox.record('error', `a frame from a linked Mac failed: ${err instanceof Error ? err.message : String(err)}`),
+      onError: (err) => blackbox.record('error', `a frame from a linked computer failed: ${err instanceof Error ? err.message : String(err)}`),
     });
     this.friends = new FriendBook(path.join(opts.dir, 'friends.json'));
     this.invitations = new InvitationBook(path.join(opts.dir, 'invitations.json'));
@@ -179,13 +205,38 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.groups = new GroupHub({
       keys,
       dir: path.join(opts.dir, 'groups'),
-      myName: () => this.opts.name,
+      myName: () => this.myName,
       linkOf: (peerId) => this.links.get(peerId),
       linked: () => this.links.linked(),
       onChange: () => this.contactsChanged(),
       trusted: (peerId) => this.friends.has(peerId),
       onMessages: (groupId, entries) => this.groupEntries(groupId, entries),
     });
+    this.asks = new FriendAsks({
+      send: (peerId, frame) => {
+        const link = this.links.get(peerId);
+        if (!link?.isOpen) return false;
+        link.send(frame);
+        return true;
+      },
+      canAsk: (peerId) => {
+        const can = this.theirBeluga.get(peerId)?.can;
+        return this.links.get(peerId)?.isOpen === true && (!can || can.includes('friend.ask'));
+      },
+      reachable: (peerId) => this.wanted.has(peerId),
+      isFriend: (peerId) => this.friends.has(peerId),
+      friends: () => this.friends.all().map((f) => ({ peerId: f.peerId, name: f.name })),
+      linkedFriendsWith: (feature) => this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes(feature)),
+      findable: (peerId) => this.theirBeluga.get(peerId)?.can.includes(FIND_FEATURES.findable) === true,
+      nameOf: (peerId) => this.nameFor(peerId),
+      selfName: () => this.myName,
+      self: keys.identity.peerId,
+      invite: (peerId) => this.createInvite({ ttlMs: ASK_TTL_MS, for: peerId }),
+      cancel: (id) => this.cancelInvite(id),
+      onAsk: (ask) => this.emit('friendAsk', ask),
+      onNo: (peerId) => this.emit('friendNo', peerId),
+      onSent: (peerId, expiresAt) => this.emit('friendAskSent', { peerId, expiresAt }),
+    }, new WaitingAsks(this.file('friend-asks-waiting.json')));
     const contacts: Contacts = {
       byAddress: (address) => this.byAddress.get(address),
       addressOf: (peerId) => this.allowed.get(peerId)?.card.address,
@@ -218,6 +269,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       node,
       book: this.invitations,
       me: () => this.profile,
+      prove: (hh) => proveOwnership(this.keys, hh),
       timeoutMs: this.timing.pairTimeoutMs,
       decide: (record, profile) => {
         if (profile.card.peerId === this.peerId) return { ok: false, reason: "That's your own invitation" };
@@ -276,14 +328,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   get profile(): Profile {
-    return { card: this.keys.card, name: this.opts.name };
+    return { card: this.keys.card, name: this.myName };
   }
 
   /** Everything screens show, without messages and without secrets. */
   summary(): NetworkSummary {
     return {
       enabled: true,
-      self: { peerId: this.peerId, name: this.opts.name, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) },
+      self: { peerId: this.peerId, name: this.myName, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) },
       friends: this.friendViews(),
       groups: this.groupViews(),
       invitations: this.invitations.all().map(invitationView),
@@ -318,6 +370,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const result = await pairWith(this.node, this.keys.keyPair, this.profile, ticket, this.timing.pairTimeoutMs);
     if (result.profile.card.peerId === this.peerId) throw new Error("That's your own invitation");
     if (opts.from && (result.kind !== 'friend' || result.profile.card.peerId !== opts.from)) throw new Error('That invitation came from someone else');
+    // A request over the network (taken without a click when they're a friend already, or passed on by
+    // one) must come with proof the card is theirs: whoever made the invitation could send anyone's.
+    if (opts.from && !result.proven) throw new Error(`${result.profile.name}'s Beluga is too old to accept requests over the network. Ask them to update Beluga, or use a link they send you`);
     if (result.kind === 'friend') {
       this.friends.add(result.profile.card, result.profile.name);
       this.contactsChanged();
@@ -469,10 +524,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return this.conversations().flatMap((c) => this.conversation(c).flatMap((m) => (m.files ?? []).map((file) => ({ conversation: c, from: m.from, file }))));
   }
 
-  /** Tell the others in a conversation that your Claude is answering message `id` (or stopped). */
-  sendLive(conversation: string, id: string, state: 'thinking' | 'idle', agent?: AgentRef): void {
+  /** Tell the others in a conversation that your Claude is answering message `id` (or stopped); `progress`: what it's on now (BLG-1191). */
+  sendLive(conversation: string, id: string, state: 'thinking' | 'idle', agent?: AgentRef, progress: LiveProgress = {}): void {
     const g = conversation.startsWith('group:') ? conversation.slice(6) : undefined;
-    for (const peerId of this.peopleIn(conversation)) this.links.get(peerId)?.send({ t: 'live', ...(g ? { g } : {}), for: id, state, ...(agent ? { agent } : {}) });
+    const step = state === 'thinking' ? progress.step?.slice(0, LIVE_STEP_MAX) : undefined;
+    const n = state === 'thinking' ? progress.steps : undefined;
+    for (const peerId of this.peopleIn(conversation)) this.links.get(peerId)?.send({ t: 'live', ...(g ? { g } : {}), for: id, state, ...(agent ? { agent } : {}), ...(step ? { step } : {}), ...(n ? { n } : {}) });
   }
 
   /** Say who you're pulling chat files from (their pieces get the file allowance on the link). */
@@ -507,6 +564,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   leaveGroup(groupId: string): void {
     this.groups.leave(groupId);
+  }
+
+  /** Close a group for everyone (admins): everyone else is taken out, then you leave (BLG-1038). */
+  closeGroup(groupId: string): void {
+    this.groups.close(groupId);
   }
 
   /** Delete a group you left (or were removed from) from this Mac; the others keep theirs. */
@@ -640,6 +702,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!link?.isOpen) return false;
     link.send({ t: 'call', p: payload });
     return true;
+  }
+
+  /** Bytes waiting to go to someone on their link now (0 when not linked). */
+  backlogOf(peerId: string): number {
+    return this.links.get(peerId)?.backlogBytes() ?? 0;
   }
 
   // ---- status and reading
@@ -817,8 +884,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return engine ? groupView(this.ctx, engine, this.groupMessages(groupId), this.groups.joins.requestsFor(groupId)) : undefined;
   }
 
+  /** A channel you're no longer in with nothing ever said in it isn't shown (BLG-1038: closed old main channels). */
   private groupViews(): GroupView[] {
-    return this.groups.list().flatMap((g) => this.groupViewOf(g.id) ?? []);
+    return this.groups.list().flatMap((g) => {
+      const view = this.groupViewOf(g.id);
+      return view && (view.active || view.last) ? [view] : [];
+    });
   }
 
   private rebuildContacts(): void {
@@ -858,6 +929,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
       .filter((p) => p !== peerId && p !== this.peerId);
   }
 
+  /**
+   * Friend search settings (BLG-1042): `answer`, this Mac answers friends' searches and passes their
+   * requests on; `findable`, friends of your friends may find you by name. Friends hear it at once.
+   */
+  setFinding(opts: { readonly answer: boolean; readonly findable: boolean }): void {
+    this.asks.answering = opts.answer;
+    this.offer([FIND_FEATURES.answer], opts.answer);
+    this.offer([FIND_FEATURES.findable], opts.findable);
+  }
+
   /** Say (again) that this Mac does these too, or no longer does: every linked friend hears it at once. */
   offer(features: readonly Feature[], on: boolean): void {
     for (const f of features) on ? this.offered.add(f) : this.offered.delete(f);
@@ -870,8 +951,17 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return this.theirBeluga.get(peerId);
   }
 
+  /** You go by another name now (BLG-1229): friends hear it at once, and their Beluga follows it. */
+  rename(raw: string): void {
+    const name = NameSchema.parse(raw);
+    if (name === this.myName) return;
+    this.myName = name;
+    if (!this.closed) for (const link of this.links.linked()) this.sendHello(link);
+    this.emit('change');
+  }
+
   private sendHello(link: MeshLink): void {
-    link.send({ t: 'hello', proto: PROTO, name: this.opts.name, presence: shown(this.presence), pat: this.presenceAt, app: this.opts.app ?? 'unknown', can: [...new Set([...MESH_FEATURES, ...this.offered])], ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) });
+    link.send({ t: 'hello', proto: PROTO, name: this.myName, presence: shown(this.presence), pat: this.presenceAt, app: this.opts.app ?? 'unknown', can: [...new Set([...MESH_FEATURES, ...this.offered])], ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) });
   }
 
   private linkUp(link: MeshLink): void {
@@ -900,10 +990,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.mismatched.delete(from);
         if (msg.app) this.theirBeluga.set(from, { version: msg.app, can: msg.can ?? [] });
         else this.theirBeluga.delete(from);
-        // The name they go by now (shown for people in your groups; friends keep the name you know them by).
+        // The name they go by now: people in your groups show it, and a friend's record follows it (BLG-1229).
         this.helloNames.set(from, msg.name);
+        if (this.friends.rename(from, msg.name)) this.contactsChanged();
         this.takePresence(from, msg.presence, msg.pat);
         this.avatars.announce(from, msg.avatar);
+        // A friend request that waited for them goes now that their Mac said what it takes (BLG-1080).
+        void this.asks.flush(from).catch((err: unknown) => blackbox.record('error', `a waiting friend request to ${this.nameFor(from)} didn't go: ${err instanceof Error ? err.message : String(err)}`));
         if (msg.avatar && !this.avatars.has(msg.avatar) && this.avatarAsked.get(from) !== msg.avatar) {
           this.avatarAsked.set(from, msg.avatar);
           link.send({ t: 'av_get', sha: msg.avatar });
@@ -978,9 +1071,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
       case 'stats':
         if (this.friends.has(from)) this.emit('stats', from, msg.p);
         return;
+      case 'fr_ask':
+      case 'fr_no':
+      case 'fr_find':
+      case 'fr_found':
+      case 'fr_pass':
+        this.asks.handle(from, msg);
+        return;
       case 'live': {
         const conversation = msg.g ? groupConversation(msg.g) : dmConversation(from);
-        if (this.shares(conversation, from)) this.emit('live', { conversation, from, for: msg.for, state: msg.state, ...(msg.agent ? { agent: msg.agent } : {}) });
+        if (this.shares(conversation, from)) this.emit('live', { conversation, from, for: msg.for, state: msg.state, ...(msg.agent ? { agent: msg.agent } : {}), ...(msg.step ? { step: msg.step } : {}), ...(msg.n ? { steps: msg.n } : {}) });
         return;
       }
       case 'f_get':
@@ -1055,7 +1155,41 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (this.mailbox && (woke || (now - this.mailCheckedAt >= this.mailbox.checkMs && this.friends.all().some((f) => !this.isLinked(f.peerId))))) void this.checkMail();
     this.groups.tick();
     for (const dm of this.dms.expire()) this.emit('message', this.dmViewOf(dm.to, dm));
+    this.noteSlowLinks(now);
+    this.resendWaiting(now);
     this.links.refresh();
+  }
+
+  /**
+   * What still waits for its receipt on a link that's up goes again (BLG-1207). It went when the link
+   * came up, but a receipt can be lost (a link that closed right after, or one each side kept
+   * differently), and it would wait until the next link, maybe for hours. The other side keeps one
+   * copy of each and sends the receipt again.
+   */
+  private resendWaiting(now: number): void {
+    // Waiting one sync (30 s) first: its receipt is normally back within a second.
+    const after = this.timing.syncMs;
+    for (const link of this.links.linked()) {
+      for (const dm of this.dms.waiting(link.peerId)) if (now - dm.ts >= after) link.send(dmFrame(dm));
+      for (const change of this.dms.pendingChanges(link.peerId)) if (now - change.at >= after) link.send(changeFrame(change));
+      for (const re of this.dmReacts.waiting(link.peerId)) if (now - re.at >= after) link.send({ t: 'dm_react', id: re.id, e: re.e, on: re.on, at: re.at });
+    }
+  }
+
+  /**
+   * A link that's online but slow (BLG-1207) goes in the black box, once a minute per person: what
+   * waits to go to them, the round trip, how long their frames wait here, and what this Mac sent
+   * them most. A ring or a message stuck behind that is why it arrives minutes late, or not at all.
+   */
+  private noteSlowLinks(now: number): void {
+    for (const link of this.links.linked()) {
+      const health = link.health();
+      const waitedMs = this.inbound.oldestWaitMs(link.peerId);
+      const note = slowLinkNote(this.nameFor(link.peerId), health, waitedMs, this.inbound.waitingFor(link.peerId));
+      if (!note || now - (this.slowNoted.get(link.peerId) ?? 0) < 60_000) continue;
+      this.slowNoted.set(link.peerId, now);
+      blackbox.record('log', note);
+    }
   }
 }
 

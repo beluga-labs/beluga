@@ -1,15 +1,24 @@
 import type { ChatRef } from '../shared/chat-ref.js';
+import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
-import type { AgentRef, ClaudeAnswer, ClaudeQuestion, FsEntry, PeerInfo, Usage } from '../protocol.js';
-import type { UsageUpdate } from './usage.js';
+import type { AgentRef, ClaudeAnswer, ClaudeQuestion, FsEntry, PeerInfo } from '../protocol.js';
+import type { PlanUsage, UsageUpdate } from './usage.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ArgsRuntime } from '../shared/agent-args.js';
 
 /** How far a request may reach on the owner's computer. */
 export type AccessScope = 'folder' | 'full';
+
+/** A runtime's word about itself at the start of a run (AgentRunInput.onHarness). Names only, never descriptions. */
+export interface HarnessFacts {
+  readonly version?: string;
+  readonly permissionMode?: string;
+  readonly tools?: readonly string[];
+  readonly mcpServers?: readonly string[];
+}
 
 export interface AgentRunInput {
   readonly prompt: string;
@@ -45,6 +54,16 @@ export interface AgentRunInput {
    * this computer only: kept beside the chat, never sent anywhere (see core/step-book.ts).
    */
   readonly onStep?: (record: StepRecord) => void;
+  /**
+   * What the agent's own program said about itself when the run started: its version, how it asks
+   * before acting, the tools the model was given and its MCP servers. Usage statistics only.
+   */
+  readonly onHarness?: (facts: HarnessFacts) => void;
+  /**
+   * A tool call starts running (its id, epoch ms): after it waited behind the calls before it, and
+   * before any approval. Its step starts when the model asked for it. Usage statistics only.
+   */
+  readonly onToolRun?: (id: string, at: number) => void;
   /** Model for this run (an alias like "sonnet" or a full id); unset: the default. */
   readonly model?: string;
   readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -52,8 +71,19 @@ export interface AgentRunInput {
   readonly maxTurns?: number;
   /** Your environment variables for this run, over Beluga's own (only for runs you asked for). */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * The sign-in variables in `env` are Claude Code's own (a local model's endpoint key, agent/runtime/local.ts),
+   * not a project's: Claude Code signs in with them, and they are never held back for its shell (sign-in-env.ts).
+   */
+  readonly signsInFromEnv?: boolean;
   /** Your own runs: your own MCP servers from Claude Code (agent/owner-mcp.ts); never a friend's or a guest's. */
   readonly ownerMcp?: boolean;
+  /**
+   * You watch this run's chat (you sent it: not a Sentinel run, an external agent or another chat's
+   * agent), so Claude Code tells your MCP servers their apps are drawn (runner.ts withAppsHost). A
+   * server may then say less to the model, as the view shows the rest.
+   */
+  readonly appsShown?: boolean;
   /** Claude in Chrome (agent/chrome.ts): as usual on a run you typed, asking you on any other. Unset: no Chrome (a guest's run). */
   readonly chrome?: import('./chrome.js').ChromeAccess;
   /** Auto-compact threshold (percent) for Claude Code's own compaction; unset: auto-compact is off. */
@@ -125,6 +155,8 @@ export interface AgentRunInput {
   readonly taskTools?: TaskTools;
   /** Your own runs: the task board (Claude reads and keeps tasks true; see core/board). */
   readonly board?: BoardTools;
+  /** A milestone's checker: of the board, only reading tasks and ticking what it checked (board-tools.ts CHECK_TOOLS). */
+  readonly boardCheckOnly?: boolean;
   /** The task this run's worktree is doing (its brief), or a note that the board is there: added to the instructions. */
   readonly taskBrief?: string;
   /**
@@ -138,6 +170,8 @@ export interface AgentRunInput {
   /** "Your Mac" (core/assistant): its tools (the screen, device info, starting work) and what Claude is told it is. */
   readonly macTools?: MacTools;
   readonly macBrief?: string;
+  /** A chat run (the room, a DM, a group) or a friend's request: it orchestrates, and starts code work in a worktree (agent/orchestrate.ts, BLG-1172). */
+  readonly orchestrateBrief?: string;
   /** Asked in a friend's worktree (your "@claude" there): whose it is and how to read it from here. */
   readonly sharedBrief?: string;
   /** Your phone (core/phone): tools to act on your own paired phone, and what Claude is told about it. */
@@ -147,9 +181,13 @@ export interface AgentRunInput {
   readonly chatVars?: readonly string[];
   /** Live previews are on (Settings › Experimental): what Claude is told about showing them. */
   readonly previewBrief?: string;
+  /** How the owner wants the agent to write (Settings › Agent › Writing style; shared/writing-style.ts). */
+  readonly writingBrief?: string;
   /** Your own runs: sentinels (core/sentinel), and what Claude is told (a sentinel run's brief, or a short note). */
   readonly sentinelTools?: SentinelTools;
   readonly sentinelBrief?: string;
+  /** A sentinel's own run (it acts on what it watched): every run of yours has the sentinel tools, only this one is a sentinel's. */
+  readonly sentinelRun?: boolean;
   /** Your own runs: dashboards and the numbers sentinels keep (server `beluga_dashboard`; sentinel_measure inside a run). */
   readonly dashboardTools?: DashboardTools;
   /** Your own runs: the notes of calls you were in (core/calls, BLG-715), to look up, never pasted in. */
@@ -321,6 +359,10 @@ export interface BoardTools {
     readonly labels?: readonly string[];
     /** Only the user sees it (BLG-501). */
     readonly private?: boolean;
+    /** Who it's for: 'me' (the user), 'nobody', or a teammate's name. */
+    readonly assign?: string;
+    /** Due date, YYYY-MM-DD. */
+    readonly due?: string;
   }): string;
   /** Start a task (as the app's Start): a worktree of its own, in the repo it runs in, with your agent working it. Your own runs only. */
   start(key: string): Promise<string>;
@@ -334,9 +376,16 @@ export interface BoardTools {
       readonly priority?: 'urgent' | 'high' | 'medium' | 'low' | 'none';
       readonly labels?: readonly string[];
       readonly estimate?: number | null;
-      readonly assign?: 'me' | 'claude' | 'nobody';
+      /** Who it's for: 'me' (the user), 'nobody', or a teammate's name ('claude', from older calls: the user). */
+      readonly assign?: string;
       /** The repo it runs in from now on (a project's name). */
       readonly project?: string;
+      /** Due date, YYYY-MM-DD; null takes it off. */
+      readonly due?: string | null;
+      /** Its parent task's key; null: a task of its own again. */
+      readonly parent?: string | null;
+      /** Private (only the user sees it), or shared with the team (and Linear or Jira) again. */
+      readonly private?: boolean;
     },
   ): string;
   editBrief(key: string | undefined, section: 'goal' | 'context' | 'acceptance' | 'decisions' | 'questions' | 'handoff', content: string, reason?: string, mode?: 'replace' | 'append'): string;
@@ -495,8 +544,8 @@ export interface AgentPlace {
   readonly onSession: (sessionId: string) => void;
   /** The model picked for this conversation. */
   readonly model?: string;
-  /** The thinking effort picked for this conversation (unset: Settings'). */
-  readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /** The thinking effort picked for this conversation (null: Auto, picked here; unset: Settings'). */
+  readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
   readonly askOnly?: { readonly project: string; readonly stays?: boolean };
@@ -513,6 +562,26 @@ export interface AgentPlace {
   readonly shipped?: { readonly number: number; readonly url?: string; readonly into: string };
   /** Its pull request is open (BLG-840): the run pushes its commits there (see prompt.ts buildCommitAppend). */
   readonly openPr?: OpenPr;
+  /** Straight to main (no open PR): when its turn ends, Beluga lands its commits on this branch in the main folder. */
+  readonly landsOn?: string;
+  /** How its pull request titles are written (the project's naming rule, else Settings'; BLG-1033). */
+  readonly prTitleRule?: string;
+  /** A fork of a friend's worktree (BLG-1017): what came with it, and what stayed on their computer (its `.beluga/fork.json`). */
+  readonly forked?: ForkedPlace;
+  /** A code-only worktree (BLG-1063): the folders it leaves out, and the main folder where they are. */
+  readonly lean?: LeanPlace;
+  /** A task holding its turn in the main folder (BLG-1068): its branch there. */
+  readonly turn?: TurnPlace;
+}
+
+/** What a fork brought from its owner's computer and what it left there (core/friend-share/carry.ts ForkNote). */
+export interface ForkedPlace {
+  readonly owner: string;
+  readonly from: string;
+  readonly scratch: number;
+  readonly sent: ReadonlyArray<{ readonly path: string; readonly files: number; readonly bytes: number }>;
+  readonly secrets: readonly string[];
+  readonly left: ReadonlyArray<{ readonly path: string; readonly why: 'secret' | 'big' | 'limit' | 'ignored' | 'there' | 'unplaced' }>;
 }
 
 /** A worktree's open pull request, for its run's commit rules (BLG-840). */
@@ -568,9 +637,9 @@ export interface AgentBackend {
   /** The agent's own terminal app on `input.place`'s conversation, with Beluga's tools and rules (BLG-534). */
   terminal?(input: AgentRunInput, sink: TerminalSink): Promise<TerminalLaunch>;
   /** Fetch current plan usage without running a turn, when supported. */
-  refreshUsage?(): Promise<Usage | undefined>;
-  /** A short worktree name for a task (a small model names it). */
-  nameTask?(prompt: string): Promise<string>;
+  refreshUsage?(): Promise<PlanUsage | undefined>;
+  /** A short worktree name for a task (a small model names it), following your rule for names when given. */
+  nameTask?(prompt: string, rule?: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */
   titlePlan?(goal: string): Promise<string | undefined>;
   /** A title from recent chat content. The call does not use the chat session. */
@@ -591,6 +660,8 @@ export interface AgentBackend {
   describeProject?(dir: string, project: string): Promise<string | undefined>;
   /** A pull request reviewed before a sentinel merges it: ship or hold, in one sentence (a small model, read-only). */
   reviewPr?(input: import('./pr-reviewer.js').PrReviewInput): Promise<import('./pr-reviewer.js').PrReview | undefined>;
+  /** Full Autopilot's stand-in (BLG-981): answer for you what your agent asked (one turn, no tools) → its reply (JSON). */
+  standIn?(req: import('./stand-in.js').StandInRequest): Promise<string>;
   /** Models this Claude Code offers, for the model picker. */
   listModels?(): Promise<ReadonlyArray<{ value: string; label: string; description: string; efforts?: readonly string[] }> | undefined>;
   /**

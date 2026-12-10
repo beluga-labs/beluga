@@ -55,7 +55,11 @@ test('a task’s Start ▾ starts it with Codex; its card offers Start with ▸'
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Say hello from Codex');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   await shot(page, '02-task-page-start-split');
-  await page.getByRole('button', { name: 'Start with another agent' }).click();
+  await page.getByRole('button', { name: 'Plan first, or start with another agent' }).click();
+  // Planning first, from its page: Plan First, and Advanced Planning (plans are on in the demo).
+  await expect(menu(page).getByRole('menuitem', { name: /^Start in Plan First/ })).toBeVisible();
+  await expect(menu(page).getByRole('menuitem', { name: /^Start in Advanced Planning/ })).toBeVisible();
+  await shot(page, '02b-task-page-start-modes');
   const codex = menu(page).getByRole('menuitem', { name: 'Start with Codex', exact: true });
   await expect(codex).toBeVisible();
   // The default (your agent) is the checked one.
@@ -110,9 +114,9 @@ test('a draft plan’s Approve ▾: approve it, worked by Codex; then Start ▾'
   await byCodex.click();
   await expect(page.getByRole('button', { name: 'Approve Plan' })).toHaveCount(0, { timeout: 20_000 });
 
-  // Its agent is Codex now (⋯ › Agent for Its Work), and Start's ▾ has it checked.
-  await page.getByRole('button', { name: 'Plan Options' }).click();
-  await page.getByRole('menuitem', { name: 'Agent for Its Work' }).hover();
+  // Its builder is Codex now (the header's Agents, BLG-982), and Start's ▾ has it checked.
+  await page.getByRole('button', { name: /^Agents: / }).click();
+  await page.getByRole('menuitem', { name: /^Builder: Codex/ }).hover();
   await expect(menu(page).getByRole('menuitem', { name: 'Codex', exact: true })).toHaveAttribute('data-checked', 'true');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');

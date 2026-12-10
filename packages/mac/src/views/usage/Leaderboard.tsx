@@ -6,7 +6,7 @@ import { useApi } from '../../lib/beluga.js';
 import { useClock } from '../../lib/window-active.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { openNet } from '../../network/net-sheets.js';
-import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, type Race, POINTS_EACH, STANDINGS_SHOWN, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
+import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, type Race, STANDINGS_SHOWN, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
 import { Card, Chapter } from './parts.js';
 import { duration } from './stats-model.js';
 import { usePicked } from './use-stats.js';
@@ -147,7 +147,9 @@ function Legend() {
           {BOARD_DEFS[m].label}
         </span>
       ))}
-      <span className={s.legendNote}>Up to {POINTS_EACH} points each, against whoever did the most</span>
+      <span className={s.legendNote}>
+        1 point per {POINT_RULES.chars.per} characters or per {POINT_RULES.agentMs.per / 60_000} agent minutes · {POINT_RULES.prs.points} points per pull request
+      </span>
     </p>
   );
 }
@@ -213,7 +215,7 @@ function NoFriends() {
   return (
     <Card className={s.empty}>
       <p className={s.emptyText}>Add friends to see them in the leaderboard.</p>
-      <Button icon="plus" onClick={() => openNet({ kind: 'add_friend' })}>
+      <Button size="small" icon="plus" onClick={() => openNet({ kind: 'add_friend' })}>
         Add Friend…
       </Button>
     </Card>
@@ -222,7 +224,7 @@ function NoFriends() {
 
 /**
  * The leaderboard (BLG-904): you and your friends on prompt characters, merged pull requests and
- * agent hours. Standings by points (up to 100 a number, against whoever did the most), then each
+ * agent hours. Standings by points (fixed points per unit of work, so only your own work moves yours), then each
  * number head to head, with how many times more each one did than you. Friends swap these
  * numbers on their own (core/leaderboard); with none, it only says to add some.
  */
@@ -237,7 +239,7 @@ export function Leaderboard() {
       title="Leaderboard"
       label="Leaderboard"
       sub={friends ? 'You and your friends. Friends share these three numbers with each other, and nothing about their projects.' : undefined}
-      aside={friends ? <Segmented label="Range" value={range} options={RANGES} onChange={setRange} /> : undefined}
+      aside={friends ? <Segmented size="small" label="Range" value={range} options={RANGES} onChange={setRange} /> : undefined}
     >
       {!view ? (
         <div className={s.wait} aria-hidden />

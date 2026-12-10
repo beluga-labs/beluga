@@ -132,7 +132,7 @@ function open(msg: Extract<UiToWorklet, { op: 'open' }>): void {
   const keys = deviceKeys(fromHex(msg.secret.seed));
   const n = dht();
   const { net, hints } = dialHints(n, msg.hints, msg.pairing.relay);
-  const c = new CompanionClient({ node: n, address: msg.pairing.address, link: keys.link, app: APP, platform: hello.platform, topics: hello.topics, keepAliveMs: KEEPALIVE_MS, hints });
+  const c = new CompanionClient({ node: n, address: msg.pairing.address, link: keys.link, app: APP, platform: hello.platform, topics: hello.topics, keepAliveMs: KEEPALIVE_MS, hints, ...(msg.computer ? { computer: msg.computer } : {}) });
   client = c;
   // The screens' number for this open (rpc.ts `gen`), echoed in its phases.
   const gen = msg.gen;
@@ -355,7 +355,7 @@ ipc.on(
     } catch (e) {
       log(`error: ${(e as Error).message}`);
     }
-  }),
+  }, (bytes) => b4a.toString(bytes, 'utf8')),
 );
 
 post({ ev: 'ready', version: APP });

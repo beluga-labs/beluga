@@ -1,8 +1,12 @@
 import type { BoardState } from '../../../../src/core/board/model.js';
 import type { Actor } from '../../../../src/core/board/model.js';
-import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, diffBodies, milestoneDeps, planTitle, reviewState, shownBody } from '../../../../src/core/plans/model.js';
+import { AUTONOMY_INFO, type Autonomy, type Plan, type PlanBody, type PlanEvent, type PlanPr, type PlansState, diffBodies, milestoneDeps, planProjects, planTitle, reviewState, shownBody, startsByItself } from '../../../../src/core/plans/model.js';
 import { type MilestoneState, type MilestoneView, type NextStep, type PlanView, type TaskState, type TaskView, agentNowWords } from '../../../../src/core/plans/progress.js';
 import { pulseWords } from '../../../../src/core/plans/watchdog.js';
+import { taskTimes } from '../../../../src/core/plans/times.js';
+import { type PlanDone, lastStepRan } from '../../../../src/shared/plan-done.js';
+import { t as tr } from '../i18n/index.js';
+import { ago } from '../tasks/tasks-model.js';
 
 /**
  * The Plans screens' pure parts (no DOM): words and tones for states, what a plan waits for as a
@@ -88,7 +92,15 @@ export function planStatus(view: Pick<PlanView, 'plan' | 'next'>): { readonly la
  */
 export function taskWords(t: TaskView, now: number): { readonly label: string; readonly tone: Tone; readonly sub?: string } {
   const base = TASK_STATE[t.state];
-  if (!t.pulse || t.combining) return { ...base, ...(t.state === 'running' && t.step ? { sub: t.step } : t.state === 'blocked' || t.state === 'later' ? (t.why ? { sub: t.why } : {}) : {}) };
+  if (!t.pulse || t.combining) {
+    const said = t.state === 'running' && t.step ? t.step : t.state === 'blocked' || t.state === 'later' ? t.why : undefined;
+    // Every task on the board says when it last changed, not only the ones at work now.
+    // `now` 0: the caller has no clock (a label only): no time rather than a wrong "just now".
+    const at = t.issue && t.state !== 'later' && now > 0 ? taskTimes(t.issue) : undefined;
+    const when = at ? `Updated ${ago(at.updated, now)}` : undefined;
+    const sub = [said, when].filter(Boolean).join(' · ');
+    return { ...base, ...(sub ? { sub } : {}) };
+  }
   const w = pulseWords(t.pulse, now);
   // Woken: the card says so while it works again.
   const sub = t.watch && !t.watch.needsYou && t.pulse.kind !== 'stopped' && t.pulse.kind !== 'waiting' ? `${w.sub ?? ''}${w.sub ? ' · ' : ''}${t.watch.line}` : w.sub;
@@ -143,7 +155,7 @@ export function nextWords(next: NextStep): { readonly title: string; readonly de
     case 'ship':
       if (next.pr?.state === 'OPEN') return { title: `Pull request #${next.pr.number} is open`, detail: `${next.branch} → main: ${prWords(next.pr)}` };
       if (next.pr?.state === 'CLOSED') return { title: `Pull request #${next.pr.number} was closed`, detail: 'Closed without merging: the plan’s tasks stay merged into the plan' };
-      return { title: 'Open PR', detail: `Every milestone passed: ${next.branch} has all the plan’s work` };
+      return { title: 'Ready for Main', detail: `Every milestone passed: ${next.branch} has all the plan’s work` };
     case 'done':
       return { title: 'Done', detail: 'Every milestone passed' };
   }
@@ -231,7 +243,7 @@ function mergingLine(view: PlanView): Headline | undefined {
  * checked all 4 criteria”), else what Claude or Beluga is doing (“Claude is checking “API””, “3
  * tasks running in 2 milestones”).
  */
-export function headline(view: PlanView): Headline {
+export function headline(view: PlanView, done: PlanDone = PR_DONE): Headline {
   const { plan, next } = view;
   const running = view.active.filter((t) => t.state === 'running' || t.state === 'idle');
   const inMilestones = new Set(running.map((t) => t.milestoneId)).size;
@@ -286,7 +298,7 @@ export function headline(view: PlanView): Headline {
       return { who: 'you', text: said ? `Resume ${keys} once you’ve done what it asks: “${said}”` : `Resume ${keys}: its agent stopped again without finishing` };
     }
     case 'ship':
-      return shipHeadline(plan, next.branch, next.pr);
+      return shipHeadline(plan, next.branch, next.pr, done);
     case 'done':
       return { who: 'beluga', text: 'Done: every milestone passed' };
   }
@@ -310,6 +322,7 @@ export function taskHeadline(view: PlanView, taskId: string): Headline | undefin
     case 'ready':
       if (t.forYou) return { who: 'you', text: 'Yours: answer it in the plan’s conversation (no worktree)' };
       if (t.queued) return { who: 'claude', text: 'Next for this milestone’s agent, in its worktree' };
+      if (m.autonomy !== 'step' && view.plan.held) return { who: 'you', text: 'Ready: press Start, then the plan runs by itself' };
       return m.autonomy === 'step' ? { who: 'you', text: 'Ready: start it from the plan' } : { who: 'beluga', text: 'Ready: it starts by itself' };
     case 'blocked':
     case 'later':
@@ -328,7 +341,7 @@ export function taskHeadline(view: PlanView, taskId: string): Headline | undefin
   const others = m.tasks.filter((x) => x !== t && !['review', 'done', 'canceled', 'missing', 'planned'].includes(x.state)).length;
   if (m.state === 'running') return { who: 'beluga', text: `Done. Waiting for ${count(others, 'other task')} of ${quoted(m)}, then the milestone check; ${into}` };
   if (m.state === 'checking' || (m.state === 'gate' && m.milestone.criteria.length && !m.run.check)) return { who: 'claude', text: `Done. The agent is checking ${quoted(m)}; ${into}` };
-  if (m.state === 'gate') return m.autonomy === 'autopilot' ? { who: 'beluga', text: `Done. ${quoted(m)} passes by itself; ${into}` } : { who: 'you', text: `Done. Pass ${quoted(m)} in the plan; ${into}` };
+  if (m.state === 'gate') return m.autonomy === 'autopilot' && !view.plan.held ? { who: 'beluga', text: `Done. ${quoted(m)} passes by itself; ${into}` } : { who: 'you', text: `Done. Pass ${quoted(m)} in the plan; ${into}` };
   if (m.state === 'failed') return { who: 'you', text: `Done, but ${quoted(m)} didn’t pass the agent’s check` };
   return { who: 'beluga', text: `Done. Waiting for the milestone check; ${into}` };
 }
@@ -346,18 +359,22 @@ export function modeChange(view: PlanView, to: Autonomy): { readonly title: stri
   }[to];
   const open = view.open;
   const nowBits: string[] = [];
-  if (to === 'autopilot') {
+  // Leaving Step by Step only changes how it runs: nothing starts (or passes) until you press Start.
+  const held = to !== 'step' && (view.plan.held || view.milestones.some((m) => m.autonomy === 'step'));
+  if (to === 'autopilot' && !held) {
     const passing = open.filter((m) => m.state === 'gate' && (m.run.check?.verdict === 'pass' || !m.milestone.criteria.length));
     if (passing.length) nowBits.push(`${passing.map(quoted).join(' and ')} ${passing.length === 1 ? 'passes' : 'pass'} now`);
   }
-  if (to !== 'step') {
+  if (held) nowBits.push('nothing starts until you press Start');
+  else if (to !== 'step') {
     const ready = view.ready.filter((t) => !t.forYou).length;
     const room = Math.max(0, view.plan.maxParallel - view.active.length);
     const starts = Math.min(ready, room);
     if (starts) nowBits.push(`${count(starts, 'ready task')} ${starts === 1 ? 'starts' : 'start'} now`);
   }
   if (view.plan.body?.milestones.some((m) => m.autonomy && m.autonomy !== to)) nowBits.push('milestones you set their own way follow this too');
-  const now = nowBits.length ? `${nowBits.join('; ')}.` : undefined;
+  // Each part in the window's language on its own: the catalog reads a sentence, not several joined with "; ".
+  const now = nowBits.length ? `${nowBits.map(tr).join('; ')}.` : undefined;
   return { title: `Switch to ${label}`, from, ...(now ? { now: now[0]!.toUpperCase() + now.slice(1) } : {}) };
 }
 
@@ -392,6 +409,8 @@ function feedKind(e: PlanEvent): FeedKind | undefined {
     case 'done':
     case 'problem':
       return e.kind;
+    case 'ran':
+      return 'done';
     case 'passed':
       return /^merged\b/.test(e.text) ? 'merged' : 'passed';
     case 'gate':
@@ -567,7 +586,7 @@ export function startingMilestones(view: Pick<PlanView, 'plan' | 'open'>): reado
   return view.open.filter(
     (m) =>
       m.state === 'running' &&
-      m.autonomy !== 'step' &&
+      startsByItself(view.plan, m.autonomy) &&
       !m.run.agent &&
       m.tasks.some((t) => t.state === 'ready' && !t.forYou && !t.queued) &&
       !m.tasks.some((t) => t.worktree || t.state === 'running' || t.state === 'asking' || t.state === 'idle' || t.state === 'review'),
@@ -591,6 +610,7 @@ export function prWords(pr: PlanPr): string {
   if (pr.draft) bits.push('a draft');
   if (pr.conflicts) bits.push('conflicts with main');
   else if (pr.mergeState === 'behind') bits.push('behind main');
+  else if (pr.mergeState === 'checking') bits.push('checking for conflicts');
   if (pr.checks === 'failing') bits.push('checks failing');
   else if (pr.checks === 'pending') bits.push('checks running');
   else if (pr.checks === 'passing') bits.push('checks pass');
@@ -607,6 +627,10 @@ export function prWords(pr: PlanPr): string {
  */
 export type ShipAction =
   | { readonly kind: 'open'; readonly again: boolean }
+  | { readonly kind: 'local' }
+  | { readonly kind: 'status'; readonly status: 'in_review' | 'done' }
+  | { readonly kind: 'agent' }
+  | { readonly kind: 'ran' }
   | { readonly kind: 'catching_up'; readonly main: string }
   | { readonly kind: 'fixing'; readonly files: readonly string[] }
   | { readonly kind: 'stuck'; readonly files: readonly string[] }
@@ -617,25 +641,37 @@ export type ShipAction =
   | { readonly kind: 'merge' }
   | { readonly kind: 'merged' };
 
-export function shipAction(plan: Plan, pr: PlanPr | undefined): ShipAction {
+const PR_DONE: PlanDone = { do: 'pr' };
+
+/** `done`: what the project's plans do at the end (beluga.json "planDone", see usePlanDone); a PR it has already is still followed. */
+export function shipAction(plan: Plan, pr: PlanPr | undefined, done: PlanDone = PR_DONE): ShipAction {
   const main = plan.mainMerge;
   if (main?.conflict) return { kind: main.conflict.stuck ? 'stuck' : 'fixing', files: main.conflict.files };
   if (main) return { kind: 'catching_up', main: main.main };
+  if (done.do !== 'pr' && (!pr || pr.state === 'CLOSED')) return done.do !== 'merge' && lastStepRan(plan.activity) ? { kind: 'ran' } : done.do === 'merge' ? { kind: 'local' } : done.do === 'status' ? { kind: 'status', status: done.status } : { kind: 'agent' };
   if (!pr || pr.state === 'CLOSED') return { kind: 'open', again: pr?.state === 'CLOSED' };
   if (pr.state === 'MERGED') return { kind: 'merged' };
   if (pr.conflicts) return { kind: 'resolve' };
   if (pr.draft) return { kind: 'draft' };
   if (pr.autoMerge) return { kind: 'queued' };
-  if (pr.checks === 'pending' || pr.checks === 'failing' || pr.review === 'REVIEW_REQUIRED' || pr.review === 'CHANGES_REQUESTED' || pr.mergeState === 'blocked') return { kind: 'wait' };
+  if (pr.checks === 'pending' || pr.checks === 'failing' || pr.review === 'REVIEW_REQUIRED' || pr.review === 'CHANGES_REQUESTED' || pr.mergeState === 'blocked' || pr.mergeState === 'checking') return { kind: 'wait' };
   return { kind: 'merge' };
 }
 
 const fileList = (files: readonly string[]): string => files.slice(0, 2).join(', ') + (files.length > 2 ? ` and ${files.length - 2} more` : '');
 
-function shipHeadline(plan: Plan, branch: string, pr: PlanPr | undefined): Headline {
-  const a = shipAction(plan, pr);
+function shipHeadline(plan: Plan, branch: string, pr: PlanPr | undefined, done: PlanDone): Headline {
+  const a = shipAction(plan, pr, done);
   const n = pr ? `#${pr.number}` : 'the pull request';
   switch (a.kind) {
+    case 'local':
+      return { who: 'you', text: `Every milestone passed: merge ${branch} into main here` };
+    case 'status':
+      return { who: 'you', text: `Every milestone passed: move the plan’s tasks to ${a.status === 'done' ? 'Done' : 'In Review'}` };
+    case 'agent':
+      return { who: 'you', text: `Every milestone passed: ask your agent to do this project’s next steps for ${branch}` };
+    case 'ran':
+      return { who: 'beluga', text: `T${plan.activity.at(-1)!.text.slice(1)}` };
     case 'open':
       return a.again ? { who: 'you', text: `${n} was closed without merging: open it again, or merge locally` } : { who: 'you', text: `Open the plan’s pull request: ${branch} → main` };
     case 'catching_up':
@@ -647,7 +683,7 @@ function shipHeadline(plan: Plan, branch: string, pr: PlanPr | undefined): Headl
     case 'resolve':
       return { who: 'you', text: `${n} conflicts with main: Resolve Conflicts brings main into ${branch}` };
     case 'draft':
-      return { who: 'you', text: `${n} is a draft: mark it ready on GitHub` };
+      return { who: 'you', text: `${n} is a draft: mark it ready and merge it here` };
     case 'queued':
       return { who: 'beluga', text: `${n} merges by itself once its checks pass` };
     case 'wait':
@@ -672,7 +708,7 @@ export interface FlowStep {
  * Where the plan's work goes, from main back: main, the pull request into it, the plan's branch,
  * and each milestone merged into that branch (or merging, stopped at a conflict, couldn't, not yet).
  */
-export function branchFlow(view: PlanView): readonly FlowStep[] {
+export function branchFlow(view: PlanView, projectName: (id: string) => string | undefined = () => undefined, done: PlanDone = PR_DONE): readonly FlowStep[] {
   const { plan } = view;
   const branch = plan.branch;
   const pr = plan.pr;
@@ -680,10 +716,21 @@ export function branchFlow(view: PlanView): readonly FlowStep[] {
   const shipped = plan.shipped;
   steps.push({ id: 'main', kind: 'main', label: 'main', detail: shipped ? (shipped.how === 'pr' ? `the plan’s work is in, via #${shipped.number}` : 'the plan’s work is in, merged here') : 'the plan’s work goes here at the end', state: shipped ? 'done' : 'waiting' });
   if (branch) {
-    const ship = shipAction(plan, pr);
+    const ship = shipAction(plan, pr, done);
     const prState: FlowStep['state'] = shipped || pr?.state === 'MERGED' ? 'done' : ship.kind === 'stuck' || ship.kind === 'resolve' || pr?.state === 'CLOSED' || pr?.checks === 'failing' ? 'problem' : pr ? 'active' : 'waiting';
     const prDetail = plan.mainMerge?.conflict ? `conflicts with main in ${fileList(plan.mainMerge.conflict.files)}${plan.mainMerge.conflict.stuck ? ': needs you' : ': your agent is fixing it'}` : pr ? prWords(pr) : shipped?.how === 'local' ? 'merged here instead' : 'opened once every milestone passed';
-    steps.push({ id: 'pr', kind: 'pr', label: pr ? `Pull request #${pr.number}` : 'Pull request', detail: `${branch} → main · ${prDetail}`, state: shipped?.how === 'local' ? 'done' : prState });
+    // Across projects (BLG-1185): the plan's own project's pull request is named for it, and each other project has its own.
+    const others = planProjects(plan).slice(1);
+    const named = (id: string): string => projectName(id) ?? 'another project';
+    const homeDone = plan.along?.[plan.projectId]?.shipped;
+    // Plans of this project don't open one (beluga.json "planDone"): no pull request step.
+    if (done.do === 'pr' || pr) steps.push({ id: 'pr', kind: 'pr', label: `${pr ? `Pull request #${pr.number}` : 'Pull request'}${others.length ? ` in ${named(plan.projectId)}` : ''}`, detail: `${branch} → main · ${homeDone && !pr ? 'merged here instead' : prDetail}`, state: shipped?.how === 'local' || homeDone ? 'done' : prState });
+    for (const id of others) {
+      const a = plan.along?.[id];
+      const state: FlowStep['state'] = a?.shipped || a?.pr?.state === 'MERGED' ? 'done' : a?.pr?.state === 'CLOSED' || a?.pr?.checks === 'failing' ? 'problem' : a?.pr ? 'active' : 'waiting';
+      const detail = a?.shipped?.how === 'local' ? 'merged here instead' : a?.pr ? prWords(a.pr) : 'opened with the plan’s other pull requests';
+      steps.push({ id: `pr:${id}`, kind: 'pr', label: `${a?.pr ? `Pull request #${a.pr.number}` : 'Pull request'} in ${named(id)}`, detail: `${branch} → main · ${detail}`, state });
+    }
     steps.push({ id: 'branch', kind: 'branch', label: branch, detail: 'made from main: every task starts from it, each milestone merges into it', state: shipped ? 'done' : 'active' });
   } else if (plan.body && plan.status !== 'done') {
     const failed = [...plan.activity].reverse().find((e) => e.kind === 'problem' && /^couldn’t make the plan’s branch/.test(e.text));

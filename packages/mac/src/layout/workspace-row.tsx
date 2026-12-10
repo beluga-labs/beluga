@@ -15,14 +15,15 @@ import { workspaceSignal } from './attention-model.js';
 import { DotMark, LaterMark, ScheduledMark, SignalMark, nameClass, signalClass } from './signal-marks.js';
 import { chatSchedules } from '@beluga/core/sentinel/model.js';
 import { scheduleMark } from '../chat/schedule-model.js';
-import { experimentOn } from '@beluga/shared/experiments.js';
 import { inSections, isPrStep, toolbarActions } from './toolbar-actions.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { chatLinkItems } from '../lib/chat-links.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
-import { Row } from './sidebar-parts.js';
+import { ExtrasName, Row, type RowExtras } from './sidebar-parts.js';
 import type { RowColor } from '../lib/row-colors.js';
 import { triageItems } from './row-triage-actions.js';
+import { makingAs } from '../chat/CopyField.js';
+import { isInstant } from '@beluga/shared/worktree-copy.js';
 import { copyLinkItems } from './worktree-link.js';
 import { outsideLocation } from './outside-model.js';
 import { useChatSelection } from './chat-selection-view.js';
@@ -107,8 +108,9 @@ export interface WorkspaceFold {
  * A chat or worktree in the sidebar. What it waits on sits at the row's right edge: a hand
  * when it needs you (the row faintly tinted), a count and a bold name when Claude finished or
  * someone wrote while you were elsewhere, Claude's pulse while it works; otherwise its git state.
+ * `extras`: what a list of conversations (the categories, Unread) adds to it; it stays this row.
  */
-export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFamily }: { ws: Workspace; indent: number; fold?: WorkspaceFold; inFamily?: boolean }) {
+export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFamily, extras }: { ws: Workspace; indent: number; fold?: WorkspaceFold; inFamily?: boolean; extras?: RowExtras }) {
   const actions = useActions();
   const { client } = useBeluga();
   const row = useWorkspaceRowActions(ws);
@@ -124,8 +126,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
       archiving: state.archiving[ws.id],
       // Commits its open PR doesn't have yet (BLG-840): a chip, since merging now would leave them out.
       gap: ws.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined,
-      // Woken by a sentinel on a schedule (BLG-401): how many, and whether all are off (or ran their one time). Behind chat-schedules.
-      scheduled: experimentOn(state.prefs.experiments, 'chat-schedules') && state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
+      // Woken by a sentinel on a schedule (BLG-401): how many, and whether all are off (or ran their one time).
+      scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
     }),
     sameDeep,
   );
@@ -134,7 +136,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
   const now = useNow(family?.state === 'running');
   // Shared with someone (a friend, or someone from your room): a small green dot on its icon says so.
   const shared = useApp((state) => (ws.kind === 'main' ? [] : worktreeSharedWith(state, ws.id)), sameDeep);
-  const icon: IconName = ws.kind === 'chat' ? 'chat' : ws.kind === 'main' ? 'folder' : 'branch';
+  // A task taking turns in the main folder (BLG-1068) has a branch of its own, like a worktree.
+  const icon: IconName = ws.kind === 'chat' && !ws.turn ? 'chat' : ws.kind === 'main' ? 'folder' : 'branch';
   const mark = <HarnessMark ws={ws} />;
   const kindIcon = family ? <FamilyMark row={family} /> : <SharedIcon icon={icon} people={shared} />;
   // Being made: its page opens here (the core has nothing to open yet), with nothing to do on it until it's there.
@@ -144,11 +147,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
         indent={indent}
         selected={selected}
         className={s.pendingRow}
-        aria-label={ws.name}
+        {...extras?.data}
+        aria-label={extras?.label ?? ws.name}
         aria-busy
         icon={<Icon name={icon} size={14} />}
         label={ws.name}
-        detail={ws.forkedFrom ? `${ws.name}: forking ${findWorkspace(client.store.getState().projects, ws.forkedFrom)?.name ?? 'its parent'}…` : `${ws.name}: making the worktree from ${ws.base ?? 'the latest origin'}…`}
+        detail={ws.forkedFrom ? `${ws.name}: forking ${findWorkspace(client.store.getState().projects, ws.forkedFrom)?.name ?? 'its parent'}…` : isInstant(makingAs(ws)) ? `${ws.name}: copying the main folder instantly, from ${ws.base ?? 'the latest origin'}…` : makingAs(ws) === 'lean' ? `${ws.name}: making a code-only worktree from ${ws.base ?? 'the latest origin'}…` : `${ws.name}: making the worktree from ${ws.base ?? 'the latest origin'}…`}
         onClick={() => client.store.dispatch({ type: 'view', view: { kind: 'workspace', id: ws.id, tab: 'chat' } })}
         trailing={
           <>
@@ -173,8 +177,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
         data-signal-row={signal.level}
         data-kind={ws.kind}
         data-chat-row={ws.kind === 'main' ? undefined : `ws:${ws.id}`}
-        // Named for itself alone (so it's found by name whatever it waits on); the tooltip says the rest.
-        aria-label={ws.name}
+        {...extras?.data}
+        // Named for itself alone (so it's found by name whatever it waits on); the tooltip says the rest. In a list of conversations, with what waits.
+        aria-label={extras?.label ?? ws.name}
         aria-expanded={fold ? fold.open : undefined}
         icon={
           fold ? (
@@ -204,13 +209,15 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
         }}
         label={row.label(
           <>
-            <span className={cx(ws.external && s.external, nameClass(signal))}>{ws.name}</span>
+            <ExtrasName name={ws.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
             {where ? <span className={o.where}>{where.folder}</span> : null}
           </>,
         )}
-        detail={archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${where ? `\n${where.path}` : ''}`}
+        detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${where ? `\n${where.path}` : ''}`}`}
         onClick={(event) => {
-          if (!row.pick(event)) actions.run({ type: 'open_ws', id: ws.id });
+          if (row.pick(event)) return;
+          if (extras) extras.open();
+          else actions.run({ type: 'open_ws', id: ws.id });
         }}
         trailing={
           archiving ? (
@@ -238,6 +245,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
                   {gap.count}
                 </span>
               ) : null}
+              {extras?.trailing}
               {family ? (
                 <FamilyEnd row={family} now={now} />
               ) : (

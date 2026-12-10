@@ -60,6 +60,26 @@ describe('hub', () => {
     expect(a.inbox).toHaveLength(1);
   });
 
+  it('drops a message signed for someone else that a relay hands on (BLG-1073)', async () => {
+    hub = await startHub({ keys });
+    const a = join('a');
+    const b = join('b');
+    const c = join('c');
+    await waitFor(() => c.peers().length === 3 && a.client.connected);
+    let captured: unknown;
+    const tap = (c.client as unknown as { socket: WebSocket }).socket;
+    tap.on('message', (raw) => {
+      const text = String(raw);
+      if (text.includes('"t":"msg"')) captured = JSON.parse(text);
+    });
+    a.client.send({ kind: 'chat', text: 'only for c' }, { to: c.client.peerId });
+    await waitFor(() => c.inbox.length === 1 && captured !== undefined);
+    // The relay (the host, Cloudflare) passes the very frame c got on to b.
+    (b.client as unknown as { onFrame: (f: unknown) => void }).onFrame(captured);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(b.inbox).toHaveLength(0);
+  });
+
   it('replays kept history to late joiners', async () => {
     hub = await startHub({ keys, historyLimit: 2 });
     const a = join('a');

@@ -1,19 +1,85 @@
 /* Plans shared within a team: a teammate's plan, read-only, and the reviews on yours. */
 
 .page {
-  max-width: 820px;
-  margin: 0 auto;
-  padding: 18px 24px 40px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  overflow: auto;
   height: 100%;
+  min-height: 0;
 }
 .head {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.readOnly {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--hairline);
+}
+/* The plan beside what you can say about it. */
+.split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+.side {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-left: 1px solid var(--hairline);
+  background: var(--bg);
+}
+.card {
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--bg-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text);
+}
+.cardTop > :first-child {
+  margin-top: 3px;
+  flex: none;
+}
+.cardTitle {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
 }
 .headMain {
   flex: 1;
@@ -36,13 +102,17 @@
 .goal {
   margin: 0;
   color: var(--text-2);
+  font-size: 13px;
   line-height: 1.5;
   white-space: pre-wrap;
 }
 .milestones {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 56px 24px 32px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -80,14 +150,27 @@
   gap: 4px;
 }
 .task {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 0;
   border-radius: 7px;
-  padding: 4px 6px;
+  padding: 5px 6px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .task:hover {
   background: var(--bg-hover);
 }
-.taskEditing {
-  background: var(--bg-sunken);
+.task:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.taskPicked,
+.taskPicked:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .taskLine {
   display: flex;
@@ -198,18 +281,29 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 6px 0 4px 18px;
 }
 .suggestBar {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
 }
-.caption {
-  color: var(--text-3);
-  font-size: 11.5px;
+/* "Shared by your team" under your own plans: a section of the list, its head lined up with the rows. */
+.shared {
+  padding: 4px 12px 24px;
+}
+.sharedHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 14px 6px;
+  font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin: 18px 4px 6px;
+  color: var(--text-2);
+}
+.count {
+  font-weight: 500;
+  color: var(--text-3);
+}
+.sharedRows {
+  padding: 0;
 }

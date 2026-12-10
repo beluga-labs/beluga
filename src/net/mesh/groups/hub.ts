@@ -9,7 +9,7 @@ import type { Entry, Profile } from '../schemas.js';
 import type { LinkMessage } from '../wire.js';
 import { GroupEngine } from './engine.js';
 import { Forgotten } from './forgotten.js';
-import { Goodbyes, goodbyeEntries } from './goodbyes.js';
+import { Goodbyes, closingEntries, goodbyeEntries } from './goodbyes.js';
 import { JOIN_TTL_MS, Joins } from './joins.js';
 import { GroupLog, PROBE_PENDING_BYTES } from './log.js';
 
@@ -125,6 +125,30 @@ export class GroupHub {
   }
 
   /**
+   * Close a group for everyone (an admin, BLG-1038): everyone else is taken out, then you leave.
+   * Nobody is left in it to pass that on, so each of them hears it from you: now if they're
+   * online, else the next time you meet.
+   */
+  close(id: string): void {
+    const engine = this.need(id);
+    if (!engine.isMember() || !engine.isAdmin()) throw new Error('Only an admin can close a channel');
+    const me = this.opts.keys.identity.peerId;
+    // Closing takes everyone out, and an admin can only remove admins made after them (model.ts).
+    const mine = engine.model?.members.get(me)?.adminSince ?? Number.POSITIVE_INFINITY;
+    const senior = [...(engine.model?.members.values() ?? [])].find((m) => m.admin && m.card.peerId !== me && (m.adminSince ?? Number.POSITIVE_INFINITY) < mine);
+    if (senior) throw new Error(`Only ${senior.name} (an admin before you) can close this channel`);
+    const others = [...(engine.model?.members.values() ?? [])].filter((m) => m.card.peerId !== me).map((m) => ({ card: m.card, name: m.name }));
+    const closing = [...others.map((m) => engine.removeMember(m.card.peerId)), engine.removeMember(me)];
+    this.settled(engine, closing);
+    this.goodbyes.add(id, closingEntries(engine.log.ordered(), closing), others, true);
+    for (const m of others) {
+      const link = this.opts.linkOf(m.card.peerId);
+      if (link?.isOpen) this.sayGoodbye(link);
+    }
+    this.opts.onChange();
+  }
+
+  /**
    * Delete a group you're no longer in from this Mac: its log, its join requests, and a note so
    * the others' copies don't bring it back (unless someone adds you again).
    */
@@ -202,12 +226,7 @@ export class GroupHub {
   /** A link came up: compare notes on every group you share. */
   linkUp(link: MeshLink): void {
     // Groups you left while nobody was there: tell the first of them you meet (they pass it on).
-    for (const g of this.goodbyes.all()) {
-      if (!g.to.some((p) => p.card.peerId === link.peerId)) continue;
-      link.send({ t: 'g_entries', group: g.groupId, entries: [...g.entries] });
-      this.goodbyes.drop(g.groupId);
-      this.opts.onChange();
-    }
+    this.sayGoodbye(link);
     for (const engine of this.engines.values()) if (this.mayHear(engine, link.peerId)) this.sendHeads(engine, link);
     // Groups you asked to join: ask the admin for everything, in case you're in now.
     for (const a of this.joins.allAsked()) if (a.inviter.card.peerId === link.peerId) link.send({ t: 'g_sync', group: a.groupId, heads: [] });
@@ -234,6 +253,16 @@ export class GroupHub {
         return true;
       default:
         return false;
+    }
+  }
+
+  /** Goodbyes waiting for them: sent now. */
+  private sayGoodbye(link: MeshLink): void {
+    for (const g of this.goodbyes.all()) {
+      if (!g.to.some((p) => p.card.peerId === link.peerId)) continue;
+      link.send({ t: 'g_entries', group: g.groupId, entries: [...g.entries] });
+      this.goodbyes.said(g.groupId, link.peerId);
+      this.opts.onChange();
     }
   }
 
@@ -331,7 +360,8 @@ export class GroupHub {
   }
 
   private settled(engine: GroupEngine, entries: readonly Entry[]): void {
-    const messages = entries.filter((e) => e.type === 'message');
+    // Only what the group counts: an ex-member's post (or one far ahead of its chain) stays in the log, unseen.
+    const messages = entries.filter((e) => e.type === 'message' && engine.accepted(e));
     if (messages.length) this.opts.onMessages(engine.id, messages);
     if (entries.some((e) => e.type !== 'message' && e.type !== 'sender_key')) this.opts.onChange();
   }

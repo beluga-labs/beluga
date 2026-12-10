@@ -6,10 +6,10 @@ import { Icon, type IconName } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApi } from '../lib/beluga.js';
+import { toast, useApi, useBeluga } from '../lib/beluga.js';
+import { updateWords } from '@beluga/shared/update-words.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { showGitTrouble } from '../lib/git-trouble.js';
-import { openSheet } from '../lib/sheets.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
 import s from './BranchControl.module.css';
@@ -18,9 +18,9 @@ const PILL_ICON: Record<BranchTone, IconName> = { merged: 'merge', ok: 'check', 
 
 export type BranchFold = 'none' | 'pill' | 'all';
 
-const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', merge_base: 'merge', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', rerun_checks: 'refresh' };
+const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
 
-const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_base: 'Merge', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', rerun_checks: 'Re-run' };
+const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
 
 /**
  * A step in a word or two, for the folded toolbar: the icon alone didn't say enough ("PR" alone didn't
@@ -77,6 +77,7 @@ export function BranchPill({ wsId, branch, fold = 'none' }: BranchProps) {
  */
 export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   const api = useApi();
+  const { client } = useBeluga();
   const actions = useActions();
   const [method, setMethod] = useState<MergeMethod>(lastMethod);
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
@@ -114,7 +115,9 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
       case 'continue_after_merge':
         return askBeforeWork(wsId, step.id);
       case 'open_pr':
+      case 'pr_claude':
       case 'pr_custom':
+        // With your agent: the sheet, for anything extra for this one (or nothing).
         return actions.run({ type: 'ws', id: wsId, action: 'pr' });
       case 'pr':
       case 'pr_draft':
@@ -127,17 +130,21 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
         // A fork's PR that can't be pushed to (BLG-948): a branch and pull request of your own. Once
         // it's yours, trying again is a plain Create PR.
         return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, { own: true }), 'pr'));
-      case 'pr_claude':
-        return void api.workbench.createPr(wsId);
-      case 'merge_base':
-        // It pushes to the shared branch, which isn't easily undone: say so first.
-        return openSheet({
-          kind: 'confirm',
-          title: `Merge ${branch.branch} into ${branch.into}?`,
-          message: `No pull request: ${step.hint.replace(/^No pull request: /, '')}. Everyone pulling ${branch.into} gets it; your main folder isn’t touched.`,
-          confirm: `Merge into ${branch.into}`,
-          run: () => void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.mergeToBase(wsId), 'merge_base')),
+      case 'land':
+        // Straight to main, now: committed into the main folder only (not pushed); how it went is a toast, and a line in its chat.
+        return void whileBusy(wsId, () => api.workspaces.land(wsId));
+      case 'push_main':
+        // What Straight to main committed on main goes to origin; how it went is a toast.
+        return void whileBusy(wsId, () => api.git.pushMain(wsId));
+      case 'update_main':
+        // After a merge on GitHub: main in the main folder catches up. Updated or a fetch problem is the daemon's toast; the rest is said here.
+        return void whileBusy(wsId, async () => {
+          const words = updateWords(await api.git.updateMain(wsId));
+          if (!words.said) toast(client, words.text, 'warn');
         });
+      case 'land_on':
+      case 'land_off':
+        return void whileBusy(wsId, () => api.workspaces.setLandOnBase(wsId, step.id === 'land_on'));
       default:
         return actions.run({ type: 'ws', id: wsId, action: step.id });
     }
@@ -158,13 +165,13 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
       <Tip label={`${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
-        <Button variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, branch.tone === 'error' && s.mainError, branch.tone === 'merged' && s.mainMerged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} onClick={() => run(main)}>
+        <Button size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, branch.tone === 'error' && s.mainError, branch.tone === 'merged' && s.mainMerged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} onClick={() => run(main)}>
           {busy ? (fold === 'all' ? '…' : 'Working…') : fold === 'all' ? shortLabel(main) : labelOf(main)}
         </Button>
       </Tip>
       {items.length ? (
         <ActionsDropdown items={items} align="end">
-          <Button variant={variant} className={cx(s.more, branch.tone === 'error' && s.mainError, branch.tone === 'merged' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
+          <Button size="large" variant={variant} className={cx(s.more, branch.tone === 'error' && s.mainError, branch.tone === 'merged' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
             <Icon name="chevronDown" size={11} />
           </Button>
         </ActionsDropdown>

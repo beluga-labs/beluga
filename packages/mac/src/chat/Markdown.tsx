@@ -1,4 +1,6 @@
 import { CHAT_LINK_PREFIX, chatLinkOf, codeChatRefs } from '@beluga/shared/chat-ref.js';
+import { taskLinkOf } from '@beluga/shared/task-link.js';
+import { openTaskLink } from '../lib/task-links.js';
 import { openChatLink } from '../lib/chat-links.js';
 import { baseName, endsWithSep, isAbsolutePath } from '@beluga/shared/os-path.js';
 import { Suspense, createContext, lazy, memo, useContext, useEffect, useMemo, useState } from 'react';
@@ -12,7 +14,7 @@ import { Icon } from '../components/Icon.js';
 import { type ChatImage, openLightbox } from './images.js';
 import { Thumb } from './ChatImages.js';
 import { ImageChip } from './ImageChip.js';
-import { imageSource, localImage, messageImages } from './md-images.js';
+import { imageSource, keepWindowsPaths, localImage, messageImages, sharedImage } from './md-images.js';
 import { useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { copyText } from '../lib/copy.js';
@@ -126,6 +128,12 @@ function MdImage({ src, alt, all, local }: { src: string; alt: string; all: read
   if (source.kind === 'local') {
     const index = all.findIndex((i) => i.local === source.path);
     const image = all[index] ?? localImage(source.path, alt);
+    return <Thumb image={image} all={index < 0 ? [image] : all} index={Math.max(0, index)} tiled={false} />;
+  }
+  // A copy its computer serves to the people reading it (an agent's picture): fetched like a sent image.
+  if (source.kind === 'attachment') {
+    const index = all.findIndex((i) => i.href === source.href);
+    const image = all[index] ?? sharedImage(source, alt);
     return <Thumb image={image} all={index < 0 ? [image] : all} index={Math.max(0, index)} tiled={false} />;
   }
   // The window only loads what Beluga reads for it, so a web image opens in the browser instead.
@@ -292,7 +300,9 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
   // A chat named by its ref ("<owner>/<channel>", or a mention a line's code kept from being a pill) is its chip.
   const source = useMemo(() => {
     // Math first (prices stay words), then set aside so the links below leave it alone.
-    const keyed = keyNames ? linkKeyRefs(text, new Set(keyNames.split(' '))) : text;
+    // A Windows path an image or a link points at keeps its "\" (Markdown would take them as escapes).
+    const kept = keepWindowsPaths(text);
+    const keyed = keyNames ? linkKeyRefs(kept, new Set(keyNames.split(' '))) : kept;
     const math = guardMath(prepareMath(typed ? keepBlankLines(keyed) : keyed));
     // A pasted worktree link in ticks first (its chip), then mentions, chats, paths and task keys: each leaves the code and links before it alone.
     const known = new Set(worktrees.split(' '));
@@ -304,7 +314,7 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
     return math.restore(keys ? linkTaskKeys(withPaths, (k) => board.has(k)) : withPaths);
   }, [text, keys, worktrees, mentions, paths, inWorktree, typed, keyNames]);
   // Every local image in the message, so the lightbox steps from one to the next.
-  const images = useMemo(() => (localImages ? messageImages(text) : []), [text, localImages]);
+  const images = useMemo(() => messageImages(text, localImages), [text, localImages]);
   // The same renderers from one render to the next: a new one would remount what it drew (a graph
   // would lay itself out again on every streamed word).
   const components = useMemo<Components>(() => ({
@@ -353,6 +363,9 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
               if (ref) void openChatLink(client, actions, ref);
               return;
             }
+            // So does a task's.
+            const taskKey = taskLinkOf(href);
+            if (taskKey) return openTaskLink(client, actions, taskKey);
             actions.openLink(targetOf(href));
           }}
         >

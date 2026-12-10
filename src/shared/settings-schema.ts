@@ -1,12 +1,17 @@
 import { z } from 'zod';
 import { AgentRef } from '../protocol.js';
 import { AUTO_COMPACT_DEFAULT, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from './context-usage.js';
+import { HEAVY_WORK_DEFAULT, HeavyWork } from './heavy-work.js';
 import { PARALLEL_RUNS_DEFAULT, PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from './run-slots.js';
 import { CHAT_LIMIT_DEFAULT, CHAT_LIMIT_MAX } from './chat-limit.js';
 import { AUTO_CONTINUE_OFF_MAX } from './auto-continue.js';
 import { MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH } from './agent-args.js';
 import { THREAD_LIMITS_DEFAULT, THREAD_LIMITS_MAX } from './threads.js';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
+import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from './autopilot-wait.js';
+import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
+import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
+import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { coercePerKind, coerceSound, DEFAULT_SOUND, DEFAULT_VOLUME, PerKindSounds, SoundChoice } from './notify-sound.js';
 
 // Settings as data (no file access), so the reducer and the clients can use them anywhere.
@@ -24,10 +29,11 @@ export type TrustLevel = (typeof TRUST_LEVELS)[number];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-/** What new worktrees' branches start with (`beluga/fix-login`); empty: just the name. */
-export const BRANCH_PREFIX_DEFAULT = 'beluga/';
-/** A prefix git accepts in front of a slug: letters, digits, `. _ - /`, no `..`, `//`, or part starting with `.` `-` `/`. */
-export const BRANCH_PREFIX_RE = /^(?![./-])(?!.*\.\.)(?!.*\/\/)(?!.*\/[.-])[\w./-]{0,40}$/;
+/** How new chats and worktrees start (Settings › Agent): acting, planning first, or Advanced Planning (new worktrees; a new chat plans first). */
+export const START_MODES = ['act', 'plan', 'tasks'] as const;
+export type StartMode = (typeof START_MODES)[number];
+
+export { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 
 /** How many days without activity settle a chat (core/triage); 0: never. */
 export const SETTLE_IDLE_DAYS_DEFAULT = 3;
@@ -107,6 +113,8 @@ export const ThreadLimitsSchema = z.object({
 /** Choices that persist between runs in ~/.beluga/settings.json. */
 export const Settings = z.object({
   name: z.string().regex(/^[\w.-]{1,32}$/).optional(),
+  /** Your name as you typed it ("Safa Levent"): what friends on the network see; `name` is its handle for rooms (BLG-1229). */
+  displayName: z.string().trim().min(1).max(64).optional(),
   /** What your phone calls this computer (`beluga setup`); unset: its own name (Sharing name, else host name). */
   computerName: z.string().trim().min(1).max(64).optional(),
   /** Its icon, as your app shows it on every device (BLG-780). */
@@ -128,12 +136,20 @@ export const Settings = z.object({
   /** Model for new conversations (unset: Claude Code's default). */
   model: z.string().regex(/^[\w.:[\]-]{1,80}$/).optional(),
   effort: z.enum(EFFORTS).optional(),
+  /** How new chats and worktrees start; a pick on a new one's page is that one's alone. */
+  startMode: z.enum(START_MODES).catch('act').default('act'),
   /** The agent that answers when someone addresses you plainly ("@kay"); published on your peer card. Unset: Claude. */
   defaultAgent: AgentRef.optional(),
   /** A project's own default agent (by project name), over `defaultAgent` for work in that project. */
   projectAgents: z.record(z.string().min(1).max(80), AgentRef).optional(),
   /** What new worktrees' branches start with (`beluga/<name>`); empty: no prefix. */
   branchPrefix: z.string().regex(BRANCH_PREFIX_RE).catch(BRANCH_PREFIX_DEFAULT),
+  /** How pull request titles are written, in your words (for every project without a rule of its own; BLG-1033). */
+  prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).optional().catch(undefined),
+  /** How a new worktree is named from its first message, in your words (its branch follows; BLG-1230). */
+  worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).optional().catch(undefined),
+  /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
+  projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
   autoSetup: z.boolean().default(true),
   /** Show how full each conversation's context is. */
@@ -152,6 +168,8 @@ export const Settings = z.object({
   autoContinueSkip: z.number().int().min(0).catch(0).default(0),
   /** How many conversations your Claude works in at once; a message past it waits for one to finish (and says so). */
   parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX).catch(PARALLEL_RUNS_DEFAULT),
+  /** How your agents' tests, builds and type checks take turns on this computer (shared/heavy-work.ts, BLG-1212). */
+  heavyWork: HeavyWork.catch(HEAVY_WORK_DEFAULT),
   /** How many chats Your Mac and Sentinel each keep open (shared/chat-limit.ts); 0: no limit. */
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
   /** Your agents may start child threads (core/threads). Off until you turn it on. */
@@ -170,12 +188,18 @@ export const Settings = z.object({
   pushToPr: z.boolean().catch(true),
   /** Minutes between Beluga's own fetches of each project's remote (#479); 0: only when you click Fetch or Update main. */
   fetchEvery: z.number().transform(fetchEveryMinutes).catch(FETCH_EVERY_DEFAULT),
+  /** After a fetch finds new commits, main fast-forwards on its own (only a clean fast-forward); off: only Update main does. */
+  autoUpdateMain: z.boolean().catch(false),
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   prOnReview: z.boolean().catch(false),
+  /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
+  autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
   /** A project chat's agent can open and close plans of the chat's own (plan_open, plan_close). Off until you turn it on. */
   chatPlans: z.boolean().default(false),
+  /** How your agents write their prose (shared/writing-style.ts, BLG-1083): Plain English until you pick another. */
+  writingStyle: z.enum(WRITING_STYLES).catch(WRITING_STYLE_DEFAULT),
   /** How much of Claude's sub-agent work the chat shows. */
   subagents: z.enum(['full', 'compact', 'hidden']).default('full'),
   /** Workspace buttons you chose to hide from the top bar. */
@@ -188,7 +212,11 @@ export const Settings = z.object({
   shareUsage: z.enum(['trusted', 'everyone', 'off']).default('trusted'),
   /** Tell friends when you've seen their direct messages (BLG-798: Seen, sent only from a screen of yours, never by your Always On itself). */
   readReceipts: z.boolean().default(true),
-  /** Your main channel: a group with all your friends (made the first time you open it). */
+  /** Friends of your friends may find you by name in Add a Friend, through your friends (BLG-1042). */
+  findable: z.boolean().default(true),
+  /** Answer friends looking for friends of yours by name, and pass their friend requests on (BLG-1042). */
+  friendSearch: z.boolean().default(true),
+  /** Retired (BLG-1038): the old main channel ("kay’s friends"), read once to close it if it was never used, then cleared. */
   mainChannel: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   /** People you chose a trust level for (by their key-derived id). */
   people: z.record(peerKey, z.object({ name: z.string().max(32), trust: z.enum(TRUST_LEVELS) })).default({}),

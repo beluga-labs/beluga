@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentRef } from '../../protocol.js';
 import { EmojiSchema } from '../../shared/reactions.js';
+import { LIVE_STEP_MAX } from '../../shared/live-step.js';
 import { AVATAR_MAX } from './avatars.js';
 import { NameSchema, PeerIdSchema, PresenceSchema, ProfileSchema } from './schemas.js';
 
@@ -42,8 +43,11 @@ export const LinkMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('presence'), presence: PresenceSchema, pat: z.number().int().min(0).optional() }),
   /** A direct message (end-to-end: the link is a Noise channel between the two of you). */
   z.object({ t: z.literal('dm'), id: msgId, text: z.string().max(8_000), ts: z.number().int().min(0), x: z.unknown().optional() }),
-  /** Someone's Claude started (or stopped) answering in a conversation: `g` a group's id, or none for your direct messages; `agent`: which of theirs (BLG-498; an older Mac leaves it out). */
-  z.object({ t: z.literal('live'), g: groupId.optional(), for: z.string().min(1).max(80), state: z.enum(['thinking', 'idle']), agent: AgentRef.optional().catch(undefined) }),
+  /**
+   * Someone's Claude started (or stopped) answering in a conversation: `g` a group's id, or none for your direct messages; `agent`: which of theirs (BLG-498; an older Mac leaves it out).
+   * BLG-1191: `step`, what it's doing now in a few words made from its tool's name only (shared/live-step.ts), and `n`, its steps so far. An older Mac leaves them out and ignores them.
+   */
+  z.object({ t: z.literal('live'), g: groupId.optional(), for: z.string().min(1).max(80), state: z.enum(['thinking', 'idle']), agent: AgentRef.optional().catch(undefined), step: z.string().min(1).max(LIVE_STEP_MAX).optional().catch(undefined), n: z.number().int().min(0).max(100_000).optional().catch(undefined) }),
   /** Chat files (core/chat-files): ask for a piece of a file by checksum, in a conversation you share. */
   z.object({ t: z.literal('f_get'), rid: msgId, sha: hex64, g: groupId.optional(), off: z.number().int().min(0), len: z.number().int().min(1).max(FILE_PIECE) }),
   z.object({ t: z.literal('f_data'), rid: msgId, off: z.number().int().min(0), d: z.string().max(Math.ceil(FILE_PIECE / 3) * 4) }),
@@ -81,6 +85,16 @@ export const LinkMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('call'), p: z.unknown() }),
   /** The leaderboard (core/leaderboard, BLG-904): a friend's day sums; a frame it checks itself, between friends only. Older Macs ignore it. */
   z.object({ t: z.literal('stats'), p: z.unknown() }),
+  /**
+   * Friend requests over the network (friend-asks.ts, BLG-1041/1042): a one-time invitation only the
+   * receiver may use (`for`, `name`: someone else's, passed on by your friend); not now (`to`: pass it
+   * back to them; `of`: who said it); finding friends of friends by name; passing a request on.
+   */
+  z.object({ t: z.literal('fr_ask'), link: z.string().regex(/^beluga:\/\/add#[\w-]{22}$/), exp: z.number().int().positive(), for: PeerIdSchema.optional(), name: NameSchema.optional() }),
+  z.object({ t: z.literal('fr_no'), to: PeerIdSchema.optional(), of: PeerIdSchema.optional() }),
+  z.object({ t: z.literal('fr_find'), rid: msgId, q: z.string().trim().min(2).max(40) }),
+  z.object({ t: z.literal('fr_found'), rid: msgId, people: z.array(z.object({ peerId: PeerIdSchema, name: NameSchema })).max(8) }),
+  z.object({ t: z.literal('fr_pass'), to: PeerIdSchema, link: z.string().regex(/^beluga:\/\/add#[\w-]{22}$/), exp: z.number().int().positive(), name: NameSchema }),
 ]);
 export type LinkMessage = z.infer<typeof LinkMessage>;
 
@@ -107,6 +121,12 @@ export const PairMessage = z.discriminatedUnion('t', [
     profile: ProfileSchema,
     kind: z.enum(['friend', 'group']),
     group: z.object({ id: groupId, name: NameSchema, status: z.enum(['joined', 'waiting']) }).optional(),
+    /**
+     * BLG-1076: the inviter's signatures over this connection's handshake hash, with the identity key
+     * and the address key of the card it sends, so nobody can hand on someone else's card behind an
+     * invitation they made. A Mac from before it leaves it out.
+     */
+    own: z.object({ id: z.string().max(100), addr: z.string().max(100) }).optional(),
   }),
   z.object({ t: z.literal('pair_refused'), reason: z.string().max(200) }),
 ]);

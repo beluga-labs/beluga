@@ -1,0 +1,85 @@
+/* An agent's plan in the chat: a solid card like the chat's others (DialogueCard), its header softly tinted. */
+.block {
+  --tone: var(--claude);
+  max-width: var(--chat-max);
+  margin: 10px auto;
+  padding: 0 24px 0 68px;
+}
+.card {
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--hairline));
+  background: var(--bg-raised);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--tone) 7%, var(--bg-raised));
+  border-bottom: 1px solid color-mix(in srgb, var(--tone) 12%, var(--hairline));
+}
+.mark {
+  color: var(--claude);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  white-space: nowrap;
+}
+.body {
+  padding: 8px 14px 10px;
+}
+.clipped {
+  max-height: 16rem;
+  overflow: hidden;
+}
+.faded {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 4rem), transparent);
+}
+.feedback {
+  display: flex;
+  gap: 8px;
+  padding: 0 14px 10px;
+  color: var(--text-2);
+  font-size: 0.92rem;
+  white-space: pre-wrap;
+}
+.feedbackLabel {
+  flex: none;
+  color: var(--text-3);
+}
+.more {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0 14px 10px;
+  color: var(--text-2);
+  font-size: 0.86rem;
+  text-align: left;
+}
+.more:hover {
+  color: var(--text);
+}
+
+/* The plan's state: waiting is the agent's colour, approved is green, sent back is muted. */
+.approved {
+  --tone: var(--ok);
+}
+.changes {
+  --tone: var(--text-3);
+}

@@ -2,7 +2,7 @@ import { RemoteList } from '../machines/RemoteList.js';
 import { remoteTasks } from '../machines/remote-work.js';
 import { useRemoteSources } from '../machines/use-remote.js';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { PROVIDER_INFO, type ProjectSync, isOpen, showsOn, worksOn, worktreeOf } from '@beluga/core/board/model.js';
+import { PROVIDER_INFO, type ProjectSync, isOpen, stagesFor, showsOn, worksOn, worktreeOf } from '@beluga/core/board/model.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
 import { ActionsDropdown } from '../components/SpecMenu.js';
@@ -13,11 +13,14 @@ import { TaskBoard } from './TaskBoard.js';
 import { TaskList } from './TaskList.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
 import { PickMenu } from './PickMenu.js';
-import { type Display, SCOPES, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, connected, doneCount, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, untucked, workGoingOn } from './tasks-model.js';
+import { LabelMark } from './marks.js';
+import { labelDef, labelTitle, labelsFor } from '@beluga/core/board/labels.js';
+import { type Display, SCOPES, TASK_SORTS, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, connected, doneCount, filterLabels, labelsFilterLabel, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, untucked, workGoingOn } from './tasks-model.js';
 import { BoardMark, RepoStack, ShowingBoardProvider, useDeleteBoard } from './boards.js';
 import { useTaskFileDrop } from './use-task-drop.js';
-import { revealSubTasks, setTasksPrefs, useBoard, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
+import { revealSubTasks, setTasksPrefs, useBoard, usePipeline, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
 import t from './tasks.module.css';
+import { TrackerLogo } from './TrackerLogo.js';
 import g from '../components/graph/graph.module.css';
 import { TeamOffers } from '../team/Team.js';
 import { BoardPeople } from './BoardPeople.js';
@@ -75,15 +78,19 @@ export function TasksView() {
   }, [board, project, allProjects, repos]);
   const asked = view.kind === 'tasks' ? view.worktree : undefined;
   const worktree = asked && worktrees.some((w) => w.id === asked) ? asked : '';
+  // The labels to filter by: the board's set and any its tasks carry; the ones you picked (none: every task).
+  const labelChoices = useMemo(() => (project ? filterLabels(labelsFor(board, project).map((l) => l.name), board.issues.filter((i) => showsOn(i, project) && !i.archivedAt), prefs.labels) : []), [board, project, prefs.labels]);
+  const labels = prefs.labels;
   const found = useMemo(() => {
-    const all = project ? scoped(board, { scope: prefs.scope, project, who, repos: picked }, selfId, query) : [];
+    const all = project ? scoped(board, { scope: prefs.scope, project, who, repos: picked, labels }, selfId, query) : [];
     return worktree ? all.filter((i) => worksOn(i, worktree)) : all;
-  }, [board, prefs.scope, project, who, selfId, query, worktree, picked]);
+  }, [board, prefs.scope, project, who, selfId, query, worktree, picked, labels]);
   // Sub-tasks stay tucked under their epics until you open one out (the eye on it); the graph shows them all.
   const tuck = useMemo(() => (prefs.display === 'graph' ? { shown: found, hidden: 0, tucked: [] } : untucked(found, prefs.opened, query)), [found, prefs.display, prefs.opened, query]);
   const issues = tuck.shown;
-  const counts = useMemo(() => (project ? scopeCounts(board, project, who, selfId, Date.now(), picked) : { active: 0, backlog: 0, all: 0, archived: 0 }), [board, project, who, selfId, picked]);
-  const statuses = statusesFor(prefs.scope);
+  const counts = useMemo(() => (project ? scopeCounts(board, project, who, selfId, Date.now(), picked, labels) : { active: 0, backlog: 0, all: 0, archived: 0 }), [board, project, who, selfId, picked, labels]);
+  const pipeline = usePipeline(project);
+  const stages = useMemo(() => stagesFor(pipeline, statusesFor(prefs.scope)), [pipeline, prefs.scope]);
   const archive = prefs.scope === 'archived';
   // The Archive is a list: nothing in it moves or waits on anything.
   const display = archive ? 'list' : prefs.display;
@@ -164,7 +171,7 @@ export function TasksView() {
             </button>
           </PickMenu>
         ) : null}
-        <Segmented<Scope>
+        <Segmented<Scope> size="small"
           label="Show"
           value={prefs.scope}
           onChange={(scope) => setTasksPrefs({ scope })}
@@ -180,6 +187,21 @@ export function TasksView() {
             options={[{ value: '', label: 'Everyone' }, ...people.map((p) => ({ value: p.key, label: p.label })), { value: 'nobody', label: 'No one yet' }, ...(hasPrivate ? [{ value: 'private', label: 'Private (only you see them)' }] : [])]}
           />
         ) : null}
+        {/* Only some labels: bugs, features… (the menu stays open as you tick them). */}
+        <PickMenu<string>
+          label="Labels"
+          multiple
+          choices={labelChoices.map((l) => ({ value: l, label: labelTitle(l), mark: <LabelMark def={labelDef(board, here.id, l)} label={l} />, ...(labelDef(board, here.id, l)?.hint ? { hint: labelDef(board, here.id, l)!.hint! } : {}) }))}
+          chosen={labels}
+          onPick={(l) => setTasksPrefs({ labels: labels.includes(l) ? labels.filter((x) => x !== l) : [...labels, l] })}
+          actions={labels.length ? [{ label: 'Show All Labels', icon: 'eye', onSelect: () => setTasksPrefs({ labels: [] }) }] : []}
+        >
+          <button type="button" className={cx(t.repoFilter, labels.length > 0 && t.repoFilterOn)} aria-label={`Labels: ${labelsFilterLabel(labels, labelTitle)}`}>
+            {labels.length === 1 ? <LabelMark def={labelDef(board, here.id, labels[0]!)} label={labels[0]!} /> : <Icon name="tag" size={12} />}
+            <span>{labelsFilterLabel(labels, labelTitle)}</span>
+            <Icon name="chevronDown" size={9} />
+          </button>
+        </PickMenu>
         {/* Opened on one worktree's tasks (its Info panel's Tasks): which, and × for every task again. */}
         {project && worktree ? (
           <span className={cx(t.repoFilter, t.repoFilterOn)}>
@@ -223,7 +245,7 @@ export function TasksView() {
             </Button>
           ) : null
         ) : (
-          <Segmented<Display>
+          <Segmented<Display> size="small"
             label="Display"
             iconOnly
             value={prefs.display}
@@ -240,15 +262,18 @@ export function TasksView() {
           items={[
             { label: several ? 'Repos on This Board…' : 'Board Settings…', icon: 'gear', onSelect: () => openSheet({ kind: 'task_board', boardId: here.id }) },
             { label: here.own ? 'About This Board…' : 'About This Project…', icon: 'book', onSelect: () => openSheet({ kind: 'project_context', projectId: here.id }) },
-            ...(here.own ? [] : [{ label: sync ? 'Linear Sync…' : 'Sync with Linear…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
-            ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.syncing), onSelect: () => void act(() => api.syncNow(project)) }] : []),
+            // A synced board follows its tracker's workflow: no pipeline of its own.
+            ...(sync ? [] : [{ label: 'Pipeline…', icon: 'columns' as const, onSelect: () => openSheet({ kind: 'task_pipeline', boardId: here.id }) }]),
+            ...(here.own ? [] : [{ label: sync ? `${PROVIDER_INFO[sync.provider].label} Sync…` : 'Sync with Linear or Jira…', icon: 'refresh' as const, onSelect: () => openSheet({ kind: 'task_sync', projectId: here.id }) }]),
+            ...(sync ? [{ label: 'Sync Now', disabled: Boolean(sync.again), onSelect: () => void act(() => api.syncNow(project)) }] : []),
             { label: 'Agent Opens a Task for Worktree Work', separate: true, checked: board.autoTasks, onSelect: () => void act(() => api.setAutoTasks(!board.autoTasks)) },
             { label: 'Archive Done Tasks', icon: 'archive', separate: true, disabled: !doneCount(board, project), onSelect: () => void act(() => api.archiveDone(project), 'Done tasks are in the Archive') },
+            ...(display === 'graph' ? [] : [{ label: 'Sort', icon: 'sort' as const, separate: true, submenu: TASK_SORTS.map((o) => ({ label: o.label, checked: prefs.sort === o.value, onSelect: () => setTasksPrefs({ sort: o.value }) })), onSelect: () => undefined }]),
             { label: 'Show Canceled Tasks', separate: true, checked: !prefs.folded.includes('canceled'), onSelect: () => setTasksPrefs({ folded: prefs.folded.includes('canceled') ? prefs.folded.filter((s) => s !== 'canceled') : [...prefs.folded, 'canceled'] }) },
             ...(here.own ? [{ label: 'Delete Board…', icon: 'trash' as const, separate: true, danger: true, onSelect: () => deleteBoard(here.id) }] : []),
           ]}
         >
-          <IconButton icon="more" label="Tasks Options" />
+          <IconButton size="small" icon="more" label="Tasks Options" />
         </ActionsDropdown>
         <Button variant="primary" size="small" icon="plus" className={t.newTask} aria-label="New Task" onClick={() => openSheet({ kind: 'new_task', ...newTask })} title={`New Task${shortcutKeys('page-new') ? ` (${shortcutKeys('page-new')})` : ''}`}>
           New Task
@@ -265,7 +290,7 @@ export function TasksView() {
             detail={several ? `Tasks here run in ${repos.map((r) => repoName(r)).join(', ')}: each in the repo you pick. Write down what needs doing.` : 'Every new worktree opens a task here, and its pull request moves it along. Or write down what needs doing.'}
             action={
               <EmptyActions>
-                <Button variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_task', ...newTask })}>
+                <Button size="small" variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_task', ...newTask })}>
                   New Task
                 </Button>
               </EmptyActions>
@@ -275,20 +300,20 @@ export function TasksView() {
           archive && !query ? (
             <Empty icon="archive" title="The Archive is empty" detail="Archive Done tasks from the Done group: they come here, their words kept and their screenshots kept small." />
           ) : (
-            <Empty icon="task" title={query ? 'Nothing matches' : worktree ? 'Nothing from this worktree here' : who ? 'Nothing for them here' : 'Nothing here'} detail={query ? 'Try fewer words.' : SCOPES.find((s) => s.value === prefs.scope)?.hint} />
+            <Empty icon="task" title={query ? 'Nothing matches' : worktree ? 'Nothing from this worktree here' : labels.length ? (labels.length === 1 ? `No ${labelTitle(labels[0]!).toLowerCase()} tasks here` : 'Nothing with these labels here') : who ? 'Nothing for them here' : 'Nothing here'} detail={query ? 'Try fewer words.' : SCOPES.find((s) => s.value === prefs.scope)?.hint} />
           )
         ) : display === 'board' ? (
-          <TaskBoard issues={issues} statuses={statuses} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
+          <TaskBoard issues={issues} stages={stages} pipeline={pipeline} projectId={project} sort={prefs.sort} {...(newTask.projectId ? { repo: newTask.projectId } : {})} />
         ) : display === 'graph' && !graph ? (
           <Empty icon="graph" title="Nothing waits on anything here" detail="Mark what blocks what, or add sub-tasks, on a task’s page: they show up here as a graph." />
         ) : display === 'graph' && graph ? (
           <div className={cx(t.graph, g.palette)}>
             <Suspense fallback={<div className={t.graphNote}>Laying out…</div>}>
-              <FlowGraph key={`${project}:${prefs.scope}:${who}:${worktree}:${picked.join(',')}`} graph={graph} mode="full" localImages={false} openLabel="Open Task" onOpen={(id) => open({ id })} live pack startAt={going} />
+              <FlowGraph key={`${project}:${prefs.scope}:${who}:${worktree}:${picked.join(',')}:${labels.join(',')}`} graph={graph} mode="full" localImages={false} openLabel="Open Task" onOpen={(id) => open({ id })} live pack startAt={going} />
             </Suspense>
           </div>
         ) : (
-          <TaskList issues={issues} statuses={statuses} emptyGroups={prefs.scope === 'active' || prefs.scope === 'backlog'} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} archived={archive} />
+          <TaskList issues={issues} stages={stages} pipeline={pipeline} emptyGroups={prefs.scope === 'active' || prefs.scope === 'backlog'} projectId={project} {...(newTask.projectId ? { repo: newTask.projectId } : {})} archived={archive} />
         )}
       </div>
       </ShowingBoardProvider>
@@ -319,14 +344,19 @@ function RemoteTasks({ projects }: { projects: readonly string[] }) {
   return <RemoteList title="Tasks on your computers" rows={rows} />;
 }
 
-/** How the project syncs with Linear, in the bar: syncing, when it last did, or that it needs you. */
+/**
+ * How the project syncs with its tracker (Linear, Jira), in the bar: one round icon, so the bar keeps
+ * its room. The tracker's mark when all is well, turning while it syncs, a warning when it needs you;
+ * its words (when it last synced, what went wrong) are in its tooltip and the sheet it opens.
+ */
 function SyncPill({ sync, onClick }: { sync: ProjectSync; onClick: () => void }) {
   const name = PROVIDER_INFO[sync.provider].label;
-  const text = sync.error?.code === 'auth' ? `${name}: needs a new key` : sync.syncing ? `${name}: syncing…` : sync.syncedAt ? `${name} · ${ago(sync.syncedAt)}` : name;
+  const state = sync.error?.code === 'auth' ? 'needs a new key' : sync.syncing ? 'syncing…' : sync.syncedAt ? `synced ${ago(sync.syncedAt)}` : 'not synced yet';
+  const label = `${name} · ${state}`;
+  const detail = sync.error?.message ?? `${sync.team}${sync.auto ? ' · Autosync on' : ''}`;
   return (
-    <button type="button" className={cx(t.syncPill, sync.error && t.syncPillProblem)} onClick={onClick} title={sync.error?.message ?? `Synced with ${sync.team} in ${name}${sync.auto ? ' · Autosync on' : ''}`}>
-      <Icon name={sync.error ? 'alert' : 'refresh'} size={11} className={sync.syncing ? t.syncSpin : undefined} />
-      {text}
+    <button type="button" className={cx(t.syncPill, sync.error && t.syncPillProblem)} onClick={onClick} aria-label={label} title={`${label}\n${detail}`}>
+      {sync.error ? <Icon name="alert" size={12} /> : sync.syncing ? <Icon name="refresh" size={12} className={t.syncSpin} /> : <TrackerLogo provider={sync.provider} size={13} />}
     </button>
   );
 }

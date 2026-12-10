@@ -1,6 +1,7 @@
 import type { Session } from '../core/session.js';
 import { TeamAssign } from '../core/team/assign.js';
 import { TeamKnocks } from '../core/team/knock.js';
+import { TeamEnv } from '../core/team/env-share.js';
 import { needTeam } from '../core/team/launch.js';
 import { TeamPlans } from '../core/team/plan-share.js';
 import type { Args, Method } from './api.js';
@@ -22,4 +23,11 @@ export const TEAM_HANDLERS = {
   'team.knock': (s, issueId, peerId, note) => needTeam(s).part(TeamKnocks).knock(issueId, peerId, note),
   'team.cancelKnock': (s, id) => needTeam(s).part(TeamKnocks).cancel(id),
   'team.answerKnock': (s, id, answer) => needTeam(s).part(TeamKnocks).answer(id, answer),
+  'team.envDecide': (s, id, choice) => needTeam(s).part(TeamEnv).decide(id, choice),
+  'team.envForget': (s, projectId) => needTeam(s).part(TeamEnv).forget(projectId),
+  'team.envShare': (s, projectId, refs) => needTeam(s).part(TeamEnv).share(projectId, refs),
+  'team.envFetch': (s, projectId, refs) => needTeam(s).part(TeamEnv).fetch(projectId, refs),
+  'team.envUse': (s, id) => needTeam(s).part(TeamEnv).use(id),
+  'team.envSkip': (s, id) => needTeam(s).part(TeamEnv).skip(id),
+  'team.envRefresh': (s, projectId) => needTeam(s).part(TeamEnv).refresh(projectId),
 } satisfies TeamHandlers;

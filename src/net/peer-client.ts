@@ -347,6 +347,8 @@ export class PeerClient extends EventEmitter<ClientEvents> {
 
   private deliver(frame: MsgFrame): void {
     if (!frame.from) return;
+    // Signed for someone else: a relay (the host, Cloudflare, someone on the network) handed it here; it isn't to you.
+    if (frame.to && frame.to !== this.peerId) return;
     const id = `${frame.from}:${frame.box.iv}`;
     if (this.seen.has(id)) return; // history is replayed on every reconnect
     // Unsigned, or signed by someone else's key: not from who it claims to be.

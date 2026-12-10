@@ -35,7 +35,11 @@ import { claudeHome } from './claude-code/launch.js';
 import { callNotesToolsOf } from './calls/launch.js';
 import { guestPlace, sharedWorktreeBrief } from './shared-guest.js';
 import { belugaHome } from './home.js';
+import { answerImages } from './answer-images.js';
+import { ATTACHMENT_SHARE, roomAttachmentsDir } from './attachments.js';
+import path from 'node:path';
 import { peerName } from './store.js';
+import { autopilotWaitMs } from './autopilot/wait.js';
 
 /** Everything a session is made of, wired to each other and to the session. */
 export interface SessionParts {
@@ -70,7 +74,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       if (id === (opts.runtime?.agent ?? 'claude')) return session.backend ? {} : undefined;
       if (id === LOCAL_RUNTIME) return opts.runtime?.runtimes('claude') && !localWhy(local.choices()) ? { models: localModels(local.choices()) } : undefined;
       return opts.runtime?.runtimes(id) || opts.alsoRuntimes?.some((r) => r.id === id) ? {} : undefined;
-    });
+    }, opts.runtime?.extra?.());
   // Listed again with what each runtime last said about itself (BLG-507: a local endpoint answering never wipes Codex's sign-in state and models).
   const local = new LocalEndpoints({ endpoints: () => env.endpoints(), onChange: () => (workbench ? workbench.runtimesChanged() : opts.store.dispatch({ type: 'runtimes', runtimes: listRuntimes() })) });
   if (opts.runtime) local.start();
@@ -90,6 +94,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         intend: (intent) => session.intend(intent),
         askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown)),
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
+        beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
         planHere: (channel) => void needPlans(session).here(channel),
         titleChat: (content) => session.titleChat(content),
         compact: (channel, instructions) => session.compact(channel, instructions),
@@ -131,7 +136,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
-        confirm: (title, detail) => session.ask('request', title, detail),
+        confirm: (title, detail, channel) => session.ask('request', title, detail, undefined, channel),
         open: opts.open,
         listModels: async () => (await session.backend?.listModels?.()) as readonly ModelChoice[] | undefined,
         ...(opts.updateAgent ? { updateAgent: opts.updateAgent } : {}),
@@ -177,7 +182,9 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       selfId: () => session.selfId,
       send: (body, o) => session.send(body, o),
       timeoutMs: () => session.approvalTimeoutMs,
+      ownWaitMs: (channel) => autopilotWaitMs(opts.store.getState(), channel),
       toast: (text, level) => session.toast(text, level),
+      handOff: (channel, plan) => session.handOffPlan(channel, plan),
     });
     const sharing = new WorkspaceSharing({
       store: opts.store,
@@ -232,7 +239,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       envFor: (channel, dir) => ({ ...ghRepoEnv(dir), ...env.envFor(channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : { dir }, { claude: true }) }),
       dotenvAccess: env.dotenvAccess,
       stopTests: (dir) => stopTestProcesses(dir),
-      nameTask: (prompt) => session.nameTask(prompt),
+      nameTask: (prompt, rule) => session.nameTask(prompt, rule),
       steps: new StepBook(opts.stepsDir),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
@@ -254,6 +261,13 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       phoneUse: () => companionOf(session)?.control.useLevel() ?? 'off',
       setup: (channel) => workbench?.setupForRun(channel.slice(3)),
       terminalDriving: (channel) => agentTerms?.driving(channel) ?? false,
+      // An answer's pictures from this Mac reach the friends who read it (they saw only names before).
+      shareImages: answerImages({
+        selfId: () => session.selfId,
+        readers: (channel) => (channel === 'room' ? opts.store.getState().peers.map((p) => p.peerId).filter((p) => p !== session.selfId) : sharing.recipients(channel)),
+        roots: () => [...opts.store.getState().projects.map((p) => p.root), path.join(belugaHome(), 'workspaces'), ...opts.shares.configs.map((c) => c.root)],
+        serve: (readers) => session.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), readers),
+      }),
     });
     const terminals = opts.terminals;
     const agentTerms =
@@ -290,7 +304,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       runFor: (from, channel, prompt, plan) => session.runFor(from, channel, prompt, plan),
       askAndWait: (prompt, channel, timeoutMs) => session.askAndWait(prompt, channel, timeoutMs),
       askOwnClaude: (prompt, channel) => session.askOwnClaude(prompt, channel),
-      nameTask: (prompt) => session.nameTask(prompt),
+      nameTask: (prompt, rule) => session.nameTask(prompt, rule),
       notify: (e) => notifier.notify(e),
       toast: (text, level) => session.toast(text, level),
       intend: (intent) => session.intend(intent),

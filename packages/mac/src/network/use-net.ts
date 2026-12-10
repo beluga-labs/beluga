@@ -31,7 +31,7 @@ export async function quietly<T>(client: SocketClient, call: Promise<T>): Promis
 /** Go to a conversation with a friend or a group (its chat tab opens too). */
 export function openConversation(client: SocketClient, id: string): void {
   const tabs = getPrefs().chatTabs;
-  if (!tabs.includes(id) && id !== (client.store.getState().network.main ? groupId(client.store.getState().network.main!) : '')) setPrefs({ chatTabs: [...tabs, id] });
+  if (!tabs.includes(id)) setPrefs({ chatTabs: [...tabs, id] });
   client.store.dispatch({ type: 'view', view: { kind: 'conversation', id } });
 }
 
@@ -54,6 +54,21 @@ export async function befriend(client: SocketClient, peerId: string, name: strin
     if (!client.store.getState().network.enabled) await quietly(client, client.api.network.setEnabled(true));
     await quietly(client, client.api.network['friends.addFromRoom'](peerId));
     say(`Sent ${name} a friend request. You’re friends once they accept`, 'success');
+  } catch (err) {
+    say(message(err), 'error');
+  }
+}
+
+/**
+ * Ask someone you share a channel with to be friends (BLG-1041). Offline, it waits on this Mac and
+ * goes the next time you're both online (BLG-1080), and the toast says so.
+ */
+export async function askToBeFriends(client: SocketClient, peerId: string, name: string, ask?: () => Promise<unknown>): Promise<void> {
+  const say = (text: string, level: 'success' | 'error'): void => client.store.dispatch({ type: 'toast', text, level });
+  try {
+    const result = await quietly(client, ask ? ask() : client.api.network['friends.ask'](peerId));
+    const waiting = typeof result === 'object' && result !== null && 'waiting' in result && result.waiting === true;
+    say(waiting ? `${name} is offline. Your friend request goes out the next time you’re both online` : `Sent ${name} a friend request. You’re friends once they accept`, 'success');
   } catch (err) {
     say(message(err), 'error');
   }

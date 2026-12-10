@@ -2,13 +2,15 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { PrCheck, PrFork, PullRequest } from '../core/work-store.js';
-import { pullHeadRef } from './git.js';
+import { GIT_IN_ENGLISH, pullHeadRef } from './git.js';
 import { belugaHome } from './store.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
 import { rememberSshRoute, sshArgsFor, withSshRoutes } from './ssh-routes.js';
 import { type GitHubRepo, PR_TARGET_KEY, ghRepoEnv, gitCommonDir, originRepo, originRepoEnv, prTargetOf, pullOfBranch, repoSlug } from './github.js';
+import { cnbCreatePr, cnbFindPr, cnbListPrs, cnbMergePr, cnbRepoOf } from './cnb.js';
 export { describePr } from '../shared/format.js';
+import { prTitleRuleText } from '../shared/naming.js';
 
 /**
  * What Claude does when you click PR. Edit it in Settings → Claude → Pull request
@@ -72,6 +74,8 @@ export interface PrContext {
   readonly projectPrompt?: string;
   /** What you typed for this one PR ("/pr mention the migration"). */
   readonly extra?: string;
+  /** The title rule in force (shared/naming.ts: the project's, else Settings'; BLG-1033). */
+  readonly titleRule?: string;
 }
 
 /** The full prompt Claude gets for one PR. */
@@ -79,8 +83,9 @@ export function buildPrPrompt(ctx: PrContext, template = customPrPrompt() ?? DEF
   const baseBranch = ctx.base.replace(/^origin\//, '');
   const filled = template.replaceAll('{{branch}}', ctx.branch).replaceAll('{{baseBranch}}', baseBranch).replaceAll('{{base}}', ctx.base).replaceAll('{{project}}', ctx.project);
   const project = ctx.projectPrompt?.trim() ? `\n\nProject guidelines for pull requests (from the project's beluga.json):\n${ctx.projectPrompt.trim()}` : '';
+  const title = ctx.titleRule?.trim() ? `\n\n${prTitleRuleText(ctx.titleRule)}` : '';
   const extra = ctx.extra?.trim() ? `\n\nFor this pull request, also: ${ctx.extra.trim()}` : '';
-  return `${filled}${project}${extra}`;
+  return `${filled}${project}${title}${extra}`;
 }
 
 /** Ask Claude to fix the failing checks on a PR. */
@@ -111,7 +116,7 @@ export const fixChecksPrompt = (pr: PullRequest): string =>
   `The checks on pull request #${pr.number} (${pr.url}) are failing. Use gh pr checks ${pr.number} and gh run view --log-failed to find out why, fix it, run the tests, commit and push. Then say what was wrong.`;
 
 // Never wait on a username prompt nobody can answer (the daemon has no terminal): fail and say so.
-const QUIET_ENV = { GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
+const QUIET_ENV = { ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
 
 const run = (cmd: string, args: readonly string[], cwd: string, timeoutMs = 20_000, extraEnv: Readonly<Record<string, string>> = {}): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -126,13 +131,33 @@ export const HOMEBREW_BINS = ['/opt/homebrew/bin', '/usr/local/bin'] as const;
 const pathDirs = (pathEnv: string, platform: NodeJS.Platform): string[] => pathEnv.split(platform === 'win32' ? ';' : ':').filter(Boolean);
 
 /**
- * The first `name` on `pathEnv` or in Homebrew's folders, as a full path (undefined: none). On
- * Windows a program is found with the endings PATHEXT lists (gh.exe for "gh"), as cmd finds it.
+ * Where Windows installers put programs: the GitHub CLI's own installer (for everyone or one user),
+ * winget's links, scoop's shims and Chocolatey's bin. A daemon started before an install keeps its old
+ * PATH, so gh installed since read as missing and every project showed "Merge to main".
  */
-export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, pathExt = process.env.PATHEXT): string | undefined {
+export function windowsBins(env: NodeJS.ProcessEnv = process.env): string[] {
+  const join = path.win32.join;
+  const home = env.USERPROFILE;
+  const local = env.LOCALAPPDATA ?? (home ? join(home, 'AppData', 'Local') : undefined);
+  return [
+    join(env.ProgramFiles ?? 'C:\\Program Files', 'GitHub CLI'),
+    env['ProgramFiles(x86)'] ? join(env['ProgramFiles(x86)'], 'GitHub CLI') : undefined,
+    local ? join(local, 'Programs', 'GitHub CLI') : undefined,
+    local ? join(local, 'Microsoft', 'WinGet', 'Links') : undefined,
+    env.SCOOP ? join(env.SCOOP, 'shims') : home ? join(home, 'scoop', 'shims') : undefined,
+    join(env.ProgramData ?? 'C:\\ProgramData', 'chocolatey', 'bin'),
+  ].filter((d): d is string => Boolean(d));
+}
+
+/**
+ * The first `name` on `pathEnv`, else in Homebrew's folders (Windows: its installers' folders), as a full
+ * path (undefined: none). On Windows a program is found with the endings PATHEXT lists (gh.exe for "gh"),
+ * as cmd finds it.
+ */
+export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, pathExt = process.env.PATHEXT, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const win = platform === 'win32';
   const join = win ? path.win32.join : path.posix.join;
-  const dirs = [...pathDirs(pathEnv, platform), ...(win ? [] : HOMEBREW_BINS)];
+  const dirs = [...pathDirs(pathEnv, platform), ...(win ? windowsBins(env) : HOMEBREW_BINS)];
   const endings = win && !/\.\w+$/.test(name) ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e) => e.toLowerCase()) : [''];
   for (const dir of [...new Set(dirs)]) {
     for (const ending of endings) {
@@ -143,9 +168,9 @@ export function findTool(name: string, pathEnv = process.env.PATH ?? '', exists:
   return undefined;
 }
 
-/** How to run `name`: by its name when it's on PATH, else its full path in Homebrew's folders (else the name, which fails with ENOENT). */
-export function toolCommand(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform): string {
-  const found = findTool(name, pathEnv, exists, platform);
+/** How to run `name`: by its name when it's on PATH, else its full path in Homebrew's (Windows: installers') folders (else the name, which fails with ENOENT). */
+export function toolCommand(name: string, pathEnv = process.env.PATH ?? '', exists: (file: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+  const found = findTool(name, pathEnv, exists, platform, env.PATHEXT, env);
   if (!found) return name;
   const win = platform === 'win32';
   // Windows writes PATH's folders with a trailing "\\" or in any letter case: the same folder.
@@ -162,9 +187,14 @@ export const runGh = (args: readonly string[], dir: string, timeoutMs = 30_000):
 
 export type GhState = 'ok' | 'logged_out' | 'missing';
 let ghReady: Promise<GhState> | undefined;
-/** The GitHub CLI: installed and logged in, installed but logged out, or missing (checked once; forgetGh asks again). */
+/**
+ * The GitHub CLI: installed and logged in, installed but logged out, or missing (checked once; forgetGh asks again).
+ * `gh auth token` reads the saved login on this Mac (what it prints is dropped). Not `gh auth status`: that asks
+ * github.com, so a daemon started offline (after wake, a bad network) read as logged out until a restart, and every
+ * project looked "not on GitHub" (BLG-1199).
+ */
 export function ghState(): Promise<GhState> {
-  ghReady ??= run(gh(), ['auth', 'status'], process.cwd(), 8000).then(
+  ghReady ??= run(gh(), ['auth', 'token'], process.cwd(), 8000).then(
     (): GhState => 'ok',
     (err: unknown): GhState => (/ENOENT/.test(err instanceof Error ? err.message : String(err)) ? 'missing' : 'logged_out'),
   );
@@ -316,8 +346,21 @@ function toPr(raw: GhPr): PullRequest | undefined {
     ...(typeof raw.headRefOid === 'string' && raw.headRefOid ? { head: raw.headRefOid } : {}),
     ...(Number.isFinite(mergedAt) ? { mergedAt } : {}),
     ...(fork ? { fork } : {}),
-    ...(open && raw.mergeStateStatus === 'BEHIND' ? { mergeState: 'behind' as const } : open && raw.mergeStateStatus === 'BLOCKED' ? { mergeState: 'blocked' as const } : {}),
+    ...(open ? mergeStateOf(raw) : {}),
   };
+}
+
+/**
+ * GitHub's merge state, when it stands in the way. `checking`: GitHub hasn't worked out yet whether
+ * it merges cleanly (mergeable UNKNOWN, as on a PR that was just opened or pushed to), so it is
+ * neither Ready nor Conflicts until the next look says which.
+ */
+function mergeStateOf(raw: GhPr): { mergeState?: 'behind' | 'blocked' | 'checking' } {
+  if (raw.mergeable === 'CONFLICTING') return {};
+  if (raw.mergeStateStatus === 'BEHIND') return { mergeState: 'behind' };
+  if (raw.mergeStateStatus === 'BLOCKED') return { mergeState: 'blocked' };
+  if (raw.mergeable === 'UNKNOWN') return { mergeState: 'checking' };
+  return {};
 }
 
 /** Parse `gh pr view --json …` output. */
@@ -565,7 +608,11 @@ export async function setPrTarget(dir: string, branch: string, to: Pick<GitHubRe
 
 /** The pull request for a branch, if there is one. Throws when gh couldn't tell (offline, rate limit…). */
 export async function findPr(dir: string, branch: string): Promise<PullRequest | undefined> {
-  if (!(await hasGh())) return undefined;
+  // On cnb.cool: its OpenAPI, not gh.
+  const cnb = cnbRepoOf(dir);
+  if (cnb) return cnbFindPr(dir, cnb, branch);
+  // No GitHub origin (none at all, or a Plastic project's git beside it): gh isn't asked.
+  if (!originRepo(dir) || !(await hasGh())) return undefined;
   try {
     // A fork's pull request checked out here: whose fork, and whether it lets maintainers push (BLG-948).
     const fields = pullOfBranch(dir, branch) !== undefined ? `${PR_FIELDS},${FORK_FIELDS}` : PR_FIELDS;
@@ -581,7 +628,9 @@ export async function findPr(dir: string, branch: string): Promise<PullRequest |
  * `gh pr view` per worktree. Throws when gh couldn't tell.
  */
 export async function listPrs(dir: string): Promise<{ prs: Map<string, PullRequest>; full: boolean }> {
-  if (!(await hasGh())) return { prs: new Map(), full: false };
+  const cnb = cnbRepoOf(dir);
+  if (cnb) return cnbListPrs(dir, cnb, PR_LIST_LIMIT);
+  if (!originRepo(dir) || !(await hasGh())) return { prs: new Map(), full: false };
   // Origin's, whatever the branch checked out in `dir` sends its own PR to (a PR on the original is looked up by itself).
   const out = await run(gh(), ['pr', 'list', '--state', 'all', '--limit', String(PR_LIST_LIMIT), '--json', `${PR_FIELDS},headRefName`], dir, 30_000, originRepoEnv(dir));
   const prs = parsePrList(out);
@@ -630,6 +679,12 @@ export function explainMergeError(error: string, method: MergeMethod = 'squash')
 
 /** Merge a pull request on GitHub (`gh pr merge`), or ask GitHub to once its requirements pass (`auto`), or now past them (`admin`). Throws gh's error. */
 export async function mergePr(dir: string, number: number, opts: MergeOptions): Promise<void> {
+  const cnb = cnbRepoOf(dir);
+  if (cnb) {
+    // cnb.cool merges now or not at all: no "once checks pass".
+    if (opts.auto) throw new Error('cnb.cool can’t merge once checks pass: merge it when they have');
+    return cnbMergePr(dir, cnb, number, { method: opts.method, ...(opts.admin ? { force: true } : {}) });
+  }
   await runGh(mergeArgs(number, opts), dir, 60_000);
 }
 
@@ -750,16 +805,46 @@ export async function headCarries(dir: string, prHead: string | undefined): Prom
  * without it the branch's PR goes to origin again.
  */
 export async function createPr(dir: string, pr: { readonly base: string; readonly head: string; readonly title: string; readonly body: string; readonly draft?: boolean; readonly https?: boolean; readonly to?: Pick<GitHubRepo, 'host' | 'owner' | 'repo'> }): Promise<PullRequest> {
+  const cnb = cnbRepoOf(dir);
+  if (cnb) {
+    await pushForPr(dir, pr.head, pr.https ? { https: true } : {});
+    const existing = await cnbFindPr(dir, cnb, pr.head).catch(() => undefined);
+    if (existing?.state === 'OPEN') return existing;
+    return cnbCreatePr(dir, cnb, { base: pr.base, head: pr.head, title: pr.title, body: pr.body });
+  }
   const state = await ghState();
   if (state === 'missing') throw new Error('The GitHub CLI (gh) isn’t installed');
   if (state === 'logged_out') throw new Error('The GitHub CLI isn’t logged in: gh auth login');
   if (pr.to && !originRepo(dir)) throw new Error('origin isn’t on GitHub, so there’s no fork to open it from');
   await pushForPr(dir, pr.head, pr.https ? { https: true } : {});
   await setPrTarget(dir, pr.head, pr.to);
-  const existing = await findPr(dir, pr.head).catch(() => undefined);
-  if (existing?.state === 'OPEN') return existing;
-  await runGh(['pr', 'create', '--base', pr.base, '--head', prHead(dir, pr.head), '--title', pr.title, '--body', pr.body, ...(pr.draft ? ['--draft'] : [])], dir, 60_000);
-  const made = await findPr(dir, pr.head);
-  if (!made) throw new Error('GitHub didn’t show the new pull request');
-  return made;
+  // Each call to GitHub takes seconds: no look first (gh says when one is open already), and the new one is read from gh's answer.
+  let out: string;
+  try {
+    out = await runGh(['pr', 'create', '--base', pr.base, '--head', prHead(dir, pr.head), '--title', pr.title, '--body', pr.body, ...(pr.draft ? ['--draft'] : [])], dir, 60_000);
+  } catch (err) {
+    if (!PR_EXISTS.test(err instanceof Error ? err.message : String(err))) throw err;
+    const existing = await findPr(dir, pr.head);
+    if (existing?.state === 'OPEN') return existing;
+    throw err;
+  }
+  const made = newPrOf(out, pr, await run('git', ['rev-parse', '--verify', '--quiet', `${pr.head}^{commit}`], dir, 5000).catch(() => ''));
+  if (made) return made;
+  const found = await findPr(dir, pr.head);
+  if (!found) throw new Error('GitHub didn’t show the new pull request');
+  return found;
+}
+
+/** What `gh pr create` says when the branch has an open pull request already. */
+const PR_EXISTS = /pull request for branch .* already exists/i;
+
+/**
+ * The pull request `gh pr create` just opened, from the URL it prints: open, its checks not known
+ * yet (the next look fills them in). Undefined when there's no URL in what it said.
+ */
+export function newPrOf(out: string, pr: { readonly title: string; readonly draft?: boolean }, head = ''): PullRequest | undefined {
+  const url = /https?:\/\/\S+\/pull\/(\d+)/.exec(out);
+  if (!url) return undefined;
+  const sha = head.trim();
+  return { number: Number(url[1]), url: url[0], state: 'OPEN', title: pr.title, draft: Boolean(pr.draft), checks: 'none', ...(/^[0-9a-f]{40,64}$/.test(sha) ? { head: sha } : {}) };
 }

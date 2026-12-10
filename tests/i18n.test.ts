@@ -79,6 +79,9 @@ describe('the zh-CN catalog', () => {
     const cases: Record<string, string | undefined> = {
       'zoe joined': 'zoe 加入了',
       'zoe left': 'zoe 离开了',
+      // A question card's title: the agent that asks, by its name.
+      'Antigravity asks': 'Antigravity 提问',
+      'Claude asks': 'Claude 提问',
       '3 days left': '剩余 3 天',
       'Now: chenshizhong': '现在：chenshizhong',
       'Theme: Catppuccin Mocha': '主题：Catppuccin Mocha',
@@ -100,6 +103,21 @@ describe('the zh-CN catalog', () => {
     c.cache.clear();
     expect(lookup(c, 'Read')).toBeUndefined();
     expect(lookup(c, 'More for Main')).toBe('Main 的更多操作');
+  });
+
+  it('reads a plan’s sentences around its milestones’ names, one or a list', () => {
+    const c = compile(zh);
+    expect(lookup(c, 'After “Safe payments”')).toBeUndefined();
+    c.own = new Set(['Safe payments', 'Refunds and launch']);
+    c.cache.clear();
+    expect(lookup(c, 'After “Safe payments”')).toBe('在“Safe payments”之后');
+    expect(lookup(c, 'Once “Safe payments” passes')).toBe('“Safe payments”通过后');
+    expect(lookup(c, 'Once “Refunds and launch” and “Safe payments” pass')).toBe('“Refunds and launch”和“Safe payments”都通过后');
+    expect(lookup(c, 'Then, once Safe payments passes')).toBe('然后，Safe payments通过后');
+    expect(lookup(c, 'Unlocks when “Refunds and launch” and “Safe payments” pass and are merged into plan/x')).toBe('“Refunds and launch”和“Safe payments”都通过并合并到 plan/x 后解锁');
+    expect(lookup(c, 'checked “Safe payments”')).toBe('检查了“Safe payments”');
+    // Not every phrase with a name in it is the plan's: a sentence of someone's stays as it is.
+    expect(lookup(c, 'After “Safe payments” we ship')).toBeUndefined();
   });
 
   it('gives up quickly on long text', () => {

@@ -42,6 +42,7 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_set_parallel', method: 'plans.setParallel', params: ['plan', 'count'], scope: plan, description: 'How many of a plan\'s tasks run at once.' },
   { name: 'plan_set_tests_at', method: 'plans.setTestsAt', params: ['plan', 'when'], scope: plan, description: 'When a plan\'s long test suites run.' },
   { name: 'plan_set_work_agent', method: 'plans.setWorkAgent', params: ['plan', 'agent'], scope: plan, description: 'Who works a plan from here on.' },
+  { name: 'plan_set_role_agent', method: 'plans.setRoleAgent', params: ['plan', 'role', 'agent'], scope: plan, description: 'Who plans, builds or checks a plan from here on (role: planner, builder or checker).' },
   { name: 'plan_tidy_up', method: 'plans.tidyUp', params: ['plan', 'on'], scope: plan, description: 'Turn a plan\'s tidying up on or off.' },
   { name: 'plan_pass', method: 'plans.pass', params: ['plan', 'milestone'], scope: { on: 'plan_not_its_own', arg: 'plan' }, description: 'Pass a milestone, so the next one opens. A person is asked each time. Refused on a plan that this agent changed: a checker stays separate.' },
   { name: 'plan_recheck', method: 'plans.recheck', params: ['plan', 'milestone'], scope: plan, description: 'Ask the plan\'s agent to check a milestone again.' },
@@ -50,6 +51,15 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_open_pr', method: 'plans.openPr', params: ['plan'], scope: plan, description: 'Open a plan\'s pull request. A person is asked each time.' },
   { name: 'plan_merge_pr', method: 'plans.mergePr', params: ['plan', 'options'], scope: plan, description: 'Merge a plan\'s pull request. A person is asked each time.' },
   { name: 'plan_merge_local', method: 'plans.mergeLocal', params: ['plan'], scope: plan, description: 'Merge a plan\'s branch into main here. A person is asked each time.' },
+  { name: 'plan_finish', method: 'plans.finish', params: ['plan'], scope: plan, description: 'Do the project\'s own last step for a plan whose every milestone passed (its beluga.json planDone: move its tasks to a status, or ask its agent). A person is asked each time.' },
+  {
+    name: 'plan_set_done_step',
+    method: 'projects.setPlanDone',
+    params: ['project', 'step'],
+    scope: project,
+    description:
+      'Set what a project\'s plans do once every milestone passed, in its beluga.json: {"do":"pr"} opens a pull request, {"do":"merge"} merges into main here, {"do":"status","status":"in_review"|"done"} moves its tasks (a synced tracker such as Jira follows), {"do":"agent","prompt":"…"} asks the plan\'s agent to do those steps. null: back to the default (a pull request on GitHub, else merge here).',
+  },
   { name: 'plan_bring_in_main', method: 'plans.bringInMain', params: ['plan'], scope: plan, description: 'Merge main into a plan\'s branch.' },
   { name: 'plan_retry_conflicts', method: 'plans.retryConflicts', params: ['plan'], scope: plan, description: 'Ask the plan\'s agent again to fix a conflict.' },
   { name: 'plan_resume_task', method: 'plans.resumeTask', params: ['plan', 'task'], scope: plan, description: 'Wake a started task whose agent stopped without finishing.' },

@@ -1,6 +1,7 @@
 import { isExternalRequester } from '../core/trust.js';
 import type { Approval, DomainState } from '../core/store.js';
 import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
+import { teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -11,6 +12,7 @@ import { type NeedsYou, Topic } from './protocol.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
+import { COMPUTER_WORD, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Everything waiting for you, each with the API calls its buttons make: the phone's Needs You
@@ -68,6 +70,8 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
       { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
       // A friend's request for a secret is asked each time: no Always.
       ...(a.once ? [] : [{ label: 'Always', tone: 'plain' as const, method: 'host.answerApproval', args: ['always', a.id] }]),
+      // Your agent's Chrome in a project: Always for that project (a .env card keeps its Always on the Mac).
+      ...(a.once && a.project && a.kind === 'tool' ? [{ label: `Always for ${clip(a.project, 60)}`, tone: 'plain' as const, method: 'host.answerApproval', args: ['project', a.id] }] : []),
     ],
   };
 }
@@ -207,7 +211,7 @@ function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topi
       id: `plan:${plan.id}:stalled:${taskId}`,
       kind: 'decision',
       // What it said last is usually what it waits on you for: shown first, with what to do.
-      title: clip(w.said ? `“${titles.get(taskId) ?? 'A task'}” needs you` : `“${titles.get(taskId) ?? 'A task'}” stopped twice: resume it?`, 500),
+      title: clip(w.said ? `“${titles.get(taskId) ?? 'A task'}” needs you` : `“${titles.get(taskId) ?? 'A task'}” ${w.answered ? 'stopped on your answer' : 'stopped twice'}: resume it?`, 500),
       // Claude's own words: no code on the phone, as its answers (stripCode).
       detail: clip(w.said ? `It says: “${plainLine(w.said, 300)}” Do what it asks, then Resume it.` : w.reason, 64_000),
       ...at,
@@ -371,7 +375,7 @@ function offerItems(state: DomainState): NeedsYou[] {
     .map((o) => ({
       id: `friend:${o.peerId}`,
       kind: 'request' as const,
-      title: clip(o.via ? `${o.name} from the ${o.via} team wants to add you as a friend` : `${o.name} wants to add you as a friend`, 500),
+      title: clip(o.via ? `${o.name} from the ${o.via} team wants to add you as a friend` : o.through ? `${o.name}, ${o.through}, wants to add you as a friend` : `${o.name} wants to add you as a friend`, 500),
       detail: 'You’re in the same room. As friends you can talk, share and ask each other’s agents, with nobody hosting',
       from: clip(o.name, 100),
       askedAt: o.at,
@@ -393,12 +397,12 @@ function callItems(state: DomainState): NeedsYou[] {
         id: `call:${c.id}`,
         kind: 'call',
         title: clip(`${by} is calling${group ? ` in #${group.name}` : ''}`, 500),
-        detail: c.people.length > 1 ? clip(`${c.people.map((p) => p.name).join(', ')} are in the call`, 500) : 'Your Mac picks it up when you answer',
+        detail: c.people.length > 1 ? clip(`${c.people.map((p) => p.name).join(', ')} are in the call`, 500) : `${upFirst(YOUR_COMPUTER)} picks it up when you answer`,
         from: clip(by, 100),
         topic: 'chats' as const,
         ...(c.ringSince ? { askedAt: c.ringSince } : {}),
         actions: [
-          { label: 'Answer on Mac', tone: 'main' as const, method: 'calls.join', args: [c.conversation] },
+          { label: `Answer on ${COMPUTER_WORD}`, tone: 'main' as const, method: 'calls.join', args: [c.conversation] },
           { label: 'Decline', tone: 'danger' as const, method: 'calls.decline', args: [c.conversation] },
         ],
       };
@@ -464,27 +468,48 @@ function worktreeKnockItems(state: DomainState): NeedsYou[] {
 }
 
 /**
- * Shared plans (BLG-225): a plan a teammate shared that you haven't approved (Approve, or words as a
- * comment), and a teammate's suggested change to a plan of yours (Apply / Set Aside).
+ * A teammate asking for .env keys their Mac lacks (BLG-1071): the key names only (never a value),
+ * then Send Once, Don't Send, or Always for This Team.
+ */
+function teamEnvItems(state: DomainState): NeedsYou[] {
+  return (state.team.envAsks ?? []).map((a) => ({
+    id: `team-env:${a.id}`,
+    kind: 'request' as const,
+    title: clip(teamEnvWords(a), 500),
+    detail: clip(`${teamEnvDetail(a.wants)}. Only these go, over your encrypted link, and nothing they already have changes.`, 64_000),
+    from: clip(a.name, 100),
+    askedAt: a.at,
+    actions: [
+      { label: 'Send Once', tone: 'main' as const, method: 'team.envDecide', args: [a.id, 'once'] },
+      { label: 'Don’t Send', tone: 'danger' as const, method: 'team.envDecide', args: [a.id, 'never'] },
+      { label: 'Always for This Team', tone: 'plain' as const, method: 'team.envDecide', args: [a.id, 'always'] },
+    ],
+  }));
+}
+
+/** A teammate shared env values newer than yours (BLG-1071): names only, Use Them or Not Now. */
+function teamShareItems(state: DomainState): NeedsYou[] {
+  return (state.team.envShares ?? [])
+    .filter((s) => !s.accepted)
+    .map((s) => ({
+      id: `team-env-share:${s.id}`,
+      kind: 'request' as const,
+      title: clip(teamShareWords(s), 500),
+      detail: clip(`${teamShareDetail(s.keys)}. It comes over your encrypted link from whoever on the team has it.`, 64_000),
+      from: clip(s.name, 100),
+      askedAt: s.at,
+      actions: [
+        { label: 'Use Them', tone: 'main' as const, method: 'team.envUse', args: [s.id] },
+        { label: 'Not Now', tone: 'plain' as const, method: 'team.envSkip', args: [s.id] },
+      ],
+    }));
+}
+
+/**
+ * Shared plans (BLG-225): a teammate's suggested change to a plan of yours (Apply / Set Aside). A plan
+ * a teammate shared with you waits on nobody here: its owner approves it; you read it and comment.
  */
 function sharedPlanItems(state: DomainState): NeedsYou[] {
-  const self = myId(state);
-  const theirs = state.team.plans
-    .filter((p) => p.status === 'draft' && !p.reviews.some((r) => r.by === self && r.kind === 'approve' && r.rev === p.rev))
-    .map((p) => ({
-      id: `team-plan:${p.owner}:${p.id}:${p.rev}`,
-      kind: 'decision' as const,
-      title: clip(`${p.ownerName} shared the plan “${p.title}”: approve it?`, 500),
-      detail: clip(
-        [plainLine(p.body.goal, 2000), ...p.body.milestones.map((m, i) => `${i + 1}. ${m.title} (${m.tasks.length} task${m.tasks.length === 1 ? '' : 's'})`)].filter(Boolean).join('\n'),
-        64_000,
-      ),
-      from: clip(p.ownerName, 100),
-      askedAt: p.updatedAt,
-      freeText: true,
-      actions: [{ label: 'Approve', tone: 'main' as const, method: 'team.reviewPlan', args: [p.owner, p.id, { kind: 'approve' }] }],
-      answer: { method: 'team.reviewPlan', args: [p.owner, p.id, { kind: 'comment', text: '' }], slot: [2, 'text'], text: true, picks: false, label: 'Comment' },
-    }));
   const mine = Object.values(state.team.planShares).flatMap((share) => {
     const plan = state.plans.plans.find((p) => p.id === share.planId);
     if (!plan) return [];
@@ -504,7 +529,7 @@ function sharedPlanItems(state: DomainState): NeedsYou[] {
         ],
       }));
   });
-  return [...theirs, ...mine];
+  return mine;
 }
 
 /**
@@ -594,6 +619,8 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...teamOfferItems(state),
     ...assignedItems(state),
     ...worktreeKnockItems(state),
+    ...teamEnvItems(state),
+    ...teamShareItems(state),
     ...sharedPlanItems(state),
     ...sentinelItems(state),
     ...dialogueItems(state),

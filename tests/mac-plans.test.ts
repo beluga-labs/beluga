@@ -3,6 +3,7 @@ import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { planView } from '../src/core/plans/progress.js';
 import { NO_BOARD } from '../src/core/board/model.js';
+import { planDoneOr } from '../src/shared/plan-done.js';
 import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, shipAction, taskHeadline, taskNodeId } from '../packages/mac/src/plans/plans-model.js';
 import type { PlanPr } from '../src/core/plans/model.js';
 import type { PlanEvent } from '../src/core/plans/model.js';
@@ -130,6 +131,12 @@ describe('the plan’s one sentence, its bar and its feed (KLD-22)', () => {
     expect(modeChange(v, 'step').from).toMatch(/^From now on nothing starts by itself/);
   });
 
+  it('switching off Step by Step says nothing starts until you press Start', () => {
+    const v = planView(active({ autonomy: 'step' }), NO_BOARD);
+    expect(modeChange(v, 'autopilot').now).toBe('Nothing starts until you press Start.');
+    expect(modeChange(v, 'gated').now).toBe('Nothing starts until you press Start.');
+  });
+
   it('parallel milestones share a row (and a column of the bar)', () => {
     expect(milestoneRows(single)).toEqual([['api', 'ui'], ['ship']]);
     expect(barColumns(planView(active(), NO_BOARD)).map((c) => c.map((b) => b.id))).toEqual([['api', 'ui'], ['ship']]);
@@ -225,6 +232,27 @@ describe('shipping the plan: its pull request, conflicts with main, and where th
     expect(shipAction(active(), pr({ checks: 'pending', autoMerge: true })).kind).toBe('queued');
     expect(shipAction(active(), pr()).kind).toBe('merge');
     expect(shipAction(active(), pr({ state: 'MERGED' })).kind).toBe('merged');
+  });
+
+  it('the last step is the project’s own (beluga.json planDone): a PR on GitHub, else merge here, or tasks to a status, or the agent', () => {
+    expect(planDoneOr(undefined, true)).toEqual({ do: 'pr' });
+    expect(planDoneOr(undefined, false)).toEqual({ do: 'merge' });
+    expect(planDoneOr({ do: 'pr' }, false)).toEqual({ do: 'pr' });
+    const merge = planDoneOr(undefined, false);
+    expect(shipAction(active(), undefined, merge)).toEqual({ kind: 'local' });
+    expect(shipAction(active(), pr({ state: 'CLOSED' }), merge)).toEqual({ kind: 'local' });
+    expect(shipAction(active(), undefined, { do: 'status', status: 'in_review' })).toEqual({ kind: 'status', status: 'in_review' });
+    expect(shipAction(active(), undefined, { do: 'agent', prompt: 'Move the Jira epic to QA' })).toEqual({ kind: 'agent' });
+    // Once it ran, it isn't offered again until something else happens on the plan.
+    const ran = (kind: 'ran' | 'note'): Plan => ({ ...active(), activity: [...active().activity, { id: 'r', at: 1, by: { kind: 'beluga' }, kind, text: 'the project’s last step ran: its tasks moved to In Review' }] });
+    const step = { do: 'status', status: 'in_review' } as const;
+    expect(shipAction(ran('ran'), undefined, step)).toEqual({ kind: 'ran' });
+    expect(shipAction(ran('note'), undefined, step).kind).toBe('status');
+    // A PR it has already is still followed.
+    expect(shipAction(active(), pr(), merge).kind).toBe('merge');
+    const v = planView(active(), NO_BOARD);
+    expect(branchFlow(v, undefined, merge).map((s) => s.kind)).not.toContain('pr');
+    expect(branchFlow(v).map((s) => s.kind)).toContain('pr');
   });
 
   it('the PR in a few words: what stands in its way', () => {

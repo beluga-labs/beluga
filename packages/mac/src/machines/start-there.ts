@@ -12,7 +12,7 @@ import { runsOnFor } from '../chat/RunsOn.js';
 import { ensureMachine, machineClientOf } from './pane-clients.js';
 import { onMachine, paneOf, sameView } from './pane-model.js';
 import { currentMachines } from './use-machines.js';
-import { holdReason } from './runs-on-model.js';
+import { type ChatStart, chatStartArgs, holdReason } from './runs-on-model.js';
 import { noteStarted } from './started.js';
 
 /**
@@ -24,7 +24,8 @@ import { noteStarted } from './started.js';
 
 export type WorkToStart =
   | { readonly kind: 'worktree'; readonly text: string; readonly opts: Record<string, unknown> }
-  | { readonly kind: 'chat'; readonly text: string }
+  /** `pick`: what its page picked (agent, model, effort, Plan mode), so it starts there as it would here. */
+  | { readonly kind: 'chat'; readonly text: string; readonly pick?: ChatStart }
   | { readonly kind: 'plan'; readonly input: { readonly goal: string } & Record<string, unknown> }
   /** `ask`: words its Claude fills it in from (Describe It); `then`: a recipe's second one, run after it. */
   | { readonly kind: 'sentinel'; readonly draft: Record<string, unknown>; readonly ask?: string; readonly then?: { readonly draft: Record<string, unknown>; readonly on: string } };
@@ -152,7 +153,8 @@ async function make(client: SocketClient, projectId: string | undefined, what: W
       // In the project there, or (none) in the computer's own chats, outside any project.
       const space = projectId ?? 'chats';
       const before = new Set(client.store.getState().projects.flatMap((p) => p.workspaces.map((w) => w.id)));
-      await client.call('workspaces.startChat', space, what.text);
+      const [, , , opts] = chatStartArgs(space, what.text, what.pick);
+      await (opts ? client.call('workspaces.startChat', space, what.text, null, opts) : client.call('workspaces.startChat', space, what.text));
       // The computer shows its new chat on the screen that asked; else the chat that wasn't there before.
       const shown = client.store.getState().view;
       if (shown.kind === 'workspace' && !before.has(shown.id)) return shown;
@@ -161,7 +163,8 @@ async function make(client: SocketClient, projectId: string | undefined, what: W
       return projectId ? { kind: 'project', id: projectId } : { kind: 'assistant' };
     }
     case 'plan': {
-      const plan = (await client.call('plans.create', { ...what.input, projectId: projectId! } as never)) as { id: string };
+      // None: no project there either; that computer makes the plan a folder of its own (BLG-37).
+      const plan = (await client.call('plans.create', { ...what.input, ...(projectId ? { projectId } : {}) } as never)) as { id: string };
       return { kind: 'plan', id: plan.id };
     }
     case 'sentinel': {

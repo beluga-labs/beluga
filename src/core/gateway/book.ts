@@ -15,6 +15,13 @@ import { type Frame, MAX_FILE_TOTAL, type ResultFile, TaskResult } from './proto
 
 export const OUTBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_OUTBOX = 500;
+/**
+ * A request older than this is refused (BLG-1077): its sender gave up on it after OUTBOX_TTL_MS, so
+ * only a replay (a mailbox handing it over again) could bring it now. A day more for their clock.
+ */
+export const REQUEST_MAX_AGE_MS = OUTBOX_TTL_MS + 24 * 60 * 60 * 1000;
+/** Requests remembered as handled, so one replayed within that age never runs twice. */
+const MAX_HANDLED = 5_000;
 
 export interface Outgoing {
   readonly to: string;
@@ -26,7 +33,7 @@ export interface Outgoing {
   readonly mailedAt?: number;
 }
 
-const TasksFile = z.object({ version: z.literal(1), tasks: z.array(z.unknown()), cards: z.record(z.string(), z.unknown()).default({}), pending: z.record(z.string(), z.unknown()).default({}) });
+const TasksFile = z.object({ version: z.literal(1), tasks: z.array(z.unknown()), cards: z.record(z.string(), z.unknown()).default({}), pending: z.record(z.string(), z.unknown()).default({}), handled: z.record(z.string(), z.number()).catch({}) });
 
 /** A task as saved: the same as its view (loose check: it's our own file). */
 const SavedTask = z
@@ -39,6 +46,8 @@ export class TaskBook {
   private outbox: readonly Outgoing[] = [];
   /** Results whose big files are still being fetched (kept, so a restart carries on). */
   private pendingResults: Readonly<Record<string, TaskResult>> = {};
+  /** Requests from friends already taken in (`peerId:taskId` → when), for REQUEST_MAX_AGE_MS. */
+  private handledRequests: Readonly<Record<string, number>> = {};
 
   constructor(private readonly dir: string | null) {
     if (!dir) return;
@@ -46,6 +55,7 @@ export class TaskBook {
     if (parsed.success) {
       this.tasks = parsed.data.tasks.flatMap((raw) => (SavedTask.safeParse(raw).success ? [raw as TaskView] : []));
       this.cards = parsed.data.cards as Record<string, PeerCard>;
+      this.handledRequests = parsed.data.handled;
       this.pendingResults = Object.fromEntries(
         Object.entries(parsed.data.pending).flatMap(([id, raw]) => {
           const r = TaskResult.safeParse(raw);
@@ -82,6 +92,19 @@ export class TaskBook {
   }
 
   pending = (): Readonly<Record<string, TaskResult>> => this.pendingResults;
+
+  /** This person's request was taken in before (it may since have gone from the list of tasks). */
+  handled = (peerId: string, taskId: string): boolean => this.handledRequests[`${peerId}:${taskId}`] !== undefined;
+
+  /** Remember a request as taken in; what's past REQUEST_MAX_AGE_MS is forgotten (its age refuses it). */
+  markHandled(peerId: string, taskId: string, now = Date.now()): void {
+    const kept = Object.entries(this.handledRequests)
+      .filter(([, at]) => now - at < REQUEST_MAX_AGE_MS)
+      .sort(([, a], [, b]) => a - b)
+      .slice(-(MAX_HANDLED - 1));
+    this.handledRequests = { ...Object.fromEntries(kept), [`${peerId}:${taskId}`]: now };
+    this.save();
+  }
 
   putCard(peerId: string, card: PeerCard): void {
     this.cards = { ...this.cards, [peerId]: card };
@@ -186,7 +209,7 @@ export class TaskBook {
   }
 
   private save(): void {
-    if (this.dir) writeJson(path.join(this.dir, 'tasks.json'), { version: 1, tasks: this.tasks, cards: this.cards, pending: this.pendingResults });
+    if (this.dir) writeJson(path.join(this.dir, 'tasks.json'), { version: 1, tasks: this.tasks, cards: this.cards, pending: this.pendingResults, handled: this.handledRequests });
   }
 
   private saveOutbox(next: readonly Outgoing[]): void {

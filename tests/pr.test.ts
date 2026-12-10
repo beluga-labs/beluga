@@ -230,10 +230,15 @@ describe('hasGh / findPr (gh mocked)', () => {
     vi.resetModules();
     return import('../src/workspaces/pr.js');
   };
+  // A checkout whose origin is on GitHub: gh is only asked about those.
+  let repo: string;
 
   beforeEach(() => {
     exec.calls.length = 0;
     exec.impl = undefined;
+    repo = mkdtempSync(path.join(os.tmpdir(), 'pr-find-'));
+    mkdirSync(path.join(repo, '.git'));
+    writeFileSync(path.join(repo, '.git', 'config'), '[remote "origin"]\n\turl = https://github.com/kay/app.git\n');
   });
 
   it('hasGh is false when gh auth fails, and is checked once', async () => {
@@ -241,33 +246,48 @@ describe('hasGh / findPr (gh mocked)', () => {
     const m = await load();
     expect(await m.hasGh()).toBe(false);
     expect(await m.hasGh()).toBe(false);
-    expect(exec.calls).toEqual([{ cmd: 'gh', args: ['auth', 'status'], cwd: process.cwd() }]);
+    expect(exec.calls).toEqual([{ cmd: 'gh', args: ['auth', 'token'], cwd: process.cwd() }]);
+  });
+
+  it('asks gh for its saved login, never github.com: offline still reads as signed in (BLG-1199)', async () => {
+    // `gh auth status` calls github.com and fails offline; `gh auth token` only reads this Mac's login.
+    exec.impl = (_cmd, args) => (args.join(' ') === 'auth token' ? { stdout: 'gho_x\n' } : { err: new Error('dial tcp: lookup api.github.com: no such host') });
+    const m = await load();
+    expect(await m.ghState()).toBe('ok');
+    expect(await m.hasGh()).toBe(true);
+  });
+
+  it('tells a missing gh from a logged-out one', async () => {
+    exec.impl = () => ({ err: new Error('spawn gh ENOENT') });
+    expect(await (await load()).ghState()).toBe('missing');
+    exec.impl = () => ({ err: new Error('exit 1'), stderr: 'no oauth token found for github.com' });
+    expect(await (await load()).ghState()).toBe('logged_out');
   });
 
   it('findPr returns undefined without gh', async () => {
     exec.impl = () => ({ err: new Error('no gh') });
     const m = await load();
-    expect(await m.findPr('/repo', 'feat/x')).toBeUndefined();
+    expect(await m.findPr(repo, 'feat/x')).toBeUndefined();
     expect(exec.calls.some((c) => c.args[0] === 'pr')).toBe(false);
   });
 
   it('findPr parses gh pr view output', async () => {
     exec.impl = (_cmd, args) => (args[0] === 'auth' ? { stdout: 'ok' } : { stdout: JSON.stringify({ number: 5, url: 'u', state: 'OPEN', title: 'T', isDraft: false, statusCheckRollup: [{ conclusion: 'SUCCESS' }], reviewDecision: 'APPROVED' }) });
     const m = await load();
-    expect(await m.findPr('/repo', 'feat/x')).toEqual({ number: 5, url: 'u', state: 'OPEN', title: 'T', draft: false, checks: 'passing', checkRuns: [{ name: 'check', state: 'completed', conclusion: 'success' }], review: 'APPROVED' });
+    expect(await m.findPr(repo, 'feat/x')).toEqual({ number: 5, url: 'u', state: 'OPEN', title: 'T', draft: false, checks: 'passing', checkRuns: [{ name: 'check', state: 'completed', conclusion: 'success' }], review: 'APPROVED' });
     const view = exec.calls.find((c) => c.args[0] === 'pr');
-    expect(view).toEqual({ cmd: 'gh', args: ['pr', 'view', 'feat/x', '--json', 'number,url,state,title,isDraft,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,headRefOid,mergedAt'], cwd: '/repo' });
+    expect(view).toEqual({ cmd: 'gh', args: ['pr', 'view', 'feat/x', '--json', 'number,url,state,title,isDraft,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,headRefOid,mergedAt'], cwd: repo });
   });
 
   it('findPr returns undefined when there is no PR for the branch', async () => {
     exec.impl = (_cmd, args) => (args[0] === 'auth' ? { stdout: 'ok' } : { err: new Error('exit 1'), stderr: 'no pull requests found' });
     const m = await load();
-    expect(await m.findPr('/repo', 'nope')).toBeUndefined();
+    expect(await m.findPr(repo, 'nope')).toBeUndefined();
   });
 
   it('findPr returns undefined for unparseable output', async () => {
     exec.impl = (_cmd, args) => (args[0] === 'auth' ? { stdout: 'ok' } : { stdout: 'garbage' });
     const m = await load();
-    expect(await m.findPr('/repo', 'b')).toBeUndefined();
+    expect(await m.findPr(repo, 'b')).toBeUndefined();
   });
 });

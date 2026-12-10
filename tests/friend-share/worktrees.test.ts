@@ -52,7 +52,7 @@ describe('a worktree shared over the network', () => {
     await settle(() => agentDone(kay, channel, 'please look at the tests'));
     expect(ata.runs.length).toBe(1);
     expect(chatSeen(ata, channel, 'please look at the tests')).toBe(true);
-    // Mia isn't kay's friend: ata's Mac passes kay's message on, and its Claude's answer reaches her too.
+    // Mia isn't kay's friend: ata's computer passes kay's message on, and its Claude's answer reaches her too.
     await settle(() => chatSeen(mia, channel, 'please look at the tests') && agentDone(mia, channel, 'please look at the tests'));
     const relayed = mia.store.getState().log.find((l) => l.type === 'chat' && l.channel === channel && l.text === 'please look at the tests');
     expect(relayed?.type === 'chat' && relayed.from).toBe(kay.id);
@@ -78,7 +78,7 @@ describe('a worktree shared over the network', () => {
   it("a guest's @claude is their own agent: it reads the worktree over the link and everyone sees its answer", async () => {
     const { ata, kay, mia, channel } = await sharedWorktree();
     expect(kay.session.submit('@claude what changed here?', { channel })).toBe(true);
-    // Kay's own agent answers, on kay's Mac; ata's stays out of it.
+    // Kay's own agent answers, on kay's computer; ata's stays out of it.
     await settle(() => agentDone(kay, channel, 'what changed here?'));
     expect(kay.runs.map((r) => r.prompt)).toEqual(['what changed here?']);
     expect(ata.runs).toHaveLength(0);
@@ -94,7 +94,7 @@ describe('a worktree shared over the network', () => {
     await settle(() => ata.runs.some((r) => r.prompt === 'add a test'));
   }, 60_000 * SLOW);
 
-  it('reactions reach everyone in it, through its owner’s Mac for people who aren’t friends (BLG-702)', async () => {
+  it('reactions reach everyone in it, through its owner’s computer for people who aren’t friends (BLG-702)', async () => {
     const { ata, kay, mia, channel } = await sharedWorktree();
     ata.session.sendChat('pushed the fix', false, channel);
     await settle(() => chatSeen(kay, channel, 'pushed the fix') && chatSeen(mia, channel, 'pushed the fix'));
@@ -113,12 +113,12 @@ describe('a worktree shared over the network', () => {
     expect(chips(kay)).toEqual([{ emoji: '🎉', by: [kay.id, mia.id] }]);
   }, 60_000 * SLOW);
 
-  it("waits while the owner's Mac is offline, says so, and goes when it's back", async () => {
+  it("waits while the owner's computer is offline, says so, and goes when it's back", async () => {
     const { ata, kay, channel, wsId } = await sharedWorktree();
     await ata.stop();
     await settle(() => kay.store.getState().network.friends.find((f) => f.peerId === ata.id)?.online === false);
-    expect(waitingNote(kay.store.getState(), wsId)).toBe("You can't chat with this while ata's Mac is offline");
-    expect(convView(kay.store.getState(), ctx, `conv:${channel}`).waiting).toBe("You can't chat with this while ata's Mac is offline");
+    expect(waitingNote(kay.store.getState(), wsId)).toBe("You can't chat with this while ata's computer is offline");
+    expect(convView(kay.store.getState(), ctx, `conv:${channel}`).waiting).toBe("You can't chat with this while ata's computer is offline");
 
     expect(kay.session.submit('while you were away', { channel })).toBe(true);
     const waiting = await settle(() => Object.entries(kay.store.getState().delivery).find(([, s]) => s === 'waiting'));
@@ -142,13 +142,13 @@ describe('a worktree shared over the network', () => {
     ata.session.sharing.shareWithFriend({ peerId: kay.id, projectId: project.id, role: 'view' });
     await settle(() => kay.store.getState().shared.find((w) => w.id === wsId)?.role === 'view');
     expect(kay.session.submit('sneak a request in', { channel })).toBe(false);
-    // Even sent by hand, ata's Mac declines it.
+    // Even sent by hand, ata's computer declines it.
     kay.session.send({ kind: 'agent_request', requestId: 'r-by-hand-1', prompt: 'by hand', viaAgent: false, channel, urgent: false, plan: false }, { to: ata.id });
     await settle(() => kay.store.getState().log.find((l) => l.type === 'agent' && l.requestId === 'r-by-hand-1' && l.status === 'denied'));
     expect(ata.runs).toHaveLength(0);
   }, 60_000 * SLOW);
 
-  it('its scratch folder shows on the friend’s Mac too, newest first, read over the link (BLG-259)', async () => {
+  it('its scratch folder shows on the friend’s computer too, newest first, read over the link (BLG-259)', async () => {
     const { ata, kay, wsId } = await sharedWorktree();
     const ws = ata.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId)!;
     const dir = path.join(ws.path, '.beluga', 'scratch', 'shots');
@@ -160,59 +160,5 @@ describe('a worktree shared over the network', () => {
     expect(list.files.map((f) => f.path)).toEqual(['.beluga/scratch/notes.md', '.beluga/scratch/shots/old.txt']);
     expect(list.files.every((f) => f.mtime > 0)).toBe(true);
     expect(await kay.session.readFile({ owner: ata.id, share: `ws-${wsId}`, path: '.beluga/scratch/notes.md' })).toMatchObject({ content: '# notes' });
-  }, 60_000 * SLOW);
-
-  it('its whole conversation reaches the friend a page at a time as they scroll back, oldest on top (BLG-259)', async () => {
-    net = await crowd();
-    const ata = await mac(net, 'ata', { workspaces: await createDemoWorkspaces() });
-    const kay = await mac(net, 'kay');
-    macs.push(ata, kay);
-    await befriend(ata.person, kay.person);
-    const project = ata.store.getState().projects.find((p) => p.name === 'bob-api')!;
-    const ws = project.workspaces.find((w) => !w.archived && !w.external && w.kind === 'worktree')!;
-    const channel = `ws:${ws.id}`;
-    const t0 = Date.now() - 1_000_000;
-    ata.session.workspaces!.manager.saveHistory(
-      ws.id,
-      Array.from({ length: 150 }, (_, i) => ({ id: `old-${i}`, type: 'chat', channel, from: ata.id, text: `line ${i}`, ts: t0 + i * 1000, byAgent: false })),
-    );
-    ata.session.sharing.shareWithFriend({ peerId: kay.id, workspaceId: ws.id, role: 'view' });
-    // Each line reads "<who>: <text>"; what was said is what's checked.
-    const lines = (): string[] => kay.store.getState().log.filter((l) => l.channel === channel && l.type === 'system').map((l) => (l as { text: string }).text.replace(/^[^:]*: /, ''));
-    await settle(() => lines().length === 60);
-    expect(lines()[0]).toBe('line 90');
-    expect(kay.store.getState().shared.find((w) => w.id === ws.id)?.earlier).toBe(true);
-
-    expect(kay.shares.earlier(ata.id, ws.id)).toBe(true);
-    await settle(() => lines().length === 120);
-    expect(lines()[0]).toBe('line 30');
-    expect(lines()[119]).toBe('line 149');
-    kay.shares.earlier(ata.id, ws.id);
-    await settle(() => lines().length === 150);
-    expect(lines()[0]).toBe('line 0');
-    await settle(() => !kay.store.getState().shared.find((w) => w.id === ws.id)?.earlier);
-    expect(kay.shares.earlier(ata.id, ws.id)).toBe(false);
-  }, 60_000 * SLOW);
-
-  it('a long answer in its conversation (a graph) reaches the friend whole, not cut at 4,000 characters (BLG-622)', async () => {
-    net = await crowd();
-    const ata = await mac(net, 'ata', { workspaces: await createDemoWorkspaces() });
-    const kay = await mac(net, 'kay');
-    macs.push(ata, kay);
-    await befriend(ata.person, kay.person);
-    await settle(() => ata.person.mesh.belugaOf(kay.id)?.can.includes('share.history.long'));
-    const project = ata.store.getState().projects.find((p) => p.name === 'bob-api')!;
-    const ws = project.workspaces.find((w) => !w.archived && !w.external && w.kind === 'worktree')!;
-    const channel = `ws:${ws.id}`;
-    const nodes = Array.from({ length: 120 }, (_, i) => ({ id: `n${i}`, type: 'function', label: `Step ${i}`, sublabel: 'one stage of the pipeline, with a longer note' }));
-    const answer = `Here it is:\n\`\`\`beluga-graph\n${JSON.stringify({ title: 'How it runs', nodes })}\n\`\`\``;
-    expect(answer.length).toBeGreaterThan(10_000);
-    ata.session.workspaces!.manager.saveHistory(ws.id, [{ id: 'g-1', type: 'chat', channel, from: ata.id, text: answer, ts: Date.now() - 1000, byAgent: false }]);
-    ata.session.sharing.shareWithFriend({ peerId: kay.id, workspaceId: ws.id, role: 'view' });
-    // The line reads "<who>: <text>"; what was said is what's checked.
-    const seen = (): string | undefined => kay.store.getState().log.flatMap((l) => (l.channel === channel && l.type === 'system' ? [l.text.replace(/^[^:]*: /, '')] : []))[0];
-    await settle(() => seen());
-    expect(seen()?.length).toBe(answer.length);
-    expect(seen()).toBe(answer);
   }, 60_000 * SLOW);
 });

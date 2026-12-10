@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { type Issue, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, actorName, assigneeName, boardName, boardOf, isArchived, isEpic, progressOf, isFinished, isOpen, isStartable, issueById, reposAlong, taskProof, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, actorName, stageName, assigneeName, boardName, boardOf, isArchived, isEpic, progressOf, isFinished, isOpen, isStartable, issueById, reposAlong, taskProof, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { Icon } from '../components/Icon.js';
@@ -14,7 +14,7 @@ import { myRuntime, pickerState } from '../chat/ModelPicker.js';
 import { useMyAgentName } from '../lib/agent-words.js';
 import { SplitButton } from '../components/SplitButton.js';
 import type { AgentRef } from '@beluga/protocol.js';
-import { useTaskStart } from './use-task-start.js';
+import { type StartMode, useTaskStart } from './use-task-start.js';
 import { usePlanActions } from '../plans/use-plans.js';
 import { ActivityFeed } from './Activity.js';
 import { Brief } from './Brief.js';
@@ -32,6 +32,7 @@ import { useSwipeBack } from './use-swipe-back.js';
 import { SwipeBackEdge } from './SwipeBackEdge.js';
 import { FixItButton, GitHubIssueProp, useInvestigated } from '../issues/task-bits.js';
 import t from './tasks.module.css';
+import { TrackerLogo } from './TrackerLogo.js';
 import { AssignedToYou, WaitingFor, WorkingOn } from '../team/Team.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
@@ -100,7 +101,7 @@ function Header({ issue }: { issue: Issue }) {
   return (
     <>
       <nav className={t.crumbs} aria-label="Where this task is">
-        <IconButton icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={() => back(boardOf(issue))} />
+        <IconButton size="small" icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={() => back(boardOf(issue))} />
         <button type="button" className={t.crumb} onClick={() => openList(boardOf(issue))}>
           Tasks
         </button>
@@ -119,7 +120,7 @@ function Header({ issue }: { issue: Issue }) {
         <span className={t.grow} />
         <span className={t.pageKey}>{issue.key}</span>
         <ActionsDropdown items={menu(issue).filter((i) => i.label !== 'Open')}>
-          <IconButton icon="more" label="More" />
+          <IconButton size="small" icon="more" label="More" />
         </ActionsDropdown>
       </nav>
       <header className={t.pageHead}>
@@ -359,18 +360,20 @@ function NextStep({ issue }: { issue: Issue }) {
   const [starting, setStarting] = useState(false);
   // Its GitHub issue investigated: Fix It (there) is the one main action.
   const fixFirst = useInvestigated(issue);
-  const { who, start: startWith, items } = useTaskStart(issue);
+  const { who, start: startWith, items, modes } = useTaskStart(issue);
   // An epic across repos (BLG-561): Start makes a worktree in each of its sub-tasks' repos too, one agent on all.
   const along = useApp((s) => reposAlong(s.board, issue).map((r) => s.projects.find((p) => p.id === r)?.name ?? r).join('\u0000'));
   const repo = useApp((s) => s.projects.find((p) => p.id === issue.projectId)?.name ?? 'its repo');
   const others = along ? along.split('\u0000') : [];
   // One click: a new worktree named after it, In Progress, its agent on it with its brief, and you there (BLG-55).
-  // Start with… (BLG-506): another agent, this start only.
-  const start = async (agent?: AgentRef): Promise<void> => {
+  // Start with… (BLG-506): another agent, this start only. Or planning first: Plan First, Advanced Planning.
+  const start = async (agent?: AgentRef, mode?: StartMode): Promise<void> => {
     setStarting(true);
-    await startWith(agent);
+    await startWith(agent, mode);
     setStarting(false);
   };
+  // The caret: how to start (planning first), then who starts it.
+  const more = [...modes((m) => void start(undefined, m)), ...items((a) => void start(a)).map((it, i) => (i === 0 ? { ...it, separate: true } : it))];
   if (isFinished(issue.status)) return <Outcome issue={issue} ws={ws} live={live} />;
   if (!STATUS_INFO[issue.status].open && !live) return null;
   // Its agent is still writing it: Start waits for the brief (BLG-598).
@@ -384,7 +387,7 @@ function NextStep({ issue }: { issue: Issue }) {
         </>
       ) : (
         <>
-          <SplitButton label="Start with another agent" disabled={starting || writing} items={items((a) => void start(a))}>
+          <SplitButton label="Plan first, or start with another agent" disabled={starting || writing} items={more}>
             <Button variant="primary" size="small" icon="play" disabled={starting || writing} onClick={() => void start()}>
               {starting ? 'Starting…' : 'Start'}
             </Button>
@@ -485,7 +488,7 @@ function Properties({ issue }: { issue: Issue }) {
         <StatusPicker issue={issue} align="end">
           <button type="button" className={t.propValue}>
             <StatusIcon status={issue.status} />
-            {STATUS_INFO[issue.status].label}
+            {stageName(board, issue)}
           </button>
         </StatusPicker>
       </Prop>
@@ -551,7 +554,7 @@ function Properties({ issue }: { issue: Issue }) {
                 {parent.key} {parent.title}
               </span>
             </button>
-            <IconButton icon="x" label="Make It a Task of Its Own" onClick={() => void act(() => api.update(issue.id, { parent: null }))} />
+            <IconButton size="small" icon="x" label="Make It a Task of Its Own" onClick={() => void act(() => api.update(issue.id, { parent: null }))} />
           </div>
         ) : (
           <TaskPicker label="Parent" candidates={parents} onPick={(p) => void act(() => api.update(issue.id, { parent: p.id }))} align="end">
@@ -562,6 +565,7 @@ function Properties({ issue }: { issue: Issue }) {
           </TaskPicker>
         )}
       </Prop>
+      <BlockedByProp issue={issue} />
       <div className={t.propsRule} />
       {/* On a board of several repos the repo is up top: here, the board it's on. */}
       <Prop label={several ? 'Board' : 'Project'} quiet>
@@ -640,13 +644,52 @@ function DuePicker({ issue, late, text }: { issue: Issue; late: boolean; text: s
         <Icon name="calendar" size={12} />
         {issue.due ? `${new Date(`${issue.due}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} · ${text ?? ''}` : 'Set Due Date'}
       </button>
-      {issue.due ? <IconButton icon="x" label="Remove the Due Date" onClick={() => void act(() => api.update(issue.id, { due: null }))} /> : null}
+      {issue.due ? <IconButton size="small" icon="x" label="Remove the Due Date" onClick={() => void act(() => api.update(issue.id, { due: null }))} /> : null}
       <input ref={input} type="date" className={t.dateHidden} tabIndex={-1} aria-hidden="true" value={issue.due ?? ''} onChange={(e) => void act(() => api.update(issue.id, { due: e.target.value || null }))} />
     </div>
   );
 }
 
-/** The same task in Linear (kept in step by sync): its key, opening it there. */
+/**
+ * What it waits on, up with the other properties (the Blocked By list further down the page was easy
+ * to miss): each blocker opens on a click, ✕ takes it back, + adds one. Finished ones stay, greyed.
+ */
+function BlockedByProp({ issue }: { issue: Issue }) {
+  const board = useBoard();
+  const { api, act, open } = useTaskActions();
+  const blockers = issue.blockedBy.map((id) => issueById(board, id)).filter((i): i is Issue => Boolean(i));
+  const candidates = board.issues.filter((i) => i.id !== issue.id && !issue.blockedBy.includes(i.id) && !isArchived(i));
+  const add = (
+    <TaskPicker label="Blocked By" candidates={candidates} onPick={(other) => void act(() => api.relate(issue.id, 'blocked_by', other.id, true))} align="end">
+      <button type="button" className={cx(t.propValue, t.propAdd)} aria-label="Add a task it waits on">
+        <Icon name="plus" size={11} />
+        {blockers.length ? '' : 'Add Blocker'}
+      </button>
+    </TaskPicker>
+  );
+  return (
+    <Prop label="Blocked By">
+      <div className={t.propList}>
+        {blockers.map((b) => (
+          <div key={b.id} className={t.propRow}>
+            <Tip label={`${b.key} ${b.title} · ${STATUS_INFO[b.status].label}`}>
+              <button type="button" className={cx(t.propValue, !isOpen(b.status) && t.titleClosed)} onClick={() => open(b)}>
+                <StatusIcon status={b.status} />
+                <span className={t.ellipsis}>
+                  {b.key} {b.title}
+                </span>
+              </button>
+            </Tip>
+            <IconButton size="small" icon="x" label={`Remove ${b.key} as a Blocker`} onClick={() => void act(() => api.relate(issue.id, 'blocked_by', b.id, false))} />
+          </div>
+        ))}
+        {add}
+      </div>
+    </Prop>
+  );
+}
+
+/** The same task in its tracker (Linear, Jira; kept in step by sync): its key, opening it there. */
 function TrackerLink({ link }: { link: NonNullable<Issue['link']> }) {
   const actions = useActions();
   const name = PROVIDER_INFO[link.provider].label;
@@ -654,6 +697,7 @@ function TrackerLink({ link }: { link: NonNullable<Issue['link']> }) {
     <Prop label={name} quiet>
       <Tip label={`Open ${link.key} in ${name}`}>
         <button type="button" className={t.propValue} onClick={() => actions.openLink({ kind: 'url', url: link.url })}>
+          <TrackerLogo provider={link.provider} size={12} />
           <span className={t.mono}>{link.key}</span>
           <Icon name="external" size={11} />
         </button>

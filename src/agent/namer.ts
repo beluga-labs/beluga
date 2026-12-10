@@ -1,3 +1,4 @@
+import { imageLinksAsWords, withoutImageLinks } from '../shared/attachment-links.js';
 import type { Complete } from './runtime/types.js';
 
 const NAME_TIMEOUT_MS = 12_000;
@@ -7,7 +8,8 @@ const NAME = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
 /** A readable worktree name from the task text, without any model: the first few meaningful words. */
 export function slugify(text: string): string {
-  const words = text
+  // An image's link is not words of the task (#687).
+  const words = withoutImageLinks(text)
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
@@ -23,21 +25,30 @@ export function cleanName(raw: string): string | undefined {
   return NAME.test(slug) ? slug : undefined;
 }
 
+const NAME_SYSTEM = 'You name git worktrees. Reply with only the name: 2 to 4 lowercase English words joined by hyphens (e.g. "fix-login-redirect"). No other text.';
+
+/** The namer's system prompt, with your rule for names (BLG-1230) when there is one. The name check still holds. */
+export function nameSystem(rule?: string): string {
+  const own = rule?.trim();
+  return own ? `${NAME_SYSTEM}\nThe user's rule for names (follow it, but the reply must still be only lowercase letters, digits and hyphens, at most 40 characters): ${own}` : NAME_SYSTEM;
+}
+
 /**
  * Ask a small, fast model (Haiku) to name a worktree after the task. Runs with no tools
  * and no saved session, on your own Claude login. Falls back to `slugify` on any trouble.
+ * `rule`: how you want names written (Settings or the project's naming rules).
  */
-export async function nameTask(prompt: string, opts: { cwd: string; complete: Complete; model?: string }): Promise<string> {
+export async function nameTask(prompt: string, opts: { cwd: string; complete: Complete; model?: string; rule?: string }): Promise<string> {
   const abortController = new AbortController();
   const timer = setTimeout(() => abortController.abort(), NAME_TIMEOUT_MS);
   timer.unref();
   try {
     const said = await opts.complete({
-      prompt: `Task:\n"""\n${prompt.slice(0, 2000)}\n"""\nName a git worktree for this task.`,
+      prompt: `Task:\n"""\n${imageLinksAsWords(prompt).slice(0, 2000)}\n"""\nName a git worktree for this task.`,
       cwd: opts.cwd,
       model: opts.model ?? 'haiku',
       signal: abortController.signal,
-      system: 'You name git worktrees. Reply with only the name: 2 to 4 lowercase English words joined by hyphens (e.g. "fix-login-redirect"). No other text.',
+      system: nameSystem(opts.rule),
     });
     return cleanName(said) ?? slugify(prompt);
   } catch {

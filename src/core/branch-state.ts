@@ -1,8 +1,8 @@
 import type { DomainState } from './store.js';
 import type { PrCheck, PullRequest } from './work-store.js';
 import type { ForkOf } from '../workspaces/github.js';
-import type { Workspace } from '../workspaces/types.js';
-import { THIS_COMPUTER } from '../shared/assistant.js';
+import type { ProjectSync, Workspace } from '../workspaces/types.js';
+import { COMPUTER_WORD, THIS_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Where a worktree's branch stands, in one word you can see at the top (Merged, Ready to merge,
@@ -25,6 +25,7 @@ export type BranchKind =
   | 'checks_running'
   | 'review'
   | 'blocked'
+  | 'checking'
   | 'ready'
   | 'closed'
   | 'uncommitted'
@@ -56,7 +57,11 @@ export type BranchStepId =
   | 'pr_original'
   | 'pr_own'
   | 'merge'
-  | 'merge_base'
+  | 'land'
+  | 'land_on'
+  | 'land_off'
+  | 'push_main'
+  | 'update_main'
   | 'continue_after_merge'
   | 'archive'
   | 'delete';
@@ -93,10 +98,14 @@ export interface BranchOptions {
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
 
-/** Its project pushes somewhere and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
-export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Workspace): boolean {
-  const sync = state.projects.find((p) => p.id === ws.projectId)?.sync;
-  return state.gh !== false && (!sync || Boolean(sync.upstream));
+/** Its project pushes to GitHub and the GitHub CLI isn't known to be missing: PRs are the way to merge. */
+export function onGitHub(state: Pick<DomainState, 'projects' | 'gh'>, ws: Pick<Workspace, 'projectId'>): boolean {
+  const project = state.projects.find((p) => p.id === ws.projectId);
+  const sync = project?.sync;
+  // On cnb.cool: its pull requests go through its OpenAPI, so gh isn't needed.
+  if (project?.cnb) return !sync || Boolean(sync.upstream);
+  // github false: origin is elsewhere (GitLab, Bitbucket…), where gh can't open one.
+  return state.gh !== false && project?.github !== false && (!sync || Boolean(sync.upstream));
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -166,6 +175,26 @@ export function prOnOriginal(fork: ForkOf | undefined, pr: Pick<PullRequest, 'ur
   return fork && pr && pr.url.toLowerCase().startsWith(`${fork.url.toLowerCase()}/pull/`) ? fork : undefined;
 }
 
+/**
+ * Push main (Straight to main's next step): the main folder's `into` has commits its remote doesn't.
+ * Undefined: nothing to push, no remote, or `into` isn't the branch the project tracks.
+ */
+export function pushMainStep(sync: ProjectSync | undefined, into: string): { readonly step: BranchStep; readonly count: number; readonly upstream: string } | undefined {
+  if (!sync?.upstream || !sync.local || sync.branch !== into || sync.ahead <= 0) return undefined;
+  const remote = sync.remote ?? 'origin';
+  const count = sync.ahead;
+  return { count, upstream: sync.upstream, step: { id: 'push_main', label: `Push ${into} to ${remote}`, hint: `Sends the ${plural(count, 'commit')} on ${into} that ${sync.upstream} doesn’t have yet, on top of anything new there (never forced)` } };
+}
+
+/**
+ * Update main here (after a merge on GitHub): the main folder's `into` is behind its remote, so the work
+ * merged there isn't in it yet. Undefined: up to date, no remote, or `into` isn't the branch the project tracks.
+ */
+export function updateMainStep(sync: ProjectSync | undefined, into: string): BranchStep | undefined {
+  if (!sync?.upstream || !sync.local || sync.branch !== into || sync.behind <= 0) return undefined;
+  return { id: 'update_main', label: `Update ${into} on This ${COMPUTER_WORD}`, hint: `Brings the ${plural(sync.behind, 'new commit')} on ${sync.upstream} into ${into} in your main folder, so it has this work too` };
+}
+
 /** A worktree's branch, or undefined for what has none (chats, the main folder, archived ones, a detached HEAD). */
 export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' | 'conflicts'>, ws: Workspace, opts: BranchOptions = {}): BranchState | undefined {
   if (ws.kind !== 'worktree' || ws.archived || ws.pending || !ws.branch) return undefined;
@@ -215,14 +244,40 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
 
   if (pr?.state === 'MERGED') {
     if (original) return at('merged', 'Merged', 'merged', `PR #${pr.number} merged into ${originalName} on GitHub: Sync Fork on the project’s home brings it into your fork’s ${into}`, planned ? [] : finish);
+    const update = planned ? undefined : updateMainStep(project?.sync, into);
+    if (update) return at('merged', 'Merged on GitHub', 'merged', `PR #${pr.number} merged into ${into} on GitHub, and ${into} on ${THIS_COMPUTER} doesn’t have it yet: update it, or archive this worktree as it is`, [update, ...finish]);
     return at('merged', 'Merged', 'merged', `PR #${pr.number} merged into ${into} on GitHub, so this worktree is done: archive it, or continue here with a new PR${changed ? ` (${plural(changed, 'change')} since)` : ''}`, planned ? [] : finish);
   }
   // Continued after its PR merged: the commits already in the base are that PR's, so nothing new is here yet (not Merged again).
   if (ws.prDone !== undefined && st?.landed && !pr && !changed) {
     return at('clean', 'No changes', 'muted', `PR #${ws.prDone} went into ${into}: nothing new on ${ws.branch} yet, and the next change gets a new PR`, []);
   }
-  // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand).
-  if (st?.landed && pr?.state !== 'OPEN' && !changed) {
+  // Straight to main (no open PR): its work lands in the main folder as its agent finishes (core/land-on-base.ts).
+  if (ws.landOnBase && pr?.state !== 'OPEN' && !planned) {
+    const ahead = st?.ahead ?? 0;
+    const off: BranchStep = { id: 'land_off', label: 'Keep on Its Branch', hint: `Stop landing on ${into}: what’s next stays on ${ws.branch}, for a PR or a merge` };
+    const push = pushMainStep(project?.sync, into);
+    if (!changed && !ahead) {
+      if (push) return at('not_pushed', `${plural(push.count, 'commit')} not pushed`, 'info', `Everything here is on ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet`, [push.step, archive, off]);
+      return at('clean', `On ${into}`, 'ok', `Everything here is on ${into} in the main folder: what your agent does next lands there too`, [archive, off]);
+    }
+    const what = [changed && plural(changed, 'change'), ahead && plural(ahead, 'commit')].filter(Boolean).join(' and ');
+    return at('unshipped', `Lands on ${into}`, 'info', `${what} land${changed + ahead === 1 ? 's' : ''} on ${into} in the main folder when your agent finishes`, [
+      { id: 'land', label: `Land on ${into} Now`, hint: `${changed ? 'Commits what’s left and puts' : 'Puts'} it on ${into} in the main folder (no PR, not pushed yet)` },
+      push && push.step,
+      off,
+    ]);
+  }
+  // Merged outside Beluga (on GitHub with no PR it knows of, squashed, or by hand), or by Merge into main
+  // with no PR: all of it in main now (nothing ahead), and Beluga remembers merging it (BLG-1201).
+  const mergedNoPr = Boolean(ws.mergedHead) && ws.prDone === undefined && (st?.ahead ?? 0) === 0;
+  if ((st?.landed || mergedNoPr) && pr?.state !== 'OPEN' && !changed) {
+    // Merged into the main folder and not pushed yet: pushing leads, whenever you're ready (archiving is next to it).
+    const push = planned ? undefined : pushMainStep(project?.sync, into);
+    if (push) return at('merged', `Merged on ${THIS_COMPUTER}`, 'merged', `Its commits are in ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet: push when you’re ready`, [push.step, ...finish]);
+    // Merged on GitHub (Merge into main, or a PR Beluga didn't see) and main here is behind: updating it leads.
+    const update = planned ? undefined : updateMainStep(project?.sync, into);
+    if (update) return at('merged', 'Merged on GitHub', 'merged', `Its commits are in ${project?.sync?.upstream ?? into}, and ${into} on ${THIS_COMPUTER} doesn’t have them yet: update it, or archive this worktree as it is`, [update, ...finish]);
     return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : finish);
   }
 
@@ -313,6 +368,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     }
     if (pr.checks === 'pending') return at('checks_running', 'Checks running', 'wait', `${n}’s checks are running`, [auto, admin, openPr, commit]);
     if (pr.review === 'REVIEW_REQUIRED') return at('review', 'Waiting for review', 'wait', `${n} needs an approving review`, [auto, admin, openPr, commit]);
+    // Just opened or pushed: GitHub hasn't said yet whether it conflicts. A calm Checking, never a
+    // green Squash and Merge that turns into Resolve Conflicts a moment later.
+    if (pr.mergeState === 'checking') return at('checking', 'Checking', 'wait', `GitHub is checking whether ${n} merges cleanly into ${into}`, [auto, openPr, commit]);
     if (pr.mergeState === 'blocked') return at('blocked', 'Blocked', 'warn', `${into}’s rules don’t let ${n} merge yet`, [auto, admin, openPr, commit]);
     return at('ready', 'Ready to merge', 'ok', `${n} can merge into ${into}${changed ? ` · ${plural(changed, 'uncommitted change')} aren’t in it` : ''}`, [
       { id: 'merge_pr', label: 'Squash and Merge', hint: `One commit on ${into}, on GitHub` },
@@ -325,21 +383,24 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const ahead = st?.ahead ?? 0;
   const ship: BranchStep | false = !planned && (github
     ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left, pushes' : 'Pushes'} ${ws.branch} and opens a pull request into ${into}, titled from its commits` }
-    : { id: 'merge', label: `Merge into ${into}…`, hint: `Shows what would merge into ${into} on ${THIS_COMPUTER} and checks it first` });
+    : { id: 'merge', label: `Merge into ${into}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
   // Create PR's other ways, under its chevron.
   const prWays: BranchStep[] =
     !planned && github
       ? [
-          { id: 'pr_claude', label: 'Create PR with Your Agent', hint: 'Your agent commits what belongs, then writes the title and description: what, why, how to test', claude: true },
-          { id: 'pr_custom', label: 'Create PR with Instructions…', hint: 'Tell your agent anything extra for this one (a draft, an issue to mention…)', claude: true },
+          // One agent way: the Mac opens its sheet (instructions optional), the phone runs it at once.
+          { id: 'pr_claude', label: 'Create PR with Your Agent…', hint: 'Your agent commits what belongs, then writes the title and description. Add anything extra for this one if you like', claude: true },
           { id: 'pr_draft', label: 'Create Draft PR', hint: `Like Create PR, as a draft: it can’t merge until it’s marked ready` },
           ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
-          { id: 'merge_base', label: `Merge into ${into}…`, hint: `No pull request: ${changed ? 'commits what’s left, ' : ''}merges ${ws.branch} into origin/${into} and pushes it there` },
+          // No pull request: one merge, checked in the main folder first; Push main leads after it (BLG-1201, BLG-1234).
+          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
         ]
       : [];
+  // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
+  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
-  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit] : [commit, ship]);
-  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, [ship, ...prWays]);
+  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, landOn]);
+  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, [ship, ...prWays, landOn]);
   return at('clean', 'No changes', 'muted', `Nothing on ${ws.branch} that isn’t in ${into}`, []);
 }

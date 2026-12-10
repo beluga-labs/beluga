@@ -4,6 +4,7 @@ import { macTabs } from '../lib/go.js';
 import { newShares } from '@beluga/core/store.js';
 import { usageFor } from '@beluga/agent/usage.js';
 import { windowsOf } from '@beluga/ui/usage-cards.js';
+import { appDropScale } from '../chat/drop-model.js';
 import { myRuntime } from '../chat/ModelPicker.js';
 import { Icon } from '../components/Icon.js';
 import { Badge, IconButton, cx } from '../components/ui.js';
@@ -12,8 +13,7 @@ import { inApp } from '../lib/boot.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
-import { RoomStatus } from '../dialogs/native/RoomPopover.js';
-import { PhoneMark } from '../phone/Phone.js';
+import { RoomRow, RoomSection } from '../dialogs/native/RoomPopover.js';
 import { ChatsMenu } from './ChatsMenu.js';
 import { Projects, ProjectsAddMenu } from './ProjectTree.js';
 import { SharedProjects } from './SharedProjects.js';
@@ -40,7 +40,7 @@ import { UpdatePill } from '../components/UpdatePill.js';
 import s from './Sidebar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { CallPill } from '../call/CallLayer.js';
-import { AppMenu } from './AppMenu.js';
+import { AppMenu, hasAppMenuButton } from './AppMenu.js';
 
 /**
  * The sidebar's top: Overview, then Work, Sentinel and Files. The rest are a click away without a row of their
@@ -67,13 +67,12 @@ function useFolderDrop(): { ref: React.RefObject<HTMLElement | null>; over: bool
     let alive = true;
     const inside = (x: number, y: number): boolean => {
       const r = ref.current?.getBoundingClientRect();
-      const scale = window.devicePixelRatio || 1;
+      const scale = appDropScale();
       return !!r && x / scale >= r.left && x / scale <= r.right && y / scale >= r.top && y / scale <= r.bottom;
     };
-    void import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
-      const un = await getCurrentWebview().onDragDropEvent((e) => {
+    void import('../lib/file-drop.js').then(async ({ onFileDrop }) => {
+      const un = await onFileDrop((p) => {
         if (ui.get().addProject) return setOver(false);
-        const p = e.payload;
         if (p.type === 'leave') return setOver(false);
         const here = inside(p.position.x, p.position.y);
         if (p.type === 'drop') {
@@ -123,16 +122,18 @@ export function Sidebar() {
     {chatDrag}
     <nav ref={drop.ref} className={cx(s.sidebar, drop.over && s.dropping)} aria-label="Sidebar">
       <div className={s.titlebar} data-tauri-drag-region>
-        {/* The traffic lights' place; in a browser, which has no menu bar, the menu bar's button (Settings and the rest). */}
-        {inApp() ? (
+        {/* The traffic lights' place; in a browser and on Windows, which show no menu bar, the menu bar's button (Settings and the rest). */}
+        {!hasAppMenuButton() ? (
           <span className={s.trafficSpace} data-tauri-drag-region />
         ) : (
           <span className={s.appMenu}>
             <AppMenu />
           </span>
         )}
-        <UsageButton />
-        <IconButton icon="sidebar" label="Hide sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: false })} />
+        {/* Only the sidebar's own toggle up here: Usage and Settings are in the card at the bottom. */}
+        <span className={s.titleEnd}>
+          <IconButton size="large" icon="sidebar" label="Hide sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: false })} />
+        </span>
       </div>
       <SidebarSearch>
       <div className={s.scroll}>
@@ -208,15 +209,15 @@ export function Sidebar() {
       {/* The call you're in, while you look at something else (BLG-706). */}
       <CallPill />
       <UpdatePill />
-      <SidebarFooter />
-      <SelfBar />
+      {/* One card at the bottom: you (and the room, in your card) and Usage. Settings is ⌘, and the menu bar's. */}
+      <Dock />
     </nav>
     </SidebarChatSelection>
   );
 }
 
 /**
- * Usage as an icon above the sidebar: how much of your agent's plan you've used (BLG-507: your
+ * Usage as an icon in the sidebar's bottom card: how much of your agent's plan you've used (BLG-507: your
  * default agent's, Codex's when it's Codex: its week, else its tightest window), and the Usage page.
  */
 function UsageButton() {
@@ -230,25 +231,33 @@ function UsageButton() {
   const selected = useApp((st) => st.view.kind === 'usage');
   return (
     <span className={s.usage} data-level={week === undefined ? undefined : week >= 90 ? 'high' : week >= 70 ? 'mid' : 'low'}>
-      <IconButton icon="gauge" label="Usage" keys={shortcutKeys('go-usage')} active={selected} onClick={() => actions.run({ type: 'view', view: { kind: 'usage' } })} />
+      <IconButton size="large" icon="gauge" label="Usage" className={s.dockButton} keys={shortcutKeys('go-usage')} active={selected} onClick={() => actions.run({ type: 'view', view: { kind: 'usage' } })} />
     </span>
   );
 }
 
-function SidebarFooter() {
-  const status = useApp((st) => st.status);
-  const people = useApp((st) => st.peers.length);
-  const room = useApp((st) => st.room);
-  const ready = useApp((st) => st.hosting?.phase === 'ready');
-  const reconnecting = useApp((st) => st.connection?.state === 'reconnecting');
-  const { label, tone } = footerStatus({ status, room, people, ready, reconnecting });
+/**
+ * The sidebar's bottom card: you (your card holds your status and the room) and Usage. While the
+ * Beluga network is off there's no you to click, so the room has a row of its own.
+ */
+function Dock() {
+  const netOn = useApp((st) => st.network.enabled && st.network.self !== undefined);
   return (
-    <div className={s.footer}>
-      <RoomStatus label={label} tone={tone} />
-      <PhoneMark />
-      <button type="button" className={s.invite} onClick={() => document.dispatchEvent(new CustomEvent('beluga:invite'))}>
-        Invite
-      </button>
+    <div className={s.dock}>
+      {netOn ? <SelfBar extra={<RoomSection />} /> : <RoomFallback />}
+      <span className={s.dockTools}>
+        <UsageButton />
+      </span>
     </div>
   );
+}
+
+function RoomFallback() {
+  const status = useApp((st) => st.status);
+  const people = useApp((st) => st.peers.length);
+  // Your own room is "your room" ("4 people in your room"), never your name back to you.
+  const room = useApp((st) => (st.self?.host ? 'your room' : st.room));
+  const ready = useApp((st) => st.hosting?.phase === 'ready');
+  const reconnecting = useApp((st) => st.connection?.state === 'reconnecting');
+  return <RoomRow label={footerStatus({ status, room, people, ready, reconnecting }).label} />;
 }

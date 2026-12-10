@@ -51,10 +51,8 @@ describe('shared plan drafts', () => {
     expect(seen).toMatchObject({ owner: ata.id, ownerName: 'ata', id: plan.id, projectId: 'pk', title: 'Rate limits', status: 'draft' });
     expect(seen.body.milestones[0]?.tasks.map((t) => t.title)).toEqual(['Middleware']);
     expect(kay.notices.some((n) => n.title === 'ata shared the plan “Rate limits” with you')).toBe(true);
-    // The phone asks kay to approve it (or comment).
-    const card = needsYou(kay.store.getState()).find((n) => n.id.startsWith(`team-plan:${ata.id}:${plan.id}`));
-    expect(card?.actions[0]).toMatchObject({ label: 'Approve', method: 'team.reviewPlan' });
-    expect(card?.answer?.method).toBe('team.reviewPlan');
+    // Nothing waits on kay: ata approves their own plan; kay reads it and comments.
+    expect(needsYou(kay.store.getState()).some((n) => n.id.startsWith(`team-plan:${ata.id}`))).toBe(false);
 
     // Kay comments and suggests a change; ata is told, and sees both.
     const tp = kay.team.part(TeamPlans);
@@ -76,7 +74,6 @@ describe('shared plan drafts', () => {
     tp.review(ata.id, plan.id, { kind: 'approve' });
     await settle(() => ata.store.getState().team.planShares[plan.id]?.reviews.some((r) => r.kind === 'approve' && r.by === kay.id));
     expect(ata.notices.some((n) => n.title === 'kay approved “Rate limits”')).toBe(true);
-    await settle(() => !needsYou(kay.store.getState()).some((n) => n.id.startsWith(`team-plan:${ata.id}`)));
 
     // Stop Sharing: gone from kay's Mac.
     ata.team.part(TeamPlans).share(plan.id, false);

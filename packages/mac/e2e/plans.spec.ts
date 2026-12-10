@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixtures.js';
 import { openWork } from './helpers.js';
 
-/** Plans (docs/tasks-and-plans.md): the demo's plan as a graph and an outline, a new plan drafted with Claude and approved onto the board, and the composer's Plan with Tasks. */
+/** Plans (docs/tasks-and-plans.md): the demo's plan as a graph and an outline, a new plan drafted with Claude and approved onto the board, and the composer's Advanced Planning. */
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
 const main = (page: Page) => page.locator('main');
@@ -505,16 +505,16 @@ test('a new plan: Claude drafts it in its own conversation, nothing is on the bo
   await expect(page.getByRole('grid', { name: 'Tasks' })).toContainText('Data model and migration');
 });
 
-test('the composer: Plan with Tasks makes the conversation a plan once you send', async ({ page }) => {
+test('the composer: Advanced Planning makes the conversation a plan once you send', async ({ page }) => {
   await page.goto('/');
   // The demo's chat in bob-api (unfold the project when it's folded).
   const chat = sidebar(page).getByRole('button', { name: 'How do deploys work?' });
   if (!(await chat.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await chat.click();
   await page.getByRole('button', { name: /^Mode: / }).click();
-  await page.getByRole('menuitem', { name: /Plan with Tasks/ }).click();
-  await expect(page.getByRole('button', { name: 'Mode: Plan with Tasks' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'nothing reaches the board until you approve' })).toBeVisible();
+  await page.getByRole('menuitem', { name: /Advanced Planning/ }).click();
+  await expect(page.getByRole('button', { name: 'Mode: Advanced Planning' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'milestones and tasks that run side by side' })).toBeVisible();
   // Nothing sent, nothing made: still an ordinary chat in the sidebar, and every mode a click away.
   await expect(chat).toBeVisible();
   await page.getByRole('button', { name: /^Mode: / }).click();
@@ -528,7 +528,7 @@ test('the composer: Plan with Tasks makes the conversation a plan once you send'
   await expect(page.getByRole('button', { name: 'Mode: Act' })).toBeVisible();
   // Sent: now it's the plan's own conversation (the chip opens the plan, or throws the draft away).
   await page.getByRole('button', { name: /^Mode: / }).click();
-  await page.getByRole('menuitem', { name: /Plan with Tasks/ }).click();
+  await page.getByRole('menuitem', { name: /Advanced Planning/ }).click();
   await box.fill('Export orders to accounting');
   await box.press('Enter');
   await page.getByRole('button', { name: /^Mode: / }).click();
@@ -641,4 +641,67 @@ test('the header says who the plan waits for; the run mode says what changes; th
   await sheet.getByRole('button', { name: 'Switch to Step by Step' }).click();
   await expect(head.getByRole('button', { name: 'Runs on Step by Step' })).toBeVisible();
   await main(page).getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Canvas' }).click();
+});
+
+test('a plan with no project (BLG-37): Beluga makes it a folder of its own, and it drafts like any plan', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await page.keyboard.press('Meta+K');
+  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByRole('option', { name: /^New Plan/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: /^Plan in / });
+  await sheet.getByRole('combobox', { name: 'Project' }).click();
+  await page.getByRole('option', { name: 'No project' }).click();
+  await expect(page.getByRole('dialog', { name: 'New Plan' })).toBeVisible();
+  const sheetNow = page.getByRole('dialog', { name: 'New Plan' });
+  await expect(sheetNow.getByText('Beluga makes a new folder for it in your code folder')).toBeVisible();
+  await sheetNow.getByLabel('Goal').fill('Plan a team offsite in Lisbon');
+  await page.screenshot({ path: '../../.beluga/scratch/blg-37-new-plan-no-project.png' });
+  await sheetNow.getByRole('button', { name: 'Plan with Your Agent' }).click();
+  await expect(page.getByRole('button', { name: 'Approve Plan' }).first()).toBeVisible({ timeout: 30_000 });
+  // Its own folder, added as a project, named from the goal.
+  await expect(sidebar(page).getByText('plan-team-offsite-lisbon', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: '../../.beluga/scratch/blg-37-plan-no-project-drafted.png' });
+});
+
+test('New Plan on a short window: the title and the buttons stay put, only the form scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await page.keyboard.press('Meta+K');
+  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByRole('option', { name: /^New Plan/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: /^Plan in / });
+  const submit = sheet.getByRole('button', { name: 'Plan with Your Agent' });
+  const title = sheet.getByRole('heading', { name: /^Plan in / });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  // The fields scroll inside; the buttons and the title don't move (measured once the sheet has dropped in).
+  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const before = (await submit.boundingBox())!.y;
+  const fields = sheet.locator('form > div').nth(1);
+  expect(await fields.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await fields.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(sheet.getByRole('combobox', { name: 'When to run tests' })).toBeInViewport();
+  expect((await submit.boundingBox())!.y).toBe(before);
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: '../../.beluga/scratch/blg-37-sheet-buttons-pinned.png' });
+});
+
+test('a plan’s task moves to another project from its menu, and says where it runs (BLG-1185)', async ({ page }) => {
+  await page.goto('/');
+  await sidebar(page).getByRole('button', { name: 'Card checkout for launch', exact: true }).click();
+  await main(page).getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'List' }).click();
+  // A task not started yet (the last milestone's).
+  const row = main(page).locator('li').filter({ has: page.getByRole('button', { name: /^Refund button in the admin,/ }) }).last();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Runs In' }).click();
+  await page.getByRole('menuitem', { name: 'landing' }).click();
+  await expect(row.getByTitle('Runs in landing')).toBeVisible({ timeout: 10_000 });
+  await main(page).screenshot({ path: '../../.beluga/scratch/blg-1185-task-project-chip.png' });
+  // And back to the plan's own project.
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Runs In' }).click();
+  await page.getByRole('menuitem', { name: 'bob-api' }).click();
+  await expect(row.getByTitle('Runs in landing')).toHaveCount(0);
 });

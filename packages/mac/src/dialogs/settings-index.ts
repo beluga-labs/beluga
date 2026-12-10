@@ -1,16 +1,18 @@
 import type { IconName } from '../components/Icon.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
-import { thisComputer, trayName, upFirst } from '../lib/os-words.js';
+import { takeTurnsLabel, thisComputer, trayName, upFirst } from '../lib/os-words.js';
 import type { PaneInfo, SettingEntry, SettingsPane } from '../lib/settings-search.js';
 // Relative, not @beluga/ui: the root's tests and typecheck read this file too.
 import { HIDEABLE_BUTTONS } from '../../../../src/ui/settings-menus.js';
 import { EXPERIMENTS, EXPERIMENT_INFO } from '../../../../src/shared/experiments.js';
+import { TRACE_PROVIDERS } from '../../../../src/shared/trace-destinations.js';
 
 /** Settings' panes, in sidebar order, with other words people use for them. */
 export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; keywords?: string }> = [
   { id: 'general', label: 'General', icon: 'gear', keywords: 'profile account' },
   { id: 'appearance', label: 'Appearance', icon: 'eye', keywords: 'look themes colors colours display' },
   { id: 'claude', label: 'Agent', icon: 'spark', keywords: 'claude codex model ai' },
+  { id: 'traces', label: 'Traces', icon: 'pulse', keywords: 'observability opentelemetry otel otlp telemetry export monitoring tracing' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'alerts sounds' },
   { id: 'workspaces', label: 'Workspaces', icon: 'branch', keywords: 'worktrees projects git' },
   { id: 'terminal', label: 'Terminal', icon: 'terminal', keywords: 'shell console xterm' },
@@ -59,9 +61,10 @@ export const SETTINGS: readonly Entry[] = [
     ['Update automatically', 'Install new versions as they come.', 'auto update upgrade'],
     ['Check for updates', 'At launch and every few hours.', 'update version check now'],
   ]),
-  group('general', 'Usage statistics', 'Off, Limited or On.', 'telemetry analytics privacy statistics share data improve'),
+  group('general', 'Usage statistics', 'Off, Essential or On.', 'telemetry analytics privacy statistics share data improve'),
   ...rows('general', 'Usage statistics', [
-    ['Share usage statistics', 'Off sends nothing; Limited only the essentials; On how you use Beluga.', 'telemetry analytics privacy share data level'],
+    ['Share usage statistics', 'Off sends nothing; Essential only the essentials; On how you use Beluga.', 'telemetry analytics privacy notice gdpr share data level'],
+    ['Install ID', 'The random ID your statistics go under: copy it for a privacy request, or reset it.', 'telemetry install id identifier reset copy privacy gdpr request delete data'],
   ]),
   ...rows('general', 'Writing', [
     ['Send with', 'Return or Command-Return sends a message.', 'enter return send message newline new line keyboard'],
@@ -75,6 +78,7 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('appearance', undefined, [
     ['Appearance', 'Match the system, light or dark.', 'dark mode light mode night theme system'],
     ['Accent', 'Selection, focus and buttons.', 'color colour highlight tint'],
+    ['Style', 'Beluga’s own look, or macOS 26’s round buttons and glass panes.', 'look shape corners rounded round capsule pill buttons liquid glass macos native panes'],
   ]),
   group('appearance', 'Light theme', 'The window’s colours by day.', 'theme day colors colours palette latte'),
   group('appearance', 'Dark theme', 'The window’s colours at night.', 'theme night colors colours palette oled black'),
@@ -97,8 +101,11 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('claude', undefined, [
     ['Your agent', 'Runs every new conversation and answers when friends write @you.', 'model runtime claude codex default opus sonnet'],
     ['Thinking effort', 'How hard your agent thinks.', 'reasoning think effort max high low'],
+    ['Start new work in', 'How every new chat and worktree starts: Act, Plan First or Advanced Planning.', 'mode act plan first planning advanced tasks default new chat worktree'],
+    ['Writing style', 'How your agents write their answers, summaries and reports in English: Plain English, Strict or Off.', 'writing style voice tone plain english simplified technical english ste asd-ste100 concise readable prose'],
     ['Ask before running commands', 'Your own agent. Secrets stay blocked either way.', 'approval permission self approval bash'],
   ]),
+  ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),
   group('claude', 'Your agents', 'Each agent Beluga can run, and how to set it up.', 'sign in install login claude code codex'),
   ...rows('claude', 'Your agents', [['Signed in or installed one just now?', 'Check Again looks for your agents now.', 'check again refresh']]),
   group('claude', 'Launch flags', 'Your own flags for claude and codex.', 'args arguments cli flags dangerously skip permissions'),
@@ -108,6 +115,13 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   group('claude', 'MCP servers', 'The servers your agent uses.', 'mcp tools servers connectors'),
   ...rows('claude', 'Local models', [['Run on your own models', 'Ollama or another server on your computer.', 'ollama lm studio local llm offline']]),
+  group('claude', 'ACP agents', 'Antigravity, Cursor, Gemini CLI and other Agent Client Protocol agents, added by you.', 'acp agent client protocol antigravity cursor gemini qwen kimi goose grok kiro registry'),
+  ...rows('claude', 'ACP agents', [
+    ['Agents that speak ACP', 'One you add is in the agent box you type in.', 'acp antigravity cursor gemini add'],
+    ['Add an agent', 'Beluga’s own list: Antigravity, Cursor, Gemini CLI, Qwen Code…', 'add antigravity cursor gemini qwen kimi goose install'],
+    ['ACP Registry', 'Search and install an agent from agentclientprotocol.com.', 'registry install download search browse'],
+    ['A command of yours', 'Any program that speaks ACP, by its command.', 'command custom local own add'],
+  ]),
   ...rows('claude', 'In the chat', [['Sub-agents', 'Every step, one line each, or just a count.', 'subagents task tool agents']]),
   ...rows('claude', 'Context', [
     ['Context meter', 'How full each conversation is, beside the send button.', 'context window tokens usage'],
@@ -120,6 +134,12 @@ export const SETTINGS: readonly Entry[] = [
     ['Chats it’s off in', 'Chats that wait for you to press Continue.', 'usage limit chats off resume continue'],
   ]),
   ...rows('claude', 'Working at once', [['Conversations your agent works in at once', 'Past it, a message waits its turn.', 'parallel concurrency limit queue simultaneous runs']]),
+  ...rows('claude', 'Tests and builds', [
+    [takeTurnsLabel(), 'Tests, builds and type checks wait for a free turn: Auto, Gentle, Fast, Custom or Off.', 'heavy tests builds typecheck memory cpu workers swap slow parallel vitest'],
+    ['At once', 'Custom: test or build runs at the same time.', 'heavy runs parallel limit'],
+    ['Workers each', 'Custom: workers each run uses.', 'heavy workers threads cores'],
+    ['Now', 'What is running and waiting right now.', 'heavy tests builds running waiting queue status'],
+  ]),
   ...rows('claude', 'Open chats', [['Chats kept at once', `How many chats ${ASSISTANT_TITLE} and Sentinel keep as tabs.`, 'chat limit tabs sentinel']]),
   ...rows('claude', THREAD_LIMITS_GROUP, [
     ['Levels of threads', 'How deep a chat’s threads go.', 'thread depth child sub-agent limit'],
@@ -136,6 +156,9 @@ export const SETTINGS: readonly Entry[] = [
     ['Pull request instructions', 'How your agent writes pull requests.', 'pr prompt github'],
     ['Templates', 'Ways to start a task.', 'task templates start'],
   ]),
+
+  // Traces: one row per tool, made from shared/trace-destinations.ts (Ratel first).
+  ...TRACE_PROVIDERS.map((p): Entry => ({ pane: 'traces', label: p.name, keywords: `${p.by ?? ''} ${p.keywords ?? ''} opentelemetry otel traces observability`.trim() })),
 
   // Notifications
   ...rows('notifications', undefined, [
@@ -168,8 +191,10 @@ export const SETTINGS: readonly Entry[] = [
   // Workspaces
   ...rows('workspaces', undefined, [
     ['Run setup in new worktrees', 'The project’s setup command runs in each new worktree.', 'npm install setup command auto setup'],
-    ['Branch prefix', 'What new worktrees’ branches start with.', 'git branch name prefix'],
+    ['Branch prefix', 'What new worktrees’ branches start with.', 'git branch name prefix naming rule worktree'],
+    ['Pull request titles', 'A rule your agent follows when it titles a pull request.', 'pr title naming rule conventional commits format'],
     ['Fetch in the background', 'How often Beluga fetches each project’s remote on its own, or never.', 'git fetch remote origin interval minutes ssh key vault password prompt popup off'],
+    ['Update main on its own', 'After a fetch finds new commits, main fast-forwards by itself.', 'auto automatic update pull fast-forward main default branch behind origin sync'],
     ['Keep open pull requests current', 'Your agent pushes its commits to an open pull request when its turn ends.', 'push pr pull request git agent commits'],
     ['Open a pull request when work is ready', 'When a worktree’s task moves to In Review, your agent opens a draft pull request.', 'auto pr pull request draft create review task automatic'],
     ['Friends may start work here', 'They ask to start a worktree or hand work to you.', 'friend worktrees'],
@@ -199,6 +224,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Option key as Meta', undefined, 'alt option meta key'],
   ]),
   group('terminal', 'In this window', 'The terminal at the bottom of the window.', 'dock toggle terminal shortcut'),
+  ...rows('terminal', 'In this window', [['Start a shell automatically', 'A shell starts when a chat or project opens, or waits for you.', 'auto start shell terminal open chat project placeholder launch']]),
   group('terminal', 'Colours', 'The terminal’s colour theme.', 'terminal theme colors colours palette'),
   ...rows('terminal', 'Bring your terminal’s look', [
     ['Import from', 'Your terminal app’s font and colours.', 'import iterm ghostty terminal app theme'],
@@ -241,7 +267,10 @@ export const SETTINGS: readonly Entry[] = [
 
   // Environment
   group('environment', 'Projects', 'Each project’s own variables, beside its .env: open one from its row.', 'env variables scope project api keys .env.example worktree'),
-  ...rows('environment', 'Your agent', [['Read .env files without asking', 'Your agent reads a project’s .env without a request.', 'dotenv secrets read env files']]),
+  ...rows('environment', 'Your agent', [
+    ['Read .env files without asking', 'Your agent reads a project’s .env without a request.', 'dotenv secrets read env files'],
+    ['Run commands that name credential files without asking', 'Commands that mention SSH keys, npm or cloud logins run without a card.', 'credentials keys ssh npmrc aws secrets commands blocked'],
+  ]),
   ...rows('environment', 'Database', [['Postgres for your agent’s views', 'The database your agent’s views read.', 'postgres database sql supabase database url']]),
 
   // People & access
@@ -251,9 +280,12 @@ export const SETTINGS: readonly Entry[] = [
     ['Who can ask your agent in chats', undefined, 'chats ask agent permission'],
     ['Who sees your usage', undefined, 'usage limits privacy share'],
     ['Say when you’ve seen a message', 'Friends see Seen under their message.', 'seen read receipts delivered privacy'],
+    ['Friends of friends can find you', 'They can find you by name through a friend you share.', 'find search friends of friends discover privacy'],
+    ['Help friends find your friends', 'Your computer answers their searches, never with your whole list.', 'find search friends of friends discover privacy'],
   ]),
   group('people', 'What your friends’ agents can do here', 'What each trust level allows.', 'trust capabilities permissions access folders ask me for'),
   group('people', 'Rules for people’s requests', 'Answers you gave once and for all.', 'rules allow always decline'),
+  group('people', 'Your Chrome', 'Projects your agent uses Chrome in without asking, and your answers.', 'chrome browser claude in chrome always allow decline answers privacy'),
   group('people', 'In the room', 'Who’s here and how much you trust them.', 'peers trust room people'),
   group('people', 'Remembered from before', 'People you set a trust level for.', 'forget trust remembered'),
   ...rows('people', 'Remote access', [

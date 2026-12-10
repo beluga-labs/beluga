@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { ISSUE_STATUSES, MAX_PROJECT_CONTEXT } from '../board/model.js';
+import { ISSUE_STATUSES, MAX_PROJECT_CONTEXT, SYNC_PROVIDERS } from '../board/model.js';
 import { AgentRef } from '../../protocol.js';
+import { MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS } from '../../shared/team-env.js';
 
 /**
  * What teammates' Macs say inside the mesh's `team` frame (a Noise link between two friends; see
@@ -35,6 +36,17 @@ import { AgentRef } from '../../protocol.js';
  * - `knock_answer`: let in as `view` or `contribute` (`ws`: the worktree, shared the friend-share
  *   way), `decline` (not now), or `gone` (no worktree does it any more).
  * - `knock_cancel`: you took your knock back.
+ *
+ * A teamed project's env (env-share.ts, BLG-1071). Values only ever over a live link, never
+ * through the outbox or a mailbox; names, versions and fingerprints may wait there:
+ * - `env_state`: every key you have, file by file (`@beluga`: the variables Beluga keeps for the
+ *   project), each with an HMAC of its value keyed by this link's id (equal values match, nothing
+ *   else can be read from it), its version (`l`, `a`, `at`) and `c` when it changed since.
+ * - `env_share`: you shared these keys' values with the team at these versions (names, versions
+ *   and this link's fingerprints): a teammate with an older one is asked to Use Them.
+ * - `env_ask`: keys your Mac wants (it lacks them, or you chose to use theirs), file by file.
+ * - `env_give`: the values of those keys (only ones the ask named), with each one's version.
+ * - `env_no`: they said Don't Send.
  */
 
 export const hex32 = z.string().regex(/^[0-9a-f]{32}$/);
@@ -43,8 +55,11 @@ const name = z.string().max(200);
 
 export const peerId = z.string().regex(/^[\w-]{32}$/);
 const words = (max: number) => z.string().max(max);
+/** Linear or Jira writing a task, as sync does (core/board/sync): `sync:linear`, `sync:jira`. */
+const trackerActorId = z.enum(SYNC_PROVIDERS.map((p) => `sync:${p}`) as [string, ...string[]]);
 export const ActorSchema = z.union([
-  z.object({ kind: z.literal('person'), id: peerId, name: words(80) }),
+  // A person, or the tracker a task syncs with (additive: an older Mac turned these down, so tasks brought over from Linear never reached it).
+  z.object({ kind: z.literal('person'), id: z.union([peerId, trackerActorId]), name: words(80) }),
   // BLG-498: which agent (an older Mac leaves it out: Claude; a bad one is dropped, not the line).
   z.object({ kind: z.literal('claude'), owner: peerId, ownerName: words(80), agent: AgentRef.optional().catch(undefined), external: z.object({ id: words(80), name: words(80) }).optional().catch(undefined), for: z.object({ id: peerId, name: words(64) }).optional().catch(undefined) }),
   z.object({ kind: z.literal('beluga') }),
@@ -79,6 +94,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ids = z.array(taskId).max(100);
 export const FIELD_VALUES: Readonly<Record<string, z.ZodType>> = {
   title: z.string().min(1).max(200),
+  number: z.number().int().positive().max(1_000_000_000),
   status: z.enum(ISSUE_STATUSES),
   priority: z.enum(['urgent', 'high', 'medium', 'low', 'none']),
   labels: z.array(z.string().max(32)).max(12),
@@ -90,6 +106,13 @@ export const FIELD_VALUES: Readonly<Record<string, z.ZodType>> = {
   related: ids,
   github: z.object({ repo: z.string().max(200), host: z.string().max(200).optional(), number: z.number().int().positive(), url: z.string().max(500), step: z.enum(['investigate', 'fix']).optional(), investigated: z.boolean().optional() }).nullable(),
   deleted: z.boolean(),
+  // The task in Linear or Jira, or which Mac is sending it there now (additive: an older Mac ignores it).
+  tracker: z
+    .union([
+      z.object({ provider: z.enum(SYNC_PROVIDERS), team: z.string().max(200).optional(), id: z.string().min(1).max(200), key: z.string().max(100), url: z.string().max(500) }).strict(),
+      z.object({ provider: z.enum(SYNC_PROVIDERS), team: z.string().max(200).optional(), claim: peerId, at: z.number().int().min(0) }).strict(),
+    ])
+    .nullable(),
 };
 /** A field's value checker: the fixed ones, a brief section, or someone working on it (their Claude running there: additive, BLG-278). */
 export function fieldValue(name: string): z.ZodType | undefined {
@@ -120,6 +143,14 @@ export const ReviewSchema = z.object({
 });
 export const SharedPlanSchema = z.object({ id: z.string().regex(/^[\w-]{1,60}$/), title: words(200), body: PlanBodySchema, rev: z.number().int().min(0), status: z.enum(['draft', 'active', 'done']), reviews: z.array(ReviewSchema).max(200) });
 
+const envPath = z.string().min(1).max(400);
+const envKey = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(128);
+const envWants = z.array(z.object({ path: envPath, keys: z.array(envKey).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
+const envAskId = z.string().regex(/^[\w-]{8,40}$/);
+const envPrint = z.string().regex(/^[\w-]{1,44}$/);
+const envVersion = { l: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), a: z.union([peerId, z.literal('')]), at: z.number().int().min(0) };
+const envState = z.array(z.object({ path: envPath, keys: z.array(z.object({ k: envKey, h: envPrint, ...envVersion, c: z.literal(true).optional() })).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
+
 export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('repos'), prints: z.array(hex32).max(500) }),
   // `team`: who's on it already, by name (BLG-510: you're asked onto a group, not a pair).
@@ -142,6 +173,11 @@ export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('knock'), link: linkId, id: knockId, task: taskId, note: words(500).optional() }),
   z.object({ k: z.literal('knock_answer'), link: linkId, id: knockId, answer: z.enum(['view', 'contribute', 'decline', 'gone']), ws: z.string().regex(/^[\w:.-]{1,80}$/).optional() }),
   z.object({ k: z.literal('knock_cancel'), link: linkId, id: knockId }),
+  z.object({ k: z.literal('env_state'), link: linkId, files: envState }),
+  z.object({ k: z.literal('env_share'), link: linkId, id: envAskId, keys: z.array(z.object({ path: envPath, k: envKey, h: envPrint, ...envVersion })).max(MAX_TEAM_ENV_KEYS) }),
+  z.object({ k: z.literal('env_ask'), link: linkId, id: envAskId, wants: envWants }),
+  z.object({ k: z.literal('env_give'), link: linkId, id: envAskId, files: z.array(z.object({ path: envPath, vars: z.record(envKey, z.string().max(32_000)), v: z.record(envKey, z.object(envVersion)).optional() })).max(MAX_TEAM_ENV_FILES) }),
+  z.object({ k: z.literal('env_no'), link: linkId, id: envAskId }),
 ]);
 export type TeamMsg = z.infer<typeof TeamMsg>;
 

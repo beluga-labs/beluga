@@ -15,6 +15,9 @@ export const FriendRecord = z.object({
 });
 export type FriendRecord = z.infer<typeof FriendRecord>;
 
+/** Two names that read the same (case, spaces and punctuation aside). */
+const sameName = (name: string): string => name.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
 const FriendsFile = z.object({ version: z.literal(1), friends: z.array(z.unknown()) });
 
 export class FriendBook {
@@ -37,9 +40,28 @@ export class FriendBook {
   add(card: Card, name: string): FriendRecord {
     if (!verifyCard(card)) throw new Error("That person's keys don't check out");
     const existing = this.get(card.peerId);
+    // One address, one person (BLG-1076): an address comes from its owner's identity and never changes,
+    // so a card moving a friend to a new address, or naming another friend's, is someone else's doing.
+    if (existing && existing.card.address !== card.address) throw new Error(`That isn't ${existing.name}'s address on the network`);
+    const taken = this.list.find((f) => f.peerId !== card.peerId && f.card.address === card.address);
+    if (taken) throw new Error(`That address on the network is ${taken.name}'s`);
     const record: FriendRecord = { peerId: card.peerId, publicKey: card.publicKey, name, addedAt: existing?.addedAt ?? Date.now(), card };
     this.save(existing ? this.list.map((f) => (f.peerId === card.peerId ? record : f)) : [...this.list, record]);
     return record;
+  }
+
+  /**
+   * A friend now goes by another name (their hello says so; BLG-1229): their record follows it,
+   * unless another friend already goes by that name (nobody takes on a friend's name). → whether it changed.
+   */
+  rename(peerId: string, raw: string): boolean {
+    const name = NameSchema.safeParse(raw);
+    const friend = this.get(peerId);
+    if (!name.success || !friend || friend.name === name.data) return false;
+    const key = sameName(name.data);
+    if (this.list.some((f) => f.peerId !== peerId && sameName(f.name) === key)) return false;
+    this.save(this.list.map((f) => (f.peerId === peerId ? { ...f, name: name.data } : f)));
+    return true;
   }
 
   remove(peerId: string): boolean {

@@ -3,14 +3,29 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { dropGitLocalEnv } from '../core/git-env.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
 import { limiter } from './limit.js';
 import { withSshRoutes } from './ssh-routes.js';
 
 export class GitError extends Error {}
 
-/** Git must never ask for a password on Beluga's screen: fail instead, and say why. */
-const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes' };
+/**
+ * Git's messages in English, whatever the computer's language: Beluga reads them (changes in the
+ * way of an update, a branch not fully merged, why a clone or a push failed), and on a Mac set to
+ * Chinese git answers in Chinese even with LANG unset. LANGUAGE too: it wins over LC_ALL. File
+ * names are unaffected (that's core.quotePath).
+ */
+export const GIT_IN_ENGLISH = { LC_ALL: 'en_US.UTF-8', LANGUAGE: 'en' } as const;
+
+/**
+ * Git must never ask for a password on Beluga's screen: fail instead, and say why. Built as this
+ * module loads, before the daemon or the demo can drop git's own variables (an ESM import runs
+ * first), so they're left out here too: started from a hook or `git rebase -x`, GIT_DIR sent every
+ * worktree and commit into that repository (git-env.ts).
+ */
+const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes' };
+dropGitLocalEnv(GIT_ENV);
 
 /**
  * Run git in a directory; resolves stdout, rejects with git's own message. `env`: more of git's
@@ -26,7 +41,29 @@ export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, en
   });
 }
 
+/** git push (or any git whose remote says something): both of what it printed, as the host's own words ("remote: …") go to stderr. */
+export function gitTalk(cwd: string, args: readonly string[], timeoutMs = 120_000): Promise<{ readonly out: string; readonly said: string }> {
+  return new Promise((resolve, reject) => {
+    execFile('git', [...withSshRoutes(args)], { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: GIT_ENV }, (err, stdout, stderr) => {
+      if (err) reject(new GitError((stderr || err.message).trim()));
+      else resolve({ out: stdout, said: stderr });
+    });
+  });
+}
+
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s, () => undefined);
+
+/** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */
+export function gitInput(cwd: string, args: readonly string[], input: string, timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', [...args], { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: env ? { ...GIT_ENV, ...env } : GIT_ENV }, (err, stdout, stderr) => {
+      if (err) reject(new GitError((stderr || err.message).trim()));
+      else resolve(stdout);
+    });
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input);
+  });
+}
 
 export interface WorktreeEntry {
   readonly path: string;
@@ -106,10 +143,18 @@ export async function isCommit(repo: string, ref: string): Promise<boolean> {
   return Boolean((await tryGit(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]))?.trim());
 }
 
+/** How long a checkout may take: a big project's is minutes (BLG-1051), never cut off at git's usual minute. */
+export const CHECKOUT_TIMEOUT = 60 * 60_000;
+
+/** Fetch origin first when a worktree starts from one of its branches, so it's the latest. */
+export async function fetchForBase(repo: string, base: string): Promise<void> {
+  if (base.startsWith('origin/') && (await hasRemote(repo))) await tryGit(repo, ['fetch', 'origin', '--prune']);
+}
+
 /** Create a worktree on a new branch from `base` (fetching origin first so it's the latest). */
 export async function addWorktree(repo: string, path: string, branch: string, base: string): Promise<void> {
-  if (base.startsWith('origin/') && (await hasRemote(repo))) await tryGit(repo, ['fetch', 'origin', '--prune']);
-  await git(repo, ['worktree', 'add', '-b', branch, path, base]);
+  await fetchForBase(repo, base);
+  await git(repo, ['worktree', 'add', '-b', branch, path, base], CHECKOUT_TIMEOUT);
 }
 
 export async function removeWorktree(repo: string, path: string, force = false): Promise<void> {
@@ -228,10 +273,16 @@ async function landedIn(dir: string, head: string, into: string): Promise<boolea
   return landed;
 }
 
-/** Whether a branch ahead of `base` has already landed in it, or in what it tracks. `tip`: the branch (HEAD: the checkout's). */
+/**
+ * Whether a branch ahead of `base` has already landed in it, in what it tracks, or (a remote base like
+ * origin/main) in its own branch here: merged into main in the main folder and not pushed yet.
+ * `tip`: the branch (HEAD: the checkout's).
+ */
 async function hasLanded(dir: string, base: string, tip = 'HEAD'): Promise<boolean> {
   const sha = (ref: string): Promise<string | undefined> => tryGit(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((s) => s?.trim() || undefined);
-  const [head, ...intos] = await Promise.all([tip, base, `${base}@{upstream}`].map(sha));
+  const here = base.includes('/') ? `refs/heads/${base.slice(base.indexOf('/') + 1)}` : undefined;
+  const local = here && (await sha(`refs/remotes/${base}`)) ? [here] : [];
+  const [head, ...intos] = await Promise.all([tip, base, `${base}@{upstream}`, ...local].map(sha));
   if (!head) return false;
   for (const into of new Set(intos)) if (into && (await landedIn(dir, head, into))) return true;
   return false;
@@ -492,8 +543,11 @@ export type MergeResult =
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
-/** Merge `branch` into the main checkout, which must be on `target`. Aborts cleanly on conflicts. */
-export async function mergeInto(mainDir: string, branch: string, target?: string): Promise<MergeResult> {
+/**
+ * Merge `branch` into the main checkout, which must be on `target`. Aborts cleanly on conflicts.
+ * `squash`: its commits become one commit with this message (as GitHub's Squash and Merge), not a merge commit.
+ */
+export async function mergeInto(mainDir: string, branch: string, target?: string, opts: { readonly squash?: string } = {}): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
@@ -502,19 +556,28 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
   const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
   if (dirty.length) return { ok: false, reason: 'dirty', files: dirty.map((l) => l.slice(3)) };
   try {
-    await git(mainDir, ['merge', '--no-ff', '--no-edit', branch]);
+    if (opts.squash === undefined) await git(mainDir, ['merge', '--no-ff', '--no-edit', branch]);
+    else {
+      await git(mainDir, ['merge', '--squash', branch]);
+      // Already all there: --squash stages nothing, and there's nothing to commit.
+      if ((await tryGit(mainDir, ['diff', '--cached', '--quiet'])) === undefined) await git(mainDir, ['commit', '-m', opts.squash]);
+    }
     return { ok: true };
   } catch (err) {
     const conflicts = await conflictedFiles(mainDir);
-    await tryGit(mainDir, ['merge', '--abort']);
+    // A squash leaves no MERGE_HEAD to abort: reset --merge puts back what it staged (the folder was clean).
+    await tryGit(mainDir, opts.squash === undefined ? ['merge', '--abort'] : ['reset', '--merge']);
     // Not a conflict (missing branch, no git identity, a hook said no): show git's own reason.
     if (!conflicts.length) throw err;
     return { ok: false, reason: 'conflict', files: conflicts };
   }
 }
 
-/** The files a merge (or stash apply) left conflicted in `dir`. */
-export const conflictedFiles = async (dir: string): Promise<string[]> => ((await tryGit(dir, ['diff', '--name-only', '--diff-filter=U'])) ?? '').split('\n').filter(Boolean);
+/**
+ * The files a merge (or stash apply) left conflicted in `dir`, as paths: -z, so a name git would
+ * quote (`"docs/\345\257\271.md"`, core.quotepath) comes as it is and can be read and added.
+ */
+export const conflictedFiles = async (dir: string): Promise<string[]> => [...new Set(((await tryGit(dir, ['diff', '--name-only', '-z', '--diff-filter=U'])) ?? '').split('\0').filter(Boolean))];
 
 export const isAncestor = async (cwd: string, a: string, b: string): Promise<boolean> => (await tryGit(cwd, ['merge-base', '--is-ancestor', a, b])) !== undefined;
 
@@ -569,8 +632,14 @@ export async function combineBranches(repo: string, dir: string, branch: string,
       const msg = await readFile(path.join((await git(dir, ['rev-parse', '--path-format=absolute', '--git-dir'])).trim(), 'MERGE_MSG'), 'utf8').catch(() => '');
       return { ok: false, branch, dir, merging: /'([^']+)'/.exec(msg)?.[1] ?? 'a branch', files: marked };
     }
-    if (files.length) await git(dir, ['add', '--', ...files]);
-    await git(dir, ['commit', '--no-edit']);
+    try {
+      if (files.length) await git(dir, ['add', '--', ...files]);
+      await git(dir, ['commit', '--no-edit']);
+    } catch (err) {
+      // Never left half-merged: the next merge starts clean, and a conflict shows again as one.
+      await tryGit(dir, ['merge', '--abort']);
+      throw err;
+    }
   }
   for (const b of branches) {
     if (await isAncestor(dir, b, 'HEAD')) continue;

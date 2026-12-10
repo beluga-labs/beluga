@@ -4,20 +4,21 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import type { PhoneResult } from '../../../src/companion/calls';
-import { useView } from '../lib/hooks';
+import { useComputerWords, useView } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { PlansView, Topic } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color } from '../lib/theme';
 import { Card, IconBadge, Pill, Press, T, toneInk, toneOf } from './ui';
 
-/** One plan of a chat (plans.ofHome, 1.58). */
+/** One plan of a chat (plans.ofHome, 1.64). */
 type HomePlan = PhoneResult<'plans.ofHome'>[number];
 
 const STATE: Record<string, string> = { running: 'Running', done: 'Done', draft: 'Draft', waiting: 'Waiting', todo: 'To do', closed: 'Closed', active: 'Running' };
 
 /** The plans, as cards with their progress (Work › Plans, and /plans). */
 export function PlansList() {
+  const w = useComputerWords();
   const plans = useView<PlansView>('plans');
   const list = plans?.data.plans ?? [];
   if (!plans) return <T v="callout" style={{ paddingHorizontal: 20 }}>Loading plans…</T>;
@@ -26,7 +27,7 @@ export function PlansList() {
       <Card style={{ marginHorizontal: 16, padding: 18 }}>
         <T v="heading">No plans yet</T>
         <T v="callout" style={{ marginTop: 4 }}>
-          Plans are made on your Mac.
+          Plans are made on {w.your}.
         </T>
       </Card>
     );
@@ -65,7 +66,7 @@ export function PlansList() {
 }
 
 /**
- * A chat's plans, newest first (1.58, the chatPlans pref): its current one, then the earlier ones,
+ * A chat's plans, newest first (1.64, the chatPlans pref): its current one, then the earlier ones,
  * closed or done. Each opens read-only once closed (app/plan/[id].tsx).
  */
 export function HomePlans({ home }: { readonly home: Topic }) {

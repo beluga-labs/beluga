@@ -19,11 +19,14 @@ import { PrStrip } from '../chat/PrStrip.js';
 import { PlanStrip } from '../plans/PlanStrip.js';
 import { useWorktreeFlag } from './worktree-info-state.js';
 import { AskBanner } from '../chat/AskBanner.js';
+import { TurnBanner } from '../chat/TurnBanner.js';
 import { TriageLine } from '../chat/TriageLine.js';
 import { ConnectionStatus } from './room/ConnectionStatus.js';
 import { AssistantTabs } from '../chat/AssistantTabs.js';
 import { DrivingBanner } from '../agent-term/DrivingBanner.js';
 import { computerWord, yourComputer } from '../lib/os-words.js';
+import { useProjectsState } from '../lib/projects-state.js';
+import { stillLoading } from '../lib/projects-state-model.js';
 
 /** A conversation and the box to add to it: the room's group chat, a workspace, a shared workspace, a draft. */
 /** One-click ways to begin, under an empty conversation. */
@@ -31,23 +34,25 @@ function Starters() {
   const actions = useActions();
   const view = useApp((st) => st.view);
   const project = useApp((st) => st.projects.find((p) => p.root && (view.kind !== 'workspace' || p.workspaces.some((w) => w.id === view.id))));
+  // Your projects are still on their way (Beluga just started): not "Add Projects…" as the first thing to do.
+  const loading = stillLoading(useProjectsState());
   if (view.kind === 'room') {
     return (
       <EmptyActions>
-        {project ? (
-          <Button variant="primary" icon="branch" onClick={() => actions.run({ type: 'new_worktree', projectId: project.id })}>
+        {loading ? null : project ? (
+          <Button size="small" variant="primary" icon="branch" onClick={() => actions.run({ type: 'new_worktree', projectId: project.id })}>
             New Worktree
           </Button>
         ) : (
-          <Button variant="primary" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>
+          <Button size="small" variant="primary" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>
             Add Projects…
           </Button>
         )}
-        <Button icon="chat" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })}>
+        <Button size="small" icon="chat" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })}>
           New Chat
         </Button>
         {project ? (
-          <Button variant="quiet" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>
+          <Button size="small" variant="quiet" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>
             Add Projects…
           </Button>
         ) : null}
@@ -60,7 +65,7 @@ function Starters() {
   return (
     <EmptyActions>
       {(ask ? ASK_STARTERS : STARTERS).map((t) => (
-        <Button key={t.label} icon={t.icon} onClick={() => actions.submit(t.prompt)}>
+        <Button size="small" key={t.label} icon={t.icon} onClick={() => actions.submit(t.prompt)}>
           {t.label}
         </Button>
       ))}
@@ -74,7 +79,7 @@ function AssistantStarters() {
   return (
     <EmptyActions>
       {ASSISTANT_STARTERS.map((t) => (
-        <Button key={t.label} icon={t.icon} onClick={() => actions.submit(t.prompt)}>
+        <Button size="small" key={t.label} icon={t.icon} onClick={() => actions.submit(t.prompt)}>
           {t.label}
         </Button>
       ))}
@@ -151,8 +156,8 @@ export function ChatView() {
       {/* Its own terminal driving it: the banner below says so (not a Claude Code session beside it). */}
       {view.kind === 'workspace' && !driving ? <LiveStrip workspaceId={view.id} /> : null}
       <ChatLog key={channel} channel={channel === 'draft' ? '__draft__' : channel} empty={empty} />
-      {ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
-      <Attention />
+      {ws?.turn && !ws.archived ? <TurnBanner wsId={ws.id} /> : ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
+      <Attention planInChat />
       {channel === 'draft' ? null : <TriageLine channel={channel} />}
       {driving && view.kind === 'workspace' ? <DrivingBanner wsId={view.id} /> : <Composer />}
     </div>

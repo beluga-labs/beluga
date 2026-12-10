@@ -1,7 +1,10 @@
 import os from 'node:os';
 import path from 'node:path';
 import type { Config } from '../config.js';
-import { runtimeFor } from '../agent/runtime/registry.js';
+import { acpRuntimes, runtimeFor } from '../agent/runtime/registry.js';
+import { acpAgents } from '../agent/runtime/acp/agents.js';
+import { KNOWN_RUNTIMES } from '../shared/agent-runtimes.js';
+import type { Settings } from '../shared/settings-schema.js';
 import { claudeStatus } from '../agent/runtime/claude/status.js';
 import type { AgentRuntime, RuntimeId } from '../agent/runtime/types.js';
 import { createMockBackend } from '../agent/mock.js';
@@ -13,6 +16,8 @@ import { DEMO_PROVIDER_MODELS, demoDescription } from '../agent/runtime/opencode
 import { createCopilotRuntime } from '../agent/runtime/copilot/index.js';
 import { ScriptedCopilot } from '../agent/runtime/copilot/scripted.js';
 import { AUTO_MODEL } from '../agent/runtime/copilot/status.js';
+import { createAntigravityRuntime } from '../agent/runtime/antigravity/index.js';
+import { ScriptedAgy } from '../agent/runtime/antigravity/scripted.js';
 import { findConversation } from '../agent/runtime/claude/claude-sessions.js';
 import { otherTools } from '../agent/other-tools.js';
 import { copyNative, pasteText } from '../core/clipboard.js';
@@ -22,6 +27,7 @@ import { chosenAgent, loadSettings, publishedAgents, saveSettings } from '../cor
 import { ShareService } from '../core/shares.js';
 import { leaveNetwork, networkSwitch } from '../core/network.js';
 import { launchBoard } from '../core/board/launch.js';
+import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
 import { launchSentinel } from '../core/sentinel/launch.js';
 import { launchTriage, sendAutomatic } from '../core/triage/launch.js';
@@ -29,6 +35,7 @@ import { AutoContinue } from '../core/auto-continue.js';
 import { launchAssistant } from '../core/assistant/launch.js';
 import { launchThreads, threadsOf } from '../core/threads/launch.js';
 import { launchChat } from '../core/chat/launch.js';
+import { launchFriendAsks } from '../core/friend-asks.js';
 import { launchCalls } from '../core/calls/launch.js';
 import { launchGateway } from '../core/gateway/launch.js';
 import { launchFriendShares } from '../core/friend-share/launch.js';
@@ -46,7 +53,7 @@ import { swappableIdentity } from '../core/identity.js';
 import { identitiesAtStart } from '../machines/identity-load.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
-import { createDemoFolders, createDemoWorkspaces, seedDemoContext, startDemoFriend, startDemoGuest } from '../demo.js';
+import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateSecret } from '../net/crypto.js';
 import { type GuestAccess, type GuestGate, type Hub, startHub } from '../net/hub.js';
 import { P2P_SCHEME, decodeInvite, encodeInvite, findInvite, isDirect, toWsUrl } from '../net/invite.js';
@@ -102,8 +109,23 @@ function demoCopilot(): AgentRuntime {
   return createCopilotRuntime({ connect: scripted.connect, status: async () => ({ state: 'ready', models }) });
 }
 
+/** The demo's Antigravity: ready, on a plan with Gemini (its thinking levels) and a Claude model. */
+function demoAntigravity(): AgentRuntime {
+  const scripted = new ScriptedAgy({ stepMs: 600, models: ['gemini-3.8-flash', 'claude-sonnet-4-6'] });
+  const models = [
+    { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', description: '', efforts: ['low', 'medium', 'high'] },
+    { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Thinking)', description: '' },
+  ];
+  return createAntigravityRuntime({ connect: scripted.connect, status: async () => ({ state: 'ready', models }) });
+}
+
 let claudeWithStatus: AgentRuntime | undefined;
 /** The runtimes, Claude's saying whether it's signed in (a local model's side calls go to Claude only then, BLG-503). */
+/** Whether you ran a runtime before: it's your agent, a project's, or a workspace's or chat's own. */
+function usedRuntime(saved: Pick<Settings, 'defaultAgent' | 'projectAgents'>, workspaces: Pick<WorkspaceManager, 'usesRuntime'>, runtime: string): boolean {
+  return saved.defaultAgent?.runtime === runtime || Object.values(saved.projectAgents ?? {}).some((a) => a.runtime === runtime) || workspaces.usesRuntime(runtime);
+}
+
 function withClaudeStatus(id?: RuntimeId): AgentRuntime | undefined {
   const rt = runtimeFor(id);
   if (!rt || rt.id !== 'claude' || rt.status) return rt;
@@ -323,6 +345,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let closing = false;
   let saveAsked = false;
   const workspaces = demo ? await createDemoWorkspaces() : new WorkspaceManager();
+  // Antigravity is one of your ACP agents now: a Mac that ran it before keeps it, added once (acp/agents.ts).
+  if (!demo) acpAgents.migrate(() => usedRuntime(saved, workspaces, 'antigravity'));
   // The demo reads Claude Code's conversations only from a pretend ~/.claude (BELUGA_CLAUDE_HOME, the e2e's), never yours.
   const readsClaude = !demo || Boolean(belugaEnv('CLAUDE_HOME'));
   if (demo && readsClaude) process.env.CLAUDE_CONFIG_DIR = claudeHome();
@@ -347,9 +371,9 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     createAgent: demo
       ? (bridge) => createMockBackend(bridge, Number(belugaEnv('DEMO_PACE')) || 2.6) // unhurried, so you can watch workspaces run side by side
       : undefined,
-    // The demo's Codex, OpenCode and Copilot: the real runtimes over a scripted app-server, a
-    // scripted `opencode acp` and a scripted `copilot --acp`, so a worktree can run on any (BLG-462, BLG-686, BLG-873).
-    ...(demo ? { alsoRuntimes: [createCodexRuntime({ connect: new ScriptedCodex({ stepMs: 600 }).connect }), demoOpenCode(), demoCopilot()] } : {}),
+    // The demo's Codex, OpenCode, Copilot and Antigravity: the real runtimes over a scripted app-server, a
+    // scripted `opencode acp`, a scripted `copilot --acp` and a scripted `agy acp`, so a worktree can run on any (BLG-462, BLG-686, BLG-873).
+    ...(demo ? { alsoRuntimes: [createCodexRuntime({ connect: new ScriptedCodex({ stepMs: 600 }).connect }), demoOpenCode(), demoCopilot(), demoAntigravity()] } : {}),
     // Your agent through the runtime seam (agent/runtime): Claude, the only one registered yet.
     ...(!demo && config.agent
       ? {
@@ -357,6 +381,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
           // Claude to fall back on; each run follows its place's agent, side calls your default (session.sideRoute).
           runtime: {
             runtimes: withClaudeStatus,
+            // Your ACP agents Beluga has no name of its own for (Cursor, a Registry agent, a command of yours): after the fixed ones.
+            extra: () => acpRuntimes().filter((rt) => !KNOWN_RUNTIMES.some((k) => k.id === rt.id)).map((rt) => ({ id: rt.id, label: rt.label })),
             options: {
               cwd: agentCwd,
               autoEdit: primary?.writable ?? false,
@@ -394,6 +420,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopClaudeCode = (): void => undefined;
   let stopGateway = (): void => undefined;
   let stopChat = (): void => undefined;
+  let stopReportBack = (): void => undefined;
+  let stopFriendAsks = (): void => undefined;
   let stopCalls = (): void => undefined;
   let stopFriendShares = (): void => undefined;
   let stopBoard = (): void => undefined;
@@ -409,7 +437,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.start();
     // The Beluga network (friends, groups, presence): only the daemon runs it, and only when it's turned on.
     // It can be turned on and off later too (`network.setEnabled`).
-    if (opts.network) stopNetwork = networkSwitch({ session, store, identity: you.identity, name: config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, saved).stop;
+    if (opts.network) stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, saved).stop;
     // Earnings from Stripe per project (the Mac app shows them): the daemon counts them in the background.
     if (opts.network) stopEarnings = launchEarnings({ session, store, demo: Boolean(demo) });
     // Earnings from RevenueCat per project, added to Stripe's (its exchange rates come from launchEarnings).
@@ -426,10 +454,14 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Claude Code sessions running outside Beluga (Conductor, a terminal): the Mac app shows them live, read-only.
     // Tasks between Claudes (the gateway): over this room now, and over the network whenever it's on.
     if (opts.network) stopGateway = launchGateway({ session, store, demo: Boolean(demo) });
-    // Chats: files shared Mac to Mac, Claudes called into a conversation, your main channel.
+    // Chats: files shared Mac to Mac, Claudes called into a conversation.
     if (opts.network) stopChat = launchChat({ session, store, demo: Boolean(demo) });
+    // Worktrees started from a chat report back to it, and who asked follows them (core/chat-work, BLG-1172).
+    if (opts.network) stopReportBack = launchReportBack({ session, store });
+    // Friend requests over the network: from people you share a channel with, and friends of friends (BLG-1041/1042).
+    if (opts.network) stopFriendAsks = launchFriendAsks({ session, store, notify: (e) => session.notifier.notify(e) });
     // Calls in a conversation with friends: ringing, who's in, and WebRTC setup between windows (core/calls).
-    if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo) });
+    if (opts.network) stopCalls = launchCalls({ session, store, demo: Boolean(demo), identity: you.identity });
     // Projects, worktrees and folders shared with friends over the network, nobody hosting.
     if (opts.network) stopFriendShares = launchFriendShares({ session, store, demo: Boolean(demo) });
     // Tasks (the board): opened by worktrees, moved by pull requests, kept true by Claude.
@@ -477,12 +509,30 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     store.dispatch({ type: 'hosting', hosting: { phase: 'ready', copied: true } });
     session.system('Demo mode: bob, mia and every Claude are simulated. Nothing leaves your computer.');
     seedDemoContext(store);
+    seedDemoTeamPlan(store);
     setTimeout(() => {
       if (belugaEnv('DEMO_STATS') === 'sparse') return void session.updateUsage({ plan: 'pro', week: { pct: 38 } });
       session.updateUsage({ plan: 'max', fiveHour: { pct: 12 }, week: { pct: 38 } });
       // A second and a third provider, so the Usage tab shows a card for each shape (BLG-458).
       session.updateUsage({ plan: 'plus', windows: [{ label: 'Weekly', pct: 24 }] }, { runtime: 'codex', model: 'gpt-5', label: 'Codex' });
       session.updateUsage({ tokens: { input: 182_000, output: 41_500 }, tokensPerSec: 38 }, { runtime: 'local', model: 'qwen3', label: 'Local' });
+      // Antigravity's quota per group of models, its 5-hour and weekly limits, on a card of its own
+      // (its /usage names no plan).
+      const refill = Date.now() + 3 * 60 * 60_000;
+      const week = Date.now() + 6 * 24 * 60 * 60_000;
+      session.updateUsage(
+        {
+          windows: [
+            { group: 'Gemini Models', label: '5-hour', pct: 25, resetsAt: refill },
+            { group: 'Gemini Models', label: 'Weekly', pct: 8, resetsAt: week },
+            { group: 'Claude and GPT models', label: '5-hour', pct: 0, resetsAt: refill + 20 * 60_000 },
+            { group: 'Claude and GPT models', label: 'Weekly', pct: 0, resetsAt: week + 2 * 60 * 60_000 },
+          ],
+        },
+        { runtime: 'antigravity', label: 'Antigravity' },
+      );
+      // An ACP agent without a quota: its card shows its week from your stats.
+      session.updateUsage({ signedIn: true }, { runtime: 'cursor', label: 'Cursor' });
     }, 300);
     // bob "arrives" a moment later so you first see how inviting works (sooner at a faster pace: the e2e tests).
     const soon = (ms: number): number => ms * Math.min(1, Number(process.env.KLAUD_DEMO_PACE) || 1);
@@ -508,6 +558,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopGateway();
     stopCalls();
     stopChat();
+    stopReportBack();
+    stopFriendAsks();
     stopFriendShares();
     stopAssistant();
     stopThreads();

@@ -14,6 +14,8 @@ export type NativeSheet =
   | { readonly kind: 'continue_worktree'; readonly wsId: string }
   /** Fork a friend's shared worktree to this Mac: its changes, Scratch and conversation (BLG-312). */
   | { readonly kind: 'fork_to_mac'; readonly owner: string; readonly wsId: string }
+  /** What forks of your worktree bring of what git ignores (BLG-1017): pick, see the list and size, Save. */
+  | { readonly kind: 'fork_carry'; readonly wsId: string }
   /** A command to run on a friend's computer (`peerId` unset: pick who). */
   | { readonly kind: 'peer_run'; readonly peerId?: string }
   /** A new template (Name, Prompt, Plan first). */
@@ -28,6 +30,8 @@ export type NativeSheet =
   | { readonly kind: 'share_copy'; readonly titles: readonly string[]; readonly person: string; readonly share: () => void; readonly without: () => void }
   /** What a workspace action that starts Claude or changes git will do, before it does (see work-confirm.ts). */
   | { readonly kind: 'work'; readonly wsId: string; readonly action: AskedWork }
+  /** What's a Dev Drive? (BLG-1062): why a project's worktrees would be instant on one, and how to make one (Windows). */
+  | { readonly kind: 'dev_drive'; readonly projectId: string; readonly fromSettings?: boolean }
   /** A project's worktrees made outside Beluga that can go, ticked, before removing them. */
   | { readonly kind: 'clean_up_worktrees'; readonly projectId: string }
   /** Import from Claude Code…: one had outside Beluga, continued in a new worktree (BLG-321). */
@@ -38,7 +42,7 @@ export type NativeSheet =
   | { readonly kind: 'delete_project'; readonly projectId: string }
   /** A new task (in a project, a status, under a parent). */
   /** boardId: the board it goes on; projectId: the repo it runs in (both: the sheet's first pick). */
-  | { readonly kind: 'new_task'; readonly boardId?: string; readonly projectId?: string; readonly status?: import('../../../../src/core/board/model.js').IssueStatus; readonly parent?: string }
+  | { readonly kind: 'new_task'; readonly boardId?: string; readonly projectId?: string; readonly status?: import('../../../../src/core/board/model.js').IssueStatus; readonly stage?: string; readonly parent?: string }
   /** New Board (no boardId; repos ticked to start with), or a board's settings. */
   | { readonly kind: 'task_board'; readonly boardId?: string; readonly repos?: readonly string[] }
   /** A new label in a project's set (a name, an icon, a color), put on a task too when it's opened from one; and its own labels, to remove. */
@@ -47,6 +51,7 @@ export type NativeSheet =
   | { readonly kind: 'task_sync'; readonly projectId: string }
   /** About This Project: what Claude reads when it writes a task there, shared with teammates (BLG-298). */
   | { readonly kind: 'project_context'; readonly projectId: string }
+  | { readonly kind: 'task_pipeline'; readonly boardId: string }
   /** Environment…: a project's settings on its Environment tab, its variables beside its main folder's .env (BLG-369, BLG-926); `tab` another of its tabs. */
   | { readonly kind: 'project_env'; readonly projectId: string; readonly tab?: 'general' | 'environment' | 'worktrees' }
   /** A worktree's own variables, over its project's (BLG-924). */
@@ -55,8 +60,8 @@ export type NativeSheet =
   | { readonly kind: 'new_plan'; readonly projectId?: string }
   /** A new sentinel (docs/sentinel.md §3): from a recipe, or built yourself; `projectId` 'mac' is Your Mac. */
   | { readonly kind: 'new_sentinel'; readonly projectId?: string; readonly way?: 'describe' | 'recipe' | 'build' }
-  /** Make a schedule that wakes this chat (BLG-400): '/schedule [prompt]' or the Schedules section's +. */
-  | { readonly kind: 'schedule'; readonly channel: string; readonly prompt?: string }
+  /** Make a schedule that wakes this chat (BLG-400): the message box's Schedule mode › When › Custom…. `onMade`: once it's made. */
+  | { readonly kind: 'schedule'; readonly channel: string; readonly prompt?: string; readonly onMade?: () => void }
   /** Add a Tile to a dashboard (docs/sentinel.md §10). */
   | { readonly kind: 'add_tile'; readonly dashboardId: string }
   /** A kept table's document or storage object, or a run's file, in Beluga's viewer (BLG-381); `name` is the storage cell for one from Storage; for a run's file (BLG-392), `metric` is the run and `name` its file. */
@@ -69,6 +74,7 @@ export type NativeSheet =
   | { readonly kind: 'plan_send_back'; readonly planId: string; readonly milestone: string }
   /** How a running plan runs (its mode), with what a change means from now on. */
   | { readonly kind: 'plan_mode'; readonly planId: string }
+  | { readonly kind: 'plan_settings'; readonly planId: string }
   /** A GitHub step couldn't reach GitHub: why, in plain words, and its fixes (see git-trouble.ts). */
   | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry };
 

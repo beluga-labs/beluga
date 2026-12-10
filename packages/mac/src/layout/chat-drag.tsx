@@ -17,8 +17,10 @@ import s from './chat-drag.module.css';
  * drop never sees these drags. Same slop and Esc.
  *
  * The rows and boxes say what they are: `data-chat-row` on a chat's row (its channel), and
- * `data-chat-box` on a message box that takes chips (the key of its draft). Anything without them
- * (the room, a DM, a group) refuses, and so does the chat you picked up.
+ * `data-chat-box` on a message box that takes chips (the key of its draft). A friend's or a
+ * channel's row takes a drop without being one to pick up (`data-drop-row`, its conversation), and
+ * its message box is a `data-chat-box` too: the chip goes to them as words, nothing is shared.
+ * Anything without them (the room) refuses, and so does the chat you picked up.
  *
  * What's carried is the row itself, at its own width, lifted and swinging as a board's card does
  * (Lifted.tsx). Over a chat that takes it, the chat and its box light up as for files from Finder.
@@ -154,8 +156,17 @@ export function useChatDrag(): ReactNode {
       };
       // Pressing a row and moving selects nothing: not the row's words, nor a chat's, a terminal's or a file's on the way.
       const noSelect = (ev: Event): void => ev.preventDefault();
+      // WebKit's own autoscroll: pressed in the sidebar's list and moved below its bottom edge, it scrolls
+      // the list wherever the pointer is, even over a chat on the way to its box. A press it never handles
+      // starts none, so only speed() above scrolls the list, with the pointer over it. The row still takes
+      // focus, as a press gives it (its keys: ← and → fold its sub-agents).
+      const noAutoscroll = (ev: MouseEvent): void => {
+        ev.preventDefault();
+        row.focus({ preventScroll: true });
+      };
       const cleanup = (): void => {
         document.removeEventListener('selectstart', noSelect, { capture: true });
+        window.removeEventListener('mousedown', noAutoscroll, { capture: true });
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', cancel);
@@ -169,6 +180,7 @@ export function useChatDrag(): ReactNode {
         stop = undefined;
       };
       document.addEventListener('selectstart', noSelect, { capture: true });
+      window.addEventListener('mousedown', noAutoscroll, { capture: true, once: true });
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', cancel);
@@ -194,11 +206,12 @@ export function useChatDrag(): ReactNode {
   );
 }
 
-/** Where a drop at (x, y) goes: another chat's row, or the message box of the chat under the pointer. */
+/** Where a drop at (x, y) goes: another chat's row (or a friend's, a channel's), or the message box of the chat under the pointer. */
 function targetAt(x: number, y: number, from: string): DropTarget | undefined {
   const under = document.elementFromPoint(x, y);
-  const row = under?.closest<HTMLElement>('[data-chat-row]');
-  if (row) return row.dataset.chatRow === from ? undefined : { key: row.dataset.chatRow!, el: row, row: true };
+  const row = under?.closest<HTMLElement>('[data-chat-row], [data-drop-row]');
+  const key = row?.dataset.chatRow ?? row?.dataset.dropRow;
+  if (row && key) return key === from ? undefined : { key, el: row, row: true };
   const box = under?.closest('main, [role="complementary"]')?.querySelector<HTMLElement>('[data-chat-box]');
   return box && box.dataset.chatBox !== from ? { key: box.dataset.chatBox!, el: box, row: false } : undefined;
 }

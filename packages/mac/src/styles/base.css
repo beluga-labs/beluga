@@ -103,10 +103,12 @@ kbd {
   clip: rect(0 0 0 0);
 }
 
-/* The window can be dragged by its title area (Tauri reads this attribute). */
-[data-tauri-drag-region] {
-  -webkit-app-region: drag;
-}
+/*
+ * The window is dragged by its title areas through Tauri's own script, which reads
+ * data-tauri-drag-region on mousedown. No CSS drag areas here: WebView2 makes such an
+ * area the title bar, and on some PCs the clickable holes in it fail, so the Beluga
+ * button and the window buttons got no clicks (tests/window-drag-region.test.ts).
+ */
 
 /* In the app the window behind is translucent (vibrancy): only the sidebar lets it through. */
 html[data-app='tauri'],

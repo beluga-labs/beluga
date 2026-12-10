@@ -3,11 +3,12 @@ import { Board } from '../src/core/board/board.js';
 import { isOwnBoard, isStartable, issueForWorkspace, reposOf, worktreeDoing } from '../src/core/board/model.js';
 import { boardNote, briefPrompt, describeIssue, describeList } from '../src/core/board/prompt.js';
 import { BoardWork, startPrompt } from '../src/core/board/work.js';
-import { Store, initialState } from '../src/core/store.js';
+import { type Approval, Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { createBoardToolDefs, BOARD_TOOL_NAMES } from '../src/agent/board-tools.js';
 import { decideTool } from '../src/agent/policy.js';
+import type { AskedFrom } from '../src/shared/chat-work.js';
 
 /** The board at work: worktrees open tasks, pull requests move them, Claude keeps them true. */
 
@@ -16,11 +17,13 @@ const project = (id: string, name: string, workspaces: Workspace[] = []): Projec
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void } = {}) {
+function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: (dir: string, project: string) => Promise<string | undefined>; readonly toast?: (text: string) => void; readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined; readonly planHere?: (channel: string) => void } = {}) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), project('land', 'landing')] });
   const listeners: Array<(e: WorktreeEvent) => void> = [];
   const asked: Array<[string, string]> = [];
+  /** Whether plan mode was on in the conversation as each ask went. */
+  const planningAtAsk: boolean[] = [];
   let n = 0;
   const emit = (e: WorktreeEvent): void => listeners.forEach((l) => l(e));
   const open = (w: Workspace, extra: { from?: string; about?: string } = {}): void => {
@@ -33,14 +36,21 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
       listeners.push(l);
       return () => undefined;
     },
-    newWorktree: async (projectId: string, name: string) => {
+    newWorktree: async (projectId: string, name: string, o: { base?: string; failed?: (why: string) => void } = {}) => {
+      // As the real one: a base that isn't there toasts why, tells `failed`, and makes nothing.
+      if (o.base === 'gone') return void o.failed?.("There's no branch called gone");
       const w = ws(`w${++n}`, projectId, name);
       open(w);
       return w;
     },
+    // The worktree record (WorkspaceManager.setStartedInChat): kept in the store here, as the real one keeps it on disk.
+    manager: {
+      setStartedInChat: (id: string, channel: string) =>
+        store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, startedInChat: channel } : w)) })) }),
+    },
   } as unknown as WorkspaceController;
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void asked.push([prompt, channel]), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}) });
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel) => void (asked.push([prompt, channel]), planningAtAsk.push(store.getState().planMode[channel] === true)), ...(opts.describeProject ? { describeProject: opts.describeProject } : {}), ...(opts.toast ? { toast: opts.toast } : {}), ...(opts.startedFrom ? { startedFrom: opts.startedFrom } : {}), ...(opts.planHere ? { planHere: opts.planHere } : {}) });
   if (opts.autoTasks) board.setAutoTasks(true);
   /** A worktree opened doing a task (as Start or Claude's task_define leave it). */
   const doing = (w: Workspace, title = w.name): void => {
@@ -48,7 +58,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     const t = board.create({ projectId: w.projectId, title, status: 'in_progress', assignee: work.me() }, work.me());
     board.linkWorktree(t.id, w.id, { branch: w.branch, name: w.name }, work.me());
   };
-  return { store, board, work, open, doing, emit, asked };
+  return { store, board, work, open, doing, emit, asked, planningAtAsk, controller };
 }
 
 describe('Claude writes what a project is about, in the background (BLG-298)', () => {
@@ -127,6 +137,19 @@ describe('worktrees and their tasks', () => {
     expect(store.getState().board.issues).toHaveLength(1);
   });
 
+  it('in the same run, the task Claude just defined is the one its key-less calls reach', () => {
+    const { store, work, open } = setup({ autoTasks: true });
+    open(ws('w1', 'api', 'add-rate-limiting'));
+    const tools = work.forRun('ws:w1', 'p-me')!.tools!;
+    expect(() => tools.note(undefined, 'early')).toThrow(/no task of its own yet.*task_list.*task_define/);
+    tools.define(def);
+    expect(tools.note(undefined, 'Started on the limiter')).toBe('Noted on BOB-1');
+    expect(tools.get(undefined)).toContain('Rate-limit login');
+    // Defined again in the same run: rewritten, not a second task.
+    expect(tools.define({ ...def, title: 'Rate-limit sign-in' })).toBe('BOB-1 “Rate-limit sign-in” is defined');
+    expect(store.getState().board.issues).toHaveLength(1);
+  });
+
   it('follows the worktree’s new name until you rename the task (an older automatic one)', async () => {
     const { store, board, work, open } = setup();
     open(ws('w1', 'api', 'quick-name'));
@@ -165,6 +188,50 @@ describe('worktrees and their tasks', () => {
     store.dispatch({ type: 'pr', id: 'w1', pr: { number: 3, url: 'u', state: 'OPEN', title: 't', draft: false, checks: 'passing' } });
     await tick();
     expect(board.need('BOB-1').status).toBe('in_review');
+  });
+});
+
+describe('starting a task planning first, from its page', () => {
+  const task = { projectId: 'api', title: 'Refund endpoint', status: 'todo' as const, brief: { goal: 'Admins refund orders.' } };
+
+  it('Plan First: plan mode is on in its worktree before its agent gets the brief, told to propose a plan', async () => {
+    const { board, work, asked, planningAtAsk } = setup();
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'plan' });
+    expect(asked).toEqual([[startPrompt(board.need(t.key), [], 'plan'), `ws:${id}`]]);
+    expect(planningAtAsk).toEqual([true]);
+    expect(asked.at(-1)![0]).toContain('propose your plan first');
+    expect(board.need(t.key).status).toBe('in_progress');
+  });
+
+  it('Advanced Planning: its worktree is a draft plan’s home before the brief goes, with no plan mode', async () => {
+    const homes: string[] = [];
+    const { store, board, work, asked } = setup({ planHere: (channel) => void homes.push(channel) });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'tasks' });
+    expect(homes).toEqual([`ws:${id}`]);
+    expect(store.getState().planMode[`ws:${id}`]).toBeUndefined();
+    expect(asked.at(-1)).toEqual([startPrompt(board.need(t.key), [], 'tasks'), `ws:${id}`]);
+    expect(asked.at(-1)![0]).toContain('split it into milestones and tasks');
+  });
+
+  it('Advanced Planning where no plan can be made: it plans first instead, and says why', async () => {
+    const toasts: string[] = [];
+    const { store, board, work, asked } = setup({ toast: (text) => void toasts.push(text), planHere: () => { throw new Error('Plans belong to a project'); } });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, mode: 'tasks' });
+    expect(store.getState().planMode[`ws:${id}`]).toBe(true);
+    expect(toasts).toEqual(['Planning first instead: Plans belong to a project']);
+    expect(asked.at(-1)![0]).toContain('propose your plan first');
+  });
+
+  it('a worktree only (no agent) sets no mode', async () => {
+    const homes: string[] = [];
+    const { store, board, work } = setup({ planHere: (channel) => void homes.push(channel) });
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { mode: 'tasks' });
+    expect(homes).toEqual([]);
+    expect(store.getState().planMode[`ws:${id}`]).toBeUndefined();
   });
 });
 
@@ -245,6 +312,14 @@ describe('starting a task’s worktree', () => {
     expect(board.need(bare.key)).toMatchObject({ status: 'in_progress' });
     expect(board.need(bare.key).assignee).toBeUndefined();
     expect(asked).toHaveLength(1);
+  });
+
+  it('a worktree that can’t be made says why in the error, for callers that can’t see the toast', async () => {
+    const { board, work } = setup();
+    const t = board.create({ projectId: 'api', title: 'Refund endpoint' }, work.me());
+    await expect(work.start(t.key, { base: 'gone' })).rejects.toThrow("Couldn’t create the worktree: There's no branch called gone");
+    await expect(work.startShared([t.key], 'shared', { base: 'gone' })).rejects.toThrow(/: There's no branch called gone/);
+    expect(board.need(t.key).worktrees).toEqual([]);
   });
 
   it('a canceled or archived task isn’t started; one a live worktree carries goes there instead', async () => {
@@ -363,27 +438,58 @@ describe('Claude and the board', () => {
     const said = await run.tools!.start('lnd-1');
     const issue = board.need('LND-1');
     const wsId = issue.worktrees.at(-1)!;
-    expect(said).toBe(`Started LND-1 in the worktree "lnd-1-hero-copy" in landing: its agent is working it from its brief now. Name both in your answer: \`task:LND-1\` and \`worktree:${wsId}\`.`);
+    expect(said).toBe(`Started LND-1 in the worktree "lnd-1-hero-copy" in landing: its agent is working it from its brief now. Name both in your answer: \`task:LND-1\` and \`worktree:${wsId}\`. Beluga sends this chat a message when its run ends or it asks a question: don’t watch it another way.`);
     expect(issue).toMatchObject({ status: 'in_progress', assignee: { kind: 'person', id: 'p-me' } });
     expect(asked.at(-1)![1]).toBe(`ws:${wsId}`);
     // A chat not in any project can start one too; a task already started points at its worktree.
     await expect(work.forRun('room', 'p-me')!.tools!.start('LND-1')).rejects.toThrow(/already being worked on in lnd-1-hero-copy/);
   });
 
-  it('task_start is never a friend’s: starting work runs an agent on this Mac', async () => {
-    const { board, work, open } = setup();
+  it('a friend’s run starts a task on its repo’s board; the worktree remembers their chat and who asked (BLG-1172)', async () => {
+    const started: Array<[string, AskedFrom]> = [];
+    const { board, work, open } = setup({ startedFrom: (w, from) => (started.push([w, from]), 'Bob can follow it as a viewer.') });
     open(ws('w1', 'api', 'add-auth'));
     board.create({ projectId: 'api', title: 'Retries', status: 'todo' }, work.me());
-    const friend = work.forRun('ws:w1', 'p-bob', { friend: { id: 'p-bob', name: 'Bob' } })!;
-    await expect(friend.tools!.start('BOB-1')).rejects.toThrow(/starting work is the owner’s/);
+    // A friend's request in one of your projects (core/gateway): the chat its card is in.
+    const asked = work.forFriendIn('bob-api', { id: 'p-bob', name: 'Bob' }, 'dm:p-bob')!;
+    expect(asked.brief).toContain('task_create, then task_start');
+    const said = await asked.tools!.start('BOB-1');
+    const wsId = board.need('BOB-1').worktrees.at(-1)!;
+    expect(said).toContain('It reports back into this chat when it finishes, fails or needs input. Bob can follow it as a viewer.');
+    expect(started).toEqual([[wsId, { chat: 'dm:p-bob', key: 'BOB-1', by: { id: 'p-bob', name: 'Bob' } }]]);
+    expect(board.need('BOB-1').status).toBe('in_progress');
+    // Only its own repo's board.
+    board.create({ projectId: 'land', title: 'Hero', status: 'todo' }, work.me());
+    await expect(asked.tools!.start('LND-1')).rejects.toThrow(/may only use this repo's board/);
+  });
+
+  it('a friend’s task_start is refused while Friends may start work here is off', async () => {
+    const { store, board, work } = setup();
+    store.dispatch({ type: 'prefs', prefs: { friendWorktrees: 'off' } });
+    board.create({ projectId: 'api', title: 'Retries', status: 'todo' }, work.me());
+    const friend = work.forFriendIn('bob-api', { id: 'p-bob', name: 'Bob' }, 'dm:p-bob')!;
+    await expect(friend.tools!.start('BOB-1')).rejects.toThrow(/starting work here is turned off/);
     expect(board.need('BOB-1').status).toBe('todo');
+  });
+
+  it('your own run in a chat starts a task that reports back there; one in a worktree remembers no chat', async () => {
+    const started: Array<[string, AskedFrom]> = [];
+    const { board, work, open } = setup({ startedFrom: (w, from) => void started.push([w, from]) });
+    board.create({ projectId: 'api', title: 'Retries', status: 'todo' }, work.me());
+    board.create({ projectId: 'api', title: 'Timeouts', status: 'todo' }, work.me());
+    const said = await work.forRun('group:team', 'p-me')!.tools!.start('BOB-1');
+    expect(said).toContain('It reports back into this chat');
+    expect(started).toEqual([[board.need('BOB-1').worktrees.at(-1)!, { chat: 'group:team', key: 'BOB-1' }]]);
+    open(ws('wa', 'api', 'add-auth'));
+    expect(await work.forRun('ws:wa', 'p-me')!.tools!.start('BOB-2')).not.toContain('reports back');
+    expect(started).toHaveLength(1);
   });
 
   it('elsewhere: a note that the board is there, and tools that need a key', () => {
     const { work } = setup();
     const run = work.forRun('room', 'p-me')!;
     expect(run.brief).toContain('Beluga has task boards');
-    expect(() => run.tools!.note(undefined, 'x')).toThrow(/Name a task/);
+    expect(() => run.tools!.note(undefined, 'x')).toThrow(/no task of its own yet/);
   });
 
   it('a friend’s run gets no board', () => {
@@ -418,6 +524,28 @@ describe('plan mode defines the task', () => {
     expect(issue).toMatchObject({ title: 'Rate-limit login', status: 'in_progress', priority: 'high', estimate: 2, origin: 'claude' });
     expect(issue.brief).toMatchObject({ goal: 'Stop password guessing on /login.', acceptance: '- [ ] 10 tries a minute per IP\n- [ ] Then 429', decisions: '- In-memory counter: one box', questions: '- Per account too?' });
     void board;
+  });
+
+  it('after the plan is approved, the same run’s key-less calls reach the task it opened, and defining again rewrites it', () => {
+    const { store, work, open } = setup();
+    open(ws('w1', 'api', 'login-limit'));
+    const run = work.forRun('ws:w1', 'p-me', { plan: true })!;
+    run.tools!.define(def);
+    run.planApproved!();
+    expect(run.tools!.update(undefined, { status: 'in_progress' })).toContain('BOB-1');
+    expect(run.tools!.note(undefined, 'Started on the limiter')).toBe('Noted on BOB-1');
+    // Out of plan mode now: defining again rewrites the task, nothing waits for another approval.
+    expect(run.tools!.define({ ...def, title: 'Rate-limit sign-in' })).toBe('BOB-1 “Rate-limit sign-in” is defined');
+    expect(store.getState().board.issues).toHaveLength(1);
+  });
+
+  it('a task linked to the worktree after the run started is the one key-less calls reach', () => {
+    const { work, open } = setup({ autoTasks: true });
+    open(ws('w1', 'api', 'add-rate-limiting'));
+    const early = work.forRun('ws:w1', 'p-me')!.tools!;
+    // Another run (or the user) opens this worktree's task meanwhile.
+    work.forRun('ws:w1', 'p-me')!.tools!.define(def);
+    expect(early.note(undefined, 'Started on the limiter')).toBe('Noted on BOB-1');
   });
 
   it('a plan approved in a main folder’s chat: the task waits, and the worktree it continues in does it', () => {
@@ -491,6 +619,78 @@ describe('tasks in words', () => {
     expect(text).toContain('## Notes for the next agent\nH');
     expect(text).toContain('You commented: hello');
     expect(briefPrompt(store.getState().board, board.need(t.key))).toContain('<task_brief>');
+  });
+});
+
+describe('a chat that starts tasks hears when each one ends or asks', () => {
+  it('by its channel, so it still arrives after a restart; one message per run end and per question, for each task', async () => {
+    const { store, board, work, open, controller } = setup();
+    open(ws('wc', 'api', 'coordinate'));
+    const a = board.create({ projectId: 'api', title: 'Alpha' }, work.me());
+    const b = board.create({ projectId: 'api', title: 'Beta' }, work.me());
+    const run = work.forRun('ws:wc', 'p-me')!;
+    const said = await Promise.all([run.tools!.start(a.key), run.tools!.start(b.key)]);
+    expect(said[0]).toContain('Beluga sends this chat a message when its run ends or it asks a question');
+    const [wa, wb] = [board.need(a.key).worktrees[0]!, board.need(b.key).worktrees[0]!];
+
+    // Beluga restarts (and the coordinating chat with it, under a new session): only the record is left.
+    work.stop();
+    const told: Array<[string, string, string | undefined]> = [];
+    const again = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt, channel, shown) => void told.push([prompt, channel, shown]) });
+
+    const event = (channel: string, ev: 'done' | 'error', text: string, owner = 'p-me'): void => store.dispatch({ type: 'agent_event', owner, requestId: `r-${channel}-${ev}`, requester: owner, event: ev, text, ts: 1, channel });
+    event(`ws:${wa}`, 'done', 'Alpha is built and tested.');
+    store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'q1', owner: 'p-me', channel: `ws:${wb}`, question: { kind: 'question', questions: [{ question: 'Which colour?', header: 'Colour', options: [], multiSelect: false }] }, picked: {} } });
+    event(`ws:${wb}`, 'error', 'Stopped by you');
+    // Not a task's run: the coordinating chat's own turn, a friend's turn, a progress event.
+    event('ws:wc', 'done', 'I started both.');
+    event(`ws:${wa}`, 'done', 'Their turn.', 'p-bob');
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r-x', requester: 'p-me', event: 'started', text: '', ts: 1, channel: `ws:${wa}` } as never);
+    await tick();
+
+    expect(told.map(([, channel, shown]) => [channel, shown])).toEqual([
+      ['ws:wc', `${a.key} finished its run`],
+      ['ws:wc', `${b.key} asks a question`],
+      ['ws:wc', `${b.key} was stopped`],
+    ]);
+    expect(told[0]![0]).toContain('Alpha is built and tested.');
+    expect(told[1]![0]).toContain('Which colour?');
+    again.stop();
+  });
+
+  it('an archived starting chat is not woken, and a task nobody started with task_start tells no one', async () => {
+    const { store, board, work, open, asked } = setup();
+    const t = board.create({ projectId: 'api', title: 'Alpha' }, work.me());
+    const id = await work.start(t.key, { claude: true });
+    asked.length = 0;
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r1', requester: 'p-me', event: 'done', text: 'done', ts: 1, channel: `ws:${id}` });
+    open({ ...ws('wc', 'api', 'coordinate'), archived: true } as Workspace);
+    store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id ? { ...w, startedInChat: 'ws:wc' } : w)) })) });
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r2', requester: 'p-me', event: 'done', text: 'done', ts: 1, channel: `ws:${id}` });
+    await tick();
+    expect(asked).toEqual([]);
+  });
+
+  it('an approval wakes it once per run, and only for your own agent’s tool or secret', async () => {
+    const { store, board, work, open, asked } = setup();
+    open(ws('wc', 'api', 'coordinate'));
+    const t = board.create({ projectId: 'api', title: 'Alpha' }, work.me());
+    await work.forRun('ws:wc', 'p-me')!.tools!.start(t.key);
+    const channel = `ws:${board.need(t.key).worktrees[0]!}`;
+    asked.length = 0;
+    const approve = (id: string, more: Partial<Approval> = {}): void => void store.dispatch({ type: 'approval_add', approval: { id, kind: 'tool', title: `Run ${id}`, detail: '', channel, ...more } });
+    approve('peer', { kind: 'request', peer: 'p-bob' });
+    approve('chain', { kind: 'chain' });
+    approve('a1');
+    approve('a2');
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r1', requester: 'p-me', event: 'done', text: 'done', ts: 1, channel });
+    approve('a3', { kind: 'secret' });
+    await tick();
+    expect(asked.map(([prompt, to]) => [to, /Run a\d|finished/.exec(prompt)?.[0]])).toEqual([
+      ['ws:wc', 'Run a1'],
+      ['ws:wc', 'finished'],
+      ['ws:wc', 'Run a3'],
+    ]);
   });
 });
 
@@ -588,6 +788,33 @@ describe('work that ships from another task’s worktree (BLG-29)', () => {
     expect(board.need(live.key).status).toBe('in_review');
     work.stop();
   });
+
+  it('the sweep finishes a task held after its merge whose worktree was deleted, and leaves a live one held (BLG-1022)', async () => {
+    const store = new Store(initialState('room'));
+    store.dispatch({ type: 'projects', projects: [project('api', 'bob-api', [{ ...ws('w2', 'api', 'live'), archived: false } as Workspace])] });
+    const board = new Board({ store, dir: null, projectName: () => 'bob-api' });
+    const asked: string[] = [];
+    const work = new BoardWork({ store, board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, sweepMs: 0, findPr: async (_dir, branch) => (asked.push(branch), undefined) });
+    const merged = { number: 5, url: 'u', state: 'MERGED' as const, title: 'x', draft: false, checks: 'passing' as const };
+    const brief = { acceptance: '- [ ] Works' };
+    const gone = board.create({ projectId: 'api', title: 'Gone', status: 'in_progress', brief }, work.me());
+    board.linkWorktree(gone.key, 'w-gone', { branch: 'beluga/gone' }, work.me());
+    board.prChanged('w-gone', merged);
+    const live = board.create({ projectId: 'api', title: 'Live', status: 'in_progress', brief }, work.me());
+    board.linkWorktree(live.key, 'w2', { branch: 'beluga/live' }, work.me());
+    board.prChanged('w2', merged);
+    // Held before a worktree going away released it, as board.json keeps it: its worktree already deleted.
+    const held = board.need(gone.key);
+    board.remove(held.id);
+    board.putMoved([{ ...held, worktrees: [] }], {});
+    expect(board.need(gone.key)).toMatchObject({ status: 'in_review', mergedHeld: true });
+    expect(await work.sweepShipped()).toBe(1);
+    expect(asked).toEqual([]);
+    expect(board.need(gone.key).status).toBe('done');
+    expect(board.need(gone.key).activity.at(-1)?.text).toBe('its work is merged and its worktree is gone; a criterion is neither ticked nor explained (“Works”): moved this from In Review to Done');
+    expect(board.need(live.key)).toMatchObject({ status: 'in_review', mergedHeld: true });
+    work.stop();
+  });
 });
 
 describe('what Claude is told about tasks (BLG-25)', () => {
@@ -600,5 +827,62 @@ describe('what Claude is told about tasks (BLG-25)', () => {
       expect(text).toContain('Not for questions, a single quick ask');
       expect(text).toContain('If the user wants it some other way, do that.');
     }
+  });
+});
+
+describe('the agent does what you do to a task by hand (BLG-1205)', () => {
+  const withTeam = (store: Store): void =>
+    store.dispatch({
+      type: 'team_state',
+      state: { enabled: true, offers: [], teams: { api: { projectId: 'api', repo: 'kay/bob-api', mates: [{ peerId: 'p-ata', name: 'Ata Demir', since: 1 }, { peerId: 'p-mia', name: 'Mia', since: 1 }] } }, working: {}, waiting: {}, assigned: [], plans: [], planShares: {} },
+    } as never);
+
+  it('assigns and reassigns a task to a teammate by name, and refuses someone not on the team', () => {
+    const { board, work, store, doing } = setup();
+    withTeam(store);
+    doing(ws('w1', 'api', 'add-auth'));
+    const run = work.forRun('ws:w1', 'p-me')!;
+    expect(run.tools!.update(undefined, { assign: 'mia' })).toContain('for Mia');
+    expect(board.need('BOB-1').assignee).toEqual({ kind: 'person', id: 'p-mia', name: 'Mia' });
+    expect(run.tools!.update(undefined, { assign: '@Ata Demir' })).toContain('for Ata Demir');
+    expect(board.need('BOB-1').assignee?.id).toBe('p-ata');
+    expect(run.tools!.update(undefined, { assign: 'me' })).toContain('for the user');
+    expect(run.tools!.update(undefined, { assign: 'nobody' })).toContain('for no one');
+    expect(board.need('BOB-1').assignee).toBeUndefined();
+    expect(() => run.tools!.update(undefined, { assign: 'Bob' })).toThrow(/isn’t on this project’s team.*Ata Demir, Mia/);
+    // A new task for someone: a name that's no one's makes nothing.
+    expect(run.tools!.create({ title: 'Review the copy', assign: 'Ata Demir', due: '2026-12-24' })).toBe('Created BOB-2: Review the copy (todo, for Ata Demir, due 2026-12-24)');
+    expect(() => run.tools!.create({ title: 'Nobody’s', assign: 'Zed' })).toThrow(/isn’t on this project’s team/);
+    expect(board.list().some((i) => i.title === 'Nobody’s')).toBe(false);
+  });
+
+  it('sets a due date, a parent and privacy, and takes them back', () => {
+    const { board, work, doing } = setup();
+    const epic = board.create({ projectId: 'api', title: 'Payments v1' }, work.me());
+    doing(ws('w1', 'api', 'add-auth'));
+    const run = work.forRun('ws:w1', 'p-me')!;
+    expect(run.tools!.update(undefined, { due: '2026-12-24', parent: epic.key })).toContain('due 2026-12-24 · under BOB-1');
+    expect(board.need('BOB-2')).toMatchObject({ due: '2026-12-24', parent: epic.id });
+    expect(() => run.tools!.update(undefined, { due: '24/12/2026' })).toThrow(/YYYY-MM-DD/);
+    expect(() => run.tools!.update(undefined, { parent: 'BOB-2' })).toThrow(/own parent/);
+    run.tools!.update(undefined, { due: null, parent: null });
+    expect(board.need('BOB-2').due).toBeUndefined();
+    expect(board.need('BOB-2').parent).toBeUndefined();
+    expect(run.tools!.update(undefined, { private: true })).toContain('· private');
+    expect(board.need('BOB-2').private).toBe(true);
+    run.tools!.update(undefined, { private: false });
+    expect(board.need('BOB-2').private).toBeFalsy();
+  });
+
+  it('the tools take a teammate’s name, due, parent and private', () => {
+    const calls: unknown[] = [];
+    const defs = createBoardToolDefs({ update: (key: unknown, patch: unknown) => (calls.push(patch), 'ok'), create: (input: unknown) => (calls.push(input), 'ok') } as never);
+    const update = defs.find((d) => d.name === 'task_update')!;
+    const create = defs.find((d) => d.name === 'task_create')!;
+    const shape = (d: typeof update): Record<string, { safeParse: (v: unknown) => { success: boolean } }> => d.inputSchema as never;
+    expect(shape(update).assign!.safeParse('Mia').success).toBe(true);
+    expect(shape(update).due!.safeParse('none').success).toBe(true);
+    expect(shape(update).due!.safeParse('tomorrow').success).toBe(false);
+    expect(shape(create).assign!.safeParse('Ata Demir').success).toBe(true);
   });
 });

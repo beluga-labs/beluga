@@ -40,7 +40,7 @@ export interface RemoteWorkDeps {
   /** Ask your own Claude in a conversation and wait for its answer. */
   readonly askAndWait: (prompt: string, channel: string, timeoutMs: number) => Promise<string>;
   readonly askOwnClaude: (prompt: string, channel: string) => void;
-  readonly nameTask: (prompt: string) => Promise<string>;
+  readonly nameTask: (prompt: string, rule?: string) => Promise<string>;
   readonly notify: (event: NoticeEvent) => void;
   readonly toast: (text: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   /** Ask the screen to go somewhere, open a dialog or close a tab (see core/intents.ts). */
@@ -117,7 +117,7 @@ export function handoffProblem(reason: HandoffReason | undefined, error: string 
   const { who, project } = what;
   switch (reason ?? legacyReason(error)) {
     case 'no_repo':
-      return `${who} doesn't have ${project || 'this repository'} on their Mac. Ask them to clone ${what.remote || 'it'} and add it to Beluga, then hand it off again`;
+      return `${who} doesn't have ${project || 'this repository'} on their computer. Ask them to clone ${what.remote || 'it'} and add it to Beluga, then hand it off again`;
     case 'off':
       return `${who} has turned off work from friends (Settings › Workspaces › Friends may start work here)`;
     case 'bad_branch':
@@ -404,7 +404,7 @@ export class RemoteWork {
     const who = this.name(from);
     const ok = await this.allowed(from, `${this.who(from)} wants to start a worktree in ${project.name} on your computer`, `${clean(body.task)}\n\n${this.yours(true)} does it on this computer, with what ${who} is allowed to do here. You can follow along and stop it any time.`);
     if (!ok) return void reply(false, { error: 'declined' });
-    const name = await this.deps.nameTask(body.task);
+    const name = await this.deps.nameTask(body.task, ctl.worktreeNameRule(project.id));
     const ws = await ctl.newWorktree(project.id, name);
     if (!ws) return void reply(false, { error: "the worktree couldn't be created" });
     this.deps.sharing.invite(ws.id, from, 'contribute');
@@ -518,7 +518,7 @@ export class RemoteWork {
   }
 
   /**
-   * Can this worktree go to them? Asked when Share's Take it over is picked, before anything is written or
+   * Can this worktree go to them? Asked when someone is picked in Share's Send a Copy, before anything is written or
    * sent: who they are, and whether their Mac has the same repository (BLG-614). `ok` when their
    * Beluga doesn't answer (older, or offline): the handoff then goes as it always did.
    */

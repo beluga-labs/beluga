@@ -10,8 +10,9 @@ import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { useGlobalShells } from '../../lib/shells.js';
 import { chordLabel } from '../../lib/shortcuts-model.js';
 import { takeRuns } from '../../lib/term-run-queue.js';
+import { askStart, forgetStart, takeStartNext, useStartAsks } from '../../lib/term-start.js';
 import { claimShell, extraShells, pruneShells, releaseShell, useShellOwners } from '../../lib/ws-shells.js';
-import { EnvStale, NoShells, ShellTabs, useEnvStale } from '../../views/TerminalView.js';
+import { EnvStale, NoShells, StartShell, closeShell, useEnvStale, useHeldStart } from '../../views/TerminalView.js';
 import { TerminalTab } from '../../views/TerminalTab.js';
 import { Xterm, type XtermProps } from '../../views/Xterm.js';
 import t from '../../views/terminal.module.css';
@@ -52,17 +53,25 @@ function useWorkspaceTerminals(wsId: string): Tabbed {
   const isExtra = (k: string): boolean => extra.includes(k);
   return {
     key,
-    tabs: keys.map((k) => ({ key: k, label: terminalLabel(k, names), running: k in terminals && !(k in exits), ...(k in exits ? { exit: exits[k] } : {}), closable: isExtra(k), renamable: k === shellId(wsId) || isExtra(k) })),
+    tabs: keys.map((k) => ({ key: k, label: terminalLabel(k, names), running: k in terminals && !(k in exits), ...(k in exits ? { exit: exits[k] } : {}), closable: isExtra(k) || (k === shellId(wsId) && k in terminals), renamable: k === shellId(wsId) || isExtra(k) })),
     start: (size) => {
       if (key === shellId(wsId)) void api.terminals.shell(wsId, size);
       else if (isExtra(key) && ws) void api.terminals.global(key, ws.path, size);
     },
     ...(key === shellId(wsId) ? { restart: () => void api.terminals.shell(wsId) } : isExtra(key) && ws ? { restart: () => void api.terminals.global(key, ws.path) } : {}),
     pick: (k) => ui.patch({ termKey: k }),
-    add: () => ui.patch({ termKey: claimShell(wsId, terminals) }),
+    add: () => {
+      // You asked for it: no Start Shell button first.
+      const added = claimShell(wsId, terminals);
+      askStart(added);
+      ui.patch({ termKey: added });
+    },
     close: (k) => {
+      // The workspace's own shell keeps its tab: closed, it shows Start Shell again.
+      if (k === shellId(wsId)) return closeShell(api, k);
       if (k === key) ui.patch({ termKey: shellId(wsId) });
       releaseShell(k);
+      forgetStart(k);
       void api.terminals.close(k);
     },
   };
@@ -75,36 +84,42 @@ function WorkspaceScripts({ wsId }: { wsId: string }) {
   const runOn = useApp((st) => runId(wsId) in st.terminals && !(runId(wsId) in st.termExits));
   if (!project?.scripts?.run) return null;
   return runOn ? (
-    <IconButton icon="stop" label="Stop running" keys={chordLabel('Cmd+R')} onClick={() => actions.run({ type: 'ws', id: wsId, action: 'stop_run' })} />
+    <IconButton size="small" icon="stop" label="Stop running" keys={chordLabel('Cmd+R')} onClick={() => actions.run({ type: 'ws', id: wsId, action: 'stop_run' })} />
   ) : (
-    <IconButton icon="play" label={`Run · ${project.scripts.run.command}`} keys={chordLabel('Cmd+R')} onClick={() => actions.run({ type: 'ws', id: wsId, action: 'run' })} />
+    <IconButton size="small" icon="play" label={`Run · ${project.scripts.run.command}`} keys={chordLabel('Cmd+R')} onClick={() => actions.run({ type: 'ws', id: wsId, action: 'run' })} />
   );
 }
 
-/** The terminal's ⋯: where ⌘J shows it, moving it there now, the full-size view, the project's commands. */
+/** The terminal's ⋯: where ⌘J shows it, moving it there now, the project's commands. */
 function useMenuItems(where: 'drawer' | 'panel', wsId: string | undefined): ActionItem[] {
   const { client, ui } = useBeluga();
-  const actions = useActions();
   const prefs = usePrefs();
   const project = useApp((st) => (wsId ? st.projects.find((p) => p.workspaces.some((w) => w.id === wsId)) : undefined));
   const other = where === 'drawer' ? 'panel' : 'drawer';
   return [
-    { label: other === 'panel' ? 'Move to the Right Panel' : 'Move to the Bottom Drawer', icon: other === 'panel' ? 'panelRight' : 'panelBottom', onSelect: () => moveTerminal(client.store.getState(), other) },
+    { label: other === 'panel' ? 'Move to the Right Panel' : 'Move Under the Chat', icon: other === 'panel' ? 'panelRight' : 'panelBottom', onSelect: () => moveTerminal(client.store.getState(), other) },
     {
       label: `${chordLabel('Cmd+J')} Opens the Terminal`,
       separate: true,
       onSelect: () => undefined,
       submenu: [
-        { label: 'In the Bottom Drawer', checked: prefs.termIn === 'drawer', onSelect: () => setPrefs({ termIn: 'drawer' }) },
-        { label: 'In the Right Panel', checked: prefs.termIn === 'panel', onSelect: () => setPrefs({ termIn: 'panel' }) },
+        { label: 'Under the Chat', checked: prefs.termIn === 'drawer', onSelect: () => moveTerminal(client.store.getState(), 'drawer') },
+        { label: 'In the Right Panel', checked: prefs.termIn === 'panel', onSelect: () => moveTerminal(client.store.getState(), 'panel') },
       ],
     },
-    wsId
-      ? { label: 'Show Full Size', icon: 'expand', separate: true, onSelect: () => openFocus('terminal', wsId) }
-      : { label: 'Open the Terminal View', icon: 'expand', separate: true, onSelect: () => actions.run({ type: 'view', view: { kind: 'terminal' } }) },
-    ...(project?.root ? [{ label: 'Commands…', icon: 'terminal' as const, onSelect: () => ui.openMenu({ kind: 'scripts', projectId: project.id }) }] : []),
+    ...(project?.root ? [{ label: 'Commands…', icon: 'terminal' as const, separate: true, onSelect: () => ui.openMenu({ kind: 'scripts', projectId: project.id }) }] : []),
     { label: 'Terminal Settings…', icon: 'gear', onSelect: () => ui.patch({ settings: 'terminal' }) },
   ];
+}
+
+/** The terminal across the whole center (a workspace's), or the Terminal view (your own shells). */
+function FullSize({ wsId }: { wsId: string | undefined }) {
+  const actions = useActions();
+  return wsId ? (
+    <IconButton size="small" icon="expand" label="Show Full Size" onClick={() => openFocus('terminal', wsId)} />
+  ) : (
+    <IconButton size="small" icon="expand" label="Open the Terminal View" onClick={() => actions.run({ type: 'view', view: { kind: 'terminal' } })} />
+  );
 }
 
 /** Workspace terminals and your own shells, as one shape. */
@@ -126,7 +141,7 @@ function useTabbed(wsId: string | undefined): Tabbed {
 }
 
 /**
- * A terminal in the right panel or in the drawer under the chat: the workspace's shells (or
+ * A terminal in the right panel or under the chat (`where`: 'drawer', from when that was a drawer): the workspace's shells (or
  * your own) as tabs, + for another, and the terminal itself filling the rest.
  */
 export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; onClose?: () => void }) {
@@ -141,21 +156,28 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
   const focus = usePanelRuntime((r) => (wsId && r.focus?.wsId === wsId ? r.focus.kind : undefined));
   const askedFocus = usePanelRuntime((r) => r.termFocus);
   const body = useRef<HTMLDivElement>(null);
+  // Not started by itself (Settings › Terminal): its place has a Start Shell button, unless a Run just asked for it.
+  const held = useHeldStart(tabbed.key);
+  const asks = useStartAsks();
+  useEffect(() => {
+    if (tabbed.key) takeStartNext(tabbed.key);
+  }, [tabbed.key, asks]);
   // ⌘J puts the keyboard here (Run doesn't: you keep typing to Claude).
   // A terminal that's just appearing is made a frame later (Xterm, KLD-68): keep looking until it's there.
   useEffect(() => {
     let id = 0;
     const tryFocus = (): void => {
       if (Date.now() - askedFocus > FOCUS_WINDOW_MS) return;
-      const input = body.current?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea');
+      // A shell that hasn't started: its Start Shell button, so Return starts it.
+      const input = body.current?.querySelector<HTMLElement>(held ? '[data-start-shell]' : '.xterm-helper-textarea');
       if (input) input.focus();
       else id = requestAnimationFrame(tryFocus);
     };
     id = requestAnimationFrame(tryFocus);
     return () => cancelAnimationFrame(id);
-  }, [askedFocus, tabbed.key]);
-  // A terminal shows in one place at a time: the drawer or the full-size view has it.
-  const elsewhere = where === 'panel' ? (prefs.drawer ? 'drawer' : focus === 'terminal' ? 'full' : undefined) : focus === 'terminal' ? 'full' : undefined;
+  }, [askedFocus, tabbed.key, held]);
+  // A terminal shows in one place at a time: the full-size view has it.
+  const elsewhere = focus === 'terminal' ? 'full' : undefined;
   const { key } = tabbed;
   // Restarted with new variables: a fresh terminal on the new program.
   const stale = useEnvStale(key);
@@ -178,26 +200,28 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
               after={x.exit !== undefined && !x.key.startsWith('shell:') ? <span className={t.exit}>{x.exit === 0 ? 'done' : `exit ${x.exit ?? '?'}`}</span> : null}
             />
           ))}
-          <IconButton icon="plus" label="New shell" className={s.termAdd} onClick={tabbed.add} />
+          <IconButton size="small" icon="plus" label="New shell" className={s.termAdd} onClick={tabbed.add} />
         </div>
         {wsId ? <WorkspaceScripts wsId={wsId} /> : null}
+        {elsewhere ? null : <FullSize wsId={wsId} />}
         <ActionsDropdown items={items}>
-          <IconButton icon="more" label="Terminal options" />
+          <IconButton size="small" icon="more" label="Terminal options" />
         </ActionsDropdown>
-        {onClose ? <IconButton icon="x" label="Close the drawer" keys={chordLabel('Cmd+J')} onClick={onClose} /> : null}
+        {onClose ? <IconButton size="small" icon="x" label="Put the terminal away" keys={chordLabel('Cmd+J')} onClick={onClose} /> : null}
       </div>
       <div ref={body} className={s.termBody}>
         {elsewhere ? (
           <Empty
-            icon={elsewhere === 'drawer' ? 'panelBottom' : 'expand'}
-            title={elsewhere === 'drawer' ? 'The terminal is in the drawer' : 'The terminal is showing full size'}
-            detail={elsewhere === 'drawer' ? 'It shows in one place at a time.' : undefined}
+            icon="expand"
+            title="The terminal is showing full size"
             action={
-              <Button size="small" onClick={() => (elsewhere === 'drawer' ? setPrefs({ drawer: false }) : closeFocus())}>
+              <Button size="small" onClick={closeFocus}>
                 Show It Here
               </Button>
             }
           />
+        ) : key && held ? (
+          <StartShell termKey={key} />
         ) : key ? (
           <>
             <Xterm key={`${key}:${key in exits ? 'x' : 'live'}${stale ? ':old' : ''}`} termKey={key} start={tabbed.start} focus={false} {...(key in exits ? {} : { extend: TAKES_RUNS })} />

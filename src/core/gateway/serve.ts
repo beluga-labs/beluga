@@ -1,4 +1,5 @@
 import { talkReadOnly } from '../../agent/dialogue-tools.js';
+import { buildOrchestrateAppend, vetChatRun } from '../../agent/orchestrate.js';
 import { type AgentRef, CLAUDE_AGENT } from '../../protocol.js';
 import { fallbackFor } from '../../shared/runtime-fallbacks.js';
 import { randomBytes } from 'node:crypto';
@@ -11,14 +12,15 @@ import type { ClaudeAnswer, ClaudeQuestion } from '../../protocol.js';
 import { isNeverSent, isSecretPath, secretKindOf } from '../shares.js';
 import type { TrustLevel } from '../trust.js';
 import { type AccessDecision, CAP_INFO, type Capabilities, Decision, type RequestFacts, type Rule, capFor, declineReason, ruleKindOf } from './access.js';
-import type { TaskBook } from './book.js';
+import { REQUEST_MAX_AGE_MS, type TaskBook } from './book.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from './device.js';
 import { type TaskOutcome, type TaskView, approvalTitle, isFinal, requestGist, secretLabel, secretNoun } from './model.js';
-import { type FileGet, MAX_FILES, MAX_QUESTIONS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
-import { oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
+import { type FileGet, MAX_FILES, MAX_QUESTIONS, MAX_RESULT_PROBLEMS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
+import { SEND_FILE_IN_TASK, filesOutside, oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
 import { FileOffers } from './transfer.js';
 import type { Courier } from './transport.js';
 import { YOUR_COMPUTER } from '../../shared/assistant.js';
+import { failureText } from '../../shared/run-failure.js';
 
 /**
  * The receiving side of the gateway: a friend's Claude asks yours, runs a command here, or asks
@@ -44,7 +46,12 @@ export interface ApproveOpts {
 export interface Pending {
   readonly answer: Promise<Answer>;
   readonly withdraw: () => void;
+  /** Whether its no came from nobody answering in time (BLG-1227). */
+  readonly expired?: () => boolean;
 }
+
+/** A no to a request, as the requester reads it: nobody answering is not a decline (BLG-1227). */
+type RequestNo = Decision & { readonly expired?: boolean };
 
 /** A command a task asks to run here, and what came of it (see PeerRun.serveTask). */
 export interface ShellAsk {
@@ -90,7 +97,8 @@ export interface ServeContext {
   readonly serveShell?: ServeShell;
   readonly projectRoot: (name: string) => string | undefined;
   /** A project's task board for a friend's request there (BLG-701): its tools, and what Claude is told. */
-  readonly board?: (project: string, friend: { readonly id: string; readonly name: string }) => { readonly tools?: BoardTools; readonly brief?: string } | undefined;
+  /** `chat`: the chat its card is in here, where a worktree it starts reports back (BLG-1172). */
+  readonly board?: (project: string, friend: { readonly id: string; readonly name: string }, chat?: string) => { readonly tools?: BoardTools; readonly brief?: string } | undefined;
   readonly model: () => { model?: string; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' };
   /** The agent that answers friends' asks here: your default, with your default model (you choose it, never the asker). */
   readonly agentRef?: () => AgentRef;
@@ -228,10 +236,14 @@ export class TaskServer {
       if (known.direction === 'received' && known.peerId === from && known.result) this.sendResult(known, known.result);
       return;
     }
+    const now = ctx.now();
+    // A replay (BLG-1077): older than its sender would still send it, or taken in before and since gone
+    // from the list (after KEEP_TASKS newer ones, or a restart that forgot the frame ids). Never run twice.
+    if (now - req.ts > REQUEST_MAX_AGE_MS || ctx.book.handled(from, req.id)) return;
+    ctx.book.markHandled(from, req.id, now);
     const level = ctx.trustFor(from);
     const name = ctx.nameOf(from);
     const me = ctx.selfName();
-    const now = ctx.now();
     // Blocked people get their answer, and nothing of theirs is kept here.
     if (level === 'blocked') return this.declineUnkept(from, req.id, `${me} doesn't take requests from you`);
     const chat = ctx.chatOf?.(from, req.chat);
@@ -283,7 +295,7 @@ export class TaskServer {
     if (req.deadline && req.deadline < now) return this.finish(task, 'failed', 'Its deadline passed before it could start');
     // Their others still open (this one is on the book already): at most MAX_OPEN_PER_PERSON with it.
     const open = ctx.book.all().filter((t) => t.direction === 'received' && t.peerId === from && t.id !== task.id && !isFinal(t.state)).length;
-    if (open >= MAX_OPEN_PER_PERSON) return this.finish(task, 'declined', `Too many of your requests are already waiting on ${me}'s Mac; try again when they're done`);
+    if (open >= MAX_OPEN_PER_PERSON) return this.finish(task, 'declined', `Too many of your requests are already waiting on ${me}'s computer; try again when they're done`);
     if (req.kind === 'run' && !req.command) return this.finish(task, 'failed', 'It named no command to run');
     // Secrets stay off-limits at every trust level: refused before anyone is asked.
     if (req.kind === 'run' && mentionsSecret(req.command ?? '')) return this.finish(task, 'failed', 'Beluga never runs commands that touch secrets (.env files, keys, credentials)');
@@ -304,7 +316,7 @@ export class TaskServer {
     // like one they can't have: nobody learns your project names by asking.
     const decided = ctx.access.decide(facts, level);
     if (decided.verdict === 'decline') return this.finish(this.current(task), 'declined', declineReason(decided, me));
-    if (req.kind !== 'file' && req.project && !ctx.projectRoot(req.project)) return this.finish(task, 'declined', `That isn't available on ${me}'s Mac`);
+    if (req.kind !== 'file' && req.project && !ctx.projectRoot(req.project)) return this.finish(task, 'declined', `That isn't available on ${me}'s computer`);
     let allowedBy: string;
     // You said yes to this very request, having seen its path: that one file may come from anywhere,
     // not only the folders you share. A rule doesn't reach that far (its folder could be your home).
@@ -313,13 +325,13 @@ export class TaskServer {
     if (secret) {
       const answer = await this.ask(this.current(task), 'request', approvalTitle(this.current(task)), this.secretDetail(req, name, secret.label), { once: true });
       if (this.isOver(task.id)) return;
-      if (answer.answer === 'no') return this.finish(this.current(task), 'declined', `${me} declined${answer.reason?.trim() ? `: ${answer.reason.trim()}` : ''}`);
+      if (answer.answer === 'no') return this.refused(task, answer);
       // Beluga's screens offer no "Always" for it; one that comes anyway counts once and writes nothing.
       allowedBy = `you approved sending ${secretNoun(secret.label)}, this once`;
     } else if (decided.verdict === 'ask') {
       const answer = await this.ask(task, 'request', approvalTitle(task), this.detail(req, name, decided));
       if (this.isOver(task.id)) return;
-      if (answer.answer === 'no') return this.finish(this.current(task), 'declined', `${me} declined${answer.reason?.trim() ? `: ${answer.reason.trim()}` : ''}`);
+      if (answer.answer === 'no') return this.refused(task, answer);
       if (answer.answer === 'always') {
         try {
           ctx.access.remember(facts, name, answer);
@@ -445,7 +457,14 @@ export class TaskServer {
     return path.resolve(p === '~' ? this.home : p.startsWith('~/') ? path.join(this.home, p.slice(2)) : p);
   }
 
-  private async ask(task: TaskView, kind: 'request' | 'tool', title: string, detail: string, opts: ApproveOpts = {}): Promise<Decision> {
+  /** A request you said no to, or didn't answer in time: the requester hears which. */
+  private refused(task: TaskView, answer: RequestNo): void {
+    const me = this.ctx.selfName();
+    if (answer.expired) return this.finish(this.current(task), 'failed', `${me} didn't answer in time. Nobody declined it: ask again when ${me} is around`);
+    this.finish(this.current(task), 'declined', `${me} declined${answer.reason?.trim() ? `: ${answer.reason.trim()}` : ''}`);
+  }
+
+  private async ask(task: TaskView, kind: 'request' | 'tool', title: string, detail: string, opts: ApproveOpts = {}): Promise<RequestNo> {
     this.update(task.id, { state: 'awaiting_approval' }, kind === 'tool' ? title : undefined);
     const chat = this.current(task).chat;
     const pending = this.ctx.approve(kind, title, detail, task.peerId, kind === 'request' ? task.id : undefined, { ...opts, ...(chat ? { conversation: chat } : {}) });
@@ -454,7 +473,7 @@ export class TaskServer {
     const sheet = new Promise<Decision>((resolve) => (fromSheet = resolve));
     if (kind === 'request') this.deciders.set(task.id, fromSheet);
     try {
-      return await Promise.race([pending.answer.then((answer) => Decision.parse({ answer })), sheet]);
+      return await Promise.race([pending.answer.then((answer) => ({ ...Decision.parse({ answer }), ...(answer === 'no' && pending.expired?.() ? { expired: true } : {}) })), sheet]);
     } finally {
       this.approvals.delete(task.id);
       this.deciders.delete(task.id);
@@ -531,7 +550,12 @@ export class TaskServer {
     const tools = this.toolsFor(task, req);
     // Working in one of your projects, a friend you trust gets its board too (BLG-701): Full trust
     // freely, Trusted with each change asking you (a talk dialogue only looks: none).
-    const board = req.project && found.where !== 'in a scratch folder' && (full || trust === 'trusted') && !(task.dialogue && task.dialogue.mode !== 'work') ? ctx.board?.(req.project, { id: task.peerId, name: task.peerName }) : undefined;
+    const talking = Boolean(task.dialogue && task.dialogue.mode !== 'work');
+    const inProject = Boolean(req.project) && found.where !== 'in a scratch folder';
+    const board = req.project && inProject && (full || trust === 'trusted') && !talking ? ctx.board?.(req.project, { id: task.peerId, name: task.peerName }, task.chat) : undefined;
+    // In one of your projects it orchestrates (BLG-1172): code changes start a worktree of their own,
+    // which reports back to them; never a worktree or a clone made by hand (a scratch folder may clone).
+    const orchestrate = inProject && !talking ? buildOrchestrateAppend({ canStart: Boolean(board?.tools), askedBy: task.peerName }) : undefined;
     const toolNames = [...(tools.screenshot ? ['screenshot'] : []), ...(tools.deviceInfo ? ['device_info'] : [])];
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
@@ -579,10 +603,11 @@ export class TaskServer {
         },
         onFileTouched: () => undefined,
         // A talk (or cross-reference) dialogue's turn only looks, here too; then their limits as for any task.
-        vetTool: (tool, input) => (task.dialogue && task.dialogue.mode !== 'work' ? talkReadOnly(tool, input) : undefined) ?? this.vetTool(this.current(task), tool, input),
+        vetTool: (tool, input) => (talking ? talkReadOnly(tool, input) : undefined) ?? vetChatRun(tool, input, Boolean(board?.tools), { clones: !inProject }) ?? this.vetTool(this.current(task), tool, input),
         canUseTool: (tool, input) => this.authorizeTool(task, tool, input, full, place.cwd),
         askUser: (question) => this.askRequester(task, question, controller.signal),
         ...(toolNames.length ? { taskTools: tools } : {}),
+        ...(orchestrate ? { orchestrateBrief: orchestrate } : {}),
         ...(board?.tools ? { board: board.tools, ...(board.brief ? { taskBrief: board.brief } : {}), ...(full ? {} : { boardAsks: 'writes' as const }) } : {}),
         ...runModel,
         maxTurns: MAX_TURNS,
@@ -593,8 +618,13 @@ export class TaskServer {
       const shots = this.artifacts.get(task.id) ?? [];
       const wanted = [...shots, ...parsed.files.filter((f) => !shots.includes(f))].slice(0, MAX_FILES);
       const roots = [place.cwd, ...folders, ...(shots.length ? [path.dirname(shots[0]!)] : [])];
-      const { files, skipped } = await readResultFiles(wanted, { roots, anywhere: full, home: this.home, offer: (file) => this.offers.offer(task.id, task.peerId, file) });
-      const problems = [...parsed.problems, ...skipped.map((s) => `file not sent: ${s}`)];
+      const { approved, refused } = full ? { approved: [], refused: [] } : await this.approveOutside(task, wanted, roots);
+      if (this.isOver(task.id)) return;
+      const { files, skipped } = await readResultFiles(wanted, { roots, approved, anywhere: full, home: this.home, offer: (file) => this.offers.offer(task.id, task.peerId, file) });
+      // A file you said no to says so, not that it was outside the folder.
+      const refusedNames = new Set(refused.map((f) => path.basename(f)));
+      const why = (s: string): string => (refusedNames.has(s.split(' (')[0]!) ? `${s.split(' (')[0]} (${ctx.selfName()} didn't allow it)` : s);
+      const problems = [...parsed.problems, ...skipped.map((s) => `file not sent: ${why(s)}`)];
       this.finish(this.current(task), 'done', parsed.summary, {
         ...(parsed.data !== undefined ? { data: parsed.data } : {}),
         files,
@@ -662,8 +692,22 @@ export class TaskServer {
     return (this.shots.get(id) ?? 0) >= MAX_SCREENSHOTS ? `At most ${MAX_SCREENSHOTS} screenshots per request. Don't take more; answer with what you have.` : undefined;
   }
 
+  /**
+   * Files the answer sends from outside the task's folders (below full trust): you approve them
+   * once, all together, and they go back with the result (BLG-1225). A no leaves them out.
+   */
+  private async approveOutside(task: TaskView, wanted: readonly string[], roots: readonly string[]): Promise<{ approved: string[]; refused: string[] }> {
+    const outside = await filesOutside(wanted, { roots, home: this.home });
+    if (!outside.length || this.isOver(task.id)) return { approved: [], refused: [] };
+    const what = outside.length === 1 ? path.basename(outside[0]!) : `${outside.length} files`;
+    const answer = await this.ask(task, 'tool', `Send ${what} to ${task.peerName}?`, `${task.peerName}'s request is done. Your agent wants to send back:\n${outside.join('\n')}`, { once: true });
+    return answer.answer === 'no' ? { approved: [], refused: outside } : { approved: outside, refused: [] };
+  }
+
   /** Checked before every tool call of a friend's task: a capability that is Off, or a Decline rule, holds even with full trust. */
   private vetTool(task: TaskView, tool: string, input: Record<string, unknown>): string | undefined {
+    // Files go back with the answer: send_file can't reach the person who asked, and each call would ask you (BLG-1225).
+    if (tool === 'send_file' || tool === 'mcp__beluga__send_file') return SEND_FILE_IN_TASK;
     // A command that takes a screenshot is the screen: only for a request let in to see it, and it counts toward the cap.
     if (takesScreenshot(tool, input)) {
       if (!task.needs.includes('screen')) return `This request wasn't let in to see ${this.ctx.selfName()}'s screen. Don't try another way; say so in your answer.`;
@@ -748,7 +792,7 @@ export class TaskServer {
       if (this.isOver(task.id)) return;
       if (!reply.ok) return this.finish(this.current(task), /declin|blocked/i.test(reply.error ?? '') ? 'declined' : 'failed', reply.error ?? 'It did not run');
       const head = reply.timedOut ? 'Stopped: it ran out of time' : `Exit code ${reply.exitCode ?? '?'}`;
-      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s Mac, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output || '(no output)'}`, {
+      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s computer, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output || '(no output)'}`, {
         data: { exitCode: reply.exitCode ?? null, output: reply.output ?? '', cwd: reply.cwd ?? null, timedOut: Boolean(reply.timedOut), truncated: Boolean(reply.truncated), ms: reply.ms ?? null },
       });
     } catch (err) {
@@ -780,7 +824,7 @@ export class TaskServer {
       const why = skipped[0] ?? `${name} (not found)`;
       return this.finish(this.current(task), /not allowed|outside/.test(why) ? 'declined' : 'failed', `${me}'s Beluga didn't send it: ${why}`);
     }
-    const size = `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB) from ${me}'s Mac`;
+    const size = `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB) from ${me}'s computer`;
     if (secret) return this.finish(this.current(task), 'done', `${size}: a secret (${secretNoun(secret)}) that ${me} approved sending you.`, { files: [file], secret: secretNoun(secret) });
     this.finish(this.current(task), 'done', `${size}.`, { files: [file] });
   }
@@ -822,7 +866,8 @@ export class TaskServer {
     const files = extra.files ?? [];
     const result: TaskOutcome = {
       status,
-      summary,
+      // A failed run's words carry its facts after a marker (run-failure.ts): only the readable line goes.
+      summary: failureText(summary),
       ...(t.kind === 'ask' && this.ctx.agentRef ? { agent: this.ranOn.get(t.id) ?? this.ctx.agentRef() } : {}),
       // What's offered for fetching stays known (the result may have to be sent again); inline bytes don't.
       files: files.map((f) => ({ name: f.name, size: f.size, ...(f.image ? { image: true } : {}), ...(f.ref ? { ref: f.ref } : {}), ...(f.sha256 ? { sha256: f.sha256 } : {}) })),
@@ -853,6 +898,7 @@ export class TaskServer {
           ...(result.data !== undefined ? { data: result.data } : {}),
           ...(result.secret ? { secret: result.secret } : {}),
           ...(result.agent ? { agent: result.agent } : {}),
+          ...(result.problems?.length ? { problems: result.problems.slice(0, MAX_RESULT_PROBLEMS).map((p) => p.slice(0, 300)) } : {}),
         },
         true,
       );

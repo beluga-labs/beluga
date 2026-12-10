@@ -9,7 +9,8 @@ import { type Plan, type PlanBody, type PlanTask, allTasks, diffBodies, mileston
  * Approving a plan: its draft goes on the board. New tasks are made (in the plan's milestone, its
  * sub-tasks and blockers wired up), tasks that changed are rewritten (ticks kept), and tasks taken
  * out are canceled. Tasks of milestones that can be worked on now (what they build on has passed)
- * are Ready (todo); the others wait in the Backlog. Started work keeps its status. → the plan as approved, each task with its board task.
+ * are Ready (todo); the others wait in the Backlog. Started work keeps its status, unless the plan now
+ * has it wait on work that isn't finished: then it's Ready again, waiting for that. → the plan as approved, each task with its board task.
  */
 
 export interface ApplyActors {
@@ -32,10 +33,27 @@ export class ApplyError extends Error {
   }
 }
 
+/** A blocker in one of these is out of the way (In Review counts: the plan builds on it from there). */
+const FINISHED_STATUS: ReadonlySet<string> = new Set(['in_review', 'in_plan', 'done', 'canceled']);
+
 const inPlanSet = (board: Board, issue: Issue, labels: readonly string[]): string[] => {
   const set = new Set(labelsFor(board.state(), boardOf(issue)).map((l) => l.name));
   return labels.map((l) => l.toLowerCase()).filter((l) => set.has(l) || issue.labels.includes(l));
 };
+
+/**
+ * Who does a board task the plan takes in (or changes) is the plan's call. A task of the board
+ * is often yours only as its owner (a worktree's task is assigned to you), and a task given to a
+ * person never gets a worktree: it would come back to you as a decision card to click Done on, with
+ * nothing built. So a task the plan gives Claude stops being yours, and one it gives you becomes
+ * yours. Someone else's stays theirs, and nothing changes while the plan keeps who does it.
+ */
+function assignFor(task: PlanTask, issue: Issue, me: Assignee, changed: boolean): { readonly assignee?: Assignee | null } {
+  if (!changed) return {};
+  const mine = issue.assignee?.id === me.id;
+  if (task.assignee === 'me') return mine ? {} : { assignee: me };
+  return mine ? { assignee: null } : {};
+}
 
 export function applyDraft(plan: Plan, board: Board, actors: ApplyActors): Applied {
   const linked = new Map<string, string>();
@@ -70,7 +88,9 @@ function applyInto(plan: Plan, board: Board, actors: ApplyActors, linked: Map<st
     if (!existing) {
       const made = board.create(
         {
-          projectId: plan.projectId,
+          // A task in another project sits on the plan's board and runs there (BLG-1183).
+          projectId: task.project ?? plan.projectId,
+          ...(task.project && task.project !== plan.projectId ? { board: plan.projectId } : {}),
           title: task.title,
           status: fresh,
           ...(assignee ? { assignee } : {}),
@@ -97,11 +117,14 @@ function applyInto(plan: Plan, board: Board, actors: ApplyActors, linked: Map<st
     board.update(
       existing.id,
       {
+        ...assignFor(task, existing, actors.me, differs('assignee')),
         ...(old && differs('title') ? { title: task.title } : {}),
         ...(task.priority && differs('priority') ? { priority: task.priority } : {}),
         ...(task.estimate && differs('estimate') ? { estimate: task.estimate } : {}),
         // Claude wrote the plan: its labels come from the project's set (and any the task already had).
         ...(task.labels && old && differs('labels') ? { labels: inPlanSet(board, existing, task.labels) } : {}),
+        // Moved to another project before it started: it runs there from now on (it stays on its board).
+        ...(notStarted && (task.project ?? plan.projectId) !== existing.projectId ? { projectId: task.project ?? plan.projectId } : {}),
         ...((notStarted && moved && existing.status !== fresh) || revived ? { status: fresh } : {}),
       },
       actors.by,
@@ -125,8 +148,13 @@ function applyInto(plan: Plan, board: Board, actors: ApplyActors, linked: Map<st
     const parent = task.parent ? issueOf.get(task.parent)?.id : undefined;
     if ((parent ?? undefined) !== issue.parent && (parent || (issue.parent && planIssues.has(issue.parent)))) board.update(issue.id, { parent: parent ?? null }, actors.by);
     const want = new Set(task.blockedBy.map((b) => issueOf.get(b)?.id).filter((x): x is string => Boolean(x)));
-    for (const id of want) if (!issue.blockedBy.includes(id)) board.relate(issue.id, 'blocked_by', id, true, actors.by);
+    const added = [...want].filter((id) => !issue.blockedBy.includes(id));
+    for (const id of added) board.relate(issue.id, 'blocked_by', id, true, actors.by);
     for (const id of issue.blockedBy) if (planIssues.has(id) && !want.has(id)) board.relate(issue.id, 'blocked_by', id, false, actors.by);
+    // Under way, and now made to wait on work that isn't finished (a task split, its rest moved after the new parts): back
+    // to Ready, so it waits for that work. Left In Progress, whoever does it sits on a task it can't finish, and a
+    // milestone's one agent never moves on to the work it waits on.
+    if (issue.status === 'in_progress' && added.some((id) => !FINISHED_STATUS.has(board.get(id)?.status ?? 'done'))) board.update(issue.id, { status: 'todo' }, actors.by);
   }
 
   // 3. Taken out of the plan: canceled if unfinished, and no longer the plan's.

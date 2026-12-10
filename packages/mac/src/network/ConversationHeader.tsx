@@ -11,7 +11,6 @@ import { MembersButton } from './GroupInfo.js';
 import { STATE_LABEL, conversationOf, openGroupInvitation } from './net-model.js';
 import { openNet } from './net-sheets.js';
 import { useSay } from './use-net.js';
-import { channelName } from './chat-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import s from './network.module.css';
 
@@ -86,7 +85,7 @@ export function useConversationHeader(id: string): HeaderParts {
         <>
           <CallButton id={id} label={f.name} />
           <ActionsDropdown items={items}>
-            <IconButton icon="more" label={`More for ${f.name}`} />
+            <IconButton size="small" icon="more" label={`More for ${f.name}`} />
           </ActionsDropdown>
         </>
       ),
@@ -119,7 +118,7 @@ export function useConversationHeader(id: string): HeaderParts {
       title: (
         <span className={s.titleRow}>
           {g.active ? <Icon name="people" size={15} /> : <GroupAvatar name={g.name} id={g.id} size={20} muted />}
-          <span className={s.titleName}>{channelName(net, g)}</span>
+          <span className={s.titleName}>{g.name}</span>
           {g.active ? <PeoplePills id={id} /> : null}
         </span>
       ),
@@ -129,7 +128,7 @@ export function useConversationHeader(id: string): HeaderParts {
           {g.active ? <CallButton id={id} label={`#${g.name}`} /> : null}
           <MembersButton g={g} />
           <ActionsDropdown items={items}>
-            <IconButton icon="more" label={`More for ${g.name}`} />
+            <IconButton size="small" icon="more" label={`More for ${g.name}`} />
           </ActionsDropdown>
         </>
       ),

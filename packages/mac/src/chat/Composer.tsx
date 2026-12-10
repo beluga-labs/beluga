@@ -1,4 +1,3 @@
-import type { AgentRef } from '@beluga/protocol.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
 import { type AppState, type View, channelOf, peerName } from '@beluga/core/store.js';
@@ -6,8 +5,8 @@ import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
 import { composeState, queueIn } from '@beluga/ui/compose.js';
 import { isRunning } from '@beluga/ui/format.js';
-import { localDirOf, mentionDir, openTarget, suggest, type Suggestion, typedMention } from '@beluga/ui/suggest.js';
-import { worktreeMode } from '@beluga/ui/submit.js';
+import { caretAfter, localDirOf, mentionDir, openTarget, suggest, suggestAt, type Suggestion, typedMention } from '@beluga/ui/suggest.js';
+import { type NewPick, worktreeMode } from '@beluga/ui/submit.js';
 import { resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { chatChipOf, chatLinksToMentions, chatMentionsIn, isAddressableChannel, parseChatRef, withChatWords } from '@beluga/shared/chat-ref.js';
 import { roomAgentTags } from '@beluga/shared/agent-tags.js';
@@ -27,7 +26,10 @@ import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { cmdReturn, returnName, thisComputer, upFirst, yourComputer } from '../lib/os-words.js';
-import { ModelPicker, myRuntime } from './ModelPicker.js';
+import { type DraftPick, ModelPicker, myRuntime } from './ModelPicker.js';
+import { effortIn } from '@beluga/shared/agent-picker.js';
+import { AutopilotChip, useAutopilot } from './AutopilotChip.js';
+import { BuildWithChip, useBuildWith } from './BuildWith.js';
 import { ContextMeter } from './ContextMeter.js';
 import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
@@ -37,7 +39,7 @@ import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
 import { lastMineIn } from './starting-model.js';
-import { type WorktreeChoice, WorktreeDraft } from './WorktreeDraft.js';
+import { type WorktreeChoice, WorktreeDraft, baseOf, landsOnBase } from './WorktreeDraft.js';
 import { sendSteerNow, stopClaude } from '../lib/commands.js';
 import { useAttachments } from './use-attachments.js';
 import { useKeyPaste } from './KeyPasteCard.js';
@@ -49,19 +51,22 @@ import { MentionHighlighter } from './MentionHighlighter.js';
 import { useSuggestions } from './Suggestions.js';
 import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
 import { useSkills } from './use-skills.js';
+import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
+import { useCaret } from './use-caret.js';
 import { MentionedChats, MentionedTasks } from './MentionedTasks.js';
 import { DictationStrip, MicButton } from './Dictation.js';
 import { dictatingInto, useDictation, useDictationTarget } from '../lib/dictation.js';
 import { ActionsDropdown } from '../components/SpecMenu.js';
 import { openSheet } from '../lib/sheets.js';
 import { type ComposeMode, MODE_INFO, nextMode } from './compose-mode.js';
+import { planWaits } from './plan-on-the-way.js';
 import { isPlanHome, planForHome } from '@beluga/core/plans/model.js';
 import { MaxFire } from './MaxFire.js';
 import { effectsOn, fireVars } from './fire-look.js';
 import { handleInvite } from '../lib/invite-command.js';
-import { experimentOn } from '@beluga/shared/experiments.js';
 import { canSchedule, scheduleCommand } from './schedule-model.js';
+import { useScheduleMode } from './schedule-mode.js';
 import s from './composer.module.css';
 import m from './max.module.css';
 import d from './draft.module.css';
@@ -85,8 +90,20 @@ const draftKeyOf = (view: View): string => (view.kind === 'draft' ? `new-chat:${
 const drafts = new Map<string, string>();
 /** The branch and name picked on each project's new worktree page, kept with its words. */
 const worktreeChoices = new Map<string, WorktreeChoice>();
-/** Conversations where Plan with Tasks is picked but nothing was sent yet (no plan is made until it is). */
-const tasksPicked = new Set<string>();
+/**
+ * Advanced Planning picked (true) or left (false) where nothing was sent yet (no plan is made until
+ * it is). A new worktree's page with no pick follows Settings (Start new work in).
+ */
+const tasksPicked = new Map<string, boolean>();
+/** Sent in Advanced Planning, its plan not in the app yet (see plan-on-the-way). */
+const plansComing = planWaits();
+/** The model and effort picked on each new chat page, for that chat alone (a new worktree's go with its choice). */
+const chatPicks = new Map<string, DraftPick>();
+/** A new worktree's choice without its agent, model and effort (the picker sets those three as one). */
+function withoutPick(choice: WorktreeChoice): WorktreeChoice {
+  const { agent: _agent, model: _model, effort: _effort, ...rest } = choice;
+  return rest;
+}
 /** Whose words are in the box now (the window keeps one box's words, `buffer`, for the chat on screen). */
 let boxOf: string | undefined;
 
@@ -112,6 +129,8 @@ function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectI
   if (v.kind === 'sentinel_chat') return 'Ask for a dashboard, a watcher or a pipeline: “chart my signups”, “tell me when my site is down”…';
   if (v.kind === 'workspace') {
     const ws = state.projects.flatMap((x) => x.workspaces).find((w) => w.id === v.id);
+    if (ws?.turn && ws.turnAt !== 'holding') return 'Write to it: its agent reads this when it gets the main folder…';
+    if (ws?.turn) return 'Ask for a change…';
     if (ws?.askOnly) return `Ask about ${state.projects.find((x) => x.root && x.workspaces.includes(ws))?.name ?? 'this project'}…`;
     // The worktree's own agent (a Codex worktree says Codex), else yours.
     return `Tell ${ws?.agent ? agentName(ws.agent) : agent} what to do in ${ws?.name ?? 'this workspace'}`;
@@ -213,13 +232,14 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   // the words, so a new chat or worktree page keeps its own too.
   // Comments on the changes waiting above the box (CommentCards): enough to send on their own.
   const commentsWaiting = useWaitingComments(draftKey).length > 0;
-  const ready = !!buffer.trim() || commentsWaiting;
   // A chat's link pasted here becomes a chip. In a friend's worktree, one of yours can take a copy along (see send).
   const chipLinks = (text: string): string | undefined => {
     const words = chatLinksToMentions(text, (r) => chatChipOf(resolveChat(client.store.getState(), r)).label);
     return words && boxChats(words);
   };
   const att = useAttachments({ channel: draftKey, box: ref, text: () => ui.get().buffer, setText: (buffer, cursor) => ui.patch({ buffer, cursor }), chipLinks });
+  // A long paste waiting as a file (BLG-988) is enough to send on its own too.
+  const ready = !!buffer.trim() || commentsWaiting || att.files.length > 0;
   // A plan or a question waiting above the box: what you type answers it (the turn is waiting on you, not working).
   const answering = state.answering;
   // During a turn, the preference selects the main action. The secondary action uses the other choice.
@@ -234,6 +254,10 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     : steerBlock === 'plan' ? `Queue: in Plan First, this waits for ${agentHere}'s current turn to finish`
     : steerBlock ? `Queue: ${agentHere} cannot steer. This waits for the current turn to finish` : `Queue: this waits for ${agentHere}'s current turn to finish`;
   const plan = state.planMode[channel] === true;
+  // Full Autopilot (BLG-981): a stand-in agent answers what your agent asks here; picked from the mode menu.
+  const autopilot = useAutopilot(channel);
+  // Plan here, build with another agent (BLG-982): under Plan First and Plan with Tasks in the same menu.
+  const buildWith = useBuildWith(channel);
   // Plan with Tasks: this conversation is a plan's home (milestones and tasks, approved onto the board).
   const homePlan = planForHome(state.plans, channel);
   // Picked but nothing sent yet: only the box knows. The plan is made with the first message, so
@@ -243,21 +267,32 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const newWorktree = state.view.kind === 'draft_worktree';
   const tasksKey = newWorktree ? boxKey : scopedKey(machine, channel);
   const [, redraw] = useState(0);
-  const armed = !homePlan && tasksPicked.has(tasksKey);
+  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => p.root && p.workspaces.some((w) => `ws:${w.id}` === channel))));
+  // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
+  const armed = !homePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
+  // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).
+  const planComing = !homePlan && plansComing.waiting(tasksKey);
+  useEffect(() => {
+    if (homePlan) plansComing.settle(tasksKey);
+  }, [homePlan, tasksKey]);
   const arm = (on: boolean): void => {
-    if (on === tasksPicked.has(tasksKey)) return;
-    if (on) tasksPicked.add(tasksKey);
-    else tasksPicked.delete(tasksKey);
+    plansComing.settle(tasksKey);
+    if (on === armed) return redraw((n) => n + 1);
+    tasksPicked.set(tasksKey, on);
+    redraw((n) => n + 1);
+  };
+  /** Sent: the pick is spent, and the next new worktree starts as Settings says again. */
+  const disarm = (): void => {
+    tasksPicked.delete(tasksKey);
     redraw((n) => n + 1);
   };
   // While it's being planned (once approved, the conversation is the plan's head and the box is as usual).
   const drafting = Boolean(homePlan && !homePlan.body);
-  const tasksMode = drafting || armed;
+  const tasksMode = drafting || armed || planComing;
   // A draft nobody has asked Claude for yet (nothing in it, nothing said): still just a mode you can leave.
   const untouched = drafting && !homePlan?.draft?.milestones.length && !state.log.some((l) => l.type === 'agent' && l.channel === channel);
   // A plan's own conversation (its head Claude plans and runs it here): no modes to pick, the plan is what it's for.
   const planHome = isPlanHome(state.plans, channel) && !untouched;
-  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => p.root && p.workspaces.some((w) => `ws:${w.id}` === channel))));
   const mode: ComposeMode = tasksMode ? 'tasks' : plan ? 'plan' : 'act';
   const setMode = (next: ComposeMode): void => {
     const leave = (): void => {
@@ -276,7 +311,9 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   };
   // The box's effects (Settings › Fire & Confetti): on Max effort by default, or everywhere.
   // `burning` is the fire itself; without it, only the confetti and pixels fly.
-  const effects = !shared && effectsOn(prefs.maxFire, state.prefs.effort);
+  // This conversation's own effort: another chat's pick never sets this box alight.
+  const effortHere = effortIn(state, channel);
+  const effects = !shared && effectsOn(prefs.maxFire, effortHere);
   const burning = effects && prefs.maxFire.show !== 'off';
   // A friend's worktree you have a copy of (its project shared whole): you pick where it runs.
   const sharedWs = state.view.kind === 'shared' ? state.shared.find((w) => w.id === (state.view as { id: string }).id && w.via === 'mesh') : undefined;
@@ -298,31 +335,47 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const setWorktree = (choice: WorktreeChoice): void => {
     if (choiceKey) worktreeChoices.set(choiceKey, choice);
     setWorktreeState(choice);
-  };
+  };  // The model picker on a new chat's or worktree's page: what it picks is that one's alone, never Settings'.
+  const [, repick] = useState(0);
+  const chatPick = state.view.kind === 'draft' ? chatPicks.get(boxKey) : undefined;
+  const draftPicker = draftProject
+    ? { draft: { ...(worktree.agent ? { agent: worktree.agent } : {}), ...(worktree.model ? { model: worktree.model } : {}), ...(worktree.effort ? { effort: worktree.effort } : {}) }, onDraft: (p: DraftPick) => setWorktree({ ...withoutPick(worktree), ...p }), agents: true }
+    : state.view.kind === 'draft'
+      ? { ...(chatPick ? { draft: chatPick } : {}), onDraft: (p: DraftPick) => (chatPicks.set(boxKey, p), repick((n) => n + 1)), agents: true }
+      : {};
+
   // A side question (/btw): "/btw " turns the box into one; it's answered in the card above, never in the chat.
   // Only where its agent has one (it forks the conversation's session: Claude's, OpenCode's; not Codex's).
   const btwHere = useApp((st) => runtimeHas(runtimeHere(st.projects.flatMap((p) => p.workspaces).find((w) => `ws:${w.id}` === channel)?.agent, st.self), 'btw'));
   const canBtw = channel.startsWith('ws:') && !shared && btwHere;
-  // A schedule for this chat (BLG-400): '/schedule' opens its sheet, behind the chat-schedules experiment.
+  // A schedule for this chat (BLG-400, BLG-1023): '/schedule ' turns the box into one (schedule-mode.tsx).
   // Not in a Your Mac chat Beluga made for itself (a sentinel run's).
-  const canScheduleHere = useApp((st) => experimentOn(st.prefs.experiments, 'chat-schedules') && canSchedule(channel, Boolean(shared), st.assistant.chats));
+  const canScheduleHere = useApp((st) => canSchedule(channel, Boolean(shared), st.assistant.chats));
+  const sched = useScheduleMode({ channel, can: canScheduleHere, words: () => ui.get().buffer, clear: () => ui.patch({ buffer: '', cursor: 0 }) });
+  // Who builds a plan made here: only while planning, and only with someone else to pick (BLG-1023).
+  const builds = channel.startsWith('ws:') && mode !== 'act' && !sched.on && buildWith.show;
   const [asideIn, setAsideIn] = useState<string | undefined>(undefined);
   const aside = canBtw && asideIn === channel;
   const btwOpen = useApp((st) => Boolean(st.btw?.[channel]));
   const canCreate = Boolean(buffer.trim() && !buffer.trim().startsWith('/')) || Boolean(worktree.name.trim());
 
+  // "@" typed in the middle of the words too: what's typed up to the caret.
+  const caret = useCaret(buffer, ref);
+  const typedTo = typeof caret === 'number' ? buffer.slice(0, caret) : buffer;
   // "@src/au" in a worktree: its folders and files (loaded as you type into a folder).
   const wsId = worktreeOf(channel);
-  const atDir = wsId ? mentionDir(buffer) : undefined;
+  const atDir = wsId ? mentionDir(typedTo) : undefined;
   useEffect(() => {
     if (wsId && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share: shareNameOf(wsId), path: atDir });
   }, [wsId, atDir, state.selfId]);
   // "@BLG-24": a task on your board (not in a workspace someone shared with you: their Claude has its own).
   const mentionWorld = useMentionWorld(channel, { tasks: !shared, project: state.project });
   // "@login": a chat of yours, or one shared with you (in a friend's worktree too: a copy of yours can go along, see send).
-  const chats = useChatMentions(channel, typedMention(buffer) !== undefined);
+  const chats = useChatMentions(channel, typedMention(typedTo) !== undefined);
   // "/fron…": Claude's skills and custom commands here, beside Beluga's commands.
   const skills = useSkills(channel, !shared && buffer.startsWith('/') && !buffer.includes(' '));
+  // A picked "/name " shows as a chip (BLG-1187).
+  const commandNames = useMemo(() => [...BELUGA_COMMAND_NAMES, ...skills.map((k) => k.name)], [skills]);
   // On Codex they're translated: each says what doesn't carry over (BLG-461).
   const skillsOn = useApp((st) => (fallbackFor(runtimeHere(st.projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId)?.agent, st.self), 'skills') ? 'mapped' : 'native'));
 
@@ -338,13 +391,16 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       : { hint: `ask your agent: it reads ${ownerName}’s worktree from here`, owner: { name: ownerName, hint: `ask ${ownerName}’s agent, in their worktree` } };
   // Suggestions as you type: commands, people and Claudes, workspaces, folders, tasks.
   // An API key pasted here (BLG-965): a card offers to keep it in Beluga, the message saying $NAME instead.
+  const newChatIn = state.view.kind === 'draft' ? state.projects.find((p) => p.id === (state.view as { projectId: string }).projectId) : undefined;
   const keyTarget = targetOf(channel, {
     ...(draftProject ? { draftProject } : {}),
-    ...(state.view.kind === 'draft' ? { newChatProject: { id: state.view.projectId, name: state.projects.find((p) => p.id === (state.view as { projectId: string }).projectId)?.name ?? 'the project' } } : {}),
+    ...(state.view.kind === 'draft' ? { newChatProject: { id: state.view.projectId, name: newChatIn?.name ?? 'the project', root: newChatIn?.root ?? '' } } : {}),
     worktree: state.projects.some((p) => p.workspaces.some((w) => `ws:${w.id}` === channel && w.kind === 'worktree')),
   });
   // `resend`: Send pressed while a paste was still being looked at, and it held no key.
   const resendRef = useRef<() => void>(() => undefined);
+  // The latest Send, for one held while a long paste was kept as a file (see att.whenSaved).
+  const sendLatest = useRef<(secondary?: boolean, copied?: boolean) => void>(() => undefined);
   // The box's words set as typing would (set() comes further down).
   const setRef = useRef<(text: string) => void>(() => undefined);
   const keys = useKeyPaste({ target: shared ? undefined : keyTarget, box: boxKey, agent: agentHere, text: () => ui.get().buffer, setText: (t) => setRef.current(t), input: ref, resend: () => resendRef.current(), inputClass: s.input ?? '' });
@@ -352,7 +408,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     () =>
       !buffer
         ? []
-        : suggest(buffer, {
+        : suggestAt(buffer, caret, (head) => suggest(head, {
             peers: state.peers,
             selfId: state.selfId,
             dirCache: state.dirCache,
@@ -371,8 +427,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             ...(claudeHere ? { claudeHere } : {}),
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
-          }),
-    [keys.chatKeys, buffer, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint],
+          })),
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 
@@ -430,7 +486,11 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const set = (raw: string): void => {
     const btw = canBtw && !aside ? /^\/btw\s+/.exec(raw) : null;
     if (btw) setAsideIn(channel);
-    const text = btw ? raw.slice(btw[0].length) : raw;
+    // "/schedule " turns the box into a schedule (BLG-1023): the rest is the message it sends.
+    const later = !btw && canScheduleHere && !sched.on ? /^\/schedule\s+/.exec(raw) : null;
+    if (later) sched.enter();
+    const cut = btw ?? later;
+    const text = cut ? raw.slice(cut[0].length) : raw;
     ui.patch({ buffer: text, cursor: text.length });
     sug.reset();
   };
@@ -442,7 +502,14 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const terminal = Boolean(text.trim()) && sendsToTerminal(client.store.getState(), getPrefs(), 'draft', worktree.agent?.runtime);
     // Started in the mode the picker shows (Act, Plan First or Plan with Tasks).
     const mode = worktreeMode({ terminal, plan: client.store.getState().planMode.draft === true, tasks: armed });
-    const opts = { ...(worktree.base ? { base: worktree.base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...mode };
+    // Straight to main (BLG-973): picked here, else as last time in this project.
+    const land = landsOnBase(worktree, projectId) ? { land: true } : {};
+    // Based on: picked here, else as last time in this project (BLG-1034).
+    const base = baseOf(worktree, projectId);
+    // Its own model and effort, picked on its page (unset: Settings').
+    const own = { ...(worktree.model ? { model: worktree.model } : {}), ...(worktree.effort ? { effort: worktree.effort } : {}) };
+    // Instant or full copy (BLG-1051): only when picked here; else the project's setting, on whichever computer makes it.
+    const opts = { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}) };
     // Runs on one of your computers (BLG-788): made there, in the same project, and opened at once.
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay in the box.
     const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'worktree', text, opts });
@@ -450,15 +517,19 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     // Its words left the box when it was sent; its branch and name go with them.
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
-    arm(false);
+    disarm();
     if (sent === 'sent') return;
     // Its row and "Making…" page show at once (BLG-942), whatever the daemon is busy with; a failure takes them away again.
     // The draft's words went with it: forgotten now, as the page changes in this same moment (no render in between to do it).
     drafts.delete(boxKey);
-    const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(worktree.base ? { base: worktree.base } : {}), asked: text });
+    const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), asked: text });
+    // Started in Advanced Planning: its page shows that from the start, before the daemon has made its plan.
+    const comingKey = ahead && mode.tasks ? scopedKey(machine, `ws:${ahead.id}`) : undefined;
+    if (comingKey) plansComing.expect(comingKey);
     // Keys pasted into this message and kept (BLG-965) are the worktree's own before it starts (held until it's made).
     const vars = heldFor(boxKey, text);
-    void api.workspaces.startWorktree(projectId, text, { ...(worktree.base ? { base: worktree.base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...mode, ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
+    void api.workspaces.startWorktree(projectId, text, { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}), ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
+      if (comingKey) plansComing.settle(comingKey);
       ahead?.drop();
       keepWords(text);
       toast(client, `Couldn't create the worktree: ${errorText(err)}`, 'error');
@@ -478,32 +549,44 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     // /invite adds a friend, or adds friends to what's on screen (BLG-203): done here, where the view is known.
     if (handleInvite(client, ui, text)) return;
     const scheduled = canScheduleHere ? scheduleCommand(text) : undefined;
-    if (scheduled !== undefined) return openSheet({ kind: 'schedule', channel, ...(scheduled ? { prompt: scheduled } : {}) });
+    if (scheduled !== undefined) return scheduleWith(scheduled);
     if (draftProject && !text.startsWith('/')) return createWorktree(draftProject, text);
     // A new chat (in a project, outside one, or in a folder), Runs on one of your computers (BLG-788,
     // BLG-841): started there; held, never here instead, when the computer named can't take it.
     const v = client.store.getState().view;
+    let pick: NewPick | undefined;
     if (v.kind === 'draft' && !text.startsWith('/')) {
-      const sent = sendToComputer(startDeps, v.projectId, myRuntime(client.store.getState().prefs), { kind: 'chat', text }, v.dir || undefined);
+      // Its agent, model and effort were this chat's alone (#686): the next new chat starts as Settings says.
+      // On another computer (Runs on), they and the Plan mode go along: it starts there as it would here.
+      const own = chatPicks.get(boxKey) ?? {};
+      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
+      const plan = client.store.getState().planMode.draft === true;
+      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
       if (sent === 'held') return keepWords(text);
+      chatPicks.delete(boxKey);
       if (sent === 'sent') return;
+      pick = picked;
     }
     if (to && !text.startsWith('/')) {
       ui.patch({ to: undefined });
-      return actions.submit(`${recipientPrefix(to)}${text}`, urgent);
+      return actions.submit(`${recipientPrefix(to)}${text}`, urgent, pick);
     }
     // Plan with Tasks, first message: the plan is made now, and this is what Claude plans from.
     if (armed && !text.startsWith('/')) {
+      // The picker stays on Advanced Planning while the plan is made and reaches the app.
+      plansComing.expect(tasksKey);
       api.plans.here(channel).then(
-        () => (arm(false), actions.submit(text, urgent)),
+        () => (disarm(), actions.submit(text, urgent)),
         (err: unknown) => {
+          plansComing.settle(tasksKey);
+          redraw((n) => n + 1);
           if (!ui.get().buffer) ui.patch({ buffer: text, cursor: text.length });
           toast(client, errorText(err), 'error');
         },
       );
       return;
     }
-    actions.submit(text, urgent);
+    actions.submit(text, urgent, pick);
   };
   /** Chats of yours that the words name, when this chat is another person's and goes to their agent. */
   const ownChatsNamed = (typed: string): Array<{ readonly ref: string; readonly title: string }> => {
@@ -536,7 +619,17 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const urgent = sendsUrgent(prefs.sendDuringTurn, { busy: queueing, canSteer, secondary });
     // A key card is asking: Send keeps the keys first (the message then says $NAME), never sends a key by accident.
     if (keys.asking) return keys.keep();
+    // A long paste still being kept as a file (BLG-988): it's waited for (moments), then this Send goes.
+    if (att.whenSaved(() => sendLatest.current(secondary, copied))) return;
     const typed = buffer.trim();
+    if (sched.on) {
+      if (!typed) return;
+      // Made: the words leave the box (the mode ends with them). Refused: they stay, the toast says why.
+      void sched.schedule(plainWords(typed, client.store.getState())).then((made) => {
+        if (made) ui.patch({ buffer: '', cursor: 0, history: [...ui.get().history, `/schedule ${typed}`].slice(-200), historyIndex: -1 });
+      });
+      return;
+    }
     if (aside) {
       if (!typed) return;
       askBtw(client, api, channel, plainWords(typed, client.store.getState()));
@@ -604,6 +697,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   };
   // The latest Send, for one held while a paste was looked at (see useKeyPaste).
   resendRef.current = () => send(false);
+  sendLatest.current = send;
   // Speaking instead of typing (Settings › Voice): the words come here when this is the box you're in; Send right away sends them as ↩ would.
   useDictationTarget(ref, () => send(false), draftKey);
   const dictation = useDictation();
@@ -618,19 +712,27 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     ref.current?.focus();
   };
   const sendKeys = prefs.sendWith === 'enter' ? '↩' : chordLabel('Cmd+Enter');
+  /** The box as a schedule, with these words in it (what came after a sent '/schedule'). */
+  function scheduleWith(words: string): void {
+    sched.enter();
+    ui.patch({ buffer: words, cursor: words.length });
+  }
   function accept(picked: Suggestion): void {
     if (picked.enter === 'submit') {
       ui.patch({ buffer: '', cursor: 0 });
       // A friend picked for "/invite": handled here like a typed one (BLG-340), not by the daemon.
       if (handleInvite(client, ui, picked.value)) return;
       const scheduled = canScheduleHere ? scheduleCommand(picked.value) : undefined;
-      if (scheduled !== undefined) return openSheet({ kind: 'schedule', channel, ...(scheduled ? { prompt: scheduled } : {}) });
+      if (scheduled !== undefined) return scheduleWith(scheduled);
       actions.submit(picked.value);
       return;
     }
     if (picked.kind === 'key') keys.pop(picked.label.replace(/^\$/, ''));
     // A chat picked: its mention written short, a chip with its title.
-    set(picked.kind === 'chat' ? boxChats(picked.value) : picked.value);
+    const written = picked.kind === 'chat' ? boxChats(picked.value) : picked.value;
+    set(written);
+    // Picked in the middle of the words: the caret right after it, the rest as it was.
+    if (picked.caret !== undefined) caretAfterDraw(ref, caretAfter(picked, written));
   }
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -652,8 +754,15 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       setAsideIn(undefined);
       return;
     }
+    // The same for a schedule.
+    if (sched.on && e.key === 'Backspace' && !buffer) {
+      e.preventDefault();
+      sched.leave();
+      return;
+    }
     if (e.key === 'Escape') {
-      if (aside) setAsideIn(undefined);
+      if (sched.on) sched.leave();
+      else if (aside) setAsideIn(undefined);
       else if (pending) ui.patch({ pending: undefined, buffer: '' });
       else if (to) ui.patch({ to: undefined });
       else if (btwOpen && !buffer) void api.session.btwDismiss(channel);
@@ -712,14 +821,16 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
         ref={boxRef}
         style={effects ? (fireVars(prefs.maxFire) as React.CSSProperties) : undefined}
         data-fire={burning ? prefs.maxFire.show : undefined}
-        className={cx(s.box, burning ? (prefs.maxFire.border ? m.max : m.maxPlain) : effects && m.fxOnly, pending && s.asking, readOnly && s.readOnly, att.dropping && s.dropping, (plan || tasksMode || aside || answering === 'plan') && s.planning)}
-        data-plan={plan || tasksMode || aside || answering === 'plan' || undefined}
-        data-mode={aside ? 'btw' : answering === 'plan' ? 'plan' : mode}
+        className={cx(s.box, burning ? (prefs.maxFire.border ? m.max : m.maxPlain) : effects && m.fxOnly, pending && s.asking, readOnly && s.readOnly, att.dropping && s.dropping, (plan || tasksMode || aside || sched.on || answering === 'plan') && s.planning)}
+        data-plan={plan || tasksMode || aside || sched.on || answering === 'plan' || undefined}
+        data-mode={sched.on ? 'schedule' : aside ? 'btw' : answering === 'plan' ? 'plan' : mode}
         data-chat-box={shared ? (readOnly ? undefined : draftKey) : (isAddressableChannel(channel) || state.view.kind === 'draft' || state.view.kind === 'draft_worktree') ? draftKey : undefined}
         {...att.dropProps}
       >
         {effects ? <MaxFire box={boxRef} input={ref} /> : null}
-        {aside ? (
+        {sched.on ? (
+          sched.banner
+        ) : aside ? (
           <div className={s.planBanner} role="status">
             <span className={s.planTag}>
               <Icon name="sparkles" size={11} />
@@ -745,7 +856,10 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               <Icon name={mode === 'tasks' ? 'graph' : 'wand'} size={11} />
               {mode === 'plan' ? 'Planning' : MODE_INFO[mode].label}
             </span>
-            <span className={s.planHint}>{MODE_INFO[mode].banner}</span>
+            <span className={s.planHint}>
+              {MODE_INFO[mode].banner}
+              {buildWith.builder ? `; then ${agentName(buildWith.builder)} builds it` : ''}
+            </span>
             <span className={s.flex} />
             {mode === 'tasks' && homePlan ? (
               <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: homePlan.id } })}>
@@ -781,7 +895,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
         <MentionedChats text={buffer} world={mentionWorld} />
         <DictationStrip box={ref} />
         <div className={s.inputWrap}>
-          <MentionHighlighter text={buffer} world={mentionWorld} input={ref} className={s.input ?? ""} keys={keys.names} entering={keys.entering} />
+          {keys.marks}
+          <MentionHighlighter text={buffer} world={mentionWorld} input={ref} className={s.input ?? ""} keys={keys.names} entering={keys.entering} commands={commandNames} />
           <textarea
             ref={ref}
             className={`${s.input} ${s.overHighlight} selectable`}
@@ -789,7 +904,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             rows={1}
             value={buffer}
             disabled={readOnly}
-            placeholder={aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !homePlan?.body && !homePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
+            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !homePlan?.body && !homePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
             onChange={(e) => set(e.target.value)}
             onKeyDown={onKey}
             onPaste={(e) => {
@@ -808,6 +923,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
                 { label: 'Open the Plan', onSelect: () => actions.run({ type: 'view', view: { kind: 'plan', id: homePlan.id } }) },
                 // While it's a draft nothing is on the board: it can go (asked first when it has something in it).
                 ...(tasksMode ? [{ label: 'Discard the Draft', danger: true, separate: true, onSelect: () => setMode('act') }] : []),
+                ...(buildWith.show ? [buildWith.item] : []),
+                autopilot.item,
               ]}
             >
               <button type="button" className={cx(s.chip, s.chipOn)} title="This conversation is the plan’s own: its agent plans and runs it here" aria-label={`Mode: ${MODE_INFO.tasks.label}`}>
@@ -819,22 +936,42 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
           ) : !shared ? (
             <ActionsDropdown
               align="start"
-              items={(['act', 'plan', 'tasks'] as const)
-                .filter((m) => m !== 'tasks' || canPlanTasks || tasksMode)
-                .map((m) => ({ label: MODE_INFO[m].label, hint: MODE_INFO[m].hint, checked: mode === m, onSelect: () => setMode(m) }))}
+              items={[
+                // The modes (BLG-1023): how what you send is taken. One is picked; Schedule is one of them.
+                ...(['act', 'plan', 'tasks'] as const)
+                  .filter((m) => m !== 'tasks' || canPlanTasks || tasksMode)
+                  .map((m) => ({ label: MODE_INFO[m].label, hint: MODE_INFO[m].hint, checked: !sched.on && mode === m, onSelect: () => { sched.leave(); setMode(m); } })),
+                ...(sched.item ? [sched.item] : []),
+                // Then this chat's switches, which hold in any mode: who builds a plan, and Full Autopilot.
+                ...(builds ? [buildWith.item] : []),
+                ...(channel.startsWith('ws:') ? [{ ...autopilot.item, separate: !builds }] : []),
+              ]}
             >
-              <button type="button" className={cx(s.chip, mode !== 'act' && s.chipOn)} title={mode === 'tasks' ? MODE_INFO[mode].hint : `${MODE_INFO[mode].hint} (${shortcutKeys('composer-mode') ?? 'Settings › Keyboard'} switches acting and planning first)`} aria-label={`Mode: ${MODE_INFO[mode].label}`}>
-                <Icon name={mode === 'tasks' ? 'graph' : 'wand'} size={12} />
-                <span className={s.chipLabel}>{MODE_INFO[mode].label}</span>
-                <Icon name="chevronDown" size={9} />
-              </button>
+              {sched.on ? (
+                <button type="button" className={cx(s.chip, s.chipOn)} title="Scheduled: sent into this chat later, or again and again" aria-label="Mode: Schedule">
+                  <Icon name="clock" size={12} />
+                  <span className={s.chipLabel}>Schedule</span>
+                  <Icon name="chevronDown" size={9} />
+                </button>
+              ) : (
+                <button type="button" className={cx(s.chip, mode !== 'act' && s.chipOn)} title={mode === 'tasks' ? MODE_INFO[mode].hint : `${MODE_INFO[mode].hint} (${shortcutKeys('composer-mode') ?? 'Settings › Keyboard'} switches acting and planning first)`} aria-label={`Mode: ${MODE_INFO[mode].label}`}>
+                  <Icon name={mode === 'tasks' ? 'graph' : 'wand'} size={12} />
+                  <span className={s.chipLabel}>{MODE_INFO[mode].label}</span>
+                  <Icon name="chevronDown" size={9} />
+                </button>
+              )}
             </ActionsDropdown>
           ) : null}
+          {/* Scheduling: when it sends, beside the mode. */}
+          {sched.on ? sched.chip : null}
+          {/* Planning, built by another agent: who, beside the mode (× to have the agent here build it). */}
+          {builds && buildWith.builder ? <BuildWithChip builder={buildWith.builder} clear={buildWith.clear} /> : null}
+          {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
-          {!shared ? <ModelPicker channel={channel} {...(draftProject ? { draft: worktree.agent, onDraft: (agent: AgentRef | undefined) => setWorktree({ ...worktree, agent }) } : {})} /> : null}
+          {!shared ? <ModelPicker channel={channel} {...draftPicker} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
           {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <RunsOnLabel />}
-          {burning && state.prefs.effort === 'max' ? (
+          {burning && effortHere === 'max' ? (
             <Tip label={`Max effort: ${agentHere} thinks as hard as it can`}>
               <span className={m.tag}>
                 <Icon name="flame" size={11} className={m.flicker} />
@@ -864,6 +1001,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
                 <span className={d.createKey}>{sendKeys}</span>
               </button>
             </Tip>
+          ) : sched.on ? (
+            sched.button(Boolean(buffer.trim()), () => send(false), sendKeys)
           ) : aside ? (
             <Tip label="Ask on the side: the answer shows above the box, the conversation never sees it" keys={sendKeys}>
               <button type="button" className={cx(s.send, buffer.trim() && s.sendReady)} onClick={() => send(false)} aria-label="Ask on the side" disabled={!buffer.trim()}>
@@ -901,7 +1040,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
         </div>
       </div>
       {/* Keys are shown only when they change what Return does (Mac apps don't keep a legend up). */}
-      {(queueing && !aside) || draftProject ? (
+      {(queueing && !aside && !sched.on) || draftProject ? (
       <div className={s.legend}>
         {queueing ? (
           <>

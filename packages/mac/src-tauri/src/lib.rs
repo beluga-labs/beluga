@@ -5,11 +5,18 @@
 //! the menu bar, the tray, notifications, `beluga://` (and the older `klaud://`) links, and
 //! keeping Beluga's daemon running. Everything Beluga does happens in the daemon.
 
+mod clipboard_image;
 mod daemon;
+#[cfg(target_os = "macos")]
+mod drag_inside;
+#[cfg(windows)]
+mod drop_paths;
 mod export;
 mod focus;
 mod i18n;
+mod media_access;
 mod menu;
+mod native_menu;
 mod call_float;
 mod call_overlay;
 mod shared_window;
@@ -124,6 +131,17 @@ fn set_menu_state(
 fn set_menu_keys(app: tauri::AppHandle, keys: HashMap<String, Option<String>>) {
     if let Some(m) = app.menu() {
         menu::apply_keys(&m, &keys);
+    }
+}
+
+/// Windows: the menu bar's menus as one menu, opened at a place in the window (the beluga button,
+/// layout/AppMenu.tsx). Its items run as the menu bar's do.
+#[tauri::command]
+fn popup_app_menu(window: tauri::Window, x: f64, y: f64) {
+    if let Some(m) = window.app_handle().menu() {
+        if let Err(e) = window.popup_menu_at(&m, tauri::LogicalPosition::new(x, y)) {
+            eprintln!("beluga: the app menu didn't open: {e}");
+        }
     }
 }
 
@@ -260,6 +278,10 @@ pub fn run() {
     // never from the last run: quitting hides it first (quit.rs), so that would always say hidden.
     let window_state = tauri_plugin_window_state::StateFlags::all()
         - tauri_plugin_window_state::StateFlags::VISIBLE;
+    // Windows draws no title bar of its own (tauri.windows.conf.json): one kept from an older
+    // version's last run must not bring it back.
+    #[cfg(windows)]
+    let window_state = window_state - tauri_plugin_window_state::StateFlags::DECORATIONS;
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(!background);
@@ -295,11 +317,13 @@ pub fn run() {
             links_taken: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
+            native_menu::native_menu,
             daemon_endpoint,
             restart_daemon,
             set_menu_state,
             set_vibrancy,
             set_menu_keys,
+            popup_app_menu,
             set_tray_status,
             set_tray_presence,
             requests::set_tray_requests,
@@ -322,6 +346,7 @@ pub fn run() {
             take_pending_links,
             focus_window,
             export::save_export,
+            clipboard_image::copy_image_data,
             sounds::sound_install,
             sounds::sound_prune,
             sounds::sound_play_system,
@@ -352,7 +377,25 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
                 window_vibrancy(&window, true);
+                // A tab dragged inside the window lands where it's dropped (src/drag_inside.rs).
+                let _ = window.with_webview(|webview| {
+                    // SAFETY: with_webview runs this on the main thread with the window's live WKWebView.
+                    unsafe { drag_inside::install(webview.inner().cast()) }
+                });
             }
+            // Files dropped on the window, with their paths (src/drop_paths.rs).
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                drop_paths::install(&window);
+                // The microphone and camera for calls and dictation (src/media_access.rs).
+                media_access::install(&window);
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                // The microphone, the camera and WebRTC for calls (src/media_access.rs).
+                media_access::install(&window);
+            }
+            menu::hide_main_bar(&handle);
             menu::tray(&handle)?;
             spout::start(&handle);
             // The desktop widgets redraw when the boards' tiles change (BLG-309).

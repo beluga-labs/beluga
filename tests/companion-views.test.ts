@@ -558,6 +558,14 @@ describe('the views of a known Mac', () => {
     expect(turns.find((t) => t.id === 'nf')).toBeUndefined();
   });
 
+  it('a plan you answered shows in the conversation, with what was approved', () => {
+    const store = new Store(state);
+    store.dispatch({ type: 'system', id: 'pl', channel: 'ws:w1', text: 'Plan approved\n\n1. Do it', ts: T0 + 38, plan: { plan: '1. Do it', outcome: 'approved' } });
+    const turn = ConvView.parse(viewOf(store.getState(), ctx, 'conv:ws:w1')).turns.find((t) => t.id === 'pl');
+    expect(turn).toMatchObject({ who: 'system', name: 'Beluga' });
+    expect(JSON.stringify(turn)).toContain('Do it');
+  });
+
   it('a dialogue between agents shows its header with Stop, and its turns named for their agent (BLG-466)', () => {
     const store = new Store(state);
     const d = createDialogue({ id: 'dlg1', topic: 'Retries or a queue?', participants: [{ agent: { runtime: 'claude', label: 'Claude' } }, { agent: { runtime: 'codex', label: 'Codex' } }], turnCap: 6, channel: 'ws:w1' }, T0);

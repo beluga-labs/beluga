@@ -1,8 +1,18 @@
+import { sign } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import DHT from 'hyperdht';
+import { generateIdentity } from '../../src/net/crypto.js';
 import { fromStream } from '../../src/net/transport.js';
-import { pairingSecrets, parseTicket } from '../../src/net/mesh/invitations.js';
-import { pairFailure } from '../../src/net/mesh/pairing.js';
+import { FriendBook } from '../../src/net/mesh/friends.js';
+import { InvitationBook, linkOf, newInvitation, pairingSecrets, parseTicket } from '../../src/net/mesh/invitations.js';
+import { type MeshKeys, meshKeys, proveOwnership, verifyCard } from '../../src/net/mesh/keys.js';
+import { PairingHost, pairFailure } from '../../src/net/mesh/pairing.js';
+
+/** A card signed by `keys`' identity that lists `address` (as keys.ts signs one). */
+const signCard = (keys: MeshKeys, address: string): string => sign(null, Buffer.from(`klaud-card-v1:${keys.card.peerId}:${address}:${keys.card.box}`), keys.identity.privateKey).toString('base64');
 import { type Crowd, befriend, crowd, settle } from './helpers.js';
 
 let net: Crowd;
@@ -104,6 +114,64 @@ describe('adding friends without a server', () => {
       await node.destroy({ force: true });
     }
   }, 40_000);
+
+  it("refuses an invitation whose maker sends someone else's card (BLG-1076)", async () => {
+    const kim = await net.add('kim');
+    const lee = await net.add('lee');
+    const mal = await net.add('mal');
+    const book = new InvitationBook(path.join(mkdtempSync(path.join(os.tmpdir(), 'klaud-inv-')), 'invitations.json'));
+    const record = newInvitation('friend');
+    book.add(record);
+    const node = new DHT({ bootstrap: net.testnet.bootstrap, host: '127.0.0.1' });
+    const malKeys = await meshKeys(mal.identity);
+    // mal makes an invitation but answers it as lee: lee's public card, any name, mal's own signatures.
+    const host = new PairingHost({ node, book, me: () => ({ card: lee.mesh.profile.card, name: 'your manager' }), prove: (hh) => proveOwnership(malKeys, hh), timeoutMs: 5_000, decide: () => ({ ok: true, kind: 'friend' }), onChange: () => undefined });
+    try {
+      await host.listen(record);
+      await expect(kim.mesh.accept(linkOf(record))).rejects.toThrow(/someone else's keys/);
+      expect(kim.friend(lee.identity.peerId)).toBeUndefined();
+    } finally {
+      await host.close();
+      await node.destroy({ force: true });
+    }
+  }, 40_000);
+
+  it('takes a request over the network only with that proof; a link from an older Mac still pairs (BLG-1076)', async () => {
+    const nia = await net.add('nia');
+    const old = await net.add('old');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-inv-'));
+    const book = new InvitationBook(path.join(dir, 'invitations.json'));
+    const node = new DHT({ bootstrap: net.testnet.bootstrap, host: '127.0.0.1' });
+    // A Beluga from before BLG-1076 says nothing of its keys.
+    const host = new PairingHost({ node, book, me: () => old.mesh.profile, prove: () => undefined as never, timeoutMs: 5_000, decide: () => ({ ok: true, kind: 'friend' }), onChange: () => undefined });
+    try {
+      const asked = newInvitation('friend');
+      book.add(asked);
+      await host.listen(asked);
+      await expect(nia.mesh.accept(linkOf(asked), { from: old.identity.peerId })).rejects.toThrow(/too old/);
+      const pasted = newInvitation('friend');
+      book.add(pasted);
+      await host.listen(pasted);
+      expect(await nia.mesh.accept(linkOf(pasted))).toMatchObject({ kind: 'friend', peerId: old.identity.peerId });
+    } finally {
+      await host.close();
+      await node.destroy({ force: true });
+    }
+  }, 40_000);
+
+  it('keeps one address per friend: a card naming another friend’s address is refused (BLG-1076)', async () => {
+    const [a, b] = await Promise.all([meshKeys(generateIdentity()), meshKeys(generateIdentity())]);
+    const friends = new FriendBook(path.join(mkdtempSync(path.join(os.tmpdir(), 'klaud-fr-')), 'friends.json'));
+    friends.add(a.card, 'a');
+    friends.add(b.card, 'b');
+    // b signs a card of their own that lists a's address.
+    const hijack = { ...b.card, address: a.card.address, sig: signCard(b, a.card.address) };
+    expect(verifyCard(hijack)).toBe(true);
+    expect(() => friends.add(hijack, 'b')).toThrow(/isn't b's address/);
+    const c = await meshKeys(generateIdentity());
+    expect(() => friends.add({ ...c.card, address: a.card.address, sig: signCard(c, a.card.address) }, 'c')).toThrow(/is a's/);
+    expect(friends.get(b.identity.peerId)?.card.address).toBe(b.card.address);
+  });
 
   it('removes a friend: the link closes and they can no longer reach you', async () => {
     const ivy = await net.add('ivy');
