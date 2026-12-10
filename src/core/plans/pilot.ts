@@ -1814,6 +1814,8 @@ export class PlanPilot {
   private ship(plan: Plan, how: 'pr' | 'local', number: number | undefined, project: string): void {
     const repos = planProjects(plan);
     if (plan.along?.[project]?.shipped) return;
+    // Merged branches get tidied away: one needed again (more milestones) is made again.
+    this.branched.delete(`${project}:${plan.branch}`);
     const text = how === 'pr' ? `merged into main via #${number}` : 'merged into main here, with the plan';
     const alone = repos.every((p) => p === project);
     for (const i of this.deps.store.getState().board.issues) if (i.plan?.id === plan.id && i.status === 'in_plan' && (alone || i.projectId === project)) this.deps.work.board.planMoved(i.id, 'done', text);
