@@ -95,6 +95,9 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     // In a workspace's conversation, its own folder: the room's may be "/" when the app starts the daemon.
     writeReport: (title, markdown) => writeReport(session, (channel && session.workspaces?.inChannel(channel)?.path) || cwd(), title, markdown),
     reportUsage: (usage, agent) => session.updateUsage(usage, agent),
+    opusAtFableLimit: () => session.store.getState().prefs.opusAtFableLimit,
+    standIn: (model) => session.host.standIn(conversation(), model),
+    note: (text) => session.store.dispatch({ type: 'system', channel: conversation(), text, level: 'info' }),
     getPeerFile: (name, file, saveTo, why) =>
       session.remote.getFile(requirePeer(name, 'Use get_file with person "{name}" to get a file from their computer over the Beluga network.').peerId, file, saveTo, viaWords(why)),
     sendFile: async (name, file, note) => {

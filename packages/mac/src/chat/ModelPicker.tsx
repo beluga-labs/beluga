@@ -7,6 +7,8 @@ import { type HandoffMode, limitHit, needsHandoff } from '@beluga/shared/agent-h
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import { type AgentPicker, type PickerGroup, type PickerState, agentPicker, effortIn, pickAction } from '@beluga/shared/agent-picker.js';
 import type { RuntimeModel } from '@beluga/shared/agent-runtimes.js';
+import { opusStandsIn } from '@beluga/shared/fable-limit.js';
+import { resetWords } from '@beluga/shared/run-failure.js';
 import type { AgentOption } from '@beluga/ui/agent-choice.js';
 import { Icon } from '../components/Icon.js';
 import type { SelectEntry } from '../components/Select.js';
@@ -155,8 +157,10 @@ export function ModelPicker({ channel, draft, onDraft, agents = false }: { chann
   const model = groups.find((g) => g.current)?.models.find((m) => m.on);
   // Some models take only some effort levels.
   const allowed = new Set((model?.efforts ?? EFFORTS) as readonly string[]);
-  const label = picker.label;
-  const chip = `${label}${effort ? ` · ${EFFORT_INFO[effort].label}` : ''}`;
+  // Fable is picked and at its limit: the button says who answers (the pick itself stays, in the list).
+  const standIn = useApp((st) => (opusStandsIn(st.prefs.opusAtFableLimit, picker.model, st.context[channel]?.standIn) ? st.context[channel]?.standIn : undefined));
+  const label = standIn ? 'Opus for now' : picker.label;
+  const chip = `${label}${effort ? ` · ${EFFORT_INFO[effort].label}` : ''}${standIn ? `. Fable stays picked: it answers again after its limit resets (${resetWords(standIn)})` : ''}`;
   const pick = (g: PickerGroup, value: string): void => {
     if (onDraft && !conversation) {
       // A new chat or worktree: its own model (Settings' again when you pick that one), or another runtime.

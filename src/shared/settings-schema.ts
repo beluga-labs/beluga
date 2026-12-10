@@ -173,6 +173,8 @@ export const Settings = z.object({
   subscriptions: SubscriptionSettings.catch({}).default({}),
   /** Which one each chat without a record of its own runs on (a worktree's is on its record). */
   subscriptionPicks: z.unknown().transform(readPicks).default({}),
+  /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). Off until you turn it on. */
+  opusAtFableLimit: z.boolean().default(false),
   /** How many conversations your Claude works in at once; a message past it waits for one to finish (and says so). */
   parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX).catch(PARALLEL_RUNS_DEFAULT),
   /** How your agents' tests, builds and type checks take turns on this computer (shared/heavy-work.ts, BLG-1212). */

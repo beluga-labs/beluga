@@ -131,6 +131,7 @@ export const PrefsPatch = z
     outsideEdits: z.enum(['ask', 'never']),
     autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX),
     autoContinueSkip: z.number().int().min(0),
+    opusAtFableLimit: bool,
     parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX),
     // How tests and builds take turns on this computer (BLG-1212).
     heavyWork: HeavyWork,

@@ -374,6 +374,8 @@ export interface Prefs {
   /** Your subscriptions per agent provider (shared/subscriptions.ts): this computer's, changed only through core/subscriptions.ts. */
   readonly subscriptions: Settings['subscriptions'];
   readonly subscriptionPicks: Settings['subscriptionPicks'];
+  /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). */
+  readonly opusAtFableLimit: boolean;
   /** How many conversations your Claude works in at once (see shared/run-slots.ts). */
   readonly parallelRuns: number;
   /** How tests, builds and type checks take turns on this computer (see shared/heavy-work.ts). */
@@ -843,6 +845,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoContinueSkip: 0,
   subscriptions: {},
   subscriptionPicks: {},
+  opusAtFableLimit: false,
   parallelRuns: PARALLEL_RUNS_DEFAULT,
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,

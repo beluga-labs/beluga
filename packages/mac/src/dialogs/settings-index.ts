@@ -132,6 +132,7 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   ...rows('claude', 'Usage limits', [
     ['Continue when your usage limit resets', 'Beluga tells your agent to continue once your limit resets.', 'usage limit rate limit reset resume continue automatically auto quota session'],
+    ['Continue on Opus when Fable hits its limit', 'Only for Fable’s own limit, until it resets.', 'usage limit fable opus model switch fallback weekly'],
     ['Skipped this session', 'Nothing continues on its own until the limit resets.', 'usage limit skip session resume continue'],
     ['Chats it’s off in', 'Chats that wait for you to press Continue.', 'usage limit chats off resume continue'],
   ]),
