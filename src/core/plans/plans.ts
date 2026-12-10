@@ -65,12 +65,12 @@ export const UNTITLED = 'New plan';
 const DRAFT_NOTE_MS = 3 * 60 * 1000;
 /**
  * What still changes on a closed plan: its close, and the tend of what was under way (its branch,
- * merges, pull request, stalls, notes). All else is its course, and a closed plan's course is kept.
+ * merges, pull request in each project, stalls, notes). All else is its course, and a closed plan's course is kept.
  */
-const CLOSED_KEEPS: ReadonlySet<string> = new Set(['closedAt', 'closedBy', 'merging', 'mainMerge', 'pr', 'shipped', 'caughtUp', 'rescue', 'watch', 'combining', 'review', 'epics', 'branch', 'movedTo']);
+const CLOSED_KEEPS: ReadonlySet<string> = new Set(['closedAt', 'closedBy', 'merging', 'mainMerge', 'pr', 'shipped', 'along', 'published', 'caughtUp', 'rescue', 'watch', 'combining', 'review', 'epics', 'branch', 'movedTo']);
 /** A milestone's run on a closed plan: its agent and checker go, and a merge says how it went. Nothing passes or is checked. */
 const CLOSED_RUN_KEEPS: ReadonlySet<string> = new Set(['agent', 'checker', 'mergeFailed', 'resumeFrom']);
-const CLOSED = 'This plan is closed: it can’t change. Open a new plan in its chat';
+export const CLOSED = 'This plan is closed: it can’t change. Open a new plan in its chat';
 
 const PlansFile = z.object({ version: z.literal(1), plans: z.array(z.unknown()).default([]) });
 

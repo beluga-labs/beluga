@@ -62,6 +62,7 @@ export function milestoneLabel(view: Pick<PlanView, 'milestones' | 'open'>, m: M
 /** How a plan is, in one word, for lists and the page's header. */
 export function planStatus(view: Pick<PlanView, 'plan' | 'next'>): { readonly label: string; readonly tone: Tone } {
   const { plan, next } = view;
+  if (plan.closedAt) return { label: 'Closed', tone: 'muted' };
   if (!plan.body) return { label: 'Draft', tone: 'muted' };
   if (plan.status === 'done' && !plan.draft) return next.kind === 'ship' ? { label: plan.pr?.state === 'CLOSED' ? 'PR closed' : plan.pr ? 'PR open' : 'Ready to ship', tone: plan.pr?.state === 'CLOSED' ? 'warn' : 'accent' } : { label: 'Done', tone: 'ok' };
   if (plan.draft) return { label: 'Changes proposed', tone: 'accent' };
@@ -163,7 +164,7 @@ export function nextWords(next: NextStep): { readonly title: string; readonly de
 
 /** A project's plans: running first, then drafts, then finished; newest first in each. */
 export function plansOf(state: PlansState, projectId: string | undefined): Plan[] {
-  const rank = (p: Plan): number => (p.status === 'active' ? 0 : p.status === 'draft' ? 1 : 2);
+  const rank = (p: Plan): number => (p.closedAt ? 2 : p.status === 'active' ? 0 : p.status === 'draft' ? 1 : 2);
   // One that moved to another computer runs there: its record here stays off the lists (its page still opens).
   return state.plans.filter((p) => p.projectId === projectId && !p.movedTo).sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
 }
@@ -248,6 +249,8 @@ export function headline(view: PlanView, done: PlanDone = PR_DONE): Headline {
   const running = view.active.filter((t) => t.state === 'running' || t.state === 'idle');
   const inMilestones = new Set(running.map((t) => t.milestoneId)).size;
   const alsoRunning = running.length ? ` · ${count(running.length, 'task')} running` : '';
+  // Closed in its chat: a record (a merge that was under way still finishes).
+  if (plan.closedAt) return mergingLine(view) ?? { who: 'beluga', text: 'Closed: you can read it, but it no longer runs or changes' };
   if (!plan.body && view.milestones.length) {
     // The draft's review before approval (BLG-772).
     const review = reviewState(plan);

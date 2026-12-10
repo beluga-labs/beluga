@@ -70,8 +70,10 @@ const layoutListeners = new Set<() => void>();
  * beside it (`beside`); a chat's right panel shows it alone. Everything else is a click away (⋯, a
  * task, a gate).
  */
-export function PlanStage({ planId, task, readOnly = false, back = true, chat, decide, beside }: PlanStageProps) {
+export function PlanStage({ planId, task, readOnly: reading = false, back = true, chat, decide, beside }: PlanStageProps) {
   const plan = usePlans().plans.find((x) => x.id === planId);
+  // A closed plan is read-only wherever it's opened (its page too).
+  const readOnly = reading || Boolean(plan?.closedAt);
   const view = usePlanView(plan);
   const prefs = usePlanLayout();
   const [picked, setPicked] = useState<string | undefined>(task);

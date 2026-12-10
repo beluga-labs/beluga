@@ -760,6 +760,15 @@ describe('making a plan', () => {
     expect(t.plans.need(old.id).closedAt).toBeDefined();
   });
 
+  it('a closed draft can’t be approved: nothing of it reaches the board', () => {
+    const t = setup();
+    const plan = t.work.here('ws:main');
+    t.work.forRun('ws:main', 'p-me')!.tools!.write(BODY);
+    t.plans.close(plan.id, t.me);
+    expect(() => t.work.approve(plan.id)).toThrow(/closed/);
+    expect(t.store.getState().board.issues).toEqual([]);
+  });
+
   it('your planning style goes into Claude’s instructions', () => {
     const t = setup();
     t.work.setStyle('Always end with a docs milestone.');
@@ -1306,6 +1315,40 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
       expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
       expect(t.askedAfter().filter((a) => a.prompt.includes('Write a short recap'))).toEqual([]);
     });
+  });
+
+  it('a closed plan opens, merges and finishes nothing new, and its chat’s agent hears nothing of it', async () => {
+    const t = await running();
+    await t.passSafe();
+    t.store.dispatch({ type: 'projects', projects: t.store.getState().projects.map((p) => (p.id === 'api' ? { ...p, scripts: { planDone: { do: 'agent', prompt: 'Move the Jira epic to QA' } } } : p)) });
+    t.plans.close(t.plan.id, t.me);
+    const before = { ...t.log, merged: t.log.merged.length, asked: t.asked.length };
+    await expect(t.work.openPr(t.plan.id)).rejects.toThrow(/closed/);
+    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/closed/);
+    await expect(t.work.mergeLocal(t.plan.id)).rejects.toThrow(/closed/);
+    await expect(t.work.bringInMain(t.plan.id)).rejects.toThrow(/closed/);
+    expect(() => t.work.finish(t.plan.id)).toThrow(/closed/);
+    expect(() => t.work.tidyUp(t.plan.id, true)).toThrow(/closed/);
+    expect(() => t.work.sendBack(t.plan.id, 'refunds', 'Not yet')).toThrow(/closed/);
+    expect(() => t.work.resumeTask(t.plan.id, 'refund-api')).toThrow(/closed/);
+    expect(() => t.work.setRoleAgent(t.plan.id, 'planner', null)).toThrow(/closed/);
+    expect(() => t.work.setWorkAgent(t.plan.id, null)).toThrow(/closed/);
+    await expect(t.work.pilot.startForAgent(t.plan.id, 'receipts', t.claude)).rejects.toThrow(/closed.*Don’t call plan_start_task/);
+    expect(t.log.merged).toHaveLength(before.merged);
+    expect(t.asked).toHaveLength(before.asked);
+    expect(t.issue('Auth on payment routes').status).toBe('in_plan');
+  });
+
+  it('a closed plan already in main starts no new round to main', async () => {
+    const t = await running();
+    await t.passSafe();
+    await t.work.mergeLocal(t.plan.id);
+    t.plans.close(t.plan.id, t.me);
+    const closed = t.plans.need(t.plan.id);
+    t.board.planMoved(t.issue('Receipts once').id, 'in_plan', 'merged into plan/payments');
+    t.work.pilot.tick();
+    expect(t.plans.need(t.plan.id).shipped).toEqual(closed.shipped);
+    expect(t.plans.need(t.plan.id).activity).toEqual(closed.activity);
   });
 
   it('a milestone with a task still being worked on isn’t merged: the pass says why, and nothing is retired', async () => {

@@ -70,11 +70,21 @@ describe('closing a plan', () => {
     expect(t.plans.need(plan.id).runs.m?.passedAt).toBeUndefined();
   });
 
+  it('stays as it was run: Full Autopilot, its agents and Start can’t change it', () => {
+    const t = setup();
+    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
+    t.plans.close(plan.id, me);
+    expect(() => t.plans.setFullAuto(plan.id, true, me)).toThrow(/closed/);
+    expect(() => t.plans.setRoleAgent(plan.id, 'checker', { runtime: 'codex', label: 'Codex' }, me)).toThrow(/closed/);
+  });
+
   it('a closed plan is still tended: its branch, pull request and notes', () => {
     const t = setup();
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, me);
     t.plans.close(plan.id, me);
     expect(t.plans.setBranch(plan.id, 'plan/x', true).branch).toBe('plan/x');
+    expect(t.plans.setAlong(plan.id, 'web', { shipped: { at: 1, how: 'pr', number: 2 } }).along?.web?.shipped?.number).toBe(2);
+    expect(t.plans.setPublished(plan.id, 'https://cnb.cool/bob/api').published?.url).toBe('https://cnb.cool/bob/api');
     expect(t.plans.note(plan.id, 'note', 'kept', me).activity.at(-1)).toMatchObject({ text: 'kept' });
   });
 

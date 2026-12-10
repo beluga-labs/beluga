@@ -323,7 +323,8 @@ export class PlansWork {
 
   /** Approve the draft: its tasks go on the board, and the plan runs (or carries on with the changes). */
   approve(id: string, by: Actor = this.me()): Plan {
-    const plan = this.plans.need(id);
+    // Closed: refused before anything reaches the board.
+    const plan = this.plans.open(id);
     let applied: ReturnType<typeof applyDraft>;
     try {
       applied = applyDraft(plan, this.deps.board.board, { by, me: this.deps.board.me() });
@@ -350,11 +351,13 @@ export class PlansWork {
 
   /** Fix: the draft's review findings go to the plan's agent (see draft-review.ts). */
   fixReview(id: string): Plan {
+    this.plans.open(id);
     return this.reviewer.fix(id);
   }
 
   /** Verify the draft with a fresh agent (`thenApprove`: approve it once it reads well). */
-  verify(id: string, thenApprove = false): Promise<Plan> {
+  async verify(id: string, thenApprove = false): Promise<Plan> {
+    this.plans.open(id);
     return this.reviewer.verify(id, thenApprove);
   }
 
@@ -451,7 +454,7 @@ export class PlansWork {
    * conversation moves to it too. → in words.
    */
   setWorkAgent(id: string, agent: AgentRef | null): string {
-    const was = this.plans.need(id).agent;
+    const was = this.plans.open(id).agent;
     const plan = this.plans.setWorkAgent(id, agent ?? undefined, this.me());
     // The plan's own conversation follows it, so the one you plan with is the one you picked (even when the pick didn't change: it brings a drifted conversation back).
     // One already on it isn't moved: a move clears the conversation's own effort and model.
@@ -470,7 +473,7 @@ export class PlansWork {
    */
   setRoleAgent(id: string, role: PlanRole, agent: AgentRef | null): string {
     if (role === 'builder') return this.setWorkAgent(id, agent);
-    const before = this.plans.need(id);
+    const before = this.plans.open(id);
     const was = roleAgent(before, role);
     const plan = this.plans.setRoleAgent(id, role, agent ?? undefined, this.me());
     const now = roleAgent(plan, role);
@@ -501,7 +504,7 @@ export class PlansWork {
 
   /** Not yet: what's missing goes to the head Claude, which adds the work to the plan. */
   sendBack(id: string, milestone: string, note: string): Plan {
-    const plan = this.plans.need(id);
+    const plan = this.plans.open(id);
     const m = plan.body?.milestones.find((x) => x.id === milestone);
     if (!m) throw new Error('That milestone isn’t in the approved plan');
     const text = note.trim();

@@ -86,9 +86,18 @@ describe('words for a plan', () => {
     expect(planStatus(planView(p, NO_BOARD)).label).toBe('Changes proposed');
   });
 
-  it('a project’s plans: running, then drafts, then done', () => {
-    const list = plansOf({ enabled: true, style: '', plans: [plan({ id: 'd', status: 'done', updatedAt: 9 }), plan({ id: 'r', status: 'draft', updatedAt: 5 }), plan({ id: 'a', status: 'active', updatedAt: 1 }), plan({ id: 'o', projectId: 'other' })] }, 'x');
-    expect(list.map((p) => p.id)).toEqual(['a', 'r', 'd']);
+  it('a closed plan reads as closed, not as one to approve or resume', () => {
+    const draft = planView(plan({ closedAt: 5 }), NO_BOARD);
+    const paused = planView(plan({ status: 'active', body, draft: undefined, paused: true, closedAt: 5 }), NO_BOARD);
+    for (const v of [draft, paused]) {
+      expect(planStatus(v)).toEqual({ label: 'Closed', tone: 'muted' });
+      expect(headline(v).who).toBe('beluga');
+    }
+  });
+
+  it('a project’s plans: running, then drafts, then done and closed', () => {
+    const list = plansOf({ enabled: true, style: '', plans: [plan({ id: 'd', status: 'done', updatedAt: 9 }), plan({ id: 'r', status: 'draft', updatedAt: 5 }), plan({ id: 'a', status: 'active', updatedAt: 1 }), plan({ id: 'c', status: 'active', closedAt: 4, updatedAt: 4 }), plan({ id: 'o', projectId: 'other' })] }, 'x');
+    expect(list.map((p) => p.id)).toEqual(['a', 'r', 'd', 'c']);
   });
 });
 

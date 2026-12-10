@@ -43,6 +43,7 @@ test('“turn this into a plan” opens the Plan tab at the Plan page’s propor
   await chatPlans(page, true);
   await openChat(page);
   await expect(planTab(page)).toHaveCount(0);
+  const side = (await sidebar(page).boundingBox())!.width;
 
   await box(page).fill('Turn this into a plan');
   await box(page).press('Enter');
@@ -51,11 +52,11 @@ test('“turn this into a plan” opens the Plan tab at the Plan page’s propor
   await expect(panel(page).getByRole('button', { name: 'Approve Plan' })).toBeVisible({ timeout: 30_000 });
   await expect(panel(page)).toContainText('Groundwork');
 
-  // As wide as the window less the sidebar and the Plan page's 380 px chat; other tabs keep their width.
+  // As wide as the window less the sidebar (which keeps its width) and the Plan page's 380 px chat; other tabs keep their width.
   const window = page.viewportSize()!.width;
-  const side = (await sidebar(page).boundingBox())!.width;
+  await expect.poll(async () => (await panel(page).boundingBox())!.width).toBeCloseTo(window - side - 380, -1);
+  expect((await sidebar(page).boundingBox())!.width).toBe(side);
   const wide = (await panel(page).boundingBox())!.width;
-  expect(Math.abs(wide - (window - side - 380))).toBeLessThanOrEqual(2);
   await panel(page).getByRole('tab', { name: 'Files' }).click();
   await expect.poll(async () => (await panel(page).boundingBox())!.width).toBeLessThan(wide - 100);
   await planTab(page).click();

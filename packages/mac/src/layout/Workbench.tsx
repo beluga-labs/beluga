@@ -92,6 +92,7 @@ function DesktopFrame() {
   const [panelMin, setPanelMin] = useState(PANEL_MIN);
   const [centerMin, setCenterMin] = useState(CENTER_FLOOR);
   const root = useRef<HTMLDivElement>(null);
+  const afterPlan = useRef(false);
   const sidebarWidth = prefs.sidebar ? prefs.sidebarWidth : 0;
   // The panel never covers the center's room (nor gets narrower than the groups in its dock). A chat's Plan tab has a width of its own.
   const panelFloor = Math.max(PANEL_MIN, panelMin);
@@ -119,10 +120,19 @@ function DesktopFrame() {
     if (!frame) return;
     const panel = regionApi(frame, 'panel');
     if (!panel) return;
+    // The Plan tab's width follows the window: the frame takes the window's new size first, or it has no room to give yet.
+    const box = root.current;
+    if (planShowing && box && frame.width !== box.clientWidth) frame.layout(box.clientWidth, box.clientHeight);
     panel.setConstraints({ minimumWidth: panelFloor, maximumWidth: panelMax });
     if (panel.isVisible !== panelOpen) panel.setVisible(panelOpen);
-    if (panelOpen && panel.width !== panelWidth) panel.setSize({ width: panelWidth });
-  }, [frame, panelOpen, panelWidth, panelFloor, panelMax, centerFloor]);
+    // Never out of the sidebar: the chat gives way to the Plan tab a moment after it shows (its dock says its new minimum).
+    const width = planShowing ? Math.max(panelFloor, Math.min(panelWidth, windowWidth - sidebarWidth - centerFloor)) : panelWidth;
+    if (panelOpen && panel.width !== width) panel.setSize({ width });
+    // What the Plan tab (or the chat, growing back once it goes) took from the sidebar, the sidebar gets back.
+    const sidebar = prefs.sidebar && (planShowing || afterPlan.current) ? regionApi(frame, 'sidebar') : undefined;
+    if (sidebar && sidebar.width !== sidebarWidth) sidebar.setSize({ width: sidebarWidth });
+    afterPlan.current = planShowing || (afterPlan.current && sidebar?.width !== sidebarWidth);
+  }, [frame, panelOpen, planShowing, panelWidth, panelFloor, panelMax, centerFloor, windowWidth, sidebarWidth]);
   const shared = useMemo(() => ({ onPanelMin: setPanelMin, onCenterMin: setCenterMin, onPanelOpen: setPanelOpen, panelOpen, onPlanShowing: setPlanShowing, planShowing, centerRoom }), [panelOpen, planShowing, centerRoom]);
 
   const plan = useRef(planShowing);

@@ -196,6 +196,14 @@ describe('which conversations are on Full Autopilot', () => {
     for (const p of [plan({ fullAuto: undefined }), plan({ status: 'done' }), plan({ movedTo: { name: 'Mini', at: 0 } })]) expect(autopilotIn(state([p]), 'ws:home')).toBeUndefined();
   });
 
+  it('a closed plan leaves its chat (the next plan’s own choice counts there); its worktrees still at work keep it', () => {
+    const closed = plan({ closedAt: 5, paused: true });
+    expect(autopilotIn(state([closed]), 'ws:home')).toBeUndefined();
+    expect(autopilotIn(state([closed, plan({ id: 'p2', fullAuto: undefined })]), 'ws:home')).toBeUndefined();
+    expect(autopilotIn(state([closed, plan({ id: 'p2' })]), 'ws:home')?.plan?.id).toBe('p2');
+    expect(autopilotIn(state([closed]), 'ws:w1')?.plan?.id).toBe('p');
+  });
+
   it('a chat turned on by itself', () => {
     expect(autopilotIn(state([], { 'ws:chat': true }), 'ws:chat')).toEqual({});
   });

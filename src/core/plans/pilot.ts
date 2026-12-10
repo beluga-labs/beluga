@@ -8,7 +8,7 @@ import { openMilestone } from './apply.js';
 import { openMilestoneEpic } from './epics.js';
 import { type MilestoneAlong, type Plan, type PlanMerge, planProjects, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself } from './model.js';
 import type { PlanGit } from './plan-git.js';
-import type { Plans } from './plans.js';
+import { CLOSED, type Plans } from './plans.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskView, agentTasks, agentsAtWork, liveFrom, planView, startable, tidyOffer, waitingOnYou } from './progress.js';
 import { checkFailedPrompt, checkNudgePrompt, checkPrompt, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
 import { hhmm } from '../../shared/clock.js';
@@ -455,6 +455,7 @@ export class PlanPilot {
    */
   async startForAgent(planId: string, taskId: string, by: Actor): Promise<string> {
     const plan = this.deps.plans.need(planId);
+    if (plan.closedAt) throw new Error(`${CLOSED}. ${NO_AGAIN}`);
     if (plan.movedTo) throw new Error(`This plan moved to ${plan.movedTo.name}: it runs there now. ${NO_AGAIN}`);
     if (plan.status !== 'active' || !plan.body) throw new Error(`The plan isn’t approved yet: nothing starts until the user approves it, and then Beluga starts ready tasks by itself. ${NO_AGAIN}`);
     if (plan.draft) throw new Error(`Changes to the plan wait for the user’s approval: nothing starts until they approve or discard them, and then Beluga starts ready tasks by itself. ${NO_AGAIN}`);
@@ -1351,7 +1352,8 @@ export class PlanPilot {
    * one merged in after): that work isn't in main, so the plan goes to main again (a new PR, or here).
    */
   private shipAgain(plan: Plan): void {
-    if (!plan.shipped) return;
+    // A closed plan goes to main no more: what a late merge left in its branch stays there.
+    if (!plan.shipped || plan.closedAt) return;
     if (!this.deps.store.getState().board.issues.some((i) => i.plan?.id === plan.id && i.status === 'in_plan')) return;
     this.deps.plans.shipAgain(plan.id);
   }
@@ -1379,6 +1381,8 @@ export class PlanPilot {
    */
   async bringInMain(planId: string): Promise<Plan> {
     const { git, plan, branch } = this.shippable(planId);
+    // A closed plan only finishes the one under way.
+    if (!plan.mainMerge) this.deps.plans.open(planId);
     const key = `main:${planId}`;
     if (this.mergingNow.has(key)) return plan;
     this.mergingNow.add(key);
@@ -1451,7 +1455,7 @@ export class PlanPilot {
    * deleted if merged; those already in main go to Done. No: nothing changes, and it isn't asked again.
    */
   tidyUp(planId: string, yes: boolean, by: Actor): Plan {
-    const plan = this.deps.plans.need(planId);
+    const plan = this.deps.plans.open(planId);
     if (!plan.branch) throw new Error('The plan has no branch yet');
     if (yes) {
       const offer = new Set(tidyOffer(this.view(plan)).map((t) => t.milestoneId));
@@ -1736,6 +1740,7 @@ export class PlanPilot {
 
   /** Open the plan's pull request (its branch → main). */
   async openPr(planId: string): Promise<Plan> {
+    this.deps.plans.open(planId);
     const { git, plan, branch } = this.shippable(planId);
     const view = this.view(plan);
     const body = [
@@ -1765,6 +1770,8 @@ export class PlanPilot {
    * once its checks and reviews pass. GitHub's no comes back in plain words.
    */
   async mergePr(planId: string, opts: { readonly auto?: boolean } = {}): Promise<Plan> {
+    // Asked once, for every project: closed while they merge, the rest still do (never half of them in main).
+    this.deps.plans.open(planId);
     const { plan } = this.shippable(planId);
     if (this.prMerging.has(planId)) throw new Error('The plan’s pull request is already being merged');
     this.prMerging.add(planId);
@@ -1844,6 +1851,7 @@ export class PlanPilot {
 
   /** Merge the plan's branch into main here. */
   async mergeLocal(planId: string): Promise<Plan> {
+    this.deps.plans.open(planId);
     const { git, plan, branch } = this.shippable(planId);
     // Across projects (BLG-1184): into main in each project where it isn't yet; one that can't stops
     // there (the ones merged stay merged, and trying again goes on from it).
@@ -1877,7 +1885,7 @@ export class PlanPilot {
    * once: again only after something else happened on the plan.
    */
   finish(planId: string): Plan {
-    const plan = this.deps.plans.need(planId);
+    const plan = this.deps.plans.open(planId);
     if (!plan.branch) throw new Error('This plan has no branch of its own');
     const step = this.deps.store.getState().projects.find((p) => p.id === plan.projectId)?.scripts?.planDone;
     if (lastStepRan(plan.activity)) throw new Error('The project’s last step ran already, and nothing changed since');
@@ -1919,7 +1927,7 @@ export class PlanPilot {
 
   /** You resume a task whose Claude stopped (it waits for you): woken now, with what it missed. */
   resume(planId: string, taskId: string, by: 'you' | 'beluga' = 'you'): string {
-    const plan = this.deps.plans.need(planId);
+    const plan = this.deps.plans.open(planId);
     const t = this.view(plan)
       .milestones.flatMap((m) => m.tasks)
       .find((x) => x.task.id === taskId || answersTo(x.issue, taskId));
