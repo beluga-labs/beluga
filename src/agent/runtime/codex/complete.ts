@@ -1,8 +1,8 @@
 import { ToolHost } from '../../tool-host.js';
 import { CompletionError, type CompletionRequest } from '../types.js';
-import { type CodexConnect, connectOn, spawnAppServer } from './app-server.js';
+import { type CodexConnect, OPENAI_PROVIDER, connectOn, spawnAppServer } from './app-server.js';
 import type { Model, ThreadItem, ThreadStartResponse, Turn } from './protocol.js';
-import { RUN_FEATURES_OFF, mcpConfig, pickCodexModel } from './runner.js';
+import { RUN_FEATURES_OFF, mcpConfig, modelOnAccount, pickCodexModel } from './runner.js';
 import { sideCallConfinement } from './sandbox.js';
 
 let host: ToolHost | undefined;
@@ -46,8 +46,11 @@ export async function codexComplete(req: CompletionRequest, deps: { readonly con
     );
     const gone = rpc.closed.then(() => undefined);
     // Claude's 'haiku' (a quick side call): Codex's small, fast model when it lists one; 'sonnet'/'opus': its default.
-    const model = await pickCodexModel(req.model, () => rpc.request<{ data: Model[] }>('model/list', {}, MODEL_LIST_TIMEOUT_MS).then((r) => r.data));
-    const yourServers = await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> } }>('config/read', {}).then((r) => Object.keys(r.config?.mcp_servers ?? {}), () => []);
+    const list = (): Promise<readonly Model[]> => rpc.request<{ data: Model[] }>('model/list', {}, MODEL_LIST_TIMEOUT_MS).then((r) => r.data);
+    let model = await pickCodexModel(req.model, list);
+    const config = await rpc.request<{ config?: { mcp_servers?: Record<string, unknown>; model?: string | null; model_provider?: string | null } }>('config/read', {}).then((r) => r.config, () => undefined);
+    const yourServers = Object.keys(config?.mcp_servers ?? {});
+    if (req.severalSignIns?.() && (config?.model_provider ?? OPENAI_PROVIDER) === OPENAI_PROVIDER) model = await modelOnAccount(model, await list().catch(() => []), async () => config?.model ?? undefined);
     const confined = sideCallConfinement(req.cwd, { ...(req.tools ? { tools: req.tools } : {}), yourServers });
     const thread = await rpc.request<ThreadStartResponse>('thread/start', {
       cwd: req.cwd,

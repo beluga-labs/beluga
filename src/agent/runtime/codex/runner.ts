@@ -12,7 +12,7 @@ import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
-import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS, type SignInEnv } from '../types.js';
+import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS, type RuntimeOptions, type SignInEnv } from '../types.js';
 import { type CodexConnect, type CodexConnection, OPENAI_PROVIDER, connectOn, spawnAppServer } from './app-server.js';
 import { SUBSCRIPTION_SIGN_IN } from '../../../shared/subscriptions.js';
 import { type ShellPolicy, commandEnv } from './command-env.js';
@@ -46,6 +46,7 @@ export interface CodexBackendOptions {
   readonly signInEnv?: SignInEnv;
   readonly severalSignIns?: () => boolean;
   readonly roomSession?: { id?: string };
+  readonly onModels?: RuntimeOptions['onModels'];
 }
 
 const CODEX_AGENT = { runtime: 'codex', label: 'Codex' } as const;
@@ -85,6 +86,18 @@ export async function pickCodexModel(model: string | undefined, list: () => Prom
   const [own, models] = await Promise.all([configured().catch(() => undefined), list().catch(() => [] as readonly Model[])]);
   if (!own || !models.length || models.some((m) => m.id === own || m.model === own)) return undefined;
   return models.find((m) => m.isDefault)?.id;
+}
+
+/**
+ * With several ChatGPT accounts, the model this one runs for `picked` (which may be another one's): as
+ * picked, else as your config says, when the account has it; else its default. Always by name: left
+ * out, Codex goes on with the conversation's last model. With no list to go by, `picked` as it is.
+ */
+export async function modelOnAccount(picked: string | undefined, models: readonly Model[], configured: () => Promise<string | undefined>): Promise<string | undefined> {
+  const own = models.find((m) => m.isDefault)?.id;
+  if (!own) return picked;
+  const want = picked ?? (await configured().catch(() => undefined));
+  return want && models.some((m) => m.id === want || m.model === want) ? want : own;
 }
 
 /** What Beluga reads of Codex's config besides its MCP servers. */
@@ -214,6 +227,13 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
       const listOf = (rpc: CodexConnection['rpc']): Promise<readonly Model[]> => (models ??= rpc.request<{ data: Model[] }>('model/list', {}, MODEL_TIMEOUT_MS).then((r) => r.data, () => []));
       const settle = async (rpc: CodexConnection['rpc'], want: string | undefined): Promise<void> => {
         model = await pickCodexModel(want, () => listOf(rpc), () => configuredModel(rpc));
+        // At your own gateway the models are its own, whatever OpenAI lists.
+        const account = opts.severalSignIns?.() && (await providerHere(rpc)) === OPENAI_PROVIDER ? await listOf(rpc) : [];
+        model = await modelOnAccount(model, account, () => configuredModel(rpc));
+        if (model && account.length) {
+          const channel = input.channel ?? input.compacts;
+          opts.onModels?.(toCodexModelChoices(account), { ...(channel ? { channel } : {}), ...(codexModel(want) ? { picked: want! } : {}), model, ids: account.flatMap((m) => [m.id, m.model]) });
+        }
         if (!input.effort) return;
         const list = await listOf(rpc);
         const its = list.find((m) => (model ? m.id === model || m.model === model : m.isDefault));
@@ -640,7 +660,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
     },
 
     // Side calls (naming, drafting, chat answers…) through Codex's one-shot call.
-    ...sideCalls((req) => codexComplete(req, { connect, ...(opts.codexPath ? { bin: opts.codexPath } : {}) }), opts.cwd, opts.model),
+    ...sideCalls((req) => codexComplete({ ...req, ...(opts.severalSignIns ? { severalSignIns: opts.severalSignIns } : {}) }, { connect, ...(opts.codexPath ? { bin: opts.codexPath } : {}) }), opts.cwd, opts.model),
 
     // Codex's plan windows without a run (the usage tab): reported for Codex, so nothing is filed as Claude's.
     async refreshUsage() {

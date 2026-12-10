@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ProviderUsage } from '../protocol.js';
+import type { RuntimeModel } from './agent-runtimes.js';
 
 /**
  * Several subscriptions (sign-ins) for one agent provider on one computer: a work Claude account
@@ -115,7 +116,42 @@ export interface SubscriptionState {
   readonly usage?: Omit<ProviderUsage, 'agent'>;
   /** A run was refused at its limit: until then, as it said. */
   readonly limitedUntil?: number;
+  /** The models its account has, as a picker lists them; unset: not known. */
+  readonly models?: readonly RuntimeModel[];
 }
 
 /** One of them among every provider's: `main` is each one's first. */
 export const stateKey = (runtime: string, id: string): string => `${runtime}:${id}`;
+
+/** The parts of the app's state that say which subscription a conversation runs on. */
+export interface SubscribedState {
+  readonly prefs: { readonly subscriptions?: SubscriptionSettings; readonly subscriptionPicks?: SubscriptionPicks };
+  readonly projects: ReadonlyArray<{ readonly workspaces: ReadonlyArray<{ readonly id: string; readonly subscription?: string }> }>;
+  readonly subscriptionState?: Readonly<Record<string, SubscriptionState>>;
+}
+
+/** The one a conversation runs on (core/subscriptions.ts chosen); with no conversation: your default. */
+export function subscriptionIn(st: SubscribedState, channel: string | undefined, runtime: string): ChosenSubscription {
+  const ws = channel?.startsWith('ws:') ? st.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3)) : undefined;
+  return chosenSubscription(st.prefs.subscriptions ?? {}, runtime, ws ? ws.subscription : channel === undefined ? undefined : st.prefs.subscriptionPicks?.[channel]);
+}
+
+/** What work runs for: whose subscription it's on (none: your default). */
+export interface RunsFor {
+  readonly channel?: string | undefined;
+}
+
+/** The models of the subscription that work runs on; undefined: not known, or you have only the one (the runtime's list, then). */
+export function subscribedModels(st: SubscribedState, at: RunsFor, runtime: string): readonly RuntimeModel[] | undefined {
+  if (subscriptionsFor(st.prefs.subscriptions ?? {}, runtime).length < 2) return undefined;
+  return st.subscriptionState?.[stateKey(runtime, subscriptionIn(st, at.channel, runtime).id)]?.models;
+}
+
+/**
+ * The model that runs where `picked` was picked: '' (the account's default) when its subscription has
+ * no such one, as Codex's runs do (codex/runner.ts). Codex only: Claude Code runs models it doesn't list.
+ */
+export function modelRunIn(st: SubscribedState, at: RunsFor, runtime: string, picked: string): string {
+  const models = runtime === 'codex' ? subscribedModels(st, at, runtime) : undefined;
+  return models?.length && !models.some((m) => m.value === picked) ? '' : picked;
+}

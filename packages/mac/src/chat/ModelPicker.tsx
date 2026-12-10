@@ -15,8 +15,8 @@ import { ModelList } from './ModelList.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import s from './picker.module.css';
 import { knownOr } from '@beluga/shared/known-or.js';
-import { type SubscriptionView, cantRun, subscriptionIn, subscriptionViews } from '../lib/subscriptions.js';
-import { hasSubscriptions } from '@beluga/shared/subscriptions.js';
+import { type SubscriptionView, cantRun, subscriptionViews } from '../lib/subscriptions.js';
+import { hasSubscriptions, subscriptionIn } from '@beluga/shared/subscriptions.js';
 
 type Api = ReturnType<typeof useApi>;
 type Prefs = AppState['prefs'];
@@ -44,7 +44,7 @@ export function setMyAgent(api: Api, runtime: string, label: string, model: stri
 }
 
 /** The picker's view of the state: "your default model" is your agent's, whichever runtime it is. */
-export const pickerState = (st: AppState): PickerState => ({ ...st, prefs: { model: myModel(st.prefs) || undefined } });
+export const pickerState = (st: AppState): PickerState => ({ ...st, prefs: { ...st.prefs, model: myModel(st.prefs) || undefined } });
 
 /** A model's details (its effort levels) by runtime and value; Claude's come from Claude Code itself. */
 export function modelInfo(st: Pick<AppState, 'runtimes' | 'models'>, runtime: string, model: string): RuntimeModel | undefined {

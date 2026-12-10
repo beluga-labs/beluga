@@ -426,6 +426,8 @@ export class Session {
     this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_REFRESH_MS);
     this.usageTimer.unref();
     this.workbench?.start();
+    // With several subscriptions: what each one's account has, for the pickers.
+    void this.subscriptions.check().catch(() => undefined);
     if (this.workspaces) {
       void this.workspaces.refresh().then(() => this.offerProjects());
       const saving = (): boolean => this.store.getState().powerSaving;

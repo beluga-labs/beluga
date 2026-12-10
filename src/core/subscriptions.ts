@@ -3,9 +3,10 @@ import os from 'node:os';
 import { type UsageUpdate, withUsage } from '../agent/usage.js';
 import type { SubscriptionDesk } from '../agent/runtime/subscribed.js';
 import type { Aside, Kept } from '../agent/runtime/subscription-home.js';
-import type { SignInEnv } from '../agent/runtime/types.js';
+import type { ModelRun, RuntimeStatus, SignInEnv } from '../agent/runtime/types.js';
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { LIMIT_UNKNOWN_MS } from '../shared/auto-continue.js';
+import { modelName } from '../shared/agent-label.js';
 import type { RunFailure } from '../shared/run-failure.js';
 import {
   MAIN_SUBSCRIPTION,
@@ -50,8 +51,10 @@ export interface SubscriptionsDeps {
   readonly setRecord: (id: string, subscription: string | undefined) => void;
   /** The default's usage, for your card: what friends and the phone read. */
   readonly card: (agent: AgentRef, update: UsageUpdate) => void;
-  /** Whether a sign-in works, asked of the provider's CLI. Undefined: it didn't say. */
-  readonly status: (runtime: SubscriptionRuntime, env: SignInEnv | undefined) => Promise<'ready' | 'signed_out' | 'missing' | undefined>;
+  /** Whether a sign-in works, and its models when the CLI says them too (Codex's), asked of the provider's CLI. Undefined: it didn't say. */
+  readonly status: (runtime: SubscriptionRuntime, env: SignInEnv | undefined) => Promise<Pick<RuntimeStatus, 'state' | 'models'> | undefined>;
+  /** Asks Claude Code for each one's models again (told to `models`). */
+  readonly relist?: () => void;
   /** Opens the provider's own sign-in (undefined env: where it always signed in); false: it couldn't. */
   readonly signIn: (runtime: SubscriptionRuntime, id: string, env: Readonly<Record<string, string>> | undefined) => Promise<boolean>;
   /** The provider's own sign-out; false: it failed. */
@@ -76,6 +79,8 @@ export class Subscriptions implements SubscriptionDesk {
   private readonly said = new Set<string>();
   /** Being signed out and removed: nothing new starts on them. */
   private readonly leaving = new Set<string>();
+  /** The chats whose last run wasn't on the model picked there (undefined: none was), as its account hasn't that one, and the model it was on. */
+  private readonly elsewhere = new Map<string, { readonly picked: string | undefined; readonly lacks: string; readonly model: string }>();
 
   constructor(private readonly deps: SubscriptionsDeps) {}
 
@@ -106,6 +111,7 @@ export class Subscriptions implements SubscriptionDesk {
   setDefault(runtime: SubscriptionRuntime, id: string): void {
     this.save(setDefaultSubscription(this.all, runtime, this.known(runtime, id)));
     this.showOnCard(runtime);
+    this.showModels(runtime);
   }
 
   /** One chat's own subscription from its next message (null: the default). */
@@ -142,6 +148,7 @@ export class Subscriptions implements SubscriptionDesk {
         this.say(channel, `The ${AGENTS[runtime].label} subscription this chat used was removed: it goes on with your default one.`);
       }
       this.showOnCard(runtime);
+      this.showModels(runtime);
     } finally {
       this.leaving.delete(key);
     }
@@ -164,6 +171,22 @@ export class Subscriptions implements SubscriptionDesk {
 
   each(runtime: SubscriptionRuntime): readonly string[] {
     return subscriptionsFor(this.all, runtime).flatMap((s) => (s.id === MAIN_SUBSCRIPTION || (this.kept[stateKey(runtime, s.id)]?.signedIn !== false && !this.leaving.has(stateKey(runtime, s.id))) ? [s.id] : []));
+  }
+
+  several(runtime: SubscriptionRuntime): boolean {
+    return this.added(runtime);
+  }
+
+  models(runtime: SubscriptionRuntime, id: string, models: RuntimeStatus['models'], run?: ModelRun): void {
+    if (!this.added(runtime) || !this.has(runtime, id)) return;
+    if (JSON.stringify(models) !== JSON.stringify(this.kept[stateKey(runtime, id)]?.models)) this.note(runtime, id, { models });
+    if (run) this.ranOn(runtime, run);
+  }
+
+  /** A chat's agent with the model its run is on, where its account hasn't the picked one. */
+  runsAs(channel: string, agent: AgentRef): AgentRef {
+    const ran = agent.runtime === 'codex' && this.added('codex') ? this.elsewhere.get(channel) : undefined;
+    return ran && ran.picked === agent.model ? { ...agent, model: ran.model } : agent;
   }
 
   usage(runtime: SubscriptionRuntime, id: string, update: UsageUpdate): void {
@@ -300,28 +323,59 @@ export class Subscriptions implements SubscriptionDesk {
     this.deps.card(AGENTS[runtime], { plan: undefined, fiveHour: undefined, week: undefined, windows: undefined, signedIn: undefined, ...usage });
   }
 
+  /** Claude's models for new conversations are the default one's (Codex's come with the runtimes, asked again). */
+  private showModels(runtime: SubscriptionRuntime): void {
+    const models = runtime === 'claude' ? this.kept[stateKey(runtime, this.chosen(runtime))]?.models : undefined;
+    if (models) this.deps.store.dispatch({ type: 'models', models });
+  }
+
+  /** A run on another model than the chat had: said in the chat once, until it changes. */
+  private ranOn(runtime: SubscriptionRuntime, { channel = 'room', picked, model, ids }: ModelRun): void {
+    // With none picked, the chat's last run says which it was on (a Claude run's model is none of Codex's).
+    const last = this.deps.store.getState().context[channel]?.model;
+    const had = picked ?? (last && this.labelOf(runtime, last) ? last : undefined);
+    const was = this.elsewhere.get(channel);
+    if (!had || ids.includes(had)) return void this.elsewhere.delete(channel);
+    this.elsewhere.set(channel, { picked, lacks: had, model });
+    if (was?.lacks === had && was.model === model) return;
+    const name = (id: string): string => this.labelOf(runtime, id) ?? modelName(id);
+    this.say(channel, `This chat’s ${AGENTS[runtime].label} subscription has no ${name(had)}: it uses ${name(model)} there.`);
+  }
+
+  /** A model's name in any of the lists (a default's row has no id: its name says it); undefined: in none. */
+  private labelOf(runtime: SubscriptionRuntime, model: string): string | undefined {
+    const plain = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const all = subscriptionsFor(this.all, runtime).flatMap((s) => this.kept[stateKey(runtime, s.id)]?.models ?? []);
+    return all.find((m) => m.value === model || plain(m.label) === plain(model))?.label;
+  }
+
   private say(channel: string, text: string): void {
     this.deps.store.dispatch({ type: 'system', channel, level: 'info', text });
   }
 
   private async ask(): Promise<void> {
     let waiting = false;
+    let relist = false;
     for (const runtime of SUBSCRIPTION_RUNTIMES) {
       if (!this.added(runtime)) continue;
       for (const { id } of subscriptionsFor(this.all, runtime)) {
         // Removed while the ones before it were asked: asking would make its folder again.
         if (!this.has(runtime, id) || this.leaving.has(stateKey(runtime, id))) continue;
         const done = this.use(runtime, id, 'call');
-        const state = await this.deps
+        const said = await this.deps
           .status(runtime, this.signInEnv(runtime, id))
           .catch(() => undefined)
           .finally(done);
         // It didn't say: as it was.
-        if (!state || !this.has(runtime, id)) continue;
-        this.note(runtime, id, { signedIn: state === 'ready' });
-        waiting ||= state !== 'ready';
+        if (!said || !this.has(runtime, id)) continue;
+        const ready = said.state === 'ready';
+        // Its status doesn't say Claude's models: asked for once it's signed in (as the app starts they're asked of every one).
+        relist ||= ready && runtime === 'claude' && this.kept[stateKey(runtime, id)]?.signedIn === false;
+        this.note(runtime, id, { signedIn: ready, ...(said.models.length ? { models: said.models } : {}) });
+        waiting ||= !ready;
       }
     }
+    if (relist) this.deps.relist?.();
     if (waiting) this.recheck();
   }
 

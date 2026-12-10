@@ -2,7 +2,7 @@ import { RunFailedError, type RunFailure } from '../../shared/run-failure.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, hasSubscriptions } from '../../shared/subscriptions.js';
 import type { AgentBackend, RoomBridge } from '../types.js';
 import type { UsageUpdate } from '../usage.js';
-import type { AgentRuntime, RuntimeOptions } from './types.js';
+import type { AgentRuntime, ModelRun, RuntimeOptions, RuntimeStatus } from './types.js';
 
 /** What the runs ask about your subscriptions, and tell (core/subscriptions.ts). */
 export interface SubscriptionDesk {
@@ -10,6 +10,8 @@ export interface SubscriptionDesk {
   chosen(runtime: SubscriptionRuntime, channel?: string): string;
   /** The ones whose usage can be read (signed in, as far as known). */
   each(runtime: SubscriptionRuntime): readonly string[];
+  /** Whether you added any, signed in or not. */
+  several(runtime: SubscriptionRuntime): boolean;
   /** What runs the provider's CLI on an added one, its folder ready. Throws when it's gone. */
   env(runtime: SubscriptionRuntime, id: string): Readonly<Record<string, string>>;
   /**
@@ -19,6 +21,8 @@ export interface SubscriptionDesk {
   use(runtime: SubscriptionRuntime, id: string, by: 'chat' | 'call'): () => void;
   /** What one of them has used. */
   usage(runtime: SubscriptionRuntime, id: string, update: UsageUpdate): void;
+  /** The models its account has, and the one a run there is on (`run`). */
+  models(runtime: SubscriptionRuntime, id: string, models: RuntimeStatus['models'], run?: ModelRun): void;
   /** A run on it ended: well, or how it failed (at its limit, until when; signed out). */
   ended(runtime: SubscriptionRuntime, id: string, failure?: RunFailure): void;
 }
@@ -37,7 +41,7 @@ export function subscribedRuntime(rt: AgentRuntime, desk: SubscriptionDesk): Age
     create: (opts) => subscribedBackend(id, desk, opts, (subscription, more) => rt.create({ ...opts, ...more, ...signIn(subscription) })),
     complete: async (req) => {
       const subscription = desk.chosen(id);
-      return during(desk.use(id, subscription, 'call'), () => rt.complete({ ...req, ...signIn(subscription) }));
+      return during(desk.use(id, subscription, 'call'), () => rt.complete({ ...req, severalSignIns: () => desk.several(id), ...signIn(subscription) }));
     },
     ...(rt.status ? { status: () => rt.status!(signIn(desk.chosen(id)).signInEnv) } : {}),
   };
@@ -50,7 +54,7 @@ function subscribedBackend(runtime: SubscriptionRuntime, desk: SubscriptionDesk,
   const on = (subscription: string): AgentBackend => {
     const had = made.get(subscription);
     if (had) return had;
-    const backend = inUse(runtime, subscription, desk, make(subscription, { roomSession, severalSignIns: () => desk.each(runtime).length > 1, bridge: filingUsage(opts.bridge, (update) => desk.usage(runtime, subscription, update)) }));
+    const backend = inUse(runtime, subscription, desk, make(subscription, { roomSession, severalSignIns: () => desk.several(runtime), onModels: (models, run) => desk.models(runtime, subscription, models, run), bridge: filingUsage(opts.bridge, (update) => desk.usage(runtime, subscription, update)) }));
     made.set(subscription, backend);
     return backend;
   };
@@ -74,6 +78,22 @@ function subscribedBackend(runtime: SubscriptionRuntime, desk: SubscriptionDesk,
               if (usage) desk.usage(runtime, subscription, usage);
             }
             return undefined;
+          },
+        }
+      : {}),
+    ...(first.listModels
+      ? {
+          // Each account has its own; the default's are the answer.
+          listModels: async () => {
+            const asked = desk.chosen(runtime);
+            const own = await on(asked).listModels!();
+            if (own) desk.models(runtime, asked, own);
+            for (const subscription of desk.each(runtime)) {
+              if (subscription === asked || !desk.each(runtime).includes(subscription)) continue;
+              const models = await on(subscription).listModels!().catch(() => undefined);
+              if (models) desk.models(runtime, subscription, models);
+            }
+            return own;
           },
         }
       : {}),

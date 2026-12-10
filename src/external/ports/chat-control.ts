@@ -88,6 +88,6 @@ export interface ChatControl {
   /** Open questions from the runs this agent started. A plan to approve is the owner's and is not here. */
   questions(agentId: string): readonly QuestionRef[];
   answerQuestion(agentId: string, questionId: string, answers: Readonly<Record<string, string>>): boolean;
-  /** Refuses (invalid_request) a model the runtime doesn't list. Runtime left out: your default agent's. */
-  checkPick(pick: AgentPick, runtime?: string): Promise<void>;
+  /** Refuses (invalid_request) a model the runtime doesn't list. Runtime left out: your default agent's. `chatId`: the chat it's for, when there is one. */
+  checkPick(pick: AgentPick, runtime?: string, chatId?: string): Promise<void>;
 }

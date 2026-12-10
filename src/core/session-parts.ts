@@ -102,11 +102,12 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
     // With no real runtimes (the demo), there's nothing to sign in to.
     ...(opts.runtime
       ? {
-          status: async (runtime: SubscriptionRuntime, env: SignInEnv | undefined) => (await opts.runtime?.runtimes(runtime)?.status?.(env))?.state,
+          status: async (runtime: SubscriptionRuntime, env: SignInEnv | undefined) => opts.runtime?.runtimes(runtime)?.status?.(env),
+          relist: () => workbench?.refreshModels(),
           signIn: async (runtime: SubscriptionRuntime, id: string, env: Readonly<Record<string, string>> | undefined) => (await workbench?.agentSignIn(runtime, env && { name: `${runtime}-${id}`, env })) ?? false,
           signOut: async (runtime: SubscriptionRuntime, env: Readonly<Record<string, string>>) => runsWell((await import('../agent/runtime/registry.js')).signOutCommand(runtime, env), onSignIn(runtime, process.env, env)),
         }
-      : { status: async () => 'ready' as const, signIn: async () => true, signOut: async () => true }),
+      : { status: async () => ({ state: 'ready' as const, models: [] }), signIn: async () => true, signOut: async () => true }),
     home: { env: subscriptionEnv, remove: removeSubscriptionHome },
   });
   // Database views find the project's connection string (its variables, its .env).
@@ -253,6 +254,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       send: (body, o) => session.send(body, o),
       agent: () => session.backend,
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
+      runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
       agentRef: (channel) => (channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef,
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
       agents: () => opts.client.currentProfile.agents ?? [],

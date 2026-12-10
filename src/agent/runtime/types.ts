@@ -139,6 +139,18 @@ export interface RuntimeOptions {
   readonly severalSignIns?: () => boolean;
   /** The room's conversation (a run with no place), shared by the backends of every subscription. */
   readonly roomSession?: { id?: string };
+  /** With other subscriptions: the models this one's account has, as a run read them, and the one that run is on. */
+  readonly onModels?: (models: RuntimeStatus['models'], run: ModelRun) => void;
+}
+
+/** Which model a run is on, told with its account's list. */
+export interface ModelRun {
+  readonly channel?: string;
+  /** As picked; unset: none of its own was (a Claude alias is none of Codex's). */
+  readonly picked?: string;
+  readonly model: string;
+  /** The ids the account has. */
+  readonly ids: readonly string[];
 }
 
 export type SignInEnv = () => Readonly<Record<string, string>>;
@@ -169,6 +181,7 @@ export interface CompletionRequest {
   readonly signal?: AbortSignal;
   /** The subscription it runs on (RuntimeOptions.signInEnv). */
   readonly signInEnv?: SignInEnv;
+  readonly severalSignIns?: () => boolean;
 }
 
 /** Why a side call has no answer: it ran out of turns, failed, or ended saying nothing. */

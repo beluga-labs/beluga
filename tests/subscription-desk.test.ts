@@ -35,7 +35,7 @@ function world() {
       show();
     },
     card: (agent, update) => void card.push({ agent: agent.runtime, update }),
-    status: async (runtime, env) => (await whileAsked?.(), (signedIn.get(env?.().DIR ?? `${runtime}:main`) ?? true) ? 'ready' : 'signed_out'),
+    status: async (runtime, env) => (await whileAsked?.(), { state: (signedIn.get(env?.().DIR ?? `${runtime}:main`) ?? true) ? 'ready' : 'signed_out', models: [] }),
     signIn: async (runtime, _id, env) => (ran.push({ what: 'sign in', runtime, env }), true),
     signOut: async (runtime, env) => {
       ran.push({ what: 'sign out', runtime, env });

@@ -6,6 +6,7 @@ import { type InvitePlace, friendNamed, inviteRoute, namesLine, parseInvite } fr
 import { defaultAgentOf } from '../protocol.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { builtInInstead } from '../shared/skills.js';
+import { subscribedModels } from '../shared/subscriptions.js';
 import { ASSISTANT_TITLE, FILE_MANAGER } from '../shared/assistant.js';
 
 /**
@@ -196,7 +197,7 @@ export function runCommand(session: Session, name: string, args: readonly string
         session.workbench.setAgent(conversation, { runtime: runtime.id, label: runtime.label, ...(model ? { model } : {}) });
         return;
       }
-      const pick = state.models.find((m) => m.value === arg || m.label.toLowerCase() === (arg ?? '').toLowerCase());
+      const pick = (subscribedModels(state, { channel }, 'claude') ?? state.models).find((m) => m.value === arg || m.label.toLowerCase() === (arg ?? '').toLowerCase());
       if (!arg || !pick) return session.intend({ type: 'overlay', overlay: 'model' });
       if (session.workbench) session.workbench.setModel(channel === 'room' || channel === 'draft' ? undefined : channel, pick.value);
       else session.setPrefs({ model: pick.value || undefined });

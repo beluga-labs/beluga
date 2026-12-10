@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { modelLabel, modelOf } from '@beluga/ui/menus.js';
+import { modelNameIn, modelOf } from '@beluga/ui/menus.js';
 import { clampThreshold, contextWindowFor, formatTokenCount } from '@beluga/shared/context-usage.js';
 import { LOCAL_RUNTIME, speedWords } from '@beluga/shared/local-endpoints.js';
 import { cx } from '../components/ui.js';
@@ -107,7 +107,7 @@ function MeterDetails({ channel, model }: { channel: string; model: MeterModel }
   const { client } = useBeluga();
   const prefs = useApp((st) => st.prefs);
   const picked = useApp((st) => modelOf(st, channel));
-  const modelName = useApp((st) => modelLabel(st, picked));
+  const modelName = useApp((st) => modelNameIn(st, channel));
   // A workspace someone shared with you: their Claude, so only they can compact it.
   const theirs = useApp((st) => st.view.kind === 'shared');
   const local = useLocalRun(channel);

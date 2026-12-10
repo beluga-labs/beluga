@@ -162,6 +162,18 @@ describe('thread_start', () => {
     expect(t.asks).toEqual([]);
   });
 
+  it('a thread takes the models of the subscription its parent runs on, and lists those', async () => {
+    const t = setup();
+    const ID = 'sub-aaaaaaaa';
+    t.store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: ID, name: 'Second' }] } } } });
+    t.store.dispatch({ type: 'projects', projects: [{ ...PROJECT, workspaces: [t.add('root', { subscription: `codex:${ID}` })] }] as Project[] });
+    t.store.dispatch({ type: 'subscription_state', states: { [`codex:${ID}`]: { models: [{ value: 'gpt-luna', label: 'GPT-Luna', description: '' }] } } });
+    await expect(t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-5' } })).rejects.toThrow(/"gpt-5".*gpt-luna/);
+    expect(idOf(await t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-luna' } }))).toBeTruthy();
+    const out = JSON.parse(await t.tools().status({})) as { agents: Array<{ runtime: string; models: string[] }> };
+    expect(out.agents.find((a) => a.runtime === 'codex')?.models).toEqual(['gpt-luna']);
+  });
+
   it('a failed worktree says so and sends nothing', async () => {
     const t = setup({ newWorktree: async () => undefined });
     await expect(t.tools().start({ task: 'x', base: 'gone' })).rejects.toThrow(/could not make/i);

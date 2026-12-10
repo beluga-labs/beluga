@@ -24,6 +24,8 @@ function world(settings: SubscriptionSettings, turns: Record<string, Turn | Turn
   const desk: SubscriptionDesk = {
     chosen: (rt, channel) => chosenSubscription(settings, rt, channel ? picked.get(channel) : undefined).id,
     each: (rt) => [MAIN_SUBSCRIPTION, ...(settings.claude?.extra ?? []).map((s) => s.id)].filter(() => rt === 'claude'),
+    several: () => (settings.claude?.extra ?? []).length > 0,
+    models: () => undefined,
     usage: (_rt, id, update) => void usage.push([id, update]),
     ended: (_rt, id, f) => void (f ? f.kind === 'usage_limit' && limits.push([id, f.resetsAt]) : well.push(id)),
     env: (_rt, id) => ({ WHO: id }),
