@@ -255,6 +255,7 @@ export class Gateway {
       ...(deps.system ? { system: deps.system } : {}),
       ...(deps.questionWaitMs ? { questionWaitMs: deps.questionWaitMs } : {}),
       ...(deps.runLimitMs ? { runLimitMs: deps.runLimitMs } : {}),
+      outsideEdits: () => deps.store.getState().prefs.outsideEdits,
       ...(deps.runFolder ? { runFolder: deps.runFolder } : {}),
       dialogues: { turn: (t) => this.dialogues?.turn(t), stopped: (...a) => this.dialogues?.stopped(...a), isStopped: (id) => this.dialogues?.isStopped(id) ?? false },
       chatOf: (from, chat) => {

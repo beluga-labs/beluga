@@ -162,6 +162,8 @@ export const Settings = z.object({
   autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX).catch(AUTO_COMPACT_DEFAULT),
   /** After your usage limit resets, tell the agent that stopped on it to continue (shared/auto-continue.ts). On until you turn it off. */
   autoContinue: z.boolean().default(true),
+  /** A friend's (or an external agent's) request wants to edit outside your shared folders: ask you, or refuse it. */
+  outsideEdits: z.enum(['ask', 'never']).catch('ask').default('ask'),
   /** Chats it's off in (the limit card's "Not in this chat"). */
   autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX).catch([]).default([]),
   /** "Not this session": limit resumes due at or before this time (epoch ms) aren't sent; 0: none. */
