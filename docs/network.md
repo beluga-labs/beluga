@@ -1040,6 +1040,16 @@ keeps the `hid` so only that answer is let through, and the bundle's share is fe
 Mac shares the new worktree back to you over the network to follow along. Packs in an outbox (copies, forks,
 handoffs) are never offered as folders. A Beluga without `share.handoff` is told before anything is sent.
 
+**Files to a friend outside the room (BLG-1246).** Your Claude may work in a worktree a friend shared with you while
+that friend isn't in your room. Its peer tools find people with one resolver (`src/core/peer-resolve.ts`): a name,
+an `@name` or a peer id, matched against the room first, then the owners of worktrees shared with you, then your
+friends. `list_peers` lists those owners too (`in_room: false`, with how to reach them), and a name nobody has
+gets an error that lists the names that work. `send_file` to such a friend sends the room's own `file_offer` over
+their link (`FriendShares.routeFileOffer`); its one-file share is fetched like a handoff's bundle (the
+`outgoing`/`incoming` maps, for 15 minutes) and they approve it as any file unless they trust you. It only goes
+while they're connected, and a Beluga without `share.file` is told first. `ask_agent` works in their shared worktree
+(`project=` it); `get_peer_file`, `run_on_peer` and the rest say to use `get_file`, `run_on` or `ask_person`.
+
 **The handoff note (BLG-967).** Hand Off and Share were one idea in two sheets, so Share is the only one now:
 *Send a Copy…* is the old handoff (the sheet's other page, one pick and *Send*, BLG-1086: *Can fork* lets them copy it when they like, this sends the copy now and their agent carries on), and ••• › *Write a Handoff Note* asks your agent for a note for whoever it’s shared with
 (`remote.handoffNote`). The prompt (`src/core/handoff-note.ts`) has the agent check git first, read-only, then

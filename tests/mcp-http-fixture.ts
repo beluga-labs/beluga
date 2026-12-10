@@ -17,8 +17,8 @@ export interface HttpFixture {
   readonly close: () => Promise<void>;
 }
 
-/** An MCP server over Streamable HTTP. `before` can answer a request itself (a sign-in, a 401): true when it did. */
-export async function httpFixture(before?: (req: IncomingMessage, res: ServerResponse, origin: string) => boolean | Promise<boolean>): Promise<HttpFixture> {
+/** An MCP server over Streamable HTTP. `before` can answer a request itself (a sign-in, a 401): true when it did. `more` adds tools to each session. */
+export async function httpFixture(before?: (req: IncomingMessage, res: ServerResponse, origin: string) => boolean | Promise<boolean>, more?: (server: McpServer, authorization: string | undefined) => void): Promise<HttpFixture> {
   const open = new Map<string, StreamableHTTPServerTransport>();
   const seen: http.IncomingHttpHeaders[] = [];
   let origin = '';
@@ -31,7 +31,9 @@ export async function httpFixture(before?: (req: IncomingMessage, res: ServerRes
       if (known) return known.handleRequest(req, res);
       if (id) return void res.writeHead(404).end();
       const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({ sessionIdGenerator: randomUUID, onsessioninitialized: (sid) => void open.set(sid, transport), onsessionclosed: (sid) => void open.delete(sid) });
-      await makeServer(req.headers.authorization).connect(transport);
+      const made = makeServer(req.headers.authorization);
+      more?.(made, req.headers.authorization);
+      await made.connect(transport);
       await transport.handleRequest(req, res);
     })().catch(() => res.destroy());
   });

@@ -46,10 +46,11 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
     title: 'Your own connections',
     summary: 'Beluga connects to your MCP servers itself, keeps one list of them for all your agents, and measures how well a search of that list would do.',
     changes: [
+      // agent-wording: claude (the two agents whose settings are read, by name)
       'Each server of your Claude and your Codex shows once below, with how it is and how many tools it has.',
       'You can sign in to a server from here, with more than one account. Each account is an entry of its own.',
       'Your agents work as before for now: they keep their own servers and their own sign-ins, and Beluga never changes those.',
-      'A server you turned off, or a tool you excluded, in Claude or Codex stays out here too.',
+      'A server you turned off, or a tool you excluded, in one of your agents stays out here too.',
       'When an agent of yours used a tool or a skill, Beluga looks for it with each search method afterwards and shows below how often it was found. Your agents never see the results and never wait for them.',
     ],
     keywords: 'compare ranking bm25 semantic decision model mcp server connection account sign in oauth tools skills capability search',

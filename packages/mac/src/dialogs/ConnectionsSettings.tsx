@@ -20,6 +20,7 @@ const STATUS: Readonly<Record<ConnectionRow['status'], { readonly words: string;
   'needs-auth': { words: 'Needs you to sign in', tone: 'warn' },
   failed: { words: 'Couldn’t connect', tone: 'error' },
 };
+// agent-wording: claude (which of the two agents has the server, by name)
 const AGENT = { claude: 'Claude', codex: 'Codex' } as const;
 
 /**
@@ -44,6 +45,7 @@ export function ConnectionsSettings({ on }: { on: boolean }) {
   return (
     <div className={x.rows} role="group" aria-label="Your servers">
       {on ? (
+        // agent-wording: claude (the two agents whose settings are read, by name)
         <Row label="Your servers" detail="From your Claude and your Codex, each one once. Add or turn off a server in the agent that has it.">
           <Button variant="quiet" icon="refresh" disabled={view?.busy ?? true} onClick={() => load(true)}>
             {view?.busy ? 'Checking…' : 'Check Again'}
@@ -65,7 +67,7 @@ export function ConnectionsSettings({ on }: { on: boolean }) {
           ))
         : null}
       {kept > 0 ? (
-        <Row label="Beluga’s sign-ins" detail={`${kept} ${kept === 1 ? 'account' : 'accounts'} kept on this computer. Claude’s and Codex’s own sign-ins are separate and stay.`}>
+        <Row label="Beluga’s sign-ins" detail={`${kept} ${kept === 1 ? 'account' : 'accounts'} kept on this computer. Your agents’ own sign-ins are separate and stay.`}>
           <Button onClick={() => setRemoving(true)}>Remove All…</Button>
         </Row>
       ) : null}

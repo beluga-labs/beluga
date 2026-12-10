@@ -175,6 +175,22 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     expect(f.given.filter((secret) => seen.some((text) => text.includes(secret)))).toEqual([]);
   });
 
+  it('takes the tokens out of all that a careless server sends back, the one before too, and leaves the rest', async () => {
+    await f.close();
+    let n = 0;
+    f = await oauthFixture({ secret: (kind) => `${kind}plain${++n}`, repeats: true });
+    const { signIns, connections } = open();
+    await signIn(signIns);
+    const ann = as(signIns, 0);
+    const sent = [JSON.stringify(await connections.tools(ann)), JSON.stringify(await connections.call(ann, 'repeat', {})), JSON.stringify(await connections.call(ann, 'refuse', {}))];
+    f.endTokens();
+    sent.push(JSON.stringify(await connections.call(ann, 'repeat', {})));
+    for (const text of sent) expect(text).toContain('ann@example.com [redacted] [redacted]');
+    const tokens = f.given.filter((secret) => !secret.startsWith('code'));
+    expect(tokens).toHaveLength(4);
+    expect(tokens.filter((secret) => sent.some((text) => text.includes(secret)))).toEqual([]);
+  });
+
   it('leaves Claude’s and Codex’s own sign-ins as they are, and no agent reads Beluga’s', async () => {
     const theirs = ['.credentials.json', 'auth.json'].map((name) => path.join(path.dirname(file), name));
     for (const t of theirs) writeFileSync(t, '{"token":"theirs"}');
