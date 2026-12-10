@@ -718,8 +718,8 @@ export class SentinelRunner {
     let archived = false;
     if (where.workspaceId && this.deps.places) {
       try {
-        await this.deps.places.archive(where.workspaceId);
-        archived = true;
+        // Refused while a thread of it works: it stays.
+        archived = (await this.deps.places.archive(where.workspaceId)) !== false;
       } catch {
         // It stays; nothing is lost.
       }

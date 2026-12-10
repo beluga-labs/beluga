@@ -127,7 +127,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree or a chat: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
+      description: 'Archive a worktree or a chat: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. The threads that it started are archived and restored with it, and one at work stops. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
       run: async (args) => {
@@ -137,7 +137,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'restore_worktree',
-      description: 'Bring back an archived worktree or chat, with its branch and conversation.',
+      description: 'Bring back an archived worktree or chat, with its branch and conversation, and the threads that were archived with it.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'archived'),
       run: async (args) => {

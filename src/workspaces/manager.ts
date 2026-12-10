@@ -611,7 +611,7 @@ export class WorkspaceManager {
           kind: isMain ? 'main' : 'worktree',
           createdAt: 0,
         };
-        workspaces.push({ ...record, branch: tree.branch ?? record.branch, base: record.base ?? base, projectId: id, external: !rec && !isMain, ...(isMain ? { askOnly: true } : {}) });
+        workspaces.push({ ...record, branch: tree.branch ?? record.branch, base: record.base ?? base, projectId: id, external: !rec && !isMain, ...(isMain ? { askOnly: true } : this.chatFolderOf(tree.path)) });
       }
       for (const rec of records) {
         // Chats in the main folder (every project chat, so far) are questions only: work happens in worktrees.
@@ -621,7 +621,7 @@ export class WorkspaceManager {
           const holds = at === 'holding';
           workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
-        else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false });
+        else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
       }
       await this.followPullHeads(root, workspaces);
       const withStatus = await Promise.all(
@@ -638,7 +638,7 @@ export class WorkspaceManager {
         const now = this.records.find((r) => r.id === w.id);
         if (!now || now === records.find((r) => r.id === w.id)) return w;
         const branch = w.kind === 'worktree' || w.kind === 'main' ? (trees.find((t) => real(t.path) === real(w.path))?.branch ?? now.branch) : now.branch;
-        return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
+        return { ...now, ...(branch ? { branch } : {}), base: now.base ?? base, projectId: id, external: false, ...(w.askOnly ? { askOnly: true } : {}), ...(w.inChat ? { inChat: w.inChat } : {}), ...(w.turnAt !== undefined ? { turnAt: w.turnAt } : {}), ...(w.status ? { status: w.status } : {}) };
       };
       const fork = this.forks.get(root);
       return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}) };
@@ -1077,6 +1077,14 @@ export class WorkspaceManager {
     }
   }
 
+  /** The chat whose own folder a worktree is in, by its real path (an agent ran `git worktree add` there). */
+  private chatFolderOf(dir: string): Pick<Workspace, 'inChat'> {
+    const base = real(this.chatsDir) + path.sep;
+    const at = real(dir);
+    const id = at.startsWith(base) ? at.slice(base.length).split(path.sep)[0] : undefined;
+    return id && this.records.some((r) => r.id === id && r.kind === 'chat') ? { inChat: id } : {};
+  }
+
   /** A conversation with Claude in the project's main folder, no worktree needed. */
   private get chatsDir(): string {
     return path.join(this.store.workspacesDir, '..', 'chats');
@@ -1378,7 +1386,8 @@ export class WorkspaceManager {
     rmSync(this.store.historyFile(id), { force: true });
     if (ws.kind === 'worktree' && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
     if (ws.archived) await dropArchive(ws.projectRoot, this.store.archivesDir, id).catch(() => undefined);
-    if (scratch) rmSync(ws.path, { recursive: true, force: true });
+    // A worktree made by hand in there that is still here has work of yours (the controller removed the others): it stays.
+    if (scratch) clearFolder(ws.path, this.projects.flatMap((p) => p.workspaces).filter((w) => w.inChat === id && !w.archived && existsSync(w.path)).map((w) => real(w.path)));
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
     else if (ws.kind === 'chat' && existsSync(ws.path)) await dropSent(ws.path, sentFolder(`ws:${ws.id}`, false)).catch(() => undefined);
     if (ours) {
@@ -1530,6 +1539,11 @@ export class WorkspaceManager {
   }
 
   /** A chat's thread record (core/threads), saved at once: a result must survive a restart. */
+  /** The chat whose archive took this one along (undefined: it stands on its own again). */
+  setArchivedWith(id: string, chat: string | undefined): void {
+    this.patchRecord(id, { archivedWith: chat });
+  }
+
   setThread(id: string, thread: ThreadRecord): void {
     this.require(id);
     this.patchRecord(id, { thread });
@@ -2162,8 +2176,16 @@ export function normalizeRemote(url: string): string {
 }
 
 function stripLive(ws: Workspace): WorkspaceRecord {
-  const { projectId: _p, external: _e, status: _s, askOnly: _a, turnAt: _t, ...record } = ws;
+  const { projectId: _p, external: _e, status: _s, askOnly: _a, turnAt: _t, inChat: _c, ...record } = ws;
   return record;
+}
+
+/** Delete what is in a folder, and the folder, but not the folders in `keep` (their real paths) nor the way down to them. */
+function clearFolder(dir: string, keep: readonly string[]): void {
+  const at = real(dir);
+  if (keep.includes(at)) return;
+  if (!keep.some((k) => k.startsWith(at + path.sep))) return rmSync(dir, { recursive: true, force: true });
+  for (const name of readdirSync(dir)) clearFolder(path.join(dir, name), keep);
 }
 
 const KIND_ORDER = { main: 0, worktree: 1, chat: 2 } as const;

@@ -5,6 +5,7 @@ import { categoryOf, settleRefusal, triageKey } from '@beluga/core/triage/model.
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { type ActionItem } from '../components/SpecMenu.js';
 import { toast, useBeluga } from '../lib/beluga.js';
+import { batchCalls } from '../lib/thread-family.js';
 import { openSheet } from '../lib/sheets.js';
 import { type PickedTriage, bulkTriage, chatBulkActions, chatCount, chatJoins, chatSelectionStore, joinValue, retainVisibleChats, visibleChatIds } from './chat-selection.js';
 import { laterTimes } from './row-triage-actions.js';
@@ -150,7 +151,9 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
         message: action.message,
         confirm: `${action.label} ${chatCount(count, 'Chat')}`,
         destructive: action.id === 'delete',
-        run: () => void run(action, (chat) => remove(action, chat)),
+        family: { ids: chats.map((chat) => chat.id), action: action.id },
+        // A picked thread under a picked chat goes with it.
+        run: () => void run(action, (chat) => remove(action, chat), chats.filter((chat) => batchCalls(client.store.getState(), chats.map((c) => c.id)).includes(chat.id))),
       }),
     }))];
   }, [client, store, visible]);

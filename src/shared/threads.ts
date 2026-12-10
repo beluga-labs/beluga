@@ -50,12 +50,25 @@ export interface ThreadRecord {
   readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
   /** Its owed turn stopped on your usage limit: Beluga's auto-continue sends it on at `at`. `summary`: the limit's words, the result if it does not. */
   readonly limit?: { readonly at: number; readonly summary: string };
-  /** A person archived or deleted the parent and kept this thread: it stands on its own, with parentTitle as words and no link. */
+  /**
+   * The parent went and this thread stayed (it could not go with it, or a person kept it, before
+   * threads followed their chat): it stands on its own, with parentTitle as words and no link.
+   */
   readonly parentGone?: true;
 }
 
-/** What archiving or deleting a chat does to its threads. `keep` is the default of every call. */
-export type ThreadChildren = 'with' | 'keep';
+/**
+ * What an archive or a delete says about the chat's threads, which always go with it (core/threads/family.ts).
+ * A statement, not a question: both screens use these words. `one`: one chat is picked.
+ */
+export function threadsGo(action: 'archive' | 'delete', family: { readonly count: number; readonly running: number }, one = true): readonly string[] {
+  if (!family.count) return [];
+  const it = one ? 'it' : 'them';
+  const many = family.count > 1;
+  const who = `${one ? 'Its' : 'Their'} ${many ? `${family.count} threads are` : 'thread is'}`;
+  const working = family.running ? [`${family.running} ${family.running === 1 ? 'is' : 'are'} working now and will stop.`] : [];
+  return action === 'archive' ? [`${who} archived with ${it}.`, ...working, `Restoring ${it} brings ${many ? 'them' : 'it'} back too.`] : [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
+}
 
 export interface ThreadLimits {
   /** How deep a tree goes. */

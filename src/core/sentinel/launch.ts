@@ -188,7 +188,7 @@ function places(session: Session): SentinelPlaces | undefined {
     putAway: async (channel) => {
       if (channel.startsWith('ws:')) {
         const ws = ctl.manager.find(channel.slice(3));
-        if (ws && !ws.archived && ws.kind === 'chat') await ctl.archive(ws.id, false, { quiet: true });
+        if (ws && !ws.archived && ws.kind === 'chat') await ctl.archive(ws.id, false, { quiet: true, auto: true });
         return;
       }
       const mac = assistantOf(session);
@@ -213,7 +213,7 @@ function places(session: Session): SentinelPlaces | undefined {
       const s = await status(ws.path, ws.base).catch(() => undefined);
       return s ? s.ahead > 0 || s.changed > 0 : undefined;
     },
-    archive: (workspaceId) => ctl.archive(workspaceId, false, { quiet: true }),
+    archive: (workspaceId) => ctl.archive(workspaceId, false, { quiet: true, auto: true }),
     // A run's own chat or worktree (no one else's conversation): set outright, no handoff note.
     setAgent: (workspaceId, agent, effort) => {
       if (!ctl.manager.find(workspaceId)) return;

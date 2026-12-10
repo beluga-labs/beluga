@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ASK_ONLY_REASON, DENY_REASON, decideTool, denyReason } from '../src/agent/policy.js';
 import { buildAskOnlyAppend } from '../src/agent/prompt.js';
+import { runInstructions } from '../src/agent/run-instructions.js';
 import { isReadOnlyCommand } from '../src/agent/read-only.js';
 import { carrySession } from '../src/agent/session-carry.js';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
@@ -135,6 +136,20 @@ describe('the system prompt for a main folder', () => {
   it('with the board, says tasks are changed right here, not in a worktree (BLG-626)', () => {
     expect(buildAskOnlyAppend('api', true, true)).toMatch(/task board is not in this folder.*\n.*never needs a worktree/);
     expect(buildAskOnlyAppend('api', true)).not.toContain('mcp__beluga_board__');
+  });
+
+  it('with the thread tools, a thread does the change, and the chat moves only when the user wants that', () => {
+    const text = buildAskOnlyAppend('api', true, false, true);
+    expect(text.indexOf('thread_start')).toBeGreaterThan(0);
+    expect(text.indexOf('thread_start')).toBeLessThan(text.indexOf('continue_in_worktree'));
+    expect(text).not.toContain('continue_in_worktree right away');
+  });
+
+  it('a run is told of threads only when it has the tools, and a read-only thread is not', () => {
+    const run = (over: object) => runInstructions({ prompt: 'x', requesterName: 'K', context: [], ...over } as never, 'K');
+    expect(run({})).not.toContain('thread_start');
+    expect(run({ threadTools: {} })).toContain('git worktree add');
+    expect(run({ threadTools: {}, place: { cwd: '/r', askOnly: { project: 'api', stays: true } } })).not.toContain('git worktree add');
   });
 
   it('board tools stay allowed in a main folder (they change no file there)', () => {

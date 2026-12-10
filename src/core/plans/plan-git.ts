@@ -87,7 +87,7 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
     inMain: (projectId, branch) => m.inDefaultBranch(projectId, branch),
     retire: async (projectId, workspaceId, branch, into) => {
       const ws = workspaceId ? m.find(workspaceId) : undefined;
-      if (ws && !ws.archived) await controller.archive(ws.id, false, { quiet: true });
+      if (ws && !ws.archived) await controller.archive(ws.id, false, { quiet: true, auto: true });
       // Never -D: a branch with work not in the plan's branch stays.
       if (branch) await m.dropBranch(projectId, branch, into).catch(() => undefined);
     },

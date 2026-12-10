@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import type { ThreadRecord } from '../src/shared/threads.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Workspace } from '../src/workspaces/types.js';
+import { waitFor } from './helpers.js';
 
 const sh = (cwd: string, ...args: string[]): void => void execFileSync('git', args, { cwd, stdio: 'pipe' });
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 80));
@@ -62,130 +63,245 @@ async function family() {
 
 const now = (id: string): Workspace | undefined => manager.find(id);
 
-describe('keep (every call’s default)', () => {
-  it('archive: each direct thread stands on its own; a grandchild keeps its parent and root', async () => {
-    const f = await family();
-    expect(await ctl.archive(f.parent.id)).toBe(true);
-    for (const c of [f.child, f.other]) {
-      expect(now(c.id)!.archived).toBeFalsy();
-      expect(now(c.id)!.thread).toMatchObject({ parentGone: true, parentTitle: 'Parent', root: f.root, parent: f.root });
+describe('archiving a chat', () => {
+  it('its threads go first, deepest first, and each link stays: on a quiet call too', async () => {
+    for (const quiet of [false, true]) {
+      const f = await family();
+      const order: string[] = [];
+      const real = manager.archive.bind(manager);
+      const spy = vi.spyOn(manager, 'archive').mockImplementation((id, phase) => (order.push(id), real(id, phase)));
+      expect(await ctl.archive(f.parent.id, false, { quiet })).toBe(true);
+      spy.mockRestore();
+      expect(order).toHaveLength(4);
+      expect(order.indexOf(f.grand.id)).toBeLessThan(order.indexOf(f.child.id));
+      expect(order.at(-1)).toBe(f.parent.id);
+      for (const c of [f.child, f.other, f.grand]) {
+        expect(now(c.id)).toMatchObject({ archived: true, archivedWith: f.parent.id });
+        expect(now(c.id)!.thread!.parentGone).toBeUndefined();
+      }
+      if (!quiet) expect(toasts.at(-1)).toContain('3 threads');
     }
-    expect(now(f.grand.id)!.archived).toBeFalsy();
-    expect(now(f.grand.id)!.thread).toMatchObject({ parent: `ws:${f.child.id}`, root: f.root, depth: 2 });
-    expect(now(f.grand.id)!.thread!.parentGone).toBeUndefined();
   });
 
-  it('delete: the same, and the parent is gone', async () => {
+  it('leaves the sidebar as one: no thread shows alone while the rest go', async () => {
     const f = await family();
-    await ctl.remove(f.parent.id, { children: 'keep' });
-    expect(now(f.parent.id)).toBeUndefined();
-    expect(now(f.child.id)!.thread).toMatchObject({ parentGone: true, parentTitle: 'Parent', root: f.root });
-    expect(now(f.grand.id)!.thread!.parentGone).toBeUndefined();
+    const shown: string[][] = [];
+    store.subscribe(() => void shown.push(store.getState().projects.flatMap((p) => p.workspaces.filter((w) => !w.archived && w.kind !== 'main').map((w) => w.id))));
+    await ctl.archive(f.parent.id);
+    const gone = shown.slice(shown.findIndex((ids) => !ids.includes(f.parent.id)));
+    expect(gone.flat()).toEqual([]);
   });
 
-  it('the parent’s last name is the one a kept thread keeps', async () => {
+  it('a thread that cannot go stays, on its own and with its last parent title, and the rest go on', async () => {
     const f = await family();
-    manager.setThread(f.child.id, { ...now(f.child.id)!.thread!, parentTitle: 'Old name' });
-    await ctl.remove(f.parent.id);
-    expect(now(f.child.id)!.thread!.parentTitle).toBe('Parent');
+    const real = manager.archive.bind(manager);
+    vi.spyOn(manager, 'archive').mockImplementation((id, phase) => (id === f.other.id ? Promise.reject(new Error('locked')) : real(id, phase)));
+    expect(await ctl.archive(f.parent.id)).toBe(true);
+    expect(now(f.child.id)!.archived).toBe(true);
+    expect(now(f.other.id)!.archived).toBeFalsy();
+    expect(now(f.other.id)!.thread).toMatchObject({ parentGone: true, parentTitle: 'Parent' });
   });
 
-  it('a default call changes nothing for records with no thread', async () => {
-    const parent = await chat('Plain');
-    const bystander = await chat('Bystander');
-    const before = now(bystander.id);
-    expect(await ctl.archive(parent.id)).toBe(true);
-    await ctl.remove(parent.id);
-    expect(now(bystander.id)).toEqual(before);
-    expect(toasts.at(-1)).toBe('Deleted.');
-  });
-
-  it('a quiet call (a plan, a sentinel) keeps the threads too', async () => {
+  it('a thread kept on its own before stays, with the threads under it', async () => {
     const f = await family();
-    expect(await ctl.archive(f.parent.id, false, { quiet: true })).toBe(true);
+    manager.setThread(f.child.id, { ...now(f.child.id)!.thread!, parentGone: true });
+    expect(await ctl.archive(f.parent.id)).toBe(true);
     expect(now(f.child.id)!.archived).toBeFalsy();
-    await ctl.remove(f.parent.id, { quiet: true });
-    expect(now(f.child.id)).toBeDefined();
+    expect(now(f.grand.id)!.archived).toBeFalsy();
+    expect(now(f.other.id)!.archived).toBe(true);
+  });
+
+  it('when the chat itself cannot go, the threads that went come back', async () => {
+    const f = await family();
+    const real = manager.archive.bind(manager);
+    vi.spyOn(manager, 'archive').mockImplementation((id, phase) => (id === f.parent.id ? Promise.reject(new Error('locked')) : real(id, phase)));
+    expect(await ctl.archive(f.parent.id)).toBe(false);
+    for (const c of [f.child, f.other, f.grand]) {
+      expect(now(c.id)!.archived).toBeFalsy();
+      expect(now(c.id)!.archivedWith).toBeUndefined();
+    }
+  });
+
+  it('by itself (`auto`), never while a thread works or needs you', async () => {
+    const f = await family();
+    store.dispatch({ type: 'question_add', question: { qid: 'q', channel: `ws:${f.grand.id}`, question: { kind: 'choice' } } as never });
+    expect(await ctl.archive(f.parent.id, false, { quiet: true, auto: true })).toBe(false);
+    expect(now(f.parent.id)!.archived).toBeFalsy();
+    store.dispatch({ type: 'question_remove', qid: 'q' });
+    expect(await ctl.archive(f.parent.id, false, { quiet: true, auto: true })).toBe(true);
+    expect(now(f.grand.id)!.archived).toBe(true);
+  });
+
+  it('a thread’s worktree in another project keeps its uncommitted work and its branch', async () => {
+    const parent = await ctl.newChat('chats', 'Plain', undefined, { quiet: true });
+    const kid = (await ctl.newWorktree(projectId, 'fix', { quiet: true, thread: record(`ws:${parent!.id}`, 'Plain', `ws:${parent!.id}`, 1) }))!;
+    writeFileSync(path.join(kid.path, 'new.txt'), 'mine\n');
+    expect(await ctl.archive(parent!.id)).toBe(true);
+    expect(existsSync(kid.path)).toBe(false);
+    expect(now(kid.id)!.archived).toBe(true);
+    await ctl.restore(parent!.id);
+    expect(now(kid.id)!.archived).toBeFalsy();
+    expect(readFileSync(path.join(kid.path, 'new.txt'), 'utf8')).toBe('mine\n');
+    expect(now(kid.id)!.branch).toBe(kid.branch);
   });
 });
 
-describe('with', () => {
-  it('archive: every thread goes first, depth first, and each link stays', async () => {
+describe('restoring a chat', () => {
+  it('brings back the threads that went with it, not those archived before', async () => {
     const f = await family();
-    const order: string[] = [];
-    const real = manager.archive.bind(manager);
-    vi.spyOn(manager, 'archive').mockImplementation((id, phase) => (order.push(id), real(id, phase)));
-    expect(await ctl.archive(f.parent.id, false, { children: 'with' })).toBe(true);
-    expect(order).toHaveLength(4);
-    expect(order.indexOf(f.grand.id)).toBeLessThan(order.indexOf(f.child.id));
-    expect(order.at(-1)).toBe(f.parent.id);
-    for (const c of [f.child, f.other, f.grand]) {
-      expect(now(c.id)!.archived).toBe(true);
-      expect(now(c.id)!.thread!.parentGone).toBeUndefined();
-    }
-    expect(toasts.at(-1)).toContain('Also archived 3 threads.');
+    await ctl.archive(f.other.id);
+    await ctl.archive(f.parent.id);
+    await ctl.restore(f.parent.id);
+    for (const c of [f.parent, f.child, f.grand]) expect(now(c.id)!.archived).toBeFalsy();
+    expect(now(f.other.id)!.archived).toBe(true);
+    // Archived again, and the mark from the first time means nothing now.
+    expect(now(f.child.id)!.archivedWith).toBeUndefined();
   });
 
-  it('delete: every thread goes, depth first', async () => {
+  it('a thread brought back on its own brings the ones under it, and the chat brings the rest later', async () => {
     const f = await family();
+    await ctl.archive(f.parent.id);
+    await ctl.restore(f.child.id);
+    expect(now(f.child.id)!.archived).toBeFalsy();
+    expect(now(f.grand.id)!.archived).toBeFalsy();
+    expect(now(f.other.id)!.archived).toBe(true);
+    await ctl.restore(f.parent.id);
+    expect(now(f.other.id)!.archived).toBeFalsy();
+  });
+
+  it('a thread kept beside an archived chat links to it again', async () => {
+    const f = await family();
+    manager.setThread(f.child.id, { ...now(f.child.id)!.thread!, parentGone: true });
+    await ctl.archive(f.parent.id);
+    await ctl.restore(f.parent.id);
+    expect(now(f.child.id)!.thread!.parentGone).toBeUndefined();
+  });
+});
+
+describe('deleting a chat', () => {
+  it('its threads go, deepest first, archived ones too', async () => {
+    const f = await family();
+    await ctl.archive(f.other.id);
     const order: string[] = [];
     const real = manager.remove.bind(manager);
     vi.spyOn(manager, 'remove').mockImplementation((id) => (order.push(id), real(id)));
-    await ctl.remove(f.parent.id, { children: 'with' });
+    await ctl.remove(f.parent.id);
     expect(order).toHaveLength(4);
     expect(order.indexOf(f.grand.id)).toBeLessThan(order.indexOf(f.child.id));
     expect(order.at(-1)).toBe(f.parent.id);
     for (const c of [f.parent, f.child, f.other, f.grand]) expect(now(c.id)).toBeUndefined();
-    expect(toasts.at(-1)).toContain('Also deleted 3 threads.');
+    expect(toasts.at(-1)).toContain('3 threads');
   });
 
-  it('a thread that was archived already stays as it is, and a delete takes it too', async () => {
+  it('when the chat itself cannot go, what is still here keeps its link', async () => {
     const f = await family();
-    await ctl.archive(f.other.id);
-    toasts.length = 0;
-    expect(await ctl.archive(f.parent.id, false, { children: 'with' })).toBe(true);
-    expect(toasts.filter((t) => /Couldn/.test(t))).toEqual([]);
-    expect(toasts.at(-1)).toContain('Also archived 2 threads.');
-    await ctl.remove(f.parent.id, { children: 'with' });
-    expect(now(f.other.id)).toBeUndefined();
-  });
-
-  it('a thread that cannot go stays, on its own, and the rest go on', async () => {
-    const f = await family();
-    const real = manager.archive.bind(manager);
-    vi.spyOn(manager, 'archive').mockImplementation((id, phase) => (id === f.other.id ? Promise.reject(new Error('locked')) : real(id, phase)));
-    expect(await ctl.archive(f.parent.id, false, { children: 'with' })).toBe(true);
-    expect(now(f.child.id)!.archived).toBe(true);
-    expect(now(f.other.id)!.archived).toBeFalsy();
-    expect(now(f.other.id)!.thread!.parentGone).toBe(true);
-  });
-
-  it('when the parent itself fails, what is still here keeps its link', async () => {
-    const f = await family();
-    vi.spyOn(manager, 'remove').mockRejectedValueOnce(new Error('locked'));
+    vi.spyOn(manager, 'remove').mockRejectedValue(new Error('locked'));
     await ctl.remove(f.parent.id);
     expect(now(f.parent.id)).toBeDefined();
     expect(now(f.child.id)!.thread!.parentGone).toBeUndefined();
   });
+
+  it('changes nothing for a chat with no thread', async () => {
+    const parent = await chat('Plain');
+    const bystander = await chat('Bystander');
+    const before = now(bystander.id);
+    await ctl.remove(parent.id);
+    expect(now(bystander.id)).toEqual(before);
+    expect(toasts.at(-1)).toBe('Deleted.');
+  });
 });
 
-describe('restoring an archived parent', () => {
-  it('its archived threads link to it again', async () => {
-    const f = await family();
-    await ctl.archive(f.parent.id, false, { children: 'with' });
-    await ctl.restore(f.parent.id);
-    expect(now(f.parent.id)!.archived).toBeFalsy();
-    expect(now(f.child.id)!.archived).toBe(true);
-    expect(now(f.child.id)!.thread).toMatchObject({ parent: f.root });
-    expect(now(f.child.id)!.thread!.parentGone).toBeUndefined();
+describe('worktrees made by hand in a chat’s folder', () => {
+  let plain: Workspace;
+  let repo: string;
+  const make = (name: string): string => {
+    const dir = path.join(plain.path, '.beluga', 'scratch', name);
+    sh(repo, 'worktree', 'add', '-b', name, dir);
+    return dir;
+  };
+  const listed = (dir: string): Workspace | undefined => manager.list.flatMap((p) => p.workspaces).find((w) => w.path === dir && !w.archived);
+  const branches = (): string => execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: repo, encoding: 'utf8' });
+
+  beforeEach(async () => {
+    plain = (await ctl.newChat('chats', 'Plain', undefined, { quiet: true }))!;
+    repo = manager.list.find((p) => p.root)!.root;
   });
 
-  it('a thread kept beside it links to it again too', async () => {
-    const f = await family();
-    await ctl.archive(f.parent.id);
-    expect(now(f.child.id)!.thread!.parentGone).toBe(true);
-    await ctl.restore(f.parent.id);
-    expect(now(f.child.id)!.thread!.parentGone).toBeUndefined();
+  it('belong to the chat; one elsewhere does not', async () => {
+    const outside = path.join(path.dirname(repo), '..', 'elsewhere');
+    sh(repo, 'worktree', 'add', '-b', 'elsewhere', outside);
+    const dir = make('hand');
+    await ctl.refresh();
+    expect(listed(dir)).toMatchObject({ external: true, inChat: plain.id });
+    expect(listed(realpathSync(outside))!.inChat).toBeUndefined();
+    await ctl.archive(plain.id);
+    expect(existsSync(outside)).toBe(true);
+  });
+
+  it('go with it, branch kept; one with uncommitted changes stays, with a word about it', async () => {
+    const clean = make('clean');
+    const dirty = make('dirty');
+    writeFileSync(path.join(dirty, 'new.txt'), 'mine\n');
+    await ctl.refresh();
+    expect(await ctl.archive(plain.id, false, { quiet: true })).toBe(true);
+    expect(existsSync(clean)).toBe(false);
+    expect(readFileSync(path.join(dirty, 'new.txt'), 'utf8')).toBe('mine\n');
+    expect(branches()).toContain('clean');
+    expect(toasts.join(' ')).toContain('dirty');
+  });
+
+  it.skipIf(process.platform === 'win32')('one where a process works stays', async () => {
+    const dir = make('served');
+    await ctl.refresh();
+    const proc = spawn(process.execPath, ['-e', 'process.stdout.write("up"); setInterval(() => {}, 1000)'], { cwd: dir });
+    await new Promise((r) => proc.stdout.once('data', r));
+    try {
+      await ctl.archive(plain.id);
+      expect(existsSync(dir)).toBe(true);
+    } finally {
+      const closed = new Promise((r) => proc.once('close', r));
+      proc.kill('SIGKILL');
+      await closed;
+    }
+  });
+
+  it('a clean one that holds a worktree with changes stays too', async () => {
+    writeFileSync(path.join(repo, '.git', 'info', 'exclude'), 'inner\n');
+    const outer = make('outer');
+    const inner = path.join(outer, 'inner');
+    sh(repo, 'worktree', 'add', '-b', 'inner', inner);
+    writeFileSync(path.join(inner, 'new.txt'), 'mine\n');
+    await ctl.refresh();
+    await ctl.archive(plain.id);
+    expect(existsSync(path.join(inner, 'new.txt'))).toBe(true);
+  });
+
+  it('deleting the chat clears its folder around one with uncommitted changes, which is then on its own', async () => {
+    const clean = make('clean');
+    const dirty = make('dirty');
+    writeFileSync(path.join(dirty, 'new.txt'), 'mine\n');
+    writeFileSync(path.join(plain.path, 'note.txt'), 'x');
+    await ctl.refresh();
+    await ctl.remove(plain.id);
+    expect(existsSync(clean)).toBe(false);
+    expect(existsSync(path.join(plain.path, 'note.txt'))).toBe(false);
+    expect(readFileSync(path.join(dirty, 'new.txt'), 'utf8')).toBe('mine\n');
+    await ctl.refresh();
+    expect(listed(dirty)!.inChat).toBeUndefined();
+  });
+
+  it('one with a conversation in Beluga is archived with the chat, work and all, and comes back with it', async () => {
+    const dir = make('talked');
+    await ctl.refresh();
+    const id = listed(dir)!.id;
+    manager.setModel(id, 'opus');
+    await ctl.refresh();
+    expect(listed(dir)).toMatchObject({ external: false, inChat: plain.id });
+    writeFileSync(path.join(dir, 'new.txt'), 'mine\n');
+    await ctl.archive(plain.id);
+    expect(existsSync(dir)).toBe(false);
+    await ctl.restore(plain.id);
+    expect(readFileSync(path.join(dir, 'new.txt'), 'utf8')).toBe('mine\n');
   });
 });
 
@@ -222,8 +338,9 @@ describe('a kept thread, on the real records', () => {
     const parent = await chat('Parent');
     const started = await threads.forRun(`ws:${parent.id}`)!.start({ task: 'work', title: 'Kept', where: 'read' });
     const kept = /thread "([^"]+)"/.exec(started)![1]!;
+    manager.setThread(kept, { ...now(kept)!.thread!, parentGone: true });
     await ctl.remove(parent.id);
-    expect(now(kept)!.thread!.parentGone).toBe(true);
+    expect(now(kept)).toBeDefined();
 
     finish(`ws:${kept}`, asks[0]!.id);
     await settle();
@@ -238,80 +355,44 @@ describe('a kept thread, on the real records', () => {
     threads.stop();
   });
 
-  it('with: a thread’s last turn does not wake the parent that is going, and a restore brings it', async () => {
+  it('a thread’s last turn never wakes a chat that goes; after a restore the chat hears what finished before, not that the archive stopped it', async () => {
     const wakes: string[] = [];
     const asks: Array<{ channel: string; id: string }> = [];
     const threads = service(wakes, asks, []);
     const parent = await chat('Parent');
-    const started = await threads.forRun(`ws:${parent.id}`)!.start({ task: 'work', title: 'Child', where: 'read' });
-    const id = /thread "([^"]+)"/.exec(started)![1]!;
+    const start = async (title: string): Promise<string> => /thread "([^"]+)"/.exec(await threads.forRun(`ws:${parent.id}`)!.start({ task: 'work', title, where: 'read' }))![1]!;
+    const works = await start('Works');
+    const ended = await start('Ended');
     const real = manager.archive.bind(manager);
     vi.spyOn(manager, 'archive').mockImplementation(async (a, phase) => {
-      // The child's turn ends while the family is going.
-      if (a === id) finish(`ws:${id}`, asks[0]!.id, 'error', 'Stopped: its worktree was archived');
-      await settle();
+      // Their turns end while the family is going.
+      if (a === works) finish(`ws:${works}`, asks[0]!.id, 'error', 'Stopped: its worktree was archived');
       return real(a, phase);
     });
-    await ctl.archive(parent.id, false, { children: 'with' });
-    await settle();
+    await ctl.archive(parent.id);
     expect(wakes).toEqual([]);
-    expect(now(id)!.thread!.outcome?.delivered).toBe(false);
+    expect(now(works)!.thread!.outcome).toMatchObject({ state: 'stopped', delivered: true });
+    manager.setThread(ended, { ...now(ended)!.thread!, owed: [], outcome: { state: 'done', summary: 's', at: 1, delivered: false } });
     await ctl.restore(parent.id);
-    await settle();
+    expect(now(works)!.archived).toBeFalsy();
+    threads.recover();
+    await waitFor(() => wakes.length > 0);
     expect(wakes).toEqual([`ws:${parent.id}`]);
     threads.stop();
   });
 });
 
-describe('a batch in the Worktrees view', () => {
-  const picked = (ids: readonly string[], children?: 'with' | 'keep') => batchCalls({ projects: manager.list as never }, ids, children);
-  const noneFailed = (): void => expect(toasts.filter((t) => /Couldn/.test(t))).toEqual([]);
-
-  it('with: a parent and its child make one call for the child, and no call fails', async () => {
-    const f = await family();
-    const calls = picked([f.child.id, f.parent.id], 'with');
-    expect(calls).toEqual([f.parent.id]);
-    const spy = vi.spyOn(manager, 'archive');
-    expect(await Promise.all(calls.map((id) => ctl.archive(id, false, { children: 'with' })))).toEqual([true]);
-    expect(spy.mock.calls.filter(([id]) => id === f.child.id)).toHaveLength(1);
-    noneFailed();
-    expect(now(f.child.id)!.archived).toBe(true);
-    expect(now(f.grand.id)!.archived).toBe(true);
-  });
-
-  it('with, delete: the same, in parallel with a row of its own', async () => {
+describe('picked rows', () => {
+  it('a row under another picked one gets no call of its own', async () => {
     const f = await family();
     const alone = await chat('Alone');
-    const calls = picked([f.grand.id, f.parent.id, alone.id], 'with');
-    expect(calls).toEqual([f.parent.id, alone.id]);
-    const spy = vi.spyOn(manager, 'remove');
-    await Promise.all(calls.map((id) => ctl.remove(id, { children: 'with' })));
-    expect(spy.mock.calls.filter(([id]) => id === f.grand.id)).toHaveLength(1);
-    noneFailed();
+    const picked = (ids: readonly string[]) => batchCalls({ projects: manager.list }, ids);
+    expect(picked([f.child.id, f.parent.id])).toEqual([f.parent.id]);
+    expect(picked([f.parent.id, f.grand.id, alone.id])).toEqual([f.parent.id, alone.id]);
+    expect(picked([f.child.id, f.grand.id, f.other.id])).toEqual([f.child.id, f.other.id]);
+    await Promise.all(picked([f.grand.id, f.parent.id, alone.id]).map((id) => ctl.remove(id)));
+    expect(toasts.filter((t) => /Couldn/.test(t))).toEqual([]);
     for (const c of [f.parent, f.child, f.other, f.grand, alone]) expect(now(c.id)).toBeUndefined();
-  });
-
-  it('a row under a picked row’s picked row is covered, also with the middle one not picked', async () => {
-    const f = await family();
-    expect(picked([f.parent.id, f.grand.id], 'with')).toEqual([f.parent.id]);
-    expect(picked([f.child.id, f.grand.id, f.other.id], 'with')).toEqual([f.child.id, f.other.id]);
-  });
-
-  it('keep: a picked child stays picked, the parent keeps the rest, and no call fails', async () => {
-    const f = await family();
-    const calls = picked([f.parent.id, f.child.id], 'keep');
-    expect(calls).toEqual([f.parent.id, f.child.id]);
-    await Promise.all(calls.map((id) => ctl.remove(id, { children: 'keep' })));
-    noneFailed();
-    expect(now(f.parent.id)).toBeUndefined();
-    expect(now(f.child.id)).toBeUndefined();
-    expect(now(f.other.id)!.thread!.parentGone).toBe(true);
-    expect(now(f.grand.id)!.thread!.parentGone).toBe(true);
-  });
-
-  it('with no question asked, each row is its own call', async () => {
-    const f = await family();
-    expect(picked([f.parent.id, f.child.id])).toEqual([f.parent.id, f.child.id]);
   });
 });
 
@@ -324,18 +405,18 @@ describe('what the dialog counts', () => {
   });
 
   it('the whole tree, with those working now; an archive leaves out the archived', () => {
-    expect(threadFamily(state(), 'a', 'delete')).toEqual({ count: 3, running: 0 });
-    expect(threadFamily(state(), 'a', 'archive')).toEqual({ count: 2, running: 0 });
-    expect(threadFamily(state([{ type: 'agent', owner: 'me', status: 'started', channel: 'ws:c' }]), 'a', 'archive')).toEqual({ count: 2, running: 1 });
+    expect(threadFamily(state(), 'a', 'delete')).toMatchObject({ count: 3, running: 0 });
+    expect(threadFamily(state(), 'a', 'archive')).toMatchObject({ count: 2, running: 0 });
+    expect(threadFamily(state([{ type: 'agent', owner: 'me', status: 'started', channel: 'ws:c' }]), 'a', 'archive')).toMatchObject({ count: 2, running: 1 });
   });
 
-  it('picked rows: every tree, each thread once, and a picked thread is not asked about', () => {
-    expect(threadFamily(state(), ['a', 'b'], 'delete')).toEqual({ count: 2, running: 0 });
-    expect(threadFamily(state(), ['b', 'a', 'c', 'd'], 'delete')).toEqual({ count: 0, running: 0 });
-    expect(threadFamily(state(), ['b', 'z'], 'archive')).toEqual({ count: 1, running: 0 });
+  it('picked rows: every tree, each thread once, and a picked thread is not counted', () => {
+    expect(threadFamily(state(), ['a', 'b'], 'delete')).toMatchObject({ count: 2, running: 0 });
+    expect(threadFamily(state(), ['b', 'a', 'c', 'd'], 'delete')).toMatchObject({ count: 0, running: 0 });
+    expect(threadFamily(state(), ['b', 'z'], 'archive')).toMatchObject({ count: 1, running: 0 });
   });
 
-  it('a chat with no threads has nothing to ask', () => {
-    expect(threadFamily(state(), 'z', 'archive')).toEqual({ count: 0, running: 0 });
+  it('a chat with no threads has nothing to say', () => {
+    expect(threadFamily(state(), 'z', 'archive')).toMatchObject({ count: 0, running: 0 });
   });
 });

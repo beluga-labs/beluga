@@ -133,7 +133,7 @@ export const CONTINUE_TOOL = 'mcp__beluga__continue_in_worktree';
 export function continueInWorktreeToolDef(move: (task: string) => Promise<string>) {
   return tool(
     'continue_in_worktree',
-    "You're in the project's read-only main folder. Call this as soon as the request needs any change: Beluga turns this chat into a new worktree from the latest origin (same conversation, its own folder) and you continue the task there. Then end your turn with one short line.",
+    'Move this chat from the read-only main folder of its project to a new worktree. Beluga makes the worktree from the latest origin. The conversation stays the same, and you continue the task there. If you have thread_start, start a thread for a change, and call this only when the user wants this conversation itself to move. If you do not have thread_start, call this as soon as the request needs a change. After this call, end your turn with one short line.',
     { task: z.string().min(1).max(8000).describe('The change to make, as a complete instruction (it starts the work in the new worktree)') },
     (a) => guarded(() => move(a.task)),
   );

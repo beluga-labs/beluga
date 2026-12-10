@@ -36,7 +36,7 @@ export interface DemoWorld {
   needs: NeedsYou[];
   convs: Map<string, ConvView>;
   /** What a real Mac adds to Work's rows (1.47): each chat's mark, and the chat a child sits under. */
-  threadRows: Readonly<Record<string, Partial<Pick<ConvSummary, 'harness' | 'parent'>>>>;
+  threadRows: Readonly<Record<string, Pick<ConvSummary, 'harness'>>>;
   projects: { id: string; name: string; convs: string[] }[];
   files: Map<string, DemoFile>;
   plans: PlanView[];
@@ -488,7 +488,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
     ],
   };
 
-  // ---- child threads of the onboarding work (1.47): one still at work with its own child, one done.
+  // ---- child threads of the onboarding work (1.47): one still at work with its own child, one done. Only its Threads sheet lists them.
   const child = (topic: Topic, title: string, working: boolean, text: string, threadFamily: ConvView['threadFamily']): ConvView => ({
     topic,
     title,
@@ -513,9 +513,6 @@ export function makeWorld(now = Date.now()): DemoWorld {
   ];
   const threadRows: DemoWorld['threadRows'] = {
     'conv:beluga.onboarding': { harness: { runtime: 'claude', label: 'Claude Code' } },
-    'conv:beluga.pair-android': { harness: { runtime: 'codex', label: 'Codex' }, parent: 'conv:beluga.onboarding' },
-    'conv:beluga.pair-fonts': { harness: { runtime: 'claude', label: 'Claude Code' }, parent: 'conv:beluga.pair-android' },
-    'conv:beluga.pair-e2e': { harness: { runtime: 'claude', label: 'Claude Code' }, parent: 'conv:beluga.onboarding' },
     'conv:beluga.push': { harness: { runtime: 'opencode', label: 'OpenCode' } },
   };
   const convs = new Map<string, ConvView>([...threads, onboarding, push, radar, flaky, dashboardConv(now), loginBug, widgetPlanning, assistant, forecast, sentinelChat].map((c) => [c.topic, c]));
@@ -827,7 +824,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
     convs,
     threadRows,
     projects: [
-      { id: 'beluga', name: 'beluga', convs: ['conv:beluga.onboarding', 'conv:beluga.pair-android', 'conv:beluga.pair-fonts', 'conv:beluga.pair-e2e', 'conv:beluga.push'] },
+      { id: 'beluga', name: 'beluga', convs: ['conv:beluga.onboarding', 'conv:beluga.push'] },
       { id: 'pixel-weather', name: 'pixel-weather', convs: ['conv:ws:wt-login-bug', 'conv:weather.widget', 'conv:weather.radar', 'conv:weather.ci'] },
       { id: 'shop', name: 'shop', convs: ['conv:shop.forecast', 'conv:shop.dashboard'] },
       { id: 'asked', name: 'Asked of friends', convs: [] },

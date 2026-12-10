@@ -9,7 +9,7 @@ import { Alert, Checkbox } from '../../components/Alert.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import type { NativeMenuProps } from './index.js';
 import { count, usePick } from './pick.js';
-import { useThreadsChoice } from './ThreadsChoice.js';
+import { DELETE_CHECK_MS, useFamilyNotice } from './FamilyNotice.js';
 import { WhatCloses, useLeavePreview } from './WhatCloses.js';
 import s from './menus.module.css';
 
@@ -58,9 +58,6 @@ function useArchivePlan(id: string, worktree: boolean): ArchivePreview | undefin
   return plan;
 }
 
-/** How long Delete waits on the unpushed-commits check before letting you choose anyway: a busy Beluga can answer very late. */
-export const DELETE_CHECK_MS = 10_000;
-
 /**
  * What deleting a worktree would lose that archiving keeps: `null` once asked and there's nothing,
  * undefined while asking, `'late'` when no answer came within DELETE_CHECK_MS (an answer after that
@@ -92,10 +89,10 @@ function useDeletePlan(id: string, worktree: boolean): DeletePlan | null | undef
  */
 export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const api = useApi();
-  const threads = useThreadsChoice(menu.id, menu.action);
-  const pick = usePick(threads.children ? { ...menu, children: threads.children } : menu);
+  const family = useFamilyNotice(menu.id, menu.action);
+  const pick = usePick(menu);
   // Archive Instead picks from the archive menu: the delete menu has no archive options, so picking there did nothing.
-  const pickArchive = usePick({ kind: 'confirm', action: 'archive', id: menu.id, ...(threads.children ? { children: threads.children } : {}) });
+  const pickArchive = usePick({ kind: 'confirm', action: 'archive', id: menu.id });
   const ws = useApp((st) => findWorkspace(st.projects, menu.id));
   const env = useApp((st) => st.envChanges[menu.id] ?? NO_ENV);
   // Variables set for this worktree alone (BLG-924): carried to the project unless you untick it.
@@ -122,10 +119,10 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const remove = (): void => go(withEnv ? `confirm-delete-env${all}` : 'confirm-delete');
   useEffect(() => {
     // Nothing would be lost: delete now. Commits would be lost: the warning shows instead. Not known in time: you choose again.
-    if (!deleteAsked || lose === undefined) return;
-    if (lose === null) remove();
+    if (!deleteAsked || lose === undefined || !family.checked) return;
+    if (lose === null && !family.loses) remove();
     else setDeleteAsked(false);
-  }, [deleteAsked, lose]);
+  }, [deleteAsked, lose, family.checked, family.loses]);
   if (!ws) return null;
   // A worktree's lists what closes with it: wide, so its rows and commands read on one line.
   const wide = ws.kind === 'worktree';
@@ -150,10 +147,10 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       </>
     ) : null;
   const boxes =
-    closes || envBox || threads.box ? (
+    closes || envBox || family.box ? (
       <>
+        {family.box}
         {closes}
-        {threads.box}
         {envBox}
       </>
     ) : null;
@@ -163,7 +160,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
     const worktree = ws.kind === 'worktree' && !ws.external;
     // Delete never waits to be pressed: pressed while it's still known whether unpushed commits would go
     // with it (BLG-946), it deletes once that's known to be nothing, or shows the warning.
-    const asking = lose === undefined;
+    const asking = lose === undefined || !family.checked;
     const waiting = asking && deleteAsked;
     // No answer in time: Delete is yours to choose, with Archive (which keeps everything) beside it.
     const late = lose === 'late';
@@ -205,7 +202,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       <Alert
         icon="alert"
         tone="danger"
-        title={`Delete “${ws.name}”?`}
+        title={family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : `Delete “${ws.name}”?`}
         message={
           <>
             <p>
@@ -223,8 +220,10 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
           </>
         }
         table={table}
-        confirm={{ label: waiting ? 'Deleting…' : 'Delete', destructive: true, disabled: waiting, onClick: asking ? () => setDeleteAsked(true) : remove }}
-        {...(late && !ws.archived ? { alternative: { label: 'Archive Instead', onClick: archiveInstead } } : {})}
+        // A thread's work would go: as with its own unpushed commits, the way that keeps it is the main button.
+        {...(family.loses
+          ? { confirm: ws.archived ? { label: 'Keep It', onClick: close } : { label: 'Archive Instead', onClick: archiveInstead }, alternative: { label: 'Delete Anyway', destructive: true, onClick: remove } }
+          : { confirm: { label: waiting ? 'Deleting…' : 'Delete', destructive: true, disabled: waiting, onClick: asking ? () => setDeleteAsked(true) : remove }, ...(late && !ws.archived ? { alternative: { label: 'Archive Instead', onClick: archiveInstead } } : {}) })}
         onCancel={close}
         wide={wide}
       >

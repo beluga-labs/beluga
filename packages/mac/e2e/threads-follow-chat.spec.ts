@@ -1,0 +1,121 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Workspace } from '../../../src/workspaces/types.js';
+import { SocketClient } from '../../../src/ipc/socket-client.js';
+import { expect, test, type Page } from './fixtures.js';
+
+/**
+ * A chat's threads are the chat's: they work in any project with no row of their own in the sidebar,
+ * the chat's row tells what they need, and they're archived, restored and deleted with it.
+ * Screenshots go to $BELUGA_SHOTS_DIR when it's set.
+ */
+
+const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
+const composer = (page: Page) => page.locator('textarea:not(.xterm-helper-textarea)');
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Inspector' });
+const shots = process.env.BELUGA_SHOTS_DIR;
+
+/** A screenshot, and a beat on it so that the recording shows the same moment. */
+async function shot(page: Page, name: string): Promise<void> {
+  if (!shots) return;
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${shots}/${name}.png` });
+  await page.waitForTimeout(1800);
+}
+
+async function unfold(page: Page, project: string): Promise<void> {
+  const show = sidebar(page).getByRole('button', { name: `Show what's in ${project}` }).first();
+  if (await show.isVisible()) await show.click();
+}
+
+test.use({ video: shots ? { mode: 'on', size: { width: 1440, height: 900 } } : 'off' });
+
+test('threads in two projects show on their chat’s row only, and go and come back with the chat', async ({ page, demo }) => {
+  test.setTimeout(180_000);
+  const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
+  const all = (): Workspace[] => client.store.getState().projects.flatMap((p) => [...p.workspaces]);
+  const named = (name: string): Workspace | undefined => all().find((w) => w.name === name);
+  await client.api.session.setPrefs({ agentThreads: true });
+  if (shots) await client.api.session.submit('/name kay');
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await unfold(page, 'bob-api');
+  await unfold(page, 'landing');
+
+  // A plain chat, in no project: its agent starts a thread in each of two projects.
+  await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  await composer(page).fill('start threads: pricing-page=claude@landing:keep working; session-store=claude@bob-api:pick the session store');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => [named('pricing-page')?.thread, named('session-store')?.thread].filter(Boolean).length, { timeout: 40_000 }).toBe(2);
+  const chat = all().find((w) => `ws:${w.id}` === named('pricing-page')!.thread!.parent)!;
+  await client.api.workspaces.rename(chat.id, 'launch-week');
+  const row = sidebar(page).getByRole('region', { name: 'Unread' }).or(sidebar(page)).locator(`[data-chat-row="ws:${chat.id}"]`).last();
+
+  // One of them asks: the chat's row says so. Neither project shows a row for it.
+  await expect(row).toHaveAttribute('data-signal-row', 'needs', { timeout: 40_000 });
+  for (const name of ['pricing-page', 'session-store']) await expect(sidebar(page).getByText(name, { exact: true })).toHaveCount(0);
+  await expect(sidebar(page).getByRole('button', { name: 'new-hero', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Info', exact: true }).click();
+  const thread = (title: string) => panel(page).locator('[data-thread-row]').filter({ has: page.getByRole('button', { name: new RegExp(`^Open ${title},`) }) });
+  await expect(thread('session-store')).toHaveAttribute('data-state', 'needs_you');
+  await expect(thread('pricing-page')).toHaveAttribute('data-state', 'running');
+  await shot(page, '01-chat-row-needs-you');
+
+  // The panel is the way to it; the chat's row stays the selected one.
+  await thread('session-store').getByRole('button', { name: /^Open session-store/ }).click();
+  await expect(page.locator('[data-started-by]')).toContainText('Started by launch-week');
+  await shot(page, '02-in-the-thread');
+  await page.getByRole('button', { name: /Signed cookies/ }).click();
+  await expect.poll(() => named('session-store')?.thread?.outcome?.state, { timeout: 40_000 }).toBe('done');
+  await page.locator('[data-started-by]').getByRole('button', { name: 'launch-week' }).click();
+  await expect(row).not.toHaveAttribute('data-signal-row', 'needs', { timeout: 20_000 });
+  await shot(page, '03-chat-row-working');
+
+  // Work of its own in a thread, and a worktree somebody made by hand in the chat's folder: no row either.
+  const pricing = named('pricing-page')!;
+  writeFileSync(path.join(pricing.path, 'pricing.md'), '# Pricing\n');
+  const hand = path.join(chat.path, '.beluga', 'scratch', 'by-hand');
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'by-hand', hand], { cwd: pricing.projectRoot });
+  await client.api.workspaces.refresh();
+  await expect.poll(() => all().find((w) => w.name === 'by-hand')?.inChat).toBe(chat.id);
+  await expect(sidebar(page).getByText('by-hand', { exact: true })).toHaveCount(0);
+
+  // Archive says what goes, with no question about it.
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Archive/ }).click();
+  const ask = page.getByRole('alertdialog');
+  await expect(ask.locator('[data-family-notice]')).toContainText('2 threads');
+  await expect(ask.locator('[data-family-notice]')).toContainText('1 is working now');
+  await expect(ask.getByRole('checkbox')).toHaveCount(0);
+  await shot(page, '04-archive-says-what-goes');
+  await ask.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(row).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(() => [chat.name && named('launch-week')?.archived, named('pricing-page')?.archived, named('session-store')?.archived], { timeout: 40_000 }).toEqual([true, true, true]);
+  await expect.poll(() => existsSync(pricing.path) || existsSync(hand), { timeout: 40_000 }).toBe(false);
+  for (const name of ['pricing-page', 'session-store', 'by-hand']) await expect(sidebar(page).getByText(name, { exact: true })).toHaveCount(0);
+  await shot(page, '05-archived');
+
+  // Restored: the threads are back with it, work and all.
+  await client.api.workspaces.restore(chat.id);
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => Boolean(named('pricing-page')?.archived) || Boolean(named('session-store')?.archived), { timeout: 40_000 }).toBe(false);
+  expect(existsSync(path.join(pricing.path, 'pricing.md'))).toBe(true);
+  await row.click();
+  await page.getByRole('tab', { name: 'Info', exact: true }).click();
+  await expect(thread('pricing-page')).toHaveAttribute('data-state', 'stopped');
+  await expect(thread('session-store')).toHaveAttribute('data-state', 'done');
+  await expect(sidebar(page).getByText('pricing-page', { exact: true })).toHaveCount(0);
+  await shot(page, '06-restored');
+
+  // Delete names what would be lost, and leads with the way that keeps it.
+  await expect.poll(() => named('pricing-page')?.status?.changed ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Delete/ }).click();
+  await expect(ask.locator('[data-family-notice]')).toContainText(/pricing-page: \d+ uncommitted file/);
+  await expect(ask.getByRole('button', { name: 'Archive Instead' })).toBeVisible();
+  await shot(page, '07-delete-names-the-loss');
+  await ask.getByRole('button', { name: 'Delete Anyway' }).click();
+  await expect.poll(() => all().filter((w) => ['launch-week', 'pricing-page', 'session-store'].includes(w.name)).length, { timeout: 40_000 }).toBe(0);
+  client.close();
+});

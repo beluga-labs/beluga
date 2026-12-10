@@ -20,6 +20,7 @@ import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
 import { runningIn } from '../workspaces/dev-drive.js';
 import { busyChannels } from '../core/store.js';
+import { refuseKeeping } from '../core/threads/family.js';
 import { closePreviews } from '../preview/off.js';
 import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
@@ -272,7 +273,7 @@ export const HANDLERS = {
   'workspaces.moveLand': (s, token, projectId, from) => moverIn(s).landIn(token, projectId, from),
   'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
-  'workspaces.archive': (s, id, force, opts) => ctl(s)?.archive(id, force, opts),
+  'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
@@ -281,7 +282,7 @@ export const HANDLERS = {
   'workspaces.fillIn': (s, id) => ctl(s)?.fillIn(id),
   'workspaces.takeTurn': (s, id) => ctl(s)?.takeTurn(id),
   'workspaces.giveTurnBack': (s, id) => ctl(s)?.giveTurnBack(id),
-  'workspaces.remove': (s, id, opts) => ctl(s)?.remove(id, opts),
+  'workspaces.remove': (s, id, opts) => (refuseKeeping(opts?.children), ctl(s)?.remove(id, { quiet: opts?.quiet })),
   'workspaces.commit': (s, id, message) => ctl(s)?.commit(id, message),
   'workspaces.merge': (s, id) => ctl(s)?.merge(id),
   'workspaces.land': (s, id) => ctl(s)?.land(id),

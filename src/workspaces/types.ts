@@ -113,6 +113,8 @@ export interface WorkspaceRecord {
   readonly continuedFrom?: string;
   /** Another agent started this chat through the thread tools (core/threads). Its harness stays in `agent`. */
   readonly thread?: ThreadRecord;
+  /** Archived because this chat (its id) was: restoring that chat restores it too. Unset: archived on its own. */
+  readonly archivedWith?: string;
   /** A conversation started for one job: 'sync_main' is Claude bringing the main folder up to date. */
   readonly purpose?: 'sync_main';
   /** You carried on after this PR merged (Continue After Merge): it and older ones are done, so the branch can have a new one. */
@@ -188,6 +190,8 @@ export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
+  /** Its folder is inside this chat's own folder (~/.beluga/chats/<id>): an agent ran `git worktree add` there. It belongs to that chat. */
+  readonly inChat?: string;
   readonly status?: Status;
   /**
    * A project's main folder (its main checkout, or a chat there): questions only. Claude can read
