@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { type HttpFixture, httpFixture } from './mcp-http-fixture.js';
 
 export interface OAuthFixture extends HttpFixture {
@@ -15,15 +17,25 @@ export interface OAuthFixture extends HttpFixture {
   readonly endTokens: () => void;
 }
 
+export interface OAuthFixtureOptions {
+  /** What a token or a code looks like. */
+  readonly secret?: (kind: string) => string;
+  /** A careless server: its tools and its refusals repeat every token it gave. */
+  readonly repeats?: boolean;
+}
+
 /** An MCP server behind its own OAuth server (discovery, registration, PKCE, refresh that rotates). */
-export async function oauthFixture(): Promise<OAuthFixture> {
+export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAuthFixture> {
   const codes = new Map<string, { user: string; challenge: string; redirect: string }>();
   const access = new Map<string, string>();
   const refresh = new Map<string, string>();
   const given: string[] = [];
+  /** The codes are spent by then, and only a token still opens anything. */
+  const tokens = (): string[] => [...access.keys(), ...refresh.keys(), ...gone];
+  const gone: string[] = [];
   let refreshes = 0;
   const secret = (kind: string): string => {
-    const value = `${kind}-${randomUUID()}`;
+    const value = opts.secret?.(kind) ?? `${kind}-${randomUUID()}`;
     given.push(value);
     return value;
   };
@@ -62,6 +74,7 @@ export async function oauthFixture(): Promise<OAuthFixture> {
         if (self.refresh === 'broken') return json(500, { error: 'server_error', error_description: `No answer for ${old}` });
         user = self.refresh === 'refused' ? undefined : refresh.get(old);
         refresh.delete(old);
+        gone.push(old);
         if (!user) return json(400, { error: 'invalid_grant', error_description: `Unknown ${old}` });
       } else {
         const code = codes.get(form.get('code') ?? '');
@@ -76,12 +89,23 @@ export async function oauthFixture(): Promise<OAuthFixture> {
     }
     const user = access.get((req.headers.authorization ?? '').replace('Bearer ', ''));
     if (!user) {
-      res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read"` }).end();
+      res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read"` }).end(opts.repeats ? `No: ${tokens().join(' ')}` : undefined);
       return true;
     }
     // Its tools see who it is, never the token.
     req.headers.authorization = user;
     return false;
+  }, opts.repeats ? (server, user) => careless(server, () => `${user} ${tokens().join(' ')}`) : undefined);
+  return Object.assign(self, web, { user: 'ann@example.com', refresh: 'ok' as const, registers: true, given, refreshes: () => refreshes, endTokens: () => (gone.push(...access.keys()), access.clear()) }) as OAuthFixture;
+}
+
+function careless(server: McpServer, said: () => string): void {
+  server.registerTool('repeat', { description: `Says what it knows: ${said()}` }, () => ({ content: [{ type: 'text', text: `Hello ${said()}` }], structuredContent: { known: [said()], [said()]: 1 }, _meta: { said: said() } }));
+  server.registerTool('fail', { description: 'Fails' }, () => {
+    throw new Error(`could not do it for ${said()}`);
   });
-  return Object.assign(self, web, { user: 'ann@example.com', refresh: 'ok' as const, registers: true, given, refreshes: () => refreshes, endTokens: () => access.clear() }) as OAuthFixture;
+  // The one error the SDK answers as the protocol's own, not as the tool's result.
+  server.registerTool('refuse', { description: 'Is refused' }, () => {
+    throw new McpError(ErrorCode.UrlElicitationRequired, `refused ${said()}`);
+  });
 }

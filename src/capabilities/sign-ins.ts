@@ -41,11 +41,15 @@ const TIMES: SignInTimes = { waitMs: 5 * 60_000, requestMs: 20_000 };
 /** A token this close to its end is refreshed first. */
 const SOON_MS = 60_000;
 const NAME_MAX = 60;
+/** Values remembered for each account: a token and its refresh token for a day of hourly refreshes. */
+const HAD_MAX = 50;
 const ERROR_MAX = 300;
 
 export class SignIns {
   private readonly waiting = new Map<string, Waiting>();
   private readonly refreshing = new Map<string, Promise<Account | undefined>>();
+  /** Every token an account had since Beluga started: a server can repeat the one before. In memory only. */
+  private readonly had = new Map<string, readonly string[]>();
   private readonly errors = new Map<string, string>();
   private readonly listeners = new Set<(url: string) => void>();
   private readonly times: SignInTimes;
@@ -158,8 +162,16 @@ export class SignIns {
 
   /** The values of a server's sign-in that no message may repeat. */
   secretsFor(server: McpServer): string[] {
-    const account = server.account && this.file.accounts().find((a) => a.id === server.account!.id);
-    return account ? secretsIn(account) : [];
+    if (!server.account) return [];
+    const account = this.file.accounts().find((a) => a.id === server.account!.id);
+    if (account) this.remember(account);
+    return [...(this.had.get(server.account.id) ?? [])];
+  }
+
+  private remember(account: Account): void {
+    const had = this.had.get(account.id) ?? [];
+    const more = secretsIn(account).filter((s) => !had.includes(s));
+    if (more.length) this.had.set(account.id, [...had, ...more].slice(-HAD_MAX));
   }
 
   private async begin(server: McpServer, reach: WebReach, again: string | undefined, over: AbortController): Promise<McpSignIn> {
@@ -222,6 +234,7 @@ export class SignIns {
       issuer: { url: discovery.authorizationServerUrl, ...(discovery.authorizationServerMetadata ? { metadata: discovery.authorizationServerMetadata } : {}), ...(discovery.resourceMetadata ? { resource: discovery.resourceMetadata.resource } : {}) },
       added: old?.added ?? this.now(),
     };
+    this.remember(account);
     this.file.save(old ? all.map((a) => (a === old ? account : a)) : [...all, account]);
   }
 
@@ -249,6 +262,7 @@ export class SignIns {
     if (!account?.tokens) return undefined;
     // Another request already renewed it.
     if (account.tokens.access_token !== spent) return account;
+    this.remember(account);
     const refused = (): undefined => {
       this.change(id, ({ tokens: _gone, expiresAt: _end, ...rest }) => rest);
       return undefined;
@@ -264,6 +278,7 @@ export class SignIns {
       });
       const { expiresAt: _end, ...rest } = account;
       const next: Account = { ...rest, tokens, ...this.ends(tokens) };
+      this.remember(next);
       // Removed while the server answered: it stays removed.
       if (!this.file.accounts().some((a) => a.id === id)) return undefined;
       this.file.save(this.file.accounts().map((a) => (a.id === id ? { ...next, name: a.name } : a)));
