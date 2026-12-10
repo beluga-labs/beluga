@@ -1728,7 +1728,7 @@ export class AgentHost {
           }
           this.keepStep(body.requestId, useRun, record);
         },
-        onSkill: (name, turn) => this.deps.capabilityUses?.()?.skill(useRun, name, turn),
+        onSkill: (skill) => this.deps.capabilityUses?.()?.skill(useRun, skill),
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
         onFileTouched: (abs) => this.announceAgentFocus(abs),

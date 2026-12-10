@@ -1,7 +1,8 @@
 import type { StepRecord } from '../shared/steps.js';
 import { callKey, useOfSkill, useOfStep } from './domain/use.js';
 import { capabilityOf } from './domain/capability.js';
-import type { RunUses, UseRun } from './ports/run-uses.js';
+import type { SkillBook } from './domain/skill-book.js';
+import type { RunUses, TakenSkill, UseRun } from './ports/run-uses.js';
 import type { UseLog } from './ports/use-log.js';
 
 /**
@@ -15,6 +16,8 @@ export interface RecorderDeps {
   /** The MCP servers known here, by name: they settle a name that could be split in two ways. */
   readonly servers: () => readonly string[];
   /** The project a folder belongs to: its own folder, when it's in one. */
+  /** Codex's skills, by the files it opens. */
+  readonly skills: Pick<SkillBook, 'nameOf'>;
   readonly projectOf: (cwd: string) => string | undefined;
   readonly now?: () => number;
 }
@@ -38,9 +41,10 @@ export class CapabilityRecorder implements RunUses {
     }
   }
 
-  skill(run: UseRun, name: string, turn: string): void {
+  skill(run: UseRun, taken: TakenSkill): void {
     try {
-      const use = useOfSkill(name, turn, (this.deps.now ?? Date.now)(), this.placeOf(run));
+      const name = (taken.file ? this.deps.skills.nameOf(taken.file) : undefined) ?? taken.name;
+      const use = name ? useOfSkill(name, taken.turn, (this.deps.now ?? Date.now)(), this.placeOf(run)) : undefined;
       if (!use) return;
       if (run.own) this.deps.log.put(use);
       else this.deps.log.leaveOut(use.call);

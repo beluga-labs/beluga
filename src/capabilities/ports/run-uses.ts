@@ -10,9 +10,15 @@ export interface UseRun {
   readonly cwd?: string;
 }
 
+export interface TakenSkill {
+  readonly turn: string;
+  readonly name?: string;
+  readonly file?: string;
+}
+
 /** What the agent host tells of each run. Never throws. */
 export interface RunUses {
   step(run: UseRun, step: StepRecord): void;
-  /** A skill that went in with a message, in that turn (Codex). */
-  skill(run: UseRun, name: string, turn: string): void;
+  /** Codex took in a skill in that turn: given with a message (`name`), or a SKILL.md it opened by itself (`file`). */
+  skill(run: UseRun, skill: TakenSkill): void;
 }

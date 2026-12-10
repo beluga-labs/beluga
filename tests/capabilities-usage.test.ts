@@ -21,7 +21,7 @@ import { waitFor } from './helpers.js';
 
 const SECRET = 'the prompt said hunter2';
 const run = (over: Partial<UseRun> = {}): UseRun => ({ own: true, runtime: 'claude', id: 'r1', cwd: '/work/app/wt', ...over });
-const recorderOn = (log: UseFile, servers: readonly string[] = ['context7', 'my__notes']) => new CapabilityRecorder({ log, servers: () => servers, projectOf: (cwd) => (cwd.startsWith('/work/app') ? '/work/app' : undefined), now: () => 5_000 });
+const recorderOn = (log: UseFile, servers: readonly string[] = ['context7', 'my__notes']) => new CapabilityRecorder({ log, servers: () => servers, skills: { nameOf: () => undefined }, projectOf: (cwd) => (cwd.startsWith('/work/app') ? '/work/app' : undefined), now: () => 5_000 });
 const memory = () => {
   const log = new UseFile({ file: null });
   return { log, recorder: recorderOn(log) };
@@ -112,8 +112,8 @@ describe('the record of a call', () => {
 
   it('counts a skill that went in with a Codex message, once per turn', () => {
     const { log, recorder } = memory();
-    recorder.skill(run({ runtime: 'codex' }), 'loop-do', 'turn-1');
-    recorder.skill(run({ runtime: 'codex' }), 'loop-do', 'turn-1');
+    recorder.skill(run({ runtime: 'codex' }), { name: 'loop-do', turn: 'turn-1' });
+    recorder.skill(run({ runtime: 'codex' }), { name: 'loop-do', turn: 'turn-1' });
     expect(log.all()).toEqual([{ call: 'skill:turn-1:loop-do', capability: 'skill:loop_do', kind: 'skill', name: 'loop-do', runtime: 'codex', project: '/work/app', at: 5_000, ended: true }]);
   });
 });

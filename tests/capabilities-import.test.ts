@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LoadFile } from '../src/capabilities/adapters/load-file.js';
 import { UseFile } from '../src/capabilities/adapters/use-file.js';
 import { readsZstd } from '../src/capabilities/adapters/line-file.js';
+import { SkillBook } from '../src/capabilities/domain/skill-book.js';
 import { TranscriptImporter } from '../src/capabilities/importer.js';
 import { CapabilityRecorder } from '../src/capabilities/recorder.js';
 
@@ -38,7 +39,9 @@ const codexFile = (): string => at('codex', 'sessions', '2026', '12', '01', 'rol
 /** Beluga after a start: the record and the importer, from the files it kept. */
 const start = () => {
   const log = new UseFile({ file: at('beluga', 'uses.jsonl') });
-  const deps = { log, servers: () => ['context7'], projectOf: (cwd: string) => (cwd.startsWith('/work/app') ? '/work/app' : undefined) };
+  const projectOf = (cwd: string) => (cwd.startsWith('/work/app') ? '/work/app' : undefined);
+  const skills = new SkillBook({ realOf: () => undefined, projectOf, scan: async () => [] });
+  const deps = { log, servers: () => ['context7'], skills, projectOf };
   const loads = new LoadFile(at('beluga', 'loads.json'));
   const importer = new TranscriptImporter({ ...deps, loads, claudeHome: at('claude'), codexHome: at('codex'), stateFile: at('beluga', 'import.json') });
   const counts = (): Record<string, number> => {
@@ -115,7 +118,7 @@ describe('importing past conversations', () => {
     const step = { kind: 'tool' as const, tool: 'mcp__context7__query-docs', title: '', status: 'done' as const, startedAt: T0 + 900, durationMs: 2100, output: 'abcde' };
     t.recorder.step({ own: true, runtime: 'claude', id: 'r1' }, { ...step, id: 'toolu_1' });
     t.recorder.step({ own: false, runtime: 'claude', id: 'r2' }, { ...step, id: 'toolu_2' });
-    t.recorder.skill({ own: true, runtime: 'codex', id: 'r3' }, 'loop-do', 'turn-1');
+    t.recorder.skill({ own: true, runtime: 'codex', id: 'r3' }, { name: 'loop-do', turn: 'turn-1' });
     await t.importer.run();
     expect(t.counts()).toEqual({ 'claude mcp:context7/query_docs': 1, 'codex skill:loop_do': 1 });
     expect(t.log.get('toolu_1')?.ms).toBe(2100);

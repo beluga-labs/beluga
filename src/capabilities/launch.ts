@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { claudeHome, codexHome } from '../core/claude-code/launch.js';
@@ -10,11 +11,12 @@ import type { Project } from '../workspaces/types.js';
 import { codexConfigAt, codexLoading } from './adapters/codex-loading.js';
 import { knownServers } from './adapters/known-servers.js';
 import { LoadFile } from './adapters/load-file.js';
-import { codexSkills } from './adapters/codex-skill-files.js';
+import { type CodexPlaces, codexSkills, codexSkillsOnDisk } from './adapters/codex-skill-files.js';
 import { claudeSkills } from './adapters/skill-files.js';
 import { UseFile } from './adapters/use-file.js';
 import { demoSkills, demoUses } from './demo.js';
 import type { ServerSetup, SkillSetup } from './domain/setup.js';
+import { SkillBook } from './domain/skill-book.js';
 import { TranscriptImporter } from './importer.js';
 import type { RunUses } from './ports/run-uses.js';
 import { CapabilityRecorder } from './recorder.js';
@@ -63,8 +65,12 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   const claudeJson = path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json');
   const servers = knownServers({ claudeJson, codexHome: codexHome() });
   const projectOf = (cwd: string): string | undefined => projectFolderOf(projects(), cwd);
-  const importer = new TranscriptImporter({ log, loads, claudeHome: claudeHome(), codexHome: codexHome(), stateFile: kept('capability-import.json'), servers, projectOf });
   const folders = (): Array<{ name: string; root: string }> => projects().filter((p) => p.root).map((p) => ({ name: p.name, root: p.root }));
+  const places = (): CodexPlaces => ({ codexHome: codexHome(), userHome: os.homedir(), projects: folders(), adminDir: '/etc/codex/skills' });
+  const skills = new SkillBook({ realOf, projectOf, scan: () => codexSkillsOnDisk(places()) });
+  // Known before the first run: the live record names a skill by its file.
+  void skills.refresh();
+  const importer = new TranscriptImporter({ log, loads, skills, claudeHome: claudeHome(), codexHome: codexHome(), stateFile: kept('capability-import.json'), servers, projectOf });
   const listCodex = (): Promise<readonly SkillSetup[]> => {
     const listed = host.session.backend?.skillSetups?.(folders().map((p) => p.root), 'codex');
     return listed ?? Promise.reject(new Error('Codex isn’t running here.'));
@@ -75,11 +81,15 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
     importing: () => importer.importing,
     agents: [
       { runtime: 'claude', loading: () => 'names', servers: serversOf('claude'), skills: () => claudeSkills(claudeHome(), projects().filter((p) => p.root)) },
-      { runtime: 'codex', loading: () => codexLoading(codexHome()), servers: serversOf('codex'), skills: () => codexSkills(listCodex, { codexHome: codexHome(), userHome: os.homedir(), projects: folders(), adminDir: '/etc/codex/skills' }), settledAt: () => codexConfigAt(codexHome()) },
+      { runtime: 'codex', loading: () => codexLoading(codexHome()), servers: serversOf('codex'), skills: async () => {
+          const found = await codexSkills(listCodex, places());
+          skills.add(found);
+          return found;
+        }, settledAt: () => codexConfigAt(codexHome()) },
     ],
   });
   running.set(host.session, {
-    recorder: new CapabilityRecorder({ log, servers, projectOf }),
+    recorder: new CapabilityRecorder({ log, servers, skills, projectOf }),
     report: (days, fresh) => {
       // Opened before the first import began: it begins now.
       if (importer.importing) void importer.run();
@@ -109,8 +119,16 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
       { runtime: 'codex', loading: () => 'schemas', servers: serversOf('codex'), skills: async () => demoSkills('codex', Date.now()) },
     ],
   });
-  running.set(host.session, { recorder: new CapabilityRecorder({ log, servers: () => [], projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  running.set(host.session, { recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => void running.delete(host.session);
+}
+
+function realOf(file: string): string | undefined {
+  try {
+    return realpathSync(file);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The folder of the project a folder is in, or is a worktree of (an archived one's too: its past calls were that project's). */

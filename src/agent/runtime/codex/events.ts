@@ -1,4 +1,6 @@
+import os from 'node:os';
 import path from 'node:path';
+import { skillFilesRead } from '../../../capabilities/domain/skill-reads.js';
 import type { StepRecord } from '../../../shared/steps.js';
 import { summarizeTool } from '../../prompt.js';
 import { StepRecorder } from '../../step-recorder.js';
@@ -158,6 +160,8 @@ export class CodexEvents {
     sink: TurnSink,
     private readonly opts: {
       readonly onFileTouched?: (abs: string) => void;
+      /** A command opened a SKILL.md in this turn: how Codex takes in a skill it picks by itself (its sub-agents too). */
+      readonly onSkillFile?: (file: string, turn: string) => void;
       readonly expand?: (text: string) => string;
       readonly now?: () => number;
       /** Each token update (the context meter). */
@@ -226,6 +230,7 @@ export class CodexEvents {
 
   handle(method: string, params: Record<string, unknown>): void {
     this.lastEventAt = (this.opts.now ?? Date.now)();
+    if (method === 'item/completed' && this.opts.onSkillFile) this.skillsRead(params, this.opts.onSkillFile);
     if (this.opts.subAgents?.handle(method, params)) return;
     if (method === 'item/started') return this.started(params.item as ThreadItem);
     if (method === 'item/completed') return this.completed(params.item as ThreadItem);
@@ -243,6 +248,14 @@ export class CodexEvents {
     // Compacted (asked for, or by itself when the window filled): a divider in the chat, as Claude's.
     if (method === 'thread/compacted') this.compaction(false);
     if (method === 'error' && params.willRetry) this.sink.onEvent('progress', 'Codex is retrying');
+  }
+
+  private skillsRead(params: Record<string, unknown>, tell: (file: string, turn: string) => void): void {
+    const item = params.item as ThreadItem | undefined;
+    if (item?.type !== 'commandExecution' || typeof params.turnId !== 'string') return;
+    const it = item as Extract<ThreadItem, { type: 'commandExecution' }>;
+    if (it.status !== 'completed' || (it.exitCode ?? 0) !== 0) return;
+    for (const file of skillFilesRead(it.command, { cwd: it.cwd || this.cwd, home: os.homedir() })) tell(file, params.turnId);
   }
 
   private started(item: ThreadItem): void {

@@ -220,7 +220,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
       let conn: CodexConnection | undefined;
       // Codex's sub-agents (BLG-519): rows and steps on the request's card, as Claude's are.
       const subAgents = new CodexSubAgents(cwd, { onSub: (e) => input.onEvent('sub', JSON.stringify(e)), ...(input.onStep ? { onStep: input.onStep } : {}), onFileTouched: input.onFileTouched });
-      const events = new CodexEvents(cwd, { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) }, { onFileTouched: input.onFileTouched, expand: (t) => shelf.expand(t), onTokens, model: () => model ?? threadModel, subAgents });
+      const events = new CodexEvents(cwd, { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) }, { onFileTouched: input.onFileTouched, ...(input.onSkill ? { onSkillFile: (file, turn) => input.onSkill!({ file, turn }) } : {}), expand: (t) => shelf.expand(t), onTokens, model: () => model ?? threadModel, subAgents });
       let failed = true;
       let closed = false;
       try {
@@ -400,7 +400,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             // No sandboxPolicy here: a turn's would replace the thread's profile (and its .env denials).
             const res = await rpc().request<{ turn: Turn }>('turn/start', { threadId, input: codexInput(text, prompt, skill), approvalPolicy: approval, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
             turnNow.id ??= res.turn.id;
-            if (skill) input.onSkill?.(skill.name, res.turn.id);
+            if (skill) input.onSkill?.({ name: skill.name, file: skill.path, turn: res.turn.id });
             const early = ended.get(res.turn.id);
             if (early) done.resolve(early);
             const turn = await Promise.race([done.promise, stopped.promise, abort.promise]);

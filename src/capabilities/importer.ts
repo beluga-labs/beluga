@@ -1,10 +1,12 @@
 import { readdir, stat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { setImmediate as breathe } from 'node:timers/promises';
 import { type FileState, ImportState } from './adapters/import-state.js';
 import { linesFrom, readsZstd } from './adapters/line-file.js';
 import { type LineReader, type TranscriptEvent, type TranscriptPlace, readClaudeLine, readCodexLine } from './domain/transcript.js';
-import { useOf } from './domain/use.js';
+import type { SkillBook } from './domain/skill-book.js';
+import { useOf, useOfSkill } from './domain/use.js';
 import type { LoadLog } from './ports/load-log.js';
 import type { UseLog } from './ports/use-log.js';
 
@@ -25,6 +27,8 @@ export interface ImporterDeps {
   /** Where it keeps how far it read; null: only in memory. */
   readonly stateFile: string | null;
   readonly servers: () => readonly string[];
+  /** Codex's skills, by the files it opens. */
+  readonly skills: SkillBook;
   readonly projectOf: (cwd: string) => string | undefined;
 }
 
@@ -72,6 +76,7 @@ export class TranscriptImporter {
 
   private async importAll(): Promise<void> {
     const sources = await this.sources();
+    if (sources.some((s) => s.runtime === 'codex')) await this.deps.skills.refresh();
     this.state.keepOnly(new Set(sources.map((s) => s.name)));
     for (const source of sources) {
       if (this.stopped) return;
@@ -87,14 +92,14 @@ export class TranscriptImporter {
     const plain = !source.file.endsWith('.zst');
     // Shorter than what was read: another file under the same name.
     const from = had && !(plain && st.size < had.next) ? had.next : 0;
-    let place: TranscriptPlace = from && had ? { ...(had.cwd ? { cwd: had.cwd } : {}), ...(had.turn ? { turn: had.turn } : {}) } : {};
+    let place: TranscriptPlace = from && had ? { ...(had.cwd ? { cwd: had.cwd } : {}), ...(had.turn ? { turn: had.turn } : {}), ...(had.items ? { items: true } : {}) } : {};
     let next = from;
     let saved = from;
     const keep = (seen: Pick<FileState, 'size' | 'mtime'>): void => this.state.set(source.name, { next, ...seen, ...place });
-    const servers = this.deps.servers();
+    const using = { servers: this.deps.servers(), home: os.homedir() };
     for await (const part of linesFrom(source.file, from)) {
       for (const line of part.lines) {
-        const read = source.read(line, place, servers);
+        const read = source.read(line, place, using);
         place = read.place;
         for (const event of read.events) this.keep(event, source.runtime, place);
       }
@@ -114,10 +119,13 @@ export class TranscriptImporter {
   private keep(event: TranscriptEvent, runtime: Source['runtime'], place: TranscriptPlace): void {
     const { log } = this.deps;
     if (event.type === 'loaded') return this.deps.loads.add(runtime, event.loaded);
-    if (event.type === 'use') {
-      const project = place.cwd ? (this.deps.projectOf(place.cwd) ?? place.cwd) : undefined;
-      log.put(useOf(event.capability, event.call, event.at, { runtime, run: '', ...(project ? { project } : {}) }, event.end));
-      return;
+    const project = place.cwd ? (this.deps.projectOf(place.cwd) ?? place.cwd) : undefined;
+    const where = { runtime, run: '', ...(project ? { project } : {}) };
+    if (event.type === 'use') return void log.put(useOf(event.capability, event.call, event.at, where, event.end));
+    if (event.type === 'skill') {
+      const name = (event.file ? this.deps.skills.nameOf(event.file) : undefined) ?? event.name;
+      const use = name ? useOfSkill(name, event.turn, event.at, where) : undefined;
+      return void (use && log.put(use));
     }
     const open = log.get(event.call);
     if (open && !open.ended) log.put({ ...open, ms: Math.max(0, event.at - open.at), size: event.size, ...(event.failed ? { error: true as const } : {}), ended: true });

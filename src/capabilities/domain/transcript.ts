@@ -1,8 +1,10 @@
+import { fileURLToPath } from 'node:url';
 import { CLAUDE_BUILT_INS } from '../../shared/skills.js';
 import { resultText } from '../../shared/steps.js';
 import { type Capability, capabilityOf, skillCapability, toolCapability } from './capability.js';
 import type { Loaded } from '../ports/load-log.js';
 import { loadedOf } from './loads.js';
+import { skillFilesRead } from './skill-reads.js';
 import { type UseEnd, skillKey } from './use.js';
 
 /**
@@ -16,6 +18,8 @@ export interface TranscriptPlace {
   readonly cwd?: string;
   /** Codex: the turn the lines belong to. */
   readonly turn?: string;
+  /** Codex: it writes each command it ran as an entry of its own, so the call that asked for it says nothing more. */
+  readonly items?: boolean;
 }
 
 export type TranscriptEvent =
@@ -23,6 +27,8 @@ export type TranscriptEvent =
   | { readonly type: 'use'; readonly call: string; readonly capability: Capability; readonly at: number; readonly end?: UseEnd }
   /** A call ended, known only by its id. */
   | { readonly type: 'end'; readonly call: string; readonly at: number; readonly size: number; readonly failed: boolean }
+  /** Codex took in a skill in a turn: given with the message (`name`), or a SKILL.md it opened by itself. */
+  | { readonly type: 'skill'; readonly turn: string; readonly at: number; readonly name?: string; readonly file?: string }
   /** The conversation was given these servers' tools, or these skills. */
   | { readonly type: 'loaded'; readonly loaded: Loaded };
 
@@ -31,7 +37,14 @@ export interface LineRead {
   readonly events: readonly TranscriptEvent[];
 }
 
-export type LineReader = (line: string, place: TranscriptPlace, servers: readonly string[]) => LineRead;
+export interface ReadWith {
+  /** The MCP servers known here, by name. */
+  readonly servers: readonly string[];
+  /** Your home folder: `~` in a command. */
+  readonly home: string;
+}
+
+export type LineReader = (line: string, place: TranscriptPlace, using: ReadWith) => LineRead;
 
 type Json = { readonly [key: string]: unknown };
 const record = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined);
@@ -50,7 +63,7 @@ const TYPED_SKILL = /^\s*<command-message>[^<]*<\/command-message>\s*<command-na
 /** The lines worth reading in full: most of a transcript is words and files. */
 const CLAUDE_LINE = /"name":\s*"(?:mcp__|Skill")|"tool_result"|<command-name>|"(?:deferred_tools_delta|mcp_instructions_delta|skill_listing)"/;
 
-export const readClaudeLine: LineReader = (line, place, servers) => {
+export const readClaudeLine: LineReader = (line, place, { servers }) => {
   const d = CLAUDE_LINE.test(line) ? parse(line) : undefined;
   const at = Date.parse(text(d?.timestamp) ?? '');
   if (!d || Number.isNaN(at)) return { place, events: [] };
@@ -77,26 +90,28 @@ export const readClaudeLine: LineReader = (line, place, servers) => {
   return { place: now, events };
 };
 
-const CODEX_LINE = /"(?:session_meta|turn_context|task_started|mcp_tool_call_end|item_completed|function_call|function_call_output)"|<skill>/;
+const CODEX_LINE = /"(?:session_meta|turn_context|task_started|mcp_tool_call_end|item_completed|function_call|function_call_output)"|<skill>|"custom_tool_call".*SKILL\.md/;
 
-export const readCodexLine: LineReader = (line, place, servers) => {
+export const readCodexLine: LineReader = (line, place, using) => {
   const d = CODEX_LINE.test(line) ? parse(line) : undefined;
   const p = record(d?.payload);
   if (!d || !p) return { place, events: [] };
   const at = Date.parse(text(d.timestamp) ?? '');
-  if (d.type === 'session_meta' || d.type === 'turn_context') return { place: placeFrom(place, text(p.cwd), text(p.turn_id)), events: [] };
+  if (d.type === 'session_meta' || d.type === 'turn_context') return { place: { ...placeFrom(place, text(p.cwd), text(p.turn_id)), ...(p.history_mode === 'paginated' ? { items: true } : {}) }, events: [] };
   if (Number.isNaN(at)) return { place, events: [] };
   if (d.type === 'event_msg') {
     if (p.type === 'task_started') return { place: placeFrom(place, undefined, text(p.turn_id)), events: [] };
+    if (p.type === 'item_completed' && record(p.item)?.type === 'CommandExecution') return { place, events: commandReads(record(p.item)!, placeFrom(place, undefined, text(p.turn_id)), at, using) };
     const event = p.type === 'mcp_tool_call_end' ? codexMcpEnd(p, at) : p.type === 'item_completed' ? codexItem(record(p.item), at) : undefined;
     return { place, events: event ? [event] : [] };
   }
   if (d.type !== 'response_item') return { place, events: [] };
   const call = text(p.call_id);
   if (p.type === 'function_call' && call) {
-    const capability = capabilityOf(codexToolName(text(p.namespace), text(p.name) ?? ''), undefined, servers);
-    return { place, events: capability ? [{ type: 'use', call, capability, at }] : [] };
+    const capability = capabilityOf(codexToolName(text(p.namespace), text(p.name) ?? ''), undefined, using.servers);
+    return { place, events: capability ? [{ type: 'use', call, capability, at }] : readsOf(askedCommands(p), place, at, using) };
   }
+  if (p.type === 'custom_tool_call') return { place, events: readsOf(scriptCommands(text(p.input) ?? ''), place, at, using) };
   if (p.type === 'function_call_output' && call) {
     const output = record(p.output);
     return { place, events: [{ type: 'end', call, at, size: resultText(output ? output.content : p.output).length, failed: output?.success === false }] };
@@ -104,9 +119,8 @@ export const readCodexLine: LineReader = (line, place, servers) => {
   if (p.type === 'message' && p.role === 'user' && Array.isArray(p.content)) {
     const turn = text(record(p.internal_chat_message_metadata_passthrough)?.turn_id) ?? place.turn ?? String(at);
     const events = p.content.flatMap((c): TranscriptEvent[] => {
-      const name = /^\s*<skill>\s*<name>([^<]+)<\/name>/.exec(text(record(c)?.text) ?? '')?.[1];
-      const capability = name ? skillCapability(name) : undefined;
-      return capability ? [{ type: 'use', call: skillKey(turn, capability.name), capability, at, end: {} }] : [];
+      const [, name, file] = /^\s*<skill>\s*<name>([^<]+)<\/name>(?:\s*<path>([^<]+)<\/path>)?/.exec(text(record(c)?.text) ?? '') ?? [];
+      return name ? [{ type: 'skill', name, ...(file ? { file } : {}), turn, at }] : [];
     });
     return { place, events };
   }
@@ -138,4 +152,45 @@ function codexUse(call: string | undefined, named: Json | undefined, duration: u
   const d = record(duration);
   const ms = d ? Number(d.secs ?? 0) * 1000 + Number(d.nanos ?? 0) / 1e6 : undefined;
   return { type: 'use', call, capability, at: at - (ms ?? 0), end: { ...end, ...(ms !== undefined ? { ms } : {}) } };
+}
+
+type Command = { readonly command: string | readonly string[]; readonly cwd?: string };
+
+/** The SKILL.md files a command Codex ran opened, when it worked. */
+function commandReads(item: Json, place: TranscriptPlace, at: number, using: ReadWith): TranscriptEvent[] {
+  const command = Array.isArray(item.command) ? item.command.filter((w): w is string => typeof w === 'string') : text(item.command);
+  if (!command || item.status !== 'completed' || (item.exit_code ?? 0) !== 0) return [];
+  return readsOf([{ command, ...(text(item.cwd) ? { cwd: folderOf(text(item.cwd)!) } : {}) }], { ...place, items: false }, at, using);
+}
+
+function readsOf(commands: readonly Command[], place: TranscriptPlace, at: number, using: ReadWith): TranscriptEvent[] {
+  if (place.items) return [];
+  const files = commands.flatMap((c) => skillFilesRead(c.command, { cwd: c.cwd ?? place.cwd ?? using.home, home: using.home }));
+  return files.map((file) => ({ type: 'skill', file, turn: place.turn ?? String(at), at }));
+}
+
+/** The command a shell call asks for: `exec_command` {cmd, workdir}, or the older `shell` {command: [...], workdir}. */
+function askedCommands(p: Json): Command[] {
+  const args = parse(text(p.arguments) ?? '');
+  const command = text(args?.cmd) ?? text(args?.command) ?? (Array.isArray(args?.command) ? args.command.filter((w): w is string => typeof w === 'string') : undefined);
+  return command ? [{ command, ...(text(args?.workdir) ? { cwd: text(args?.workdir)! } : {}) }] : [];
+}
+
+/** The commands a script of Codex's runs: `tools.exec_command({cmd:"…"})`. */
+function scriptCommands(script: string): Command[] {
+  return [...script.matchAll(/\bcmd"?\s*:\s*("(?:[^"\\]|\\.)*")/g)].flatMap((m) => {
+    try {
+      return [{ command: JSON.parse(m[1]!) as string }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function folderOf(cwd: string): string {
+  try {
+    return cwd.startsWith('file:') ? fileURLToPath(cwd) : cwd;
+  } catch {
+    return cwd;
+  }
 }
