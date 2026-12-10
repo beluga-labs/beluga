@@ -1158,7 +1158,7 @@
  "Beluga asks GitHub about {0} every {1} minutes with gh. When {2}. What was there before it was on never fires.": "Beluga 每 {1} 分钟用 gh 向 GitHub 询问一次 {0}。如果{2}。它开启之前已经存在的内容永远不会触发。",
  "Beluga asks GitHub about {0} {1} with gh. When {2}. What was there before it was on never fires.": "Beluga 会用 gh 向 GitHub 询问 {0}（{1}）。如果{2}。它开启之前已经存在的内容永远不会触发。",
  "Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.": "即使你的智能体跳过权限，Beluga 也会询问这一项。可在“设置 › 环境”中更改。",
- "Beluga blocked this: credential files are off-limits, and this request may only use the shared folders.": "Beluga 拦截了这个：凭据文件不可访问，并且这个请求只能使用共享的文件夹。",
+ "Beluga blocked this: it would open, change or send a credential file, and no request may do that. The folder is not the cause, so do not ask for access to a folder. Do not try another way to reach the file.": "Beluga 拦截了这个：它会打开、更改或发送凭据文件，任何请求都不允许这样做。原因不在文件夹，因此不要请求文件夹的访问权限。不要尝试用其他方式访问该文件。",
  "Beluga can’t hear your microphone. Allow it in System Settings › Privacy & Security › Microphone.": "Beluga 听不到你的麦克风。请在“系统设置 › 隐私与安全性 › 麦克风”中允许。",
  "Beluga can’t show a {0} here: open it in its app, or find it in {1}.": "Beluga 无法在这里显示 {0}：请用对应的应用打开，或在 {1} 中找到它。",
  "Beluga can’t tell if this is already counted from Stripe: tick it if it isn’t": "Beluga 无法判断这是否已通过 Stripe 统计：如果没有，请勾选它",

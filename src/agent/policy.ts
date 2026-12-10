@@ -98,7 +98,9 @@ const DOTENV_NAME = /(?<![\w.-])\.env(?!\.(?:example|sample|template|dist|defaul
  */
 const ESCAPED_WORD = /(?:(?<![\w$\\])|\\[bBsSwWnrt])\w+\\+/;
 const DOTENV_IN_COMMAND = process.platform === 'win32' ? DOTENV_NAME : new RegExp(`(?=\\.env)(?<!${ESCAPED_WORD.source})${DOTENV_NAME.source}`);
-const CREDENTIAL_IN_COMMAND = /(?<![\w.-])(id_(rsa|ed25519|ecdsa|dsa)|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.git-credentials|credentials(\.json)?)(?![\w-])/;
+const CREDENTIAL_NAME = /(?<![\w.-])(id_(rsa|ed25519|ecdsa|dsa)|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.npmrc|\.netrc|\.git-credentials|credentials(\.json)?)(?![\w-])/;
+/** The same for a store's dot: `console\.aws` is a pattern's `console.aws` (see ESCAPED_WORD). */
+const CREDENTIAL_IN_COMMAND = process.platform === 'win32' ? CREDENTIAL_NAME : new RegExp(`(?!\\.(?<=${ESCAPED_WORD.source}\\.))${CREDENTIAL_NAME.source}`);
 export const SECRET_IN_COMMAND = new RegExp(`${DOTENV_IN_COMMAND.source}|${CREDENTIAL_IN_COMMAND.source}`);
 /**
  * Beluga's private files by name, right under its home folder (daemon.json holds the token to the
@@ -107,13 +109,20 @@ export const SECRET_IN_COMMAND = new RegExp(`${DOTENV_IN_COMMAND.source}|${CREDE
  */
 const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(daemon|identity|env|devices|web-sessions|cli-grant)\.json(?![\w-])/i;
 
-const mentions = (re: RegExp, command: string): boolean => re.test(command) || re.test(command.replace(/['"\\]/g, ''));
+/** The name `re` finds in a command, as written or with its quotes and backslashes out. */
+const nameIn = (re: RegExp, command: string): string | undefined => (re.exec(command) ?? re.exec(command.replace(/['"\\]/g, '')))?.[0];
+const mentions = (re: RegExp, command: string): boolean => nameIn(re, command) !== undefined;
 const mentionsCredential = (command: string): boolean => mentions(CREDENTIAL_IN_COMMAND, command) || mentions(BELUGA_FILE_IN_COMMAND, command);
 const mentionsAny = (command: string): boolean => mentions(DOTENV_IN_COMMAND, command) || mentionsCredential(command);
 /** What a command reads: a search's pattern (`git grep npmrc`) is text it looks for, not a file (search-pattern.ts). */
 const readText = (command: string): string => (mentionsAny(command) ? (withoutSearchPatterns(command) ?? command) : command);
 /** True when a shell command touches secrets, also through quoting tricks like `".e"nv` or `\.env`. */
 export const mentionsSecret = (command: string): boolean => mentionsAny(readText(command));
+/** The secret's name a shell command is judged by (see mentionsSecret), for the words of its refusal. */
+const secretNameIn = (command: string): string | undefined => {
+  const text = readText(command);
+  return nameIn(BELUGA_FILE_IN_COMMAND, text) ?? nameIn(CREDENTIAL_IN_COMMAND, text) ?? nameIn(DOTENV_IN_COMMAND, text);
+};
 /** The only secret a shell command touches is a .env file. */
 export const mentionsOnlyDotenv = (command: string): boolean => {
   const text = readText(command);
@@ -723,11 +732,23 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
   return false;
 }
 
-export const DENY_REASON = 'Beluga blocked this: credential files are off-limits, and this request may only use the shared folders.';
+/** A file tool on a credential file: the file is the cause, never the folder it is in. */
+export const DENY_REASON =
+  'Beluga blocked this: it would open, change or send a credential file, and no request may do that. ' +
+  'The folder is not the cause, so do not ask for access to a folder. Do not try another way to reach the file.';
 
-/** The owner said no to a .env file: what Claude can do instead. */
+/** A command refused for a secret's name in it (`secretNameIn`): the name, and that a search pattern can hold it by chance. */
+export const secretCommandReason = (name: string): string =>
+  `Beluga blocked this command because it names a credential file or store: "${name}". The folder is not the cause, so do not ask for access to a folder. ` +
+  'If the command reads or changes that file, do not try another way. Tell the machine owner in chat what you need. ' +
+  'Beluga checks only the words of a command, so a search pattern can also cause this. If the name is only in a search pattern, remove it from the pattern and run the command again.';
+
+/** A guest's request for one of Beluga's own tools. */
+export const GUEST_TOOL_REASON = "Beluga blocked this: a guest's request cannot use this tool.";
+
+/** The owner said no to a .env file, or to a command that names a credential file: what Claude can do instead. */
 export const SECRET_DECLINED =
-  "The machine owner didn't allow this .env file. Don't try another way to read it. If you need a value from it, ask them in chat: " +
+  'The machine owner did not allow this. It names a .env file or a credential file. Do not try another way to read that file. If you need a value from a .env file, ask them in chat: ' +
   'they can add it in Settings › Environment (your commands and database views get it without you seeing it).';
 
 /** Why an ask-only run can't do it, and what to do instead. */
@@ -748,6 +769,9 @@ export const BELUGA_FOLDER_REASON =
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? SYNC_MAIN_REASON : ASK_ONLY_REASON;
+  if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;
+  const named = secretNameIn(commandOf(toolName, input, ctx.cwd) ?? '');
+  if (named) return secretCommandReason(named);
   const writeField = WRITE_TOOLS[toolName];
   if (writeField) {
     const target = resolveTarget(ctx.cwd, input[writeField]);
@@ -761,4 +785,13 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
     if (!names.some(isSecretPath) && [target, real].some(isOnlyBelugaPrivate) && ![target, real].some((p) => isSecretPath(p) && !isOnlyBelugaPrivate(p))) return BELUGA_FOLDER_REASON;
   }
   return DENY_REASON;
+}
+
+/** The command or script a tool call runs, here, on a friend's computer or for a view. */
+function commandOf(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
+  if (toolName === 'Bash' || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer') return typeof input.command === 'string' ? input.command : undefined;
+  if (toolName !== 'mcp__beluga_view__show' || !input.view || typeof input.view !== 'object') return undefined;
+  const { source } = input.view as Record<string, unknown>;
+  const parsed = SourceSchema.safeParse(source);
+  return scriptIn(source, cwd)?.code ?? (parsed.success && parsed.data.kind === 'command' ? parsed.data.command : undefined);
 }

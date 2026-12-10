@@ -214,6 +214,50 @@ describe('decideTool', () => {
     expect(mentionsSecret(String.raw`type web\.env.local`)).toBe(true);
   });
 
+  it.skipIf(process.platform === 'win32')('reads an escaped `console\\.aws` in any program as `console.aws`, not as a credential store', () => {
+    for (const command of [
+      String.raw`cd ~/Dev/app; git status -sb | head; grep -n -i 'github app\|api.slack\|console\.aws' README.md | cut -c1-250; cat CLAUDE.md 2>/dev/null | head -80`,
+      String.raw`sed -n '/console\.aws/p' README.md`,
+      String.raw`awk '/foo\.ssh/ { print }' notes.md`,
+      String.raw`perl -ne 'print if /\bregistry\.docker\b/' README.md`,
+      String.raw`node -e "console.log(/console\\.aws/.test('x'))"`,
+      String.raw`cat foo\.ssh`, // foo.ssh, as without the backslash
+    ]) {
+      expect(mentionsSecret(command), command).toBe(false);
+      expect(decideTool('Bash', { command }, { ...rw, dotenv: true }), command).toBe('ask');
+      expect(decideTool('Bash', { command }, rw), command).toBe('ask');
+    }
+  });
+
+  it('still catches a credential store however it is written, also beside an escaped `console\\.aws`', () => {
+    for (const command of [
+      'cat ~/.aws/credentials',
+      String.raw`cat \.aws/config`,
+      String.raw`cat ~/\.ssh/config`,
+      String.raw`cat "$HOME"\.aws/config`,
+      String.raw`cat $DIR\.ssh/config`,
+      'cat ${DIR}\\.ssh/config',
+      String.raw`cat$IFS\.netrc`,
+      'cat ".a"ws/config',
+      "cat ~/'.ssh'/config",
+      String.raw`cat ~/.\aws/config`,
+      'cat \\\n.npmrc',
+      String.raw`bash -c $'cat\t\.netrc'`,
+      String.raw`find ~ -regex '.*/\.kube/config'`,
+      String.raw`type C:\Users\me\.aws\config`,
+      String.raw`cat foo\.ssh ~/.ssh/config`,
+      String.raw`sed -n '/console\.aws/p' README.md; cat \.aws/config`,
+    ]) {
+      expect(mentionsSecret(command), command).toBe(true);
+      expect(decideTool('Bash', { command }, { ...rw, dotenv: true }), command).toBe('secret');
+      expect(decideTool('Bash', { command }, rw), command).toBe('deny');
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('still catches a credential store by its Windows path', () => {
+    expect(mentionsSecret(String.raw`type me\.aws\config`)).toBe(true);
+  });
+
   it('asks before a friend changes a file that runs code later, even in a :rw share (BLG-413)', () => {
     for (const file of ['.git/hooks/pre-commit', '.git/config', '.git', '.claude/settings.json', '.mcp.json', '.vscode/tasks.json', '.husky/pre-push', '.envrc', 'package.json', 'apps/web/package.json', 'Makefile', '.github/workflows/ci.yml', '.zshrc', 'Library/LaunchAgents/x.plist', 'run.command']) {
       expect(decideTool('Write', { file_path: file }, rw), file).toBe('ask');
