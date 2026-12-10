@@ -25,7 +25,8 @@ import { belugaSuites } from './adapters/beluga-suites.js';
 import { PastAsks } from './adapters/past-asks.js';
 import type { CatalogSources, RunCatalog } from './catalog.js';
 import { SilentComparison } from './comparison.js';
-import { demoComparison, demoSkills, demoUses } from './demo.js';
+import { demoSkills, demoUses } from './demo.js';
+import { demoComparison } from './demo-comparison.js';
 import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
 import { addonFor, removeSemantic, semanticDir } from '../external/adapters/semantic-fetch.js';
 import { openIndex, semanticFeature, type SemanticFeature, type SemanticIndex } from '../external/adapters/semantic-search.js';
@@ -210,8 +211,13 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
     skills: async () => [],
     accounts: (url) => signIns.accounts(url),
   }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
-  running.set(host.session, { own, comparison: demoComparison(), meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  const comparison = demoComparison({ on: capabilitiesOn(host), catalog: () => settledCatalog(own, undefined), decision: pickedDecisionModel(host.session) });
+  comparison.follow();
+  const unfollow = host.store.subscribe(() => comparison.follow());
+  running.set(host.session, { own, comparison, meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => {
+    unfollow();
+    comparison.close();
     own.close();
     running.delete(host.session);
   };

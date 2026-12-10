@@ -44,15 +44,16 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
   capabilities: {
     id: 'capabilities',
     title: 'Your own connections',
-    summary: 'Beluga connects to your MCP servers itself, and keeps one list of them for all your agents.',
+    summary: 'Beluga connects to your MCP servers itself, keeps one list of them for all your agents, and measures how well a search of that list would do.',
     changes: [
       'Each server of your Claude and your Codex shows once below, with how it is and how many tools it has.',
       'You can sign in to a server from here, with more than one account. Each account is an entry of its own.',
       'Your agents work as before for now: they keep their own servers and their own sign-ins, and Beluga never changes those.',
       'A server you turned off, or a tool you excluded, in Claude or Codex stays out here too.',
+      'When an agent of yours used a tool or a skill, Beluga looks for it with each search method afterwards and shows below how often it was found. Your agents never see the results and never wait for them.',
     ],
-    keywords: 'mcp server connection account sign in oauth tools skills capability search',
-    cost: 'Turning it on downloads the same search files as “Semantic tool search” (about 139 MB, once, each checked against a fingerprint built into Beluga) into ~/.beluga/tool-search. Reading your tools the first time takes some minutes of CPU in the background. A server you set up with a command such as npx may download its own program when it starts. A server on this computer runs while it’s used and stops 5 minutes after. Your claude.ai connectors need a Claude Code session with no chat in it (about 250 MB of memory), which closes after a minute. Your sign-ins are kept in one file only you can read (~/.beluga/mcp-sign-ins.json). Turning this off closes every connection and deletes the search files, but keeps the sign-ins until you remove them.',
+    keywords: 'compare ranking bm25 semantic decision model mcp server connection account sign in oauth tools skills capability search',
+    cost: 'Turning it on downloads the same search files as “Semantic tool search” (about 139 MB, once, each checked against a fingerprint built into Beluga) into ~/.beluga/tool-search. Reading your tools the first time takes some minutes of CPU in the background. A server you set up with a command such as npx may download its own program when it starts. A server on this computer runs while it’s used and stops 5 minutes after. Your claude.ai connectors need a Claude Code session with no chat in it (about 250 MB of memory), which closes after a minute. Your sign-ins are kept in one file only you can read (~/.beluga/mcp-sign-ins.json). To measure the search, Beluga keeps your messages that led to a tool or a skill for 30 days in another one (~/.beluga/capability-asks.json), with secrets taken out. All of it stays on this computer. Turning this off closes every connection and deletes the messages, the results and the search files (unless “Semantic tool search” uses them too). It keeps the sign-ins until you remove them.',
   },
   toolSearch: {
     id: 'toolSearch',

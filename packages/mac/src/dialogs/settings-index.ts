@@ -361,6 +361,11 @@ export const SETTINGS: readonly Entry[] = [
 
   // Experimental: one group per experiment, its switch the row (made from shared/experiments.ts).
   ...EXPERIMENTS.flatMap((id) => rows('experimental', EXPERIMENT_INFO[id].title, [[EXPERIMENT_INFO[id].title, EXPERIMENT_INFO[id].summary, `${id} experimental early ${EXPERIMENT_INFO[id].keywords}`]])),
+  // Your own connections, once on: the search comparison.
+  ...rows('experimental', EXPERIMENT_INFO.capabilities.title, [
+    ['How well a search would do', 'Each search method against what your agents used.', 'compare ranking bm25 semantic hybrid top missed calls bar ready'],
+    ['Local decision model', 'A model on this computer that puts the best matches in order.', 'llama.cpp llama-server rerank local model'],
+  ]),
   // Semantic tool search, once on: how far it is, and Remove.
   ...rows('experimental', EXPERIMENT_INFO.toolSearch.title, [['Status', 'How far getting ready is, and Remove.', 'progress download ready remove delete']]),
 

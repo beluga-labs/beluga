@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Button } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
+import { ComparisonSettings } from './ComparisonSettings.js';
 import { ConnectionsSettings } from './ConnectionsSettings.js';
 import { Group, Row, Switch } from './settings-controls.js';
 import s from './settings.module.css';
@@ -47,6 +48,7 @@ export function ExperimentalSettings() {
               <p className={x.cost}>{info.cost}</p>
             </div>
             {id === 'capabilities' ? <ConnectionsSettings on={on} /> : null}
+            {id === 'capabilities' && on ? <ComparisonSettings /> : null}
           </Group>
         );
       })}
