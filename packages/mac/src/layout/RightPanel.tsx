@@ -10,10 +10,11 @@ import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { ViewBoundary, lazyView } from '../lib/lazy-view.js';
-import { type DockPlace, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge } from '../lib/panel.js';
+import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge } from '../lib/panel.js';
 import { DEFAULT_LAYOUT, DOCK_HEAD, DRAWER_MAX, DRAWER_MIN, type DockTab, MAIN, PANEL_LABELS, PANES_DEFAULT, PLAN_CENTER_MIN, type PanelTab, SPLIT_MAX, SPLIT_MIN, centerKey, centerSlots, clampShare, homeGroup, layoutKey, panelFits, placeInCenter, rememberLayout, slotOf, slotsFor, startGroups, terminalUnderChat, usableLayout, viewsOf } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { useMaking } from '../lib/making.js';
+import { startedIn, useShellOwners } from '../lib/ws-shells.js';
 import { Inspector } from './Inspector.js';
 import { ChangesTab } from './panel/ChangesTab.js';
 import { FilesTab } from './panel/FilesTab.js';
@@ -274,7 +275,7 @@ function SlotHead({ api, containerApi }: IDockviewPanelHeaderProps) {
         title={`${label}${shortcutKeys(`panel-${named}`) ? ` (${shortcutKeys(`panel-${named}`)})` : ''} · drag it to another group, an edge, or beside the chat; right-click to move it`}
         onClick={() => {
           // A folded dock opens from any of its tabs (the one it already shows, too).
-          if (place === 'panel' && folded && !isLead(api.group)) setDockOpen(true);
+          if (place === 'panel' && folded && !isLead(api.group)) setDockOpen(view, true);
         }}
       >
         <Icon name={ICONS[named]} size={13} />
@@ -294,8 +295,9 @@ function TabHead(props: IDockviewPanelHeaderProps) {
 /** At the end of a dock's strip (a group under another one, in the panel): fold it to its tabs, or open it again. */
 function GroupActions({ group }: IDockviewHeaderActionsProps) {
   const { place, folded } = useContext(DockContext);
+  const view = useApp((st) => st.view);
   if (place !== 'panel' || isLead(group)) return null;
-  return <IconButton icon={folded ? 'chevronUp' : 'chevronDown'} label={folded ? 'Show the terminal dock' : 'Hide the terminal dock'} keys={shortcutKeys('toggle-dock')} className={s.paneToggle} onClick={() => setDockOpen(folded)} />;
+  return <IconButton icon={folded ? 'chevronUp' : 'chevronDown'} label={folded ? 'Show the terminal dock' : 'Hide the terminal dock'} keys={shortcutKeys('toggle-dock')} className={s.paneToggle} onClick={() => setDockOpen(view, folded)} />;
 }
 
 /** Changes' second view, switched at its top: what changed, or the branch's History. */
@@ -407,10 +409,14 @@ function usePlanTabBridge(): void {
   const view = useApp((st) => st.view);
   const on = useApp((st) => st.prefs.chatPlans);
   const channel = view.kind === 'workspace' ? channelOf(view) : undefined;
-  const has = useApp((st) => Boolean(on && channel && st.plans.plans.some((p) => p.home === channel)));
+  const has = useApp((st) => Boolean(on && channel && st.plans.plans.some((p) => p.home === channel) && view.kind === 'workspace' && findWorkspace(st.projects, view.id)?.kind === 'chat'));
   const current = useApp((st) => (on && channel ? planForHome(st.plans, channel)?.id : undefined));
   const wsId = view.kind === 'workspace' ? view.id : undefined;
   useEffect(() => setPlanTab(has ? wsId : undefined), [has, wsId]);
+  const owners = useShellOwners();
+  const { termAutoStart } = usePrefs();
+  const started = useApp((st) => Boolean(has && wsId && startedIn(wsId, st.terminals, owners, termAutoStart)));
+  useLayoutEffect(() => setStarted(started ? wsId : undefined), [started, wsId]);
   const seen = useRef<{ channel?: string | undefined; plan?: string | undefined }>({});
   useEffect(() => {
     const was = seen.current;
@@ -538,7 +544,10 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
   /** Changing the dock ourselves (not you): nothing to remember from it. */
   const applying = useRef(0);
   const live = useRef({ key: saveKey, reset, heights: new Map<string, number>(), leads: '', save: undefined as ReturnType<typeof setTimeout> | undefined });
-  const folded = place === 'panel' && !prefs.bottomOpen;
+  usePanelRuntime((r) => r.groups);
+  usePanelRuntime((r) => r.planChat);
+  usePanelRuntime((r) => r.started);
+  const folded = place === 'panel' && !dockOpen(view, prefs);
   const components = useMemo(() => ({ tab: TabBody, ...(main ? { main } : {}) }), [main]);
   // The most the center can be given (the window, less the sidebar and the narrowest panel): the chat's minimum gives way to it.
   const { centerRoom, planShowing } = useContext(FrameContext);
@@ -656,7 +665,7 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
     clearTimeout(live.current.save);
     live.current.save = undefined;
     // Folded, the docks' heights are their tabs': the arrangement from before the fold stays saved.
-    if (!dock.panels.length || (place === 'panel' && !getPrefs().bottomOpen && dock.groups.some((g) => !isLead(g)))) return;
+    if (!dock.panels.length || (place === 'panel' && !dockOpen(client.store.getState().view) && dock.groups.some((g) => !isLead(g)))) return;
     setPrefs({ dockLayouts: rememberLayout(getPrefs().dockLayouts, at, dock.toJSON()) });
   };
 
@@ -687,7 +696,7 @@ function TabDock({ place, settled = true, onMinWidth, main }: { place: DockPlace
       }
       fitDock(api, place, slots);
       mark(api);
-      if (place === 'panel') fold(api, !getPrefs().bottomOpen);
+      if (place === 'panel') fold(api, !dockOpen(client.store.getState().view));
     });
     show(api);
   }, [api, saveKey, reset]);

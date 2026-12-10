@@ -288,6 +288,21 @@ export function panelWidthPatch(planShowing: boolean, width: number, windowWidth
   return planShowing ? { planPanelWidth: clampPlanPanelWidth(width, windowWidth, sidebarWidth) } : { panelWidth: clampPanelWidth(width, windowWidth, sidebarWidth) };
 }
 
+/** Whether the groups under the top one (the terminal's dock) are open: while the Plan tab shows (none until you choose), and for every other tab. */
+export interface DockFolds {
+  readonly bottomOpen: boolean;
+  readonly planDockOpen?: boolean | undefined;
+}
+
+/**
+ * The terminal's dock is open now. Under the Plan tab it starts folded to its tabs, so the plan has
+ * the room it has on its page, unless you have a terminal going there (`started`); then as you left it.
+ */
+export const dockOpenFor = (planShowing: boolean, folds: DockFolds, started: boolean): boolean => (planShowing ? (folds.planDockOpen ?? (folds.bottomOpen && started)) : folds.bottomOpen);
+
+/** What folding or unfolding it saves: planDockOpen while the Plan tab shows, bottomOpen otherwise. */
+export const dockOpenPatch = (planShowing: boolean, open: boolean): { planDockOpen: boolean } | { bottomOpen: boolean } => (planShowing ? { planDockOpen: open } : { bottomOpen: open });
+
 export const clampShare = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
 
 /** A terminal under the chat works under any conversation or page, but not over the Terminal view or a friend's workspace. */
