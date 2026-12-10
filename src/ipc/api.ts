@@ -4,7 +4,7 @@ import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
 import { EmojiSchema } from '../shared/reactions.js';
 import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, START_MODES, THEMES, ThreadLimitsSchema, TRUST_LEVELS } from '../shared/settings-schema.js';
-import { NamingRules, PR_TITLE_RULE_MAX, TaskNameRule } from '../shared/naming.js';
+import { NamingRules, PR_TITLE_RULE_MAX, TaskNameRule, WORKTREE_NAME_RULE_MAX } from '../shared/naming.js';
 import { AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from '../shared/context-usage.js';
 import { PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from '../shared/run-slots.js';
 import { HeavyWork } from '../shared/heavy-work.js';
@@ -121,6 +121,7 @@ export const PrefsPatch = z
     branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only'),
     // How pull request titles are written (null: no rule), and a project's own rules by project name (BLG-1033).
     prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(),
+    worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).nullable().optional(),
     projectNaming: z.record(z.string().min(1).max(80), NamingRules),
     contextMeter: bool,
     autoCompact: bool,
@@ -586,7 +587,7 @@ export const API = {
   /** Move the project onto the Dev Drive, keeping its path. → where its files are now. */
   'projects.moveToDevDrive': args(id),
   // A project's naming rules (BLG-1033): its branch prefix, pull request title rule and task worktree name (null clears one), yours or, team: in its beluga.json → 'yours' or the file's name.
-  'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(), taskName: TaskNameRule.nullable().optional() }).strict(), opt(bool)),
+  'projects.setNaming': args(id, z.object({ branchPrefix: z.string().regex(BRANCH_PREFIX_RE, 'Use letters, digits and . _ - / only').nullable().optional(), prTitle: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(), taskName: TaskNameRule.nullable().optional(), worktreeName: z.string().trim().max(WORKTREE_NAME_RULE_MAX).nullable().optional() }).strict(), opt(bool)),
   // What the project's plans do once every milestone passed, in its beluga.json; null: back to the default (a PR on GitHub, else merge here) → the file's name.
   'projects.setPlanDone': args(id, PlanDone.nullish()),
   'projects.addFolder': args(path),

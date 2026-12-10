@@ -38,6 +38,8 @@ describe('how a run ended, in words', () => {
     expect(resetFromText('5-hour limit reached ∙ resets 9:30pm', now)).toBe(at(21, 30, now));
     // Earlier than now: tomorrow.
     expect(resetFromText('resets at 11:00', now)).toBe(at(11, 0, now) + 24 * 60 * MIN);
+    // A date and a time (z.ai's GLM), on this Mac's clock: that time, never read as "20 o'clock".
+    expect(resetFromText('API Error: 429 [1308] Usage limit reached for 5 hour. Your limit will reset at 2026-12-10 14:45:06', now)).toBe(new Date(2026, 11, 10, 14, 45, 6).getTime());
   });
 
   it('a crash: its exit code and the last stderr lines, never a bare "exit code 1"', () => {

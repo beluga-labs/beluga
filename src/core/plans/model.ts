@@ -236,6 +236,13 @@ export interface PlanAlong {
   readonly shippedBefore?: readonly number[];
 }
 
+/** The plan's branch as last pushed to an origin that isn't GitHub. */
+export interface PlanPublished {
+  readonly at: number;
+  /** Where its merge request is opened: the page the host named while it was pushed, else a well-known host's, else the repository's. */
+  readonly url?: string;
+}
+
 /** A task that builds on several unmerged tasks: their branches are being combined into its start. */
 export interface Combining {
   readonly at: number;
@@ -312,6 +319,8 @@ export interface TaskWatch {
   readonly wokeAt?: number;
   /** It stalled again soon after a wake: it waits for you (Resume, or Open Chat). */
   readonly needsYou?: boolean;
+  /** It stopped on the answer to its own question (often "Not now"): it waits for you from the first stop, never woken (see watchdog.ts). */
+  readonly answered?: boolean;
   /** What it said last when it came to wait for you (often what it needs from you), clipped. */
   readonly said?: string;
   /** The one line it's shown with: “KLD-36 stopped, woke it at 11:13”. */
@@ -391,6 +400,8 @@ export interface Plan {
   readonly mainMerge?: PlanMainMerge;
   /** The branch's pull request into main, as last seen. */
   readonly pr?: PlanPr;
+  /** Its branch pushed to an origin that isn't GitHub (cnb.cool, GitLab…), and where its merge request is opened there. */
+  readonly published?: PlanPublished;
   readonly shipped?: PlanShipped;
   /**
    * A plan across projects (BLG-1184): each project's pull request and shipping, by project id (its

@@ -11,7 +11,8 @@ import type { PlanGit } from './plan-git.js';
 import type { Plans } from './plans.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskView, agentTasks, agentsAtWork, liveFrom, planView, startable, tidyOffer, waitingOnYou } from './progress.js';
 import { checkFailedPrompt, checkNudgePrompt, checkPrompt, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
-import { TaskWatchdog } from './watchdog.js';
+import { hhmm } from '../../shared/clock.js';
+import { TaskWatchdog, limitHolds, limitResumesFor, stoppedByLimit, type RunInfo } from './watchdog.js';
 import { PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
 import { pace } from '../power-saver.js';
 import { lastStepRan } from '../../shared/plan-done.js';
@@ -160,7 +161,9 @@ export function stallOf(view: PlanView, m: MilestoneView): StallKind | undefined
   if (m.state === 'merging') return 'merging';
   if (m.state === 'failed') return m.autonomy === 'autopilot' ? 'failed' : undefined;
   if (m.tasks.some((t) => t.state === 'asking')) return undefined;
-  if (m.tasks.some((t) => t.state === 'stalled')) return 'stalled';
+  if (m.tasks.some((t) => t.state === 'stalled' && !t.watch?.answered)) return 'stalled';
+  // Stopped on your answer to its question: it waits on you, like a question still open (watchdog.ts).
+  if (m.tasks.some((t) => t.state === 'stalled')) return undefined;
   if (m.state === 'checking' || (m.state === 'gate' && m.milestone.criteria.length && !m.run.check)) return 'checking';
   if (m.state !== 'running' || !startsByItself(view.plan, m.autonomy)) return undefined;
   const todo = agentTasks(m).filter((t) => !FINISHED.has(t.state));
@@ -229,6 +232,8 @@ export function plansByChannel(plans: readonly Plan[], board: BoardState): Map<s
 
 export class PlanPilot {
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Runs stopped on your usage limit that the plan already said it waits for (by request id). */
+  private readonly limitTold = new Set<string>();
   /** Board tasks being started now (a worktree takes a few seconds to make). */
   private readonly starting = new Set<string>();
   /** Board tasks that failed to start: not tried again by themselves (you can start them). */
@@ -680,7 +685,8 @@ export class PlanPilot {
       channels.add(plan.home);
       for (const x of view.open) if (x.agent) channels.add(`${WS_PREFIX}${x.agent.worktree}`);
     }
-    for (const c of channels) if (live.busy(c) || live.asking(c) || this.deps.alive?.(c)) return true;
+    // Waiting on your usage limit to reset is waiting, not stuck: it goes on by itself then.
+    for (const c of channels) if (live.busy(c) || live.asking(c) || this.deps.alive?.(c) || this.limitHeld(c, live.run?.(c))) return true;
     const key = (id: string): string => `${plan.id}:${id}`;
     if (m) {
       const k = key(m.milestone.id);
@@ -867,8 +873,22 @@ export class PlanPilot {
       if (live.busy(channel) || this.deps.alive?.(channel) || m.tasks.some((t) => t.worktree === agent.worktree && (t.state === 'running' || t.state === 'asking' || t.state === 'idle' || t.state === 'stalled'))) continue;
       const ready = todo.filter((t) => t.state === 'ready');
       if (!ready.length) continue;
+      // Stopped on your usage limit: sent on once it resets, not before (it would be refused, and look like not answering).
+      const run = live.run?.(channel);
+      if (this.limitHeld(channel, run)) {
+        if (run && !this.limitTold.has(run.requestId)) {
+          this.limitTold.add(run.requestId);
+          const until = limitHolds(run, this.deps.now?.() ?? Date.now(), (u) => limitResumesFor(this.deps.store.getState().prefs, channel, u))!;
+          const resumes = limitResumesFor(this.deps.store.getState().prefs, channel, until);
+          this.deps.plans.note(plan.id, 'note', `the agent doing “${m.milestone.title}” stopped on your usage limit: ${resumes ? `it’s sent on to ${ready[0]!.issue!.key} once it resets, at ${hhmm(until)}` : 'continuing on its own is off, so it waits for you'}`, { kind: 'beluga' });
+        }
+        continue;
+      }
       const sig = ready.map((t) => t.issue!.id).join(',');
-      const sent = this.sentOn.get(key);
+      // Back from the limit: what it was sent before never reached it, so it's sent afresh (once: then it's like any send).
+      const before = this.sentOn.get(key);
+      const back = stoppedByLimit(run) && before?.after !== run?.requestId;
+      const sent = back ? undefined : before;
       // Its run since it was last sent hasn't come and gone yet.
       if (sent && this.lastRun(channel) === sent.after) continue;
       if (sent?.sig === sig && sent.count >= 1) {
@@ -882,8 +902,14 @@ export class PlanPilot {
       this.handed.delete(key);
       this.deps.askClaude(milestoneNextPrompt(view, m, ready, fresher ? 'new' : 'continue'), channel, false);
       this.sentOn.set(key, { sig, ...this.after(channel), count: sent?.sig === sig ? sent.count + 1 : 1 });
-      this.deps.plans.note(plan.id, 'note', `sent the agent doing “${m.milestone.title}” on to ${ready[0]!.issue!.key} “${ready[0]!.task.title}”`, { kind: 'beluga' });
+      this.deps.plans.note(plan.id, 'note', `${back ? 'Usage is back: s' : 's'}ent the agent doing “${m.milestone.title}” on to ${ready[0]!.issue!.key} “${ready[0]!.task.title}”`, { kind: 'beluga' });
     }
+  }
+
+  /** A conversation stopped on your usage limit that hasn't come back yet (see watchdog.ts limitHolds). */
+  private limitHeld(channel: string, run: RunInfo | undefined = liveFrom(this.deps.store.getState()).run?.(channel)): boolean {
+    const prefs = this.deps.store.getState().prefs;
+    return limitHolds(run, this.deps.now?.() ?? Date.now(), (until) => limitResumesFor(prefs, channel, until)) !== undefined;
   }
 
   /** Its conversation's last run now (what a reply has to come after). */
@@ -1567,6 +1593,26 @@ export class PlanPilot {
     if (!merge.catchUp) this.passed(planId, milestoneId, merge.by);
     // Cleared away in the background: the next merge (another milestone passed) doesn't wait for archiving.
     void this.retireAll(plan, tasks, branch);
+    void this.publish(planId);
+  }
+
+  /**
+   * The plan's branch pushed to origin where it isn't GitHub (cnb.cool, GitLab, Gitee…), after each
+   * milestone merges into it: it's there to see and to open a merge request from. GitHub's goes up with its PR.
+   */
+  private async publish(planId: string): Promise<void> {
+    const git = this.deps.git;
+    const plan = this.deps.plans.get(planId);
+    if (!git?.publish || !plan?.branch) return;
+    for (const project of new Set([plan.projectId, ...Object.keys(plan.along ?? {})])) {
+      try {
+        const out = await git.publish(project, plan.branch);
+        if (out && project === plan.projectId) this.deps.plans.setPublished(planId, out.url);
+      } catch (err) {
+        const where = project === plan.projectId ? '' : ` in ${this.projectName(project)}`;
+        this.deps.plans.note(planId, 'problem', `couldn’t push ${plan.branch} to origin${where}: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`, { kind: 'beluga' });
+      }
+    }
   }
 
   /** Merged tasks' worktrees archived and branches deleted (a shared one once). */
@@ -1802,6 +1848,15 @@ export class PlanPilot {
         throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
+      // An origin that isn't GitHub (cnb.cool, GitLab…): main goes up too, so the plan reaches it, not only this Mac.
+      if (git.pushMain) {
+        try {
+          const main = await git.pushMain(project);
+          if (main) this.deps.plans.note(planId, 'note', `pushed ${main} to origin${where}`, { kind: 'beluga' });
+        } catch (err) {
+          this.deps.plans.note(planId, 'problem', `merged into main here${where}, but couldn’t push it to origin: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`, { kind: 'beluga' });
+        }
+      }
     }
     return this.deps.plans.need(planId);
   }

@@ -169,7 +169,7 @@ function Body({ ws, close, children }: { ws: Workspace; close: () => void; child
         </div>
       ) : null}
       <p className={s.note}>
-        A merge commit is made in your main folder, so its files change. Nothing is pushed{hasRemote ? `: afterwards this button offers Push ${into}, for whenever you’re ready` : ''}.
+        Its commits become one commit on {into} in your main folder, so its files change. Nothing is pushed{hasRemote ? `: afterwards this button offers Push ${into}, for whenever you’re ready` : ''}.
       </p>
     </>
   );
