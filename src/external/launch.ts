@@ -27,7 +27,7 @@ import { sessionWorkspace } from './adapters/session-workspace.js';
 import { experimentOn, ranksByMeaning } from '../shared/experiments.js';
 import { REMOTE_FULL_WARNING } from '../shared/remote-full.js';
 import { LIMITS } from './domain/limits.js';
-import { ALSO_LISTED, DISCOVERY_TOOLS } from './domain/tools.js';
+import { DISCOVERY_TOOLS } from './domain/tools.js';
 import { attachExternal, attachToolSearch, detachExternal } from './registry.js';
 import { ExternalService } from './service.js';
 
@@ -102,8 +102,6 @@ export interface ToolPorts {
 /** What a client lists, and the others it reaches through beluga_find and beluga_call (bench/ratel builds the same). */
 export function externalTools(p: ToolPorts): { readonly listed: ExternalToolDef[]; readonly others: ExternalToolDef[] } {
   const chatControl = controlTools(p.reads, p.chats);
-  const all = [...stateTools(p.state, p.chats), ...workspaceTools(p.reads, p.workspace, p.chats), ...peerTools(p.peers), ...methodTools(ALL_METHOD_ROWS, p.reads, p.methods, p.chats.startedBy), ...fileTools(p.reads, p.files, p.methods), ...peopleTools(p.methods)];
-  const alsoListed = all.filter((t) => (ALSO_LISTED as readonly string[]).includes(t.name));
-  const others = all.filter((t) => !alsoListed.includes(t));
-  return { listed: [...readTools(p.reads, { alsoTools: [...chatControl.map((t) => t.name), ...ALSO_LISTED, ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl, ...alsoListed], others };
+  const others = [...stateTools(p.state, p.chats), ...workspaceTools(p.reads, p.workspace, p.chats), ...peerTools(p.peers), ...methodTools(ALL_METHOD_ROWS, p.reads, p.methods, p.chats.startedBy), ...fileTools(p.reads, p.files, p.methods), ...peopleTools(p.methods)];
+  return { listed: [...readTools(p.reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others };
 }
