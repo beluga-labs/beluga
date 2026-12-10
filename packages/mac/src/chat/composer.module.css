@@ -461,6 +461,15 @@
 .splitMain {
   border-radius: 13px 0 0 13px;
 }
+/* The chat at its narrowest: the main action alone (⌥↩ is the other, said under the box). */
+@container composer (max-width: 310px) {
+  .split .splitAlt {
+    display: none;
+  }
+  .split .splitMain {
+    border-radius: 13px;
+  }
+}
 .splitAlt {
   position: relative;
   border-radius: 0 13px 13px 0;
