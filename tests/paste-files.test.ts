@@ -30,18 +30,18 @@ describe('a long paste Beluga kept for your message', () => {
     expect(decideTool('Read', { file_path: file }, { ...own, scope: 'folder', pastes })).toBe('allow');
   });
 
-  it('a paste the message did not name, another file in attachments/ and a credential file stay refused', async () => {
+  it('a paste the message did not name, another file in attachments/ and Beluga’s own files stay refused; a key asks you', async () => {
     const { file, other, pastes } = await setup();
     expect(decideTool('Read', { file_path: other }, { ...own, pastes })).toBe('deny');
     expect(decideTool('Read', { file_path: file }, own)).toBe('deny');
     writeFileSync(path.join(attachmentsDir(), 'notes.txt'), 'x');
     expect(decideTool('Read', { file_path: path.join(attachmentsDir(), 'notes.txt') }, { ...own, pastes })).toBe('deny');
-    // Beluga's own credentials (the daemon token, the identity key) and a real key.
+    // Beluga's own credentials (the daemon token, the identity key) stay refused; a real key asks you, once (BLG-1251).
     for (const secret of ['daemon.json', 'identity.json']) {
       writeFileSync(path.join(belugaHome(), secret), '{}');
       expect(decideTool('Read', { file_path: path.join(belugaHome(), secret) }, { ...own, pastes })).toBe('deny');
     }
-    expect(decideTool('Read', { file_path: path.join(process.env.HOME ?? '/', '.ssh', 'id_ed25519') }, { ...own, pastes })).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(process.env.HOME ?? '/', '.ssh', 'id_ed25519') }, { ...own, pastes })).toBe('secret');
   });
 
   it('only Read, only right in the pastes folder, never a way out', async () => {
