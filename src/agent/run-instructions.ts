@@ -39,10 +39,10 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (input.writingBrief ?? '') +
     (input.chatLink ? buildChatLinkAppend(input.chatLink) : '') +
     (input.chatTools ? buildChatSendAppend() : '') +
-    (input.threadTools && !input.planBrief ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays) }) : '') +
     (input.taskBrief ?? '') +
     (input.planBrief ?? '') +
     (input.macBrief ?? '') +
+    (input.threadTools && !input.planBrief ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays) }) : '') +
     (input.orchestrateBrief ?? '') +
     (input.sharedBrief ?? '') +
     (input.phoneBrief ?? '') +
