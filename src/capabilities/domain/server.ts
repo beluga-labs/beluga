@@ -50,6 +50,8 @@ export interface McpServer {
   readonly except: readonly string[];
   readonly startMs?: number;
   readonly callMs?: number;
+  /** Beluga's own sign-in this entry uses (sign-ins.ts): the same server with another account is another entry. */
+  readonly account?: { readonly id: string; readonly name: string };
 }
 
 /** Whether the owner lets this tool be used: a server that is off has none. */
@@ -61,18 +63,18 @@ export function allowsTool(server: Pick<McpServer, 'off' | 'only' | 'except'>, t
 }
 
 /** What tells two servers apart: the command or address, its arguments and the account (its variables or headers). Hashed: it holds keys. */
-export function sameServer(reach: Reach, name: string): string {
+export function sameServer({ reach, name, account }: Pick<McpServer, 'reach' | 'name' | 'account'>): string {
   return digest(
     reach.kind === 'stdio'
       ? ['stdio', reach.command, reach.args, sorted(reach.env)]
       : reach.kind === 'http' || reach.kind === 'sse'
-        ? ['web', webAddress(reach.url), sorted(Object.fromEntries(Object.entries(reach.headers).map(([k, v]) => [k.toLowerCase(), v])))]
+        ? ['web', webAddress(reach.url), sorted(Object.fromEntries(Object.entries(reach.headers).map(([k, v]) => [k.toLowerCase(), v]))), account?.id ?? null]
         : [reach.kind, name],
   );
 }
 
 /** What one connection is for: the server, and the folder it runs in. */
-export const connectionKey = (server: Pick<McpServer, 'reach' | 'name'>): string => digest([sameServer(server.reach, server.name), server.reach.kind === 'stdio' ? (server.reach.cwd ?? '') : '']);
+export const connectionKey = (server: Pick<McpServer, 'reach' | 'name' | 'account'>): string => digest([sameServer(server), server.reach.kind === 'stdio' ? (server.reach.cwd ?? '') : '']);
 
 /** An address as two configurations may both write it: no trailing slash, no fragment. */
 export function webAddress(url: string): string {

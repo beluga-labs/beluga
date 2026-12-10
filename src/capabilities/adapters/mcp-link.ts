@@ -1,12 +1,12 @@
-import { type OAuthClientProvider, UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport, SseError } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolResultSchema, ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { type McpServer, type Reach, secretsOf } from '../domain/server.js';
 import { type LinkEvents, type OpenLink, ServerError, type ServerLink, type ServerTool, type ToolAnswer } from '../ports/server-link.js';
-import { REDACTED, redactSecrets } from '../../shared/steps.js';
+import { withoutSecrets } from '../domain/words.js';
 import { StdioTransport } from './stdio-transport.js';
 
 /** Connects to a server with the MCP SDK: its process, Streamable HTTP or SSE. */
@@ -17,7 +17,7 @@ export interface McpLinkOptions {
   /** Where a server with no folder of its own runs. */
   readonly home: string;
   /** Beluga's sign-in for a web server, when it has one. */
-  readonly authFor?: (server: McpServer) => OAuthClientProvider | undefined;
+  readonly fetchFor?: (server: McpServer) => FetchLike | undefined;
   /** More that a message must never repeat (the tokens of that sign-in). */
   readonly secretsFor?: (server: McpServer) => readonly string[];
 }
@@ -105,8 +105,8 @@ function transportFor(server: McpServer, opts: McpLinkOptions): StdioTransport |
   if (reach.kind === 'connector') throw new ServerError('failed', `Only Claude Code can reach ${server.label}.`);
   if (reach.kind === 'unsupported') throw new ServerError('failed', reach.why);
   if (!URL.canParse(reach.url)) throw new ServerError('failed', 'Its address isn’t a web address. Check it in your agent’s settings.');
-  const authProvider = opts.authFor?.(server);
-  const how = { requestInit: { headers: { ...reach.headers } }, ...(authProvider ? { authProvider } : {}) };
+  const fetch = opts.fetchFor?.(server);
+  const how = { requestInit: { headers: { ...reach.headers } }, ...(fetch ? { fetch } : {}) };
   return reach.kind === 'sse' ? new SSEClientTransport(new URL(reach.url), how) : new StreamableHTTPClientTransport(new URL(reach.url), how);
 }
 
@@ -125,13 +125,7 @@ function plainError(err: unknown, transport: Transport | undefined, secrets: rea
   const said = transport instanceof StdioTransport ? transport.lastWords : undefined;
   const missing = (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' ? 'Its program wasn’t found on this computer.' : undefined;
   const text = missing ?? [raw, cause ?? said].filter(Boolean).join(': ');
-  return new ServerError('failed', cut(clean(text, secrets)));
-}
-
-function clean(text: string, secrets: readonly string[]): string {
-  // Short values (`1`, `true`) are settings, and hiding them would only garble the words.
-  const known = [...secrets].filter((s) => s.length >= 6).sort((a, b) => b.length - a.length);
-  return redactSecrets(known.reduce((out, s) => out.split(s).join(REDACTED), text));
+  return new ServerError('failed', cut(withoutSecrets(text, secrets)));
 }
 
 const cut = (text: string): string => (text.length > WORDS_MAX ? `${text.slice(0, WORDS_MAX - 1)}…` : text);
