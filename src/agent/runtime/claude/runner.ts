@@ -363,7 +363,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       let failedResult: string | undefined;
       /** The limit that refused the last request (Claude Code's name for its window). */
       let refusedBy: string | undefined;
-      const picked = input.model ?? opts.model;
+      let picked = input.model ?? opts.model;
       /** The model the session runs on, so a message picked for another one switches it first. */
       let model = fable.modelFor(picked);
       // Your own runs get your skills and custom commands (never a friend's or a guest's: see skill-plugins.ts).
@@ -554,13 +554,14 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         if (prompts.closed) return false;
         // Another model was picked for the conversation meanwhile: Claude Code switches before the
         // message reaches it (the control request goes down the same pipe, ahead of the prompt).
-        const wanted = followUp.model === undefined ? model : fable.modelFor(followUp.model || undefined);
+        if (followUp.model !== undefined) picked = followUp.model || undefined;
+        const wanted = followUp.model === undefined ? model : fable.modelFor(picked);
         if (wanted !== model) {
           model = wanted;
           report.standIn = undefined;
           sayOpus = false;
           bridge.standIn?.();
-          if (model !== (followUp.model || undefined)) opusAnswers();
+          if (model !== picked) opusAnswers();
           void q.setModel(model).catch(() => undefined);
           report.switched(model);
         }
@@ -810,6 +811,15 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             // A turn that ended on an API error (a usage limit, an outage) is a failure, whatever its subtype.
             const ok = msg.subtype === 'success' && !msg.is_error;
             if (!ok) failedResult = msg.subtype === 'success' ? msg.result : [`Agent stopped: ${msg.subtype.replace(/_/g, ' ')}`, ...(msg.errors ?? [])].join('\n');
+            // Opus, running for Fable, isn't there for this account: Fable's limit is what stopped the run.
+            if (!ok && report.standIn !== undefined && msg.subtype === 'success' && msg.api_error_status === 404) {
+              rejectedUntil = fable.withoutOpus();
+              model = picked;
+              void q.setModel(model).catch(() => undefined);
+              report.standIn = undefined;
+              bridge.standIn?.();
+              report.switched(model);
+            }
             const stopped = ok ? '' : failure({ result: failedResult, ...ends() }).message;
             // The prompts this turn took in: a message steered in mid-turn is answered by it.
             const named = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
