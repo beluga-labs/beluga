@@ -228,7 +228,7 @@ export function SharedPlanPage({ owner, id }: { owner: string; id: string }) {
       </header>
       <div className={s.split}>
         <div className={p.stage}>
-          <div className={p.stageTools}>
+          <div className={p.stageTools} data-list={display === 'outline' || undefined}>
             <Segmented<Display>
               size="small"
               label="Show"

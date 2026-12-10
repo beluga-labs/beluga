@@ -68,6 +68,7 @@ import { effectsOn, fireVars } from './fire-look.js';
 import { handleInvite } from '../lib/invite-command.js';
 import { canSchedule, scheduleCommand } from './schedule-model.js';
 import { useScheduleMode } from './schedule-mode.js';
+import { usePlanBeside } from '../lib/panel.js';
 import s from './composer.module.css';
 import m from './max.module.css';
 import d from './draft.module.css';
@@ -261,6 +262,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const buildWith = useBuildWith(channel);
   // Plan with Tasks: this conversation is a plan's home (milestones and tasks, approved onto the board).
   const homePlan = planForHome(state.plans, channel);
+  // Beside its Plan tab, the plan (and the way to its page) is already on screen.
+  const planBeside = usePlanBeside();
   // Picked but nothing sent yet: only the box knows. The plan is made with the first message, so
   // until then the conversation stays an ordinary one everywhere else (sidebar, Overview, its page).
   // A new worktree's page is picked for by its project (new chats and worktrees all share "draft"):
@@ -869,7 +872,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               {buildWith.builder ? `; then ${agentName(buildWith.builder)} builds it` : ''}
             </span>
             <span className={s.flex} />
-            {mode === 'tasks' && homePlan ? (
+            {mode === 'tasks' && homePlan ? planBeside ? null : (
               <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: homePlan.id } })}>
                 Open Plan
               </button>
@@ -937,7 +940,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             >
               <button type="button" className={cx(s.chip, s.chipOn)} title="This conversation is the plan’s own: its agent plans and runs it here" aria-label={`Mode: ${MODE_INFO.tasks.label}`}>
                 <Icon name="graph" size={12} />
-                {tasksMode ? MODE_INFO.tasks.label : 'Plan'}
+                <span className={s.chipLabel}>{tasksMode ? MODE_INFO.tasks.label : 'Plan'}</span>
                 <Icon name="chevronDown" size={9} />
               </button>
             </ActionsDropdown>

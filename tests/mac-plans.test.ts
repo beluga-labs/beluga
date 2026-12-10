@@ -4,7 +4,7 @@ import type { Plan } from '../src/core/plans/model.js';
 import { planView } from '../src/core/plans/progress.js';
 import { NO_BOARD } from '../src/core/board/model.js';
 import { planDoneOr } from '../src/shared/plan-done.js';
-import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, shipAction, taskHeadline, taskNodeId } from '../packages/mac/src/plans/plans-model.js';
+import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, shipAction, taskHeadline, taskNodeId, waitingMilestones } from '../packages/mac/src/plans/plans-model.js';
 import type { PlanPr } from '../src/core/plans/model.js';
 import type { PlanEvent } from '../src/core/plans/model.js';
 import type { PlanView } from '../src/core/plans/progress.js';
@@ -86,9 +86,26 @@ describe('words for a plan', () => {
     expect(planStatus(planView(p, NO_BOARD)).label).toBe('Changes proposed');
   });
 
-  it('a project’s plans: running, then drafts, then done', () => {
-    const list = plansOf({ enabled: true, style: '', plans: [plan({ id: 'd', status: 'done', updatedAt: 9 }), plan({ id: 'r', status: 'draft', updatedAt: 5 }), plan({ id: 'a', status: 'active', updatedAt: 1 }), plan({ id: 'o', projectId: 'other' })] }, 'x');
-    expect(list.map((p) => p.id)).toEqual(['a', 'r', 'd']);
+  it('the canvas opens on the milestone that waits for you, if one does', () => {
+    const running = (over: Partial<Plan>) => waitingMilestones(planView(plan({ status: 'active', body, draft: undefined, ...over }), NO_BOARD));
+    const [first] = body.milestones;
+    expect(running({ runs: { [first!.id]: { check: { at: 1, by: { kind: 'claude', owner: 'p-me', ownerName: 'Kay' }, verdict: 'pass', notes: '' } } } })).toEqual([first!.id]);
+    expect(running({ paused: true })).toEqual([]);
+    expect(waitingMilestones(planView(plan(), NO_BOARD))).toEqual([]);
+  });
+
+  it('a closed plan reads as closed, not as one to approve or resume', () => {
+    const draft = planView(plan({ closedAt: 5 }), NO_BOARD);
+    const paused = planView(plan({ status: 'active', body, draft: undefined, paused: true, closedAt: 5 }), NO_BOARD);
+    for (const v of [draft, paused]) {
+      expect(planStatus(v)).toEqual({ label: 'Closed', tone: 'muted' });
+      expect(headline(v).who).toBe('beluga');
+    }
+  });
+
+  it('a project’s plans: running, then drafts, then done and closed', () => {
+    const list = plansOf({ enabled: true, style: '', plans: [plan({ id: 'd', status: 'done', updatedAt: 9 }), plan({ id: 'r', status: 'draft', updatedAt: 5 }), plan({ id: 'a', status: 'active', updatedAt: 1 }), plan({ id: 'c', status: 'active', closedAt: 4, updatedAt: 4 }), plan({ id: 'o', projectId: 'other' })] }, 'x');
+    expect(list.map((p) => p.id)).toEqual(['a', 'r', 'd', 'c']);
   });
 });
 

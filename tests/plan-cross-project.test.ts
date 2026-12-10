@@ -253,6 +253,22 @@ describe('a milestone across projects (BLG-1184)', () => {
     expect(t.issue('WebAuthn endpoints').status).toBe('done');
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 1 });
   });
+
+  it('a closed plan opens no pull request in any project; the ones open when it closed are followed to main', async () => {
+    const t = await running();
+    await t.finish();
+    const me = { kind: 'person', id: 'p-me', name: 'Kay' } as const;
+    await t.work.openPr(t.plan.id);
+    t.plans.close(t.plan.id, me);
+    await expect(t.work.openPr(t.plan.id)).rejects.toThrow(/closed/);
+    await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/closed/);
+    await expect(t.work.mergeLocal(t.plan.id)).rejects.toThrow(/closed/);
+    expect(t.log).toMatchObject({ opened: ['api', 'web'], merges: [], local: [] });
+    for (const p of ['api', 'web']) t.prs.set(p, { ...t.prs.get(p)!, state: 'MERGED' });
+    await t.work.pilot.pollPrs();
+    expect(t.issue('Passkey button').status).toBe('done');
+    expect(t.plans.need(t.plan.id)).toMatchObject({ along: { web: { shipped: { number: 2 } } }, shipped: { how: 'pr', number: 1 } });
+  });
 });
 
 describe('a plan across projects on the Mac and the phone (BLG-1185)', () => {
