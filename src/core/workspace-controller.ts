@@ -950,14 +950,25 @@ export class WorkspaceController {
    * `family`: what goes with it leaves in the same moment, so none of it shows alone while the rest go.
    */
   private leaveNow(id: string, how: 'archive' | 'delete', family: readonly string[] = []): () => void {
-    const ids = [id, ...family];
+    const show = this.hide([id, ...family], how);
+    this.deps.intend({ type: 'close_tab', id });
+    return show;
+  }
+
+  /** Out of the lists until the returned call. */
+  private hide(ids: readonly string[], how: 'archive' | 'delete'): () => void {
     for (const x of ids) this.ahead.leaving.set(x, how);
     this.publish();
-    this.deps.intend({ type: 'close_tab', id });
     return () => {
       for (const x of ids) if (this.ahead.leaving.get(x) === how) this.ahead.leaving.delete(x);
       this.publish();
     };
+  }
+
+  /** The worktrees made by hand in a chat's folder: with the chat gone and these still to go, each would show as a row for a moment. One that stays shows at the end. */
+  private hideHandmade(id: string): () => void {
+    const ids = handmadeIn(this.deps.manager.list.flatMap((p) => p.workspaces), id).map((w) => w.id);
+    return ids.length ? this.hide(ids, 'delete') : () => undefined;
   }
 
   /**
@@ -1504,6 +1515,7 @@ export class WorkspaceController {
     // Out of the sidebar now (it can't be archived: the manager says why); saving and removing the folder follow.
     this.going(id);
     const family = can ? this.familyOf(id).filter((child) => !this.deps.manager.find(child)?.archived) : [];
+    const showHandmade = this.hideHandmade(id);
     const settle = can ? this.leaveNow(id, 'archive', family) : () => undefined;
     const phase = (p?: ArchivePhase): void => void this.deps.store.dispatch({ type: 'archiving', id, ...(p ? { phase: p } : {}) });
     let manifest: ArchiveManifest | undefined;
@@ -1536,9 +1548,13 @@ export class WorkspaceController {
       forgetViews(answers, 'archived');
       this.keepThreads(id, ws?.name, (child) => !child.archived);
       const also = [await this.removeAgentWorktrees(agents), await this.removeHandmade(id, opts.quiet)];
+      showHandmade();
       if (!opts.quiet) this.deps.toast([archivedText(manifest), familyText('archived', went.length), ...also].filter(Boolean).join(' '), 'success');
       this.emit({ kind: 'archived', id });
-    } else for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
+    } else {
+      showHandmade();
+      for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
+    }
     return Boolean(done);
   }
 
@@ -1777,6 +1793,7 @@ export class WorkspaceController {
     // Gone from the sidebar now; the folder, its branch and the conversation follow.
     this.going(id);
     const family = can ? this.familyOf(id) : [];
+    const showHandmade = this.hideHandmade(id);
     const settle = can ? this.leaveNow(id, 'delete', family) : () => undefined;
     const answers = this.answersIn(id);
     await this.endRunsIn(id, 'Stopped: its worktree was deleted');
@@ -1798,6 +1815,7 @@ export class WorkspaceController {
       ),
     );
     settle();
+    showHandmade();
     if (done && ws?.turn) this.heldAsks.release(id, false);
     if (done) {
       this.deps.env?.forgetWorktree?.(id);

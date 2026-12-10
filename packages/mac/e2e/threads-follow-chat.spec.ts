@@ -119,3 +119,24 @@ test('threads in two projects show on their chat’s row only, and go and come b
   await expect.poll(() => all().filter((w) => ['launch-week', 'pricing-page', 'session-store'].includes(w.name)).length, { timeout: 40_000 }).toBe(0);
   client.close();
 });
+
+test('a change asked in a project’s read-only chat is done by a thread, and the chat stays where it is', async ({ page, demo }) => {
+  test.setTimeout(90_000);
+  const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
+  const all = (): Workspace[] => client.store.getState().projects.flatMap((p) => [...p.workspaces]);
+  await client.api.session.setPrefs({ agentThreads: true });
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await sidebar(page).getByRole('button', { name: 'bob-api' }).first().hover();
+  await sidebar(page).getByRole('button', { name: 'New chat in bob-api', exact: true }).click();
+  await composer(page).fill('add a health check');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => all().find((w) => w.name === 'add-a-health-check')?.thread?.parent, { timeout: 40_000 }).toBeTruthy();
+  const thread = all().find((w) => w.name === 'add-a-health-check')!;
+  const parent = all().find((w) => `ws:${w.id}` === thread.thread!.parent)!;
+  expect([parent.kind, parent.askOnly, thread.kind]).toEqual(['chat', true, 'worktree']);
+  await expect(page.locator('[data-thread-start]')).toContainText('add-a-health-check');
+  await expect(sidebar(page).locator(`[data-chat-row="ws:${parent.id}"]`).first()).toBeVisible();
+  await expect(sidebar(page).locator(`[data-chat-row="ws:${thread.id}"]`)).toHaveCount(0);
+  client.close();
+});

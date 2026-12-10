@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { batchCalls, threadFamily } from '../packages/mac/src/lib/thread-family.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
+import { rowHolders } from '../src/core/threads/holder.js';
 import { ThreadService } from '../src/core/threads/service.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
@@ -248,6 +249,38 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect(readFileSync(path.join(dirty, 'new.txt'), 'utf8')).toBe('mine\n');
     expect(branches()).toContain('clean');
     expect(toasts.join(' ')).toContain('dirty');
+  });
+
+  it('never get a row of their own while the chat goes; one that stays gets it at the end', async () => {
+    for (const how of ['archive', 'remove'] as const) {
+      const chat = (await ctl.newChat('chats', 'Goes', undefined, { quiet: true }))!;
+      plain = chat;
+      const clean = make(`clean-${how}`);
+      const dirty = make(`dirty-${how}`);
+      writeFileSync(path.join(dirty, 'new.txt'), 'mine\n');
+      await ctl.refresh();
+      const seen = new Set<string>();
+      const off = store.subscribe(() => {
+        const state = store.getState();
+        const held = rowHolders(state);
+        for (const w of state.projects.flatMap((p) => p.workspaces)) if (w.path === clean && !w.archived && !held.has(w.id)) seen.add(w.path);
+      });
+      await ctl[how](chat.id);
+      off();
+      expect([...seen]).toEqual([]);
+      const rows = store.getState().projects.flatMap((p) => p.workspaces).filter((w) => !w.archived && !rowHolders(store.getState()).has(w.id));
+      expect(rows.map((w) => w.path)).toContain(dirty);
+    }
+  });
+
+  it('come back to the chat’s row when its archive fails', async () => {
+    const dir = make('clean');
+    await ctl.refresh();
+    vi.spyOn(manager, 'archive').mockRejectedValueOnce(new Error('disk full'));
+    expect(await ctl.archive(plain.id)).toBe(false);
+    const state = store.getState();
+    const hand = state.projects.flatMap((p) => p.workspaces).find((w) => w.path === dir)!;
+    expect(rowHolders(state).get(hand.id)).toBe(plain.id);
   });
 
   it.skipIf(process.platform === 'win32')('one where a process works stays', async () => {

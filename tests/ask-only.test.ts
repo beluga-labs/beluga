@@ -145,6 +145,11 @@ describe('the system prompt for a main folder', () => {
     expect(text).not.toContain('continue_in_worktree right away');
   });
 
+  it('the thread tools stay allowed in a main folder: the thread works in its own worktree', () => {
+    const main = { cwd: '/repo', roots: ['/repo'], autoEdit: false, scope: 'full' as const, askOnly: true };
+    expect(decideTool('mcp__beluga_threads__thread_start', { task: 'x', project: 'other' }, main)).toBe('allow');
+  });
+
   it('a run is told of threads only when it has the tools, and a read-only thread is not', () => {
     const run = (over: object) => runInstructions({ prompt: 'x', requesterName: 'K', context: [], ...over } as never, 'K');
     expect(run({})).not.toContain('thread_start');
