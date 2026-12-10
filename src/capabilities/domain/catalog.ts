@@ -1,0 +1,99 @@
+import { fold } from './capability.js';
+import { type McpServer, sameServer } from './server.js';
+import type { SkillSetup } from './setup.js';
+
+/** One list from what each agent has: a server or a skill set up twice is one entry. Pure. */
+
+/** Where an entry comes from: one agent's configuration. */
+export interface ServerSource {
+  readonly runtime: McpServer['runtime'];
+  readonly name: string;
+  readonly from: McpServer['from'];
+  readonly where?: string;
+  /** Turned off there. */
+  readonly off?: true;
+}
+
+export interface CatalogServer {
+  /** The same for the same server and account, whatever its name. */
+  readonly id: string;
+  /** Its name in the list: no other server there has it. */
+  readonly name: string;
+  readonly sources: readonly ServerSource[];
+  /** What to connect to, with every agent's exclusions on it. */
+  readonly server: McpServer;
+}
+
+export interface KnownAccount {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** A server Beluga must never connect to by itself: its own, or your Chrome (Claude Code drives that). */
+const NOT_OURS = /^(beluga(_[a-z]+)*|claude[-_]in[-_]chrome)$/i;
+
+/** Each server once, with one entry for each of Beluga's sign-ins to it. */
+export function mergeServers(servers: readonly McpServer[], accountsAt: (url: string) => readonly KnownAccount[]): CatalogServer[] {
+  const groups = new Map<string, McpServer[]>();
+  for (const server of servers) {
+    if (NOT_OURS.test(server.name)) continue;
+    const key = sameServer(server);
+    groups.set(key, [...(groups.get(key) ?? []), server]);
+  }
+  const merged = [...groups.values()].flatMap((copies) => {
+    const server = together(copies);
+    const { reach } = server;
+    const sources = copies.map(sourceOf);
+    const accounts = (reach.kind === 'http' || reach.kind === 'sse') && !hasOwnKey(reach.headers) ? accountsAt(reach.url) : [];
+    const entries = accounts.length ? accounts.map(({ id, name }) => ({ ...server, account: { id, name } })) : [server];
+    return entries.map((s) => ({ id: sameServer(s), sources, server: s }));
+  });
+  return named(merged).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Skills as an agent may be offered them: each once, without the ones turned off or only yours to start. The project's come first, then yours. */
+export function mergeSkills(skills: readonly SkillSetup[]): SkillSetup[] {
+  const rank = { project: 0, user: 1, plugin: 2, admin: 3, system: 4 } as const;
+  const same = (a: SkillSetup) => (b: SkillSetup): boolean => (a.file !== undefined && a.file === b.file) || fold(a.name) === fold(b.name);
+  // Codex doesn't say that a skill is only yours to start: Claude's copy of it does.
+  const manual = skills.filter((s) => s.manual);
+  const offered = skills.filter((s) => !s.off && !manual.some(same(s))).sort((a, b) => rank[a.from] - rank[b.from]);
+  const out: SkillSetup[] = [];
+  for (const skill of offered) if (!out.some(same(skill))) out.push(skill);
+  return out;
+}
+
+/** The copies of one server as one: on when any is, and without a tool that any copy in use excludes. */
+function together(copies: readonly McpServer[]): McpServer {
+  const on = copies.filter((c) => !c.off);
+  const used = on.length ? on : copies;
+  // The project's own copy says the folder it runs in.
+  const first = used.find((c) => c.from === 'project') ?? used[0]!;
+  const lists = used.flatMap((c) => (c.only ? [c.only] : []));
+  const only = lists.length ? lists.reduce((a, b) => a.filter((t) => b.includes(t))) : undefined;
+  const oauth = used.map((c) => (c.reach.kind === 'http' || c.reach.kind === 'sse' ? c.reach.oauth : undefined)).find((o) => o?.clientId);
+  const reach = oauth && (first.reach.kind === 'http' || first.reach.kind === 'sse') ? { ...first.reach, oauth } : first.reach;
+  const { off: _off, only: _only, ...rest } = first;
+  return { ...rest, reach, ...(on.length ? {} : { off: true as const }), ...(only ? { only } : {}), except: [...new Set(used.flatMap((c) => c.except))] };
+}
+
+type Unnamed = Omit<CatalogServer, 'name'>;
+
+/** Names that tell the entries apart: with the account, else where each is from, else a number. */
+function named(entries: readonly Unnamed[]): CatalogServer[] {
+  const count = new Map<string, number>();
+  for (const e of entries) count.set(fold(e.server.label), (count.get(fold(e.server.label)) ?? 0) + 1);
+  const taken = new Set<string>();
+  return entries.map((e) => {
+    const { label, account } = e.server;
+    const tell = account?.name ?? e.sources.map((s) => s.where ?? (s.runtime === 'codex' ? 'Codex' : 'Claude'))[0]!;
+    const base = count.get(fold(label))! > 1 ? `${label} (${tell})` : label;
+    let name = base;
+    for (let n = 2; taken.has(fold(name)); n++) name = `${base} ${n}`;
+    taken.add(fold(name));
+    return { ...e, name };
+  });
+}
+
+const sourceOf = (s: McpServer): ServerSource => ({ runtime: s.runtime, name: s.name, from: s.from, ...(s.where ? { where: s.where } : {}), ...(s.off ? { off: true as const } : {}) });
+const hasOwnKey = (headers: Readonly<Record<string, string>>): boolean => Object.keys(headers).some((h) => h.toLowerCase() === 'authorization');

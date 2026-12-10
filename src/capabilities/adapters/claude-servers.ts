@@ -1,18 +1,10 @@
-import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ownerMcpEntries, turnedOffServers } from '../../agent/runtime/claude/owner-mcp.js';
+import { type ClaudePlaces, claudeSettings } from './claude-settings.js';
 import { type ClaudeRules, type McpServer, type Reach, type ServerRule, underClaudeRules } from '../domain/server.js';
 
 /** Your Claude Code's MCP servers for one folder, whole, with its rules on them. Reads its files, changes none. */
-
-export interface ClaudePlaces {
-  /** The variables `${NAME}` in a server's settings stands for, in this folder. */
-  readonly vars: NodeJS.ProcessEnv;
-  readonly home?: string;
-  /** Your administrator's settings (tests: somewhere else). */
-  readonly managed?: string;
-}
 
 /** `folder`: a project's, or a worktree of it. Unset: only what is yours everywhere. */
 export function claudeServers(folder: string | undefined, places: ClaudePlaces): McpServer[] {
@@ -47,7 +39,7 @@ export function claudeConnectors(names: readonly string[], folder: string | unde
 
 /** Whether you let Claude Code use your claude.ai connectors at all. */
 export function connectorsOn(places: ClaudePlaces): boolean {
-  return !/^(0|false|no|off)$/i.test(places.vars.ENABLE_CLAUDEAI_MCP_SERVERS ?? '') && !settings(places).some((s) => s.disableClaudeAiConnectors === true);
+  return !/^(0|false|no|off)$/i.test(places.vars.ENABLE_CLAUDEAI_MCP_SERVERS ?? '') && !claudeSettings(places).some((s) => s.disableClaudeAiConnectors === true);
 }
 
 type Json = { readonly [key: string]: unknown };
@@ -74,28 +66,11 @@ function reachOf(config: Json, project: string | undefined): Reach {
 }
 
 function claudeRules(places: ClaudePlaces): ClaudeRules {
-  const all = settings(places);
+  const all = claudeSettings(places);
   const rules = (key: string): ServerRule[] | undefined => {
     const lists = all.map((s) => s[key]).filter(Array.isArray);
     return lists.length ? (lists.flat().map(record) as ServerRule[]) : undefined;
   };
   const allowedServers = rules('allowedMcpServers');
   return { deny: all.flatMap((s) => texts(record(s.permissions).deny)), deniedServers: rules('deniedMcpServers') ?? [], ...(allowedServers ? { allowedServers } : {}) };
-}
-
-/** Your own settings and your administrator's: what your own runs load (never a project's, see owner-mcp.ts). */
-function settings(places: ClaudePlaces): Json[] {
-  const mine = places.vars.CLAUDE_CONFIG_DIR || path.join(places.home ?? os.homedir(), '.claude');
-  return [path.join(mine, 'settings.json'), places.managed ?? managedSettings()].flatMap((file) => {
-    try {
-      return [record(JSON.parse(readFileSync(file, 'utf8')))];
-    } catch {
-      return [];
-    }
-  });
-}
-
-function managedSettings(): string {
-  if (process.platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
-  return process.platform === 'win32' ? 'C:\\Program Files\\ClaudeCode\\managed-settings.json' : '/etc/claude-code/managed-settings.json';
 }

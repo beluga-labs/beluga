@@ -26,10 +26,14 @@ export interface SkillSetup {
   readonly from: SkillFrom;
   /** Its project's or its plugin's name. */
   readonly where?: string;
-  /** Its SKILL.md, links followed (Codex's). Kept in memory, never in the files of uses. */
+  /** Its SKILL.md (Codex's: links followed). Kept in memory, never in the files of uses. */
   readonly file?: string;
   /** Turned off: its agent gets nothing about it. */
   readonly off?: true;
+  /** All it says about itself, uncut. */
+  readonly description?: string;
+  /** Only you can start it, or it brings hooks only its own agent runs: never offered to an agent by Beluga. */
+  readonly manual?: true;
   /** Characters its agent gets about it: its name and description. */
   readonly chars: number;
   /** When its file came here. */

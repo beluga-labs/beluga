@@ -61,7 +61,7 @@ async function setupOf(s: CodexSkill, roots: ReadonlyArray<{ readonly name: stri
   const where = plugin ?? (from === 'project' ? (roots.find((r) => isUnder(r.root, s.path))?.name ?? repoNameOf(s.path)) : undefined);
   const st = await stat(s.path).catch(() => undefined);
   const added = st && (st.birthtimeMs || st.mtimeMs);
-  return { runtime: 'codex', name: s.name, from, ...(where ? { where } : {}), file: s.path, ...(s.enabled ? {} : { off: true as const }), chars: s.enabled ? codexSkillChars(s.name, s.description?.length ?? 0, s.path) : 0, ...(added ? { added } : {}) };
+  return { runtime: 'codex', name: s.name, from, ...(where ? { where } : {}), file: s.path, ...(s.description ? { description: s.description } : {}), ...(s.enabled ? {} : { off: true as const }), chars: s.enabled ? codexSkillChars(s.name, s.description?.length ?? 0, s.path) : 0, ...(added ? { added } : {}) };
 }
 
 /** `/work/app/.agents/skills/x/SKILL.md` → `app`. */
