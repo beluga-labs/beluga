@@ -49,7 +49,7 @@ import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import type { RuntimeChoice } from '../shared/agent-runtimes.js';
 import type { HandoffMode } from '../shared/agent-handoff.js';
-import { type GitFixId, type GitSetup, type GitTrouble, explainGitTrouble, httpsRemoteOf, otherGitTrouble, troubleLine } from '../shared/git-trouble.js';
+import { type GitFixId, type GitSetup, type GitTrouble, REMOTE_AHEAD, explainGitTrouble, httpsRemoteOf, otherGitTrouble, troubleLine } from '../shared/git-trouble.js';
 
 export interface WorkbenchDeps {
   readonly store: Store;
@@ -234,6 +234,14 @@ const GIT_RETRY_STEP: Record<GitRetry, string> = {
  */
 export function fixGitStepPrompt(what: string, raw: string, retry: GitRetry): string {
   const tail = raw.replace(ANSI, '').trim().slice(-FIX_GIT_CHARS);
+  if (REMOTE_AHEAD.test(tail)) {
+    return [
+      `Beluga tried to push this worktree’s branch and GitHub refused: ${what}.`,
+      `What git said:\n\n\`\`\`\n${tail}\n\`\`\``,
+      'GitHub’s copy of this branch has commits this worktree doesn’t. Commit any changes here first, then `git fetch origin` and merge `origin/<this branch>` into it (a merge: never rebase, never force-push). Settle any conflicts so both sides’ work stays; when a conflict is unclear, ask me first. Run the tests the merge touched.',
+      `Once it is merged, push this branch (\`git push origin HEAD\`)${retry === 'none' ? '' : `, then ${GIT_RETRY_STEP[retry]}`}.`,
+    ].join('\n\n');
+  }
   return [
     `Beluga tried a GitHub step for this worktree and it failed: ${what}.`,
     `What git or gh said:\n\n\`\`\`\n${tail}\n\`\`\``,
