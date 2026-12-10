@@ -286,6 +286,7 @@ export const SETTINGS: readonly Entry[] = [
   group('people', 'What your friends’ agents can do here', 'What each trust level allows.', 'trust capabilities permissions access folders ask me for'),
   group('people', 'Rules for people’s requests', 'Answers you gave once and for all.', 'rules allow always decline'),
   group('people', 'Your Chrome', 'Projects your agent uses Chrome in without asking, and your answers.', 'chrome browser claude in chrome always allow decline answers privacy'),
+  ...rows('people', 'Edits outside shared folders', [['When a request wants to edit outside your shared folders', 'Ask me, or never.', 'edit write outside shared folders permission allow always ask refuse blocked']]),
   group('people', 'In the room', 'Who’s here and how much you trust them.', 'peers trust room people'),
   group('people', 'Remembered from before', 'People you set a trust level for.', 'forget trust remembered'),
   ...rows('people', 'Remote access', [

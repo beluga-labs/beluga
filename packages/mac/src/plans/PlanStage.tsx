@@ -46,6 +46,16 @@ export interface StageChat {
   readonly show: (open: boolean) => void;
 }
 
+/** The stage in a chat's Plan tab: one header for both, in two short rows. */
+export interface StageTab {
+  /** What the tab adds to ••• (Earlier Plans, Close Plan), first. */
+  readonly menu: readonly ActionItem[];
+  /** The plan's own page, this chat beside it. */
+  readonly open: () => void;
+  /** An earlier plan, only to read: the way back, and what it says. */
+  readonly reading?: { readonly back: string; readonly onBack: () => void } | undefined;
+}
+
 export interface PlanStageProps {
   readonly planId: string;
   /** Opened at this task (a notification about it): it starts picked. */
@@ -58,6 +68,8 @@ export interface PlanStageProps {
   readonly chat?: StageChat;
   /** With no chat beside the stage, but the plan's chat on screen (a chat's Plan tab): Decide… goes to it. */
   readonly decide?: () => void;
+  /** In a chat's right panel, not on a page. */
+  readonly tab?: StageTab;
   /** Wraps the stage in what sits beside it (the Plan page's chat column); the stage alone otherwise. */
   readonly beside?: (stage: ReactElement) => ReactElement;
 }
@@ -71,7 +83,7 @@ const layoutListeners = new Set<() => void>();
  * beside it (`beside`); a chat's right panel shows it alone. Everything else is a click away (⋯, a
  * task, a gate).
  */
-export function PlanStage({ planId, task, readOnly: reading = false, back = true, chat, decide, beside }: PlanStageProps) {
+export function PlanStage({ planId, task, readOnly: reading = false, back = true, chat, decide, tab, beside }: PlanStageProps) {
   const plan = usePlans().plans.find((x) => x.id === planId);
   // A closed plan is read-only wherever it's opened (its page too).
   const readOnly = reading || Boolean(plan?.closedAt);
@@ -90,7 +102,7 @@ export function PlanStage({ planId, task, readOnly: reading = false, back = true
   if (!plan || !view) return <Empty icon="flag" title="This plan is gone" detail="It was deleted. Its tasks stay on the board." action={back ? <Button size="small" onClick={() => openList()}>Back to Plans</Button> : undefined} />;
   return (
     <PlanReadOnly.Provider value={readOnly}>
-      <Stage view={view} prefs={prefs} picked={picked} setPicked={setPicked} readOnly={readOnly} back={back} chat={chat} decide={decide} beside={beside} />
+      <Stage view={view} prefs={prefs} picked={picked} setPicked={setPicked} readOnly={readOnly} back={back} chat={chat} decide={decide} tab={tab} beside={beside} />
     </PlanReadOnly.Provider>
   );
 }
@@ -188,10 +200,11 @@ interface StageProps {
   readonly back: boolean;
   readonly chat?: StageChat | undefined;
   readonly decide?: (() => void) | undefined;
+  readonly tab?: StageTab | undefined;
   readonly beside?: ((stage: ReactElement) => ReactElement) | undefined;
 }
 
-function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, beside }: StageProps) {
+function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, tab, beside }: StageProps) {
   const { plan } = view;
   const show = chat?.show;
   const showChat = useCallback((open: boolean) => (show ? show(open) : open ? decide?.() : undefined), [show, decide]);
@@ -370,7 +383,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
     return published?.url && plan.branch ? [{ label: `Open ${plan.branch}${where} on ${hostOf(published.url)}`, onSelect: () => void openExternal(published.url!) }] : [];
   });
   // An earlier plan: only what reads it (where its work went, the Markdown).
-  const more: ActionItem[] = readOnly
+  const own: ActionItem[] = readOnly
     ? [...links, { label: 'Copy as Markdown', onSelect: () => void copyText(markdownOf(view)) }]
     : [
     ...(plan.body && plan.status === 'active' ? [{ label: plan.paused ? 'Resume' : 'Pause', onSelect: () => void act(() => api.setPaused(plan.id, !plan.paused)) }] : []),
@@ -406,10 +419,11 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
     ...(plan.draft ? [{ label: plan.body ? 'Discard Changes' : 'Discard Draft', danger: true, separate: true, onSelect: () => openSheet({ kind: 'confirm', title: plan.body ? 'Discard the proposed changes?' : 'Discard this draft?', message: plan.body ? 'The plan stays as you approved it.' : 'Nothing was put on the board, so nothing else changes.', confirm: 'Discard', destructive: true, run: () => void act(() => api.discard(plan.id)) }) }] : []),
     ...(plan.body ? [{ label: 'Delete Plan…', danger: true, separate: !plan.draft, onSelect: () => openSheet({ kind: 'confirm', title: `Delete “${titleOf(plan)}”?`, message: 'Its tasks stay on the board; only the plan goes.', confirm: 'Delete', destructive: true, run: () => void act(() => api.remove(plan.id)).then(() => openList(filedUnder(plan))) }) }] : []),
   ];
+  const more = tab ? [...tab.menu, ...own.map((item, i) => (i === 0 && tab.menu.length ? { ...item, separate: true } : item))] : own;
 
   const stage = (
     <div className={p.stage}>
-      <div className={p.stageTools}>
+      <div className={p.stageTools} data-list={(!drafting && prefs.display === 'outline') || undefined}>
         {drafting ? null : (
           <Segmented<Display> size="small"
             label="Show"
@@ -453,7 +467,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
   );
 
   return (
-    <div className={p.page}>
+    <div className={cx(p.page, tab && p.tabPage)}>
       <header className={p.pageHead}>
         <div className={p.headMain}>
           <div className={p.titleRow}>
@@ -461,51 +475,62 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, b
             <TitleField value={titleOf(plan)} readOnly={readOnly} onSave={(title) => void act(() => api.edit(plan.id, [{ op: 'retitle', title }]))} />
           </div>
           {drafting ? null : (
-            <>
+            <div className={p.headNow}>
+              {tab?.reading ? <TonePill tone="muted">Earlier plan · read-only</TonePill> : null}
               {view.milestones.length && plan.body ? <PlanProgress columns={barColumns(view)} /> : null}
               <button type="button" className={p.saidButton} onClick={() => setPicked(picked === FEED ? undefined : FEED)} aria-label={`${line.who === 'you' ? 'You: ' : ''}${line.text}. Show what happened`}>
                 <Said line={line} />
               </button>
-            </>
+            </div>
           )}
         </div>
         <div className={p.headActions}>
-          {/* Where it runs (BLG-786): the computer it was made on. Only with a computer paired. */}
-          <RunsOnLabel tip="It runs on the computer it was made on until you move it." />
-          {/* The plan's pull requests, always one click from GitHub, with what stands in their way. */}
-          <PlanPrChips plan={plan} />
-          {/* How it runs: nothing to run while Claude writes it. A real decision: its sheet says what changes. */}
-          {drafting || readOnly ? null : (
-            <Button size="small" variant="quiet" icon={plan.fullAuto ? 'bot' : 'gauge'} title={plan.fullAuto ? FULL_AUTOPILOT_INFO.hint : AUTONOMY_INFO[plan.autonomy].hint} onClick={() => openSheet({ kind: 'plan_mode', planId: plan.id })}>
-              Runs on {plan.fullAuto ? FULL_AUTOPILOT_INFO.label : AUTONOMY_INFO[plan.autonomy].label}
-              {!plan.fullAuto && view.milestones.some((m) => m.milestone.autonomy && m.milestone.autonomy !== plan.autonomy) ? ' (mixed)' : ''}
-            </Button>
-          )}
-          {/* Who plans, builds and checks it (BLG-982): one name, or how many; each part changed from its menu. */}
-          {plan.status !== 'done' && !readOnly ? <PlanAgentsButton plan={plan} pick={roleAgent} /> : null}
-          {/* The orchestrator's chat beside the plan, in and out: always here, whichever way it is. */}
-          {chat ? (
-            <Tip label={chat.open ? 'Hide the orchestrator’s chat' : 'Open the orchestrator’s chat'} keys={shortcutKeys('toggle-inspector')}>
-              <Button size="small" variant="quiet" icon="claude" aria-pressed={chat.open} onClick={() => showChat(!chat.open)}>
-                {chat.open ? 'Hide Orchestrator' : 'Open Orchestrator'}
+          <div className={p.headHow}>
+            {/* Where it runs (BLG-786): the computer it was made on. Only with a computer paired. */}
+            <RunsOnLabel tip="It runs on the computer it was made on until you move it." />
+            {/* The plan's pull requests, always one click from GitHub, with what stands in their way. */}
+            <PlanPrChips plan={plan} />
+            {/* How it runs: nothing to run while Claude writes it. A real decision: its sheet says what changes. */}
+            {drafting || readOnly ? null : (
+              <Button size="small" variant="quiet" icon={plan.fullAuto ? 'bot' : 'gauge'} title={plan.fullAuto ? FULL_AUTOPILOT_INFO.hint : AUTONOMY_INFO[plan.autonomy].hint} onClick={() => openSheet({ kind: 'plan_mode', planId: plan.id })}>
+                Runs on {plan.fullAuto ? FULL_AUTOPILOT_INFO.label : AUTONOMY_INFO[plan.autonomy].label}
+                {!plan.fullAuto && view.milestones.some((m) => m.milestone.autonomy && m.milestone.autonomy !== plan.autonomy) ? ' (mixed)' : ''}
               </Button>
-            </Tip>
-          ) : null}
-          <ActionsDropdown items={more}>
-            <IconButton size="small" icon="more" label="Plan Options" />
-          </ActionsDropdown>
-          {primary?.with && !primary.busy ? (
-            <SplitButton label={primary.with.label} items={primary.with.items}>
-              <Button variant="primary" size="small" {...(primary.icon ? { icon: primary.icon } : {})} onClick={primary.run}>
+            )}
+            {/* Who plans, builds and checks it (BLG-982): one name, or how many; each part changed from its menu. */}
+            {plan.status !== 'done' && !readOnly ? <PlanAgentsButton plan={plan} pick={roleAgent} /> : null}
+            {/* The orchestrator's chat beside the plan, in and out: always here, whichever way it is. */}
+            {chat ? (
+              <Tip label={chat.open ? 'Hide the orchestrator’s chat' : 'Open the orchestrator’s chat'} keys={shortcutKeys('toggle-inspector')}>
+                <Button size="small" variant="quiet" icon="claude" aria-pressed={chat.open} onClick={() => showChat(!chat.open)}>
+                  {chat.open ? 'Hide Orchestrator' : 'Open Orchestrator'}
+                </Button>
+              </Tip>
+            ) : null}
+          </div>
+          <div className={p.headDo}>
+            {tab ? <IconButton size="small" icon="expand" label="Open the Whole Plan" onClick={tab.open} /> : null}
+            <ActionsDropdown items={more}>
+              <IconButton size="small" icon="more" label="Plan Options" />
+            </ActionsDropdown>
+            {tab?.reading ? (
+              <Button size="small" icon="back" onClick={tab.reading.onBack}>
+                {tab.reading.back}
+              </Button>
+            ) : null}
+            {primary?.with && !primary.busy ? (
+              <SplitButton label={primary.with.label} items={primary.with.items}>
+                <Button variant="primary" size="small" {...(primary.icon ? { icon: primary.icon } : {})} onClick={primary.run}>
+                  {primary.label}
+                </Button>
+              </SplitButton>
+            ) : primary ? (
+              <Button variant="primary" size="small" {...(primary.icon && !primary.busy ? { icon: primary.icon } : {})} disabled={primary.busy} aria-busy={primary.busy || undefined} className={primary.busy ? p.busyButton : undefined} onClick={primary.run}>
+                {primary.busy ? <Working /> : null}
                 {primary.label}
               </Button>
-            </SplitButton>
-          ) : primary ? (
-            <Button variant="primary" size="small" {...(primary.icon && !primary.busy ? { icon: primary.icon } : {})} disabled={primary.busy} aria-busy={primary.busy || undefined} className={primary.busy ? p.busyButton : undefined} onClick={primary.run}>
-              {primary.busy ? <Working /> : null}
-              {primary.label}
-            </Button>
-          ) : null}
+            ) : null}
+          </div>
         </div>
       </header>
       {step.trouble ? (

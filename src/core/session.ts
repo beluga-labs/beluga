@@ -63,6 +63,7 @@ import { ATTACHMENT_SHARE } from './attachments.js';
 import { Notifier } from './notify.js';
 import { Workbench } from './workbench.js';
 import { RemoteWork } from './remote-work.js';
+import { matches as matchesPeer } from './peer-resolve.js';
 import type { TerminalManager } from '../terminal/index.js';
 import { type PeerRun, type ShellRunner, describeShellResult } from './peer-run.js';
 import type { GuestControl, ProjectInvites } from './project-invites.js';
@@ -1270,9 +1271,10 @@ export class Session {
     this.toast(channel.startsWith('ws:') || isAssistant(channel) ? 'Messages cleared. Your agent still remembers the conversation' : 'Cleared on your screen', 'success');
   }
 
+  /** Someone in the room by name, "@name" or peer id (core/peer-resolve.ts). */
   findPeer(name: string): PeerInfo | undefined {
-    const lower = name.toLowerCase().replace(/^@/, '');
-    return this.store.getState().peers.find((p) => p.name.toLowerCase() === lower);
+    const raw = name.trim();
+    return raw ? this.store.getState().peers.find((p) => matchesPeer(raw, p)) : undefined;
   }
 
   // -------------------------------------------------------------------------

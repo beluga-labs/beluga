@@ -20,6 +20,14 @@ async function openChat(page: Page): Promise<void> {
   await chat.click();
 }
 
+/** An item of the plan's ••• menu. */
+async function planMenu(page: Page, item: string): Promise<void> {
+  await panel(page).getByRole('button', { name: 'Plan Options' }).click();
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
+const zoomOf = (page: Page) => panel(page).locator('.react-flow__viewport').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+
 async function chatPlans(page: Page, on: boolean): Promise<void> {
   // The window takes keys once its sidebar is there.
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
@@ -62,24 +70,57 @@ test('“turn this into a plan” opens the Plan tab at the Plan page’s propor
   await planTab(page).click();
   await expect.poll(async () => (await panel(page).boundingBox())!.width).toBeCloseTo(wide, 0);
 
+  // The plan has the tab's height: the terminal's dock is folded to its tabs here (and only here), and the canvas reads.
+  await expect(panel(page).getByRole('button', { name: 'Show the terminal dock' })).toBeVisible();
+  await expect.poll(() => zoomOf(page)).toBeGreaterThanOrEqual(0.55);
+  await panel(page).getByRole('tab', { name: 'Files' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Hide the terminal dock' })).toBeVisible();
+  await planTab(page).click();
+
+  // Opened under the plan, the dock stays so, and a short canvas still reads.
+  await panel(page).getByRole('button', { name: 'Show the terminal dock' }).click();
+  await expect.poll(async () => (await panel(page).locator('.react-flow').boundingBox())!.height).toBeLessThan(500);
+  await expect.poll(() => zoomOf(page)).toBeGreaterThanOrEqual(0.55);
+  await panel(page).getByRole('button', { name: 'Hide the terminal dock' }).click();
+
+  // The chat beside it: Send is inside the message box, whatever the chip says.
+  const card = (await page.locator('main [data-chat-box]').boundingBox())!;
+  const send = (await page.locator('main').getByRole('button', { name: 'Send', exact: true }).boundingBox())!;
+  expect(send.x + send.width).toBeLessThanOrEqual(card.x + card.width);
+
+  // The list scrolls under nothing: its tools are above it.
+  await panel(page).getByRole('tab', { name: 'List' }).click();
+  const tools = (await panel(page).getByRole('tablist', { name: 'Show' }).boundingBox())!;
+  const list = (await panel(page).getByRole('region', { name: 'Groundwork' }).locator('xpath=ancestor::*[contains(@class, "outline")][1]').boundingBox())!;
+  expect(tools.y + tools.height).toBeLessThanOrEqual(list.y);
+  await panel(page).getByRole('tab', { name: 'Canvas' }).click();
+
+  // One click to the plan's page, the same chat beside it, and one click back.
+  await panel(page).getByRole('button', { name: 'Open the Whole Plan' }).click();
+  await expect(page.getByRole('complementary', { name: 'Conversation' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open the Whole Conversation' }).click();
+  await expect(planTab(page)).toHaveAttribute('aria-selected', 'true');
+
   // Close, after a confirm: no current plan, New Plan, and the closed one among the earlier plans.
-  await panel(page).getByRole('button', { name: 'Close Plan' }).click();
+  await planMenu(page, 'Close Plan…');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Close Plan' }).click();
   await expect(panel(page).getByRole('button', { name: 'New Plan' })).toBeVisible();
-  await expect(panel(page).getByRole('button', { name: 'Earlier Plans (1)' })).toBeVisible();
+  await expect(panel(page).getByRole('region', { name: 'Earlier Plans' }).getByRole('button')).toHaveCount(1);
 
   // New Plan: the chat's agent opens the next one, and its draft shows.
   await panel(page).getByRole('button', { name: 'New Plan' }).click();
   await expect(panel(page).getByRole('button', { name: 'Approve Plan' })).toBeVisible({ timeout: 30_000 });
-  await expect(panel(page).getByRole('button', { name: 'Close Plan' })).toBeVisible();
 
   // The earlier plan opens read-only: nothing to approve, close, start or rename.
-  await panel(page).getByRole('button', { name: 'Earlier Plans (1)' }).click();
-  await page.getByRole('menuitem').first().click();
+  await planMenu(page, 'Earlier Plans');
+  await page.getByRole('menuitem', { name: /Closed/ }).press('Enter');
   await expect(panel(page).getByText('Earlier plan · read-only')).toBeVisible();
   await expect(panel(page)).toContainText('Groundwork');
   await expect(panel(page).getByRole('button', { name: 'Approve Plan' })).toHaveCount(0);
-  await expect(panel(page).getByRole('button', { name: 'Close Plan' })).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Plan Options' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Earlier Plans' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Close Plan…' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(panel(page).getByRole('textbox', { name: 'Plan name' })).toHaveAttribute('readonly', '');
   await panel(page).getByRole('button', { name: 'Current Plan' }).click();
   await expect(panel(page).getByRole('button', { name: 'Approve Plan' })).toBeVisible();

@@ -99,6 +99,8 @@ export const LOCAL_SETTINGS = [
   'autoContinueSkip',
   'autoCompactChosen',
   'policy',
+  // Whether friends' requests may ask to edit outside this computer's shared folders (BLG-1244): its files, its call.
+  'outsideEdits',
   'people',
   'network',
   'mailbox',

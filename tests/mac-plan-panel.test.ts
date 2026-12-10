@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { View } from '../src/core/store.js';
-import { DEFAULT_LAYOUT, PANEL_MIN, PLAN_CENTER_MIN, clampPanelWidth, clampPlanPanelWidth, normalizeLayout, panelTabsFor, panelWidthFor, panelWidthPatch, planPanelDefault } from '../packages/mac/src/lib/panel-model.js';
+import { DEFAULT_LAYOUT, PANEL_MIN, PLAN_CENTER_MIN, clampPanelWidth, clampPlanPanelWidth, dockOpenFor, dockOpenPatch, normalizeLayout, panelTabsFor, panelWidthFor, panelWidthPatch, planPanelDefault } from '../packages/mac/src/lib/panel-model.js';
+import { startedIn } from '../packages/mac/src/lib/ws-shells.js';
 import { CHAT_DEFAULT, CHAT_MIN } from '../packages/mac/src/plans/plan-layout.js';
 
 const ws: View = { kind: 'workspace', id: 'w1', tab: 'chat' };
@@ -51,5 +52,39 @@ describe('the panel’s width while the Plan tab shows', () => {
 
   it('other tabs keep their own width', () => {
     expect(panelWidthFor(false, { panelWidth: 420, planPanelWidth: 900 }, 1600, 248)).toBe(clampPanelWidth(420, 1600, 248));
+  });
+});
+
+describe('the terminal’s dock while the Plan tab shows', () => {
+  it('starts folded, whatever it is for the other tabs', () => {
+    expect(dockOpenFor(true, { bottomOpen: true }, false)).toBe(false);
+    expect(dockOpenFor(false, { bottomOpen: true }, false)).toBe(true);
+  });
+
+  it('stays open over a terminal you started, unless the dock was folded', () => {
+    expect(dockOpenFor(true, { bottomOpen: true }, true)).toBe(true);
+    expect(dockOpenFor(true, { bottomOpen: false }, true)).toBe(false);
+  });
+
+  it('a terminal you started: a run, a shell of yours, its shell only when shells wait for you', () => {
+    expect(startedIn('w1', {}, {}, false)).toBe(false);
+    expect(startedIn('w1', { w1: {} }, {}, false)).toBe(true);
+    expect(startedIn('w1', { w1: {} }, {}, true)).toBe(false);
+    expect(startedIn('w1', { 'w1:run': {} }, {}, true)).toBe(true);
+    expect(startedIn('w1', { 'shell:2': {} }, { 'shell:2': 'w1' }, true)).toBe(true);
+    expect(startedIn('w1', { w2: {}, 'shell:3': {} }, { 'shell:3': 'w2' }, false)).toBe(false);
+  });
+
+  it('your own choice for the Plan tab wins, and the other tabs keep theirs', () => {
+    const opened = { bottomOpen: false, ...dockOpenPatch(true, true) };
+    expect(dockOpenFor(true, opened, false)).toBe(true);
+    expect(dockOpenFor(false, opened, false)).toBe(false);
+    const folded = { bottomOpen: true, ...dockOpenPatch(true, false) };
+    expect(dockOpenFor(true, folded, true)).toBe(false);
+    expect(dockOpenFor(false, folded, false)).toBe(true);
+  });
+
+  it('on any other tab, folding it changes only theirs', () => {
+    expect(dockOpenPatch(false, false)).toEqual({ bottomOpen: false });
   });
 });

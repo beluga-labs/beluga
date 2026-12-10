@@ -4,7 +4,7 @@ import type { Plan } from '../src/core/plans/model.js';
 import { planView } from '../src/core/plans/progress.js';
 import { NO_BOARD } from '../src/core/board/model.js';
 import { planDoneOr } from '../src/shared/plan-done.js';
-import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, taskHeadline, taskNodeId } from '../packages/mac/src/plans/plans-model.js';
+import { barColumns, branchFlow, changeMarks, changeWords, feedOf, gateId, graphShape, groupId, headline, milestoneRows, modeChange, nextWords, planStatus, plansOf, prWords, taskHeadline, taskNodeId, waitingMilestones } from '../packages/mac/src/plans/plans-model.js';
 import { shipAction } from '../src/core/plans/ship.js';
 import type { PlanPr } from '../src/core/plans/model.js';
 import type { PlanEvent } from '../src/core/plans/model.js';
@@ -85,6 +85,17 @@ describe('words for a plan', () => {
     expect([...changeMarks(p)]).toEqual([['f', 'added']]);
     expect(changeWords(p)).toBe('1 new');
     expect(planStatus(planView(p, NO_BOARD)).label).toBe('Changes proposed');
+  });
+
+  it('the canvas opens on the milestone that waits for you, if one does', () => {
+    const running = (over: Partial<Plan>) => waitingMilestones(planView(plan({ status: 'active', body, draft: undefined, ...over }), NO_BOARD));
+    const [first] = body.milestones;
+    expect(running({ runs: { [first!.id]: { check: { at: 1, by: { kind: 'claude', owner: 'p-me', ownerName: 'Kay' }, verdict: 'pass', notes: '' } } } })).toEqual([first!.id]);
+    expect(running({ paused: true })).toEqual([]);
+    // A draft whose task has no project yet: that's yours to pick before you approve.
+    const placed = { ...body, milestones: body.milestones.map((m) => ({ ...m, tasks: m.tasks.map(({ project, ...t }) => (t.id === 'e' || !project ? t : { ...t, project })) })) };
+    expect(waitingMilestones(planView(plan({ draft: placed }), NO_BOARD))).toEqual(['two']);
+    expect(waitingMilestones(planView(plan(), NO_BOARD))).toEqual([]);
   });
 
   it('a closed plan reads as closed, not as one to approve or resume', () => {

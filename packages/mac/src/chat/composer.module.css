@@ -41,8 +41,12 @@
   background: transparent;
   line-height: 20px;
 }
+/* One line, ending in an ellipsis: the box is one line tall until you type. */
 .input::placeholder {
   color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .askChip {
   display: inline-flex;
@@ -603,6 +607,8 @@
   background: transparent;
 }
 .planLink {
+  flex: none;
+  white-space: nowrap;
   border: 0;
   background: none;
   padding: 0 2px;

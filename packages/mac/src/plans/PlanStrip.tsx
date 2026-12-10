@@ -4,6 +4,7 @@ import { issueForWorkspace } from '@beluga/core/board/model.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Tip } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
+import { usePlanBeside } from '../lib/panel.js';
 import { PlanPrChips, Said } from './marks.js';
 import { headline, taskHeadline } from './plans-model.js';
 import { usePlanActions, usePlanDone, usePlanView, useProjectName } from './use-plans.js';
@@ -28,6 +29,9 @@ export function PlanStrip({ workspaceId }: { workspaceId: string }) {
   const startWith = useStartWith();
   const done = usePlanDone(home);
   const projectName = useProjectName();
+  const beside = usePlanBeside();
+  // Its Plan tab is open beside this chat: it says all of this, and has the same buttons.
+  if (home && beside) return null;
   // An empty draft has nothing to show yet (the box below says what this mode does).
   if (home && view && (home.body || view.milestones.length)) {
     const canApprove = (view.next.kind === 'approve' && view.milestones.length > 0) || view.next.kind === 'review_changes';
