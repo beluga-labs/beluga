@@ -365,6 +365,13 @@ export class Session {
     return (this.opts.alsoRuntimes ?? []).map((r) => r.id);
   }
 
+  /** Whether a runtime can be given Beluga's own tools (board, plans…), in any of the ways it takes them. */
+  takesTools(runtime: string): boolean {
+    // Claude, and a local model on it (the demo's agent too).
+    if (runtime === CLAUDE_AGENT.runtime || runtime === LOCAL_RUNTIME) return true;
+    return Boolean((this.opts.runtime?.runtimes(runtime) ?? this.opts.alsoRuntimes?.find((r) => r.id === runtime))?.capabilities.toolMounts.length);
+  }
+
   /** Whether this Mac can run that agent now: its runtime is here (a local model: its endpoint is set up). */
   runsAgent(agent: AgentRef): boolean {
     if (agent.runtime === LOCAL_RUNTIME && this.runtime) return Boolean(this.opts.runtime?.runtimes(CLAUDE_AGENT.runtime) && this.local.resolve(agent.model));

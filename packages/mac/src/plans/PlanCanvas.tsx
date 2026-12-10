@@ -10,7 +10,7 @@ import { type ElkInput, type ElkOutput, type Placed, type Point, type Route, pla
 import { layout } from '../components/graph/layout.js';
 import { useSharpZoom } from '../components/graph/sharp-zoom.js';
 import { breath, turn, useLive } from '../lib/live-motion.js';
-import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords } from './plans-model.js';
+import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords, tasksSayProject } from './plans-model.js';
 import { COMPACT_STATES, FOLDS_KEY, type Folds, MILESTONE, type MilestoneFrame, PLAN_GAPS, arrowHead, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, placeMilestones, readFolds, taskSize, taskWidth, withFold } from './plan-layout.js';
 import { measureText } from './measure-text.js';
 import { useCardClock, useCheckerChat, useClock, usePlanActions } from './use-plans.js';
@@ -49,6 +49,8 @@ interface TaskData extends Record<string, unknown> {
   readonly linked: boolean;
   /** Every task is on the planning chat's agent: no card names it. */
   readonly quietAgent?: boolean;
+  /** Each card says its project (see tasksSayProject). */
+  readonly sayProject?: boolean;
 }
 interface MilestoneData extends Record<string, unknown> {
   readonly view: MilestoneView;
@@ -191,6 +193,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
   // window's language: ELK sizes them.
   const quietAgents = usePlanAgentsQuiet(view);
   const agentWords = useTaskAgentWords(quietAgents);
+  const sayProject = tasksSayProject(view.plan);
   const widthKey = useMemo(
     () =>
       JSON.stringify(
@@ -368,7 +371,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
           measured: { width: at.width, height: at.height },
           draggable: false,
           ...hidden,
-          data: { view: t, ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}) },
+          data: { view: t, ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}), ...(sayProject ? { sayProject: true } : {}) },
         });
       }
       const gate = laid.places.get(gateId(id));
@@ -377,7 +380,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
       }
     }
     return out;
-  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting, quietAgents, readOnly]);
+  }, [laid, view, byMs, folded, keys, marks, selected, linked, startable, onStart, onFold, starting, quietAgents, sayProject, readOnly]);
 
   const edges = useMemo<PlanEdge[]>(() => {
     if (!laid) return [];
@@ -584,7 +587,7 @@ const TaskNode = memo(function TaskNode({ data }: NodeProps<Node<TaskData, 'task
         <span className={p.taskKey}>{data.key ?? t.task.id}</span>
         {data.mark ? <span className={p.markChip}>{data.mark === 'added' ? 'New' : 'Changed'}</span> : null}
         <span className={p.grow} />
-        <TaskProjectChip project={t.task.project} />
+        <TaskProjectChip project={t.task.project} show={Boolean(data.sayProject)} />
         <TaskAgentChip t={t} quiet={Boolean(data.quietAgent)} />
         <TaskChatMark {...(t.worktree ? { worktree: t.worktree } : {})} />
         {t.task.estimate ? <span className={p.points}>{t.task.estimate}</span> : null}

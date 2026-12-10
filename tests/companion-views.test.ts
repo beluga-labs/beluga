@@ -27,13 +27,14 @@ function workspace(id: string, name: string, root: string) {
 
 const plan: Plan = {
   id: 'pl_auth',
-  projectId: 'p1',
+  defaultProject: 'p1',
+  perRepo: true,
   home: 'ws:w1',
   status: 'draft',
   draft: {
     title: 'Add auth',
     goal: 'Protect the payment routes',
-    milestones: [{ id: 'm1', title: 'Sessions', criteria: ['Logged-out users get 401'], tasks: [{ id: 't1', title: 'requireUser middleware', acceptance: ['tests pass'], blockedBy: [] }] }],
+    milestones: [{ id: 'm1', title: 'Sessions', criteria: ['Logged-out users get 401'], tasks: [{ id: 't1', title: 'requireUser middleware', project: 'p1', acceptance: ['tests pass'], blockedBy: [] }] }],
   },
   draftRev: 3,
   autonomy: 'gated',
@@ -603,6 +604,11 @@ describe('the views of a known Mac', () => {
     const writing = { ...state, plans: { ...state.plans, plans: [{ ...plan, draft: { title: 'Add auth', goal: '', milestones: [] } } as unknown as Plan] } };
     expect(PlanView.parse(viewOf(writing, ctx, 'plan:pl_auth')).needsYou.filter((n) => n.kind === 'decision')).toEqual([]);
     expect(needsYou(writing).some((n) => n.id.startsWith('plan:pl_auth:approve'))).toBe(false);
+    // 1.65: a task with no project yet says so, and the plan can't be approved from here until it has one.
+    const unplaced = { ...state, plans: { ...state.plans, plans: [{ ...plan, draft: { ...plan.draft!, milestones: plan.draft!.milestones.map((m) => ({ ...m, tasks: m.tasks.map(({ project: _p, ...t }) => t) })) } }] } };
+    const open = PlanView.parse(viewOf(unplaced, ctx, 'plan:pl_auth'));
+    expect(open.milestones[0]?.tasks[0]).toMatchObject({ noProject: true });
+    expect(open.needsYou.find((n) => n.kind === 'decision')?.actions.map((a) => a.method)).toEqual(['plans.discard']);
     // 1.64 (BLG-416): the chat's plan band counts its earlier plans (closed or done).
     expect(ConvView.parse(viewOf(state, ctx, 'conv:ws:w1')).plan?.earlier).toBeUndefined();
     const closed = { ...plan, id: 'pl_old', createdAt: 1, closedAt: 2 } as unknown as Plan;

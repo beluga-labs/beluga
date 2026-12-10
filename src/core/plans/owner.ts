@@ -1,5 +1,6 @@
 import type { BoardState, Issue } from '../board/model.js';
 import { type Plan, type PlanMilestone, type PlanTask, type PlansState, allTasks, checkerOf, planById, planForHome } from './model.js';
+import { NO_PROJECT } from './own-folder.js';
 
 /**
  * Which plan a worktree belongs to: one doing a task of a plan that's still running (its task not
@@ -20,7 +21,10 @@ export interface PlanOwner {
  * with its branch not in main yet (its pull request still to open or merge): it goes once it ships.
  * Never a closed one.
  */
-export const isLivePlan = (plan: Plan): boolean => !plan.closedAt && (plan.status !== 'done' || (Boolean(plan.branch) && !plan.shipped && plan.pr?.state !== 'MERGED'));
+export const isLivePlan = (plan: Plan): boolean => !plan.closedAt && (plan.status !== 'done' || (Boolean(plan.branch) && !plan.shipped));
+
+/** The project whose rows a plan is one of, by id: the one its chat is in (your chats, when that's in none). */
+export const planShelf = (plan: Pick<Plan, 'defaultProject'>): string => plan.defaultProject ?? NO_PROJECT;
 
 /** Every worktree that belongs to a running plan (workspace id → its plan's id). */
 export function planWorktrees(plans: PlansState, board: BoardState): ReadonlyMap<string, string> {

@@ -383,7 +383,7 @@ describe('Beluga’s own events', () => {
     expect(done?.summary).toBe('Beluga: BOB-4 is done: Retry webhooks');
     expect(belugaEvent({ kind: 'beluga', what: 'task-done' }, { type: 'board_issue', issue }, st, mem as never, 'me')).toBeUndefined();
     expect(belugaEvent({ kind: 'beluga', what: 'task-done', projectId: 'other' }, { type: 'board_issue', issue: { ...(issue as object), id: 'i2' } as never }, st, mem as never, 'me')).toBeUndefined();
-    const plan = { id: 'pl1', projectId: 'api', runs: { m1: { passedAt: 5 } }, body: { title: 'Payments', milestones: [{ id: 'm1', title: 'Checkout works', criteria: ['A test card goes through'] }] } } as never;
+    const plan = { id: 'pl1', runs: { m1: { passedAt: 5 } }, body: { title: 'Payments', milestones: [{ id: 'm1', title: 'Checkout works', criteria: ['A test card goes through'], tasks: [{ id: 't', title: 'Cards', project: 'api', acceptance: [], blockedBy: [] }] }] } } as never;
     expect(belugaEvent({ kind: 'beluga', what: 'milestone-passed' }, { type: 'plan_put', plan }, st, mem as never, 'me')?.summary).toBe('Beluga: milestone “Checkout works” passed in Payments');
     expect(belugaEvent({ kind: 'beluga', what: 'milestone-passed' }, { type: 'plan_put', plan }, st, mem as never, 'me')).toBeUndefined();
     const withWs = { ...st, projects: [{ ...project('api', 'bob-api'), workspaces: [{ id: 'w1', name: 'retry', kind: 'worktree', path: '/x', projectId: 'api' } as never] }] };

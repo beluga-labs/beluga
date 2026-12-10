@@ -802,7 +802,8 @@ export class WorkspaceController {
       ...this.landsOnOf(ws),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
-      ...(ws.askOnly && this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
+      // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
+      ...(this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
     };
   }
 
@@ -910,7 +911,7 @@ export class WorkspaceController {
     return ws ? placeAgent(ws, fallback) : undefined;
   }
 
-  /** Let a main-folder conversation's runs edit `dir` (a hidden worktree with a conflict to fix), until it's lifted (undefined). */
+  /** Let a plan conversation's runs edit `dir` (a hidden worktree with a conflict to fix), until it's lifted (undefined). */
   allowFixup(channel: string, dir: string | undefined): void {
     const id = workspaceIdOf(channel);
     if (!id) return;

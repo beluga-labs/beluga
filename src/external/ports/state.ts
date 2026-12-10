@@ -9,7 +9,8 @@ import type { AgentId } from './chat-control.js';
 
 export interface PlanRef {
   readonly id: string;
-  readonly projectId: string;
+  /** Every project it has to do with: the one its chat is in, and those its tasks run in. */
+  readonly projectIds: readonly string[];
   readonly title: string;
   readonly status: string;
 }

@@ -454,6 +454,20 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(await call(c, 'plan_get', { plan: theirs.id })).toMatchObject({ error: 'project_denied' });
       expect((await call(c, 'plan_list')).plans.map((p: { id: string }) => p.id)).toEqual([mine.id]);
     });
+
+    it('a plan across projects is in reach only with every one of them granted, so a grant on one never reads another’s work', async () => {
+      const across = await plans.create({ goal: 'Both' });
+      const write = (project: string): unknown => plans.plans.writeDraft(across.id, { title: 'Both', goal: 'g', milestones: [{ title: 'One', criteria: ['c'], tasks: [{ title: 'A', project: 'api' }, { title: 'B', project }] }] }, me());
+      write('other');
+      const c = await connect();
+      expect(await call(c, 'plan_get', { plan: across.id })).toMatchObject({ error: 'project_denied' });
+      expect((await call(c, 'plan_list')).plans).toEqual([]);
+      write('api');
+      expect((await call(c, 'plan_list')).plans.map((p: { id: string }) => p.id)).toEqual([across.id]);
+      // Nor can it put work in a project it has no grant for.
+      expect(await call(c, 'plan_write', { plan: across.id, title: 'Both', goal: 'g', milestones: [{ title: 'One', criteria: ['c'], tasks: [{ title: 'B', project: 'other' }] }] })).toHaveProperty('error');
+      expect(plans.plans.need(across.id).draft?.milestones[0]?.tasks.map((t) => t.project)).toEqual(['api', 'api']);
+    });
   });
 
   it('a card with no chat has a name for the agent\'s own place', () => {

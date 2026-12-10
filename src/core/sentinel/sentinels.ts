@@ -8,7 +8,7 @@ import type { NoticeEvent } from '../notify.js';
 import type { Action, Store } from '../store.js';
 import { filterIssues, isOpen } from '../board/model.js';
 import { describeList } from '../board/prompt.js';
-import { planTitle } from '../plans/model.js';
+import { planPlaces, planTitle } from '../plans/model.js';
 import { dueNow, nextRunAt } from './clock.js';
 import { delayWords, failedOnNetwork, retryDelay, WAKE_SETTLE_MS } from './retry.js';
 import type { AgentPlace } from '../../agent/types.js';
@@ -1605,7 +1605,7 @@ export class Sentinels {
     const tasks = st.board.enabled ? describeList(filterIssues(st.board, { scope: 'all', selfId: this.deps.selfId(), ...(projectId ? { repos: [projectId] } : {}) }).filter((i) => isOpen(i.status))) : '';
     const projects = st.projects.filter((p) => !projectId || p.id === projectId);
     const worktrees = projects.flatMap((p) => p.workspaces.filter((w) => w.kind === 'worktree' && !w.archived).map((w) => `${p.name}/${w.name}${w.branch ? ` (${w.branch})` : ''}`)).join('\n');
-    const plans = st.plans.plans.filter((p) => (!projectId || p.projectId === projectId) && p.status !== 'done' && !p.movedTo && !p.closedAt).map((p) => `${planTitle(p)} · ${p.status}`).join('\n');
+    const plans = st.plans.plans.filter((p) => (!projectId || planPlaces(p).includes(projectId)) && p.status !== 'done' && !p.movedTo && !p.closedAt).map((p) => `${planTitle(p)} · ${p.status}`).join('\n');
     return { tasks, worktrees, plans };
   }
 

@@ -84,7 +84,7 @@ describe('closing a plan', () => {
     t.plans.close(plan.id, me);
     expect(t.plans.setBranch(plan.id, 'plan/x', true).branch).toBe('plan/x');
     expect(t.plans.setAlong(plan.id, 'web', { shipped: { at: 1, how: 'pr', number: 2 } }).along?.web?.shipped?.number).toBe(2);
-    expect(t.plans.setPublished(plan.id, 'https://cnb.cool/bob/api').published?.url).toBe('https://cnb.cool/bob/api');
+    expect(t.plans.setPublished(plan.id, 'api', 'https://cnb.cool/bob/api').along?.api?.published?.url).toBe('https://cnb.cool/bob/api');
     expect(t.plans.note(plan.id, 'note', 'kept', me).activity.at(-1)).toMatchObject({ text: 'kept' });
   });
 
@@ -128,13 +128,13 @@ describe('a chat’s plans', () => {
 });
 
 describe('plans.json', () => {
-  it('an old file (no closedAt) loads unchanged; a closed plan loads closed', () => {
+  it('an old file (no closedAt) loads with all it had; a closed plan loads closed', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'plans-close-'));
     const old = { id: 'pl_old', projectId: 'api', home: 'ws:main', status: 'draft', draftRev: 1, autonomy: 'gated', maxParallel: 3, testsAt: 'milestone', paused: false, runs: {}, activity: [], createdAt: 1, updatedAt: 1 };
     const closed = { ...old, id: 'pl_closed', home: 'ws:b', closedAt: 5, closedBy: me };
     writeFileSync(path.join(dir, 'plans.json'), JSON.stringify({ version: 1, plans: [old, closed] }));
     const t = setup({ dir });
-    expect(t.plans.need('pl_old')).toEqual(old);
+    expect(t.plans.need('pl_old')).toMatchObject(old);
     expect(t.plans.need('pl_closed')).toMatchObject({ closedAt: 5, closedBy: me });
     expect(planForHome(t.state(), 'ws:main')?.id).toBe('pl_old');
     expect(planForHome(t.state(), 'ws:b')).toBeUndefined();

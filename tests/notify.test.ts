@@ -516,7 +516,7 @@ describe('plans: you hear from the plan, not each task', () => {
   };
   const plan = (over: Partial<Plan> = {}): Plan => ({
     id: 'pl1',
-    projectId: 'p1',
+    defaultProject: 'p1', perRepo: true,
     home: 'ws:home',
     status: 'active',
     body,

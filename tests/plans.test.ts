@@ -1279,7 +1279,7 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     }
     expect(t.log.retired).toEqual([{ ws: keys[0]!.worktrees.at(-1), branch: keys[0]!.branch }]);
     expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
-    expect(t.plans.need(t.plan.id).pr).toBeUndefined();
+    expect(t.plans.need(t.plan.id).along?.api?.pr).toBeUndefined();
     expect(t.view().milestones[0]!.tasks.map((x) => x.state)).toEqual(['planned', 'planned', 'planned']);
   });
 
@@ -1376,7 +1376,7 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     await t.passSafe();
     await waitFor(() => t.log.published.length > 0);
     expect(t.log.published).toEqual(['plan/payments']);
-    expect(t.plans.need(t.plan.id).published?.url).toBe('https://cnb.cool/bob/api');
+    expect(t.plans.need(t.plan.id).along?.api?.published?.url).toBe('https://cnb.cool/bob/api');
     await t.work.mergeLocal(t.plan.id);
     expect(t.log.mainPushed).toEqual(['main']);
   });
@@ -1495,9 +1495,10 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).status).toBe('done');
     expect(t.view().next).toMatchObject({ kind: 'ship', branch: 'plan/payments' });
     await t.work.openPr(t.plan.id);
-    expect(t.view().next).toMatchObject({ kind: 'ship', pr: { number: 7, state: 'OPEN' } });
+    expect(t.view().next).toMatchObject({ kind: 'ship', branch: 'plan/payments' });
+    expect(t.plans.need(t.plan.id).along?.api?.pr).toMatchObject({ number: 7, state: 'OPEN' });
     expect(t.issue('Refund endpoint').status).toBe('in_plan');
-    t.setPr({ ...t.plans.need(t.plan.id).pr!, state: 'MERGED' });
+    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, state: 'MERGED' });
     await t.work.pilot.pollPrs();
     for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once', 'Refund endpoint']) {
       expect(t.issue(title).status).toBe('done');
@@ -1517,7 +1518,7 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     t.work.pass(t.plan.id, 'refunds');
     await t.settle();
     await t.work.openPr(t.plan.id);
-    t.setPr({ ...t.plans.need(t.plan.id).pr!, state: 'MERGED' });
+    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, state: 'MERGED' });
     await t.work.pilot.pollPrs();
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 7 });
     // Later work merged into the plan's branch (a milestone added and passed since): here, a fix to the refund endpoint.
@@ -1525,7 +1526,7 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     t.work.pilot.tick();
     expect(t.plans.need(t.plan.id)).toMatchObject({ shippedBefore: [7] });
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
-    expect(t.plans.need(t.plan.id).pr).toBeUndefined();
+    expect(t.plans.need(t.plan.id).along?.api?.pr).toBeUndefined();
     expect(t.view().next).toMatchObject({ kind: 'ship', branch: 'plan/payments' });
     // GitHub still finds the branch's merged #7: that ships nothing.
     await t.work.pilot.pollPrs();
@@ -1635,10 +1636,10 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     // Merge When Checks Pass: queued, shown as auto-merge on.
     t.failMerge(undefined);
     await t.work.mergePr(t.plan.id, { auto: true });
-    expect(t.plans.need(t.plan.id).pr).toMatchObject({ state: 'OPEN', autoMerge: true });
+    expect(t.plans.need(t.plan.id).along?.api?.pr).toMatchObject({ state: 'OPEN', autoMerge: true });
     expect(t.plans.need(t.plan.id).shipped).toBeUndefined();
     // Merged on GitHub meanwhile: the click finds it merged, and the plan ships.
-    t.setPr({ ...t.plans.need(t.plan.id).pr!, state: 'MERGED' });
+    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, state: 'MERGED' });
     await t.work.mergePr(t.plan.id);
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 7 });
   });
@@ -1651,12 +1652,12 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     t.setConflict((branches) => (fixed || branches[0] !== 'origin/main' ? undefined : { ok: false, branch: 'plan/payments', dir: '/tmp/.bases/p/plan-payments', merging: 'origin/main', files: ['src/pay.ts'] }));
     t.log.pushed.length = 0;
     await t.work.bringInMain(t.plan.id);
-    expect(t.plans.need(t.plan.id).mainMerge).toMatchObject({ main: 'origin/main', conflict: { files: ['src/pay.ts'] } });
+    expect(t.plans.need(t.plan.id).along?.api?.mainMerge).toMatchObject({ main: 'origin/main', conflict: { files: ['src/pay.ts'] } });
     expect(t.asked.at(-1)?.prompt).toContain('merging origin/main into the plan\'s branch plan/payments');
     expect(t.log.pushed).toEqual([]);
     fixed = true;
     await t.work.bringInMain(t.plan.id);
-    expect(t.plans.need(t.plan.id).mainMerge).toBeUndefined();
+    expect(t.plans.need(t.plan.id).along?.api?.mainMerge).toBeUndefined();
     expect(t.log.pushed).toEqual(['plan/payments']);
     expect(t.plans.need(t.plan.id).activity.map((e) => e.text)).toContain('merged origin/main into plan/payments');
   });
@@ -1665,7 +1666,7 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     const t = await running();
     await t.passSafe();
     await t.work.openPr(t.plan.id);
-    t.setPr({ ...t.plans.need(t.plan.id).pr!, draft: true });
+    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, draft: true });
     await t.work.mergePr(t.plan.id);
     expect(t.log.readied).toEqual([7]);
     expect(t.plans.need(t.plan.id).shipped).toMatchObject({ how: 'pr', number: 7 });
@@ -1675,9 +1676,9 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     const t = await running();
     await t.passSafe();
     await t.work.openPr(t.plan.id);
-    t.setPr({ ...t.plans.need(t.plan.id).pr!, state: 'CLOSED' });
+    t.setPr({ ...t.plans.need(t.plan.id).along?.api?.pr!, state: 'CLOSED' });
     await expect(t.work.mergePr(t.plan.id)).rejects.toThrow(/closed on GitHub/);
-    expect(t.plans.need(t.plan.id).pr?.state).toBe('CLOSED');
+    expect(t.plans.need(t.plan.id).along?.api?.pr?.state).toBe('CLOSED');
   });
 
   it('a PR closed without merging leaves its tasks Merged into Plan and says so on the plan', async () => {
@@ -1696,16 +1697,16 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     const t = await running();
     await t.passSafe();
     await t.work.openPr(t.plan.id);
-    const open = t.plans.need(t.plan.id).pr!;
+    const open = t.plans.need(t.plan.id).along?.api?.pr!;
     t.setPr({ ...open, conflicts: true });
     await t.work.pilot.pollPrs('tick');
-    expect(t.plans.need(t.plan.id).pr?.conflicts).toBe(true);
+    expect(t.plans.need(t.plan.id).along?.api?.pr?.conflicts).toBe(true);
     t.setPr({ ...open, conflicts: false });
     await t.work.pilot.pollPrs('tick');
     await t.work.pilot.pollPrs('focus');
-    expect(t.plans.need(t.plan.id).pr?.conflicts).toBe(true);
+    expect(t.plans.need(t.plan.id).along?.api?.pr?.conflicts).toBe(true);
     await t.work.pilot.pollPrs();
-    expect(t.plans.need(t.plan.id).pr?.conflicts).toBeUndefined();
+    expect(t.plans.need(t.plan.id).along?.api?.pr?.conflicts).toBeUndefined();
   });
 
   it('Merge into main locally: every Merged into Plan task is Done', async () => {

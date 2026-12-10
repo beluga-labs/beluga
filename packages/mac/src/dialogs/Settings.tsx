@@ -493,7 +493,7 @@ function AgentPane() {
         </Row>
       </Group>
       <Group title="Chat plans">
-        <Row label="A chat can run its own plan" detail="Ask a project chat to turn the conversation into a plan: the chat writes and runs it, and shows it in the Plan tab of the right panel. Close it to open a new one; earlier plans stay there, read-only.">
+        <Row label="A chat can run its own plan" detail="Ask any of your chats, in a project or in none, to turn the conversation into a plan: the chat writes and runs it, and shows it in the Plan tab of the right panel. Close it to open a new one; earlier plans stay there, read-only.">
           <Switch label="Chat plans" on={p.chatPlans} onChange={(v) => void api.session.setPrefs({ chatPlans: v })} />
         </Row>
       </Group>

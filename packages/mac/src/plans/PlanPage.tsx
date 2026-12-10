@@ -1,5 +1,5 @@
 import { type ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { shownBody } from '@beluga/core/plans/model.js';
+import { filedUnder, shownBody } from '@beluga/core/plans/model.js';
 import { cx } from '../components/ui.js';
 import { ResizeHandle } from '../layout/panel/ResizeHandle.js';
 import { PLAN_CHAT_TOGGLE } from '../lib/panel.js';
@@ -38,7 +38,7 @@ export function PlanPage({ id, task }: { id: string; task?: string }) {
   const beside = useCallback(
     (stage: ReactElement) => (
       <ChatSplit open={open} chatWidth={layout.chatWidth} stage={stage}>
-        {home ? <PlanChat channel={home} draft={draft} drafting={drafting} project={plan!.projectId} onClose={() => show(false)} /> : null}
+        {home ? <PlanChat channel={home} draft={draft} drafting={drafting} project={filedUnder(plan!)} onClose={() => show(false)} /> : null}
       </ChatSplit>
     ),
     [open, layout.chatWidth, home, draft, drafting, plan, show],

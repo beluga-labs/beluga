@@ -2378,7 +2378,22 @@ textarea.goalBox {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.projectChip[data-missing] {
+  padding-left: 6px;
+  color: var(--warn);
+}
+button.projectChip {
+  cursor: pointer;
+}
 .projectChip > span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Plans with no project yet, under a project's own. */
+.unplacedHead {
+  margin: 4px 20px 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
 }
