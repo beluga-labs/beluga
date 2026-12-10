@@ -1,6 +1,10 @@
 import { type CombineResult, type MergeResult, gitTalk, isAncestor, tryGit } from '../../workspaces/git.js';
 import { linkFromPush, mergeRequestPage } from '../../workspaces/forge-link.js';
 import { cnbRepoOf } from '../../workspaces/cnb.js';
+import { azureRepoOf } from '../../workspaces/azure.js';
+
+/** Origin's pull requests go through the host's own API (cnb.cool, Azure DevOps), not gh. */
+const ownApi = (at: string): boolean => Boolean(cnbRepoOf(at) || azureRepoOf(at));
 import { originRepo } from '../../workspaces/github.js';
 import { createPr, explainMergeError, findPr, hasGh, mergePr, prStep, pushForPr } from '../../workspaces/pr.js';
 import type { PlanPr } from './model.js';
@@ -51,7 +55,7 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
   const m = controller.manager;
   const root = (projectId: string): string => m.repoProject(projectId).root;
   /** origin's address where it isn't GitHub (undefined: none, or GitHub). */
-  const otherOrigin = async (at: string): Promise<string | undefined> => (originRepo(at) || cnbRepoOf(at) ? undefined : (await tryGit(at, ['remote', 'get-url', 'origin']))?.trim() || undefined);
+  const otherOrigin = async (at: string): Promise<string | undefined> => (originRepo(at) || ownApi(at) ? undefined : (await tryGit(at, ['remote', 'get-url', 'origin']))?.trim() || undefined);
   return {
     ensureBranch: (projectId, branch) => m.planBranch(projectId, branch),
     notIn: async (projectId, into, branches) => {
@@ -94,13 +98,13 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
     findPr: (projectId, branch) => findPr(root(projectId), branch),
     openPr: async (projectId, branch, title, body) => {
       // No GitHub origin (none, or Plastic): the plan merges into main here.
-      if (!originRepo(root(projectId)) && !cnbRepoOf(root(projectId))) throw new Error('This project isn’t on GitHub: merge the plan into main here instead');
+      if (!originRepo(root(projectId)) && !ownApi(root(projectId))) throw new Error('This project isn’t on GitHub: merge the plan into main here instead');
       return createPr(root(projectId), { base: await m.defaultBranchName(projectId), head: branch, title, body });
     },
     // A merge commit, keeping each milestone's merges.
     push: async (projectId, branch) => void (await pushForPr(root(projectId), branch)),
     mergePr: async (projectId, number, opts) => {
-      const cnb = Boolean(cnbRepoOf(root(projectId)));
+      const cnb = ownApi(root(projectId));
       if (!cnb && !(await hasGh())) throw new Error('Merging on GitHub needs the GitHub CLI (gh), signed in');
       // GitHub's no, in plain words (a review is required, it conflicts…).
       await mergePr(root(projectId), number, { method: 'merge', ...(opts?.auto ? { auto: true } : {}) }).catch((err: unknown) => {
@@ -108,7 +112,7 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
       });
     },
     markReady: async (projectId, number) => {
-      if (!(await hasGh())) throw new Error('Marking it ready on GitHub needs the GitHub CLI (gh), signed in');
+      if (!ownApi(root(projectId)) && !(await hasGh())) throw new Error('Marking it ready on GitHub needs the GitHub CLI (gh), signed in');
       await prStep(root(projectId), number, 'ready').catch((err: unknown) => {
         throw new Error(`GitHub didn’t mark #${number} ready for review: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`);
       });

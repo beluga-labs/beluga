@@ -1,5 +1,6 @@
 import type { Action, AppState, Store } from '../store.js';
 import type { Issue, IssueStatus } from './model.js';
+import { prsWithoutGh } from '../branch-state.js';
 
 /**
  * Open a PR when the work is ready (BLG-927): a worktree's task moving to In Review is the sign its
@@ -31,8 +32,8 @@ export function reviewPrFor(state: Pick<AppState, 'prefs' | 'projects' | 'prs' |
   const id = issue.carriedBy ?? issue.worktrees.at(-1);
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
   if (!ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
-  // Without gh, only a cnb.cool project's (Beluga opens it through cnb.cool's OpenAPI).
-  if (state.gh === false && !state.projects.find((p) => p.id === ws.projectId)?.cnb) return undefined;
+  // Without gh, only a cnb.cool or Azure DevOps project's (Beluga opens it through the host's API).
+  if (state.gh === false && !prsWithoutGh(state.projects.find((p) => p.id === ws.projectId))) return undefined;
   // Its open PR is kept current by pushing; one closed by hand stays closed. After a merge (Continue After Merge) the next one is new.
   const pr = state.prs[ws.id];
   if (pr && pr.state !== 'MERGED') return undefined;

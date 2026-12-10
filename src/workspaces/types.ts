@@ -219,6 +219,8 @@ export interface Project {
   readonly github?: boolean;
   /** Origin is on cnb.cool: its pull requests go through cnb.cool's OpenAPI (workspaces/cnb.ts), not gh. */
   readonly cnb?: boolean;
+  /** Origin is on Azure DevOps: its pull requests go through Azure's REST API (workspaces/azure-api.ts), not gh. */
+  readonly azure?: boolean;
 }
 
 /** How a project's default branch stands, plus Beluga's fetching of it. */
