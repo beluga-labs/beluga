@@ -671,6 +671,19 @@ function People() {
       <NetworkSettings />
       <AccessSettings />
       <ChromeAccessSettings />
+      <Group title="Edits outside shared folders">
+        <Row label="When a request wants to edit outside your shared folders" detail="A friend’s request, or an agent outside Beluga. Always on the card covers that one folder, for that person, until Beluga quits. Secrets stay blocked either way.">
+          <Select
+            label="Edits outside shared folders"
+            value={state.prefs.outsideEdits}
+            onChange={(v) => void api.session.setPrefs({ outsideEdits: v })}
+            options={[
+              { value: 'ask', label: 'Ask me', description: 'Allow once, Always for that folder, or Deny' },
+              { value: 'never', label: 'Never', description: 'Refused: share the folder to allow edits there' },
+            ]}
+          />
+        </Row>
+      </Group>
       {/* Trust is shown here and set on each friend's card (BLG-202). */}
       <Group title="In the room">
         {others.length ? (

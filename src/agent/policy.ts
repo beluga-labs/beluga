@@ -19,7 +19,7 @@ const READ_TOOLS: Readonly<Record<string, string>> = {
 };
 
 /** File-editing tools and the input field that names the file they change. */
-const WRITE_TOOLS: Readonly<Record<string, string>> = {
+export const WRITE_TOOLS: Readonly<Record<string, string>> = {
   Write: 'file_path',
   Edit: 'file_path',
   MultiEdit: 'file_path',
@@ -167,6 +167,11 @@ export interface PolicyContext {
    * scope (yours): someone else's could rewrite a plan of yours you're about to approve.
    */
   readonly plans?: string;
+  /**
+   * Someone else's run (scope 'folder'): an edit outside the shared folders asks the owner instead
+   * of being refused (Settings › People & access, "Edits outside shared folders"). Never for a guest.
+   */
+  readonly outsideAsks?: boolean;
 }
 
 /** A Write or Edit of a plan file in Claude Code's plan folder (`ctx.plans`): where it really is, or undefined. */
@@ -653,7 +658,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     const target = resolveTarget(ctx.cwd, input[writeField]);
     if (secretAt(target) && !dotenv) return 'deny';
     const others = ctx.scope !== 'full';
-    if (others && !ctx.roots.some((r) => within(r, target))) return 'deny';
+    // Outside the shared folders: the owner decides when they let chats ask (not a guest's), else refused.
+    if (others && !ctx.roots.some((r) => within(r, target))) return ctx.outsideAsks && !ctx.guest ? 'ask' : 'deny';
     // Someone else's request: a file that makes code run later (a git hook, npm scripts…) asks you.
     if (others && runsCode(target)) return 'ask';
     if (ctx.autoEdit && [ctx.cwd, ...(ctx.alsoEdit ?? [])].some((d) => within(d, target))) return 'allow';
@@ -730,13 +736,32 @@ export const ASK_ONLY_REASON =
 
 /** A write outside the folders this request may change (not a credential file): say so, and what to do (BLG-348). */
 export const OUTSIDE_REASON =
-  'Beluga blocked this: that file is outside the shared folders this request may write to. ' +
-  "Don't try another way to write it. Write inside the working folder (or the scratch folder), or ask the machine owner in chat to save it where they want it.";
+  'Beluga blocked this: that file is outside the shared folders this request may change, and the machine owner lets no request edit there. ' +
+  "Don't try another way to write it. Tell the asker in one or two short lines, and give them these ways on: " +
+  'the owner shares that folder with this chat, or the asker asks again from a chat open on that project. ' +
+  'Write inside the working folder (or the scratch folder) if that is enough.';
+
+/** The owner said no to an edit outside the shared folders (they were asked): what Claude can do instead. */
+export const OUTSIDE_DECLINED =
+  "The machine owner didn't allow this edit outside the shared folders. Don't try another way to write it. " +
+  'Tell the asker in one or two short lines: the owner can share that folder with this chat, or they can ask again from a chat open on that project.';
 
 /** A read of Beluga's own folder that holds no credential (Ratel B1): say where it is, not "credential files". */
 export const BELUGA_FOLDER_REASON =
   "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), outside the shared folders this request may read. " +
   "Don't try another way to read it. A task's proof images there can be read by your own runs; for anything else, ask the machine owner in chat.";
+
+/** Someone else's edit outside the shared folders (scope 'folder'): the file, where it is meant to go. */
+export function outsideEditOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'roots' | 'scope'>): string | undefined {
+  const field = WRITE_TOOLS[toolName];
+  if (!field || ctx.scope === 'full') return undefined;
+  const target = resolveTarget(ctx.cwd, input[field]);
+  return ctx.roots.some((r) => within(r, target)) ? undefined : target;
+}
+
+/** What Claude hears when the owner said no to a step it asked about. */
+export const OWNER_DECLINED = 'The machine owner declined this action.';
+export const declinedReason = (toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string => (outsideEditOf(toolName, input, ctx) ? OUTSIDE_DECLINED : OWNER_DECLINED);
 
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
