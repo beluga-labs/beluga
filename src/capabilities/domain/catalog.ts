@@ -1,4 +1,5 @@
 import { fold } from './capability.js';
+import type { ToolApprovals } from './owner-rules.js';
 import { type McpServer, sameServer } from './server.js';
 import type { SkillSetup } from './setup.js';
 
@@ -12,6 +13,8 @@ export interface ServerSource {
   readonly where?: string;
   /** Turned off there. */
   readonly off?: true;
+  /** Codex's: when it asks before a tool. */
+  readonly approvals?: ToolApprovals;
 }
 
 export interface CatalogServer {
@@ -95,5 +98,5 @@ function named(entries: readonly Unnamed[]): CatalogServer[] {
   });
 }
 
-const sourceOf = (s: McpServer): ServerSource => ({ runtime: s.runtime, name: s.name, from: s.from, ...(s.where ? { where: s.where } : {}), ...(s.off ? { off: true as const } : {}) });
+const sourceOf = (s: McpServer): ServerSource => ({ runtime: s.runtime, name: s.name, from: s.from, ...(s.where ? { where: s.where } : {}), ...(s.off ? { off: true as const } : {}), ...(s.approvals ? { approvals: s.approvals } : {}) });
 const hasOwnKey = (headers: Readonly<Record<string, string>>): boolean => Object.keys(headers).some((h) => h.toLowerCase() === 'authorization');

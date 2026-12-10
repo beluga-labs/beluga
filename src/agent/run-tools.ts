@@ -1,4 +1,5 @@
 import { createBoardTools } from './board-tools.js';
+import { createCapabilityTools } from './capability-tools.js';
 import { createCallNotesTools } from './call-notes-tools.js';
 import { createChatTools } from './chat-tools.js';
 import { createDashboardTools } from './dashboard-tools.js';
@@ -10,8 +11,9 @@ import { createSentinelTools } from './sentinel-tools.js';
 import { createTaskTools } from './task-tools.js';
 import { createThreadTools } from './thread-tools.js';
 import type { ToolSuite } from './tool-kit.js';
+import { type ToolCall, isSearchTool, realCall } from '../shared/capability-calls.js';
 import { createRoomTools } from './tools.js';
-import type { AgentRunInput, RoomBridge } from './types.js';
+import type { AgentRunInput, CapabilityDesk, JudgedCall, RoomBridge } from './types.js';
 import { type ViewShelf, createViewTools } from './view-tools.js';
 
 /**
@@ -46,5 +48,28 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
     // Your own runs, when you turned agent threads on (core/threads).
     ...(input.threadTools ? { beluga_threads: createThreadTools(input.threadTools) } : {}),
     beluga_view: createViewTools(shelf, cwd),
+  };
+}
+
+/** A run's tools as its runtime serves them, and the real tool behind each call it sees. */
+export interface RunTools {
+  readonly suites: Readonly<Record<string, ToolSuite>>;
+  /** What the gate judges (agent/tool-gate.ts): every runtime asks this before any check of its own. */
+  readonly judge: (name: string, input: Record<string, unknown>) => JudgedCall;
+  /** What a step, a title and a trace show. */
+  readonly shown: (name: string, input: Record<string, unknown>) => ToolCall;
+  readonly desk?: CapabilityDesk;
+}
+
+export async function openRunTools(input: AgentRunInput, bridge: RoomBridge, shelf: ViewShelf, cwd: string): Promise<RunTools> {
+  const all = runToolSuites(input, bridge, shelf, cwd);
+  const desk = await input.capabilities?.(all).catch(() => undefined);
+  if (!desk) return { suites: all, judge: (name, args) => ({ name, input: args }), shown: realCall };
+  const search = createCapabilityTools(desk);
+  return {
+    suites: { ...all, [search.name]: search },
+    judge: (name, args) => desk.judge(name, args) ?? { name, input: args },
+    shown: (name, args) => (isSearchTool(name) ? desk.shown(name, args) : { name, input: args }),
+    desk,
   };
 }

@@ -1,3 +1,4 @@
+import { realCall } from '../shared/capability-calls.js';
 import { type StepRecord, boundInput, boundText, redactSecrets, resultText, thinkingOf, thinkingTitle, wordsOf } from '../shared/steps.js';
 import { summarizeTool } from './prompt.js';
 
@@ -119,14 +120,15 @@ export class StepRecorder {
   }
 
   private toolUse(block: Block, parent: string | undefined, now: number): void {
-    const raw = (block.input ?? {}) as Record<string, unknown>;
+    // A call through the search is kept as the tool it called.
+    const { name, input: raw } = realCall(block.name!, (block.input ?? {}) as Record<string, unknown>);
     const { input, truncated } = boundInput(raw);
     this.update({
       id: block.id!,
       kind: 'tool',
-      tool: block.name!,
-      title: redactSecrets(summarizeTool(block.name!, raw, this.opts.cwd)),
-      ...wordsOf(block.name!, raw, this.opts.cwd),
+      tool: name,
+      title: redactSecrets(summarizeTool(name, raw, this.opts.cwd)),
+      ...wordsOf(name, raw, this.opts.cwd),
       status: 'running',
       startedAt: now,
       input,

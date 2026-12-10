@@ -1,3 +1,4 @@
+import { isSearchTool, realCall, SEARCH_SUITE } from '../../shared/capability-calls.js';
 import { splitMcpToolName } from '../../mcp-apps/domain/tool-name.js';
 
 /**
@@ -29,7 +30,10 @@ const STAND_INS = ['acp', 'opencode', 'copilot', 'antigravity'];
 export const fold = (name: string): string => name.replace(/[^a-zA-Z0-9]+/g, '_');
 
 /** The capability a tool call uses, or undefined: one of the agent's own tools, or a name that can't be told apart from text. */
-export function capabilityOf(tool: string, input: Readonly<Record<string, unknown>> | undefined, servers: readonly string[] = []): Capability | undefined {
+export function capabilityOf(called: string, given: Readonly<Record<string, unknown>> | undefined, servers: readonly string[] = []): Capability | undefined {
+  // The search's own tools are how an agent gets to one: the one it got to counts.
+  const { name: tool, input } = isSearchTool(called) ? realCall(called, given) : { name: called, input: given };
+  if (isSearchTool(tool)) return undefined;
   if (tool === 'Skill') return typeof input?.skill === 'string' ? skillCapability(input.skill) : undefined;
   const split = splitTool(tool, servers);
   return split ? toolCapability(split.server, split.tool) : undefined;

@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ownerMcpEntries, turnedOffServers } from '../../agent/runtime/claude/owner-mcp.js';
 import { type ClaudePlaces, claudeSettings } from './claude-settings.js';
+import type { PermissionRules } from '../domain/owner-rules.js';
 import { type ClaudeRules, type McpServer, type Reach, type ServerRule, underClaudeRules } from '../domain/server.js';
 
 /** Your Claude Code's MCP servers for one folder, whole, with its rules on them. Reads its files, changes none. */
@@ -35,6 +36,12 @@ export function claudeConnectors(names: readonly string[], folder: string | unde
   const rules = claudeRules(places);
   const off = new Set(turnedOffServers(folder ?? home, places.vars, home));
   return names.map((name) => underClaudeRules({ runtime: 'claude', name, label: name.replace(/^claude\.ai /, ''), from: 'claude.ai', reach: { kind: 'connector' }, except: [], ...(off.has(name) ? { off: true as const } : {}) }, rules));
+}
+
+/** Your Claude Code's permission rules, with your administrator's. */
+export function claudePermissions(places: ClaudePlaces): PermissionRules {
+  const all = claudeSettings(places).map((s) => record(s.permissions));
+  return { deny: all.flatMap((p) => texts(p.deny)), ask: all.flatMap((p) => texts(p.ask)), allow: all.flatMap((p) => texts(p.allow)) };
 }
 
 /** Whether you let Claude Code use your claude.ai connectors at all. */

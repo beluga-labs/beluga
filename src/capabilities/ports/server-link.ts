@@ -7,7 +7,9 @@ export interface ServerTool {
   readonly title?: string;
   readonly description?: string;
   readonly inputSchema?: Readonly<Record<string, unknown>>;
-  readonly annotations?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
+  readonly annotations?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean; readonly openWorldHint?: boolean };
+  /** What a server adds for its host: the tool's app, and who may call it (src/mcp-apps). */
+  readonly _meta?: Readonly<Record<string, unknown>>;
 }
 
 /** A tool's answer as MCP defines it: `isError` is the tool's own failure, not the connection's. */

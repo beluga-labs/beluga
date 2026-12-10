@@ -77,11 +77,12 @@ export class ServerConnections {
     return allowed(server, this.known.get(key)?.tools ?? []);
   }
 
-  /** Call one tool. The caller's own rules on it (a permission check) come before this. */
-  async call(server: McpServer, tool: string, args: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<ToolAnswer> {
+  /** Call one tool. The caller's own rules on it (a permission check) come before this. `apps: false`: nobody watches, so the server is told so on a connection of its own. */
+  async call(server: McpServer, tool: string, args: Readonly<Record<string, unknown>>, signal?: AbortSignal, how: { readonly apps?: boolean } = {}): Promise<ToolAnswer> {
     this.check(server);
+    const on: McpServer = how.apps === false ? { ...server, noApps: true } : server;
     if (!allowsTool(server, tool)) throw new ServerError('excluded', `${tool} on ${server.label} is turned off in your settings.`);
-    return this.use(server, async (link, held) => {
+    return this.use(on, async (link, held) => {
       const ms = server.callMs ?? this.times.callMs;
       const timeout = new ServerError('timeout', `${server.label} didn’t answer within ${inWords(ms)}.`);
       try {
@@ -114,10 +115,11 @@ export class ServerConnections {
 
   /** Close this server's connection and forget what went wrong: its sign-in changed. */
   reset(server: McpServer): void {
-    const key = connectionKey(server);
-    const held = this.held.get(key);
-    if (held) this.retire(held);
-    this.known.delete(key);
+    for (const key of [connectionKey(server), connectionKey({ ...server, noApps: true })]) {
+      const held = this.held.get(key);
+      if (held) this.retire(held);
+      this.known.delete(key);
+    }
     this.changed();
   }
 

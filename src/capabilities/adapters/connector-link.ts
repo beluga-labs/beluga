@@ -10,7 +10,7 @@ export interface Connector {
   readonly name: string;
   readonly status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled';
   readonly error?: string;
-  readonly tools: readonly (CatalogTool & { readonly description?: string })[];
+  readonly tools: readonly (CatalogTool & { readonly description?: string; readonly inputSchema?: Readonly<Record<string, unknown>> })[];
 }
 
 export interface ConnectorAgent {
@@ -29,7 +29,7 @@ export function connectorLinks(agent: ConnectorAgent): OpenLink {
     };
     await one();
     return {
-      tools: async () => (await one()).tools.map((t) => ({ name: t.name, ...(t.description ? { description: t.description } : {}), ...(t.annotations ? { annotations: { readOnlyHint: t.annotations.readOnlyHint ?? t.annotations.readOnly ?? false } } : {}) })),
+      tools: async () => (await one()).tools.map((t) => ({ name: t.name, ...(t.description ? { description: t.description } : {}), ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}), ...(t._meta ? { _meta: t._meta } : {}), ...(t.annotations ? { annotations: { readOnlyHint: t.annotations.readOnlyHint ?? t.annotations.readOnly ?? false, ...(t.annotations.destructive !== undefined ? { destructiveHint: t.annotations.destructive } : {}), ...(t.annotations.openWorld !== undefined ? { openWorldHint: t.annotations.openWorld } : {}) } } : {}) })),
       call: (tool, args) => agent.call(server.name, tool, args),
       // The session behind it is Claude's adapter's: it closes when idle, and when Beluga stops.
       close: async () => undefined,

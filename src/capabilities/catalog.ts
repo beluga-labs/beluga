@@ -1,9 +1,12 @@
 import { z } from 'zod';
-import type { ToolSuite } from '../agent/tool-kit.js';
+import { type ToolSuite, toolName } from '../agent/tool-kit.js';
+import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
+import { toolVisibility } from '../mcp-apps/domain/ui-meta.js';
 import type { ConnectionState, ServerConnections } from './connections.js';
 import { fold } from './domain/capability.js';
 import { type CatalogServer, type KnownAccount, mergeServers, mergeSkills, type ServerSource } from './domain/catalog.js';
 import { isOwnRun, type RunFor } from './domain/own-run.js';
+import { codexAsks, NO_RULES, type PermissionRules, type Rule, ruleOnSkill, ruleOnTool } from './domain/owner-rules.js';
 import type { McpServer } from './domain/server.js';
 import type { SkillSetup } from './domain/setup.js';
 import type { ServerTool, ToolAnswer } from './ports/server-link.js';
@@ -39,11 +42,17 @@ export interface CatalogSources {
   readonly servers: (folder: string | undefined, fresh?: boolean) => Promise<readonly McpServer[]>;
   readonly skills: (folder: string | undefined) => Promise<readonly SkillSetup[]>;
   readonly accounts: (url: string) => readonly KnownAccount[];
+  /** Claude Code's permission rules: yours and your administrator's. */
+  readonly rules?: (folder: string | undefined) => PermissionRules;
 }
 
 /** The run that asks: who it's for, and its project's folder. */
 export interface CatalogRun extends RunFor {
   readonly folder?: string;
+  /** The agent that runs: a server set up in two agents goes by the name this one knows. */
+  readonly runtime?: string;
+  /** You watch its chat: its tools' apps are drawn (src/mcp-apps). */
+  readonly appsShown?: boolean;
 }
 
 export interface Connection extends CatalogServer {
@@ -66,7 +75,7 @@ export class CapabilityCatalog {
     const [servers, skills] = await Promise.all([this.sources.servers(run.folder), this.sources.skills(run.folder)]);
     const merged = mergeServers(servers, this.sources.accounts).filter((s) => !s.server.off);
     await this.warm(merged);
-    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections);
+    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { rules: this.sources.rules?.(run.folder) ?? NO_RULES, ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
   }
 
   /** Each server of these projects and yours, once, with how Beluga's connection to it is. `fresh`: look again at your agents' settings. */
@@ -84,16 +93,33 @@ export class CapabilityCatalog {
   }
 }
 
+/** What a run's tools are found and called under. */
+export interface RunTerms {
+  readonly rules: PermissionRules;
+  readonly runtime?: string;
+  readonly appsShown?: boolean;
+}
+
+/** An entry an agent may call, under its one name. */
+export interface Callable {
+  readonly name: string;
+  readonly entry: CatalogEntry;
+}
+
 /** One run's catalog. Its tools are read when asked, so a change a server makes shows. */
 export class RunCatalog {
   private readonly own: readonly CatalogEntry[];
+  /** Each server's part of its tools' names, by the server's id. */
+  private readonly prefixes: ReadonlyMap<string, string>;
 
   constructor(
     private readonly list: readonly CatalogServer[],
     skills: readonly SkillSetup[],
     suites: Readonly<Record<string, ToolSuite>>,
     private readonly connections: ServerConnections,
+    private readonly terms: RunTerms = { rules: NO_RULES },
   ) {
+    this.prefixes = prefixesOf(list, terms.runtime);
     this.own = [...skills.map(skillEntry), ...Object.entries(suites).flatMap(([server, suite]) => suite.tools.map((t) => belugaEntry(server, t)))];
   }
 
@@ -103,6 +129,62 @@ export class RunCatalog {
 
   entry(id: string): CatalogEntry | undefined {
     return this.entries().find((e) => e.id === id);
+  }
+
+  /** The name an agent calls this entry by: the one its own program would show (`mcp__linear__create_issue`), or the account's own when a server has several. A skill goes by its own name. */
+  nameOf(entry: CatalogEntry): string {
+    if (entry.kind === 'skill') return entry.name;
+    if (entry.kind === 'beluga') return toolName(entry.server!, entry.name);
+    const tool = this.tools().find((t) => t.entry.id === entry.id);
+    return tool ? this.fullName(tool.from, entry.name) : entry.name;
+  }
+
+  /** The tool with this name, which may also be another agent's name for it. `many`: it stands for more than one, as a server with several accounts does. */
+  callable(name: string): Callable | 'many' | undefined {
+    const own = this.own.find((e) => e.kind === 'beluga' && this.nameOf(e) === name);
+    if (own) return { name, entry: own };
+    const tools = this.tools();
+    const exact = tools.find((t) => this.fullName(t.from, t.entry.name) === name);
+    if (exact) return { name, entry: exact.entry };
+    const also = tools.filter((t) => t.from.sources.some((s) => fullName(s.name, t.entry.name) === name));
+    return also.length > 1 ? 'many' : also[0] && { name: this.fullName(also[0].from, also[0].entry.name), entry: also[0].entry };
+  }
+
+  skill(name: string): CatalogEntry | undefined {
+    const bare = fold(name.trim().replace(/^\/+/, ''));
+    return this.own.find((e) => e.kind === 'skill' && fold(e.name) === bare);
+  }
+
+  /** What the owner's settings say of a tool or a skill: the strictest of Claude Code's rules and Codex's. */
+  ruleOn(entry: CatalogEntry): Rule | undefined {
+    const { rules, runtime } = this.terms;
+    if (entry.kind === 'skill') return ruleOnSkill(rules, entry.name);
+    if (entry.kind === 'beluga') {
+      const rule = ruleOnTool(rules, entry.server!, entry.name);
+      // What Beluga's own tools ask is never settled by a yes in another program's settings.
+      return rule === 'allow' ? undefined : rule;
+    }
+    const from = this.tools().find((t) => t.entry.id === entry.id)?.from;
+    if (!from) return undefined;
+    const claude = [...from.sources.map((s) => s.name), this.prefixes.get(from.id)!].map((server) => ruleOnTool(rules, server, entry.name));
+    const codex = from.sources.filter((s) => s.runtime === 'codex' && !s.off).map((s) => codexAsks(s.approvals, entry.name, entry.annotations));
+    if (claude.includes('deny')) return 'deny';
+    if (claude.includes('ask') || codex.includes('ask')) return 'ask';
+    // A yes counts only for the agent it was given to: the other one would ask.
+    return (runtime === 'codex' ? codex : claude).includes('allow') ? 'allow' : undefined;
+  }
+
+  /** The servers whose tools' apps can be drawn, as Claude Code names them, with each tool's `_meta` (src/mcp-apps). */
+  apps(): Array<{ readonly name: string; readonly tools: readonly ServerTool[] }> {
+    return this.list.flatMap((s) => s.sources.filter((from) => from.runtime === 'claude').map((from) => ({ name: from.name, tools: this.connections.state(s.server).tools ?? [] })));
+  }
+
+  /** The servers whose tools are all here now: an agent needs no copy of its own. */
+  served(): readonly CatalogServer[] {
+    return this.list.filter((s) => {
+      const { status, tools } = this.connections.state(s.server);
+      return tools !== undefined && status !== 'needs-auth' && status !== 'failed';
+    });
   }
 
   /** The entries a used capability stands for (domain/capability.ts): the agent's name for a server may not be the catalog's, and each account is an entry of its own. */
@@ -129,14 +211,19 @@ export class RunCatalog {
   async call(id: string, args: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<ToolAnswer> {
     const found = this.tools().find((t) => t.entry.id === id);
     if (!found) throw new Error(`There is no tool ${id} on your servers.`);
-    return this.connections.call(found.server, found.entry.name, args, signal);
+    return this.connections.call(found.server, found.entry.name, args, signal, { apps: this.terms.appsShown === true });
+  }
+
+  private fullName(from: CatalogServer, tool: string): string {
+    return fullName(this.prefixes.get(from.id)!, tool);
   }
 
   private tools(): Array<{ readonly entry: CatalogEntry; readonly server: McpServer; readonly from: CatalogServer }> {
     const ids = new Set<string>();
     return this.list.flatMap((from) => {
       const { name, server } = from;
-      return (this.connections.state(server).tools ?? []).map((t) => {
+      // A tool only its app may call is never the agent's.
+      return (this.connections.state(server).tools ?? []).filter((t) => toolVisibility(t._meta).includes('model')).map((t) => {
         const base = `mcp:${fold(name)}/${fold(t.name)}`;
         let id = base;
         for (let n = 2; ids.has(id); n++) id = `${base}~${n}`;
@@ -146,6 +233,36 @@ export class RunCatalog {
     });
   }
 }
+
+/**
+ * Each server's part of a tool's name. The agent's own name for it, so what asks you, what is shown
+ * and your rules read as before. Two servers never share one: those that would, such as two accounts,
+ * go by their name in the list.
+ */
+function prefixesOf(list: readonly CatalogServer[], runtime: string | undefined): ReadonlyMap<string, string> {
+  const mine = (s: CatalogServer): ServerSource | undefined => s.sources.find((from) => from.runtime === (runtime === 'codex' ? 'codex' : 'claude'));
+  const wanted = list.map((s) => ({ s, name: normalizeServer((mine(s) ?? s.sources[0]!).name), own: mine(s) !== undefined }));
+  const out = new Map<string, string>();
+  const taken = new Set<string>();
+  const rest: CatalogServer[] = [];
+  for (const { s, name, own } of wanted) {
+    const same = wanted.filter((w) => w.name === name);
+    if (same.length === 1 || (own && same.filter((w) => w.own).length === 1)) {
+      out.set(s.id, name);
+      taken.add(name);
+    } else rest.push(s);
+  }
+  for (const s of rest) {
+    const base = fold(s.name).replace(/^_+|_+$/g, '');
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
+    out.set(s.id, name);
+    taken.add(name);
+  }
+  return out;
+}
+
+const fullName = (server: string, tool: string): string => toolName(normalizeServer(server), normalizeServer(tool));
 
 const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, description: s.description ?? '', ...(s.file ? { file: s.file } : {}) });
 

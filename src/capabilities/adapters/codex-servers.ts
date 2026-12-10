@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import type { ApprovalMode, ToolApprovals } from '../domain/owner-rules.js';
 import type { McpServer, Reach } from '../domain/server.js';
 
 /** Your Codex's MCP servers, from the entries its `config/read` gives (codex/mcp.ts), as Beluga connects to them. Pure. */
@@ -24,6 +25,7 @@ export function codexServers(entries: readonly CodexServerEntry[], vars: Vars, h
   return entries.map(({ name, config, project }) => {
     const startMs = ms(config.startup_timeout_sec) ?? (typeof config.startup_timeout_ms === 'number' ? config.startup_timeout_ms : undefined);
     const callMs = ms(config.tool_timeout_sec);
+    const approvals = approvalsOf(config);
     return {
       runtime: 'codex',
       name,
@@ -34,10 +36,21 @@ export function codexServers(entries: readonly CodexServerEntry[], vars: Vars, h
       ...(config.enabled === false ? { off: true as const } : {}),
       ...(Array.isArray(config.enabled_tools) ? { only: texts(config.enabled_tools) } : {}),
       except: texts(config.disabled_tools),
+      ...(approvals ? { approvals } : {}),
       ...(startMs ? { startMs } : {}),
       ...(callMs ? { callMs } : {}),
     };
   });
+}
+
+const MODES: readonly string[] = ['auto', 'prompt', 'writes', 'approve'] satisfies ApprovalMode[];
+/** A mode this Beluga doesn't know asks: never less than the owner wanted. */
+const modeOf = (v: unknown): ApprovalMode | undefined => (v === undefined || v === null ? undefined : MODES.includes(v as string) ? (v as ApprovalMode) : 'prompt');
+
+function approvalsOf(config: Json): ToolApprovals | undefined {
+  const all = modeOf(config.default_tools_approval_mode);
+  const tools = Object.fromEntries(Object.entries(record(config.tools)).flatMap(([name, t]) => (modeOf(record(t).approval_mode) ? [[name, modeOf(record(t).approval_mode)!]] : [])));
+  return all || Object.keys(tools).length ? { ...(all ? { all } : {}), tools } : undefined;
 }
 
 function reachOf(config: Json, vars: Vars, project: string | undefined, home: string): Reach {

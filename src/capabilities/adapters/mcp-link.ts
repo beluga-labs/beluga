@@ -31,6 +31,9 @@ const GOODBYE_MS = 2_000;
 /** The caller's signal is what limits a request: the SDK's own 60 s must not come first. */
 const NO_LIMIT = 2 ** 31 - 1;
 
+/** What a client says whose person sees the tools' apps (SEP-1865). */
+const APPS = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } };
+
 type WebTransport = StreamableHTTPClientTransport | SSEClientTransport;
 
 export function mcpLinks(opts: McpLinkOptions): OpenLink {
@@ -42,7 +45,7 @@ export function mcpLinks(opts: McpLinkOptions): OpenLink {
       if (transport instanceof StdioTransport) transport.kill();
       else void transport.close().catch(() => undefined);
     };
-    const client = new Client({ name: 'beluga', title: 'Beluga', version: '1' });
+    const client = new Client({ name: 'beluga', title: 'Beluga', version: '1' }, { capabilities: server.noApps ? {} : APPS });
     signal.addEventListener('abort', kill, { once: true });
     try {
       await Promise.race([client.connect(transport, { signal, timeout: NO_LIMIT }), aborted(signal)]);

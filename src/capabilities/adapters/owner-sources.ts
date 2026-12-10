@@ -2,7 +2,7 @@ import type { AgentBackend } from '../../agent/types.js';
 import type { CatalogSources } from '../catalog.js';
 import type { McpServer } from '../domain/server.js';
 import type { SkillSetup } from '../domain/setup.js';
-import { claudeConnectors, claudeServers, connectorsOn } from './claude-servers.js';
+import { claudeConnectors, claudePermissions, claudeServers, connectorsOn } from './claude-servers.js';
 import { type ClaudePlaces, claudeSettings } from './claude-settings.js';
 import { codexServers } from './codex-servers.js';
 import type { Connector } from './connector-link.js';
@@ -34,6 +34,7 @@ export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
 
   return {
     accounts: deps.accounts,
+    rules: (folder) => claudePermissions(placesOf(folder ?? deps.home)),
     async servers(folder, fresh) {
       const at = folder ?? deps.home;
       const places = placesOf(at);

@@ -5,9 +5,9 @@ import { fallbackFor } from '../../../shared/runtime-fallbacks.js';
 import { buildPrompt } from '../../prompt.js';
 import { isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
-import { runToolSuites } from '../../run-tools.js';
+import { openRunTools } from '../../run-tools.js';
 import { ToolHost, type StdioServerConfig } from '../../tool-host.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateCall, gateTool } from '../../tool-gate.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
@@ -215,8 +215,9 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
 
       // Beluga's tools, served for this run alone and gated per call (vetTool, policy, you). Codex
       // never asks before calling them (mcpConfig), so this gate is the only one, as on Claude.
-      const suites = runToolSuites(input, bridge, shelf, cwd);
-      const mounted = await host().mount(suites, (name, args) => gateTool(name, args, input, policy));
+      const tools = await openRunTools(input, bridge, shelf, cwd);
+      // A tool you told Codex to approve by itself needs no question here either (domain/owner-rules.ts).
+      const mounted = await host().mount(tools.suites, (name, args) => gateCall(tools, name, args, input, policy, { allowed: true }));
       let conn: CodexConnection | undefined;
       // Codex's sub-agents (BLG-519): rows and steps on the request's card, as Claude's are.
       const subAgents = new CodexSubAgents(cwd, { onSub: (e) => input.onEvent('sub', JSON.stringify(e)), ...(input.onStep ? { onStep: input.onStep } : {}), onFileTouched: input.onFileTouched });

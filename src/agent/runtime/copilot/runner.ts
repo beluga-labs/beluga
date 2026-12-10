@@ -3,10 +3,10 @@ import { claudeHome } from '../../../core/claude-code/launch.js';
 import { buildPrompt } from '../../prompt.js';
 import { isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
-import { runToolSuites } from '../../run-tools.js';
+import { openRunTools } from '../../run-tools.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateCall, gateTool } from '../../tool-gate.js';
 import { ToolHost } from '../../tool-host.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
@@ -93,7 +93,8 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
       const shelf = new ViewShelf();
 
       // Beluga's tools, served for this run alone and gated per call (vetTool, policy, you).
-      const mounted = await host().mount(runToolSuites(input, bridge, shelf, cwd), (name, args) => gateTool(name, args, input, policy));
+      const belugaTools = await openRunTools(input, bridge, shelf, cwd);
+      const mounted = await host().mount(belugaTools.suites, (name, args) => gateCall(belugaTools, name, args, input, policy));
       const suites = Object.keys(mounted.http);
       const env = { ...process.env, ...input.env };
       const instructions = instructionsDir(runInstructions(input, opts.bridge.selfName(), COPILOT_AGENT), env);

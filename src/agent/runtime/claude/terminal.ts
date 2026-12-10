@@ -8,10 +8,10 @@ import type { AgentRef } from '../../../protocol.js';
 import { claudeCodeCommand, claudeCodeReady } from '../../claude-code.js';
 import { type PolicyContext, isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
-import { runToolSuites } from '../../run-tools.js';
-import { GATE_TOKEN_ENV, GATE_URL_ENV, gateHookFile, gateHookSettings, terminalHookAnswer } from '../../terminal-hook.js';
+import { openRunTools } from '../../run-tools.js';
+import { asksInTerminal, GATE_TOKEN_ENV, GATE_URL_ENV, gateHookFile, gateHookSettings, terminalHookAnswer } from '../../terminal-hook.js';
 import { ToolHost } from '../../tool-host.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateCall } from '../../tool-gate.js';
 import type { AgentRunInput, RoomBridge, TerminalLaunch, TerminalSink } from '../../types.js';
 import { TerminalShelf } from '../../view-tools.js';
 import { claudeShellSetup, zshCompatEnv } from './zsh-compat.js';
@@ -131,10 +131,12 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   // Its plan file, in Claude Code's plan folder, is written from a main folder too (#607).
   const policy: PolicyContext = { cwd, plans: claudePlansDir({ ...process.env, ...input.env }), roots: [cwd, ...extraDirs], autoEdit, scope: input.scope, guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), askOnly: Boolean(askOnly), ...(place.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
   const bridge = input.channel && opts.bridge.inChannel ? opts.bridge.inChannel(input.channel) : opts.bridge;
+  const tools = await openRunTools(input, bridge, new TerminalShelf(sink), cwd);
   const mounted = await (opts.toolHost ?? toolHost()).mount(
-    runToolSuites(input, bridge, new TerminalShelf(sink), cwd),
-    (name, args) => gateTool(name, args, input, policy),
-    async (hook) => terminalHookAnswer(hook, input, policy),
+    tools.suites,
+    // Claude Code asked you in the terminal about a tool of your own servers (terminal-hook.ts): not a second time here.
+    (name, args) => gateCall(tools, name, args, asksInTerminal(tools.judge(name, args)) ? { ...input, canUseTool: async () => true } : input, policy),
+    async (hook) => terminalHookAnswer(hook, input, policy, tools.judge),
   );
   let config: ReturnType<typeof writeMcpConfig> | undefined;
   const close = (): void => {

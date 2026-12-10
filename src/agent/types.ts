@@ -1,3 +1,5 @@
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { ToolSuite } from './tool-kit.js';
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
@@ -18,6 +20,22 @@ export interface HarnessFacts {
   readonly permissionMode?: string;
   readonly tools?: readonly string[];
   readonly mcpServers?: readonly string[];
+}
+
+/** A call as the gate judges it: the real tool, what the owner's settings say of it, or why it can't run at all. */
+export type JudgedCall = { readonly refused: string } | { readonly name: string; readonly input: Record<string, unknown>; readonly rule?: 'ask' | 'allow' };
+
+/** The search over the owner's servers and skills and this run's Beluga tools (src/capabilities/desk.ts). */
+export interface CapabilityDesk {
+  find(words: string, limit?: number): Promise<CallToolResult>;
+  readSkill(name: string, args?: string): Promise<CallToolResult>;
+  call(input: Readonly<Record<string, unknown>>, extra: unknown): Promise<CallToolResult>;
+  /** The real tool of a call through `call` or `read_skill`; undefined for any other tool. */
+  judge(name: string, input: Readonly<Record<string, unknown>>): JudgedCall | undefined;
+  /** The same for what is shown: it never refuses. */
+  shown(name: string, input: Readonly<Record<string, unknown>>): { readonly name: string; readonly input: Record<string, unknown> };
+  /** The servers whose tools may have an app, as Claude Code names them. */
+  apps(): ReadonlyArray<{ readonly name: string; readonly tools: readonly import('../mcp-apps/ports/tool-catalog.js').CatalogTool[] }>;
 }
 
 export interface AgentRunInput {
@@ -204,6 +222,11 @@ export interface AgentRunInput {
   readonly chatTools?: ChatTools;
   /** Your own runs, when you turned agent threads on: tools to start and follow child threads (core/threads), bound to this run's chat. */
   readonly threadTools?: ThreadTools;
+  /**
+   * Your own runs, once you switched to the search: opens it over this run's Beluga tools. Undefined:
+   * it can't start, and the run keeps the tools it always had.
+   */
+  readonly capabilities?: (suites: Readonly<Record<string, ToolSuite>>) => Promise<CapabilityDesk | undefined>;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */
   readonly dialogue?: import('./dialogue-tools.js').DialogueTurnTools;
 }

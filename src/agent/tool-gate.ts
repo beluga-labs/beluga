@@ -1,7 +1,10 @@
 import { type PolicyContext, SECRET_DECLINED, decideTool, denyReason } from './policy.js';
+import type { RunTools } from './run-tools.js';
 import type { AgentRunInput } from './types.js';
 
 export const OWNER_DECLINED = 'The machine owner declined this action.';
+
+type GateInput = Pick<AgentRunInput, 'vetTool' | 'canUseTool' | 'canUseSecret' | 'asksFirst'>;
 
 /**
  * Whether one tool call may run, the way every runtime asks it: the run's vetTool first (a
@@ -9,7 +12,7 @@ export const OWNER_DECLINED = 'The machine owner declined this action.';
  * the rest). Undefined: allowed; a string: denied, and why. Claude's canUseTool asks this, and so
  * does the stdio tool server (agent/tool-host.ts), so a call denied one way is denied the other.
  */
-export async function gateTool(toolName: string, toolInput: Record<string, unknown>, input: Pick<AgentRunInput, 'vetTool' | 'canUseTool' | 'canUseSecret' | 'asksFirst'>, policy: PolicyContext): Promise<string | undefined> {
+export async function gateTool(toolName: string, toolInput: Record<string, unknown>, input: GateInput, policy: PolicyContext): Promise<string | undefined> {
   const veto = input.vetTool?.(toolName, toolInput);
   if (veto) return veto;
   const decision = decideTool(toolName, toolInput, policy);
@@ -17,4 +20,21 @@ export async function gateTool(toolName: string, toolInput: Record<string, unkno
   if (decision === 'secret') return (await input.canUseSecret?.(toolName, toolInput)) ? undefined : SECRET_DECLINED;
   if ((decision === 'allow' && !input.asksFirst?.(toolName)) || (await input.canUseTool(toolName, toolInput))) return undefined;
   return OWNER_DECLINED;
+}
+
+/**
+ * The same for a call that may come through the search (agent/capability-tools.ts): the real tool is
+ * judged, never the one that carries it, with what the owner's own settings say of it. `allowed`:
+ * whether a yes in those settings means no question, as it does in the agent that would have read it.
+ */
+export async function gateCall(tools: Pick<RunTools, 'judge'>, toolName: string, toolInput: Record<string, unknown>, input: GateInput, policy: PolicyContext, opts: { readonly allowed?: boolean } = {}): Promise<string | undefined> {
+  const call = tools.judge(toolName, toolInput);
+  if ('refused' in call) return call.refused;
+  return gateTool(call.name, call.input, underRule(call.rule, input, opts), policy);
+}
+
+/** What a run asks with the owner's rule on this call: a question they want is asked, one they answered is not. */
+export function underRule(rule: 'ask' | 'allow' | undefined, input: GateInput, opts: { readonly allowed?: boolean } = {}): GateInput {
+  if (rule === 'ask') return { ...input, asksFirst: () => true };
+  return rule === 'allow' && opts.allowed && !input.asksFirst ? { ...input, canUseTool: async () => true } : input;
 }

@@ -4,6 +4,8 @@ import { belugaHome } from '../core/home.js';
 import { GRAPH_FENCE } from '../shared/graph-spec.js';
 import { VIEW_FENCE } from '../shared/view-spec.js';
 import { type PolicyContext, decideTool, denyReason } from './policy.js';
+import { isSearchTool } from '../shared/capability-calls.js';
+import type { RunTools } from './run-tools.js';
 import type { AgentRunInput } from './types.js';
 
 /**
@@ -146,16 +148,33 @@ const verdict = (permissionDecision: 'deny' | 'ask', permissionDecisionReason: s
  * worktree, credential files); a .env file always asks you, in the terminal; the rest is up to
  * Claude Code's own rules and prompts. Beluga's own tools are checked by the tool host (gateTool).
  */
-export function terminalHookAnswer(hook: Record<string, unknown>, input: Pick<AgentRunInput, 'vetTool'>, policy: PolicyContext): Record<string, unknown> {
+export function terminalHookAnswer(hook: Record<string, unknown>, input: Pick<AgentRunInput, 'vetTool'>, policy: PolicyContext, judge?: RunTools['judge']): Record<string, unknown> {
   if (hook.hook_event_name === 'Stop') return stopAnswer(hook);
   if (hook.hook_event_name !== 'PreToolUse') return {};
   const tool = typeof hook.tool_name === 'string' ? hook.tool_name : '';
-  if (!tool || /^mcp__beluga(_\w+)?__/.test(tool)) return {};
   const toolInput = hook.tool_input && typeof hook.tool_input === 'object' && !Array.isArray(hook.tool_input) ? (hook.tool_input as Record<string, unknown>) : {};
+  if (judge && isSearchTool(tool)) return searchedAnswer(judge(tool, toolInput), hook.permission_mode);
+  if (!tool || /^mcp__beluga(_\w+)?__/.test(tool)) return {};
   const veto = input.vetTool?.(tool, toolInput);
   if (veto) return verdict('deny', veto);
   const decision = decideTool(tool, toolInput, policy);
   if (decision === 'deny') return verdict('deny', denyReason(tool, toolInput, policy));
   if (decision === 'secret') return verdict('ask', 'Beluga: this touches a secrets file (a .env file or a credential store). Allow it only if you mean to.');
   return {};
+}
+
+/**
+ * A call through the search, in the terminal. Claude Code sees only Beluga's tool there, which it
+ * never asks about, so it's told to ask where it would have asked about the real one: your own
+ * server's tool without a yes in your settings. The tool host's gate judges the call after this.
+ */
+function searchedAnswer(call: ReturnType<RunTools['judge']>, mode: unknown): Record<string, unknown> {
+  if ('refused' in call) return verdict('deny', call.refused);
+  if (call.rule === 'ask' || (asksInTerminal(call) && call.rule !== 'allow' && mode !== 'bypassPermissions')) return verdict('ask', `Beluga: your agent wants to use ${call.name}.`);
+  return {};
+}
+
+/** A tool of your own servers: Claude Code's to ask about in its terminal. Beluga's own tools, and reading a skill, are the tool host's gate's alone. */
+export function asksInTerminal(call: ReturnType<RunTools['judge']>): boolean {
+  return !('refused' in call) && call.name.startsWith('mcp__') && !/^mcp__beluga(_\w+)?__/.test(call.name);
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeServer } from '../../mcp-apps/domain/tool-name.js';
+import type { ToolApprovals } from './owner-rules.js';
 
 /**
  * One of your MCP servers as an agent's configuration has it, whole: what Beluga needs to connect to
@@ -48,8 +49,12 @@ export interface McpServer {
   readonly only?: readonly string[];
   /** Never these tools: names, or patterns with `*`. */
   readonly except: readonly string[];
+  /** Codex's: when it asks before a tool. */
+  readonly approvals?: ToolApprovals;
   readonly startMs?: number;
   readonly callMs?: number;
+  /** Connect without telling it that its tools' apps are drawn: it may then say less to the agent (src/mcp-apps). */
+  readonly noApps?: true;
   /** Beluga's own sign-in this entry uses (sign-ins.ts): the same server with another account is another entry. */
   readonly account?: { readonly id: string; readonly name: string };
 }
@@ -74,7 +79,7 @@ export function sameServer({ reach, name, account }: Pick<McpServer, 'reach' | '
 }
 
 /** What one connection is for: the server, and the folder it runs in. */
-export const connectionKey = (server: Pick<McpServer, 'reach' | 'name' | 'account'>): string => digest([sameServer(server), server.reach.kind === 'stdio' ? (server.reach.cwd ?? '') : '']);
+export const connectionKey = (server: Pick<McpServer, 'reach' | 'name' | 'account' | 'noApps'>): string => digest([sameServer(server), server.reach.kind === 'stdio' ? (server.reach.cwd ?? '') : '', ...(server.noApps ? ['no apps'] : [])]);
 
 /** An address as two configurations may both write it: no trailing slash, no fragment. */
 export function webAddress(url: string): string {

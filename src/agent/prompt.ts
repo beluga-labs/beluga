@@ -1,6 +1,7 @@
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
 import type { AgentRunInput, OpenPr } from './types.js';
+import { realCall } from '../shared/capability-calls.js';
 import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
@@ -327,7 +328,8 @@ export function buildPrompt(input: Pick<AgentRunInput, 'prompt' | 'requesterName
   return `${recent}Request from ${who}:\n${input.prompt}`;
 }
 
-export function summarizeTool(name: string, input: Record<string, unknown>, cwd?: string): string {
+export function summarizeTool(called: string, given: Record<string, unknown>, cwd?: string): string {
+  const { name, input } = realCall(called, given);
   const short = name.replace(/^mcp__beluga__/, '');
   const arg = input.file_path ?? input.command ?? input.pattern ?? input.path ?? input.peer ?? input.title ?? input.url;
   const raw = typeof arg === 'string' ? arg : '';
