@@ -62,7 +62,7 @@ describe('fetching semantic tool search', () => {
     expect(root).toBe(path.join(semanticDir(dir), SEMANTIC_VERSION));
     expect(readFileSync(path.join(root, 'node_modules', '@x', 'pkg', 'index.js'), 'utf8')).toContain('ok');
     expect(readFileSync(path.join(semanticDir(dir), 'models', 'tiny', '1_Pooling', 'config.json'), 'utf8')).toContain('cls');
-    expect(f.fetchTo).toHaveBeenCalledWith('https://registry.npmjs.org/@x/pkg/-/pkg-1.0.0.tgz', expect.any(String), f.pkg.pin.size, expect.any(Function));
+    expect(f.fetchTo).toHaveBeenCalledWith('https://registry.npmjs.org/@x/pkg/-/pkg-1.0.0.tgz', expect.any(String), f.pkg.pin.size, expect.any(Function), undefined);
     expect(progress.at(-1)).toBe(f.pkg.pin.size + f.model.pin.size);
     await fetchSemantic(f.opts);
     expect(f.fetchTo).toHaveBeenCalledTimes(2);

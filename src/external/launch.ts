@@ -24,7 +24,7 @@ import { workspaceTools } from './adapters/tools/workspace.js';
 import { sessionState } from './adapters/session-state.js';
 import { sessionPeers } from './adapters/session-peers.js';
 import { sessionWorkspace } from './adapters/session-workspace.js';
-import { experimentOn } from '../shared/experiments.js';
+import { experimentOn, ranksByMeaning } from '../shared/experiments.js';
 import { REMOTE_FULL_WARNING } from '../shared/remote-full.js';
 import { LIMITS } from './domain/limits.js';
 import { ALSO_LISTED, DISCOVERY_TOOLS } from './domain/tools.js';
@@ -48,7 +48,9 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
     toast: (text, level) => deps.session.toast(text, level),
     open: (tools, onProgress) => openSemantic(tools, { onProgress }),
     fetched: () => existsSync(semanticDir()),
-    remove: () => removeSemantic(),
+    remove: async () => {
+      if (!ranksByMeaning(deps.session.store.getState().prefs.experiments)) await removeSemantic();
+    },
   });
   semantic.follow();
   const unfollow = deps.session.store.subscribe(semantic.follow);

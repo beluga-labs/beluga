@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { claudeHome, codexHome } from '../core/claude-code/launch.js';
@@ -22,16 +22,19 @@ import { UseFile } from './adapters/use-file.js';
 import type { CatalogSources } from './catalog.js';
 import { demoSkills, demoUses } from './demo.js';
 import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
+import { addonFor, removeSemantic, semanticDir } from '../external/adapters/semantic-fetch.js';
+import { openIndex, semanticFeature, type SemanticFeature, type SemanticIndex } from '../external/adapters/semantic-search.js';
 import type { ServerSetup, SkillSetup } from './domain/setup.js';
 import { SkillBook } from './domain/skill-book.js';
 import { TranscriptImporter } from './importer.js';
 import { OwnConnections } from './own-connections.js';
 import type { RunUses } from './ports/run-uses.js';
 import type { OpenLink } from './ports/server-link.js';
+import { CapabilityRanker } from './ranker.js';
 import { CapabilityRecorder } from './recorder.js';
 import { CapabilityReporter } from './reporter.js';
 import { SignIns } from './sign-ins.js';
-import { experimentOn } from '../shared/experiments.js';
+import { experimentOn, ranksByMeaning } from '../shared/experiments.js';
 
 /** Which capabilities your agents use, kept and reported on this computer by the daemon, and Beluga's own connections to your servers. */
 
@@ -39,6 +42,7 @@ interface Capabilities {
   readonly recorder: RunUses;
   readonly report: (days: ReportDays, fresh?: boolean) => CapabilityReport;
   readonly own: OwnConnections;
+  readonly ranker: CapabilityRanker;
 }
 const running = new WeakMap<object, Capabilities>();
 
@@ -63,7 +67,7 @@ export function ownConnectionsOf(session: object): OwnConnections {
 }
 
 interface Host {
-  readonly session: Pick<Session, 'backend' | 'env'>;
+  readonly session: Pick<Session, 'backend' | 'env' | 'toast'>;
   readonly store: Store;
   readonly demo: boolean;
 }
@@ -121,8 +125,12 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
     list: async () => (await host.session.backend?.mcpConnectors?.()) ?? [],
     call: (server, tool, args) => host.session.backend?.mcpConnectorCall?.(server, tool, args) ?? Promise.reject(new Error('Claude Code isn’t running here.')),
   })));
+  const { feature, ranker } = meaning(host);
+  feature.follow();
+  const unfollow = host.store.subscribe(feature.follow);
   running.set(host.session, {
     own,
+    ranker,
     recorder: new CapabilityRecorder({ log, servers, skills, projectOf }),
     report: (days, fresh) => {
       // Opened before the first import began: it begins now.
@@ -134,6 +142,7 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   for (const t of timers) t.unref();
   return () => {
     for (const t of timers) clearTimeout(t);
+    unfollow();
     importer.stop();
     own.close();
     running.delete(host.session);
@@ -162,7 +171,7 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
     skills: async () => [],
     accounts: (url) => signIns.accounts(url),
   }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
-  running.set(host.session, { own, recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  running.set(host.session, { own, ranker: new CapabilityRanker({ semantic: () => undefined, failed: () => undefined }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => {
     own.close();
     running.delete(host.session);
@@ -178,6 +187,28 @@ function ownConnections(host: Host, signIns: SignIns, sources: CatalogSources, o
     sources,
     open,
   });
+}
+
+/** Ranking by meaning for your own runs: Ratel gets ready once the experiment is on, and its files go when nothing uses them. */
+function meaning(host: Host): { readonly feature: SemanticFeature<SemanticIndex>; readonly ranker: CapabilityRanker } {
+  const enabled = (): readonly string[] | undefined => host.store.getState().prefs.experiments;
+  const feature = semanticFeature<SemanticIndex>({
+    // No build for this computer (Windows on Arm, Linux with musl): BM25 is the one method.
+    on: () => experimentOn(enabled(), 'capabilities') && addonFor() !== undefined,
+    toast: (text, level) => host.session.toast(text, level),
+    open: (onProgress) => openIndex({ onProgress }),
+    fetched: () => existsSync(semanticDir()),
+    remove: async () => {
+      if (!ranksByMeaning(enabled())) await removeSemantic();
+    },
+    says: {
+      preparing: 'Getting the search of your tools ready: a one-time download of about 139 MB.',
+      ready: 'The search of your tools by meaning is ready.',
+      failed: (error) => `The search of your tools by meaning could not get ready (${error}). The built-in search is used instead.`,
+    },
+  });
+  const ranker = new CapabilityRanker({ semantic: feature.engine, failed: (error) => host.session.toast(`The search of your tools by meaning failed (${error}). The built-in search is used instead.`, 'warn') });
+  return { feature, ranker };
 }
 
 /** A claude.ai connector goes through Claude Code, everything else straight to the server. */

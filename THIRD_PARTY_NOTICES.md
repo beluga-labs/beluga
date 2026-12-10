@@ -29,7 +29,7 @@ IN THE SOFTWARE.
 
 ## Semantic tool search
 
-Semantic tool search (Settings › Experimental, off by default) downloads [`@ratel-ai/sdk`](https://github.com/ratel-ai/ratel), its native addon `@ratel-ai/sdk-<platform>` and its dependencies `@ratel-ai/telemetry`, `@opentelemetry/api`, `@opentelemetry/api-logs` and `canonicalize` (Apache-2.0), and the model [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) (MIT), when you turn it on. They are not part of Beluga's install. Ratel is released under the MIT License.
+Semantic tool search and Your own connections (Settings › Experimental, off by default) share one download of [`@ratel-ai/sdk`](https://github.com/ratel-ai/ratel), its native addon `@ratel-ai/sdk-<platform>` and its dependencies `@ratel-ai/telemetry`, `@opentelemetry/api`, `@opentelemetry/api-logs` and `canonicalize` (Apache-2.0), and the model [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) (MIT), when you turn one of them on. They are not part of Beluga's install. Ratel is released under the MIT License.
 
 ```
 MIT License

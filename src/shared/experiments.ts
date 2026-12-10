@@ -52,7 +52,7 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
       'A server you turned off, or a tool you excluded, in Claude or Codex stays out here too.',
     ],
     keywords: 'mcp server connection account sign in oauth tools skills capability search',
-    cost: 'Beluga itself downloads nothing for this, but a server you set up with a command such as npx may download its own program when it starts. A server on this computer runs while it’s used and stops 5 minutes after. Your claude.ai connectors need a Claude Code session with no chat in it (about 250 MB of memory), which closes after a minute. Your sign-ins are kept in one file only you can read (~/.beluga/mcp-sign-ins.json). Turning this off closes every connection and keeps the sign-ins until you remove them.',
+    cost: 'Turning it on downloads the same search files as “Semantic tool search” (about 139 MB, once, each checked against a fingerprint built into Beluga) into ~/.beluga/tool-search. Reading your tools the first time takes some minutes of CPU in the background. A server you set up with a command such as npx may download its own program when it starts. A server on this computer runs while it’s used and stops 5 minutes after. Your claude.ai connectors need a Claude Code session with no chat in it (about 250 MB of memory), which closes after a minute. Your sign-ins are kept in one file only you can read (~/.beluga/mcp-sign-ins.json). Turning this off closes every connection and deletes the search files, but keeps the sign-ins until you remove them.',
   },
   toolSearch: {
     id: 'toolSearch',
@@ -65,7 +65,7 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
       'An agent can’t turn this on by itself: a change of settings asks you first.',
     ],
     keywords: 'tool search semantic embeddings beluga_find external agents mcp ratel local model ollama',
-    cost: 'Turning it on downloads about 4 MB of packages (Ratel’s SDK, from npm) and a 134 MB model (from Hugging Face), each checked against a fingerprint built into Beluga, into ~/.beluga/tool-search. Getting ready then takes a minute or two of CPU once; later starts take about a second. Searches run on this computer, and nothing about them leaves it. Turning it off deletes the folder.',
+    cost: 'Turning it on downloads about 5 MB of packages (Ratel’s SDK, from npm) and a 134 MB model (from Hugging Face), each checked against a fingerprint built into Beluga, into ~/.beluga/tool-search. Getting ready then takes a minute or two of CPU once; later starts take about a second. Searches run on this computer, and nothing about them leaves it. Turning it off deletes the folder, unless “Your own connections” is on and uses it too.',
   },
 };
 
@@ -76,6 +76,11 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
 export function experimentOn(enabled: readonly string[] | undefined, id: Experiment): boolean {
   if (DEFAULT_ON.includes(id)) return !enabled?.includes(offMark(id));
   return Boolean(enabled?.includes(id));
+}
+
+/** Whether an experiment that ranks by meaning is on: they share one download, which goes when none is. */
+export function ranksByMeaning(enabled: readonly string[] | undefined): boolean {
+  return experimentOn(enabled, 'toolSearch') || experimentOn(enabled, 'capabilities');
 }
 
 /** A live check of one experiment, for the daemon to hand to the code it gates (reads the prefs at each call). */

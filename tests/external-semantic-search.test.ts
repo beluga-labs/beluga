@@ -26,15 +26,19 @@ function fakeRatel(ranked: readonly string[] = ['sentinel_remove', 'task_note'])
   const modules: RatelModules = {
     experimentalBuildEmbeddingArtifact: vi.fn(async (options) => {
       built.push(options);
-      writeFileSync(options.output, 'RAT1');
+      writeFileSync(options.output, `RAT1 ${options.tools.map((t: object) => (t as { name: string }).name).join(' ')}`);
     }),
+    mergeEmbeddingArtifacts: (parts) => Buffer.concat(parts as Buffer[]),
     ToolCatalog: class {
       constructor(options: object) {
         catalogs.push(options);
       }
-      async register() {}
+      private ids = new Map<string, string>();
+      async register(tools: readonly object[]) {
+        for (const t of tools as Array<{ id: string; name: string }>) this.ids.set(t.name, t.id);
+      }
       async searchAsync() {
-        return ranked.map((toolId) => ({ toolId }));
+        return ranked.flatMap((name) => this.ids.get(name) ?? []).map((toolId) => ({ toolId }));
       }
     },
   };
@@ -57,13 +61,33 @@ describe('the embedding file', () => {
     expect(await again.rank('get rid of that watcher')).toEqual(['sentinel_remove', 'task_note']);
   });
 
-  it('a changed tool definition embeds again, into a new file, and the old one goes', async () => {
+  it('a changed tool is embedded again, and the others are not', async () => {
     dir = mkdtempSync(path.join(os.tmpdir(), 'semantic-search-'));
     const r = fakeRatel();
     await openSemantic(TOOLS, { home: dir, load: r.load });
-    await openSemantic([{ ...TOOLS[0]!, description: 'Delete a sentinel and its runs.' }, TOOLS[1]!], { home: dir, load: r.load });
-    expect(r.built).toHaveLength(2);
+    const changed = { ...TOOLS[0]!, description: 'Delete a sentinel and its runs.' };
+    const engine = await openSemantic([changed, TOOLS[1]!], { home: dir, load: r.load });
+    expect(r.built.map((b) => b.tools.map((t) => (t as { description: string }).description))).toEqual([['Delete a sentinel.', 'Leave a note on a task.'], ['Delete a sentinel and its runs.']]);
     expect(readdirSync(semanticDir(dir)).filter((f) => f.endsWith('.rat1'))).toHaveLength(1);
+    expect(await engine.rank('get rid of that watcher')).toEqual(['sentinel_remove', 'task_note']);
+  });
+
+  it('a file changed on disk is not used: it is made again', async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'semantic-search-'));
+    const r = fakeRatel();
+    await openSemantic(TOOLS, { home: dir, load: r.load });
+    const file = readdirSync(semanticDir(dir)).find((f) => f.endsWith('.rat1'))!;
+    writeFileSync(path.join(semanticDir(dir), file), 'something else');
+    await openSemantic(TOOLS, { home: dir, load: r.load });
+    expect(r.built.map((b) => b.tools.length)).toEqual([2, 2]);
+  });
+
+  it('two tools with the same text are embedded once, and both are found', async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'semantic-search-'));
+    const r = fakeRatel();
+    const engine = await openSemantic([{ ...TOOLS[0]!, id: 'a' }, { ...TOOLS[0]!, id: 'b' }], { home: dir, load: r.load });
+    expect(r.built.map((b) => b.tools.length)).toEqual([1]);
+    expect(await engine.rank('watcher')).toEqual(['a', 'b']);
   });
 });
 
