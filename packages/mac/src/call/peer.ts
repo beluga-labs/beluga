@@ -1,6 +1,6 @@
 import type { ShareMode } from '@beluga/shared/calls.js';
 import { type CameraSize, cameraEncoding } from './camera-size.js';
-import { type IceConfig, type IceStat, type LinePath, iceConfig, linePath } from './ice.js';
+import { type IceConfig, type IceStat, type LinePath, bridgeCandidate, iceConfig, linePath } from './ice.js';
 
 export type { CameraSize };
 
@@ -77,6 +77,8 @@ export class Peer {
   private queue: Promise<void> = Promise.resolve();
   /** Candidates that came before their offer or answer: added once it's set. */
   private early: RTCIceCandidateInit[] = [];
+  /** The daemon's port for this line through the friends' link (BLG-1237), once it gave one. */
+  private bridge: number | undefined;
 
   constructor(private readonly host: PeerHost, mic: MediaStreamTrack | undefined, ice: IceConfig = iceConfig(undefined)) {
     this.pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle' });
@@ -157,6 +159,8 @@ export class Peer {
         if (this.ignoring) return;
         await this.pc.setRemoteDescription(s.desc);
         for (const c of this.early.splice(0)) await this.pc.addIceCandidate(c).catch(() => undefined);
+        // Every description may start a new round of checks (an ICE restart): the link's path joins each.
+        await this.addBridge();
         if (s.desc.type === 'offer') {
           await this.pc.setLocalDescription();
           if (this.pc.localDescription) this.send({ desc: this.pc.localDescription.toJSON() });
@@ -175,6 +179,23 @@ export class Peer {
     } catch {
       // A bad or stale message: negotiation goes on with the next one.
     }
+  }
+
+  /**
+   * The path through the friends' link (BLG-1237): your daemon's port on this computer, added as one
+   * more of their candidates. Its priority is the lowest there is, so ICE takes it only when no
+   * direct or relayed path works; then the daemons carry the line's packets, still encrypted end to end.
+   */
+  setBridge(port: number): Promise<void> {
+    if (this.closed || this.bridge === port) return Promise.resolve();
+    this.bridge = port;
+    this.queue = this.queue.then(() => this.addBridge());
+    return this.queue;
+  }
+
+  private async addBridge(): Promise<void> {
+    if (this.closed || this.bridge === undefined || !this.pc.remoteDescription) return;
+    await this.pc.addIceCandidate(bridgeCandidate(this.bridge)).catch(() => undefined);
   }
 
   /** The screen this person should get from you now (yours, or one you pass on), or none. */

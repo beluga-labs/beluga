@@ -43,7 +43,21 @@ export function renewIn(view: IceView | undefined, now: number): number | undefi
   return Math.max(RENEW_MIN_MS, view.expiresAt - now - RENEW_BEFORE_MS);
 }
 
-export type LinePath = 'direct' | 'relayed';
+/** `linked`: through the friends' link, carried by the two daemons (BLG-1237). */
+export type LinePath = 'direct' | 'relayed' | 'linked';
+
+/** Where the daemon listens for a line through the friends' link: only ever on this computer. */
+export const BRIDGE_HOST = '127.0.0.1';
+/** The bridge candidate's foundation: how its stats are found again (WebKit hides addresses there). */
+export const BRIDGE_FOUNDATION = 'beluga';
+
+/**
+ * The daemon's port as a remote candidate (BLG-1237): a host candidate on 127.0.0.1 with priority 1,
+ * the lowest, so every direct or relayed path is tried before it and wins when it works.
+ */
+export function bridgeCandidate(port: number): RTCIceCandidateInit {
+  return { candidate: `candidate:${BRIDGE_FOUNDATION} 1 udp 1 ${BRIDGE_HOST} ${port} typ host`, sdpMLineIndex: 0 };
+}
 
 /** The fields of a WebRTC stats report this reads. */
 export interface IceStat {
@@ -55,6 +69,9 @@ export interface IceStat {
   readonly localCandidateId?: string;
   readonly remoteCandidateId?: string;
   readonly candidateType?: string;
+  readonly address?: string | null;
+  readonly ip?: string | null;
+  readonly foundation?: string;
   readonly selectedCandidatePairId?: string;
 }
 
@@ -70,6 +87,8 @@ export function linePath(reports: Iterable<IceStat>): LinePath | undefined {
   const pairs = all.filter((r) => r.type === 'candidate-pair');
   const pair = (chosen ? byId.get(chosen) : undefined) ?? pairs.find((r) => r.selected) ?? [...pairs].reverse().find((r) => r.state === 'succeeded' && r.nominated);
   if (!pair) return undefined;
+  const remote = pair.remoteCandidateId ? byId.get(pair.remoteCandidateId) : undefined;
+  if (remote?.foundation === BRIDGE_FOUNDATION || (remote?.address ?? remote?.ip) === BRIDGE_HOST) return 'linked';
   const ends = [pair.localCandidateId, pair.remoteCandidateId].map((id) => (id ? byId.get(id)?.candidateType : undefined));
   if (ends.every((t) => t === undefined)) return undefined;
   return ends.includes('relay') ? 'relayed' : 'direct';
@@ -91,6 +110,6 @@ export function lineWords(line: { readonly state: string; readonly rtt?: number;
   if (!line) return 'connecting…';
   if (line.state === 'failed') return 'can’t reach them right now';
   if (line.state === 'connecting') return 'connecting…';
-  const how = line.path === 'relayed' ? ' · through the relay' : line.path === 'direct' ? ' · direct' : '';
+  const how = line.path === 'relayed' ? ' · through the relay' : line.path === 'linked' ? ' · through Beluga' : line.path === 'direct' ? ' · direct' : '';
   return `${line.rtt !== undefined ? `${line.rtt} ms away` : 'connected'}${how}`;
 }

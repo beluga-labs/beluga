@@ -882,6 +882,18 @@ export class CallEngine {
     const conversation = call.conversation;
     const mic = this.mic?.getAudioTracks()[0];
     this.lineSince.set(peerId, Date.now());
+    const peer = this.makeLine(conversation, peerId, mic);
+    // The path of last resort, through the friends' link (BLG-1237): your daemon's port for this line.
+    if (!call.demo) {
+      void this.client.api.calls
+        .bridge(conversation, peerId)
+        .then((port) => (typeof port === 'number' ? peer.setBridge(port) : undefined))
+        .catch(() => undefined);
+    }
+    return peer;
+  }
+
+  private makeLine(conversation: string, peerId: string, mic: MediaStreamTrack | undefined): Peer {
     return new Peer(
       {
         me: this.me,

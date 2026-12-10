@@ -606,6 +606,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'calls.set': 'gated',
   'calls.signal': 'gated',
   'calls.ice': { refused: 'It hands out TURN relay logins: only the call\'s own window asks for them.' },
+  'calls.bridge': { refused: 'It opens a local port for a call line: only the call\'s own window asks for one.' },
   'calls.notes': 'gated',
   'calls.forgetNotes': 'gated',
   'web.link': { refused: WEB_SESSION },

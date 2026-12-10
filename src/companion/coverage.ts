@@ -722,6 +722,7 @@ export const PHONE: Record<Method, Side> = {
   'calls.set': 'mac',
   'calls.signal': 'mac',
   'calls.ice': 'mac',
+  'calls.bridge': 'mac',
   'calls.list': 'mac',
   // Call notes (BLG-715): written down by the Mac's window, kept and read on the Mac.
   'calls.notes': 'mac',
