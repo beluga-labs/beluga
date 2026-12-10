@@ -48,7 +48,7 @@ export function ComparisonSettings() {
       {said ? <div className={s.note}>{said}</div> : null}
       <Bar view={view} />
       <Scores view={view} />
-      <Row label="Local decision model" detail={choices.length || picked ? 'A model on this computer that puts the best matches in order. Beluga tries it once before it’s used.' : 'None of your local model servers on this computer answers. Add one in Settings › Claude › Local models.'}>
+      <Row label="Local decision model" detail={choices.length || picked ? 'A model on this computer that puts the best matches in order. Beluga tries it once before it’s used.' : 'None of your local model servers on this computer answers. Add one in Settings › Agent › Local models.'}>
         <Select label="Local decision model" value={picked ?? NONE} options={options} disabled={trying || options.length === 1} onChange={pick} />
       </Row>
       {view.missed.length ? <Missed calls={view.missed} /> : null}

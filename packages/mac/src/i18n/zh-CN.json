@@ -12980,7 +12980,7 @@
  "No calls to compare yet. They come as your agents use tools and skills.": "还没有可比较的调用。你的智能体使用工具和技能后就会出现。",
  "Local decision model": "本地决策模型",
  "A model on this computer that puts the best matches in order. Beluga tries it once before it’s used.": "这台电脑上为最佳匹配排序的模型。使用前 Beluga 会先试一次。",
- "None of your local model servers on this computer answers. Add one in Settings › Claude › Local models.": "这台电脑上没有本地模型服务器响应。请在设置 › Claude › 本地模型中添加。",
+ "None of your local model servers on this computer answers. Add one in Settings › Agent › Local models.": "这台电脑上没有本地模型服务器响应。请在设置 › 智能体 › 本地模型中添加。",
  "{0} (not answering)": "{0}（无响应）",
  "That model can’t be used. {0}": "无法使用该模型。{0}",
  "Missed: not in the first 5 of the best method": "未命中：不在最佳方法的前 5 位",
