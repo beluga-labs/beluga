@@ -313,6 +313,12 @@ async function mockPlan(input: AgentRunInput, pace: number): Promise<string> {
   return 'Done. `requireUser()` protects `/api/payments/*` and all **27 tests** pass.';
 }
 
+/** The projects the planning brief lists, when the conversation is in none (then the planner says where each task runs). */
+function projectsToPlanIn(brief: string | undefined): readonly string[] {
+  if (!brief?.includes('This conversation is in no project')) return [];
+  return [...(brief.split("The user's projects:\n")[1] ?? '').matchAll(/^- (.+?): .*$/gm)].map((m) => m[1]!);
+}
+
 /** What asks a chat's agent to open a plan of the chat's own (chatPlans). */
 const OPENS_PLAN = /\b(?:into a plan|(?:open|start) a (?:new )?plan|new plan)\b/i;
 
@@ -372,6 +378,9 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
   if (empty) {
     // A chat's own plan (chatPlans): Beluga's follow-up turn asks for it; the chat was about deploys.
     const what = /^You opened a new plan/.test(input.prompt) ? 'Make deploys one command' : input.prompt.replace(/\s+/g, ' ').trim().replace(/[.!?]$/, '');
+    // In no project: the screens in the second one, the rest in the first, and the docs left to you.
+    const [first, second = first] = projectsToPlanIn(input.planBrief);
+    const at = (project: string | undefined) => (project ? { project } : {});
     input.onEvent('tool', 'plan_write');
     plan.write({
       // A name, as Claude would give it: never your message cut off.
@@ -384,8 +393,8 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
           goal: 'The pieces everything else builds on.',
           criteria: ['The new data model is migrated and tested', 'CI is green'],
           tasks: [
-            { id: 'model', title: 'Data model and migration', goal: 'Store what the feature needs.', context: 'Postgres via `src/db.ts`.', acceptance: ['Migration runs up and down', 'Model has tests'], estimate: 2, touches: ['src/db', 'migrations'] },
-            { id: 'api-shape', title: 'API shape', goal: 'Agree the endpoints and their errors.', acceptance: ['Routes and payloads written down in docs/api.md'], estimate: 1, touches: ['docs/api.md'] },
+            { id: 'model', ...at(first), title: 'Data model and migration', goal: 'Store what the feature needs.', context: 'Postgres via `src/db.ts`.', acceptance: ['Migration runs up and down', 'Model has tests'], estimate: 2, touches: ['src/db', 'migrations'] },
+            { id: 'api-shape', ...at(first), title: 'API shape', goal: 'Agree the endpoints and their errors.', acceptance: ['Routes and payloads written down in docs/api.md'], estimate: 1, touches: ['docs/api.md'] },
           ],
         },
         {
@@ -394,9 +403,9 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
           goal: 'The feature works end to end.',
           criteria: ['The happy path works end to end in the demo', 'Errors are handled and tested'],
           tasks: [
-            { id: 'endpoints', title: 'Endpoints', goal: 'The API from the agreed shape.', acceptance: ['Every route has tests', 'Errors match docs/api.md'], blockedBy: ['model', 'api-shape'], estimate: 3, touches: ['src/routes'] },
-            { id: 'ui', title: 'Screens', goal: 'The admin screens for it.', acceptance: ['Works on narrow windows', 'Empty and error states'], blockedBy: ['api-shape'], estimate: 3, touches: ['admin'] },
-            { id: 'e2e', title: 'End-to-end test', acceptance: ['One test walks the whole flow'], blockedBy: ['endpoints', 'ui'], estimate: 2, touches: ['e2e'] },
+            { id: 'endpoints', ...at(first), title: 'Endpoints', goal: 'The API from the agreed shape.', acceptance: ['Every route has tests', 'Errors match docs/api.md'], blockedBy: ['model', 'api-shape'], estimate: 3, touches: ['src/routes'] },
+            { id: 'ui', ...at(second), title: 'Screens', goal: 'The admin screens for it.', acceptance: ['Works on narrow windows', 'Empty and error states'], blockedBy: ['api-shape'], estimate: 3, touches: ['admin'] },
+            { id: 'e2e', ...at(first), title: 'End-to-end test', acceptance: ['One test walks the whole flow'], blockedBy: ['endpoints', 'ui'], estimate: 2, touches: ['e2e'] },
           ],
         },
         {
@@ -406,7 +415,7 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
           criteria: ['Docs updated', 'Released behind no flag'],
           tasks: [
             { id: 'docs', title: 'Docs and changelog', acceptance: ['README and CHANGELOG say what changed'], estimate: 1, touches: ['README.md', 'CHANGELOG.md'] },
-            { id: 'release', title: 'Release', goal: 'Tag and deploy.', acceptance: ['Deployed', 'Smoke test passes'], assignee: 'me', estimate: 1 },
+            { id: 'release', ...at(first), title: 'Release', goal: 'Tag and deploy.', acceptance: ['Deployed', 'Smoke test passes'], assignee: 'me', estimate: 1 },
           ],
         },
       ],
@@ -419,6 +428,7 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
       '3. **Ship** — docs, then the release (yours).',
       '',
       '**Risk:** the migration touches a busy table; it runs before anything else. Approve it, or tell me what to change.',
+      ...(first ? ['', `It runs in **${[...new Set([first, second])].join('** and **')}**. I couldn’t tell where the docs live: pick a project for “Docs and changelog” before you approve.`] : []),
     ].join('\n');
   }
   input.onEvent('tool', 'plan_update');

@@ -102,7 +102,7 @@ export function setup(opts: KitOptions = {}) {
       return `own-${name}`;
     },
   });
-  return { store, plans, work, made, asked, folders, fixing, boardWork, board, add };
+  return { store, plans, work, newChat: controller.newChat as (projectId: string, title: string) => Promise<Workspace>, made, asked, folders, fixing, boardWork, board, add };
 }
 
 export const BODY = (projects: { api?: string; web?: string } = {}): BodyInput => ({

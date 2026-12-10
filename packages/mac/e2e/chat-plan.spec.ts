@@ -84,3 +84,36 @@ test('“turn this into a plan” opens the Plan tab at the Plan page’s propor
   await panel(page).getByRole('button', { name: 'Current Plan' }).click();
   await expect(panel(page).getByRole('button', { name: 'Approve Plan' })).toBeVisible();
 });
+
+test('a chat in no project opens a plan across two: a task with no project holds Approve back, then they all go on one board', async ({ page }) => {
+  await page.goto('/');
+  await chatPlans(page, true);
+  await page.getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  await box(page).fill('How should we split the checkout work?');
+  await box(page).press('Enter');
+  await expect(page.locator('main')).toContainText(/How should we split/);
+  await box(page).fill('Turn this into a plan');
+  await box(page).press('Enter');
+  await expect(planTab(page)).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+  const approve = panel(page).getByRole('button', { name: 'Approve Plan' });
+  await expect(approve).toBeVisible({ timeout: 30_000 });
+  // The chat is the plan's row among your chats.
+  const chats = sidebar(page).locator('section').filter({ has: page.getByRole('button', { name: 'Chats', exact: true }) });
+  await expect(chats.locator('[data-plan-row]')).toHaveCount(1);
+
+  // Each task says its project; one has none yet.
+  await panel(page).getByRole('tab', { name: 'List' }).click();
+  const task = (name: string) => panel(page).getByRole('listitem').filter({ hasText: name });
+  await expect(task('Endpoints')).toContainText('bob-api');
+  await expect(task('Screens')).not.toContainText('bob-api');
+  const pick = task('Docs and changelog').getByRole('button', { name: 'Pick a project for this task' });
+  await approve.click();
+  await expect(page.getByText(/“Docs and changelog” has no project to run in/)).toBeVisible();
+
+  await pick.click();
+  await page.getByRole('menuitem', { name: 'bob-api' }).or(page.getByRole('menuitemcheckbox', { name: 'bob-api' })).click();
+  await expect(pick).toHaveCount(0);
+  await approve.click();
+  await expect(approve).toHaveCount(0);
+  await expect(task('Endpoints')).toContainText(/[A-Z]+-\d+/);
+});
