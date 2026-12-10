@@ -35,6 +35,8 @@ import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
 import { CHROME_ACCESS_HANDLERS } from './chrome-access-handlers.js';
+import { MAIN_SUBSCRIPTION, hasSubscriptions } from '../shared/subscriptions.js';
+import { SUBSCRIPTIONS_HANDLERS } from './subscriptions-handlers.js';
 import { ACP_HANDLERS } from './acp-handlers.js';
 import { TRACES_HANDLERS } from './traces-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
@@ -362,7 +364,11 @@ export const HANDLERS = {
   'workbench.resetPrPrompt': (s) => bench(s)?.resetPrPrompt(),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
-  'workbench.agentSignIn': (s, runtime) => bench(s)?.agentSignIn(runtime) ?? false,
+  // The default subscription's, whose status its rows show.
+  'workbench.agentSignIn': (s, runtime) => {
+    const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
+    return hasSubscriptions(runtime) && id !== MAIN_SUBSCRIPTION ? s.subscriptions.signIn(runtime, id) : (bench(s)?.agentSignIn(runtime) ?? false);
+  },
   'workbench.search': (s, query) => bench(s)?.search(query),
   'workbench.openHit': (s, index) => bench(s)?.openHit(index),
   'workbench.saveTemplate': (s, text, plan) => bench(s)?.saveTemplate(text, plan),
@@ -589,6 +595,7 @@ export const HANDLERS = {
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,
   ...CHROME_ACCESS_HANDLERS,
+  ...SUBSCRIPTIONS_HANDLERS,
   ...ACP_HANDLERS,
   ...TRACES_HANDLERS,
   ...STATS_HANDLERS,

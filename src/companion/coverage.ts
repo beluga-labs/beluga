@@ -372,6 +372,14 @@ export const PHONE: Record<Method, Side> = {
   'chrome.access': 'mac',
   'chrome.revoke': 'mac',
   'chrome.clearLog': 'mac',
+  // Your subscriptions: a setting, and their names stay on this computer. The phone shows the default's usage.
+  'subscriptions.add': 'mac',
+  'subscriptions.rename': 'mac',
+  'subscriptions.signIn': 'mac',
+  'subscriptions.setDefault': 'mac',
+  'subscriptions.remove': 'mac',
+  'subscriptions.pick': 'mac',
+  'subscriptions.check': 'mac',
   'telemetry.answer': 'mac',
   // A project's Settings sheet is the Mac's.
   'telemetry.exclude': 'mac',

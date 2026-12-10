@@ -334,6 +334,23 @@ async function mockOpenPlan(input: AgentRunInput, plan: NonNullable<AgentRunInpu
   return 'Opened a new plan in this chat: I’m writing it now.';
 }
 
+/** "Ask me a few questions": a group on one card (one option, several, your own words), then what it was told. */
+async function mockQuestions(input: AgentRunInput, pace: number): Promise<string> {
+  await sleep(450 * pace, input.signal);
+  input.onEvent('tool', 'Read src/server.ts');
+  const options = (...labels: ReadonlyArray<readonly [string, string]>) => labels.map(([label, description]) => ({ label, description }));
+  const questions = [
+    { question: 'Which session store should auth use?', header: 'Sessions', multiSelect: false, options: options(['Signed cookies', 'no server state, simplest'], ['Redis', 'shared across servers'], ['Postgres', 'reuses the existing database']) },
+    { question: 'Which checks run before a merge?', header: 'Checks', multiSelect: true, options: options(['Lint', 'a few seconds'], ['Types', 'half a minute'], ['End-to-end tests', 'four minutes']) },
+    { question: 'What should the login page say?', header: 'Copy', multiSelect: false, options: options(['Welcome back', 'short and plain'], ['Sign in to Landing', 'names the product']) },
+  ];
+  const answer = await input.askUser!({ kind: 'question', questions });
+  input.onEvent('tool', 'Grep session');
+  await sleep(900 * pace, input.signal);
+  if (answer.kind !== 'answers') return "You skipped all of them, so I'll use my best judgment: **signed cookies**, lint and types, and “Welcome back”.";
+  return `Here's what I have:\n\n${questions.map((q) => `- ${q.header}: ${answer.answers[q.question] ?? '(no answer)'}`).join('\n')}`;
+}
+
 /** The demo's planner: a first plan from what you asked, a revision for what you say next, and milestone checks. */
 async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInput['planTools']>, pace: number): Promise<string> {
   // Verifying a draft (BLG-772): it reads the plan and finds one thing to fix (an empty plan: nothing).
@@ -1024,6 +1041,21 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (gwTarget) return mockAsk(input, bridge, gwTarget, pace);
     const remote = peerRunTarget(input.prompt, input.requesterName);
     if (remote && bridge.runOnPeer) return mockPeerRun(input, bridge, remote, pace);
+    // A credential file (BLG-1251): your own agent asks you, Allow once, before it opens your key. Nothing is read.
+    if (/^read my ssh key$/i.test(input.prompt.trim()) && input.canUseSecret) {
+      await sleep(400 * pace, input.signal);
+      input.onEvent('tool', 'Read ~/.ssh/id_ed25519');
+      const allowed = await input.canUseSecret('Read', { file_path: '/Users/demo/.ssh/id_ed25519' });
+      return allowed ? 'You allowed it once. The key is an ed25519 key; next time I ask again.' : 'You said no, so I left your key alone.';
+    }
+    if (/^check my npm login$/i.test(input.prompt.trim()) && input.canUseSecret) {
+      await sleep(400 * pace, input.signal);
+      const command = 'grep -c _authToken ~/.npmrc && npm whoami --registry https://registry.npmjs.org';
+      input.onEvent('tool', `Bash ${command}`);
+      const allowed = await input.canUseSecret('Bash', { command });
+      return allowed ? 'You are signed in to npm.' : 'You said no, so I did not look at your npm login.';
+    }
+    if (/\ba few questions\b/i.test(input.prompt) && input.askUser) return mockQuestions(input, pace);
     if (/\b(which|choose|pick)\b/i.test(input.prompt) && input.askUser) {
       await sleep(450 * pace, input.signal);
       input.onEvent('tool', 'Read src/server.ts');

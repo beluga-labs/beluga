@@ -420,7 +420,7 @@ export function detectNotices(prev: DomainState, next: DomainState, now = Date.n
       // It opens the conversation it holds up, where its card is (a plan's task opens the plan there,
       // a friends' chat that chat): never answered from another chat (BLG-966).
       const where = a.channel !== undefined ? { channel: a.channel } : {};
-      out.push({ kind: 'needsYou', tag: 'approval', ref: a.id, title: a.title, body: firstLine(a.detail), ...where, ...(a.task ? { task: a.task } : {}), ...(a.once ? { once: true } : {}), ...(a.peer && quiet ? { quiet: true } : {}) });
+      out.push({ kind: 'needsYou', tag: 'approval', ref: a.id, title: a.title, body: a.why ? firstLine(a.why, 240) : firstLine(a.detail), ...where, ...(a.task ? { task: a.task } : {}), ...(a.once ? { once: true } : {}), ...(a.peer && quiet ? { quiet: true } : {}) });
     }
   }
   if (prev.questions !== next.questions) {

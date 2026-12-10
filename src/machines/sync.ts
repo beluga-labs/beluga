@@ -46,6 +46,7 @@ export const SYNCED_SETTINGS = [
   'autoCompact',
   'autoCompactAt',
   'autoContinue',
+  'opusAtFableLimit',
   'chatLimit',
   'chatCategories',
   'settleOnMerge',
@@ -97,6 +98,9 @@ export const LOCAL_SETTINGS = [
   'threadLimits',
   'autoContinueOff',
   'autoContinueSkip',
+  // A sign-in is made on one computer and stays there; its name is nobody else's business.
+  'subscriptions',
+  'subscriptionPicks',
   'autoCompactChosen',
   'policy',
   // Whether friends' requests may ask to edit outside this computer's shared folders (BLG-1244): its files, its call.
@@ -135,6 +139,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   autoCompact: 'Auto-compact',
   autoCompactAt: 'Auto-compact at',
   autoContinue: 'Continue after the limit',
+  opusAtFableLimit: 'Opus at Fable’s limit',
   chatLimit: 'Open chats',
   chatCategories: 'Chat categories',
   settleOnMerge: 'Settle on merge',

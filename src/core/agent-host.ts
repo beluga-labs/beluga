@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
-import { ALWAYS_ASK_YOU, WRITE_TOOLS, insideFolder, mentionsOnlyDotenv, writesCode } from '../agent/policy.js';
+import { ALWAYS_ASK_YOU, WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
+import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
 import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
 import { ChromeAccessBook } from './chrome-access.js';
@@ -27,6 +28,7 @@ import { Compactor } from './compactor.js';
 import { BtwDesk } from './btw.js';
 import { SCRATCH_DIR, ensureScratch } from '../workspaces/scratch.js';
 import { withSentFiles } from './sent-files.js';
+import { pastesNamedIn } from './attachments.js';
 import { sentFolder } from '../shared/scratch-dir.js';
 import { isImportedItem } from '../agent/transcript.js';
 import { PHONE_LOOK_TOOLS } from '../agent/phone-tools.js';
@@ -35,6 +37,7 @@ import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../share
 import { span } from '../shared/clock.js';
 import { TERM_BUSY } from '../shared/terminal-keys.js';
 import { RunFailedError, decodeFailure } from '../shared/run-failure.js';
+import { answeredBy } from '../shared/fable-limit.js';
 import { e2eLockedIn, keepsRunning, mayLeaveProcesses } from '../workspaces/test-procs.js';
 import { belugaEnvBoth } from './beluga-env.js';
 import { planForHome } from './plans/model.js';
@@ -66,6 +69,8 @@ export interface AgentHostDeps {
   /** Which agent this Mac runs (named on its run events; default: Claude). */
   /** The agent that runs in `channel` (its place's pick, else your default; BLG-448). */
   readonly agentRef?: (channel?: string) => AgentRef;
+  /** That agent with the model its run there is really on (core/subscriptions.ts). */
+  readonly runsAs?: (channel: string, agent: AgentRef) => AgentRef;
   /** The agents your card lists: a friend's room ask may name one of those (BLG-520). */
   readonly agents?: () => readonly AgentRef[];
   /** Whether this Mac runs that agent now (unset: only your default). */
@@ -104,7 +109,7 @@ export interface AgentHostDeps {
   /** What a tool that always asks you (policy ALWAYS_ASK_YOU: deleting a sentinel or a dashboard) says on its card, in words. */
   readonly confirmTool?: (toolName: string, input: Record<string, unknown>) => { readonly title: string; readonly detail: string } | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
-  readonly sentinel?: (channel: string, from: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean } | undefined;
+  readonly sentinel?: (channel: string, from: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
@@ -234,6 +239,8 @@ interface Lane {
   slotNoted?: string;
   /** Where what you send the current run goes (see withSentFiles): your own run with a scratch folder only. */
   sent?: SentPlace;
+  /** Your own run: the long pastes its messages named, which it may Read (BLG-1248, policy.ts PolicyContext.pastes). */
+  pastes?: Set<string>;
 }
 
 /** A conversation's folder and, from its root, the folder copies of what you send it go in. */
@@ -353,6 +360,8 @@ export class AgentHost {
    * and, until the first event has said it, why it isn't the one named.
    */
   private readonly named = new Map<string, { readonly agent: AgentRef; fallback?: string }>();
+  /** Conversations where another model answers for the one picked (see standIn). */
+  private readonly standIns = new Map<string, string>();
   /** The agent behind a friend's request (`<from>:<request id>`), until its final event: every event of it says so. */
   private readonly requestVia = new Map<string, MessageVia>();
   /** Turns in friends' chats waiting for their answer (runChat), by request id. */
@@ -391,7 +400,6 @@ export class AgentHost {
       sharing: deps.sharing,
       ...(deps.agentRef ? { agentRef: deps.agentRef } : {}),
       ...(deps.terminalDriving ? { terminalDriving: deps.terminalDriving } : {}),
-      placeOf: (channel) => deps.assistant?.(channel, this.selfId)?.place ?? deps.sentinelChat?.(channel, this.selfId) ?? deps.workspaces?.place(channel),
       load: (channel) => void (channel.startsWith('ws:') && deps.workspaces?.ensureLoaded(channel.slice(3))),
       queuedFromChats: (channel) => this.lanes.get(channel)?.waiting.filter((w) => w.body.origin).length ?? 0,
       deliver: (body, steer) => this.deliverFromChat(body, steer),
@@ -958,6 +966,12 @@ export class AgentHost {
     return false;
   }
 
+  /** `model` answers in `channel` for the one picked (shared/fable-limit.ts); unset: the one picked does. */
+  standIn(channel: string, model?: string): void {
+    if (model) this.standIns.set(channel, model);
+    else this.standIns.delete(channel);
+  }
+
   private emitAgent(requestId: string, requester: string, event: BodyOf<'agent_event'>['event'], text = '', channel = 'room', slotWait?: SlotWait): void {
     const final = event === 'done' || event === 'error' || event === 'denied';
     // A turn in a friends' chat (runChat): its answer goes back for the chat.
@@ -980,7 +994,8 @@ export class AgentHost {
     if (final) this.requestVia.delete(asked);
     // Pictures it shows by their path here: the others reading it get a copy they can fetch.
     if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
-    const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT, ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}) };
+    const agent = named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
+    const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: answeredBy(this.deps.runsAs?.(channel, agent) ?? agent, this.standIns.get(channel)), ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}) };
     // Workspace conversations are private: events go to you and the people you invited, never to the room.
     const targets = channel === 'room' ? [{ keep: final }] : [this.selfId, ...this.agentRecipients(channel)].map((to) => ({ to }));
     for (const opts of targets) {
@@ -1241,7 +1256,7 @@ export class AgentHost {
     if (steer?.status && !steer.status().between) return !body.urgent && this.steerIn(lane, { from, body }, steer);
     const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
     const sent = lane.followUps({
-      prompt: this.promptOf(body, from, lane.sent),
+      prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
       requesterName: this.askerOf(body, from),
       viaAgent: body.viaAgent,
@@ -1281,7 +1296,7 @@ export class AgentHost {
     let read = false;
     const settled = (): void => void lane.steered?.delete(body.requestId);
     return {
-      prompt: this.promptOf(body, from, lane.sent),
+      prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
       requesterName: this.askerOf(body, from),
       viaAgent: body.viaAgent,
@@ -1516,7 +1531,7 @@ export class AgentHost {
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void } = {}): Promise<ApprovalAnswer> {
     if (this.approvals.size >= MAX_PENDING_APPROVALS) return Promise.resolve('no');
     if (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON) return Promise.resolve('no');
     if (peer) this.approvalsBy.set(peer, (this.approvalsBy.get(peer) ?? 0) + 1);
@@ -1539,7 +1554,7 @@ export class AgentHost {
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 
@@ -1608,15 +1623,15 @@ export class AgentHost {
       const scratch = place && !place.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
       // What you send it (images, files) is copied into its scratch folder, this message and the ones that join this run.
       lane.sent = scratch && place && from === this.selfId ? { root: place.cwd, rel: sentFolder(body.channel, this.ownFolder(body.channel)) } : undefined;
+      // The long pastes your messages name (BLG-1248): this run may Read them, also with no scratch folder (a main folder).
+      lane.pastes = yours ? new Set() : undefined;
       // Your phone (core/phone): your own runs can drive it; a screenshot lands in this run's scratch.
       const phone = from === this.selfId ? this.deps.phone?.(scratch && place ? path.join(place.cwd, scratch) : undefined) : undefined;
       // Calls you were in (BLG-715): your own runs look up what was said, a page at a time.
       const callNotes = from === this.selfId ? this.deps.callNotes?.() : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
-      // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
-      const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal });
+      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forChannel?.(body.channel) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       const previewBrief = from === this.selfId && place && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // A plan's home conversation (a main folder's chat, often): the plan's tools.
@@ -1633,6 +1648,10 @@ export class AgentHost {
       const planFirst = body.plan && !planHome;
       // Sentinels (your own runs): a sentinel run's Claude step gets its brief, and the task tools (it makes tasks).
       const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from) : undefined;
+      // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
+      // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
+      const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look');
+      const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends });
       const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
       const noBoard = place?.syncMain;
       // A friend's run gets its repo's board too, as their trust allows (BLG-701; see boardAccess).
@@ -1696,7 +1715,7 @@ export class AgentHost {
         ...this.writingOf(),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).
-        prompt: withAppContext(this.promptOf(body, from, lane.sent), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
+        prompt: withAppContext(this.promptOf(body, from, lane.sent, lane.pastes), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
         ...this.promptIdOf(body),
         ...this.ownWordsOf(from, body),
         requesterName: this.askerOf(body, from),
@@ -1726,6 +1745,7 @@ export class AgentHost {
         canUseTool: (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
         // Only your own Claude may ask for a .env file; for anyone else it stays refused.
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
+        ...(lane.pastes ? { pastes: lane.pastes } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
         ...this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !sentinel?.inRun, ...(from !== this.selfId ? { askedBy: requesterName } : {}) }),
@@ -2125,10 +2145,17 @@ export class AgentHost {
     const access = this.deps.dotenvAccess;
     const command = typeof input.command === 'string' ? input.command : undefined;
     const project = access?.project(cwd);
+    // A credential file itself (a key, a cloud login, a token file): Allow once or not, every time; no Always covers it.
+    const key = credentialFileOf(toolName, input, { cwd: cwd ?? process.cwd(), dotenv: true });
+    if (key) {
+      const ask = credentialFileAsk(key, WRITE_TOOLS[toolName] !== undefined, project);
+      return (await this.pose('secret', ask.title, key, external, channel, { once: true, why: ask.why })) !== 'no';
+    }
     // A command naming a credential store (keys, cloud logins, tokens): its own Always, apart from .env files'.
     if (command !== undefined && !mentionsOnlyDotenv(command)) {
       if (access?.allowed(cwd, 'keys')) return true;
-      const answer = await this.pose('secret', `Your agent wants to run a command that names a credential file${project ? ` in ${project}` : ''}`, command, external, channel, project ? { project } : {});
+      const ask = credentialCommandAsk(secretNameIn(command), project);
+      const answer = await this.pose('secret', ask.title, command, external, channel, { why: ask.why, ...(project ? { project } : {}) });
       if (answer === 'project' && project) access?.allow(cwd, 'project', 'keys');
       if (answer === 'always') access?.allow(cwd, 'everywhere', 'keys');
       return answer !== 'no';
@@ -2137,7 +2164,8 @@ export class AgentHost {
     const file = ['file_path', 'notebook_path', 'path'].map((k) => input[k]).find((v): v is string => typeof v === 'string');
     const verb = command ? 'run a command that reads' : READS_FILE.has(toolName) ? 'read' : 'change';
     const what = command ? 'a .env file' : path.basename(file ?? '.env');
-    const answer = await this.pose('secret', `Your agent wants to ${verb} ${what}${project ? ` in ${project}` : ''}`, command ?? file ?? '', external, channel, project ? { project } : {});
+    const ask = dotenvAsk(what, verb, project);
+    const answer = await this.pose('secret', ask.title, command ?? file ?? '', external, channel, { why: ask.why, ...(project ? { project } : {}) });
     if (answer === 'project' && project) access?.allow(cwd, 'project');
     if (answer === 'always') access?.allow(cwd, 'everywhere');
     return answer !== 'no';
@@ -2169,7 +2197,7 @@ export class AgentHost {
    * and each pasted "worktree:wt-…" which worktree it is and where (BLG-878).
    * `sent`: what the message sends (images, files) is copied there, and the words say where.
    */
-  private promptOf(body: BodyOf<'agent_request'>, from: string, sent?: SentPlace): string {
+  private promptOf(body: BodyOf<'agent_request'>, from: string, sent?: SentPlace, pastes?: Set<string>): string {
     const { board, projects } = this.store.getState();
     // A message from another chat, and the chats it names (chat-links/host.ts).
     const said = this.links.said(body);
@@ -2181,6 +2209,8 @@ export class AgentHost {
     });
     const mentioned = this.links.explained(from, Boolean(this.agentOf(from, body)), body.channel, worktrees);
     const prompt = sent ? withSentFiles(mentioned, this.selfId, sent.root, sent.rel) : mentioned;
+    // Only from your own words: a friend's message naming a paste path of yours grants nothing.
+    if (pastes && from === this.selfId) for (const p of pastesNamedIn(mentioned)) pastes.add(p);
     // The first run after a quiet switch (BLG-592) takes the recent conversation along; the chat and the queue keep only the message.
     const whole = this.deps.workspaces?.withCarry?.(body.channel, prompt, body.requestId) ?? prompt;
     return this.links.finished(body, whole);

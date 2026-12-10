@@ -21,6 +21,7 @@ import { TRIAGE_API } from './triage-api.js';
 import { SUPPORT_API } from './support-api.js';
 import { TELEMETRY_API } from './telemetry-api.js';
 import { CHROME_ACCESS_API } from './chrome-access-api.js';
+import { SUBSCRIPTIONS_API } from './subscriptions-api.js';
 import { ACP_API } from './acp-api.js';
 import { TRACES_API } from './traces-api.js';
 import { STATS_API } from './stats-api.js';
@@ -130,6 +131,7 @@ export const PrefsPatch = z
     outsideEdits: z.enum(['ask', 'never']),
     autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX),
     autoContinueSkip: z.number().int().min(0),
+    opusAtFableLimit: bool,
     parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX),
     // How tests and builds take turns on this computer (BLG-1212).
     heavyWork: HeavyWork,
@@ -629,6 +631,8 @@ export const API = {
   ...TELEMETRY_API,
   // ---- Claude in Chrome: the projects your agent uses it in without asking, your last answers (chrome-access-api.ts)
   ...CHROME_ACCESS_API,
+  // ---- several subscriptions per agent provider (subscriptions-api.ts)
+  ...SUBSCRIPTIONS_API,
   ...ACP_API,
   // ---- your own traces: the observability tools you connect, apart from usage statistics (traces-api.ts)
   ...TRACES_API,

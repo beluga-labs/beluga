@@ -108,6 +108,8 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),
   group('claude', 'Your agents', 'Each agent Beluga can run, and how to set it up.', 'sign in install login claude code codex'),
   ...rows('claude', 'Your agents', [['Signed in or installed one just now?', 'Check Again looks for your agents now.', 'check again refresh']]),
+  // agent-wording: claude (the providers that can hold several accounts, by name)
+  group('claude', 'Subscriptions', 'Several Claude or Codex accounts, and which one is the default.', 'subscription account accounts sign in login work personal multiple second switch default claude codex'),
   group('claude', 'Launch flags', 'Your own flags for claude and codex.', 'args arguments cli flags dangerously skip permissions'),
   ...rows('claude', 'Launch flags', [
     ['Claude Code', 'Your own flags for claude.', 'flags arguments cli'],
@@ -130,6 +132,7 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   ...rows('claude', 'Usage limits', [
     ['Continue when your usage limit resets', 'Beluga tells your agent to continue once your limit resets.', 'usage limit rate limit reset resume continue automatically auto quota session'],
+    ['Continue on Opus when Fable hits its limit', 'Only for Fable’s own limit, until it resets.', 'usage limit fable opus model switch fallback weekly'],
     ['Skipped this session', 'Nothing continues on its own until the limit resets.', 'usage limit skip session resume continue'],
     ['Chats it’s off in', 'Chats that wait for you to press Continue.', 'usage limit chats off resume continue'],
   ]),

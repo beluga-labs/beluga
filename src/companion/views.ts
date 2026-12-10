@@ -499,8 +499,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
       };
     }
     if (item.said) return { id: item.id, who: item.said.byAgent ? 'claude' : item.said.from === me ? 'you' : 'friend', name: clip(item.said.name, 100), prose: proseOf(item.said.text), ts: item.said.ts };
-    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so is a plan you answered.
-    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan) return undefined;
+    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so are a plan and the questions you answered.
+    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan && !item.asked) return undefined;
     return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts };
   }
   if (item.type === 'shell') {
@@ -987,7 +987,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
     title: clip(planTitle(plan), 300),
     ...(goal ? { goal: clip(plainLine(goal, 4000), 4000) } : {}),
     state: planState(plan, progress),
-    // 1.64 (BLG-419): closed in its chat: read-only, nothing to pick or run.
+    // 1.65 (BLG-419): closed in its chat: read-only, nothing to pick or run.
     ...(plan.closedAt ? { closedAt: plan.closedAt } : {}),
     ...(home ? { topic: home } : {}),
     milestones: progress.milestones.slice(0, 50).map((m) => ({
@@ -1043,7 +1043,7 @@ export function planPageView(state: DomainState, id: string): PlanView | undefin
 
 /**
  * 1.62: the project a plan's task runs in, by name (never its folder), in a plan that spans a few or
- * whose chat is in none. 1.65: a draft's task with none yet says so (the plan can't be approved until each has one).
+ * whose chat is in none. 1.66: a draft's task with none yet says so (the plan can't be approved until each has one).
  */
 function projectOfTask(state: DomainState, plan: Plan, t: TaskView): Pick<PlanTaskView, 'project' | 'noProject'> {
   if (!t.task.project) return { noProject: true };

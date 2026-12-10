@@ -101,8 +101,9 @@ const freshId = (): string => `wt-${randomUUID().slice(0, 12)}`;
 
 /** The session a fork goes on from: `session` when one was given (null: none, Claude starts fresh), else a branch of the source's. */
 /** A fork keeps the source's agent, and its session stays filed under the runtime that made it. */
-const forkSessionOf = (source: Workspace, session: string | null | undefined): Pick<WorkspaceRecord, 'sessionId' | 'forkFromSession' | 'sessionRuntime' | 'agent' | 'model'> => ({
+const forkSessionOf = (source: Workspace, session: string | null | undefined): Pick<WorkspaceRecord, 'sessionId' | 'forkFromSession' | 'sessionRuntime' | 'agent' | 'model' | 'subscription'> => ({
   ...(source.agent ? { agent: source.agent } : {}),
+  ...(source.subscription ? { subscription: source.subscription } : {}),
   ...(source.model ? { model: source.model } : {}),
   ...(source.sessionRuntime ? { sessionRuntime: source.sessionRuntime } : {}),
   ...(session === undefined ? (source.sessionId ? { forkFromSession: source.sessionId } : {}) : session ? { sessionId: session } : {}),
@@ -1504,6 +1505,12 @@ export class WorkspaceManager {
     this.require(id);
     // Another agent's model may not take the effort picked for the last one: Settings' again.
     this.patchRecord(id, { agent: undefined, model: undefined, effort: undefined, ...agentFields(agent) });
+  }
+
+  /** The subscription it runs on (undefined: the default). */
+  setSubscription(id: string, subscription: string | undefined): void {
+    this.require(id);
+    this.patchRecord(id, { subscription });
   }
 
   /** An external agent started this chat. */
