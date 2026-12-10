@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { confineSearch, decideTool, isYourRun, limitSearchScanForTest, scanSearch, writesCode } from '../src/agent/policy.js';
+import { OUTSIDE_DECLINED, OWNER_DECLINED, confineSearch, declinedReason, decideTool, isYourRun, limitSearchScanForTest, outsideEditOf, scanSearch, writesCode } from '../src/agent/policy.js';
 import { attachmentsDir } from '../src/core/attachments.js';
 import { belugaHome } from '../src/core/home.js';
 
@@ -27,6 +27,26 @@ describe('decideTool', () => {
     expect(decideTool('Read', { file_path: '../other/x' }, ctx)).toBe('ask');
     expect(decideTool('LS', { path: '/work/proj-evil' }, ctx)).toBe('ask');
     expect(decideTool('Write', { file_path: '/tmp/x' }, rw)).toBe('deny');
+  });
+
+  describe('edits outside the shared folders (BLG-1244)', () => {
+    const asks = { ...rw, outsideAsks: true };
+    it('ask the owner when they let requests ask, and are refused otherwise', () => {
+      expect(decideTool('Write', { file_path: '/tmp/x' }, asks)).toBe('ask');
+      expect(decideTool('Edit', { file_path: '../other/README.md' }, asks)).toBe('ask');
+      expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, outsideAsks: false })).toBe('deny');
+    });
+    it('stay refused for a guest, a credential file and a main folder', () => {
+      expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, guest: true })).toBe('deny');
+      expect(decideTool('Write', { file_path: '/Users/me/.ssh/id_rsa' }, asks)).toBe('deny');
+      expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, askOnly: true })).toBe('deny');
+    });
+    it('tell Claude what to do instead when declined', () => {
+      expect(declinedReason('Write', { file_path: '/tmp/x' }, asks)).toBe(OUTSIDE_DECLINED);
+      expect(declinedReason('Write', { file_path: '/work/proj/a.md' }, asks)).toBe(OWNER_DECLINED);
+      expect(declinedReason('Bash', { command: 'ls' }, asks)).toBe(OWNER_DECLINED);
+      expect(outsideEditOf('Write', { file_path: '/tmp/x' }, { ...asks, scope: 'full' })).toBeUndefined();
+    });
   });
 
   it('treats sending a file like reading it', () => {

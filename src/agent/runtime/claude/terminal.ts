@@ -131,7 +131,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   const autoEdit = !askOnly && place.autoEdit;
   const extraDirs = place.additionalDirectories;
   // Its plan file, in Claude Code's plan folder, is written from a main folder too (#607).
-  const policy: PolicyContext = { cwd, plans: claudePlansDir({ ...process.env, ...input.env }), roots: [cwd, ...extraDirs], autoEdit, scope: input.scope, guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), askOnly: Boolean(askOnly), ...(place.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
+  const policy: PolicyContext = { cwd, plans: claudePlansDir({ ...process.env, ...input.env }), roots: [cwd, ...extraDirs], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), askOnly: Boolean(askOnly), ...(place.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
   const bridge = input.channel && opts.bridge.inChannel ? opts.bridge.inChannel(input.channel) : opts.bridge;
   const tools = await openRunTools(input, bridge, new TerminalShelf(sink), cwd);
   const mounted = await (opts.toolHost ?? toolHost()).mount(

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
-import { ALWAYS_ASK_YOU, mentionsOnlyDotenv, writesCode } from '../agent/policy.js';
+import { ALWAYS_ASK_YOU, WRITE_TOOLS, insideFolder, mentionsOnlyDotenv, writesCode } from '../agent/policy.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
 import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
 import { ChromeAccessBook } from './chrome-access.js';
@@ -14,7 +14,8 @@ import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, MAX_TEXT, typ
 import { mcpSignInTools } from './mcp-sign-in.js';
 import type { People } from './people.js';
 import type { QuestionBroker } from './questions.js';
-import type { ShareService } from './shares.js';
+import { OutsideGrants, editFolderOf, outsideEditTitle } from './outside-edits.js';
+import { type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
 import { type Approval, type Store, peerName, viaName, viaRequester } from './store.js';
 import { type ExternalLookup, externalRequester, isExternalRequester, requesterTrust, type RequesterTrust, trustOf, type TrustLevel } from './trust.js';
@@ -328,6 +329,8 @@ export class AgentHost {
   currentChannel = 'room';
   private readonly approvals = new Map<string, (answer: ApprovalAnswer) => void>();
   private readonly alwaysTools = new Set<string>();
+  /** Always on an edit outside the shared folders: one requester, one folder (BLG-1244). */
+  private readonly outsideGrants = new OutsideGrants();
   /** Requests you sent from a screen yourself (core/by-hand.ts): their runs use Claude in Chrome as usual. */
   private readonly yourRequests = new Set<string>();
   /** "person:project" pairs you said Always to (this session). */
@@ -1726,6 +1729,7 @@ export class AgentHost {
         ...(runPlace ? { place: runPlace } : {}),
         channel: body.channel,
         scope: external ? this.trustIn(external).reach : from === this.selfId ? 'full' : this.trustIn(from).reach,
+        outsideEdits: this.store.getState().prefs.outsideEdits,
         ...(from !== this.selfId && this.deps.isGuest?.(from) ? { guest: true } : {}),
         ...(board?.tools && friendBoard && friendBoard !== 'free' ? { boardAsks: friendBoard } : {}),
         signal: controller.signal,
@@ -2120,6 +2124,16 @@ export class AgentHost {
     }
     // Invited by link to edit this project: as if you prompted, inside its folder (secrets were already refused).
     if (cwd && requester !== this.selfId && !external && this.deps.canEditIn?.(requester, channel) && toolInside(toolName, input, cwd)) return true;
+    // An edit outside the shared folders (BLG-1244): its own card, and an Always for that folder alone,
+    // asked before the Always for the tool (that one was given for edits inside the shared folders).
+    const outside = asOwner ? undefined : this.outsideFile(toolName, input, cwd);
+    if (outside) {
+      if (this.outsideGrants.allows(requester, outside)) return true;
+      const folder = editFolderOf(outside);
+      const answer = await this.askTool(requester, outsideEditTitle(wants, outside, folder), outside, channel);
+      if (answer === 'always') this.outsideGrants.grant(requester, folder);
+      return answer !== 'no';
+    }
     // "Always" is scoped to one requester and one tool, never global.
     const scope = `${requester}:${toolName}`;
     if (this.alwaysTools.has(scope)) return true;
@@ -2127,6 +2141,16 @@ export class AgentHost {
     const answer = await this.askTool(requester, `${wants} use ${toolName}`, detail, channel);
     if (answer === 'always') this.alwaysTools.add(scope);
     return answer !== 'no';
+  }
+
+  /** A file tool's edit outside the run's folder and every shared folder: the file, else undefined. */
+  private outsideFile(toolName: string, input: Record<string, unknown>, cwd?: string): string | undefined {
+    const field = WRITE_TOOLS[toolName];
+    const raw = field ? input[field] : undefined;
+    if (typeof raw !== 'string' || !raw) return undefined;
+    const target = path.resolve(cwd ?? process.cwd(), raw);
+    if (cwd && insideFolder(realOf(path.resolve(cwd)), realOf(target))) return undefined;
+    return this.deps.shares.locate(realOf(target)) ? undefined : target;
   }
 
   /**

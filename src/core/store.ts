@@ -367,6 +367,8 @@ export interface Prefs {
   readonly autoCompactAt: number;
   /** After your usage limit resets, the agent that stopped on it continues: off everywhere, in some chats, or this session (shared/auto-continue.ts). */
   readonly autoContinue: boolean;
+  /** Someone else's request wants to edit outside the shared folders: 'ask' you (Allow / Always for that folder / Deny), or 'never' (refused). */
+  readonly outsideEdits: 'ask' | 'never';
   readonly autoContinueOff: readonly string[];
   readonly autoContinueSkip: number;
   /** How many conversations your Claude works in at once (see shared/run-slots.ts). */
@@ -838,6 +840,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoCompact: false,
   autoCompactAt: AUTO_COMPACT_DEFAULT,
   autoContinue: true,
+  outsideEdits: 'ask',
   autoContinueOff: [],
   autoContinueSkip: 0,
   parallelRuns: PARALLEL_RUNS_DEFAULT,

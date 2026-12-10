@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PolicyContext } from '../src/agent/policy.js';
+import { OUTSIDE_DECLINED, type PolicyContext } from '../src/agent/policy.js';
 import { openRunTools, type RunTools } from '../src/agent/run-tools.js';
 import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
 import { terminalHookAnswer } from '../src/agent/terminal-hook.js';
@@ -129,6 +129,46 @@ describe('the gate, natively and through the search', () => {
         expect(await judged((input) => gateCall(tools, CALL_TOOL, through(name, args), input, rules))).toEqual(native);
       }
     }
+  });
+
+  // Main's rule (BLG-1244): someone else's edit outside the shared folders asks the owner, unless they said never or it's a guest's.
+  describe('an edit outside the shared folders', () => {
+    const folder: PolicyContext = { ...policy, scope: 'folder', yourRun: false };
+    const outside: ReadonlyArray<readonly [string, PolicyContext, number]> = [
+      ['asks', { ...folder, outsideAsks: true }, 1],
+      ['is refused where the owner said never', { ...folder, outsideAsks: false }, 0],
+      ['is refused for a guest', { ...folder, outsideAsks: true, guest: true }, 0],
+      ['is refused in a main folder', { ...folder, outsideAsks: true, askOnly: true }, 0],
+    ];
+    const edits = [['Write', { file_path: '/other/a.md' }], ['Edit', { file_path: '/other/a.md' }], ['NotebookEdit', { notebook_path: '/other/a.ipynb' }]] as const;
+
+    it.each(outside)('%s, the same with the search open; the call tool is no way around it', async (_name, rules, questions) => {
+      const tools = await open(mine({ capabilities: setup().capabilities }));
+      for (const [name, args] of edits) {
+        for (const yes of [true, false]) {
+          const canUseTool = vi.fn(async () => yes);
+          const native = await gateTool(name, args, mine({ canUseTool }), rules);
+          expect(canUseTool).toHaveBeenCalledTimes(questions);
+          expect(native === undefined).toBe(questions === 1 && yes);
+          if (questions && !yes) expect(native).toBe(OUTSIDE_DECLINED);
+          expect(await gateCall(tools, name, args, mine({ canUseTool }), rules)).toBe(native);
+          expect(canUseTool).toHaveBeenCalledTimes(questions * 2);
+          // Carried by the call tool it is refused, with no question a yes could answer.
+          expect(await gateCall(tools, CALL_TOOL, through(name, args), mine({ canUseTool }), rules)).toBeDefined();
+          expect(canUseTool).toHaveBeenCalledTimes(questions * 2);
+        }
+      }
+    });
+
+    it('a server’s tool the owner declines in such a run gives the same reason through the search', async () => {
+      const tools = await open(mine({ capabilities: setup().capabilities }));
+      const rules = { ...folder, outsideAsks: true };
+      const input = mine({ canUseTool: async () => false });
+      const args = { title: 'x', file_path: '/other/a.md' };
+      const native = await gateTool('mcp__linear__create-issue', args, input, rules);
+      expect(native).toBeDefined();
+      expect(await gateCall(tools, CALL_TOOL, through('mcp__linear__create-issue', args), input, rules)).toBe(native);
+    });
   });
 
   it('Claude’s hook decides on the real tool, and asks once', async () => {
