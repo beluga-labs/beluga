@@ -697,6 +697,10 @@ export interface PeerSummary {
   readonly workspaces: ReadonlyArray<{ name: string; project: string; role: string }>;
   /** What they let you do on their computer (as they told you; unknown for older Beluga). */
   readonly lets_you?: { trust: string; means: string };
+  /** False for the owner of a worktree shared with you who isn't in the room (BLG-1246). */
+  readonly in_room?: boolean;
+  /** How to reach someone who isn't in the room. */
+  readonly reach?: string;
 }
 
 /** What an agent may do to the room, exposed to it as MCP tools. */
