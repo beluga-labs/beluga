@@ -1594,22 +1594,26 @@ export class WorkspaceController {
     // Out of the sidebar now (it can't be archived: the manager says why); saving and removing the folders follow.
     const showHandmade = this.hideHandmade([id, ...family]);
     const settle = ws && !ws.archived && ws.kind !== 'main' ? this.leaveNow(id, 'archive', family) : () => undefined;
-    // Its own run first: it could start another thread while the others go.
-    await this.endRunsIn(id, 'Stopped: its worktree was archived');
-    const went = await this.takeFamily(id, family, async (child) => {
-      const other = others.get(child);
-      if (!other) return Boolean(await this.archiveOne(child, true));
-      await other.catch(() => false);
-      return Boolean(this.deps.manager.find(child)?.archived);
-    });
-    const done = await this.archiveOne(id, opts.quiet === true);
-    if (done) {
-      for (const x of [...went, id]) this.keepThreads(x, this.deps.manager.find(x)?.name, (child) => !child.archived);
-      if (!opts.quiet) this.deps.toast([archivedText(done.manifest), familyText('archived', went.length), ...done.also].filter(Boolean).join(' '), 'success');
-    } else for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
-    settle();
-    showHandmade();
-    return Boolean(done);
+    try {
+      // Its own run first: it could start another thread while the others go.
+      await this.endRunsIn(id, 'Stopped: its worktree was archived');
+      const went = await this.takeFamily(id, family, async (child) => {
+        const other = others.get(child);
+        if (!other) return Boolean(await this.archiveOne(child, true));
+        await other.catch(() => false);
+        return Boolean(this.deps.manager.find(child)?.archived);
+      });
+      const done = await this.archiveOne(id, opts.quiet === true);
+      if (done) {
+        for (const x of [...went, id]) this.keepThreads(x, this.deps.manager.find(x)?.name, (child) => !child.archived);
+        if (!opts.quiet) this.deps.toast([archivedText(done.manifest), familyText('archived', went.length), ...done.also].filter(Boolean).join(' '), 'success');
+      } else for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
+      return Boolean(done);
+    } finally {
+      // What is still here shows again, however this ended.
+      settle();
+      showHandmade();
+    }
   }
 
   /** One workspace into the archive, with what is in its own folder; its threads are the caller's. Undefined: it could not go (and a toast says why). */
@@ -1915,25 +1919,30 @@ export class WorkspaceController {
     // Gone from the sidebar now; the folder, its branch and the conversation follow.
     const showHandmade = this.hideHandmade([id]);
     const settle = can ? this.leaveNow(id, 'delete', this.familyOf(id)) : () => undefined;
-    const back = (): void => {
+    try {
+      return await this.removeTree(id, ws, can, told, opts.quiet === true);
+    } catch (err) {
+      this.deps.toast(`Couldn’t delete ${ws?.name ?? 'it'}: ${errorText(err)}`, 'error');
+      return !this.deps.manager.find(id);
+    } finally {
+      // What is still here shows again, however this ended.
       settle();
       showHandmade();
-    };
+    }
+  }
+
+  private async removeTree(id: string, ws: Workspace | undefined, can: boolean, told: ReadonlySet<string>, quiet: boolean): Promise<boolean> {
     // As it is now: a list can be half a minute old.
     if (can) await this.refresh();
     const under = this.childrenIn(can ? [id, ...this.familyOf(id)] : []);
     const family = [...under.values()].flat();
     const untold = await this.untoldLosses(family, told);
     if (untold.length) {
-      back();
       this.deps.toast(`${untold.length === 1 ? 'A thread' : 'Threads'} of “${ws!.name}” would lose work that was not named: ${untold.map(lossText).join(', ')}. Beluga deleted nothing. Archive the chat, or use Delete… in the Mac app, which names this work first.`, 'warn');
       return false;
     }
-    const gone = await this.removeOne(id, opts.quiet === true);
-    if (!gone) {
-      back();
-      return false;
-    }
+    const gone = await this.removeOne(id, quiet);
+    if (!gone) return false;
     const went: string[] = [];
     const stayed: string[] = [];
     const seen = new Set([id]);
@@ -1959,9 +1968,8 @@ export class WorkspaceController {
     await takeUnder(id, ws?.name);
     // What was in there of a thread's is gone now too.
     if (ws?.kind === 'chat' && !ws.projectRoot) this.deps.manager.clearChatFolder(ws.path);
-    back();
     const kept = stayed.length ? `Kept ${stayed.join(', ')}: ${stayed.length === 1 ? 'it has work that was not named, or it could not go' : 'they have work that was not named, or they could not go'}.` : undefined;
-    if (!opts.quiet) this.deps.toast(['Deleted.', familyText('deleted', went.length), ...gone.also, kept].filter(Boolean).join(' '), 'success');
+    if (!quiet) this.deps.toast(['Deleted.', familyText('deleted', went.length), ...gone.also, kept].filter(Boolean).join(' '), 'success');
     else if (kept) this.deps.toast(kept, 'info');
     return true;
   }

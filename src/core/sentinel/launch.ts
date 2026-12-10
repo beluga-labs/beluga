@@ -171,7 +171,9 @@ function ownClaude(session: Session, store: Store): SentinelClaude & { close(): 
 export function sentinelPlaces(session: Session): SentinelPlaces | undefined {
   const ctl = session.workspaces;
   if (!ctl) return undefined;
+  const hasThreads = (channel: string): boolean => channel.startsWith('ws:') && familyIds(ctl.manager.list.flatMap((p) => p.workspaces), channel.slice(3)).length > 0;
   return {
+    hasThreads,
     projectChat: async (projectId, title) => {
       const ws = await ctl.newChat(projectId, title, undefined, { quiet: true });
       return ws ? { channel: `ws:${ws.id}`, workspaceId: ws.id } : undefined;
@@ -206,7 +208,7 @@ export function sentinelPlaces(session: Session): SentinelPlaces | undefined {
         const ws = ctl.manager.find(channel.slice(3));
         if (!ws || ws.kind !== 'chat') return 'deleted';
         // Its threads have work of their own (branches, worktrees): nobody asked to delete that, so all of it is archived.
-        if (familyIds(ctl.manager.list.flatMap((p) => p.workspaces), ws.id).length) {
+        if (hasThreads(channel)) {
           if (!ws.archived && !(await ctl.archive(ws.id, false, { quiet: true }))) throw new Error(`Beluga could not archive “${ws.name}” with its threads`);
           return 'archived';
         }

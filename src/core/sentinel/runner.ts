@@ -99,6 +99,8 @@ export interface SentinelPlaces {
    * instead: their branches and worktrees are work, and the run's dialog does not name it.
    */
   deleteChat?(channel: string): Promise<'deleted' | 'archived'>;
+  /** Whether a run's project chat has threads, archived ones too: then deleting the run deletes nothing. */
+  hasThreads?(channel: string): boolean;
   /** Whether a worktree has commits or changes of its own (undefined: can't tell, so it stays). */
   madeChanges(workspaceId: string): Promise<boolean | undefined>;
   /** Archive a worktree quietly (nothing of yours is lost). */

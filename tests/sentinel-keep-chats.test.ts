@@ -329,6 +329,45 @@ describe('deleting what a run left', () => {
     }
   });
 
+  it.each([
+    ['Your Mac first', ['mac', 'project']],
+    ['the project first', ['project', 'mac']],
+  ] as const)('a run with two chats, one with threads: neither is deleted (%s)', async (_order, wheres) => {
+    for (const what of ['chat', 'run'] as const) {
+      const p = withDelete();
+      const held = (channel: string): boolean => channel.startsWith('ws:');
+      const archived: string[] = [];
+      const all: SentinelPlaces = { ...p.places, hasThreads: held, deleteChat: async (channel) => (held(channel) ? (archived.push(channel), 'archived') : p.places.deleteChat!(channel)) };
+      const s = setup({ reply: () => 'All good', places: all });
+      const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: wheres.map((where) => ({ ...step, name: where, where })) });
+      const id = await runOnce(s, made.id);
+      const chats = s.sentinels.runGet(id).run.steps.map((x) => x.channel!);
+      expect(new Set(chats.map((c) => c.split(':')[0]))).toEqual(new Set(['mac', 'ws']));
+      expect(await s.sentinels.runsDelete(made.id, { runs: [id] }, what)).toEqual({ deleted: 0, archived: 1 });
+      expect(p.deleted).toEqual([]);
+      expect(archived).toEqual(chats.filter(held));
+      const { run } = s.sentinels.runGet(id);
+      expect(run.chatArchived).toBe(true);
+      // The other chat is still there, so the run's page still offers it.
+      expect(run.putAway).toBeUndefined();
+    }
+  });
+
+  it('putting a run’s chats away deletes no Your Mac chat while the project chat has to stay', async () => {
+    let free = false;
+    const deleted: string[] = [];
+    const p = places();
+    const s = setup({ reply: () => 'ok', places: { ...p.places, putAway: async (channel) => (channel.startsWith('ws:') ? free : (deleted.push(channel), true)) } });
+    const made = s.sentinels.create({ name: 'Hourly', projectId: 'api', steps: [{ ...step, where: 'mac' }, step], keepChats: 'failed' });
+    const id = await runOnce(s, made.id);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(deleted).toEqual([]);
+    free = true;
+    await runOnce(s, made.id);
+    await until(() => s.sentinels.runGet(id).run.putAway === true);
+    expect(deleted).toContain(s.sentinels.runGet(id).run.steps[0]!.channel);
+  });
+
   it('a chat that could not be put away is not called put away, and the next run tries again', async () => {
     let free = false;
     const tried: string[] = [];

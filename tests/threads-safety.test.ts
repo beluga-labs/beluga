@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Its functions can be replaced one at a time (an ES module's own cannot).
+vi.mock('../src/workspaces/git.js', async (load) => ({ ...(await load<object>()) }));
 import { conversationEntries, unreadEntries } from '../packages/mac/src/layout/attention-model.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { removeChatWorktrees } from '../src/core/chat-worktree-cleanup.js';
@@ -15,6 +18,7 @@ import { ThreadService } from '../src/core/threads/service.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
+import * as gitLib from '../src/workspaces/git.js';
 import { inUse } from '../src/workspaces/leftovers.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { deletesSettled } from '../src/workspaces/others.js';
@@ -252,6 +256,35 @@ describe('deleting a chat with threads', () => {
     expect(now(kid.id)!.thread).toMatchObject({ parentGone: true });
     expect(existsSync(path.join(kid.path, 'last-words.txt'))).toBe(true);
     expect(toasts.at(-1)).toContain('kid');
+  });
+
+  it('when git cannot list the worktrees, a chat with one in its folder stays, and Beluga says so', async () => {
+    for (const on of [true, false]) {
+      store.dispatch({ type: 'prefs', prefs: { agentThreads: on } });
+      const c = await plainChat();
+      const dir = hand(c, `unlisted-${on}`);
+      writeFileSync(path.join(dir, 'mine.txt'), 'mine\n');
+      const other = await plainChat();
+      const list = vi.spyOn(gitLib, 'listWorktrees').mockRejectedValue(new Error('git is stuck'));
+      expect(await ctl.remove(c.id)).toBe(false);
+      expect(now(c.id)).toBeDefined();
+      expect(readFileSync(path.join(dir, 'mine.txt'), 'utf8')).toBe('mine\n');
+      expect(toasts.at(-1)).toMatch(/could not list the worktrees of “app”.*deleted nothing/);
+      // A chat with no worktree in its folder has nothing that is unknown.
+      expect(await ctl.remove(other.id)).toBe(true);
+      list.mockRestore();
+      await ctl.refresh();
+    }
+  });
+
+  it.each(['archive', 'remove'] as const)('a %s that breaks off brings the chat and its threads back into view', async (how) => {
+    const parent = await chat();
+    const kid = await thread(parent, 'kid');
+    const shown = (): string[] => store.getState().projects.flatMap((p) => p.workspaces).filter((w) => !w.archived && [parent.id, kid.id].includes(w.id)).map((w) => w.id);
+    vi.spyOn(ctl, how === 'remove' ? 'refresh' : ('takeFamily' as never)).mockRejectedValueOnce(new Error('EMFILE: too many open files') as never);
+    expect(await ctl[how](parent.id).catch(() => false)).toBe(false);
+    expect(shown().sort()).toEqual([parent.id, kid.id].sort());
+    if (how === 'remove') expect(toasts.at(-1)).toMatch(/Couldn’t delete Parent: EMFILE/);
   });
 
   it('a typed or old call with “keep” is refused for an archive and for a delete', async () => {

@@ -1329,13 +1329,31 @@ export class WorkspaceManager {
     return { files, unpushed: unpushed + loose };
   }
 
+  /**
+   * A project whose worktrees git could not list at the last look, while one of them is in this folder:
+   * git's own notes say so (.git/worktrees/<name>/gitdir), with no git to ask. Notes that cannot be
+   * read count too. → its name.
+   */
+  private unlistedIn(dir: string): string | undefined {
+    const at = real(dir) + path.sep;
+    const holds = (root: string): boolean => {
+      const notes = path.join(root, '.git', 'worktrees');
+      try {
+        return readdirSync(notes).some((name) => real(path.dirname(path.resolve(notes, name, readFileSync(path.join(notes, name, 'gitdir'), 'utf8').trim()))).startsWith(at));
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code !== 'ENOENT';
+      }
+    };
+    return this.projects.find((p) => p.error !== undefined && holds(p.root))?.name;
+  }
+
   private isChatScratch(dir: string): boolean {
     return real(dir).startsWith(real(this.chatsDir) + path.sep);
   }
 
   /** Empty a deleted chat's own folder: only ever one of Beluga's scratch folders, never a folder you started a chat in. A worktree in there that is still listed has work of somebody's: it stays, and so does its way there. */
   clearChatFolder(dir: string): void {
-    if (!existsSync(dir) || !this.isChatScratch(dir)) return;
+    if (!existsSync(dir) || !this.isChatScratch(dir) || this.unlistedIn(dir)) return;
     const at = real(dir) + path.sep;
     clearFolder(dir, this.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => real(w.path)).filter((p) => p.startsWith(at)));
   }
@@ -1403,6 +1421,9 @@ export class WorkspaceManager {
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be deleted from Beluga");
     // Only ever delete Beluga's own scratch folders, never a folder you started a chat in.
     const scratch = ws.projectRoot === '' && this.isChatScratch(ws.path);
+    // Its folder goes with it, so a worktree in there that no list shows would go too.
+    const unlisted = scratch ? this.unlistedIn(ws.path) : undefined;
+    if (unlisted) throw new WorkspaceError(`Git could not list the worktrees of “${unlisted}”, and this chat’s folder can have one with work in it. Beluga deleted nothing. Try again, or archive the chat`);
     // Claude Code's sessions for a folder of ours that's gone for good (BLG-532): another tool's folder keeps its own.
     // Resolved while the folder is still there, so it's filed under the same spelling Claude Code used.
     const sessionsDir = real(ws.path);
