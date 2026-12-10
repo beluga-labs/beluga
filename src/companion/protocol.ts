@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 63 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 64 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -168,6 +168,9 @@ export const COMPANION_PROTO = { major: 1, minor: 63 } as const;
  * Mac sends neither; an older phone shows neither.
  * 1.63 (BLG-1191): whose agent is answering in a chat and what it's doing now, in a few words made
  * from its tool's name only (`ChatView.answering`). An older Mac leaves it out; an older phone drops it.
+ * 1.64: going back in a group of questions (`NeedsYou.group`): the ones you answered or skipped,
+ * each with your answer, to change until you send the group. An older phone takes them one by one
+ * and sends; an older Mac leaves it out: no Back.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58 } as const;
 
@@ -292,6 +295,46 @@ export type UsageView = z.infer<typeof UsageView>;
 
 export const Choice = z.object({ label: z.string().max(200), description: z.string().max(1000).optional() });
 
+/** A button: what it says and the call it makes. */
+const NeedAction = z.object({ label: z.string().max(40), tone: z.enum(['main', 'danger', 'plain']), method: z.string().max(80), args: z.array(z.unknown()).max(8) });
+/**
+ * How to send an answer of your own (picked options, or words): call `method` with `args`, after
+ * putting the answer at `slot` (a path into args: [1, 'answers', 'Which store?'] is
+ * args[1].answers['Which store?']). Several picks go in as one string joined by `join`
+ * (Claude's questions), or as a list when `list` is set. `text` says whether words are taken,
+ * `picks` whether options are (one, or several with `multi`). No `answer`: only the buttons.
+ */
+const NeedAnswer = z.object({
+  method: z.string().max(80),
+  args: z.array(z.unknown()).max(8),
+  slot: z.array(z.union([z.number().int().min(0), z.string().max(1000)])).min(1).max(6),
+  join: z.string().max(10).optional(),
+  list: z.boolean().optional(),
+  text: z.boolean(),
+  picks: z.boolean(),
+  /** What the send button says ("Send", "Send back"). */
+  label: z.string().max(40).optional(),
+});
+
+/** 1.64: one question of a group (or, last, sending them all): what the card shows there, and your answer so far. */
+export const NeedStep = z.object({
+  title: z.string().max(500),
+  detail: text.optional(),
+  choices: z.array(Choice).max(12).optional(),
+  multi: z.boolean().optional(),
+  freeText: z.boolean().optional(),
+  actions: z.array(NeedAction).max(4),
+  answer: NeedAnswer.optional(),
+  /** The options that are your answer now. */
+  picked: z.array(z.string().max(200)).max(12).optional(),
+  /** Your answer in your own words; `images`: it has pictures, which stay on the Mac (a new answer replaces them). */
+  given: z.string().max(4000).optional(),
+  images: z.boolean().optional(),
+  /** You skipped it. */
+  skipped: z.boolean().optional(),
+});
+export type NeedStep = z.infer<typeof NeedStep>;
+
 /**
  * Something waiting for you. `kind` tells the phone which buttons to draw; one it doesn't know is
  * drawn as a plain card with "Open on your Mac". `actions` are API calls the phone makes as they are.
@@ -315,29 +358,14 @@ export const NeedsYou = z.object({
   /** Free words are taken too. */
   freeText: z.boolean().optional(),
   /** Buttons: what they say and the call they make. `tone` main is the swipe-right one, danger the swipe-left. */
-  actions: z
-    .array(z.object({ label: z.string().max(40), tone: z.enum(['main', 'danger', 'plain']), method: z.string().max(80), args: z.array(z.unknown()).max(8) }))
-    .max(4),
+  actions: z.array(NeedAction).max(4),
+  /** How to send an answer of your own (see NeedAnswer). */
+  answer: NeedAnswer.optional(),
   /**
-   * How to send an answer of your own (picked options, or words): call `method` with `args`, after
-   * putting the answer at `slot` (a path into args: [1, 'answers', 'Which store?'] is
-   * args[1].answers['Which store?']). Several picks go in as one string joined by `join`
-   * (Claude's questions), or as a list when `list` is set. `text` says whether words are taken,
-   * `picks` whether options are (one, or several with `multi`). No `answer`: only the buttons.
+   * 1.64: one of several questions asked together: how many, and the ones you can be at, in order.
+   * The last of `steps` is this item as it stands; the others are the questions you can go back to.
    */
-  answer: z
-    .object({
-      method: z.string().max(80),
-      args: z.array(z.unknown()).max(8),
-      slot: z.array(z.union([z.number().int().min(0), z.string().max(1000)])).min(1).max(6),
-      join: z.string().max(10).optional(),
-      list: z.boolean().optional(),
-      text: z.boolean(),
-      picks: z.boolean(),
-      /** What the send button says ("Send", "Send back"). */
-      label: z.string().max(40).optional(),
-    })
-    .optional(),
+  group: z.object({ of: z.number().int().min(2), steps: z.array(NeedStep).min(1).max(5) }).optional(),
 });
 export type NeedsYou = z.infer<typeof NeedsYou>;
 

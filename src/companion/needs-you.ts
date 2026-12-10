@@ -9,9 +9,11 @@ import { type Plan, planTitle, reviewState } from '../core/plans/model.js';
 import { firstLine, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
 import { type NeedsYou, Topic } from './protocol.js';
+import { questionSteps } from './question-steps.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
+import { imageLinksAsWords } from '../shared/attachment-links.js';
 import { COMPUTER_WORD, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -96,36 +98,15 @@ function questionItem(state: DomainState, q: PendingQuestion): NeedsYou {
       answer: { method: 'questions.answer', args: [q.qid, { kind: 'plan', approve: false, feedback: '' }], slot: [1, 'feedback'], text: true, picks: false, label: 'Send changes' },
     };
   }
-  const [first, ...rest] = q.question.questions.filter((x) => !(x.question in q.picked));
-  const head = first ?? q.question.questions[0]!;
   const decision = parseDecisionQid(q.qid);
   const plan = decision ? state.plans.plans.find((p) => p.id === decision.plan) : undefined;
   const planT = plan ? planTopic(plan.id) : undefined;
-  // Answers to the earlier questions of this prompt (picked one at a time with questions.pick).
-  const picked = Object.fromEntries(Object.entries(q.picked).filter(([k]) => !k.endsWith('#multi')));
-  const last = !rest.length;
-  const single = last && !head.multiSelect && head.options.length > 0 && head.options.length <= 3;
-  // Several picks (joined with ", " as the Mac does) or your own words go where `slot` says: the
-  // last question sends every answer (questions.answer); an earlier one is kept with questions.pick.
-  const answer: NonNullable<NeedsYou['answer']> = last
-    ? { method: 'questions.answer', args: [q.qid, { kind: 'answers', answers: { ...picked, [head.question]: '' } }], slot: [1, 'answers', head.question], join: ', ', text: true, picks: head.options.length > 0, label: 'Send' }
-    : { method: 'questions.pick', args: [q.qid, head.question, ''], slot: [2], join: ', ', text: true, picks: head.options.length > 0, label: 'Next' };
   return {
     ...base,
     kind: decision ? 'decision' : 'question',
     ...(decision ? { from: plan ? `the plan “${clip(planTitle(plan), 80)}”` : 'a plan' } : {}),
     ...(decision && planT ? { topic: planT } : {}),
-    title: clip(plainLine(head.question, 500), 500),
-    ...(rest.length ? { detail: clip(rest.map((r) => plainLine(r.question, 1000)).join('\n'), 64_000) } : {}),
-    choices: head.options.slice(0, 12).map((o) => ({ label: clip(o.label, 200), ...(o.description ? { description: clip(o.description, 1000) } : {}) })),
-    multi: head.multiSelect,
-    freeText: true,
-    // One question with a few options: a button each (the phone sends the rest, multi-select or words, itself).
-    actions: [
-      ...(single ? head.options.map((o) => ({ label: clip(o.label, 40), tone: 'plain' as const, method: 'questions.answer', args: [q.qid, { kind: 'answers', answers: { ...picked, [head.question]: o.label } }] })) : []),
-      { label: 'Skip', tone: 'danger', method: 'questions.answer', args: [q.qid, { kind: 'skip' }] },
-    ],
-    answer,
+    ...questionSteps({ qid: q.qid, questions: q.question.questions, picked: q.picked }, imageLinksAsWords),
   };
 }
 
