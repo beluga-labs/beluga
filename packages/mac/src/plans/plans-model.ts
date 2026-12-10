@@ -115,7 +115,7 @@ export function milestoneNowWords(m: Pick<MilestoneView, 'agentNow' | 'agent' | 
 }
 
 /** The milestones that wait for you (a question, a task of yours, a gate to pass), first to last: what the canvas opens on. */
-export function waitingMilestones(next: NextStep): string[] {
+export function waitingMilestones({ next }: Pick<PlanView, 'next'>): string[] {
   switch (next.kind) {
     case 'answer':
     case 'stalled':

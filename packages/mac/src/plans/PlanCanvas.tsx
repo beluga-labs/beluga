@@ -443,7 +443,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     if (at) void flow.setViewport(at, { duration: ms });
   };
   const frameFirst = (ms: number): void => {
-    const at = laid && firstFraming(size(), { places: laid.boxes, all: shape.milestones.map((m) => m.id), open: view.open.map((m) => m.milestone.id), waiting: waitingMilestones(view.next) });
+    const at = laid && firstFraming(size(), { places: laid.boxes, all: shape.milestones.map((m) => m.id), open: view.open.map((m) => m.milestone.id), waiting: waitingMilestones(view) });
     if (at) void flow.setViewport(at, { duration: ms });
   };
   const reframe = useRef(frameFirst);

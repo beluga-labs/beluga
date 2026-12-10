@@ -87,11 +87,11 @@ describe('words for a plan', () => {
   });
 
   it('the canvas opens on the milestone that waits for you, if one does', () => {
-    const running = (over: Partial<Plan>) => waitingMilestones(planView(plan({ status: 'active', body, draft: undefined, ...over }), NO_BOARD).next);
+    const running = (over: Partial<Plan>) => waitingMilestones(planView(plan({ status: 'active', body, draft: undefined, ...over }), NO_BOARD));
     const [first] = body.milestones;
-    expect(running({ runs: { [first!.id]: { check: { at: 1, results: [] } } } })).toEqual([first!.id]);
+    expect(running({ runs: { [first!.id]: { check: { at: 1, by: { kind: 'claude', owner: 'p-me', ownerName: 'Kay' }, verdict: 'pass', notes: '' } } } })).toEqual([first!.id]);
     expect(running({ paused: true })).toEqual([]);
-    expect(waitingMilestones(planView(plan(), NO_BOARD).next)).toEqual([]);
+    expect(waitingMilestones(planView(plan(), NO_BOARD))).toEqual([]);
   });
 
   it('a closed plan reads as closed, not as one to approve or resume', () => {
