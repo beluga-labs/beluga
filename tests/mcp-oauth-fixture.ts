@@ -1,0 +1,87 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { type HttpFixture, httpFixture } from './mcp-http-fixture.js';
+
+export interface OAuthFixture extends HttpFixture {
+  /** Who the sign-in page signs in, at once. */
+  user: string;
+  /** How the next refreshes go. */
+  refresh: 'ok' | 'refused' | 'broken';
+  /** Apps may register by themselves. */
+  registers: boolean;
+  /** Every secret it ever gave: tokens, codes. */
+  readonly given: string[];
+  readonly refreshes: () => number;
+  /** Forget the access tokens given until now, as if they ended. */
+  readonly endTokens: () => void;
+}
+
+/** An MCP server behind its own OAuth server (discovery, registration, PKCE, refresh that rotates). */
+export async function oauthFixture(): Promise<OAuthFixture> {
+  const codes = new Map<string, { user: string; challenge: string; redirect: string }>();
+  const access = new Map<string, string>();
+  const refresh = new Map<string, string>();
+  const given: string[] = [];
+  let refreshes = 0;
+  const secret = (kind: string): string => {
+    const value = `${kind}-${randomUUID()}`;
+    given.push(value);
+    return value;
+  };
+  const self: Partial<OAuthFixture> = {};
+  const web = await httpFixture(async (req, res, origin) => {
+    const url = new URL(req.url ?? '/', origin);
+    const json = (status: number, body: unknown): true => {
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      return true;
+    };
+    const body = async (): Promise<string> => {
+      let text = '';
+      for await (const chunk of req) text += String(chunk);
+      return text;
+    };
+    if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
+    if (url.pathname.startsWith('/.well-known/')) return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, ...(self.registers ? { registration_endpoint: `${origin}/register` } : {}), response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'] });
+    if (url.pathname === '/register') return json(201, { ...(JSON.parse(await body()) as object), client_id: `client-${randomUUID()}` });
+    if (url.pathname === '/authorize') {
+      const code = secret('code');
+      const redirect = url.searchParams.get('redirect_uri')!;
+      codes.set(code, { user: self.user!, challenge: url.searchParams.get('code_challenge')!, redirect });
+      const back = new URL(redirect);
+      back.searchParams.set('code', code);
+      back.searchParams.set('state', url.searchParams.get('state') ?? '');
+      res.writeHead(302, { location: back.href }).end();
+      return true;
+    }
+    if (url.pathname === '/token') {
+      const form = new URLSearchParams(await body());
+      let user: string | undefined;
+      if (form.get('grant_type') === 'refresh_token') {
+        refreshes++;
+        const old = form.get('refresh_token')!;
+        // Both say the token they were sent, as a careless server does.
+        if (self.refresh === 'broken') return json(500, { error: 'server_error', error_description: `No answer for ${old}` });
+        user = self.refresh === 'refused' ? undefined : refresh.get(old);
+        refresh.delete(old);
+        if (!user) return json(400, { error: 'invalid_grant', error_description: `Unknown ${old}` });
+      } else {
+        const code = codes.get(form.get('code') ?? '');
+        codes.delete(form.get('code') ?? '');
+        if (!code || code.redirect !== form.get('redirect_uri') || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== code.challenge) return json(400, { error: 'invalid_grant' });
+        user = code.user;
+      }
+      const tokens = { access_token: secret('access'), refresh_token: secret('refresh'), token_type: 'Bearer', expires_in: 3600, id_token: `e30.${Buffer.from(JSON.stringify({ email: user })).toString('base64url')}.x` };
+      access.set(tokens.access_token, user);
+      refresh.set(tokens.refresh_token, user);
+      return json(200, tokens);
+    }
+    const user = access.get((req.headers.authorization ?? '').replace('Bearer ', ''));
+    if (!user) {
+      res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read"` }).end();
+      return true;
+    }
+    // Its tools see who it is, never the token.
+    req.headers.authorization = user;
+    return false;
+  });
+  return Object.assign(self, web, { user: 'ann@example.com', refresh: 'ok' as const, registers: true, given, refreshes: () => refreshes, endTokens: () => access.clear() }) as OAuthFixture;
+}

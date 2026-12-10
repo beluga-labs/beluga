@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { CodexServerEntry } from '../../../capabilities/adapters/codex-servers.js';
 import type { ServerSetup } from '../../../capabilities/domain/setup.js';
 import type { McpServerRow, McpSignIn, McpTurned } from '../../../shared/mcp.js';
 import type { CodexConnection } from './app-server.js';
@@ -89,6 +90,20 @@ export class CodexMcp {
       // One turned off that Codex left out of its list still shows, to turn back on.
       for (const name of Object.keys(servers)) if (!statuses.some((st) => st.name === name)) rows.push(setup({ name }));
       return rows.sort((a, b) => a.row.label.localeCompare(b.row.label));
+    } finally {
+      await conn.proc.kill();
+    }
+  }
+
+  /** Each server set in config.toml (yours, and the project's of `cwd`), whole, for Beluga's own connections. It can hold keys: never leaves the daemon. */
+  async entries(cwd: string): Promise<CodexServerEntry[]> {
+    const conn = await this.connect(cwd);
+    try {
+      const config = await conn.rpc.request<ConfigRead>('config/read', { cwd }, WRITE_MS);
+      return Object.entries(config.config?.mcp_servers ?? {}).map(([name, entry]) => {
+        const folder = originOf(config, name).project;
+        return { name, config: { ...entry }, ...(folder ? { project: path.dirname(folder) } : {}) };
+      });
     } finally {
       await conn.proc.kill();
     }

@@ -672,6 +672,11 @@ export interface AgentBackend {
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
   /** The same servers with their tools and sizes, for the report on used capabilities (src/capabilities). Stays in the daemon. */
   mcpSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').ServerSetup[]>;
+  /** Codex: each server of its configuration for this folder, whole, for Beluga's own connections (src/capabilities). Stays in the daemon. */
+  mcpEntries?(folder: string, runtime?: string): Promise<readonly import('../capabilities/adapters/codex-servers.js').CodexServerEntry[]>;
+  /** Claude: your claude.ai connectors with their tools, and a call to one (no permission check: the caller does it). */
+  mcpConnectors?(): Promise<readonly import('../capabilities/adapters/connector-link.js').Connector[]>;
+  mcpConnectorCall?(server: string, tool: string, args: Readonly<Record<string, unknown>>): Promise<import('../shared/mcp-apps.js').AppToolResult>;
   /** The skills its own program lists (Codex), for the same report. Rejects when it can't say. */
   skillSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').SkillSetup[]>;
   /** Start signing in to one of them: the page to open in your browser. */

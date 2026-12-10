@@ -98,6 +98,10 @@ export function routedBackend(fallback: AgentBackend, fallbackRuntime: RuntimeId
       if (!backend?.mcpSetups) throw new Error(`${(runtime && RUNTIME_LABELS[runtime]) ?? 'Your agent'} can’t say which MCP servers it has.`);
       return backend.mcpSetups(projects);
     },
+    mcpEntries: async (folder: string, runtime?: RuntimeId) => (await pick(runtime ?? fallbackRuntime)?.mcpEntries?.(folder)) ?? [],
+    // claude.ai connectors: only Claude Code reaches them, whatever the default agent is.
+    mcpConnectors: async () => (await pick('claude')?.mcpConnectors?.()) ?? [],
+    mcpConnectorCall: (server: string, tool: string, args: Readonly<Record<string, unknown>>) => pick('claude')?.mcpConnectorCall?.(server, tool, args) ?? Promise.reject(new Error('Claude Code isn’t running here.')),
     skillSetups: async (projects: readonly string[], runtime?: RuntimeId) => {
       const backend = pick(runtime ?? fallbackRuntime);
       if (!backend?.skillSetups) throw new Error(`${(runtime && RUNTIME_LABELS[runtime]) ?? 'Your agent'} can’t say which skills it has.`);

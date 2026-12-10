@@ -20,6 +20,7 @@ import { type Approval, type Store, peerName, viaName, viaRequester } from './st
 import { type ExternalLookup, externalRequester, isExternalRequester, requesterTrust, type RequesterTrust, trustOf, type TrustLevel } from './trust.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
+import { isOwnRun } from '../capabilities/domain/own-run.js';
 import type { RunUses, UseRun } from '../capabilities/ports/run-uses.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
 import { BeforeRuns } from './before-run.js';
@@ -1580,7 +1581,7 @@ export class AgentHost {
     const guest = root || mac || sentinelChat ? undefined : this.deps.guestRun?.(body.channel, from);
     const place = root ? { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: body.project ?? '' } } : (mac?.place ?? sentinelChat ?? guest?.place ?? this.deps.workspaces?.place(body.channel));
     // What the record of used capabilities asks about a run: only those you asked for yourself count.
-    const useRun: UseRun = { own: from === this.selfId && !external, runtime: (named ?? place?.agent ?? this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT).runtime, id: body.requestId, ...(place ? { cwd: place.cwd } : {}) };
+    const useRun: UseRun = { own: isOwnRun({ requester: from, self: this.selfId, ...(external ? { external } : {}) }), runtime: (named ?? place?.agent ?? this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT).runtime, id: body.requestId, ...(place ? { cwd: place.cwd } : {}) };
     lane.useRun = useRun;
     let markFinished: () => void = () => undefined;
     /** Claude Code's process for this run (see gone), and whether the run is over. */

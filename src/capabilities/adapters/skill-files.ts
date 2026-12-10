@@ -36,7 +36,7 @@ async function skillsIn(dir: string, place: Place, prefix = ''): Promise<SkillSe
       const line = `- ${shown}: \n`;
       // `birthtime` is 0 where the disk doesn't keep it.
       const added = st && (st.birthtimeMs || st.mtimeMs);
-      return [{ ...place, name: shown, chars: head.hidden ? 0 : line.length + Math.min(DESCRIPTION_MAX, head.description + (head.whenToUse && head.whenToUse + 1)), ...(added ? { added } : {}) }];
+      return [{ ...place, name: shown, file, description: [head.words.description, head.words.whenToUse].filter(Boolean).join(' '), ...(head.hidden || head.hooks ? { manual: true as const } : {}), chars: head.hidden ? 0 : line.length + Math.min(DESCRIPTION_MAX, head.description + (head.whenToUse && head.whenToUse + 1)), ...(added ? { added } : {}) }];
     }),
   );
   return read.flat();
@@ -44,8 +44,8 @@ async function skillsIn(dir: string, place: Place, prefix = ''): Promise<SkillSe
 
 const names = async (dir: string): Promise<string[]> => (await readdir(dir).catch(() => [] as string[])).filter((n) => !n.startsWith('.'));
 
-/** A skill's name, how long its description is (one line, or a block of them) and what Claude Code adds to it (`when_to_use`), and whether only you can start it. */
-export function headOf(text: string): { readonly name?: string; readonly description: number; readonly whenToUse: number; readonly hidden: boolean } {
+/** A skill's name, how long its description is (one line, or a block of them) and what Claude Code adds to it (`when_to_use`), whether only you can start it, and whether it brings hooks. */
+export function headOf(text: string): { readonly name?: string; readonly description: number; readonly whenToUse: number; readonly hidden: boolean; readonly hooks: boolean; readonly words: { readonly description: string; readonly whenToUse: string } } {
   const lines = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1]?.split(/\r?\n/) ?? [];
   const field = (key: string): string => {
     const i = lines.findIndex((l) => l.startsWith(`${key}:`));
@@ -59,5 +59,6 @@ export function headOf(text: string): { readonly name?: string; readonly descrip
     return [first, ...more].filter(Boolean).join(' ').replace(/(?:^|\s)#.*$/, '');
   };
   const name = field('name');
-  return { ...(name ? { name } : {}), description: field('description').length, whenToUse: field('when_to_use').length, hidden: field('disable-model-invocation') === 'true' };
+  const words = { description: field('description'), whenToUse: field('when_to_use') };
+  return { ...(name ? { name } : {}), description: words.description.length, whenToUse: words.whenToUse.length, hidden: field('disable-model-invocation') === 'true', hooks: lines.some((l) => l.startsWith('hooks:')), words };
 }

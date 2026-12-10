@@ -52,7 +52,7 @@ export async function codexSkillsOnDisk(places: CodexPlaces): Promise<SkillSetup
       const isOff = off.files.has(file) || off.names.has(name);
       const st = await stat(file).catch(() => undefined);
       const added = st && (st.birthtimeMs || st.mtimeMs);
-      found.set(file, { runtime: 'codex', name, from: source.from, ...(source.where ? { where: source.where } : {}), file, ...(isOff ? { off: true as const } : {}), chars: isOff ? 0 : codexSkillChars(name, head.description, file), ...(added ? { added } : {}) });
+      found.set(file, { runtime: 'codex', name, from: source.from, ...(source.where ? { where: source.where } : {}), file, description: head.words.description, ...(isOff ? { off: true as const } : {}), chars: isOff ? 0 : codexSkillChars(name, head.description, file), ...(added ? { added } : {}) });
     }
   }
   return [...found.values()];

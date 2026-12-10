@@ -1,0 +1,165 @@
+import { useState } from 'react';
+import type { ConnectionRow } from '@beluga/shared/capabilities.js';
+import { CLAUDE_AI_CONNECTORS_URL } from '@beluga/shared/mcp.js';
+import { Alert } from '../components/Alert.js';
+import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
+import { Button, Dot, IconButton } from '../components/ui.js';
+import { toast, useBeluga } from '../lib/beluga.js';
+import { useConnections } from '../lib/connections.js';
+import { MCP_FROM } from '../lib/mcp.js';
+import { openExternal } from '../lib/system.js';
+import { Row } from './settings-controls.js';
+import s from './settings.module.css';
+import x from './experimental.module.css';
+
+const STATUS: Readonly<Record<ConnectionRow['status'], { readonly words: string; readonly tone: 'ok' | 'warn' | 'error' | 'muted' }>> = {
+  off: { words: 'Turned off', tone: 'muted' },
+  starting: { words: 'Connecting…', tone: 'muted' },
+  connected: { words: 'Connected', tone: 'ok' },
+  ready: { words: 'Ready', tone: 'ok' },
+  'needs-auth': { words: 'Needs you to sign in', tone: 'warn' },
+  failed: { words: 'Couldn’t connect', tone: 'error' },
+};
+const AGENT = { claude: 'Claude', codex: 'Codex' } as const;
+
+/**
+ * Settings › Experimental › Your own connections: Beluga's own connection to each of your MCP
+ * servers, once, whichever agents have it (src/capabilities/own-connections.ts). Sign in, add an
+ * account, name it and remove it. The sign-ins can be removed with the experiment off too.
+ */
+export function ConnectionsSettings({ on }: { on: boolean }) {
+  const { client } = useBeluga();
+  const { view, failed, load } = useConnections(on);
+  const [removing, setRemoving] = useState(false);
+  const kept = view?.signIns ?? 0;
+  const act = (work: Promise<unknown>): void => void work.catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error')).finally(() => load());
+  const signIn = (row: ConnectionRow, account?: string): void =>
+    act(
+      client.api.capabilities.signIn({ id: row.id, ...(account ? { account } : {}) }).then(async (started) => {
+        if ('error' in started) toast(client, started.error, 'error');
+        else if ('url' in started) await openExternal(started.url);
+      }),
+    );
+
+  return (
+    <div className={x.rows} role="group" aria-label="Your servers">
+      {on ? (
+        <Row label="Your servers" detail="From your Claude and your Codex, each one once. Add or turn off a server in the agent that has it.">
+          <Button variant="quiet" icon="refresh" disabled={view?.busy ?? true} onClick={() => load(true)}>
+            {view?.busy ? 'Checking…' : 'Check Again'}
+          </Button>
+        </Row>
+      ) : null}
+      {on && !view?.on ? <div className={s.note}>{failed ? 'Beluga couldn’t list your servers. Close Settings and open it again.' : 'Looking at your servers…'}</div> : null}
+      {on && view?.on && view.rows.length === 0 ? <div className={s.note}>None yet. Add one in Claude Code (claude mcp add) or in Codex (codex mcp add).</div> : null}
+      {on && view?.on
+        ? view.rows.map((row) => (
+            <Server
+              key={row.account?.id ?? row.id}
+              row={row}
+              onSignIn={(account) => signIn(row, account)}
+              onCancel={() => act(client.api.capabilities.cancelSignIn({ id: row.id }))}
+              onRename={(name) => act(client.api.capabilities.renameAccount({ account: row.account!.id, name }))}
+              onRemove={() => act(client.api.capabilities.removeAccount({ account: row.account!.id }))}
+            />
+          ))
+        : null}
+      {kept > 0 ? (
+        <Row label="Beluga’s sign-ins" detail={`${kept} ${kept === 1 ? 'account' : 'accounts'} kept on this computer. Claude’s and Codex’s own sign-ins are separate and stay.`}>
+          <Button onClick={() => setRemoving(true)}>Remove All…</Button>
+        </Row>
+      ) : null}
+      {removing ? (
+        <Alert
+          title="Remove all of Beluga’s sign-ins?"
+          message="Beluga forgets each account and its tokens. To use one again, sign in again. Your agents’ own sign-ins stay."
+          tone="danger"
+          confirm={{ label: 'Remove All', destructive: true, onClick: () => (setRemoving(false), act(client.api.capabilities.removeSignIns())) }}
+          onCancel={() => setRemoving(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+interface ServerProps {
+  readonly row: ConnectionRow;
+  /** With an account: that one again. Without: a new one. */
+  readonly onSignIn: (account?: string) => void;
+  readonly onCancel: () => void;
+  readonly onRename: (name: string) => void;
+  readonly onRemove: () => void;
+}
+
+function Server({ row, onSignIn, onCancel, onRename, onRemove }: ServerProps) {
+  const [naming, setNaming] = useState<string>();
+  const { account } = row;
+  const status = STATUS[row.status];
+  const tools = row.tools !== undefined ? ` · ${row.tools} ${row.tools === 1 ? 'tool' : 'tools'}` : '';
+  const why = row.error ?? (row.signingIn ? undefined : row.signInError);
+  const rename = (): void => {
+    if (naming?.trim() && naming.trim() !== account?.name) onRename(naming.trim());
+    setNaming(undefined);
+  };
+  const menu: ActionItem[] = account
+    ? [
+        { label: 'Add Another Account…', icon: 'plus', onSelect: () => onSignIn() },
+        { label: 'Rename…', icon: 'pencil', onSelect: () => setNaming(account.name) },
+        { label: 'Remove Account', icon: 'trash', danger: true, separate: true, onSelect: onRemove },
+      ]
+    : [];
+  return (
+    <div role="group" aria-label={row.name}>
+      <Row
+        name
+        label={row.name}
+        detail={
+          <>
+            {sourceWords(row)}
+            {account ? (
+              <>
+                {' · '}
+                {naming === undefined ? (
+                  <span translate="no">{account.name}</span>
+                ) : (
+                  <input className={x.name} aria-label={`Name of ${account.name}`} value={naming} autoFocus maxLength={60} onChange={(e) => setNaming(e.target.value)} onBlur={rename} onKeyDown={(e) => (e.key === 'Enter' ? rename() : e.key === 'Escape' ? (e.stopPropagation(), setNaming(undefined)) : undefined)} />
+                )}
+              </>
+            ) : null}
+            {` · ${status.words}${tools}`}
+            {why ? <div className={x.why}>{why}</div> : null}
+          </>
+        }
+      >
+        {row.signingIn ? (
+          <>
+            <span>Waiting for Browser…</span>
+            <Button variant="quiet" onClick={onCancel}>
+              Cancel
+            </Button>
+          </>
+        ) : row.canSignIn && row.status === 'needs-auth' ? (
+          <Button onClick={() => onSignIn(account?.id)}>Sign In…</Button>
+        ) : row.status === 'needs-auth' && row.sources.some((from) => from.from === 'claude.ai') ? (
+          <Button variant="quiet" onClick={() => void openExternal(CLAUDE_AI_CONNECTORS_URL)}>
+            Open claude.ai
+          </Button>
+        ) : (
+          <Dot tone={status.tone} />
+        )}
+        {menu.length ? (
+          <ActionsDropdown items={menu}>
+            <IconButton icon="more" label={`More for ${row.name}`} />
+          </ActionsDropdown>
+        ) : null}
+      </Row>
+    </div>
+  );
+}
+
+/** "Claude and Codex · Yours, in every project": who has it, and where it's set. */
+function sourceWords(row: ConnectionRow): string {
+  const agents = [...new Set(row.sources.map((from) => AGENT[from.runtime]))].join(' and ');
+  const places = [...new Set(row.sources.map((from) => MCP_FROM[from.from](from.where)))].join(', ');
+  return `${agents} · ${places}`;
+}

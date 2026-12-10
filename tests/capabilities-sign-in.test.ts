@@ -1,0 +1,191 @@
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { decideTool } from '../src/agent/policy.js';
+import { mcpLinks } from '../src/capabilities/adapters/mcp-link.js';
+import { SIGN_IN_FILE, SignInFile } from '../src/capabilities/adapters/sign-in-file.js';
+import { ServerConnections } from '../src/capabilities/connections.js';
+import type { McpServer } from '../src/capabilities/domain/server.js';
+import { SignIns, type SignInTimes } from '../src/capabilities/sign-ins.js';
+import { belugaHome } from '../src/core/home.js';
+import { isNeverSent, isSecretPath } from '../src/core/shares.js';
+import { type OAuthFixture, oauthFixture } from './mcp-oauth-fixture.js';
+
+let f: OAuthFixture;
+let file: string;
+const closing: Array<() => unknown> = [];
+/** Everything a person, a log or a screen could have seen. */
+let seen: string[];
+
+beforeEach(async () => {
+  f = await oauthFixture();
+  file = path.join(mkdtempSync(path.join(os.tmpdir(), 'sign-ins-')), SIGN_IN_FILE);
+  seen = [];
+  for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void seen.push(args.map(String).join(' ')));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const close of closing.splice(0)) await close();
+  await f.close();
+});
+
+const server = (extra: Partial<McpServer> = {}): McpServer => ({ runtime: 'claude', name: 'web', label: 'Web', from: 'user', except: [], reach: { kind: 'http', url: f.url, headers: {} }, ...extra });
+const as = (signIns: SignIns, n: number): McpServer => {
+  const { id, name } = signIns.accounts(f.url)[n]!;
+  return server({ account: { id, name } });
+};
+function open(times: Partial<SignInTimes> = {}, now?: () => number): { signIns: SignIns; connections: ServerConnections } {
+  const signIns = new SignIns(new SignInFile(file), { times, ...(now ? { now } : {}) });
+  const connections = new ServerConnections(mcpLinks({ vars: () => process.env, home: os.tmpdir(), fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }), { times: { retryMs: 0 } });
+  closing.push(() => signIns.close(), () => connections.closeAll());
+  return { signIns, connections };
+}
+/** The page a sign-in gives, opened in a browser that follows it back. */
+async function signIn(signIns: SignIns, account?: string): Promise<boolean | undefined> {
+  const started = await signIns.start(server(), account);
+  seen.push(JSON.stringify(started));
+  if (!('url' in started)) return false;
+  const done = signIns.done(f.url);
+  seen.push(await (await fetch(started.url)).text());
+  return done;
+}
+const whoami = async (c: ServerConnections, s: McpServer): Promise<string> => String((await c.call(s, 'whoami', {})).content[0]?.text);
+
+describe('Beluga’s own sign-ins to MCP servers', () => {
+  it('signs in once: the server connects, also after Beluga starts again, and the file is yours alone', async () => {
+    const { signIns, connections } = open();
+    await expect(connections.tools(server())).rejects.toMatchObject({ problem: 'needs-auth' });
+    expect(await signIn(signIns)).toBe(true);
+    expect(signIns.accounts(f.url)).toEqual([{ id: expect.any(String), name: 'ann@example.com', expired: false }]);
+    expect(await whoami(connections, as(signIns, 0))).toBe('ann@example.com');
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    const later = open();
+    expect(await whoami(later.connections, as(later.signIns, 0))).toBe('ann@example.com');
+  });
+
+  it('keeps two accounts apart: each calls as itself, and removing one leaves the other', async () => {
+    const { signIns, connections } = open();
+    await signIn(signIns);
+    f.user = 'bob@example.com';
+    await signIn(signIns);
+    const [ann, bob] = [as(signIns, 0), as(signIns, 1)];
+    expect(await Promise.all([whoami(connections, ann), whoami(connections, bob)])).toEqual(['ann@example.com', 'bob@example.com']);
+    expect(signIns.rename(bob.account!.id, '  Work  ')).toBe(true);
+    expect(signIns.accounts(f.url).map((a) => a.name)).toEqual(['ann@example.com', 'Work']);
+    signIns.remove(bob.account!.id);
+    connections.reset(bob);
+    await expect(whoami(connections, bob)).rejects.toMatchObject({ problem: 'needs-auth' });
+    expect(await whoami(connections, ann)).toBe('ann@example.com');
+    // The same person again gets a name of its own.
+    f.user = 'ann@example.com';
+    await signIn(signIns);
+    expect(signIns.accounts(f.url).map((a) => a.name)).toEqual(['ann@example.com', 'ann@example.com 2']);
+  });
+
+  it('renews a token that ended, once for calls made together, and before its end', async () => {
+    let now = Date.now();
+    const { signIns, connections } = open({}, () => now);
+    await signIn(signIns);
+    const ann = as(signIns, 0);
+    await whoami(connections, ann);
+    f.endTokens();
+    expect(await Promise.all([whoami(connections, ann), whoami(connections, ann), whoami(connections, ann)])).toEqual(Array(3).fill('ann@example.com'));
+    expect(f.refreshes()).toBe(1);
+    now += 3_590_000;
+    expect(await whoami(connections, ann)).toBe('ann@example.com');
+    expect(f.refreshes()).toBe(2);
+  });
+
+  it('asks for a sign-in again when the server refuses a refresh, and keeps it when the server is only away', async () => {
+    const { signIns, connections } = open();
+    await signIn(signIns);
+    const ann = as(signIns, 0);
+    f.refresh = 'broken';
+    f.endTokens();
+    await expect(whoami(connections, ann)).rejects.toMatchObject({ problem: 'failed' });
+    expect(signIns.accounts(f.url)[0]!.expired).toBe(false);
+    f.refresh = 'refused';
+    await expect(whoami(connections, ann)).rejects.toMatchObject({ problem: 'needs-auth' });
+    expect(connections.state(ann).status).toBe('needs-auth');
+    expect(signIns.accounts(f.url)[0]).toMatchObject({ expired: true });
+    // Signed in again: the same account, not another one.
+    expect(await signIn(signIns, ann.account!.id)).toBe(true);
+    expect(signIns.accounts(f.url)).toEqual([{ ...ann.account, expired: false }]);
+    expect(await whoami(connections, ann)).toBe('ann@example.com');
+  });
+
+  it('stops when you cancel, or never come back', async () => {
+    const { signIns } = open();
+    await signIns.start(server());
+    const canceled = signIns.done(f.url);
+    signIns.cancel(f.url);
+    expect(await canceled).toBe(false);
+    expect([signIns.isWaiting(f.url), signIns.lastError(f.url)]).toEqual([false, undefined]);
+    const slow = open({ waitMs: 20 }).signIns;
+    await slow.start(server());
+    expect(await slow.done(f.url)).toBe(false);
+    expect(slow.lastError(f.url)).toContain('stopped waiting');
+    expect(slow.accounts(f.url)).toEqual([]);
+  });
+
+  it('comes back only to this computer, with the right state', async () => {
+    const { signIns } = open();
+    const listen = vi.spyOn(http.Server.prototype, 'listen');
+    const started = (await signIns.start(server())) as { url: string };
+    expect(listen.mock.calls.map((c) => c[1])).toEqual(['127.0.0.1']);
+    const done = signIns.done(f.url);
+    const back = new URL(new URL(started.url).searchParams.get('redirect_uri')!);
+    expect(back.hostname).toBe('127.0.0.1');
+    for (const state of ['', 'guess']) expect((await fetch(`${back.href}?code=stolen&state=${state}`)).status).toBe(400);
+    expect(signIns.isWaiting(f.url)).toBe(true);
+    // The real one still works.
+    await fetch(started.url);
+    expect(await done).toBe(true);
+  });
+
+  it('uses your own client id, and says plainly when a server needs one', async () => {
+    const { signIns } = open();
+    f.registers = false;
+    expect(await signIns.start(server())).toEqual({ error: expect.stringContaining('client id') });
+    expect(signIns.isWaiting(f.url)).toBe(false);
+    const own = server({ reach: { kind: 'http', url: f.url, headers: {}, oauth: { clientId: 'mine' } } });
+    const { url } = (await signIns.start(own)) as { url: string };
+    expect(new URL(url).searchParams.get('client_id')).toBe('mine');
+    expect(new URL(new URL(url).searchParams.get('redirect_uri')!).hostname).toBe('localhost');
+    expect(await signIns.start(server({ reach: { kind: 'http', url: 'http://example.com/mcp', headers: {} } }))).toEqual({ error: expect.stringContaining('https') });
+  });
+
+  it('shows no token or code in an error, an answer, a page, a state or a log', async () => {
+    const { signIns, connections } = open();
+    await signIn(signIns);
+    // The tokens it gave are the ones kept, so the check below looks for the right thing.
+    expect(f.given.filter((secret) => readFileSync(file, 'utf8').includes(secret))).toHaveLength(2);
+    const ann = as(signIns, 0);
+    const note = (): void => void seen.push(JSON.stringify([signIns.accounts(f.url), connections.state(ann), signIns.lastError(f.url)]));
+    note();
+    for (const how of ['ok', 'broken', 'refused'] as const) {
+      f.refresh = how;
+      f.endTokens();
+      await connections.call(ann, 'whoami', {}).then((a) => seen.push(JSON.stringify(a)), (err: Error) => seen.push(`${err.message} ${err.stack} ${JSON.stringify(err)} ${String(err.cause)}`));
+      note();
+    }
+    expect(f.given.length).toBeGreaterThan(4);
+    expect(f.given.filter((secret) => seen.some((text) => text.includes(secret)))).toEqual([]);
+  });
+
+  it('leaves Claude’s and Codex’s own sign-ins as they are, and no agent reads Beluga’s', async () => {
+    const theirs = ['.credentials.json', 'auth.json'].map((name) => path.join(path.dirname(file), name));
+    for (const t of theirs) writeFileSync(t, '{"token":"theirs"}');
+    const before = theirs.map((t) => [readFileSync(t, 'utf8'), statSync(t).mtimeMs]);
+    await signIn(open().signIns);
+    expect(theirs.map((t) => [readFileSync(t, 'utf8'), statSync(t).mtimeMs])).toEqual(before);
+
+    const at = path.join(belugaHome(), SIGN_IN_FILE);
+    expect([isSecretPath(at), isNeverSent(at)]).toEqual([true, true]);
+    const ctx = { cwd: os.tmpdir(), roots: [os.tmpdir()], autoEdit: true, dotenv: true };
+    expect(decideTool('Read', { file_path: at }, ctx)).toBe('deny');
+    expect(decideTool('Bash', { command: `cat ~/.beluga/${SIGN_IN_FILE}` }, ctx)).toBe('deny');
+  });
+});

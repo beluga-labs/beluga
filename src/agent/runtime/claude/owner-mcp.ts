@@ -40,22 +40,36 @@ export interface OwnerMcpEntry {
  */
 export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv = process.env, home = os.homedir()): OwnerMcpEntry[] {
   const configDir = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
-  const global = readJson(env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json'));
+  const global = globalSettings(env, home);
   const projects = asRecord(global?.projects) ?? {};
   const everywhere = new Map<string, OwnerMcpEntry>();
   for (const [name, config] of Object.entries(pluginServers(configDir, env))) everywhere.set(name, { name, config, from: 'plugin', plugin: name.split(':')[1] });
   for (const [name, config] of Object.entries(serversIn(global?.mcpServers, env))) everywhere.set(name, { name, config, from: 'user' });
   const out = new Map<string, OwnerMcpEntry>();
   for (const cwd of cwds) {
-    const local = [...new Set([cwd, mainCheckout(cwd)].filter((p): p is string => Boolean(p)).map((p) => path.resolve(p)))]
-      .map((p) => [p, asRecord(projects[p])] as const)
-      .filter((p): p is readonly [string, Record<string, unknown>] => Boolean(p[1]));
-    const offHere = new Set(local.flatMap(([, p]) => (Array.isArray(p.disabledMcpServers) ? p.disabledMcpServers.filter((n): n is string => typeof n === 'string') : [])));
+    const local = projectSettings(projects, cwd);
+    const offHere = new Set(local.flatMap(([, p]) => turnedOff(p)));
     for (const [name, entry] of everywhere) if (!offHere.has(name) && !out.has(name)) out.set(name, entry);
     for (const [project, p] of local) for (const [name, config] of Object.entries(serversIn(p.mcpServers, env))) if (!offHere.has(name)) out.set(name, { name, config, from: 'project', project });
   }
   return [...out.values()];
 }
+
+/** The names of the servers you turned off in this folder, claude.ai connectors too. */
+export function turnedOffServers(cwd: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string[] {
+  return projectSettings(asRecord(globalSettings(env, home)?.projects) ?? {}, cwd).flatMap(([, p]) => turnedOff(p));
+}
+
+const globalSettings = (env: NodeJS.ProcessEnv, home: string): Record<string, unknown> | undefined => readJson(env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json'));
+
+/** What ~/.claude.json holds for a folder and, in a worktree, for its main checkout. */
+function projectSettings(projects: Record<string, unknown>, cwd: string): Array<readonly [string, Record<string, unknown>]> {
+  return [...new Set([cwd, mainCheckout(cwd)].filter((p): p is string => Boolean(p)).map((p) => path.resolve(p)))]
+    .map((p) => [p, asRecord(projects[p])] as const)
+    .filter((p): p is readonly [string, Record<string, unknown>] => Boolean(p[1]));
+}
+
+const turnedOff = (p: Record<string, unknown>): string[] => (Array.isArray(p.disabledMcpServers) ? p.disabledMcpServers.filter((n): n is string => typeof n === 'string') : []);
 
 /** The MCP servers of the plugins you turned on, from where Claude Code installed them. */
 function pluginServers(configDir: string, env: NodeJS.ProcessEnv): Record<string, McpServerConfig> {
