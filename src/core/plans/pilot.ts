@@ -1489,6 +1489,17 @@ export class PlanPilot {
       }
       tasks = left;
     }
+    // A task branch deleted outside Beluga (its work merged by hand, or dropped): nothing of it to merge,
+    // so it never stops the milestone (git would say "not something we can merge" every time).
+    const goneBranches = new Set<string>();
+    if (git.gone && tasks.length) {
+      for (const project of new Set(tasks.map((t) => t.issue!.projectId))) {
+        const names = [...new Set(tasks.filter((t) => t.issue!.projectId === project).map((t) => t.issue!.branch!))];
+        for (const b of await git.gone(project, names).catch(() => [])) goneBranches.add(`${project}\0${b}`);
+      }
+    }
+    const gone = tasks.filter((t) => goneBranches.has(`${t.issue!.projectId}\0${t.issue!.branch!}`));
+    if (gone.length) tasks = tasks.filter((t) => !gone.includes(t));
     let res: CombineResult | undefined;
     if (tasks.length) {
       try {
@@ -1546,6 +1557,11 @@ export class PlanPilot {
     this.fixAsked.delete(key);
     this.stuckTried.delete(key);
     for (const t of tasks) this.deps.work.board.planMoved(t.issue!.id, 'in_plan', `merged into ${branch}: “${m.milestone.title}” passed`);
+    for (const t of gone) this.deps.work.board.planMoved(t.issue!.id, 'in_plan', `its branch ${t.issue!.branch} was gone when “${m.milestone.title}” passed: nothing of it to merge into ${branch}`);
+    if (gone.length) {
+      const names = [...new Set(gone.map((t) => t.issue!.branch!))];
+      this.deps.plans.note(planId, 'problem', `passed “${m.milestone.title}” without merging ${gone.map((t) => t.issue!.key).join(', ')}: ${names.join(', ')} ${names.length > 1 ? 'were' : 'was'} deleted outside Beluga. If ${names.length > 1 ? 'their' : 'its'} work isn’t in ${branch} yet, merge it there by hand.`, beluga);
+    }
     this.deps.plans.setMerging(planId, milestoneId, undefined);
     if (tasks.length) this.deps.plans.note(planId, 'passed', `merged ${tasks.map((t) => t.issue!.key).join(', ')} into ${branch}`, beluga);
     if (!merge.catchUp) this.passed(planId, milestoneId, merge.by);

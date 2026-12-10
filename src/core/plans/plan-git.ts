@@ -33,6 +33,8 @@ export interface PlanGit {
   mergeLocal(projectId: string, branch: string): Promise<MergeResult>;
   /** Of `branches`, those that are there and not in `into`: work a milestone would pass without. */
   notIn?(projectId: string, into: string, branches: readonly string[]): Promise<string[]>;
+  /** Of `branches`, those with no branch of that name here (deleted outside Beluga): nothing of them to merge. */
+  gone?(projectId: string, branches: readonly string[]): Promise<string[]>;
 }
 
 export function planGitOf(controller: WorkspaceController): PlanGit {
@@ -44,6 +46,12 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
       const at = root(projectId);
       const out: string[] = [];
       for (const b of branches) if ((await tryGit(at, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`])) && !(await isAncestor(at, b, into))) out.push(b);
+      return out;
+    },
+    gone: async (projectId, branches) => {
+      const at = root(projectId);
+      const out: string[] = [];
+      for (const b of branches) if (!(await tryGit(at, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]))) out.push(b);
       return out;
     },
     mergeInto: (projectId, into, branches) => m.mergeIntoPlan(projectId, into, branches),
