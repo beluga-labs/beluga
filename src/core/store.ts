@@ -245,6 +245,8 @@ export interface Approval {
   readonly kind: 'request' | 'tool' | 'secret' | 'chain';
   readonly title: string;
   readonly detail: string;
+  /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
+  readonly why?: string;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
@@ -254,7 +256,7 @@ export interface Approval {
   readonly peer?: string;
   /** The friend's request it's about (the gateway: the request sheet and notifications open it). */
   readonly task?: string;
-  /** Only Allow once / Decline: a friend's request for a secret (trust, rules and Always never cover it). */
+  /** Only Allow once / Decline: a friend's request for a secret, or your agent on a credential file (trust, rules and Always never cover it). */
   readonly once?: boolean;
   /** An external agent asks: its name, as NeedsYou shows who it's from. */
   readonly asker?: string;

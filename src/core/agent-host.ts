@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
-import { ALWAYS_ASK_YOU, WRITE_TOOLS, insideFolder, mentionsOnlyDotenv, writesCode } from '../agent/policy.js';
+import { ALWAYS_ASK_YOU, WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
+import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
 import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
 import { ChromeAccessBook } from './chrome-access.js';
@@ -1525,7 +1526,7 @@ export class AgentHost {
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void } = {}): Promise<ApprovalAnswer> {
     if (this.approvals.size >= MAX_PENDING_APPROVALS) return Promise.resolve('no');
     if (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON) return Promise.resolve('no');
     if (peer) this.approvalsBy.set(peer, (this.approvalsBy.get(peer) ?? 0) + 1);
@@ -1548,7 +1549,7 @@ export class AgentHost {
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 
@@ -2137,10 +2138,17 @@ export class AgentHost {
     const access = this.deps.dotenvAccess;
     const command = typeof input.command === 'string' ? input.command : undefined;
     const project = access?.project(cwd);
+    // A credential file itself (a key, a cloud login, a token file): Allow once or not, every time; no Always covers it.
+    const key = credentialFileOf(toolName, input, { cwd: cwd ?? process.cwd(), dotenv: true });
+    if (key) {
+      const ask = credentialFileAsk(key, WRITE_TOOLS[toolName] !== undefined, project);
+      return (await this.pose('secret', ask.title, key, external, channel, { once: true, why: ask.why })) !== 'no';
+    }
     // A command naming a credential store (keys, cloud logins, tokens): its own Always, apart from .env files'.
     if (command !== undefined && !mentionsOnlyDotenv(command)) {
       if (access?.allowed(cwd, 'keys')) return true;
-      const answer = await this.pose('secret', `Your agent wants to run a command that names a credential file${project ? ` in ${project}` : ''}`, command, external, channel, project ? { project } : {});
+      const ask = credentialCommandAsk(secretNameIn(command), project);
+      const answer = await this.pose('secret', ask.title, command, external, channel, { why: ask.why, ...(project ? { project } : {}) });
       if (answer === 'project' && project) access?.allow(cwd, 'project', 'keys');
       if (answer === 'always') access?.allow(cwd, 'everywhere', 'keys');
       return answer !== 'no';
@@ -2149,7 +2157,8 @@ export class AgentHost {
     const file = ['file_path', 'notebook_path', 'path'].map((k) => input[k]).find((v): v is string => typeof v === 'string');
     const verb = command ? 'run a command that reads' : READS_FILE.has(toolName) ? 'read' : 'change';
     const what = command ? 'a .env file' : path.basename(file ?? '.env');
-    const answer = await this.pose('secret', `Your agent wants to ${verb} ${what}${project ? ` in ${project}` : ''}`, command ?? file ?? '', external, channel, project ? { project } : {});
+    const ask = dotenvAsk(what, verb, project);
+    const answer = await this.pose('secret', ask.title, command ?? file ?? '', external, channel, { why: ask.why, ...(project ? { project } : {}) });
     if (answer === 'project' && project) access?.allow(cwd, 'project');
     if (answer === 'always') access?.allow(cwd, 'everywhere');
     return answer !== 'no';
