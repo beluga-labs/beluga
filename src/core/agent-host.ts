@@ -91,7 +91,7 @@ export interface AgentHostDeps {
   /** Stop the test runs a worktree's Claude started and left behind (see workspaces/test-procs.ts). */
   readonly stopTests?: (dir: string) => Promise<unknown>;
   /** A short worktree name for a task (a small model names it). */
-  readonly nameTask?: (prompt: string) => Promise<string>;
+  readonly nameTask?: (prompt: string, rule?: string) => Promise<string>;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
   /** Guests invited into one project only (not the whole room). */
@@ -589,7 +589,7 @@ export class AgentHost {
       const answer = await this.ask('request', `${requesterName}'s request wants to continue in a new worktree`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined moving to a new worktree. Stay read-only here and say so.';
     }
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p) => this.deps.nameTask?.(p) ?? Promise.resolve('worktree'), { task, after: finished });
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule) => this.deps.nameTask?.(p, rule) ?? Promise.resolve('worktree'), { task, after: finished });
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything here; tell the user briefly.";

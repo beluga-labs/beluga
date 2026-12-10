@@ -356,6 +356,8 @@ export interface Prefs {
   readonly branchPrefix: string;
   /** How pull request titles are written, for projects without a rule of their own (shared/naming.ts). */
   readonly prTitleRule?: string;
+  /** How a new worktree is named from its first message, for projects without a rule of their own. */
+  readonly worktreeNameRule?: string;
   /** Your naming rules per project (by project name), over the two above and the project's beluga.json. */
   readonly projectNaming?: Readonly<Record<string, NamingRules>>;
   readonly contextMeter: boolean;
@@ -865,7 +867,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'projectNaming', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 

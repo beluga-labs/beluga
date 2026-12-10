@@ -634,8 +634,8 @@ export interface AgentBackend {
   terminal?(input: AgentRunInput, sink: TerminalSink): Promise<TerminalLaunch>;
   /** Fetch current plan usage without running a turn, when supported. */
   refreshUsage?(): Promise<PlanUsage | undefined>;
-  /** A short worktree name for a task (a small model names it). */
-  nameTask?(prompt: string): Promise<string>;
+  /** A short worktree name for a task (a small model names it), following your rule for names when given. */
+  nameTask?(prompt: string, rule?: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */
   titlePlan?(goal: string): Promise<string | undefined>;
   /** A title from recent chat content. The call does not use the chat session. */
