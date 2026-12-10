@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { type FsEntry, MAX_DOWNLOAD_BYTES, MAX_FILE_BYTES, type ShareInfo } from '../protocol.js';
+import { windowsFileName } from '../shared/os-path.js';
 import { MAX_RANGE, type TextRange, textEnd } from '../shared/text-range.js';
 import { belugaEnv } from './beluga-env.js';
 import type { SecretKind } from './gateway/model.js';
@@ -39,7 +40,8 @@ export class ShareError extends Error {}
 
 const MAX_WATCHED = 200;
 
-const segmentsOf = (p: string): string[] => p.split(/[\\/]/).filter(Boolean).map((s) => s.toLowerCase());
+/** A path's names, lowercased and as Windows opens them (a trailing "." or a ":stream" is the same file there). */
+const segmentsOf = (p: string): string[] => p.split(/[\\/]/).filter(Boolean).map((s) => windowsFileName(s).toLowerCase());
 
 /** Your home folder: $HOME where it's set (tests set it), else the system's (Windows has no $HOME). */
 const userHome = (): string => process.env.HOME || os.homedir();
