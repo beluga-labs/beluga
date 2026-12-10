@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentInput, selectionBox, setAgentInput, terminalBlock } from '../packages/mac/src/lib/terminal-selection.js';
+import { PEEK_LINES, agentInput, cleanTerminalText, listenForSnippets, peekOf, putSnippet, selectionBox, setAgentInput, snippetLabel, snippetWords, takeSnippets, terminalBlock } from '../packages/mac/src/lib/terminal-selection.js';
 
 const screen = { box: { left: 100, top: 50, right: 900, bottom: 450 }, cols: 80, rows: 20, viewportY: 100 };
 
@@ -52,5 +52,66 @@ describe('agent terminal paste target', () => {
     setAgentInput('ws1', second);
     dropFirst();
     expect(agentInput('ws1')).toBe(second);
+  });
+});
+
+describe('terminal chips', () => {
+  it('say how many lines they hold', () => {
+    expect(snippetLabel('a')).toBe('Terminal · 1 line');
+    expect(snippetLabel('a\nb\nc')).toBe('Terminal · 3 lines');
+  });
+
+  it('go with the message as a code block, never cut', () => {
+    const long = 'x'.repeat(5000);
+    expect(snippetWords(`  ${long}`)).toBe(`From the terminal:\n\`\`\`\n  ${long}\n\`\`\``);
+  });
+
+  it('are tidied before they wait', () => {
+    expect(cleanTerminalText('\n  a  \r\nb   \n\n')).toBe('  a\nb');
+  });
+});
+
+describe('peekOf', () => {
+  it('shows a short text whole', () => {
+    expect(peekOf('a\nb')).toEqual({ shown: 'a\nb', moreLines: 0 });
+  });
+
+  it('cuts a long text and says how many lines it leaves out', () => {
+    const text = Array.from({ length: 1000 }, (_, i) => `line ${i}`).join('\n');
+    const peek = peekOf(text);
+    expect(peek.shown.split('\n')).toHaveLength(PEEK_LINES);
+    expect(peek.moreLines).toBe(1000 - PEEK_LINES);
+  });
+
+  it('cuts one huge line too', () => {
+    const peek = peekOf('y'.repeat(1_000_000));
+    expect(peek.shown.length).toBeLessThanOrEqual(20_000);
+    expect(peek.moreLines).toBe(1);
+  });
+});
+
+describe('snippets on their way to the box', () => {
+  it('wait until a box on screen takes them', () => {
+    putSnippet('\n  first  \n');
+    expect(takeSnippets(() => false)).toEqual([]);
+    expect(takeSnippets(() => true)).toEqual(['  first']);
+    expect(takeSnippets(() => true)).toEqual([]);
+  });
+
+  it('go to a listening box at once', () => {
+    const got: string[] = [];
+    const stop = listenForSnippets(() => {
+      const taken = takeSnippets(() => true);
+      got.push(...taken);
+      return taken.length > 0;
+    });
+    putSnippet('second');
+    stop();
+    expect(got).toEqual(['second']);
+  });
+
+  it('skip an empty selection', () => {
+    putSnippet('  \n ');
+    expect(takeSnippets(() => true)).toEqual([]);
   });
 });

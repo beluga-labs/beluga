@@ -1,18 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { blockInBox, quoteInBox } from '../chat/message-menu.js';
+import { quoteInBox } from '../chat/message-menu.js';
 import { useActions } from '../lib/actions.js';
 import { useMyAgentName } from '../lib/agent-words.js';
 import { useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { placeBar, skipsBar, worthABar, type Box, type Placement } from '../lib/selection-bar.js';
-import { TERM_SELECTION_EVENT, agentInput, terminalBlock, type TermSelection } from '../lib/terminal-selection.js';
+import { TERM_SELECTION_EVENT, agentInput, putSnippet, terminalBlock, type TermSelection } from '../lib/terminal-selection.js';
 import { Icon, type IconName } from './Icon.js';
 import s from './SelectionBar.module.css';
 
 /**
  * Select text anywhere you read (an answer, a file, a diff, the room) and a small bar pops up
  * beside it: Copy, Quote, Ask your agent. No right-click needed (BLG-917). One per window.
- * In a terminal it's Copy and Add to Chat, as a code block (BLG-1236).
+ * In a terminal it's Copy and Add to Chat, as a chip over the message box (BLG-1236).
  */
 
 interface Picked {
@@ -81,11 +81,10 @@ function useBarActions(): (source: Source) => readonly BarAction[] {
       // Terminal mode has no message box: the agent's own terminal takes it.
       const paste = view.kind === 'workspace' && !composerShown() ? agentInput(view.id) : undefined;
       if (!canQuote && !paste) return [copy];
+      // A chip over the message box (it shows the lines on hover); the box takes it once it's on screen.
       const add = (text: string): void => {
-        const block = terminalBlock(text);
-        if (paste) paste(block);
-        else if (composerShown()) blockInBox(ui, block);
-        else if (toChat()) setTimeout(() => blockInBox(ui, block), 60);
+        if (paste) paste(terminalBlock(text));
+        else if (composerShown() || toChat()) putSnippet(text);
       };
       return [copy, { label: 'Add to Chat', icon: 'chat', title: `Add the selection to your message to ${agent}`, run: add }];
     }
