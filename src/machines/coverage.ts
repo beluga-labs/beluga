@@ -389,6 +389,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'capabilities.renameAccount': 'drive',
   'capabilities.removeAccount': 'drive',
   'capabilities.removeSignIns': 'drive',
+  'capabilities.comparison': 'drive',
+  'capabilities.pickDecisionModel': 'drive',
   // ---- diagnostics
   'diagnostics.report': 'drive',
   // The window couldn't load a part of itself (#370): noted in that computer's black box.
@@ -774,6 +776,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'external.status': 'drive',
   'external.stopAgent': 'drive',
   'external.stopAll': 'drive',
+  'external.toolSearch': 'drive',
 };
 
 /** A method a screen driving a computer may not call (unknown names are left to the API, which refuses them). */

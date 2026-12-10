@@ -98,7 +98,7 @@ export const SECRET_IN_COMMAND = new RegExp(`${DOTENV_IN_COMMAND.source}|${CREDE
  * whole API). Only there: a project's .beluga holds reports and scratch, and worktrees live under
  * ~/.beluga/workspaces. In any case, as the Mac's file system ignores it. Not a fence: see docs/security.md.
  */
-const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(daemon|identity|env|devices|web-sessions|cli-grant|mcp-sign-ins)\.json(?![\w-])/i;
+const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(daemon|identity|env|devices|web-sessions|cli-grant|mcp-sign-ins|capability-asks)\.json(?![\w-])/i;
 
 const mentions = (re: RegExp, command: string): boolean => re.test(command) || re.test(command.replace(/['"\\]/g, ''));
 const mentionsCredential = (command: string): boolean => mentions(CREDENTIAL_IN_COMMAND, command) || mentions(BELUGA_FILE_IN_COMMAND, command);

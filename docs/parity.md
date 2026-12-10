@@ -324,6 +324,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `external.stopAgent` | The driven-by strip, Settings › External agents › Stop, and the phone's External agents |
 | `external.stopAll` | Settings › External agents › Stop All, and the phone's External agents |
 | `external.setPaused` | Settings › External agents › Pause All |
+| `external.toolSearch` | Settings › Experimental › Semantic tool search (its progress) |
 | `external.activity` | Settings › External agents › Activity, and the phone's External agents |
 | `voice.models` | Settings › Voice: the models on this Mac, here or coming |
 | `voice.prepare` | Settings › Voice › Get now |
@@ -595,6 +596,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `capabilities.renameAccount` | ✓ the same list › ••• › Rename… on an account |
 | `capabilities.removeAccount` | ✓ the same list › ••• › Remove Account: forgets it and its tokens, the others stay |
 | `capabilities.removeSignIns` | ✓ Settings › Experimental › Your own connections › Remove All…, with the experiment on or off |
+| `capabilities.comparison` | ✓ Settings › Experimental › Your own connections › How well a search would do: each ranking method with how often it put the used tool or skill first and in the first 5, its time per search and its calls; how far it is from the bar; the calls it missed and what stood above them; the servers whose calls can't be compared (Mac only) |
+| `capabilities.pickDecisionModel` | ✓ the same place › Local decision model: None, or a model of a local server on this computer |
 | `assistant.newChat` | ✓ Your Mac's tab strip › + (a new empty chat, open now); on the phone, New chat in Your Mac's chats list or ••• |
 | `assistant.openChat` | ✓ clicking one of Your Mac's tabs (or a notification from one of its chats); kept across restarts, and the phone's Ask your Mac follows it |
 | `assistant.deleteChat` | ✓ a tab's × › Delete Chat (asks first; its run stops, its messages, folder and agent transcript go for good, no archive; the last one leaves a fresh chat); on the phone, long-press in Your Mac's chats list or ••• › Delete this chat |

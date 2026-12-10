@@ -4,7 +4,7 @@
  * that explains each one). Browser-safe: data only.
  */
 
-export const EXPERIMENTS = ['previews', 'capabilities'] as const;
+export const EXPERIMENTS = ['previews', 'capabilities', 'toolSearch'] as const;
 export type Experiment = (typeof EXPERIMENTS)[number];
 
 /** Experiments that are on by default: the switch stays, as an off switch. */
@@ -44,15 +44,29 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
   capabilities: {
     id: 'capabilities',
     title: 'Your own connections',
-    summary: 'Beluga connects to your MCP servers itself, and keeps one list of them for all your agents.',
+    summary: 'Beluga connects to your MCP servers itself, keeps one list of them for all your agents, and measures how well a search of that list would do.',
     changes: [
       'Each server of your Claude and your Codex shows once below, with how it is and how many tools it has.',
       'You can sign in to a server from here, with more than one account. Each account is an entry of its own.',
       'Your agents work as before for now: they keep their own servers and their own sign-ins, and Beluga never changes those.',
       'A server you turned off, or a tool you excluded, in Claude or Codex stays out here too.',
+      'When an agent of yours used a tool or a skill, Beluga looks for it with each search method afterwards and shows below how often it was found. Your agents never see the results and never wait for them.',
     ],
-    keywords: 'mcp server connection account sign in oauth tools skills capability search',
-    cost: 'Beluga itself downloads nothing for this, but a server you set up with a command such as npx may download its own program when it starts. A server on this computer runs while it’s used and stops 5 minutes after. Your claude.ai connectors need a Claude Code session with no chat in it (about 250 MB of memory), which closes after a minute. Your sign-ins are kept in one file only you can read (~/.beluga/mcp-sign-ins.json). Turning this off closes every connection and keeps the sign-ins until you remove them.',
+    keywords: 'compare ranking bm25 semantic decision model mcp server connection account sign in oauth tools skills capability search',
+    cost: 'Turning it on downloads the same search files as “Semantic tool search” (about 139 MB, once, each checked against a fingerprint built into Beluga) into ~/.beluga/tool-search. Reading your tools the first time takes some minutes of CPU in the background. A server you set up with a command such as npx may download its own program when it starts. A server on this computer runs while it’s used and stops 5 minutes after. Your claude.ai connectors need a Claude Code session with no chat in it (about 250 MB of memory), which closes after a minute. Your sign-ins are kept in one file only you can read (~/.beluga/mcp-sign-ins.json). To measure the search, Beluga keeps your messages that led to a tool or a skill for 30 days in another one (~/.beluga/capability-asks.json), with secrets taken out. All of it stays on this computer. Turning this off closes every connection and deletes the messages, the results and the search files (unless “Semantic tool search” uses them too). It keeps the sign-ins until you remove them.',
+  },
+  toolSearch: {
+    id: 'toolSearch',
+    title: 'Semantic tool search',
+    summary: 'Agents outside Beluga find its tools by what they mean, not only by the words they share: “get rid of that watcher” finds the tool that removes a sentinel.',
+    changes: [
+      'beluga_find, the search that agents outside Beluga use to reach most of its tools, ranks them with a small embedding model (bge-small) instead of only matching words. It helps most with agents that search in their own words, such as local models.',
+      'Beluga’s own agents don’t change: they get their tools from their harness.',
+      'Until it’s ready, and if anything fails, beluga_find keeps its built-in search and says why once.',
+      'An agent can’t turn this on by itself: a change of settings asks you first.',
+    ],
+    keywords: 'tool search semantic embeddings beluga_find external agents mcp ratel local model ollama',
+    cost: 'Turning it on downloads about 5 MB of packages (Ratel’s SDK, from npm) and a 134 MB model (from Hugging Face), each checked against a fingerprint built into Beluga, into ~/.beluga/tool-search. Getting ready then takes a minute or two of CPU once; later starts take about a second. Searches run on this computer, and nothing about them leaves it. Turning it off deletes the folder, unless “Your own connections” is on and uses it too.',
   },
 };
 
@@ -63,6 +77,11 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
 export function experimentOn(enabled: readonly string[] | undefined, id: Experiment): boolean {
   if (DEFAULT_ON.includes(id)) return !enabled?.includes(offMark(id));
   return Boolean(enabled?.includes(id));
+}
+
+/** Whether an experiment that ranks by meaning is on: they share one download, which goes when none is. */
+export function ranksByMeaning(enabled: readonly string[] | undefined): boolean {
+  return experimentOn(enabled, 'toolSearch') || experimentOn(enabled, 'capabilities');
 }
 
 /** A live check of one experiment, for the daemon to hand to the code it gates (reads the prefs at each call). */

@@ -425,6 +425,8 @@ export interface Prefs {
   readonly codexArgs: readonly string[];
   /** The currency every earnings total is shown in (lowercase ISO code; undefined: the one most was earned in). */
   readonly earningsCurrency?: string;
+  /** The local model the capability search compares itself with ("<endpoint id>/<model>"). */
+  readonly decisionModel?: string;
 }
 
 export interface Transfer {
@@ -867,7 +869,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency', 'decisionModel']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 

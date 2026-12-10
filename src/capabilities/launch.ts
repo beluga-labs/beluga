@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { claudeHome, codexHome } from '../core/claude-code/launch.js';
@@ -6,6 +6,7 @@ import { belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
 import type { Store } from '../core/store.js';
 import type { CapabilityReport, ReportDays } from '../shared/capabilities.js';
+import type { ComparisonView } from '../shared/capability-compare.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { Project } from '../workspaces/types.js';
 import { claudeServers } from './adapters/claude-servers.js';
@@ -19,19 +20,29 @@ import { ownerSources } from './adapters/owner-sources.js';
 import { SIGN_IN_FILE, SignInFile } from './adapters/sign-in-file.js';
 import { claudeSkills } from './adapters/skill-files.js';
 import { UseFile } from './adapters/use-file.js';
-import type { CatalogSources } from './catalog.js';
+import { ASK_FILE, AskFile } from './adapters/ask-file.js';
+import { belugaSuites } from './adapters/beluga-suites.js';
+import { PastAsks } from './adapters/past-asks.js';
+import type { CatalogSources, RunCatalog } from './catalog.js';
+import { SilentComparison } from './comparison.js';
 import { demoSkills, demoUses } from './demo.js';
+import { demoComparison } from './demo-comparison.js';
 import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
+import { addonFor, removeSemantic, semanticDir } from '../external/adapters/semantic-fetch.js';
+import { openIndex, semanticFeature, type SemanticFeature, type SemanticIndex } from '../external/adapters/semantic-search.js';
+import { decisionModelView, pickedDecisionModel } from './decision.js';
 import type { ServerSetup, SkillSetup } from './domain/setup.js';
 import { SkillBook } from './domain/skill-book.js';
 import { TranscriptImporter } from './importer.js';
 import { OwnConnections } from './own-connections.js';
+import type { DecisionModel } from './ports/decision-model.js';
 import type { RunUses } from './ports/run-uses.js';
 import type { OpenLink } from './ports/server-link.js';
+import { CapabilityRanker } from './ranker.js';
 import { CapabilityRecorder } from './recorder.js';
 import { CapabilityReporter } from './reporter.js';
 import { SignIns } from './sign-ins.js';
-import { experimentOn } from '../shared/experiments.js';
+import { experimentOn, ranksByMeaning } from '../shared/experiments.js';
 
 /** Which capabilities your agents use, kept and reported on this computer by the daemon, and Beluga's own connections to your servers. */
 
@@ -39,6 +50,8 @@ interface Capabilities {
   readonly recorder: RunUses;
   readonly report: (days: ReportDays, fresh?: boolean) => CapabilityReport;
   readonly own: OwnConnections;
+  readonly comparison: SilentComparison;
+  readonly meaning: () => ComparisonView['meaning'];
 }
 const running = new WeakMap<object, Capabilities>();
 
@@ -62,8 +75,16 @@ export function ownConnectionsOf(session: object): OwnConnections {
   return here.own;
 }
 
+/** How well the search would have found what your agents used (Settings › Experimental). */
+export function comparisonViewOf(session: Host['session'] & object): ComparisonView {
+  const here = running.get(session);
+  if (!here) throw new Error('The comparison lives in the Beluga desktop app (its daemon).');
+  const on = experimentOn(session.store.getState().prefs.experiments, 'capabilities');
+  return { on, busy: on && here.comparison.busy, ...here.comparison.view(), meaning: here.meaning(), decision: decisionModelView(session) };
+}
+
 interface Host {
-  readonly session: Pick<Session, 'backend' | 'env'>;
+  readonly session: Pick<Session, 'backend' | 'env' | 'toast' | 'local' | 'store' | 'setPrefs'>;
   readonly store: Store;
   readonly demo: boolean;
 }
@@ -121,20 +142,48 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
     list: async () => (await host.session.backend?.mcpConnectors?.()) ?? [],
     call: (server, tool, args) => host.session.backend?.mcpConnectorCall?.(server, tool, args) ?? Promise.reject(new Error('Claude Code isn’t running here.')),
   })));
+  const decision = pickedDecisionModel(host.session);
+  const { feature, ranker } = meaning(host, decision, () => comparison.soon());
+  const past = new PastAsks({ claudeHome: claudeHome(), codexHome: codexHome(), servers, projectOf, yours: (call) => log.get(call) !== undefined });
+  const comparison: SilentComparison = new SilentComparison({
+    on: capabilitiesOn(host),
+    log: new AskFile({ file: kept(ASK_FILE) }),
+    ranker,
+    decision: () => decision()?.id,
+    catalog: (project) => settledCatalog(own, project),
+    past: {
+      // The record of used capabilities says which past calls are yours: it's read first.
+      read: async (keep, goOn) => {
+        await importer.run();
+        if (goOn()) await past.read(keep, goOn);
+      },
+      forget: () => past.forget(),
+    },
+  });
+  const follow = (): void => {
+    feature.follow();
+    comparison.follow();
+  };
+  follow();
+  const unfollow = host.store.subscribe(follow);
   running.set(host.session, {
     own,
-    recorder: new CapabilityRecorder({ log, servers, skills, projectOf }),
+    comparison,
+    meaning: () => (addonFor() ? feature.status() : { state: 'unsupported' }),
+    recorder: new CapabilityRecorder({ log, servers, skills, projectOf, comparison }),
     report: (days, fresh) => {
       // Opened before the first import began: it begins now.
       if (importer.importing) void importer.run();
       return reporter.report(days, fresh);
     },
   });
-  const timers = [setTimeout(() => void importer.run(), IMPORT_AFTER_MS), setInterval(() => void importer.run(), IMPORT_EVERY_MS)];
+  const timers = [setTimeout(() => void importer.run(), IMPORT_AFTER_MS), setInterval(() => void importer.run().then(() => comparison.run()), IMPORT_EVERY_MS)];
   for (const t of timers) t.unref();
   return () => {
     for (const t of timers) clearTimeout(t);
+    unfollow();
     importer.stop();
+    comparison.close();
     own.close();
     running.delete(host.session);
     log.flush();
@@ -162,8 +211,13 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
     skills: async () => [],
     accounts: (url) => signIns.accounts(url),
   }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
-  running.set(host.session, { own, recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
+  const comparison = demoComparison({ on: capabilitiesOn(host), catalog: () => settledCatalog(own, undefined), decision: pickedDecisionModel(host.session) });
+  comparison.follow();
+  const unfollow = host.store.subscribe(() => comparison.follow());
+  running.set(host.session, { own, comparison, meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
   return () => {
+    unfollow();
+    comparison.close();
     own.close();
     running.delete(host.session);
   };
@@ -171,13 +225,53 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
 
 function ownConnections(host: Host, signIns: SignIns, sources: CatalogSources, open: OpenLink): OwnConnections {
   return new OwnConnections({
-    on: () => experimentOn(host.store.getState().prefs.experiments, 'capabilities'),
+    on: capabilitiesOn(host),
     watch: (listener) => host.store.subscribe(listener),
     folders: () => host.store.getState().projects.filter((p) => p.root).map((p) => p.root),
     signIns,
     sources,
     open,
   });
+}
+
+const capabilitiesOn = (host: Host) => (): boolean => experimentOn(host.store.getState().prefs.experiments, 'capabilities');
+
+/** The catalog of a project once none of its servers still starts, so each method ranks the whole of it. Only for work that has time. */
+async function settledCatalog(own: OwnConnections, project: string | undefined): Promise<RunCatalog | undefined> {
+  const suites = belugaSuites();
+  let catalog: RunCatalog | undefined;
+  for (let tries = 0; tries < SETTLE_TRIES; tries++) {
+    catalog = await own.catalog?.forRun({ requester: 'you', self: 'you', ...(project ? { folder: project } : {}) }, suites);
+    if (!catalog?.starting) break;
+  }
+  return catalog;
+}
+const SETTLE_TRIES = 6;
+
+/** Ranking by meaning for your own runs: Ratel gets ready once the experiment is on, and its files go when nothing uses them. */
+function meaning(host: Host, decision: () => DecisionModel | undefined, onReady: () => void): { readonly feature: SemanticFeature<SemanticIndex>; readonly ranker: CapabilityRanker } {
+  const enabled = (): readonly string[] | undefined => host.store.getState().prefs.experiments;
+  const on = capabilitiesOn(host);
+  const feature = semanticFeature<SemanticIndex>({
+    // No build for this computer (Windows on Arm, Linux with musl): BM25 is the one method.
+    on: () => on() && addonFor() !== undefined,
+    toast: (text, level) => host.session.toast(text, level),
+    open: (onProgress) => openIndex({ onProgress }),
+    onChange: ({ state }) => {
+      if (state === 'ready') onReady();
+    },
+    fetched: () => existsSync(semanticDir()),
+    remove: async () => {
+      if (!ranksByMeaning(enabled())) await removeSemantic();
+    },
+    says: {
+      preparing: 'Getting the search of your tools ready: a one-time download of about 139 MB.',
+      ready: 'The search of your tools by meaning is ready.',
+      failed: (error) => `The search of your tools by meaning could not get ready (${error}). The built-in search is used instead.`,
+    },
+  });
+  const ranker = new CapabilityRanker({ semantic: feature.engine, decision, failed: (error) => host.session.toast(`The search of your tools by meaning failed (${error}). The built-in search is used instead.`, 'warn') });
+  return { feature, ranker };
 }
 
 /** A claude.ai connector goes through Claude Code, everything else straight to the server. */

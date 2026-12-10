@@ -18,4 +18,9 @@ export const CAPABILITIES_API = {
   'capabilities.removeAccount': { args: z.tuple([z.object({ account: Id }).strict()]) },
   // Forget every one, with the experiment on or off.
   'capabilities.removeSignIns': { args: z.tuple([]) },
+  // ---- The silent comparison (src/capabilities/comparison.ts)
+  // How well each ranking method would have found what your agents used, and the local models it can also compare → ComparisonView.
+  'capabilities.comparison': { args: z.tuple([]) },
+  // Compare with this local model too ("<endpoint>/<model>", tried once first), or with none (null) → {error?}.
+  'capabilities.pickDecisionModel': { args: z.tuple([z.object({ model: z.string().min(3).max(64).nullable() }).strict()]) },
 } as const;
