@@ -129,6 +129,11 @@ export interface AgentRunInput {
    * Without it (a friend's request, a task from outside) .env files are refused like every secret.
    */
   readonly canUseSecret?: (toolName: string, input: Record<string, unknown>) => Promise<boolean>;
+  /**
+   * Your own run: the long pastes Beluga kept for its messages (policy.ts PolicyContext.pastes). The host
+   * adds to it as your follow-ups join the run, so the policy reads it live.
+   */
+  readonly pastes?: ReadonlySet<string>;
   /** Ask the person who made the request: Claude's questions, or a plan to approve. */
   readonly askUser?: (question: ClaudeQuestion) => Promise<ClaudeAnswer>;
   /** Plan first (read-only investigation, then a plan to approve) instead of acting right away. */
