@@ -919,7 +919,7 @@ function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<Co
 
 /** The branch's state, the Mac toolbar's own (core/branch-state.ts), in words. */
 function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined {
-  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), ship: state.prefs.shipButton });
+  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), ship: state.prefs.shipButton, done: state.prefs.doneButton });
   if (!b) return undefined;
   const url = state.prs[ws.id]?.url;
   // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".

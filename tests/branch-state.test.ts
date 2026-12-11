@@ -134,6 +134,15 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr() }, conflicts: {} }, w, { ship: 'merge_push' })!.steps[0]?.id).toBe('merge_pr');
   });
 
+  it('the pin for a finished worktree picks Archive, Delete or Continue After Merge; Update main still leads when needed', () => {
+    const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
+    const ids = (done: 'archive' | 'delete' | 'continue_after_merge', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { done })!.steps.map((x) => x.id);
+    expect(ids('archive')).toEqual(['archive', 'continue_after_merge', 'delete']);
+    expect(ids('delete')).toEqual(['delete', 'archive', 'continue_after_merge']);
+    expect(ids('continue_after_merge')[0]).toBe('continue_after_merge');
+    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('update_main');
+  });
+
   it('merged on GitHub and main here is behind: Update main leads, Archive next', () => {
     const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
     const b = atSync(w, sync({ behind: 2 }))!;

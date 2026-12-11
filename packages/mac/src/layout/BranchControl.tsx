@@ -1,5 +1,5 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
-import type { BranchState, BranchStep, BranchTone } from '@beluga/core/branch-state.js';
+import { useRef, useState } from 'react';
+import type { BranchState, BranchStep, BranchTone, DoneButton, ShipButton } from '@beluga/core/branch-state.js';
 import type { MergeMethod } from '@beluga/workspaces/pr.js';
 import { lastMethod, rememberMethod } from '../dialogs/native/PullRequestSheet.js';
 import { Icon, type IconName } from '../components/Icon.js';
@@ -11,7 +11,8 @@ import { updateWords } from '@beluga/shared/update-words.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { showGitTrouble } from '../lib/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
-import { SHIP_BUTTON_CHOICES, isShipButton } from '../lib/ship-button.js';
+import { isDoneButton, isShipButton } from '../lib/ship-button.js';
+import { useMorphButton } from '../lib/morph-button.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
 import s from './BranchControl.module.css';
 
@@ -35,50 +36,28 @@ export const shortLabel = (step: BranchStep): string => STEP_SHORT[step.id] ?? s
  */
 export const pillHidden = (branch: BranchState, fold: BranchFold): boolean => fold !== 'none' && !branch.pr && Boolean(branch.steps[0]) && (branch.tone === 'muted' || branch.tone === 'info');
 
-/** Where each way to ship sits in the menu, whichever leads: Create PR's ways, then the merges. */
-const SHIP_ORDER: ReadonlyArray<BranchStep['id']> = ['pr', 'pr_claude', 'pr_draft', 'pr_original', 'merge', 'merge_push'];
+/**
+ * The steps you can pin as the main button (BLG-1260), each group with its setting and the order
+ * its steps keep in the menu whichever is pinned: the ways to ship (Create PR's ways, then the
+ * merges), and what to do with a finished worktree.
+ */
+interface PinGroup {
+  readonly pins: ReadonlyArray<BranchStep['id']>;
+  readonly order: ReadonlyArray<BranchStep['id']>;
+  readonly pref: (id: string) => Partial<{ shipButton: ShipButton; doneButton: DoneButton }> | undefined;
+}
+const PIN_GROUPS: readonly PinGroup[] = [
+  { pins: ['pr', 'merge', 'merge_push'], order: ['pr', 'pr_claude', 'pr_draft', 'pr_original', 'merge', 'merge_push'], pref: (id) => (isShipButton(id) ? { shipButton: id } : undefined) },
+  { pins: ['archive', 'continue_after_merge', 'delete'], order: ['archive', 'continue_after_merge', 'delete'], pref: (id) => (isDoneButton(id) ? { doneButton: id } : undefined) },
+];
 
-/** The steps in their usual order: the pinned one back in its place among the others (BLG-1260). */
-export function inPlace(steps: readonly BranchStep[]): readonly BranchStep[] {
-  const rank = (id: BranchStep['id']): number => SHIP_ORDER.indexOf(id);
-  const ship = steps.filter((x) => rank(x.id) >= 0).sort((a, b) => rank(a.id) - rank(b.id));
+/** The steps in their usual order: the pinned one back in its place among the others. */
+export function inPlace(steps: readonly BranchStep[], order: ReadonlyArray<BranchStep['id']>): readonly BranchStep[] {
+  const rank = (id: BranchStep['id']): number => order.indexOf(id);
+  const group = steps.filter((x) => rank(x.id) >= 0).sort((a, b) => rank(a.id) - rank(b.id));
   const others = steps.filter((x) => rank(x.id) < 0);
   // The merge without GitHub sits after a Commit… that leads, as it did.
-  return steps[0] && rank(steps[0].id) < 0 ? [...others.slice(0, 1), ...ship, ...others.slice(1)] : [...ship, ...others];
-}
-
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-
-/**
- * When `key` changes within `scope` (the same worktree), the element eases from the width it had to its new one (the Web Animations
- * API, so nothing re-renders meanwhile).
- * Its words (`[data-swap]`) slide up into place meanwhile. With Reduce Motion, it just changes.
- */
-function useSmoothWidth(ref: RefObject<HTMLElement | null>, key: string | undefined, scope: string): void {
-  const width = useRef<number | undefined>(undefined);
-  const shown = useRef({ key, scope });
-  // Only a change in place: another worktree's button just shows.
-  const changed = shown.current.scope === scope && shown.current.key !== key;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const from = width.current;
-    shown.current = { key, scope };
-    if (!el) return;
-    const to = el.getBoundingClientRect().width;
-    width.current = to;
-    if (!changed || from === undefined || Math.abs(from - to) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // Clipped and left-aligned while it moves: its icon stays put, and longer words don't spill out.
-    el.style.overflow = 'hidden';
-    el.style.justifyContent = 'flex-start';
-    el.querySelector('[data-swap]')?.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: EASE_OUT });
-    const run = el.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 280, easing: EASE_OUT });
-    const done = (): void => {
-      el.style.removeProperty('overflow');
-      el.style.removeProperty('justify-content');
-    };
-    run.onfinish = done;
-    run.oncancel = done;
-  });
+  return steps[0] && rank(steps[0].id) < 0 ? [...others.slice(0, 1), ...group, ...others.slice(1)] : [...group, ...others];
 }
 
 interface BranchProps {
@@ -130,9 +109,9 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
   const busy = useWsBusy(wsId);
   const [main, ...rest] = branch.steps;
-  // A new main step (one just pinned): the button eases to its new width, and its words slide in.
+  // A new main step (one just pinned): the button becomes it in one motion (lib/morph-button.ts).
   const button = useRef<HTMLButtonElement>(null);
-  useSmoothWidth(button, main?.id, wsId);
+  useMorphButton(button, main?.id, wsId);
 
   const merge = (how: MergeMethod, mode?: 'auto' | 'admin'): void => {
     setMethod(how);
@@ -207,15 +186,18 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
 
   // Squash, merge commit or rebase: picking one merges that way (and is remembered).
   const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, onSelect: () => void merge(m.method) })) : [];
-  // Work with no PR yet: the ways to ship carry a pin, and the pinned one is the main button (BLG-1260).
-  // Settings › Workspaces has the same choice. The main way stays listed too, where it always sits,
-  // so pinning another doesn't move the rows under your pointer.
-  const shipIds = new Set<string>(branch.steps.map((x) => x.id));
-  const pinnable = new Set<string>(branch.pr ? [] : SHIP_BUTTON_CHOICES.filter((c) => shipIds.has(c.value)).map((c) => c.value));
-  const pinning = pinnable.size > 1 && main !== undefined && pinnable.has(main.id);
-  const listed = pinning ? inPlace(branch.steps) : rest;
-  const pinOf = (step: BranchStep): ActionItem['pin'] =>
-    pinning && pinnable.has(step.id) ? { on: step.id === main?.id, label: 'Make this the main button', onLabel: 'This is the main button', onPin: () => (isShipButton(step.id) ? void api.session.setPrefs({ shipButton: step.id }) : undefined) } : undefined;
+  // The main step's group (the ways to ship, or a finished worktree's) carries pins: the pinned one is
+  // the main button (BLG-1260), as in Settings › Workspaces. The main step stays listed too, where it
+  // always sits, so pinning another doesn't move the rows under your pointer.
+  const present = new Set<string>(branch.steps.map((x) => x.id));
+  const group = main && !(branch.pr && branch.pr.state === 'OPEN') ? PIN_GROUPS.find((g) => g.pins.includes(main.id)) : undefined;
+  const pinnable = new Set<string>(group ? group.pins.filter((id) => present.has(id)) : []);
+  const pinning = group !== undefined && pinnable.size > 1;
+  const listed = pinning ? inPlace(branch.steps, group.order) : rest;
+  const pinOf = (step: BranchStep): ActionItem['pin'] => {
+    const pref = pinning && pinnable.has(step.id) ? group.pref(step.id) : undefined;
+    return pref ? { on: step.id === main?.id, label: 'Make this the main button', onLabel: 'This is the main button', onPin: () => void api.session.setPrefs(pref) } : undefined;
+  };
   const items: ActionItem[] = [
     ...methods,
     ...listed.map((step, i) => {
@@ -231,7 +213,7 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
       <Tip label={`${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
         <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, branch.tone === 'error' && s.mainError, branch.tone === 'merged' && s.mainMerged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} onClick={() => run(main)}>
-          <span className={s.swap} data-swap>
+          <span className={s.swap}>
             {busy ? (fold === 'all' ? '…' : 'Working…') : fold === 'all' ? shortLabel(main) : labelOf(main)}
           </span>
         </Button>

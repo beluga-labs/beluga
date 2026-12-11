@@ -148,6 +148,7 @@ export const PrefsPatch = z
     fetchEvery: z.union([z.literal(0), z.number().int().min(FETCH_EVERY_MIN).max(FETCH_EVERY_MAX)]),
     prOnReview: bool,
     shipButton: z.enum(['pr', 'merge', 'merge_push']),
+    doneButton: z.enum(['archive', 'delete', 'continue_after_merge']),
     // Main fast-forwards on its own after a fetch finds new commits.
     autoUpdateMain: bool,
     // Minutes Autopilot waits for your answer; 0: until you answer (BLG-998).

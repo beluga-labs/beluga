@@ -224,6 +224,15 @@ const keepRow = (e: { stopPropagation: () => void; preventDefault: () => void })
 
 /** A row's pin: over its right end, taking no room until the row is hovered (or it's on). */
 function PinButton({ pin }: { pin: NonNullable<ActionItem['pin']> }) {
+  const icon = useRef<HTMLSpanElement>(null);
+  const was = useRef(pin.on);
+  // Just pinned: the pin pops in place (a quick turn and overshoot), so you see it took.
+  useLayoutEffect(() => {
+    const pinned = pin.on && !was.current;
+    was.current = pin.on;
+    if (!pinned || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    icon.current?.animate([{ transform: 'scale(0.55) rotate(-35deg)' }, { transform: 'scale(1.25) rotate(8deg)', offset: 0.6 }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' });
+  }, [pin.on]);
   return (
     <Tip label={pin.on ? (pin.onLabel ?? pin.label) : pin.label}>
       <button
@@ -240,7 +249,9 @@ function PinButton({ pin }: { pin: NonNullable<ActionItem['pin']> }) {
           pin.onPin();
         }}
       >
-        <Icon name="pin" size={13} fill={pin.on ? 'currentColor' : 'none'} />
+        <span ref={icon} className={s.pinIcon}>
+          <Icon name="pin" size={13} fill={pin.on ? 'currentColor' : 'none'} />
+        </span>
       </button>
     </Tip>
   );

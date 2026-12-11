@@ -1,5 +1,5 @@
 import { baseName } from '@beluga/shared/os-path.js';
-import { SHIP_BUTTON_CHOICES, isShipButton } from '../lib/ship-button.js';
+import { DONE_BUTTON_CHOICES, SHIP_BUTTON_CHOICES, isDoneButton, isShipButton } from '../lib/ship-button.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
@@ -620,6 +620,23 @@ function PrTitleRow() {
 }
 
 /** The branch button's main step for work with no PR yet (BLG-1260). Also in its chevron's Main Button ▸. */
+/** The branch button once a worktree's work is merged (BLG-1260). Also a pin in its menu. */
+function DoneButtonRow() {
+  const api = useApi();
+  const done = useApp((st) => st.prefs.doneButton ?? 'archive');
+  const detail = DONE_BUTTON_CHOICES.find((c) => c.value === done)?.detail ?? '';
+  return (
+    <Row label="Button after merging" detail={`When a worktree’s work is merged. ${detail}`}>
+      <Select
+        label="Button after merging"
+        value={done}
+        onChange={(v) => (isDoneButton(v) ? void api.session.setPrefs({ doneButton: v }) : undefined)}
+        options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label }))}
+      />
+    </Row>
+  );
+}
+
 function ShipButtonRow() {
   const api = useApi();
   const ship = useApp((st) => st.prefs.shipButton ?? 'pr');
@@ -668,6 +685,7 @@ function Workspaces() {
         <PrTitleRow />
         <FetchEveryRow />
         <ShipButtonRow />
+        <DoneButtonRow />
         <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
           <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
         </Row>

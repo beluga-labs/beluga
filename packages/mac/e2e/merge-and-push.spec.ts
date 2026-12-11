@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
 import { pick } from './helpers.js';
@@ -102,33 +102,24 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
   await rowOf(/^Squash, Merge and Push/).hover();
   await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(SHOTS, '04-pin-hover-dark.png') });
-  // Slowed down ten times while frames are taken, for the GIF.
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Animation.enable');
-  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
-  const frames = path.join(SHOTS, 'frames');
-  mkdirSync(frames, { recursive: true });
-  const clip = { x: 700, y: 0, width: 980, height: 330 };
-  let n = 0;
-  const film = async (count: number): Promise<void> => {
-    for (let i = 0; i < count; i++) await page.screenshot({ path: path.join(frames, `${String(n++).padStart(3, '0')}.png`), clip });
-  };
-  await film(4);
+  // Filmed at real speed (Chrome's screencast), for the GIF.
+  const film = await filmOf(page, path.join(SHOTS, 'film-ship'));
+  await page.waitForTimeout(500);
   await pinOf(/^Squash, Merge and Push/).click();
-  await film(26);
+  await page.waitForTimeout(800);
   await expect(page.getByRole('menu')).toBeVisible();
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_push');
   await expect(pinOf(/^Squash, Merge and Push/)).toHaveAttribute('aria-pressed', 'true');
   await rowOf(/^Create PR(?! with)/).hover();
-  await film(4);
+  await page.waitForTimeout(400);
   await pinOf(/^Create PR(?! with)/).click();
-  await film(26);
+  await page.waitForTimeout(800);
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'pr');
   await rowOf(/^Squash, Merge and Push/).hover();
-  await pinOf(/^Squash, Merge and Push/).click();
-  await film(26);
-  await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
   await page.waitForTimeout(400);
+  await pinOf(/^Squash, Merge and Push/).click();
+  await page.waitForTimeout(900);
+  await film.stop();
   await page.screenshot({ path: path.join(SHOTS, '05-pinned-dark.png') });
   await page.keyboard.press('Escape');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_push');
@@ -154,4 +145,42 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
   expect(git(root, 'rev-parse', 'main').trim()).toBe(git(root, 'rev-parse', 'origin/main').trim());
   await lookAgain(page, 'webhook-retries');
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'archive', { timeout: 20_000 });
+
+  // 5. Once merged, Archive, Continue After Merge and Delete carry pins too.
+  await more.click();
+  await expect(pinOf(/^Archive Worktree/)).toHaveAttribute('aria-pressed', 'true');
+  await rowOf(/^Delete/).hover();
+  const filmDone = await filmOf(page, path.join(SHOTS, 'film-done'));
+  await page.waitForTimeout(400);
+  await pinOf(/^Delete/).click();
+  await page.waitForTimeout(800);
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'delete');
+  await rowOf(/^Archive Worktree/).hover();
+  await page.waitForTimeout(400);
+  await pinOf(/^Archive Worktree/).click();
+  await page.waitForTimeout(900);
+  await filmDone.stop();
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'archive');
+  await page.keyboard.press('Escape');
 });
+
+/** Chrome's own screencast of the page, frame by frame with its times: a real-speed film for a GIF (ffmpeg's concat list). */
+async function filmOf(page: Page, dir: string): Promise<{ stop: () => Promise<void> }> {
+  mkdirSync(dir, { recursive: true });
+  const cdp = await page.context().newCDPSession(page);
+  const frames: { file: string; at: number }[] = [];
+  cdp.on('Page.screencastFrame', (f) => {
+    const file = `${String(frames.length).padStart(4, '0')}.png`;
+    writeFileSync(path.join(dir, file), Buffer.from(f.data, 'base64'));
+    frames.push({ file, at: f.metadata.timestamp ?? Date.now() / 1000 });
+    void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
+  });
+  await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+  return {
+    stop: async () => {
+      await cdp.send('Page.stopScreencast');
+      const lines = frames.flatMap((f, i) => [`file '${f.file}'`, `duration ${Math.max(0.001, (frames[i + 1]?.at ?? f.at + 0.5) - f.at).toFixed(4)}`]);
+      writeFileSync(path.join(dir, 'frames.txt'), [...lines, `file '${frames.at(-1)?.file ?? ''}'`, ''].join('\n'));
+    },
+  };
+}

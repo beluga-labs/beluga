@@ -205,6 +205,8 @@ export const Settings = z.object({
   prOnReview: z.boolean().catch(false),
   /** The branch button's main step for work with no PR yet (core/branch-state.ts): Create PR, or a merge with no PR. */
   shipButton: z.enum(['pr', 'merge', 'merge_push']).catch('pr'),
+  /** The branch button's main step once a worktree's work is merged (or its PR closed): Archive, Delete or Continue After Merge. */
+  doneButton: z.enum(['archive', 'delete', 'continue_after_merge']).catch('archive'),
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */

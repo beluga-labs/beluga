@@ -96,10 +96,15 @@ export interface BranchOptions {
   readonly planned?: boolean;
   /** Your Main button setting: which step leads for work with no PR yet (when it can be done here). */
   readonly ship?: ShipButton;
+  /** Your pin for a finished worktree's button: which step leads once its work is merged. */
+  readonly done?: DoneButton;
 }
 
 /** The Main button setting's choices. */
 export type ShipButton = 'pr' | 'merge' | 'merge_push';
+
+/** The pinned button for a finished worktree (merged, or its PR closed). */
+export type DoneButton = 'archive' | 'delete' | 'continue_after_merge';
 
 /** `id` first, when it's there: the rest keep their order. */
 const lead = (steps: ReadonlyArray<BranchStep | false | undefined>, id: BranchStepId | undefined): ReadonlyArray<BranchStep | false | undefined> => {
@@ -250,7 +255,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
 
   const commit: BranchStep | false = changed > 0 && { id: 'commit', label: 'Commit…', hint: `Your agent commits the ${plural(changed, 'uncommitted change')} with a message`, claude: true };
   // Merged is done: putting it away leads; carrying on here (a new PR next) is the other way.
-  const archive: BranchStep = { id: 'archive', label: 'Archive Worktree', hint: 'It’s done: put it away (the branch and the conversation are kept)' };
+  const archive: BranchStep = { id: 'archive', label: 'Archive Worktree', hint: 'Puts it away. Its branch and chat are kept' };
   // Commits pushed nowhere go with the branch (BLG-617): its hint says so, and the phone's confirm leads with Archive.
   const unpushed = st?.unpushed ?? 0;
   const remove: BranchStep = {
@@ -259,7 +264,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     hint: unpushed ? `${plural(unpushed, 'commit')} on ${ws.branch} ${unpushed === 1 ? 'was' : 'were'} never pushed or merged into ${into}: deleting loses ${unpushed === 1 ? 'it' : 'them'} and the conversation. Archive keeps both.` : 'Remove the folder and its branch for good',
     danger: true,
   };
-  const finish: BranchStep[] = [archive, { id: 'continue_after_merge', label: 'Continue After Merge…', hint: `Keep working here instead: start ${ws.branch} again from the latest ${into}, keeping the conversation; the next change gets a new PR` }, remove];
+  const finish: BranchStep[] = [archive, { id: 'continue_after_merge', label: 'Continue After Merge…', hint: `Starts again from the latest ${into}, with the same chat` }, remove];
   const auto: BranchStep = { id: 'merge_auto', label: 'Merge When Ready', hint: `Beluga merges PR #${pr?.number} once its checks pass, and tells you if they fail` };
   const admin: BranchStep = { id: 'merge_admin', label: 'Merge Now, Skipping Checks', hint: 'Past its checks and reviews, and stops the checks still running (needs admin rights on the repository)', danger: true };
   const openPr: BranchStep | false = Boolean(pr) && { id: 'open_pr', label: `Open PR #${pr?.number}`, hint: 'Its checks, review and every way to merge' };
@@ -275,7 +280,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     if (original) return at('merged', 'Merged', 'merged', `PR #${pr.number} merged into ${originalName} on GitHub: Sync Fork on the project’s home brings it into your fork’s ${into}`, planned ? [] : finish);
     const update = planned ? undefined : updateMainStep(project?.sync, into);
     if (update) return at('merged', 'Merged on GitHub', 'merged', `PR #${pr.number} merged into ${into} on GitHub, and ${into} on ${THIS_COMPUTER} doesn’t have it yet: update it, or archive this worktree as it is`, [update, ...finish]);
-    return at('merged', 'Merged', 'merged', `PR #${pr.number} merged into ${into} on GitHub, so this worktree is done: archive it, or continue here with a new PR${changed ? ` (${plural(changed, 'change')} since)` : ''}`, planned ? [] : finish);
+    return at('merged', 'Merged', 'merged', `PR #${pr.number} merged into ${into} on GitHub, so this worktree is done: archive it, or continue here with a new PR${changed ? ` (${plural(changed, 'change')} since)` : ''}`, planned ? [] : lead(finish, opts.done));
   }
   // Continued after its PR merged: the commits already in the base are that PR's, so nothing new is here yet (not Merged again).
   if (ws.prDone !== undefined && st?.landed && !pr && !changed) {
@@ -307,7 +312,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     // Merged on GitHub (Merge into main, or a PR Beluga didn't see) and main here is behind: updating it leads.
     const update = planned ? undefined : updateMainStep(project?.sync, into);
     if (update) return at('merged', 'Merged on GitHub', 'merged', `Its commits are in ${project?.sync?.upstream ?? into}, and ${into} on ${THIS_COMPUTER} doesn’t have them yet: update it, or archive this worktree as it is`, [update, ...finish]);
-    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : finish);
+    return at('merged', 'Merged', 'merged', `Its commits are already in ${into}, so this worktree is done: archive it, or continue here`, planned ? [] : lead(finish, opts.done));
   }
 
   if (pr?.state === 'OPEN') {
@@ -432,7 +437,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
   const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Each change goes to ${into} on ${THIS_COMPUTER}. You push later` };
-  if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
+  if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : lead([archive, remove], opts.done));
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
   // Your Main button: Create PR (as it was), or one of the merges with no PR.
   const chosen: BranchStepId | undefined = opts.ship === 'merge' || opts.ship === 'merge_push' ? opts.ship : undefined;
