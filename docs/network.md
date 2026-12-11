@@ -227,7 +227,8 @@ ignored, so nobody takes on a friend's name. Agents find a friend by name or by 
 Being friends means sharing three numbers a day with each other, for Usage › Leaderboard: the
 characters you wrote to your agents, the pull requests merged, and your agents' working time (the
 run's whole time, tests and waits included). Beside them goes the tokens your agents spent a day
-(BLG-1257), shown as a race of its own that gives no points. Nothing else goes: no projects, prompts or agents.
+(BLG-1257): a race of its own, and points on a slow scale (12 a day for each 10× more tokens, from
+1 million), so someone spending billions doesn't drown the other numbers. Nothing else goes: no projects, prompts or agents.
 `src/core/leaderboard/` sends your last 400 days as a `stats` frame (`{ v: 1, at, days: { "2026-11-09":
 [chars, prs, agentMs] }, tokens: { "2026-11-09": 2400000 } }`, checked in `protocol.ts`; `tokens` is
 optional, and Macs before it drop it and take the rest) when a friend's link comes up and again when
