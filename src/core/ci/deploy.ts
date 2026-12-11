@@ -67,6 +67,60 @@ export interface Deploy {
   readonly total: number;
   /** The one job worth naming in one line: what failed, else what runs furthest along (a deploy first), else the last. */
   readonly headline?: string;
+  /**
+   * When it usually ends, from its workflows' last runs that passed (withEstimate): each run's start
+   * plus its workflow's usual time, the latest of them. With how long it usually takes from its
+   * first start, and how many past runs the fewest-known workflow had to go on.
+   */
+  readonly expectedAt?: number;
+  readonly typicalMs?: number;
+  readonly basedOn?: number;
+}
+
+/** How many past runs of a workflow its usual time comes from. */
+export const TYPICAL_RUNS = 10;
+
+/** A workflow's usual time and how many runs it comes from. */
+export interface Typical {
+  readonly ms: number;
+  readonly count: number;
+}
+
+/**
+ * A workflow's usual time, from its newest runs (newest first, as GitHub lists them): the median of
+ * at most `n` that passed (one slow run doesn't move it). Fewer than two: no guide, undefined.
+ */
+export function typicalDuration(runs: readonly GhRun[], n = TYPICAL_RUNS): Typical | undefined {
+  const took = runs
+    .filter((r) => r.status === 'completed' && r.conclusion === 'success' && r.updatedAt > r.startedAt)
+    .slice(0, n)
+    .map((r) => r.updatedAt - r.startedAt)
+    .sort((a, b) => a - b);
+  if (took.length < 2) return undefined;
+  const mid = took.length >> 1;
+  const ms = took.length % 2 ? took[mid]! : Math.round((took[mid - 1]! + took[mid]!) / 2);
+  return { ms, count: took.length };
+}
+
+/** The deploy with when it should end, from each run's workflow's usual time (by run id); unchanged with none known. */
+export function withEstimate(deploy: Deploy, typical: ReadonlyMap<number, Typical>): Deploy {
+  const known = deploy.runs.flatMap((r) => {
+    const t = typical.get(r.id);
+    return t ? [{ end: r.startedAt + t.ms, count: t.count }] : [];
+  });
+  if (!known.length) return deploy;
+  const expectedAt = Math.max(...known.map((k) => k.end));
+  return { ...deploy, expectedAt, typicalMs: expectedAt - deploy.startedAt, basedOn: Math.min(...known.map((k) => k.count)) };
+}
+
+/** What's left, in a glance: "~3m", "<1m"; "over" once past when it usually ends; undefined when not known or not going. */
+export function timeLeft(deploy: Pick<Deploy, 'phase' | 'expectedAt'>, now: number): { readonly words: string; readonly over: boolean } | undefined {
+  if (deploy.expectedAt === undefined || (deploy.phase !== 'running' && deploy.phase !== 'waiting')) return undefined;
+  const left = deploy.expectedAt - now;
+  if (left <= 0) return { words: 'longer than usual', over: true };
+  if (left < 60_000) return { words: '<1m', over: false };
+  const mins = Math.round(left / 60_000);
+  return { words: mins < 60 ? `~${mins}m` : `~${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`, over: false };
 }
 
 /** What asking for a merge commit's deploy gives (the same shapes as RunsList). */

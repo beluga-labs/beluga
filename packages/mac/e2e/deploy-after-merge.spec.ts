@@ -65,6 +65,8 @@ test('the deploy after a merge: live, deployed, failed with Investigate Deploy',
   await expect(deployPill(page)).toHaveAttribute('data-deploy-phase', 'running', { timeout: 30_000 });
   await expect(deployPill(page)).toContainText('Deploying');
   await expect(deployPill(page)).toContainText(/\d+\/6/);
+  // About how long is left, from the demo's last deploys of main.
+  await expect(deployPill(page)).toContainText(/~\dm|<1m/);
   await expect(deployPill(page)).toContainText('#7');
   await page.screenshot({ path: path.join(SHOTS, '01-deploying-pill.png'), clip: { x: 0, y: 0, width: 1500, height: 120 } });
   await deployPill(page).click();
@@ -72,6 +74,8 @@ test('the deploy after a merge: live, deployed, failed with Investigate Deploy',
   await expect(panel).toBeVisible();
   await expect(panel.locator('[data-stage]')).toHaveCount(5);
   await expect(panel.locator('[data-stage="build"]')).toBeVisible();
+  await expect(panel).toContainText('of usually');
+  await expect(panel).toContainText(' left');
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(SHOTS, '02-deploying-pipeline.png') });
   await page.keyboard.press('Escape');

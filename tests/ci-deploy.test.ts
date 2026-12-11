@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type GhDeployment, deployLive, deployOf, deployWords, investigateDeployPrompt, jobWords, stageName } from '../src/core/ci/deploy.js';
+import { type GhDeployment, timeLeft, typicalDuration, withEstimate, deployLive, deployOf, deployWords, investigateDeployPrompt, jobWords, stageName } from '../src/core/ci/deploy.js';
 import { GitHubCi } from '../src/core/ci/ci.js';
 import { demoCiSource } from '../src/core/ci/demo.js';
 import { parseDeployment } from '../src/core/ci/gh.js';
@@ -125,3 +125,45 @@ describe('reading it from GitHub', () => {
     expect(failed.kind === 'github' && failed.deploy?.headline).toBe('deploy');
   });
 });
+
+describe('how long it usually takes', () => {
+  const done = (id: number, secs: number, conclusion: GhRun['conclusion'] = 'success'): GhRun => run(id, { status: 'completed', conclusion, startedAt: 0, updatedAt: secs * 1000 });
+
+  it('is the median of the last runs that passed: one slow run doesn’t move it', () => {
+    expect(typicalDuration([done(1, 60), done(2, 70), done(3, 900), done(4, 65), done(5, 30, 'failure')])).toEqual({ ms: 67_500, count: 4 });
+    expect(typicalDuration([done(1, 60), done(2, 70), done(3, 900)])).toEqual({ ms: 70_000, count: 3 });
+    // Only the newest n count.
+    expect(typicalDuration([done(1, 10), done(2, 20), done(3, 999)], 2)).toEqual({ ms: 15_000, count: 2 });
+    // One run is no guide.
+    expect(typicalDuration([done(1, 60)])).toBeUndefined();
+  });
+
+  it('says what’s left from each run’s start plus its usual time, and when it runs late', () => {
+    const d = deployOf(SHA, [{ run: run(1, { startedAt: 10_000 }), jobs: [job(1, 'deploy', 'in_progress', undefined, 10_000)] }])!;
+    const est = withEstimate(d, new Map([[1, { ms: 240_000, count: 10 }]]));
+    expect(est).toMatchObject({ expectedAt: 250_000, typicalMs: 240_000, basedOn: 10 });
+    expect(timeLeft(est, 70_000)).toEqual({ words: '~3m', over: false });
+    expect(timeLeft(est, 220_000)).toEqual({ words: '<1m', over: false });
+    expect(timeLeft(est, 300_000)).toEqual({ words: 'longer than usual', over: true });
+    expect(timeLeft({ ...est, phase: 'deployed' }, 70_000)).toBeUndefined();
+    expect(withEstimate(d, new Map())).toBe(d);
+  });
+
+  it('works out a workflow’s usual time once, not on every look', async () => {
+    const store = { getState: () => ({ projects: [{ id: 'p', root: '/nowhere', name: 'api' }] }) } as never;
+    let t = 1_000_000;
+    const src = demoCiSource(() => t);
+    let lists = 0;
+    const counted = { ...src, runs: (...a: Parameters<typeof src.runs>) => (lists++, src.runs(...a)) };
+    const ci = new GitHubCi({ store, repoOf: async () => repo, ghReady: async () => true, source: counted, localFiles: false, now: () => t });
+    const first = await ci.deploy('p', SHA);
+    expect(first.kind === 'github' && first.deploy?.basedOn).toBe(3);
+    expect(first.kind === 'github' && first.deploy?.typicalMs).toBeGreaterThan(60_000);
+    t += 5_000;
+    await ci.deploy('p', SHA, true);
+    t += 5_000;
+    await ci.deploy('p', SHA, true);
+    expect(lists).toBe(1);
+  });
+});
+

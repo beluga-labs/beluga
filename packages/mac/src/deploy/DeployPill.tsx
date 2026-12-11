@@ -1,7 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
 import { useState } from 'react';
 import type { Deploy, DeployPhase } from '@beluga/core/ci/deploy.js';
-import { deployLive, deployWords } from '@beluga/core/ci/deploy.js';
+import { deployLive, deployWords, timeLeft } from '@beluga/core/ci/deploy.js';
 import { durationWords } from '@beluga/core/ci/model.js';
 import type { PullRequest } from '@beluga/core/work-store.js';
 import { Icon } from '../components/Icon.js';
@@ -57,7 +57,7 @@ interface PillProps {
 
 /** The pill's width in the toolbar (Toolbar.tsx fits the bar with it), roughly. */
 export function deployPillWidth(deploy: Deploy, fold: DeployFold): number {
-  const count = deployLive(deploy) && deploy.total > 1 ? 30 : 0;
+  const count = (deployLive(deploy) && deploy.total > 1 ? 30 : 0) + (deployLive(deploy) && deploy.expectedAt ? 28 : 0);
   if (fold !== 'none') return 34 + count + 24;
   const words = deployWords(deploy).length + (deploy.headline && deploy.phase !== 'deployed' ? deploy.headline.length + 3 : 6);
   return Math.min(words, 44) * 5.8 + 40 + count + 24;
@@ -71,13 +71,17 @@ export function deployPillWidth(deploy: Deploy, fold: DeployFold): number {
 export function DeployPill({ wsId, deploy, pr, projectId, into, fold = 'none' }: PillProps) {
   const [open, setOpen] = useState(false);
   const live = deployLive(deploy);
-  const now = useNow(false);
+  // Ticks while it goes, for the time left (only its words change, now and then).
+  const now = useNow(live && deploy.expectedAt !== undefined);
+  const left = timeLeft(deploy, now);
   const words = deployWords(deploy);
   const tone = PHASE_TONE[deploy.phase];
   // Over: how long it took; going or failed: which job.
   const detail = deploy.phase === 'deployed' || deploy.phase === 'cancelled' ? durationWords(deployTook(deploy, now)) : deploy.headline;
   const count = live && deploy.total > 1 ? `${deploy.done}/${deploy.total}` : undefined;
-  const tip = `${words}${deploy.headline && deploy.phase !== 'deployed' ? `: ${deploy.headline}` : ''}${count ? ` · ${count} jobs done` : ''} · PR #${pr.number} · show the pipeline`;
+  const usual = deploy.typicalMs ? `usually ${durationWords(deploy.typicalMs)}, from the last ${deploy.basedOn} that passed` : '';
+  const timing = left ? (left.over ? ` · taking longer than usual (${usual})` : ` · about ${left.words.replace(/^~/, '')} left (${usual})`) : '';
+  const tip = `${words}${deploy.headline && deploy.phase !== 'deployed' ? `: ${deploy.headline}` : ''}${count ? ` · ${count} jobs done` : ''}${timing} · PR #${pr.number} · show the pipeline`;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Tip label={tip}>
@@ -96,6 +100,11 @@ export function DeployPill({ wsId, deploy, pr, projectId, into, fold = 'none' }:
                 </span>
               ) : null}
               {count ? <span className={d.count}>{count}</span> : null}
+              {left && !left.over ? (
+                <span key={left.words} className={cx(d.count, d.swap)}>
+                  {left.words}
+                </span>
+              ) : null}
               <span className={b.pillPr}>#{pr.number}</span>
             </span>
           </button>

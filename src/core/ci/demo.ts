@@ -170,6 +170,10 @@ const SEEDS: readonly Seed[] = [
   { id: 9103, path: '.github/workflows/ci.yml', workflow: 'CI', title: 'Decode the login email only once', event: 'push', branch: 'main', actor: 'bob', plan: CI_JOBS(false), ago: 2 * H },
   { id: 9102, path: '.github/workflows/ci.yml', workflow: 'CI', title: 'Read-only API keys', event: 'pull_request', branch: 'feat/read-only-keys', actor: 'jules', plan: CI_JOBS(true), ago: 5 * H },
   { id: 9101, path: '.github/workflows/nightly.yml', workflow: 'Nightly', title: 'Nightly', event: 'schedule', branch: 'main', actor: 'github-actions', plan: NIGHTLY_JOBS, ago: 16 * H },
+  // Past deploys of main: what a new one's usual time comes from.
+  { id: 9107, path: '.github/workflows/deploy.yml', workflow: 'Deploy', title: 'Decode the login email only once', event: 'push', branch: 'main', actor: 'bob', plan: DEPLOY_JOBS(false), ago: 2 * H + 5 * M },
+  { id: 9106, path: '.github/workflows/deploy.yml', workflow: 'Deploy', title: 'Refund webhooks retry once', event: 'push', branch: 'main', actor: 'mia', plan: DEPLOY_JOBS(false), ago: 20 * H },
+  { id: 9105, path: '.github/workflows/deploy.yml', workflow: 'Deploy', title: 'Bump the engines field to Node 22', event: 'push', branch: 'main', actor: 'kemal', plan: DEPLOY_JOBS(false), ago: 27 * H },
   { id: 9100, path: '.github/workflows/ci.yml', workflow: 'CI', title: 'Bump the engines field to Node 22', event: 'push', branch: 'main', actor: 'kemal', plan: CI_JOBS(false), ago: 26 * H, cancelled: true },
 ];
 

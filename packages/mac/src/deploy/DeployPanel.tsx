@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Deploy, DeployStage } from '@beluga/core/ci/deploy.js';
-import { deployLive, deployWords } from '@beluga/core/ci/deploy.js';
+import { deployLive, deployWords, timeLeft } from '@beluga/core/ci/deploy.js';
 import { type GhJob, durationWords, runTone, statusWords } from '@beluga/core/ci/model.js';
 import { issueForWorkspace } from '@beluga/core/board/model.js';
 import type { PullRequest } from '@beluga/core/work-store.js';
@@ -43,6 +43,7 @@ const stepOf = (job: GhJob): string | undefined => (job.steps.find((s) => runTon
 export function DeployPanel({ wsId, deploy, pr, projectId, into, close }: PanelProps) {
   const live = deployLive(deploy);
   const now = useNow(live);
+  const left = timeLeft(deploy, now);
   const a = useCiActions();
   const issue = useApp((st) => issueForWorkspace(st.board, wsId));
   const { open: openTask } = useTaskActions();
@@ -69,10 +70,18 @@ export function DeployPanel({ wsId, deploy, pr, projectId, into, close }: PanelP
           </div>
           <div className={d.sub}>
             PR #{pr.number} into {into} · <span className={d.mono}>{deploy.sha.slice(0, 7)}</span> · {durationWords(deployTook(deploy, now))}
+            {deploy.typicalMs ? <span title={`From the last ${deploy.basedOn} runs that passed`}> of usually {durationWords(deploy.typicalMs)}</span> : null}
           </div>
         </div>
-        <span className={d.tally} aria-label={`${deploy.done} of ${deploy.total} jobs done`}>
-          {deploy.done}/{deploy.total}
+        <span className={d.tallyWrap}>
+          <span className={d.tally} aria-label={`${deploy.done} of ${deploy.total} jobs done`}>
+            {deploy.done}/{deploy.total}
+          </span>
+          {left ? (
+            <span key={left.words} className={cx(d.left, d.swap, left.over && d.leftOver)}>
+              {left.over ? 'longer than usual' : `${left.words} left`}
+            </span>
+          ) : null}
         </span>
       </header>
 
