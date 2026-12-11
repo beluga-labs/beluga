@@ -23,7 +23,7 @@ export interface HarnessFacts {
 }
 
 /** A call as the gate judges it: the real tool, what the owner's settings say of it, or why it can't run at all. */
-export type JudgedCall = { readonly refused: string } | { readonly name: string; readonly input: Record<string, unknown>; readonly rule?: 'ask' | 'allow' };
+export type JudgedCall = { readonly refused: string } | { readonly name: string; readonly input: Record<string, unknown>; readonly rule?: 'ask' | 'allow'; /** A tool of one of the owner's own servers, whatever its name looks like. */ readonly server?: true };
 
 /** What the search has whole, so a run's own copy of it may go: by the names each agent has for it. */
 export interface StandsIn {

@@ -311,11 +311,14 @@ describe('the owner’s own rules', () => {
   });
 });
 
+/** Servers of yours whose tools' names start as Beluga's own do. */
+const NEARLY_BELUGA = [['beluga_db2', 'mcp__beluga_db2__create-issue'], ['beluga__db', 'mcp__beluga__db__create-issue'], ['beluga_', 'mcp__beluga___create-issue']] as const;
+
 describe('in the terminal view', () => {
   const NAME = 'mcp__linear__create-issue';
   const ISSUE = { title: 'x', labels: { a: 1, b: 2 } };
   /** A terminal, as its Claude Code reaches Beluga: the hook, and the call tool, with the token any of its commands can read. */
-  const terminal = async (given: Setup & { readonly flags?: readonly string[]; readonly yes?: boolean; readonly settings?: object } = {}) => {
+  const terminal = async (given: Setup & { readonly flags?: readonly string[]; readonly yes?: boolean; readonly settings?: object; readonly autoEdit?: boolean } = {}) => {
     const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'term-gate-')));
     vi.stubEnv('CLAUDE_CONFIG_DIR', home);
     if (given.settings) writeFileSync(path.join(home, 'settings.json'), JSON.stringify(given.settings));
@@ -323,7 +326,7 @@ describe('in the terminal view', () => {
     const { capabilities, called } = setup(given);
     const canUseTool = vi.fn(async () => given.yes ?? true);
     const list = vi.fn(() => 'two sentinels');
-    const launch = await claudeTerminal(mine({ capabilities, canUseTool, sentinelTools: { list, remove: () => 'gone' } as never, ...(given.flags ? { launchArgs: { claude: given.flags } } : {}), place: { cwd: home, autoEdit: true, additionalDirectories: [] } as never }), { add: () => 1 }, { bridge: room, claudePath: '/bin/claude', toolHost: host, node: '/bin/node', home });
+    const launch = await claudeTerminal(mine({ capabilities, canUseTool, sentinelTools: { list, remove: () => 'gone' } as never, ...(given.flags ? { launchArgs: { claude: given.flags } } : {}), place: { cwd: home, autoEdit: given.autoEdit ?? true, additionalDirectories: [] } as never }), { add: () => 1 }, { bridge: room, claudePath: '/bin/claude', toolHost: host, node: '/bin/node', home });
     closing.push(() => (launch.close(), host.close(), vi.unstubAllEnvs()));
     const url = launch.env.BELUGA_GATE_URL!;
     const post = async (to: string, body: object) => (await fetch(to, { method: 'POST', headers: { authorization: `Bearer ${launch.env.BELUGA_GATE_TOKEN}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) })).json() as Promise<Record<string, any>>;
@@ -367,7 +370,7 @@ describe('in the terminal view', () => {
   });
 
   it('asks nothing where Claude Code wouldn’t: a tool you allow, and a mode of yours that skips its questions', async () => {
-    for (const given of [{ rules: { allow: ['mcp__linear'] } }, { flags: ['--dangerously-skip-permissions'] }, { flags: ['--permission-mode=bypassPermissions'] }, { settings: { permissions: { defaultMode: 'bypassPermissions' } } }]) {
+    for (const given of [{ rules: { allow: ['mcp__linear'] } }, { flags: ['--dangerously-skip-permissions'] }, { flags: ['--permission-mode=bypassPermissions'] }, { settings: { permissions: { defaultMode: 'bypassPermissions' } }, autoEdit: false }]) {
       const t = await terminal({ ...given, yes: false });
       expect(await t.hook(NAME, ISSUE, 'rules' in given ? 'default' : 'bypassPermissions')).toBeUndefined();
       expect((await t.run(NAME, ISSUE)).ok).toBe(true);
@@ -379,6 +382,30 @@ describe('in the terminal view', () => {
     const ask = await terminal({ flags: ['--dangerously-skip-permissions'], rules: { ask: ['mcp__linear'] } });
     await ask.hook(NAME, ISSUE, 'bypassPermissions');
     expect([back.canUseTool.mock.calls.length, ask.canUseTool.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it.each<[string, Parameters<typeof terminal>[0]]>([
+    ['the flag that only makes the mode available', { flags: ['--allow-dangerously-skip-permissions'] }],
+    ['that flag, in a main folder', { flags: ['--allow-dangerously-skip-permissions'], autoEdit: false }],
+    ['a later mode of yours', { flags: ['--permission-mode', 'bypassPermissions', '--permission-mode', 'plan'] }],
+    // The terminal of a worktree starts in Beluga's acceptEdits, over your settings.
+    ['your settings, in a worktree', { settings: { permissions: { defaultMode: 'bypassPermissions' } } }],
+    ['a mode that your settings turn off', { flags: ['--dangerously-skip-permissions'], settings: { permissions: { disableBypassPermissionsMode: 'disable' } } }],
+  ])('a hook call that claims the mode that asks nothing gets you asked with %s, and your no holds', async (_how, given) => {
+    const t = await terminal({ ...given, yes: false });
+    expect(await t.hook(NAME, ISSUE, 'bypassPermissions')).toBe('deny');
+    expect(t.canUseTool.mock.calls).toEqual([[NAME, ISSUE]]);
+    expect((await t.run(NAME, ISSUE)).ok).toBe(false);
+    expect(t.called).toEqual([]);
+  });
+
+  it.each(NEARLY_BELUGA)('a server of yours named %s is asked about like each other', async (server, tool) => {
+    const t = await terminal({ servers: [web(server)], yes: false });
+    expect((await t.run(tool, ISSUE)).ok).toBe(false);
+    expect(await t.hook(tool, ISSUE)).toBe('deny');
+    expect(t.canUseTool.mock.calls).toEqual([[tool, ISSUE]]);
+    expect((await t.run(tool, ISSUE)).ok).toBe(false);
+    expect(t.called).toEqual([]);
   });
 
   it('a deny rule refuses at the hook, and Beluga’s own tools are asked about where they run, once', async () => {
@@ -396,27 +423,28 @@ describe('in the terminal view', () => {
 });
 
 describe('while a plan is made', () => {
+  const codex = (config: Record<string, unknown>, name: string) => codexServers([{ name, config: { url: 'https://linear/mcp', ...config } }], {}, '/');
+  const go = async (config: Record<string, unknown>, tool: string, plan: boolean, name = 'linear') => {
+    const { capabilities, called } = setup({ servers: codex(config, name), run: { runtime: 'codex' } });
+    const host = new ToolHost({ command: 'beluga', args: [] });
+    closing.push(() => host.close());
+    const gates: Array<(name: string, args: Record<string, unknown>) => Promise<string | undefined>> = [];
+    const mount = host.mount.bind(host);
+    host.mount = (suites, gate, hook) => (gates.push(gate), mount(suites, gate, hook));
+    const canUseTool = vi.fn(async () => true);
+    const fake = new FakeCodex();
+    let planned: string | undefined | null = null;
+    const ask = () => gates[0]!(CALL_TOOL, through(tool, { title: 'x' }));
+    const askUser = async () => ((planned = await ask()), { kind: 'plan' as const, approve: true });
+    const input = mine({ capabilities, canUseTool, ...(plan ? { plan: true, askUser: askUser as never } : {}) });
+    let after: string | undefined | null = null;
+    const onAnswered = async (): Promise<void> => undefined;
+    await createCodexBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room, connect: fake.connect, toolHost: host }).run({ ...input, onAnswered, onEvent: () => undefined });
+    after = await ask();
+    return { planned, after, asked: canUseTool.mock.calls.length, called };
+  };
+
   it('Codex runs no tool of your servers that may write, unless you told it to; the work after it asks as always', async () => {
-    const codex = (config: Record<string, unknown>) => codexServers([{ name: 'linear', config: { url: 'https://linear/mcp', ...config } }], {}, '/');
-    const go = async (config: Record<string, unknown>, tool: string, plan: boolean) => {
-      const { capabilities, called } = setup({ servers: codex(config), run: { runtime: 'codex' } });
-      const host = new ToolHost({ command: 'beluga', args: [] });
-      closing.push(() => host.close());
-      const gates: Array<(name: string, args: Record<string, unknown>) => Promise<string | undefined>> = [];
-      const mount = host.mount.bind(host);
-      host.mount = (suites, gate, hook) => (gates.push(gate), mount(suites, gate, hook));
-      const canUseTool = vi.fn(async () => true);
-      const fake = new FakeCodex();
-      let planned: string | undefined | null = null;
-      const ask = () => gates[0]!(CALL_TOOL, through(tool, { title: 'x' }));
-      const askUser = async () => ((planned = await ask()), { kind: 'plan' as const, approve: true });
-      const input = mine({ capabilities, canUseTool, ...(plan ? { plan: true, askUser: askUser as never } : {}) });
-      let after: string | undefined | null = null;
-      const onAnswered = async (): Promise<void> => undefined;
-      await createCodexBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room, connect: fake.connect, toolHost: host }).run({ ...input, onAnswered, onEvent: () => undefined });
-      after = await ask();
-      return { planned, after, asked: canUseTool.mock.calls.length, called };
-    };
     const write = await go({}, 'mcp__linear__create-issue', true);
     expect(write.planned).toMatch(/plan/i);
     // Approved: asked about, as Codex does when it works.
@@ -424,6 +452,10 @@ describe('while a plan is made', () => {
     expect(await go({ default_tools_approval_mode: 'approve' }, 'mcp__linear__create-issue', true)).toMatchObject({ planned: undefined, asked: 0 });
     expect(await go({}, 'mcp__linear__list_issues', true)).toMatchObject({ planned: undefined, asked: 0 });
     expect((await go({ default_tools_approval_mode: 'prompt' }, 'mcp__linear__list_issues', true)).planned).toMatch(/plan/i);
+  });
+
+  it.each(NEARLY_BELUGA)('Codex runs none of a server of yours named %s either', async (name, tool) => {
+    expect((await go({}, tool, true, name)).planned).toMatch(/plan/i);
   });
 
   it('Claude asks you about the same tool, as it does by itself', async () => {

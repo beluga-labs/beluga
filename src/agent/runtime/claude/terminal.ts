@@ -22,7 +22,8 @@ import { skillsOfClaude } from './skill-names.js';
 import { ownerMcpEntries, ownerMcpServers } from './owner-mcp.js';
 import type { SignInEnv } from '../types.js';
 import { claudePlansDir } from './plan-text.js';
-import { claudeLaunch } from './launch-args.js';
+import { startsInBypass } from './launch-args.js';
+import { adminClaudeSettings, ownClaudeSettings } from '../../../capabilities/adapters/claude-settings.js';
 
 /** Claude Code's own settings file (~/.claude.json, or in $CLAUDE_CONFIG_DIR). */
 const claudeJson = (env: NodeJS.ProcessEnv = process.env): string => (env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(os.homedir(), '.claude.json'));
@@ -101,15 +102,10 @@ export function modeArgs(autoEdit: boolean, yours: readonly string[]): string[] 
   return [...(autoEdit && !ownMode ? ['--permission-mode', 'acceptEdits'] : []), ...yours];
 }
 
-/** Whether you let this Claude Code skip its questions: by your flags, or your own settings. What its hook says of its mode counts only then. */
-function mayBypass(flags: readonly string[], env: NodeJS.ProcessEnv): boolean {
-  if (flags.includes('--allow-dangerously-skip-permissions') || claudeLaunch(flags, { plan: false, autoEdit: false }).allowDangerouslySkipPermissions) return true;
-  try {
-    const settings = JSON.parse(readFileSync(path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'), 'utf8')) as { permissions?: { defaultMode?: unknown } } | null;
-    return settings?.permissions?.defaultMode === 'bypassPermissions';
-  } catch {
-    return false;
-  }
+/** Your administrator's settings and yours, strongest first. With settings of your own in the flags, what these say of the mode may not be what counts: then only a flag does. */
+function modeSettings(flags: readonly string[], vars: NodeJS.ProcessEnv): Array<Readonly<Record<string, unknown>>> {
+  const unsure = flags.some((a) => /^--(settings|setting-sources)(=|$)/.test(a));
+  return [...(unsure ? [{ permissions: { defaultMode: 'default' } }] : []), ...adminClaudeSettings().reverse(), ...ownClaudeSettings({ vars })];
 }
 
 /**
@@ -134,7 +130,11 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   const policy: PolicyContext = { cwd, plans: claudePlansDir({ ...process.env, ...input.env, ...signInEnv }), roots: [cwd, ...extraDirs], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(place.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
   const bridge = input.channel && opts.bridge.inChannel ? opts.bridge.inChannel(input.channel) : opts.bridge;
   const tools = await openRunTools(input, bridge, new TerminalShelf(sink), cwd);
-  const { gate: callGate, hook } = terminalGate(tools, input, policy, { mayBypass: mayBypass(input.launchArgs?.claude ?? [], { ...process.env, ...input.env, ...signInEnv }) });
+  const flags = input.launchArgs?.claude ?? [];
+  // Claude Code takes one --settings: on another subscription, yours goes in with ours.
+  const yours = signInEnv ? takeSettings(flags) : { args: flags };
+  const mode = modeArgs(autoEdit, yours.args);
+  const { gate: callGate, hook } = terminalGate(tools, input, policy, { startsInBypass: startsInBypass(mode, modeSettings(flags, { ...process.env, ...input.env, ...signInEnv })) });
   const mounted = await (opts.toolHost ?? toolHost()).mount(tools.suites, callGate, hook);
   const files: RunFile[] = [];
   const close = (): void => {
@@ -156,9 +156,6 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
     const compat = zshCompatEnv(env, opts.home);
     const instructions = runInstructions({ ...input, terminal: true, searches: tools.desk !== undefined }, opts.bridge.selfName(), opts.agentOf?.(input) ?? place.agent, claudeShellSetup(env, compat));
     const gate = { ...gateHookSettings(opts.node ?? process.execPath, gateHookFile(opts.home)), ...(typeof settings === 'object' ? settings : {}) };
-    // Claude Code takes one --settings: on another subscription, yours goes in with ours.
-    const flags = input.launchArgs?.claude ?? [];
-    const yours = signInEnv ? takeSettings(flags) : { args: flags };
     const over = signInEnv ? settingsFor(signInEnv, yours.settings, cwd, gate, opts.home) : { settings: gate };
     if (over.file) files.push(over.file);
     const args = [
@@ -179,7 +176,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
       over.file?.file ?? JSON.stringify(over.settings),
       '--append-system-prompt',
       instructions,
-      ...modeArgs(autoEdit, yours.args),
+      ...mode,
       ...(model ? ['--model', model] : []),
       ...extraDirs.flatMap((d) => ['--add-dir', d]),
       // The message you sent from the chat, as the terminal's first prompt (BLG-553); after `--`, so

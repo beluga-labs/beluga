@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { belugaHome } from '../core/home.js';
+import { isBelugaToolName } from '../shared/beluga-servers.js';
 import { GRAPH_FENCE } from '../shared/graph-spec.js';
 import { VIEW_FENCE } from '../shared/view-spec.js';
 import { type PolicyContext, decideTool, denyReason } from './policy.js';
@@ -155,7 +156,7 @@ export function terminalHookAnswer(hook: Record<string, unknown>, input: Pick<Ag
   if (hook.hook_event_name !== 'PreToolUse') return {};
   const tool = typeof hook.tool_name === 'string' ? hook.tool_name : '';
   const toolInput = argsOf(hook);
-  if (!tool || /^mcp__beluga(_\w+)?__/.test(tool)) return {};
+  if (!tool || isBelugaToolName(tool)) return {};
   const veto = input.vetTool?.(tool, toolInput);
   if (veto) return verdict('deny', veto);
   const decision = decideTool(tool, toolInput, policy);
@@ -175,7 +176,7 @@ const NO_PASS = 'Nothing ran: Beluga didn’t get to ask your user about this ca
  * the agent can read the terminal's token, so it can play the hook or call the tool itself: the first
  * only gets the owner asked, the second is refused.
  */
-export function terminalGate(tools: Pick<RunTools, 'judge'>, input: AgentRunInput, policy: PolicyContext, opts: { /** This Claude Code may be in the mode that asks nothing. */ readonly mayBypass: boolean; readonly now?: () => number }): { readonly gate: ToolGate; readonly hook: HookAnswer } {
+export function terminalGate(tools: Pick<RunTools, 'judge'>, input: AgentRunInput, policy: PolicyContext, opts: { /** This Claude Code started in the mode that asks nothing. What the hook says of its mode counts only then, as a command can play the hook. */ readonly startsInBypass: boolean; readonly now?: () => number }): { readonly gate: ToolGate; readonly hook: HookAnswer } {
   const now = opts.now ?? Date.now;
   const passes: Array<{ readonly key: string; readonly until: number }> = [];
   const yes = async (): Promise<boolean> => true;
@@ -197,7 +198,7 @@ export function terminalGate(tools: Pick<RunTools, 'judge'>, input: AgentRunInpu
       const call = tools.judge(tool, args);
       if ('refused' in call) return verdict('deny', call.refused);
       if (!isServerTool(call)) return {};
-      const free = opts.mayBypass && hook.permission_mode === 'bypassPermissions' && call.rule !== 'ask';
+      const free = opts.startsInBypass && hook.permission_mode === 'bypassPermissions' && call.rule !== 'ask';
       const denied = await gateCall(tools, tool, args, free ? { ...input, canUseTool: yes } : input, policy, { allowed: true });
       if (denied) return verdict('deny', denied);
       for (let i = passes.length - 1; i >= 0; i--) if (passes[i]!.until < now()) passes.splice(i, 1);

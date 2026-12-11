@@ -1,3 +1,4 @@
+import { isBelugaToolName } from '../shared/beluga-servers.js';
 import { OWNER_DECLINED, type PolicyContext, SECRET_DECLINED, declinedReason, decideTool, denyReason } from './policy.js';
 import type { RunTools } from './run-tools.js';
 import type { AgentRunInput, JudgedCall } from './types.js';
@@ -35,7 +36,7 @@ export async function gateCall(tools: Pick<RunTools, 'judge'>, toolName: string,
 
 /** A tool of the owner's own servers, which their agent would reach without Beluga. Beluga's own tools, and reading a skill, are judged by Beluga alone. */
 export function isServerTool(call: JudgedCall): call is Extract<JudgedCall, { readonly name: string }> {
-  return !('refused' in call) && call.name.startsWith('mcp__') && !/^mcp__beluga(_\w+)?__/.test(call.name);
+  return !('refused' in call) && (call.server === true || (call.name.startsWith('mcp__') && !isBelugaToolName(call.name)));
 }
 
 /**

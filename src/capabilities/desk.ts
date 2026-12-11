@@ -130,7 +130,7 @@ export class Desk implements CapabilityDesk {
     const found = this.target(input);
     if ('refused' in found) return found;
     const rule = this.deps.catalog.ruleOn(found.entry);
-    return rule === 'deny' ? { refused: DENIED } : { name: found.name, input: found.args, ...(rule ? { rule } : {}) };
+    return rule === 'deny' ? { refused: DENIED } : { name: found.name, input: found.args, ...(rule ? { rule } : {}), ...(found.entry.kind === 'mcp' ? { server: true as const } : {}) };
   }
 
   shown(name: string, input: Readonly<Record<string, unknown>>): ToolCall {

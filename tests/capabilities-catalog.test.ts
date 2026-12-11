@@ -62,7 +62,7 @@ describe('one server, one entry', () => {
   });
 
   it('never connects Beluga to itself or to your Chrome', () => {
-    expect(mergeServers([web('beluga'), web('claude-in-chrome'), web('belugas')], nobody).map((s) => s.name)).toEqual(['belugas']);
+    expect(mergeServers([web('beluga'), web('beluga_board'), web('beluga board'), web('claude-in-chrome'), web('belugas'), web('beluga_db2')], nobody).map((s) => s.name)).toEqual(['beluga_db2', 'belugas']);
   });
 });
 

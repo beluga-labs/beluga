@@ -1,3 +1,4 @@
+import { isBelugaServer } from '../../shared/beluga-servers.js';
 import { fold } from './capability.js';
 import type { ToolApprovals } from './owner-rules.js';
 import { type McpServer, sameServer } from './server.js';
@@ -33,13 +34,13 @@ export interface KnownAccount {
 }
 
 /** A server Beluga must never connect to by itself: its own, or your Chrome (Claude Code drives that). */
-const NOT_OURS = /^(beluga(_[a-z]+)*|claude[-_]in[-_]chrome)$/i;
+const notOurs = (name: string): boolean => isBelugaServer(name) || /^claude[-_]in[-_]chrome$/i.test(name);
 
 /** Each server once, with one entry for each of Beluga's sign-ins to it. */
 export function mergeServers(servers: readonly McpServer[], accountsAt: (url: string) => readonly KnownAccount[]): CatalogServer[] {
   const groups = new Map<string, McpServer[]>();
   for (const server of servers) {
-    if (NOT_OURS.test(server.name)) continue;
+    if (notOurs(server.name)) continue;
     const key = sameServer(server);
     groups.set(key, [...(groups.get(key) ?? []), server]);
   }
