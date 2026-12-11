@@ -14,8 +14,9 @@ interface TaskNameFieldProps {
 }
 
 /**
- * The Name field of a new worktree: small until you type. What you type finds the project's tasks;
- * one picked replaces the name with its chip, and the worktree starts on that task.
+ * The Name field of a new worktree, as wide as its words. What you type finds the project's tasks;
+ * one picked replaces the name with its chip, and the worktree starts on that task. The list's
+ * last row keeps the words as a plain name instead (no task), as does clicking away.
  */
 export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNameFieldProps) {
   const issues = useApp((st) => st.board.issues);
@@ -23,8 +24,10 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const matches = useMemo(() => (open && !task ? matchTasks(issues, projectId, name) : []), [open, task, issues, projectId, name]);
-  const pick = (m: TaskPick): void => {
-    onTask(m.key);
+  // The tasks, then one more row: the words as they are, as its name (no task).
+  const rows = matches.length ? matches.length + 1 : 0;
+  const pick = (m: TaskPick | undefined): void => {
+    if (m) onTask(m.key);
     setOpen(false);
     document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
   };
@@ -44,7 +47,8 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
 
   return (
     // data-value: a hidden copy of the words sizes the field to them (the placeholder when empty).
-    <span className={s.nameWrap} data-value={name || 'Name or task'}>
+    // data-empty: nothing typed, so the field can go when the row is narrow (it's the least needed).
+    <span className={s.nameWrap} data-value={name || 'Name or task'} data-empty={name ? undefined : ''}>
       <input
         className={`${s.name} selectable`}
         size={1}
@@ -63,12 +67,12 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
           setAt(0);
         }}
         onKeyDown={(e) => {
-          if (matches.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          if (rows && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
-            setAt((n) => (n + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length);
+            setAt((n) => (n + (e.key === 'ArrowDown' ? 1 : rows - 1)) % rows);
             return;
           }
-          if (e.key === 'Escape' && matches.length) {
+          if (e.key === 'Escape' && rows) {
             e.preventDefault();
             setOpen(false);
             return;
@@ -78,11 +82,10 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
             pick(matches[at]);
             return;
           }
-          // Return picks the task shown; else it goes to the task box (or creates it when there's no task).
+          // Return picks the row shown (a task, or the words as its name); with no list, it goes to the task box.
           if (e.key === 'Enter') {
             e.preventDefault();
-            if (matches[at]) pick(matches[at]);
-            else document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
+            pick(matches[at]);
           }
         }}
       />
@@ -106,6 +109,21 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
               <span className={s.taskTitle}>{m.title}</span>
             </li>
           ))}
+          <li
+            role="option"
+            aria-selected={at === matches.length}
+            className={at === matches.length ? `${s.taskOption} ${s.taskOptionOn}` : s.taskOption}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              pick(undefined);
+            }}
+            onMouseEnter={() => setAt(matches.length)}
+          >
+            <Icon name="branch" size={11} />
+            <span className={s.taskTitle}>
+              Name it <span className={s.taskKey}>{name.trim()}</span>, no task
+            </span>
+          </li>
         </ul>
       ) : null}
     </span>

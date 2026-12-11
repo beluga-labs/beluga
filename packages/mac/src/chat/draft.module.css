@@ -1,11 +1,12 @@
 /* The top of the message box for a new worktree: project · Based on [branch ▾] · Name [ ]. */
 .draft {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
   /* Room above as below: the fields sit centred between the box's top edge and their hairline. */
-  padding: 8px 4px 9px;
+  padding: 8px 6px 9px 12px;
   margin-bottom: 4px;
   border-bottom: 0.5px solid var(--hairline);
 }
@@ -68,6 +69,13 @@
 .name:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* A narrow box: the empty Name field goes first (it's the least needed); one with words, or in use, stays. */
+@container (max-width: 640px) {
+  .nameWrap[data-empty]:not(:focus-within) {
+    display: none;
+  }
 }
 
 /* The tasks that match what's typed in the Name field: above it, as the box sits at the window's foot. */
