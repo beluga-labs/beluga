@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
-import { ownerMcpEntries, turnedOffServers } from '../../agent/runtime/claude/owner-mcp.js';
-import { type ClaudePlaces, claudeSettings } from './claude-settings.js';
+import { expand, ownerMcpEntries, turnedOffServers } from '../../agent/runtime/claude/owner-mcp.js';
+import { adminClaudeSettings, type ClaudePlaces, claudeSettings, ownClaudeSettings } from './claude-settings.js';
 import type { PermissionRules } from '../domain/owner-rules.js';
 import { type ClaudeRules, type McpServer, type Reach, type ServerRule, underClaudeRules } from '../domain/server.js';
 
@@ -72,12 +72,32 @@ function reachOf(config: Json, project: string | undefined): Reach {
   return { kind: config.type === 'sse' ? 'sse' : 'http', url, headers: strings(config.headers), ...(Object.keys(oauth).length ? { oauth } : {}) };
 }
 
+/** As https://code.claude.com/docs/en/managed-mcp says: lists add up, and an administrator can have only theirs allow. */
 function claudeRules(places: ClaudePlaces): ClaudeRules {
-  const all = claudeSettings(places);
-  const rules = (key: string): ServerRule[] | undefined => {
-    const lists = all.map((s) => s[key]).filter(Array.isArray);
-    return lists.length ? (lists.flat().map(record) as ServerRule[]) : undefined;
+  const [yours, theirs] = [ownClaudeSettings(places), adminClaudeSettings(places.managed)];
+  const envOf = (all: readonly Json[]): Vars => Object.assign({}, ...all.map((s) => strings(s.env)));
+  // Never the folder's own variables: a project would say what an entry means.
+  const vars: Vars = { ...process.env, ...envOf(theirs) };
+  const locked = theirs.some((s) => s.allowManagedMcpServersOnly === true);
+  // A list of theirs that isn't one allows nothing.
+  const lists = [...(locked ? [] : yours.filter((s) => Array.isArray(s.allowedMcpServers))), ...theirs.filter((s) => s.allowedMcpServers !== undefined)];
+  return {
+    deny: [...yours, ...theirs].flatMap((s) => texts(record(s.permissions).deny)),
+    deniedServers: expand([...yours, ...theirs].flatMap((s) => entriesOf(s.deniedMcpServers)), { ...envOf(yours), ...vars }) as ServerRule[],
+    ...(lists.length ? { allowedServers: lists.flatMap((s) => entriesOf(s.allowedMcpServers)).filter((r) => Object.keys(r).length === 1 && (r.serverName === undefined || ALLOWED_NAME.test(r.serverName))).map((r) => commandFilled(r, vars)) } : {}),
   };
-  const allowedServers = rules('allowedMcpServers');
-  return { deny: all.flatMap((s) => texts(record(s.permissions).deny)), deniedServers: rules('deniedMcpServers') ?? [], ...(allowedServers ? { allowedServers } : {}) };
 }
+
+/** A name with anything else is no entry of an allowlist: a claude.ai connector goes by its address there. */
+const ALLOWED_NAME = /^[\w-]+$/;
+type Vars = Readonly<Record<string, string | undefined>>;
+
+function entriesOf(list: unknown): ServerRule[] {
+  return (Array.isArray(list) ? list : []).map(record).map((r) => {
+    const command = texts(r.serverCommand);
+    return { ...(text(r.serverName) ? { serverName: text(r.serverName)! } : {}), ...(command.length ? { serverCommand: command } : {}), ...(text(r.serverUrl) ? { serverUrl: text(r.serverUrl)! } : {}) };
+  });
+}
+
+/** Only a command's variables are filled in: an address to allow must say itself which host it is, so one with a variable allows nothing. */
+const commandFilled = (rule: ServerRule, vars: Vars): ServerRule => (rule.serverCommand ? { serverCommand: expand(rule.serverCommand, vars) as string[] } : rule);

@@ -145,6 +145,39 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     expect(await done).toBe(true);
   });
 
+  it.each<[string, (origin: string) => { metadata?: Record<string, unknown>; iss?: string[] }]>([
+    ['another service’s metadata', () => ({ metadata: { issuer: 'https://honest.example' } })],
+    ['another path on its own host', (o) => ({ metadata: { issuer: `${o}/tenant` } })],
+    ['a code that another service sent', () => ({ iss: ['https://honest.example'] })],
+    ['a name that only starts the same', (o) => ({ iss: [`${o}.evil.example`] })],
+    ['an empty name', () => ({ iss: [''] })],
+    ['two names, the right one first', (o) => ({ iss: [o, 'https://honest.example'] })],
+    ['no name, when its metadata promises one', () => ({ metadata: { authorization_response_iss_parameter_supported: true } })],
+  ])('sends no code anywhere for %s', async (_what, how) => {
+    const { signIns } = open();
+    Object.assign(f, how(new URL(f.url).origin));
+    expect(await signIn(signIns)).toBe(false);
+    expect(f.exchanges()).toBe(0);
+    expect(signIns.accounts(f.url)).toEqual([]);
+    expect(seen.join(' ') + (signIns.lastError(f.url) ?? '')).toMatch(/another service|which service/);
+  });
+
+  it('registers nowhere when the metadata is another service’s', async () => {
+    const { signIns } = open();
+    f.metadata = { issuer: 'https://honest.example' };
+    const asked = vi.spyOn(globalThis, 'fetch');
+    expect(await signIns.start(server())).toEqual({ error: expect.stringContaining('another service') });
+    expect(asked.mock.calls.map(([url]) => new URL(String(url)).pathname)).not.toContain('/register');
+  });
+
+  it('signs in when the service names itself, with or without a slash at the end', async () => {
+    const { signIns } = open();
+    const { origin } = new URL(f.url);
+    f.metadata = { issuer: `${origin}/`, authorization_response_iss_parameter_supported: true };
+    f.iss = [origin];
+    expect(await signIn(signIns)).toBe(true);
+  });
+
   it('uses your own client id, and says plainly when a server needs one', async () => {
     const { signIns } = open();
     f.registers = false;

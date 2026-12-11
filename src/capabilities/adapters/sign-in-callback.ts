@@ -4,11 +4,18 @@ import type { AddressInfo } from 'node:net';
 
 /** The page a sign-in comes back to: one small server on this computer alone (127.0.0.1), for one sign-in. */
 
+/** What came back with the browser. */
+export interface Answer {
+  readonly code: string;
+  /** Who says it gave the code (RFC 9207). Not every service does. */
+  readonly iss?: string;
+}
+
 export interface Callback {
   /** The address the browser is sent back to. */
   readonly redirectUrl: string;
-  /** The code the server gave, or why it gave none. Never settles for an answer with a wrong state. */
-  readonly code: Promise<string>;
+  /** What the server gave, or why it gave nothing. Never settles for an answer with a wrong state. */
+  readonly answer: Promise<Answer>;
   readonly close: () => void;
 }
 
@@ -23,18 +30,20 @@ export interface CallbackOptions {
 const PATH = '/callback';
 
 export async function listenForCallback(opts: CallbackOptions): Promise<Callback> {
-  let settle!: { ok: (code: string) => void; fail: (err: Error) => void };
-  const code = new Promise<string>((ok, fail) => (settle = { ok, fail }));
-  code.catch(() => undefined);
+  let settle!: { ok: (given: Answer) => void; fail: (err: Error) => void };
+  const answered = new Promise<Answer>((ok, fail) => (settle = { ok, fail }));
+  answered.catch(() => undefined);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method !== 'GET' || url.pathname !== PATH) return void answer(res, 404, 'There is nothing here.');
     // Another page or program guessing the address: refused, and the real answer may still come.
     if (!same(url.searchParams.get('state') ?? '', opts.state)) return void answer(res, 400, 'This isn’t the sign-in Beluga is waiting for. Start it again from Beluga.');
     const given = url.searchParams.get('code');
+    // Two names are no name: both stay, so neither matches.
+    const iss = url.searchParams.has('iss') ? url.searchParams.getAll('iss').join(' ') : undefined;
     if (given) {
       answer(res, 200, 'Signed in. You can close this page and go back to Beluga.');
-      settle.ok(given);
+      settle.ok({ code: given, ...(iss === undefined ? {} : { iss }) });
       return;
     }
     answer(res, 200, 'You aren’t signed in. You can close this page and try again from Beluga.');
@@ -46,7 +55,7 @@ export async function listenForCallback(opts: CallbackOptions): Promise<Callback
   });
   return {
     redirectUrl: `http://${opts.host}:${(server.address() as AddressInfo).port}${PATH}`,
-    code,
+    answer: answered,
     close: () => {
       server.close();
       // The page just answered gets to the browser first.

@@ -196,7 +196,8 @@ export class SignIns {
     timer.unref();
     const finish = async (): Promise<boolean> => {
       try {
-        const code = await Promise.race([callback.code, stopped]);
+        const { code, iss } = await Promise.race([callback.answer, stopped]);
+        flow.checkSender(iss);
         await Promise.race([auth(flow, { ...options, authorizationCode: code }), stopped]);
         this.keep(key, flow, again);
         this.changed(key);
@@ -367,8 +368,21 @@ class Flow implements OAuthClientProvider {
     this.verifier = verifier;
   }
   codeVerifier = (): string => this.verifier;
+  /**
+   * The SDK checks none of this (1.32): a server could name another service's sign-in page, and have
+   * the code that service gives sent to itself. Here before Beluga registers, or asks for anything.
+   */
   saveDiscoveryState(state: OAuthDiscoveryState): void {
+    const issuer = state.authorizationServerMetadata?.issuer;
+    if (issuer !== undefined && !sameIssuer(issuer, state.authorizationServerUrl)) throw new Error(`Its sign-in is set up for another service (${issuer}, not ${state.authorizationServerUrl}), so Beluga stopped.`);
     this.discovery = state;
+  }
+  /** Before the code goes anywhere: the service that gave it is the one it goes to (RFC 9207). */
+  checkSender(iss: string | undefined): void {
+    const { authorizationServerUrl: expected = '', authorizationServerMetadata: says } = this.discovery ?? {};
+    if (iss === undefined) {
+      if (says && 'authorization_response_iss_parameter_supported' in says && says.authorization_response_iss_parameter_supported === true) throw new Error('The answer doesn’t say which service it came from, and this one always does, so Beluga stopped.');
+    } else if (!sameIssuer(iss, expected)) throw new Error('The answer came from another service than the one you’re signing in to, so Beluga stopped.');
   }
   discoveryState = (): OAuthDiscoveryState | undefined => this.discovery;
 
@@ -389,6 +403,13 @@ async function whatItAsks(reach: WebReach, fetchFn: FetchLike): Promise<{ scope?
   if (res.status !== 401 && res.status !== 403) return {};
   const { scope, resourceMetadataUrl } = extractWWWAuthenticateParams(res);
   return { ...(scope ? { scope } : {}), ...(resourceMetadataUrl ? { resourceMetadataUrl } : {}) };
+}
+
+/** One authorization server, spelled with or without a slash at its end. */
+function sameIssuer(a: string, b: string): boolean {
+  if (!URL.canParse(a) || !URL.canParse(b)) return false;
+  const [x, y] = [a, b].map((url) => new URL(url).href.replace(/\/$/, ''));
+  return x === y;
 }
 
 /** https, or a server on this computer. */
