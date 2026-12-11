@@ -8,6 +8,8 @@ import type { UseLog } from './ports/use-log.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** How far back the made-up uses go. */
+export const DEMO_DAYS = 60;
 
 /** [agent, tool or `skill:<name>`, calls over the last 60 days, days since the last one, one in how many fails] */
 const USED: ReadonlyArray<readonly [string, string, number, number, number]> = [
@@ -47,14 +49,14 @@ export function demoUses(log: UseLog, loads: LoadLog, now: number): void {
     const capability = what.startsWith('skill:') ? skillCapability(what.slice('skill:'.length)) : capabilityOf(what, undefined);
     if (!capability) continue;
     for (let i = 0; i < calls; i++) {
-      const at = now - ago * DAY - HOUR - Math.floor((i / calls) * (60 - ago)) * DAY - (i % 7) * HOUR;
+      const at = now - ago * DAY - HOUR - Math.floor((i / calls) * (DEMO_DAYS - ago)) * DAY - (i % 7) * HOUR;
       log.put(useOf(capability, `demo-${runtime}-${what}-${i}`, at, { runtime, run: 'demo' }, { ms: 400 + (i % 9) * 130, size: 900 + (i % 5) * 700, failed: fails > 0 && i % fails === fails - 1 }));
     }
   }
-  const then = now - 60 * DAY;
+  const then = now - DEMO_DAYS * DAY;
   loads.add('claude', { at: then, servers: [...['figma', 'plugin:context7:context7', 'linear', 'plugin:ratel:ratel', 'claude.ai Gmail'].map((name) => ({ name })), { name: 'claude.ai Gmail', instructions: 1_450 }, { name: 'plugin:context7:context7', instructions: 1_770 }], skills: [] });
   loads.add('codex', { at: then, servers: ['figma', 'github', 'linear'].map((name) => ({ name })), skills: [] });
   loads.add('claude', { at: now - HOUR, servers: BELUGA_TOOLS, skills: [] });
 }
 
-export const demoSkills = (runtime: string, now: number): SkillSetup[] => SKILLS.filter((s) => s.runtime === runtime).map((s) => ({ ...s, added: now - 60 * DAY }));
+export const demoSkills = (runtime: string, now: number): SkillSetup[] => SKILLS.filter((s) => s.runtime === runtime).map((s) => ({ ...s, added: now - DEMO_DAYS * DAY }));

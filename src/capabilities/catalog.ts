@@ -19,6 +19,8 @@ export interface CatalogEntry {
   readonly id: string;
   readonly kind: 'mcp' | 'skill' | 'beluga';
   readonly name: string;
+  /** A skill's other name, where its SKILL.md gives itself one. */
+  readonly also?: string;
   readonly description: string;
   /** The server's name in the catalog. */
   readonly server?: string;
@@ -133,7 +135,7 @@ export class RunCatalog {
   }
 }
 
-const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, description: s.description ?? '', ...(s.file ? { file: s.file } : {}) });
+const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, ...(s.also ? { also: s.also } : {}), description: s.description ?? '', ...(s.file ? { file: s.file } : {}) });
 
 function belugaEntry(server: string, t: ToolSuite['tools'][number]): CatalogEntry {
   const { $schema: _schema, ...inputSchema } = z.toJSONSchema(z.object(t.inputSchema), { io: 'input', unrepresentable: 'any' });

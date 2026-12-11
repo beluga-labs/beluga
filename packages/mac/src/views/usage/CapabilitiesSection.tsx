@@ -3,10 +3,11 @@ import { type CapabilityLevel, type CapabilityRow, type CapabilitySort, REPORT_D
 import { Select } from '../../components/Select.js';
 import { Button, Segmented, cx } from '../../components/ui.js';
 import { CapabilitySuggestions } from './CapabilitySuggestions.js';
-import { COUNTS, agentOf, detail, statusLine, tokens } from './capabilities-words.js';
+import { COUNTS, agentOf, countedSince, detail, statusLine, tokens } from './capabilities-words.js';
 import { Chapter } from './parts.js';
 import { ago } from './usage-model.js';
 import { useCapabilities } from './use-capabilities.js';
+import { useOnScreen } from './use-on-screen.js';
 import { usePicked } from './use-stats.js';
 import s from './capabilities.module.css';
 
@@ -72,7 +73,8 @@ export function CapabilitiesSection() {
   const [runtime, setRuntime] = useState(EVERY);
   const [words, setWords] = useState('');
   const [all, setAll] = useState(false);
-  const { report, failed, again } = useCapabilities(Number(days) as ReportDays);
+  const [ref, seen] = useOnScreen<HTMLDivElement>();
+  const { report, failed, again } = useCapabilities(Number(days) as ReportDays, seen);
   const now = Date.now();
   const agents = [...new Set((report?.rows ?? []).map((r) => r.runtime))];
   // An agent picked that this report has nothing of any more.
@@ -87,49 +89,58 @@ export function CapabilitiesSection() {
       sub={statusLine(report, failed)}
       aside={<Segmented size="small" label="Period" value={days} options={DAYS} onChange={setDays} />}
     >
-      {report ? <CapabilitySuggestions report={report} onDone={again} /> : null}
-      <div className={s.card}>
-        <div className={s.controls}>
-          <Segmented size="small" label="What to list" value={level} options={LEVELS} onChange={setLevel} />
-          <Select size="small" label="Whose" value={picked} options={[{ value: EVERY, label: 'Every agent' }, ...agents.map((a) => ({ value: a, label: agentOf(a) }))]} onChange={setRuntime} />
-          <input className={s.search} type="search" aria-label="Find a server, tool or skill" placeholder="Find" value={words} spellCheck={false} onChange={(e) => setWords(e.target.value)} />
+      <div ref={ref} className={s.report}>
+        {report ? <CapabilitySuggestions report={report} onDone={again} /> : null}
+        <div className={s.card}>
+          <div className={s.controls}>
+            <Segmented size="small" label="What to list" value={level} options={LEVELS} onChange={setLevel} />
+            <Select size="small" label="Whose" value={picked} options={[{ value: EVERY, label: 'Every agent' }, ...agents.map((a) => ({ value: a, label: agentOf(a) }))]} onChange={setRuntime} />
+            <input className={s.search} type="search" aria-label="Find a server, tool or skill" placeholder="Find" value={words} spellCheck={false} onChange={(e) => setWords(e.target.value)} />
+          </div>
+          <div className={s.scroll}>
+            <table className={s.table} aria-label="MCP servers, tools and skills by use">
+              <thead>
+                <tr>
+                  {columns.map((c) =>
+                    c ? (
+                      <th key={c.sort} scope="col" aria-sort={c.sort === sort ? (c.sort === 'label' ? 'ascending' : 'descending') : 'none'} className={cx(c.sort !== 'label' && s.number)}>
+                        <button type="button" className={cx(s.sort, c.sort === sort && s.sortOn)} title={c.hint} onClick={() => setSort(c.sort)}>
+                          {c.label}
+                        </button>
+                      </th>
+                    ) : (
+                      <th key="agent" scope="col">
+                        Agent
+                      </th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <Row key={r.id} r={r} now={now} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {report && !rows.length ? <p className={s.none}>{words ? 'Nothing with those words.' : 'Nothing here yet.'}</p> : null}
+          {rows.length > SHOWN ? (
+            <Button size="small" variant="quiet" onClick={() => setAll(!all)}>
+              {all ? 'Show Fewer' : `Show All ${rows.length}`}
+            </Button>
+          ) : null}
+          <p className={s.note}>
+            Context is an estimate in tokens, from the characters an agent gets at the start of a conversation (4 to a token). Claude: tool names, server instructions and skill descriptions. Codex: whole tools, or one line a server when it searches for them.
+          </p>
+          {report
+            ? countedSince(report, now).map((line) => (
+                <p key={line} className={s.note}>
+                  {line}
+                </p>
+              ))
+            : null}
+          {report?.tooNew ? <p className={s.note}>{`${report.tooNew} without calls came in the last ${report.days} days: too new to judge.`}</p> : null}
         </div>
-        <div className={s.scroll}>
-          <table className={s.table} aria-label="MCP servers, tools and skills by use">
-            <thead>
-              <tr>
-                {columns.map((c) =>
-                  c ? (
-                    <th key={c.sort} scope="col" aria-sort={c.sort === sort ? (c.sort === 'label' ? 'ascending' : 'descending') : 'none'} className={cx(c.sort !== 'label' && s.number)}>
-                      <button type="button" className={cx(s.sort, c.sort === sort && s.sortOn)} title={c.hint} onClick={() => setSort(c.sort)}>
-                        {c.label}
-                      </button>
-                    </th>
-                  ) : (
-                    <th key="agent" scope="col">
-                      Agent
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => (
-                <Row key={r.id} r={r} now={now} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {report && !rows.length ? <p className={s.none}>{words ? 'Nothing with those words.' : 'Nothing here yet.'}</p> : null}
-        {rows.length > SHOWN ? (
-          <Button size="small" variant="quiet" onClick={() => setAll(!all)}>
-            {all ? 'Show Fewer' : `Show All ${rows.length}`}
-          </Button>
-        ) : null}
-        <p className={s.note}>
-          Context is an estimate in tokens, from the characters an agent gets at the start of a conversation (4 to a token). Claude: tool names, server instructions and skill descriptions. Codex: whole tools, or one line a server when it searches for them.
-        </p>
-        {report?.tooNew ? <p className={s.note}>{`${report.tooNew} without calls came in the last ${report.days} days: too new to judge.`}</p> : null}
       </div>
     </Chapter>
   );
