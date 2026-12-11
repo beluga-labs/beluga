@@ -3,7 +3,7 @@ import { type Issue, PRIORITY_INFO, STATUS_INFO, findIssue } from '@beluga/core/
 import { readTaskKeys } from '@beluga/shared/task-refs.js';
 import { Icon } from '../components/Icon.js';
 import { Tip } from '../components/ui.js';
-import { useApp } from '../lib/beluga.js';
+import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { TonePill } from '../plans/marks.js';
 import { PriorityIcon, StatusIcon } from './marks.js';
 import { useTaskActions } from './use-tasks.js';
@@ -89,6 +89,7 @@ export function TaskCards({ code }: { code: string }) {
 function TaskCardRow({ taskKey }: { taskKey: string }) {
   const issue = useIssue(taskKey);
   const { open } = useTaskActions();
+  const { client } = useBeluga();
   if (!issue) {
     return (
       <div role="listitem">
@@ -107,7 +108,10 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
           // ⌘C on a focused card copies its key, as its copy button does.
           if (e.metaKey && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
             e.preventDefault();
-            void copyText(issue.key);
+            copyText(issue.key).then(
+              () => toast(client, `Copied ${issue.key}`, 'success'),
+              () => toast(client, `Couldn’t copy ${issue.key}`, 'error'),
+            );
           }
         }}
       >
@@ -132,6 +136,7 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
  */
 function CopyKey({ taskKey }: { taskKey: string }) {
   const [copied, setCopied] = useState(false);
+  const { client } = useBeluga();
   return (
     <Tip label={copied ? 'Copied' : `Copy ${taskKey}`}>
       <button
@@ -140,10 +145,13 @@ function CopyKey({ taskKey }: { taskKey: string }) {
         data-copied={copied || undefined}
         aria-label={`Copy ${taskKey}`}
         onClick={() => {
-          void copyText(taskKey).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1600);
-          });
+          copyText(taskKey).then(
+            () => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1600);
+            },
+            () => toast(client, `Couldn’t copy ${taskKey}`, 'error'),
+          );
         }}
       >
         <Icon name={copied ? 'check' : 'copy'} size={12} />

@@ -143,9 +143,9 @@
     background var(--dur-fast),
     color var(--dur-fast);
 }
+/* Only on hover, or when a key moves to it: a click leaves focus behind, and that mustn't keep it shown. */
 .cardRow:hover .copyKey,
-.cardRow:focus-within .copyKey,
-.copyKey[data-copied] {
+.cardRow:has(:focus-visible) .copyKey {
   opacity: 1;
 }
 .copyKey:hover {

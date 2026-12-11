@@ -44,6 +44,10 @@ test('shows tasks in the answer, live, and opens one', async ({ page }) => {
   await row.hover();
   await expect(copy).toHaveCSS('opacity', '1');
   if (process.env.TASK_COPY_SHOT) await row.screenshot({ path: process.env.TASK_COPY_SHOT });
+  // Clicked, then the pointer moves away: it hides again (the focus a click leaves doesn't keep it).
+  await copy.click();
+  await page.mouse.move(0, 0);
+  await expect(copy).toHaveCSS('opacity', '0');
   await composer(page).fill('look at');
   await composer(page).evaluate((el: HTMLTextAreaElement) => {
     el.focus();
