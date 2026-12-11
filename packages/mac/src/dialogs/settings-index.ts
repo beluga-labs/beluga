@@ -199,6 +199,8 @@ export const SETTINGS: readonly Entry[] = [
     ['Fetch in the background', 'How often Beluga fetches each project’s remote on its own, or never.', 'git fetch remote origin interval minutes ssh key vault password prompt popup off'],
     ['Update main on its own', 'After a fetch finds new commits, main fast-forwards by itself.', 'auto automatic update pull fast-forward main default branch behind origin sync'],
     ['Keep open pull requests current', 'Your agent pushes its commits to an open pull request when its turn ends.', 'push pr pull request git agent commits'],
+    ['Button after merging', 'What the branch button does once a worktree’s work is merged: Archive, Delete or Continue After Merge.', 'archive delete continue merged done button default primary branch'],
+    ['Main button', 'What the branch button does for work with no pull request: Create PR, or merge into main.', 'main button create pr squash merge push origin default primary branch'],
     ['Open a pull request when work is ready', 'When a worktree’s task moves to In Review, your agent opens a draft pull request.', 'auto pr pull request draft create review task automatic'],
     ['Friends may start work here', 'They ask to start a worktree or hand work to you.', 'friend worktrees'],
   ]),

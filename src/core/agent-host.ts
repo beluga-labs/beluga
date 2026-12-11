@@ -57,6 +57,7 @@ import { fromMachine } from './client-context.js';
 import { buildPreviewAppend } from '../agent/preview-prompt.js';
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
+import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
 
 /** How an external agent's message goes in, and what happened to it. */
 export type ExternalSendMode = 'auto' | 'queue' | 'steer' | 'restart';
@@ -340,6 +341,8 @@ export class AgentHost {
   private readonly outsideGrants = new OutsideGrants();
   /** Requests you sent from a screen yourself (core/by-hand.ts): their runs use Claude in Chrome as usual. */
   private readonly yourRequests = new Map<string, string | undefined>();
+  /** Requests Beluga itself sends your agent (a task-run notice, BLG-1258): their prompt names Beluga, not you. */
+  private readonly belugaRequests = new Set<string>();
   /** "person:project" pairs you said Always to (this session). */
   private readonly alwaysProjects = new Set<string>();
   /** Claude in Chrome: the projects you said Always for, and your last answers (Settings › People & access). */
@@ -1981,6 +1984,12 @@ export class AgentHost {
     return { text, tokens };
   }
 
+  /** A request Beluga sends your agent itself (see Session.noticeToOwnClaude): its prompt says Beluga asks, not you. */
+  markFromBeluga(requestId: string): void {
+    this.belugaRequests.add(requestId);
+    if (this.belugaRequests.size > 500) this.belugaRequests.delete(this.belugaRequests.values().next().value!);
+  }
+
   /** A request you sent from a screen yourself (see Session.requestAgent), with the words you typed in it. */
   markYours(requestId: string, typed?: string): void {
     this.yourRequests.set(requestId, typed);
@@ -2251,6 +2260,7 @@ export class AgentHost {
 
   /** The name on the prompt's "Request from" line. */
   private askerOf(body: BodyOf<'agent_request'>, from: string): string {
+    if (from === this.selfId && this.belugaRequests.has(body.requestId)) return BELUGA_ASKER;
     return this.links.askerOf(body) ?? this.requesterOf(from, body);
   }
 
@@ -2288,7 +2298,8 @@ export class AgentHost {
     return state.log
       .filter((l) => l.type === 'chat' && l.channel === channel)
       .slice(-CONTEXT_LINES)
-      .map((l) => (l.type === 'chat' ? `${l.name}: ${l.text}`.slice(0, 1000) : ''));
+      // A task-run notice saved as your message before BLG-1258 is Beluga's line, not yours.
+      .map((l) => (l.type === 'chat' ? `${oldTaskRunNotice(l, this.selfId) ? 'Beluga' : l.name}: ${l.text}`.slice(0, 1000) : ''));
   }
 }
 

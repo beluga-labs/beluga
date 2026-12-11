@@ -591,6 +591,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'ci.log': 'drive',
   'ci.rerun': 'drive',
   'ci.cancel': 'drive',
+  'ci.deploy': 'drive',
+  'ci.investigateDeploy': 'drive',
   // ---- team
   'team.answer': 'drive',
   'team.leave': 'drive',
