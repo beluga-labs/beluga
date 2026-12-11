@@ -8,8 +8,7 @@ import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWor
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
 import { sentinelOfChannel } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../components/Icon.js';
-import { type TaskRunMark, TASK_RUN_WORDS } from '@beluga/shared/task-run-notice.js';
-import { TaskKeyChip } from '../tasks/TaskRef.js';
+import type { TaskRunMark } from '@beluga/shared/task-run-notice.js';
 import { Avatar, Button, Dot, Tip, claudeColor, cx, personColor } from '../components/ui.js';
 import { ActionsContext, ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { openExternal } from '../lib/system.js';
@@ -556,9 +555,8 @@ function TurnCard({
             </span>
             <AgentBadge agent={item.agent} />
             {answering ? (
-              <span className={s.answering} data-answering={answering.key} title="Beluga sent this automatically when a task this chat started changed. You didn’t write it.">
-                <Icon name="bell" size={11} />
-                Answering Beluga · <TaskKeyChip taskKey={answering.key} /> {TASK_RUN_WORDS[answering.outcome]}
+              <span className={s.time} data-answering={answering.key} title="Beluga told this chat that a task it started changed. You didn’t write it.">
+                replying to Beluga about {answering.key}
               </span>
             ) : forSomeoneElse ? (
               <span className={s.time}>for {item.requesterName}</span>
