@@ -66,6 +66,10 @@
   padding: 0 14px 0 11px;
   font-weight: 600;
 }
+/* Its icon keeps its size while the button eases to a new width (BLG-1260). */
+.main > svg {
+  flex-shrink: 0;
+}
 .mainSplit {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -113,4 +117,9 @@
 /* Dark mode's --merged is a light lavender: white words on it are hard to read, so the fill goes deeper. */
 :global(:root[data-theme='dark']) .mainMerged {
   --tone: color-mix(in srgb, var(--merged) 70%, black);
+}
+/* The main step's words: one line, slid into place by useSmoothWidth when the step changes (BLG-1260). */
+.swap {
+  display: inline-block;
+  white-space: nowrap;
 }

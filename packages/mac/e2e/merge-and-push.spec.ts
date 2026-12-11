@@ -93,23 +93,50 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
     await expect(panel).toHaveCount(0);
   }
 
-  // 3. The Main button is yours to pick: from the chevron's Main Button ▸, or in Settings › Workspaces.
-  await toolbar(page).getByRole('button', { name: 'Other steps for this branch' }).click();
-  await page.getByRole('menuitem', { name: /^Main Button/ }).hover();
-  const choice = page.getByRole('menuitemcheckbox', { name: /^Squash, Merge and Push/ }).or(page.getByRole('menuitem', { name: /^Squash, Merge and Push$|^Squash, Merge and Push Merges/ }));
-  await expect(choice.first()).toBeVisible();
-  await choice.first().hover();
-  await page.screenshot({ path: path.join(SHOTS, '04-main-button-submenu-dark.png') });
-  await choice.first().click();
+  // 3. Pin a way to ship: the menu stays open and the main button eases into it (BLG-1260).
+  const more = toolbar(page).getByRole('button', { name: 'Other steps for this branch' });
+  const rowOf = (name: RegExp) => page.getByRole('menuitem', { name });
+  const pinOf = (name: RegExp) => rowOf(name).getByRole('button', { name: 'Make this the main button' });
+  await more.click();
+  await expect(pinOf(/^Create PR(?! with)/)).toHaveAttribute('aria-pressed', 'true');
+  await rowOf(/^Squash, Merge and Push/).hover();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: path.join(SHOTS, '04-pin-hover-dark.png') });
+  // Slowed down ten times while frames are taken, for the GIF.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+  const frames = path.join(SHOTS, 'frames');
+  mkdirSync(frames, { recursive: true });
+  const clip = { x: 700, y: 0, width: 980, height: 330 };
+  let n = 0;
+  const film = async (count: number): Promise<void> => {
+    for (let i = 0; i < count; i++) await page.screenshot({ path: path.join(frames, `${String(n++).padStart(3, '0')}.png`), clip });
+  };
+  await film(4);
+  await pinOf(/^Squash, Merge and Push/).click();
+  await film(26);
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_push');
+  await expect(pinOf(/^Squash, Merge and Push/)).toHaveAttribute('aria-pressed', 'true');
+  await rowOf(/^Create PR(?! with)/).hover();
+  await film(4);
+  await pinOf(/^Create PR(?! with)/).click();
+  await film(26);
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'pr');
+  await rowOf(/^Squash, Merge and Push/).hover();
+  await pinOf(/^Squash, Merge and Push/).click();
+  await film(26);
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS, '05-pinned-dark.png') });
   await page.keyboard.press('Escape');
-  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_push', { timeout: 10_000 });
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(SHOTS, '05-main-button-changed-dark.png') });
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_push');
 
-  await toolbar(page).getByRole('button', { name: 'Other steps for this branch' }).click();
-  await page.getByRole('menuitem', { name: /^Main Button/ }).hover();
-  await page.getByRole('menuitem', { name: /^Open Settings…/ }).click();
-  const row = page.getByRole('combobox', { name: 'Main button' }).or(page.getByLabel('Main button')).first();
+  // The same choice in Settings › Workspaces.
+  await page.keyboard.press('Meta+,');
+  await page.getByRole('button', { name: 'Workspaces' }).click();
+  const row = page.getByLabel('Main button').first();
   await row.scrollIntoViewIfNeeded();
   await expect(row).toBeVisible();
   await page.waitForTimeout(300);

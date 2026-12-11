@@ -123,6 +123,8 @@ const PATHS = {
   /** A tag (labels). */
   tag: 'M2.5 2.5h5.5l6 6-5.5 5.5-6-6z M5.25 5.25h.01',
   flag: 'M4 13.5V2.5 M4 3h8l-2 2.5 2 2.5H4',
+  /** Pinned: what a split button does when pressed (BLG-1260). Filled when it's the one. */
+  pin: 'M5.75 2.5h4.5 M6.5 2.5L6 6.25 4 8.75h8L10 6.25 9.5 2.5 M8 8.75v4.75',
   diamond: 'M8 2.5l5.5 5.5L8 13.5 2.5 8z',
   /** Views (beluga-view): a table, a line chart, an area chart, a bar chart, a palette. */
   table: 'M2.5 3.5h11v9h-11z M2.5 6.5h11 M2.5 9.5h11 M6.5 3.5v9',

@@ -413,7 +413,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
 
   const ahead = st?.ahead ?? 0;
   const ship: BranchStep | false = !planned && (github
-    ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left, pushes' : 'Pushes'} ${ws.branch} and opens a pull request into ${into}, titled from its commits` }
+    ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left and opens' : 'Opens'} a pull request into ${into} on GitHub` }
     : { id: 'merge', label: `Merge into ${into}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
   // The same merge, then main goes to its remote at once (never forced): the merge sheet asks first.
   const mergePush = planned ? [] : mergePushStep(project?.sync, into);
