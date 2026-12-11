@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { McpServerConfig, Options } from '@anthropic-ai/claude-agent-sdk';
@@ -15,11 +16,15 @@ const WORKFLOW = 'workflow-authoring';
 /** How Claude Code names a project's skill on a run of yours (skill-plugins.ts). */
 const PROJECT = 'project:';
 
-/** The servers to start the run with, and whether Claude Code reads no others. */
-export function withHiddenServers(own: Readonly<Record<string, McpServerConfig>>, stands: StandsIn | undefined): { readonly servers: Record<string, McpServerConfig>; readonly strictMcpConfig?: true } {
+/**
+ * The servers to start the run with, and whether Claude Code reads no others. `elsewhere`: it runs on
+ * another subscription of yours, whose claude.ai connectors aren't the ones known here: it goes on reading its own.
+ */
+export function withHiddenServers(own: Readonly<Record<string, McpServerConfig>>, stands: StandsIn | undefined, elsewhere = false): { readonly servers: Record<string, McpServerConfig>; readonly strictMcpConfig?: true } {
   // Its other servers can't be named here, so it has to go on reading them all itself.
   if (!stands?.connectors) return { servers: { ...own } };
   const gone = new Set(stands.servers.claude);
+  if (elsewhere) return { servers: Object.fromEntries(Object.entries(own).filter(([name]) => !gone.has(name))) };
   const connectors = stands.connectors.flatMap((c) => (c.config ? [[c.name, c.config as unknown as McpServerConfig] as const] : []));
   return { servers: { ...Object.fromEntries([...Object.entries(own).filter(([name]) => !gone.has(name)), ...connectors]) }, strictMcpConfig: true };
 }
@@ -41,26 +46,29 @@ export function withHiddenSkills(options: Pick<Options, 'plugins' | 'skills'>, s
   };
 }
 
-const fileIn = (home: string): string => path.join(home, 'claude-skills.json');
+/** `account`: another subscription's folder, as its claude.ai account brings skills of its own. */
+const fileOf = (account: string | undefined): string => path.join(belugaHome(), `claude-skills${account ? `-${createHash('sha256').update(account).digest('hex').slice(0, 8)}` : ''}.json`);
 const last = new Map<string, string>();
 
 /** What a session said of its skills when it began (`system/init`): names only. Kept for the next run. */
-export function rememberSkills(names: unknown, home = belugaHome()): void {
+export function rememberSkills(names: unknown, account?: string): void {
   if (!Array.isArray(names) || !names.length) return;
+  const file = fileOf(account);
   const text = JSON.stringify(names.filter((n) => typeof n === 'string'));
-  if (last.get(home) === text) return;
-  last.set(home, text);
+  if (last.get(file) === text) return;
+  last.set(file, text);
   try {
-    mkdirSync(home, { recursive: true });
-    writeFileSync(fileIn(home), text, { mode: 0o600 });
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text, { mode: 0o600 });
   } catch {
     // Known until Beluga ends.
   }
 }
 
-export function knownSkills(home = belugaHome()): readonly string[] | undefined {
+export function knownSkills(account?: string): readonly string[] | undefined {
   try {
-    const names: unknown = JSON.parse(last.get(home) ?? readFileSync(fileIn(home), 'utf8'));
+    const file = fileOf(account);
+    const names: unknown = JSON.parse(last.get(file) ?? readFileSync(file, 'utf8'));
     return Array.isArray(names) && names.length ? names.filter((n): n is string => typeof n === 'string') : undefined;
   } catch {
     return undefined;

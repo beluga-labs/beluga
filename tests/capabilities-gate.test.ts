@@ -171,6 +171,24 @@ describe('the gate, natively and through the search', () => {
     });
   });
 
+  // Main's rule (BLG-1251): your own agent's file tool on one credential file asks you, once, every time.
+  it('a credential file asks as it does natively, and the call tool is no way to it', async () => {
+    const tools = await open(mine({ capabilities: setup().capabilities }));
+    for (const [name, args] of [['Read', { file_path: '/work/id_rsa' }], ['Write', { file_path: '/work/id_rsa' }]] as const) {
+      for (const [rules, questions] of [[policy, 1], [{ ...policy, dotenv: false }, 0]] as const) {
+        for (const yes of [true, false]) {
+          const canUseSecret = vi.fn(async () => yes);
+          const native = await gateTool(name, args, mine({ canUseSecret }), rules);
+          expect(native === undefined).toBe(questions === 1 && yes);
+          expect(await gateCall(tools, name, args, mine({ canUseSecret }), rules)).toBe(native);
+          expect(canUseSecret).toHaveBeenCalledTimes(questions * 2);
+          expect(await gateCall(tools, CALL_TOOL, through(name, args), mine({ canUseSecret }), rules)).toBeDefined();
+          expect(canUseSecret).toHaveBeenCalledTimes(questions * 2);
+        }
+      }
+    }
+  });
+
   it('Claude’s hook decides on the real tool, and asks once', async () => {
     const canUseTool = vi.fn(async () => false);
     claude.calls = [{ name: CALL_TOOL, input: through('mcp__linear__create-issue', { title: 'x' }) }];

@@ -144,12 +144,24 @@ describe('Claude', () => {
     const [asked, ...rest] = sdk.options.slice(before);
     expect(rest).toEqual(runs);
     // The one that only says what it has: no server of yours, no hook, and no model.
-    expect(asked).toMatchObject({ mcpServers: {}, strictMcpConfig: true, persistSession: false, settings: { disableAllHooks: true }, env: { ANTHROPIC_BASE_URL: expect.stringContaining('http://127.0.0.1:') } });
+    expect(asked).toMatchObject({ mcpServers: {}, strictMcpConfig: true, persistSession: false, settings: { disableAllHooks: true, env: { ANTHROPIC_BASE_URL: expect.stringContaining('http://127.0.0.1:') } }, env: { ANTHROPIC_BASE_URL: expect.stringContaining('http://127.0.0.1:') } });
     for (const run of runs) {
       expect(run.skills).toEqual(['workflow-authoring', 'hooked', 'project:hooked', 'loop']);
       expect(run.settings).toEqual({ skillOverrides: { loop: 'name-only', ship: 'user-invocable-only' } });
       expect(run.env?.ANTHROPIC_BASE_URL).toBe(process.env.ANTHROPIC_BASE_URL);
     }
+  });
+
+  it('on another subscription, it keeps that account’s own connectors, and your settings over it still hide the skills', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'second-'));
+    const capabilities = search().agents.forRun(you('claude'));
+    await createClaudeBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room, signInEnv: () => ({ CLAUDE_CONFIG_DIR: dir }) }).run(input(capabilities));
+    const on = sdk.options.at(-1)!;
+    expect(on).not.toHaveProperty('strictMcpConfig');
+    expect(Object.keys(on.mcpServers!)).toEqual(expect.arrayContaining(['beluga_tools', 'locked']));
+    expect(Object.keys(on.mcpServers!)).not.toEqual(expect.arrayContaining(['linear']));
+    expect(Object.keys(on.mcpServers!)).not.toContain('claude.ai Mail');
+    expect(on.settings).toMatchObject({ env: { CLAUDE_CONFIG_DIR: dir }, skillOverrides: { ship: 'user-invocable-only' } });
   });
 
   it('when Claude Code can’t say its connectors, it keeps reading every server itself', async () => {

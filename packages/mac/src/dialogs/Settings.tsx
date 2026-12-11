@@ -29,6 +29,7 @@ import { EnvironmentSettings } from './EnvironmentSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
 import { UsageLimitSettings } from './UsageLimitSettings.js';
+import { SubscriptionsSettings } from './SubscriptionsSettings.js';
 import { ParallelSettings } from './ParallelSettings.js';
 import { HeavyWorkSettings } from './HeavyWorkSettings.js';
 import { AgentThreadsSettings, ThreadLimitsSettings } from './AgentThreadsSettings.js';
@@ -361,7 +362,13 @@ const TONE: Record<RuntimeState, 'ok' | 'warn' | 'muted'> = { ready: 'ok', signe
  * (Sign In, Get Codex, Set Up…); Check Again asks them all now. The same rows as onboarding's.
  */
 function AgentsGroup({ mine }: { mine: string }) {
+  const api = useApi();
   const { rows, checking, check, act } = useAgents();
+  // Your other subscriptions too (the group below): Terminal says to press it after signing in to one.
+  const checkAll = (): void => {
+    void check();
+    void api.subscriptions.check().catch(() => undefined);
+  };
   return (
     <Group title="Your agents">
       {rows.map((row) => (
@@ -394,7 +401,7 @@ function AgentsGroup({ mine }: { mine: string }) {
         </div>
       ))}
       <Row label="Signed in or installed one just now?" detail="Beluga looks again by itself when you come back to the window.">
-        <Button variant="quiet" icon="refresh" disabled={checking} onClick={() => void check()}>
+        <Button variant="quiet" icon="refresh" disabled={checking} onClick={checkAll}>
           {checking ? 'Checking…' : 'Check Again'}
         </Button>
       </Row>
@@ -458,6 +465,7 @@ function AgentPane() {
       </Group>
       <AutopilotWaitSettings />
       <AgentsGroup mine={runtime} />
+      <SubscriptionsSettings />
       <LaunchFlagsSettings />
       <McpSettings />
       <div id={LOCAL_MODELS_ID}>
@@ -483,6 +491,7 @@ function AgentPane() {
       <ParallelSettings />
       <HeavyWorkSettings />
       <ChatLimitSettings />
+      <AgentThreadsSettings />
       {p.agentThreads ? <ThreadLimitsSettings /> : null}
       <Group title="Scratch folder">
         <Row label="Give your agent a scratch folder" detail="Screenshots, JSON, logs and notes your agent makes while it works go to the workspace’s .beluga/scratch/ folder (kept out of git; never touches other tools’ .context/).">
@@ -490,6 +499,11 @@ function AgentPane() {
         </Row>
         <Row label="Show the Scratch tab" detail={`Watch that folder live in the right panel, newest first${shortcutKeys('panel-scratch') ? ` (${shortcutKeys('panel-scratch')})` : ''}.`}>
           <Switch label="Scratch tab" on={macPrefs.scratchTab} onChange={(v) => setPrefs({ scratchTab: v })} />
+        </Row>
+      </Group>
+      <Group title="Chat plans">
+        <Row label="A chat can run its own plan" detail="Ask any of your chats, in a project or in none, to turn the conversation into a plan: the chat writes and runs it, and shows it in the Plan tab of the right panel. Close it to open a new one; earlier plans stay there, read-only.">
+          <Switch label="Chat plans" on={p.chatPlans} onChange={(v) => void api.session.setPrefs({ chatPlans: v })} />
         </Row>
       </Group>
       <Group title="Pull requests and templates">
@@ -811,7 +825,6 @@ function Advanced() {
   return (
     <>
       <WebAccessSettings />
-      <AgentThreadsSettings />
     </>
   );
 }

@@ -1045,6 +1045,11 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   find: 'chat_only',
   read_skill: 'chat_only',
   call: 'chat_only',
+  // A chat opens and closes its own plan (the chatPlans pref): an external agent has no chat of its own.
+  plan_open: 'chat_only',
+  plan_close: 'chat_only',
+  // A new project on this computer, for a plan's work: beyond any grant.
+  plan_new_project: 'chat_only',
   // A milestone's checker records its verdict. An outside agent never passes its own work.
   plan_gate: 'checker_only',
   // A draft's reviewer records what it found (BLG-772): a fresh agent, not the one that wrote it.

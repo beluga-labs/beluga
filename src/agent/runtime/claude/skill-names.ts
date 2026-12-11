@@ -10,26 +10,38 @@ import { knownSkills, rememberSkills } from './native-copies.js';
  */
 
 const ASK_MS = 10_000;
-let asking: Promise<readonly string[] | undefined> | undefined;
+const asking = new Map<string, Promise<readonly string[] | undefined>>();
 
-/** Undefined: it can't say. */
-export async function skillsOfClaude(skills: Pick<Options, 'plugins' | 'skills'>, where: { readonly cwd: string; readonly claudePath?: string; readonly env?: Readonly<Record<string, string | undefined>> }): Promise<readonly string[] | undefined> {
-  const known = knownSkills();
-  if (known) return known;
-  asking ??= ask(skills, where).finally(() => (asking = undefined));
-  return asking;
+interface Where {
+  readonly cwd: string;
+  readonly claudePath?: string;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The folder of another subscription of yours it runs on. */
+  readonly account?: string;
 }
 
-async function ask(skills: Pick<Options, 'plugins' | 'skills'>, { cwd, claudePath, env = process.env }: Parameters<typeof skillsOfClaude>[1]): Promise<readonly string[] | undefined> {
+/** Undefined: it can't say. */
+export async function skillsOfClaude(skills: Pick<Options, 'plugins' | 'skills'>, where: Where): Promise<readonly string[] | undefined> {
+  const known = knownSkills(where.account);
+  if (known) return known;
+  const key = where.account ?? '';
+  const going = asking.get(key) ?? ask(skills, where).finally(() => asking.delete(key));
+  asking.set(key, going);
+  return going;
+}
+
+async function ask(skills: Pick<Options, 'plugins' | 'skills'>, { cwd, claudePath, env = process.env, account }: Where): Promise<readonly string[] | undefined> {
   const model = modelStandIn();
   let session: ReturnType<typeof query> | undefined;
   const timer = setTimeout(() => session?.close(), ASK_MS);
   try {
     const url = await model.url;
-    session = query({ prompt: oneMessage(), options: { ...skills, cwd, settingSources: ['user'], mcpServers: {}, strictMcpConfig: true, settings: { disableAllHooks: true }, persistSession: false, env: { ...env, ANTHROPIC_BASE_URL: url }, ...claudeExecutable(claudePath) } });
+    // Over your settings.json too: a gateway named there would be asked.
+    const settings = { disableAllHooks: true, env: { ANTHROPIC_BASE_URL: url } };
+    session = query({ prompt: oneMessage(), options: { ...skills, cwd, settingSources: ['user'], mcpServers: {}, strictMcpConfig: true, settings, persistSession: false, env: { ...env, ANTHROPIC_BASE_URL: url }, ...claudeExecutable(claudePath) } });
     for await (const msg of session) {
       if (msg.type !== 'system' || msg.subtype !== 'init') continue;
-      rememberSkills(msg.skills);
+      rememberSkills(msg.skills, account);
       break;
     }
   } catch {
@@ -39,7 +51,7 @@ async function ask(skills: Pick<Options, 'plugins' | 'skills'>, { cwd, claudePat
     session?.close();
     model.close();
   }
-  return knownSkills();
+  return knownSkills(account);
 }
 
 async function* oneMessage(): AsyncGenerator<SDKUserMessage> {
