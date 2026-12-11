@@ -203,6 +203,8 @@ export const Settings = z.object({
   autoUpdateMain: z.boolean().catch(false),
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   prOnReview: z.boolean().catch(false),
+  /** The branch button's main step for work with no PR yet (core/branch-state.ts): Create PR, or a merge with no PR. */
+  shipButton: z.enum(['pr', 'merge', 'merge_push']).catch('pr'),
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */

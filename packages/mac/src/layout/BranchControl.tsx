@@ -6,11 +6,13 @@ import { Icon, type IconName } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { toast, useApi, useBeluga } from '../lib/beluga.js';
+import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { updateWords } from '@beluga/shared/update-words.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { showGitTrouble } from '../lib/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
+import { openSettings } from '../lib/native-routes.js';
+import { SHIP_BUTTON_CHOICES } from '../lib/ship-button.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
 import s from './BranchControl.module.css';
 
@@ -77,7 +79,8 @@ export function BranchPill({ wsId, branch, fold = 'none' }: BranchProps) {
  */
 export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   const api = useApi();
-  const { client } = useBeluga();
+  const { client, ui } = useBeluga();
+  const shipButton = useApp((st) => st.prefs.shipButton ?? 'pr');
   const actions = useActions();
   const [method, setMethod] = useState<MergeMethod>(lastMethod);
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
@@ -157,13 +160,32 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
 
   // Squash, merge commit or rebase: picking one merges that way (and is remembered).
   const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, onSelect: () => void merge(m.method) })) : [];
+  // Work with no PR yet: which step leads is yours to pick (Main button), here or in Settings › Workspaces.
+  const shipIds = new Set<string>(branch.steps.map((x) => x.id));
+  const shipChoices = branch.pr ? [] : SHIP_BUTTON_CHOICES.filter((c) => shipIds.has(c.value));
+  const shipMenu: ActionItem[] =
+    shipChoices.length > 1
+      ? [
+          {
+            label: 'Main Button',
+            icon: 'gear',
+            separate: true,
+            onSelect: () => undefined,
+            submenu: [
+              ...shipChoices.map((c) => ({ label: c.label, hint: c.detail, checked: c.value === shipButton, stay: true, onSelect: () => void api.session.setPrefs({ shipButton: c.value }) })),
+              { label: 'Open Settings…', icon: 'gear', separate: true, onSelect: () => openSettings(ui, 'workspaces') },
+            ],
+          },
+        ]
+      : [];
   const items: ActionItem[] = [
     ...methods,
     ...rest.map((step, i) => ({ label: labelOf(step), hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), separate: i === 0 && methods.length > 0, onSelect: () => requestAnimationFrame(() => run(step)) })),
+    ...shipMenu,
   ];
   if (!main) return null;
   const hidePill = pillHidden(branch, fold);
-  const variant = main.id === 'merge_pr' || main.id === 'merge' ? 'merge' : 'primary';
+  const variant = main.id === 'merge_pr' || main.id === 'merge' || main.id === 'merge_push' ? 'merge' : 'primary';
 
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>

@@ -1,4 +1,5 @@
 import { baseName } from '@beluga/shared/os-path.js';
+import { SHIP_BUTTON_CHOICES, isShipButton } from '../lib/ship-button.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
@@ -618,6 +619,23 @@ function PrTitleRow() {
   );
 }
 
+/** The branch button's main step for work with no PR yet (BLG-1260). Also in its chevron's Main Button ▸. */
+function ShipButtonRow() {
+  const api = useApi();
+  const ship = useApp((st) => st.prefs.shipButton ?? 'pr');
+  const detail = SHIP_BUTTON_CHOICES.find((c) => c.value === ship)?.detail ?? '';
+  return (
+    <Row label="Main button" detail={`For work with no pull request yet. ${detail}`}>
+      <Select
+        label="Main button"
+        value={ship}
+        onChange={(v) => (isShipButton(v) ? void api.session.setPrefs({ shipButton: v }) : undefined)}
+        options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label }))}
+      />
+    </Row>
+  );
+}
+
 /** How often Beluga fetches each project on its own (#479): presets, plus a pace set some other way. */
 function FetchEveryRow() {
   const api = useApi();
@@ -649,6 +667,7 @@ function Workspaces() {
         <WorktreeNameRow />
         <PrTitleRow />
         <FetchEveryRow />
+        <ShipButtonRow />
         <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
           <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
         </Row>

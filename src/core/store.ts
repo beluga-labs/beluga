@@ -406,6 +406,8 @@ export interface Prefs {
   readonly autoUpdateMain: boolean;
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   readonly prOnReview: boolean;
+  /** The branch button's main step for work with no PR yet: Create PR, Squash and Merge, or Squash, Merge and Push. */
+  readonly shipButton: Settings['shipButton'];
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
@@ -866,6 +868,7 @@ export const DEFAULT_PREFS: Prefs = {
   fetchEvery: FETCH_EVERY_DEFAULT,
   autoUpdateMain: false,
   prOnReview: false,
+  shipButton: 'pr',
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
   chatPlans: false,

@@ -122,6 +122,18 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     expect(atSync(w, sync({ branch: 'develop' }))!.steps.some((s) => s.id === 'merge_push')).toBe(false);
   });
 
+  it('the Main button setting picks which step leads for work with no PR, when it can be done', () => {
+    const w = ws({ base: 'origin/main' });
+    const first = (ship: 'pr' | 'merge' | 'merge_push', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { ship })!.steps.map((x) => x.id);
+    expect(first('pr')[0]).toBe('pr');
+    expect(first('merge').slice(0, 2)).toEqual(['merge', 'pr']);
+    expect(first('merge_push').slice(0, 2)).toEqual(['merge_push', 'pr']);
+    // Nowhere to push: no Squash, Merge and Push, so what led before still leads.
+    expect(first('merge_push', sync({ upstream: undefined }))).not.toContain('merge_push');
+    // An open PR keeps its own steps.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr() }, conflicts: {} }, w, { ship: 'merge_push' })!.steps[0]?.id).toBe('merge_pr');
+  });
+
   it('merged on GitHub and main here is behind: Update main leads, Archive next', () => {
     const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
     const b = atSync(w, sync({ behind: 2 }))!;

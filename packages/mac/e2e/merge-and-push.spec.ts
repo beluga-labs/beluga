@@ -89,13 +89,37 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
     // Its colour eases in once the checks pass.
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(SHOTS, `02-sheet-${tag}.png`) });
-    if (name === 'Light') {
-      await panel.getByRole('button', { name: 'Cancel' }).click();
-      await expect(panel).toHaveCount(0);
-    }
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    await expect(panel).toHaveCount(0);
   }
 
-  // 3. Merged and pushed: main here and on origin are the same commit.
+  // 3. The Main button is yours to pick: from the chevron's Main Button ▸, or in Settings › Workspaces.
+  await toolbar(page).getByRole('button', { name: 'Other steps for this branch' }).click();
+  await page.getByRole('menuitem', { name: /^Main Button/ }).hover();
+  const choice = page.getByRole('menuitemcheckbox', { name: /^Squash, Merge and Push/ }).or(page.getByRole('menuitem', { name: /^Squash, Merge and Push$|^Squash, Merge and Push Merges/ }));
+  await expect(choice.first()).toBeVisible();
+  await choice.first().hover();
+  await page.screenshot({ path: path.join(SHOTS, '04-main-button-submenu-dark.png') });
+  await choice.first().click();
+  await page.keyboard.press('Escape');
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_push', { timeout: 10_000 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS, '05-main-button-changed-dark.png') });
+
+  await toolbar(page).getByRole('button', { name: 'Other steps for this branch' }).click();
+  await page.getByRole('menuitem', { name: /^Main Button/ }).hover();
+  await page.getByRole('menuitem', { name: /^Open Settings…/ }).click();
+  const row = page.getByRole('combobox', { name: 'Main button' }).or(page.getByLabel('Main button')).first();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS, '06-settings-row-dark.png') });
+  await page.keyboard.press('Escape');
+
+  // 4. Merged and pushed from the main button: main here and on origin are the same commit.
+  await mainStep(page).click();
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('[data-merge-confirm]')).toBeEnabled({ timeout: 20_000 });
   await panel.locator('[data-merge-confirm]').click();
   await expect(page.getByText(/^Pushed 1 commit to origin\/main/)).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: path.join(SHOTS, '03-pushed-dark.png') });

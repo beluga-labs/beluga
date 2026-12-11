@@ -94,7 +94,18 @@ export interface BranchState {
 export interface BranchOptions {
   /** Doing a plan's task: the plan merges it, so no merge or PR steps of its own. */
   readonly planned?: boolean;
+  /** Your Main button setting: which step leads for work with no PR yet (when it can be done here). */
+  readonly ship?: ShipButton;
 }
+
+/** The Main button setting's choices. */
+export type ShipButton = 'pr' | 'merge' | 'merge_push';
+
+/** `id` first, when it's there: the rest keep their order. */
+const lead = (steps: ReadonlyArray<BranchStep | false | undefined>, id: BranchStepId | undefined): ReadonlyArray<BranchStep | false | undefined> => {
+  const first = id ? steps.find((s) => s && s.id === id) : undefined;
+  return first ? [first, ...steps.filter((s) => s !== first)] : steps;
+};
 
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
@@ -423,7 +434,9 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Each change goes to ${into} on ${THIS_COMPUTER}. You push later` };
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
-  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, ...mergePush, landOn]);
-  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, github ? [ship, ...prWays, landOn] : [ship, ...mergePush, landOn]);
+  // Your Main button: Create PR (as it was), or one of the merges with no PR.
+  const chosen: BranchStepId | undefined = opts.ship === 'merge' || opts.ship === 'merge_push' ? opts.ship : undefined;
+  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, lead(github ? [ship, ...prWays, commit, landOn] : [commit, ship, ...mergePush, landOn], chosen));
+  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, lead(github ? [ship, ...prWays, landOn] : [ship, ...mergePush, landOn], chosen));
   return at('clean', 'No changes', 'muted', `Nothing on ${ws.branch} that isn’t in ${into}`, []);
 }
