@@ -41,6 +41,8 @@ export interface StepSummary {
   readonly parent?: string;
   /** Its tool has an MCP App (shared/mcp-apps.ts): `apps.get` gives its frame. */
   readonly hasApp?: true;
+  /** The tool came back with its text alone: no structuredContent and no `_meta` for the app (or none that fit). */
+  readonly appNoData?: true;
 }
 
 /** One step with what's worth opening it for. */
@@ -231,6 +233,7 @@ export function summaryOf(r: StepRecord): StepSummary {
     ...(r.hidden ? { hidden: true } : {}),
     ...(r.parent ? { parent: r.parent } : {}),
     ...(r.app ? { hasApp: true as const } : {}),
+    ...(r.app && r.status !== 'running' && r.app.structuredContent === undefined && !r.app.resultMeta ? { appNoData: true as const } : {}),
   };
 }
 

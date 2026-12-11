@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StepRecorder } from '../src/agent/step-recorder.js';
 import type { CatalogServer } from '../src/mcp-apps/ports/tool-catalog.js';
 import { McpAppTracker } from '../src/mcp-apps/tracker.js';
-import type { StepRecord } from '../src/shared/steps.js';
+import { type StepRecord, summaryOf } from '../src/shared/steps.js';
 
 const SERVERS: CatalogServer[] = [
   { name: 'basic', tools: [{ name: 'get-time', _meta: { ui: { resourceUri: 'ui://get-time/app.html' } } }, { name: 'plain' }] },
@@ -150,5 +150,36 @@ describe('McpAppTracker', () => {
     await flush();
     await flush();
     expect(records.get('t2')?.app?.resourceUri).toBe('ui://get-time/app.html');
+  });
+});
+
+describe('appNoData: a result with no data for the app, so the window waits for a click to open it', () => {
+  const ran = async (toolUseResult?: unknown) => {
+    const { records, observe } = rig(async () => SERVERS);
+    observe(toolUse('t1', 'mcp__basic__get-time'));
+    await flush();
+    const running = summaryOf(records.get('t1')!);
+    observe(toolResult('t1', 'now', toolUseResult));
+    return { running, done: summaryOf(records.get('t1')!) };
+  };
+
+  it('is said of a result with its text alone, never of a tool still running', async () => {
+    const { running, done } = await ran({ content: 'now' });
+    expect(running).toMatchObject({ status: 'running', hasApp: true });
+    expect(running.appNoData).toBeUndefined();
+    expect(done).toMatchObject({ status: 'done', hasApp: true, appNoData: true });
+  });
+
+  it('is not said of a result with structuredContent, or with a _meta for the view', async () => {
+    expect((await ran({ content: 'now', structuredContent: { time: 'now' } })).done.appNoData).toBeUndefined();
+    expect((await ran({ content: 'now', _meta: { view: { kind: 'clock' } } })).done.appNoData).toBeUndefined();
+  });
+
+  it('is not said of a step with no app', async () => {
+    const { records, observe } = rig(async () => SERVERS);
+    observe(toolUse('t1', 'mcp__basic__plain'));
+    observe(toolResult('t1', 'now'));
+    await flush();
+    expect(summaryOf(records.get('t1')!)).not.toHaveProperty('appNoData');
   });
 });
