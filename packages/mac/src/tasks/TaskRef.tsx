@@ -115,7 +115,9 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
           }
         }}
       >
-        <StatusIcon status={issue.status} size={14} />
+        <span className={r.ring}>
+          <StatusIcon status={issue.status} size={14} />
+        </span>
         <span className={r.key}>{issue.key}</span>
         <span className={r.cardTitle}>{issue.title}</span>
         <span className={r.cardEnd}>
@@ -131,7 +133,8 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
 }
 
 /**
- * Copies a task's key (BLG-1256): shown when its card is hovered or focused. Pasted into a message
+ * Copies a task's key (BLG-1256): shown in its status ring's place, beside the key, while its card
+ * is hovered (the status pill still says the status), so it takes no room of its own. Pasted into a message
  * box, the key becomes the task's chip again (Composer's paste); elsewhere it's the plain key.
  */
 function CopyKey({ taskKey }: { taskKey: string }) {

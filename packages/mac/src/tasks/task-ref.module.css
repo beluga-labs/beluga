@@ -101,10 +101,9 @@
 }
 .card {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  width: 100%;
   min-height: 36px;
   padding: 6px 12px;
   border: 0;
@@ -114,19 +113,25 @@
   text-align: left;
   cursor: default;
 }
-/* A card and its copy button side by side: the row is what lights up on hover. */
+/* A card with its copy button over the status ring: the row is what lights up on hover. */
 .cardRow {
-  display: flex;
-  align-items: center;
-  padding-right: 6px;
+  position: relative;
   transition: background var(--dur-fast);
 }
 .cardRow:hover {
   background: var(--bg-hover);
 }
-/* Copies the key (BLG-1256): its room is always kept, so nothing moves when it shows. */
-.copyKey {
+.ring {
   flex: none;
+  display: grid;
+  place-items: center;
+  transition: opacity var(--dur-fast);
+}
+/* Copies the key (BLG-1256): in the status ring's place, beside the key, so it takes no room. */
+.copyKey {
+  position: absolute;
+  top: 50%;
+  left: 7px;
   display: grid;
   place-items: center;
   width: 24px;
@@ -138,6 +143,8 @@
   color: var(--text-3);
   cursor: pointer;
   opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
   transition:
     opacity var(--dur-fast),
     background var(--dur-fast),
@@ -147,6 +154,11 @@
 .cardRow:hover .copyKey,
 .cardRow:has(:focus-visible) .copyKey {
   opacity: 1;
+  pointer-events: auto;
+}
+.cardRow:hover .ring,
+.cardRow:has(:focus-visible) .ring {
+  opacity: 0;
 }
 .copyKey:hover {
   color: var(--text);

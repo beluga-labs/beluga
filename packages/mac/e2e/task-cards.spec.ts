@@ -41,6 +41,10 @@ test('shows tasks in the answer, live, and opens one', async ({ page }) => {
   const row = cards.getByRole('listitem').filter({ hasText: 'Idempotent webhook retries' });
   const copy = row.getByRole('button', { name: 'Copy BOB-4' });
   await expect(copy).toHaveCSS('opacity', '0');
+  // The card fills its row: the status pill sits at the end, with no room kept for the button.
+  const rowBox = (await row.boundingBox())!;
+  const cardBox = (await row.getByRole('button', { name: /^BOB-4/ }).boundingBox())!;
+  expect(Math.abs(rowBox.width - cardBox.width)).toBeLessThan(1);
   await row.hover();
   await expect(copy).toHaveCSS('opacity', '1');
   if (process.env.TASK_COPY_SHOT) await row.screenshot({ path: process.env.TASK_COPY_SHOT });
