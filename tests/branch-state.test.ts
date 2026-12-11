@@ -110,6 +110,18 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     expect(steps.find((s) => s.id === 'merge')?.hint).toContain('in your main folder');
   });
 
+  it('main tracks origin: Squash, Merge and Push sits right after the local merge, and says what else goes', () => {
+    const w = ws({ base: 'origin/main' });
+    const ids = atSync(w, sync())!.steps.map((s) => s.id);
+    expect(ids.slice(ids.indexOf('merge'), ids.indexOf('merge') + 2)).toEqual(['merge', 'merge_push']);
+    const step = atSync(w, sync({ ahead: 2 }))!.steps.find((s) => s.id === 'merge_push')!;
+    expect(step.label).toBe('Squash, Merge and Push to origin/main…');
+    expect(step.hint).toContain('2 commits already waiting on main');
+    // No remote branch, or the main folder tracks another branch: no push to offer.
+    expect(atSync(w, sync({ upstream: undefined }))!.steps.some((s) => s.id === 'merge_push')).toBe(false);
+    expect(atSync(w, sync({ branch: 'develop' }))!.steps.some((s) => s.id === 'merge_push')).toBe(false);
+  });
+
   it('merged on GitHub and main here is behind: Update main leads, Archive next', () => {
     const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
     const b = atSync(w, sync({ behind: 2 }))!;

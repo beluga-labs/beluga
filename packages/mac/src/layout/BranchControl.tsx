@@ -18,9 +18,9 @@ const PILL_ICON: Record<BranchTone, IconName> = { merged: 'merge', ok: 'check', 
 
 export type BranchFold = 'none' | 'pill' | 'all';
 
-const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
+const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', merge_push: 'up', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
 
-const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
+const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
 
 /**
  * A step in a word or two, for the folded toolbar: the icon alone didn't say enough ("PR" alone didn't
@@ -130,6 +130,9 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
         // A fork's PR that can't be pushed to (BLG-948): a branch and pull request of your own. Once
         // it's yours, trying again is a plain Create PR.
         return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, { own: true }), 'pr'));
+      case 'merge_push':
+        // The merge sheet is the confirmation: it says main goes to origin too.
+        return askBeforeWork(wsId, 'merge_push');
       case 'land':
         // Straight to main, now: committed into the main folder only (not pushed); how it went is a toast, and a line in its chat.
         return void whileBusy(wsId, () => api.workspaces.land(wsId));

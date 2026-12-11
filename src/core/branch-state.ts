@@ -57,6 +57,7 @@ export type BranchStepId =
   | 'pr_original'
   | 'pr_own'
   | 'merge'
+  | 'merge_push'
   | 'land'
   | 'land_on'
   | 'land_off'
@@ -192,6 +193,16 @@ export function pushMainStep(sync: ProjectSync | undefined, into: string): { rea
   const remote = sync.remote ?? 'origin';
   const count = sync.ahead;
   return { count, upstream: sync.upstream, step: { id: 'push_main', label: `Push ${into} to ${remote}`, hint: `Sends the ${plural(count, 'commit')} on ${into} that ${sync.upstream} doesn’t have yet, on top of anything new there (never forced)` } };
+}
+
+/**
+ * Squash, Merge and Push: the local merge, then `into` goes to its remote in the same step. Only
+ * when the main folder's `into` tracks a remote branch. Empty: no remote, or `into` isn't the tracked branch.
+ */
+export function mergePushStep(sync: ProjectSync | undefined, into: string): BranchStep[] {
+  if (!sync?.upstream || !sync.local || sync.branch !== into) return [];
+  const others = sync.ahead > 0 ? ` (with the ${plural(sync.ahead, 'commit')} already waiting on ${into})` : '';
+  return [{ id: 'merge_push', label: `Squash, Merge and Push to ${sync.upstream}…`, hint: `No pull request: one commit on ${into} in your main folder, checked first, then ${into} goes to ${sync.upstream}${others}. Never forced; you confirm first` }];
 }
 
 /**
@@ -394,6 +405,8 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const ship: BranchStep | false = !planned && (github
     ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left, pushes' : 'Pushes'} ${ws.branch} and opens a pull request into ${into}, titled from its commits` }
     : { id: 'merge', label: `Merge into ${into}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
+  // The same merge, then main goes to its remote at once (never forced): the merge sheet asks first.
+  const mergePush = planned ? [] : mergePushStep(project?.sync, into);
   // Create PR's other ways, under its chevron.
   const prWays: BranchStep[] =
     !planned && github
@@ -404,13 +417,14 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
           ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
           // No pull request: one merge, checked in the main folder first; Push main leads after it (BLG-1201, BLG-1234).
           { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
+          ...mergePush,
         ]
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
   const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
-  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, landOn]);
-  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, [ship, ...prWays, landOn]);
+  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, ...mergePush, landOn]);
+  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, github ? [ship, ...prWays, landOn] : [ship, ...mergePush, landOn]);
   return at('clean', 'No changes', 'muted', `Nothing on ${ws.branch} that isn’t in ${into}`, []);
 }

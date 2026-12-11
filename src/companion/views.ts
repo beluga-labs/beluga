@@ -924,7 +924,8 @@ function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined
   const next = b.steps[0];
   const url = state.prs[ws.id]?.url;
   // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".
-  const phoneSteps = b.steps.map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
+  // Squash, Merge and Push is the Mac's merge sheet only (the phone's Merge doesn't push yet).
+  const phoneSteps = b.steps.filter((s) => s.id !== 'merge_push').map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
   return {
     kind: b.kind,
     label: clip(b.label, 80),

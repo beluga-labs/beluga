@@ -399,7 +399,8 @@ export const API = {
   // `told`: the threads whose losses the dialog named. Work in a thread that is not in it stops the delete. → whether it went.
   'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool), told: opt(z.array(id).max(1000).readonly()) }).strict())),
   'workspaces.commit': args(id, opt(z.string().max(2000))),
-  'workspaces.merge': args(id),
+  // `push`: then the main folder's main goes to its remote (Push main: on top of anything new there, never forced).
+  'workspaces.merge': args(id, opt(z.object({ push: opt(bool) }).strict())),
   // Straight to main: land a worktree's work on its base in the main folder now (rebased, fast-forwarded, nothing pushed) → how it went.
   'workspaces.land': args(id),
   // Straight to main on or off for a worktree: on, each finished turn of its agent lands on its base in the main folder.
