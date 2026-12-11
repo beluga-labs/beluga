@@ -20,6 +20,11 @@ export const RUNTIME_CSS = `
 :root { color-scheme: light; }
 :root[data-beluga-canvas='dark'] { color-scheme: dark; }
 html, body { margin: 0; background: transparent; }
+/* The app's own global styles come along (app.ts); what an app does to its whole page (a fixed
+   height, hidden overflow, a grid) would cut or stretch the preview, so the page stays a page. */
+html:root, html:root > body { height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; }
+html:root > body { display: block !important; }
+#stage #root { height: auto; }
 body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: #2e2a3d; }
 :root[data-beluga-canvas='dark'] body { color: #ece9f6; }
 #stage { box-sizing: border-box; padding: 20px; min-height: 0; display: flow-root; }
@@ -48,6 +53,7 @@ export const RUNTIME_JS = String.raw`(function () {
 
   function post(msg) {
     msg.beluga = msg.beluga || 'note';
+    if (msg.beluga === 'drawn') state.drawnOnce = true;
     try { parentWin.postMessage(msg, '*'); } catch (e) { /* the chat went away */ }
   }
 
@@ -90,6 +96,21 @@ export const RUNTIME_JS = String.raw`(function () {
     return value;
   }
 
+  // Props only an element will do for (a trigger to clone, an icon), per component: text becomes one.
+  var elementProps = {};
+  try { elementProps = JSON.parse((document.getElementById('beluga-elements') || {}).textContent || '{}'); } catch (e) { /* none */ }
+  function asElements(React, props, pick) {
+    var names = elementProps[pick || 'default'] || [];
+    if (!names.length) return props;
+    var out = Object.assign({}, props);
+    names.forEach(function (n) {
+      var v = out[n];
+      if (v === undefined || v === null || React.isValidElement(v)) return;
+      out[n] = React.createElement(n === 'children' ? 'button' : 'span', n === 'children' ? { type: 'button' } : null, String(v));
+    });
+    return out;
+  }
+
   function pickComponent(mod, pick) {
     if (pick && pick !== 'default' && mod[pick]) return mod[pick];
     if (mod.default) return mod.default;
@@ -97,9 +118,14 @@ export const RUNTIME_JS = String.raw`(function () {
     return names.length ? mod[names[0]] : null;
   }
 
+  // Server-only packages the build reached (a database driver): said with a failure, since that's likely why.
+  var serverPackages = [];
+  try { serverPackages = JSON.parse((document.getElementById('beluga-server') || {}).textContent || '[]'); } catch (e) { /* none */ }
+
   function fail(error, extra) {
     state.failed = true;
-    post({ beluga: 'error', message: String((error && error.message) || error), stack: String((error && error.stack) || '') + (extra ? '\n' + extra : '') });
+    var server = serverPackages.length ? '\n[server packages: ' + serverPackages.join(', ') + ']' : '';
+    post({ beluga: 'error', message: String((error && error.message) || error), stack: String((error && error.stack) || '') + (extra ? '\n' + extra : '') + server });
   }
 
   function makeBoundary(React) {
@@ -159,12 +185,12 @@ export const RUNTIME_JS = String.raw`(function () {
         var C = pickComponent(api.Mod, c.pick || api.pick);
         return React.createElement('div', { className: 'beluga-cell', key: i },
           React.createElement('span', { className: 'beluga-tag' }, c.label),
-          C ? wrapped(React, api, React.createElement(C, c.props), c.props) : null);
+          C ? wrapped(React, api, React.createElement(C, asElements(React, c.props, c.pick || api.pick)), c.props) : null);
       }));
     } else {
       var Component = pickComponent(api.Mod, api.pick);
       if (!Component) return fail(new Error('No component to draw'));
-      tree = wrapped(React, api, React.createElement(Component, props), props);
+      tree = wrapped(React, api, React.createElement(Component, asElements(React, props, api.pick)), props);
     }
     if (!state.root) state.root = api.ReactDOM.createRoot(document.getElementById('root'));
     state.root.render(React.createElement(Boundary, { key: state.key }, tree));
@@ -282,8 +308,14 @@ export const RUNTIME_JS = String.raw`(function () {
     }
   });
 
-  window.addEventListener('error', function (e) { fail(e.error || new Error(String(e.message || 'Script error'))); });
-  window.addEventListener('unhandledrejection', function (e) { fail(e.reason); });
+  // Before it has drawn, a failure is why it can't; after, it's something the part did (a fetch
+  // with no server behind it): said under the frame, and the drawing stays.
+  function failOrNote(error) {
+    if (!state.drawnOnce) return fail(error);
+    post({ beluga: 'event', name: 'error', detail: summarize(String((error && error.message) || error)) });
+  }
+  window.addEventListener('error', function (e) { failOrNote(e.error || new Error(String(e.message || 'Script error'))); });
+  window.addEventListener('unhandledrejection', function (e) { failOrNote(e.reason); });
 
   try {
     var initial = document.getElementById('beluga-props');

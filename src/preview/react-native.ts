@@ -54,7 +54,19 @@ EventEmitter.defaultMaxListeners = 10;
 EventEmitter.once = (em, name) => new Promise((resolve) => em.once(name, (...a) => resolve(a)));
 module.exports = EventEmitter;`;
 
-const STUBS: Readonly<Record<string, string>> = { events: EVENTS };
+/** Node's util, the parts packages call at load (deprecate, inherits, promisify, format). */
+const UTIL = `const inherits = (c, p) => { c.super_ = p; Object.setPrototypeOf(c.prototype, p.prototype); };
+const format = (f, ...a) => String(f).replace(/%[sdifjoO%]/g, (m) => (m === '%%' ? '%' : a.length ? (m === '%j' ? JSON.stringify(a.shift()) : String(a.shift())) : m)) + (a.length ? ' ' + a.join(' ') : '');
+const promisify = (fn) => (...a) => new Promise((ok, no) => fn(...a, (e, v) => (e ? no(e) : ok(v))));
+module.exports = { inherits, format, promisify, deprecate: (fn) => fn, inspect: (v) => { try { return JSON.stringify(v); } catch { return String(v); } }, debuglog: () => () => undefined, isDeepStrictEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b), types: { isDate: (v) => v instanceof Date, isRegExp: (v) => v instanceof RegExp, isPromise: (v) => v instanceof Promise }, TextEncoder, TextDecoder };`;
+
+/** Node's path, POSIX, for packages that join or name paths in a browser. */
+const PATH = `const norm = (p) => { const abs = p.startsWith('/'); const out = []; for (const s of p.split('/')) { if (!s || s === '.') continue; if (s === '..') out.pop(); else out.push(s); } return (abs ? '/' : '') + out.join('/') || (abs ? '/' : '.'); };
+const p = { sep: '/', delimiter: ':', normalize: norm, join: (...a) => norm(a.filter(Boolean).join('/')), resolve: (...a) => norm(a.reduce((acc, s) => (s.startsWith('/') ? s : acc + '/' + s), '/')), dirname: (s) => s.replace(/\\/[^/]*$/, '') || '/', basename: (s, ext) => { const b = s.split('/').pop() || ''; return ext && b.endsWith(ext) ? b.slice(0, -ext.length) : b; }, extname: (s) => { const m = /\\.[^./]*$/.exec(s.split('/').pop() || ''); return m ? m[0] : ''; }, isAbsolute: (s) => s.startsWith('/'), relative: (a, b) => b };
+p.posix = p;
+module.exports = p;`;
+
+const STUBS: Readonly<Record<string, string>> = { events: EVENTS, util: UTIL, path: PATH };
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const BUILTINS = builtinModules.filter((m) => !m.startsWith('_'));

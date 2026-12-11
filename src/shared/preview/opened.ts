@@ -100,7 +100,17 @@ export function renderProblem(name: string, message: string, stack: string): Pre
       'provider',
       `${name} needs to sit inside ${provider}`,
       `A ${WRAPPER_FILE} in the project gives every preview what it needs. Your agent can set one up.`,
-      `${message}\n${stack}\n\nThe preview draws the component on its own. To give it ${provider}, create ${WRAPPER_FILE} at the project root (or src/) that default-exports a component wrapping {children} in the providers the app uses (router, theme, store, query client), with sample values. Beluga wraps every preview in it.`.trim(),
+      `${message}\n${stack}\n\nThe preview draws the component on its own. To give it ${provider}, create ${WRAPPER_FILE} at the app's root (beside its package.json, or in its src/) that default-exports a component wrapping {children} in the providers the app makes itself (its store, auth, theme), with sample values; Beluga wraps every preview of that app in it. Library providers (a router, React Query, Radix's tooltip) are given already. For a part that needs its parent (TooltipContent inside Tooltip), show it in a scene instead: end the block with "scene:" and a module that default-exports the parts put together.`.trim(),
+    );
+  }
+  // It reached a database driver or the like: it's server code (a Next server component, say).
+  const server = /\[server packages: ([^\]]+)\]/.exec(stack)?.[1];
+  if (server) {
+    return problem(
+      'render',
+      `${name} reaches server code (${server})`,
+      'Previews draw in a browser. Your agent can show it in a scene that gives it its data.',
+      `${message}\n${stack}\n\n${name} imports server-only code (${server}), likely through a shared module, so it can't run in the preview's browser. Show it with a scene: end the block with "scene:" and a module that draws its client parts (or the component itself, if its server imports are only reached through props) with sample data.`.trim(),
     );
   }
   const needs = /reading '([^']+)'|undefined is not an object \(evaluating '([^']+)'\)/.exec(message);

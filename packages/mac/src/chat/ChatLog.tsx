@@ -30,6 +30,7 @@ import { inYourQueue } from '@beluga/ui/compose.js';
 import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
 import { StartedByLine, ThreadStartLine } from '../threads/ThreadLines.js';
 import { sameDeep } from '../lib/stable.js';
+import { PreviewRecency, recentFrom } from '../components/preview/preview-memory.js';
 import s from './chat.module.css';
 import f from './flight.module.css';
 
@@ -199,6 +200,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withThreadStarts(placed.rows, starts)), around.pending), waiting), [placed, starts, around, waiting]);
   const rows = useMemo(() => shown.map((x) => x.row), [shown]);
   const latest = useMemo(() => latestCard(items), [items]);
+  // Live previews in earlier turns start paused, as their last picture (components/preview/preview-memory.ts).
+  const recent = useMemo(() => recentFrom(rows.length, (i) => (rows[i] as Row).type === 'chat' && (rows[i] as { from?: string }).from === selfId), [rows, selfId]);
   const parent = useRef<HTMLDivElement>(null);
   const askEarlier = useEarlier(channel, parent, rows[0]?.id);
   const [atBottom, setAtBottom] = useState(true);
@@ -344,6 +347,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
             const taskRun = item.type === 'chat' || item.type === 'system' ? taskRunNoticeOf(item, selfId) : undefined;
             return (
               <div key={v.key} data-index={v.index} ref={virtualizer.measureElement} className={cx(s.logRow, v.key === marked && s.logRowMarked)} data-jumped={v.key === marked ? 'true' : undefined}>
+                <PreviewRecency.Provider value={v.index >= recent}>
                 {item.type === 'plan_wait' ? (
                   <PlanBlock plan={item.plan} state="waiting" title={item.title} />
                 ) : item.type === 'task' ? (
@@ -373,6 +377,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                 ) : (
                   <SystemRow item={item} />
                 )}
+                </PreviewRecency.Provider>
               </div>
             );
           })}

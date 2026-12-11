@@ -43,9 +43,31 @@ wrap: src/test/Providers.tsx
 - A component file in the worktree: React (`.tsx`, `.jsx`, its default export or `export:`), Vue
   (`.vue`) or Svelte (`.svelte`); an `.html` file (with the files next to it); or a page on this
   computer's own dev server (`http://localhost:5173/…` or `127.0.0.1`; never the open web).
+  With no `export:`, the default export is drawn, else the one named like the file (`tooltip.tsx`
+  draws `Tooltip`, not `TooltipContent`), else the first.
 - `props:` are the ones that matter; the rest are filled in from the component's types.
 - `css:` bundles a stylesheet; `wrap:` names a wrapper other than the project's own (below);
   `size: phone|tablet|desktop` sets the width it's drawn at.
+- `scene:` ends the keys. What follows is a small React module whose default export is drawn in
+  the component's place, its imports resolved from the file's folder: the component in use, with
+  state, with the parts it's made of (a Tooltip with its Trigger and Content), several states side
+  by side, or inside a provider with sample values. It lives in the message only; nothing is
+  written to the worktree (`bundle.ts` scenePlugin serves it from memory). Its title is "Hero in
+  use". The phone says it in words and never gets its code.
+
+````
+```beluga-preview
+src/components/Hero.tsx
+note: Click Start free to count
+scene:
+import { useState } from 'react';
+import Hero from './Hero';
+export default function Scene() {
+  const [n, setN] = useState(0);
+  return <Hero title={`Started ${n} times`} onStart={() => setN(n + 1)} />;
+}
+```
+````
 
 ## Props from types, without a model
 
@@ -65,13 +87,39 @@ Options API's), and `defineEmits` (each event a callback prop: `select` is `onSe
 `src/shared/preview/samples.ts` fills them: a `title` gets a title, an `email` an address,
 `members: User[]` three people with faces, `number[][]` a 2×3 grid, a callback a stub that reports
 when it fires. The same component always gets the same values. Sample pictures are short names
-(`picture/1-LP.svg`) the preview's server draws.
+(`picture/1-LP.svg`) the preview's server draws. What would trip a component up is left alone:
+`className`, `style`, `id` and the like stay empty; a `defaultValue` or `defaultOpen` is the
+component's own; a `value` it can keep itself (beside an `onValueChange` or a `defaultValue`) is
+left to it; each item of a list gets its own `value`. A prop typed `ReactElement` or
+`JSX.Element` (a trigger to clone, an icon) is text in its control and an element in the frame.
+
+## It looks as in the app
+
+`src/preview/app.ts`: a component draws with what its app puts around every screen, so it isn't
+bare HTML.
+
+- **The app** is the nearest folder above the component with a `package.json`, inside the
+  worktree: a monorepo's `web/` or `apps/site/`, or the worktree itself. Its packages, Tailwind,
+  tsconfig aliases (for the props reader), `preview-wrapper.tsx` and Storybook are found there
+  first, then at the worktree's root.
+- **Its shell** is read from its entry, never guessed: a Next root layout (`app/layout.tsx`,
+  `src/app/layout.tsx`) or `pages/_app`, a Vite `index.html` and the script it starts, or
+  `src/main`. From there come the stylesheets it imports for their effect (never a CSS module),
+  its fonts (`next/font` and `geist` calls, run in the preview so their CSS variables are set),
+  and the classes on its `<html>` and `<body>` that colour and set text (`bg-app font-sans
+  text-fg`; never layout or size). With no entry, a Tailwind stylesheet where apps keep it.
+- **A shared package** with no shell of its own (a design system in `packages/ui`) borrows the
+  shell of the worktree's app that depends on it, so its parts draw styled.
+- The shell is one module the entry imports first (`beluga-app-shell`), so the component's own
+  CSS comes after the app's, as in the app.
+- What an app does to its whole page (a fixed height, hidden overflow, a grid on `body`) is undone
+  in the frame, so the preview stays measurable.
 
 ## How it's built
 
 `src/preview/bundle.ts`: esbuild builds the component with the project's own packages (React's
 production build, an IIFE and its CSS, in memory; the context is kept, so a change rebuilds in
-milliseconds), through `src/preview/plugins.ts`:
+milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `providers.ts`:
 
 - A fence first: the build reads only the worktree's files and installed packages, never a
   secret, so a component's imports can't reach the rest of the disk.
@@ -81,11 +129,27 @@ milliseconds), through `src/preview/plugins.ts`:
   node_modules folders from it up, can't write, start a program or open workers, and exits a
   minute after its last job.
 - **Tailwind**: a stylesheet where Tailwind is set up (v4's `@import "tailwindcss"`, v3's
-  `@tailwind`) is built with the project's own Tailwind (v4's compiler and scanner; v3 through
-  PostCSS with its config). A Tailwind project's global stylesheet comes with every preview.
-- **Next.js**: `next/image`, `next/link`, `next/font/*`, `next/navigation`, `next/router`,
-  `next/head`, `next/script` and `next/dynamic` have small stand-ins, so a Next component draws on
-  its own; following a link or a router push shows as an event.
+  `@tailwind`; a comment quoting one doesn't count) is built with the app's own Tailwind (v4's
+  compiler and scanner, scanning from the app's folder as its own build does, URLs of the
+  stylesheets it inlines rewritten; v3 through PostCSS with its config). Found through the app's
+  `@tailwindcss/postcss` or `@tailwindcss/vite` even when pnpm hides it.
+- **Next.js** (`next.ts`): `next/image`, `next/link` (and `useLinkStatus`), `next/navigation`,
+  `next/router`, `next/head`, `next/script`, `next/form`, `next/dynamic`, `next/config` and
+  `next/error` have small stand-ins, so a Next component draws on its own; following a link or a
+  router push shows as an event. `next/font/local` (and `geist`) loads the font files it names
+  (data URLs) as `@font-face`; `next/font/google` sets its variable to the family by name (drawn
+  when this Mac has it). Server modules a shared file imports (`next/headers`, `next/cache`,
+  `next/server`, `server-only`) are quiet stand-ins.
+- **Vite** (`vite.ts`): `import.meta.env` is a production build's (`MODE`, `DEV`, `PROD`,
+  `BASE_URL`; never values from `.env` files), `import.meta.glob` finds its files in the worktree
+  (eager or not, `import:` and `query:`), `?url` is a data URL, `?raw` and `?inline` text, and
+  `new URL('./x.png', import.meta.url)` the file.
+- **Providers** (`providers.ts`): what the first build put together says which library providers
+  the component needs, and it's built once more inside them: a `MemoryRouter` (react-router),
+  a query client (React Query, no retries), Radix's tooltip provider, a form (react-hook-form),
+  Mantine's, an `IntlProvider`, next-intl's, a signed-in next-auth session, Apollo's mocked
+  client. Never one the project's own files already render (a component with its own router).
+  The project's wrapper sits inside them, so its providers win.
 - **React Native** (Expo and the like): when `react-native-web` is installed for the component, it
   is built as the app's web build would be. `react-native` is react-native-web, with do-nothing
   stand-ins for native-only names like `TurboModuleRegistry` and `codegenNativeComponent`. A
@@ -93,8 +157,14 @@ milliseconds), through `src/preview/plugins.ts`:
   internals (`react-native/Libraries/…`, Flow source) are empty modules.
 - **Browser stand-ins, for every preview**: a Node built-in a package imports (`events`, `crypto`)
   is the installed polyfill when there is one, otherwise a small stand-in (`events` is a working
-  EventEmitter, the others are empty). A file in a build step's output (`dist/`, `build/`, `out/`,
-  `generated/`) that hasn't been made yet is an empty module, so the component draws anyway.
+  EventEmitter, `util` has `deprecate`, `inherits`, `format` and `promisify`, `path` is POSIX's,
+  the others are empty). A free `Buffer` is the `buffer` package or a small one, only in a build
+  that uses it. A file in a build step's output (`dist/`, `build/`, `out/`, `generated/`) that
+  hasn't been made yet is an empty module, and a picture or font a stylesheet names that isn't
+  there is left out, so the component draws anyway.
+- **Server code**: a component that reaches a database driver or the like (`pg`, Prisma,
+  `ioredis`…), a Next server component through a shared module, says so ("SetupGuide reaches
+  server code (pg)"), and your agent is told to show it with a scene.
 - **Vue and Svelte**: compiled with the project's own `vue/compiler-sfc` and `svelte/compiler`
   (each file's CSS in one `<style>`, replaced by a new build). Svelte 5 components draw inside a
   small host whose props are state, so a new prop changes them in place.
@@ -103,12 +173,15 @@ milliseconds), through `src/preview/plugins.ts`:
   `$app/state`, `$app/stores`, `$app/paths`, `$app/forms` and `$env/*/public` have small
   stand-ins (public env values are empty; no `.env` is read). A `goto` shows as an event, as a
   Next link does. `$env/*/private` and `$app/server` are the server's: the build says so.
-- **Providers**: React components draw inside the project's `preview-wrapper.tsx` (at the root,
-  in `src/` or `.beluga/`; or `wrap:`), which default-exports a component wrapping `{children}` in
-  the app's router, theme, store and query client, and inside Storybook's decorators when the
-  project has `.storybook/preview.*`. A component that throws for a missing provider reads as
-  "Card needs to sit inside ThemeProvider", and its button asks your agent to write the wrapper;
-  the preview draws itself once it's there.
+- **The app's own providers**: React components draw inside the app's `preview-wrapper.tsx` (in
+  the app's folder or its `src/`, then the worktree's root or `.beluga/`; or `wrap:`), which
+  default-exports a component wrapping `{children}` in what the app makes itself (its store,
+  auth, theme) with sample values, and inside Storybook's decorators when the project has
+  `.storybook/preview.*`. A component that throws for a missing provider reads as "Card needs to
+  sit inside ThemeProvider", and its button asks your agent to write the wrapper (or a scene, for
+  a part that needs its parent); the preview draws itself once it's there. Beluga's own Mac app
+  has one (`packages/mac/src/preview-wrapper.tsx`: its context with a client that has no daemon
+  behind it), so every part of the window can be previewed.
 
 ## How it's drawn
 
@@ -118,10 +191,14 @@ milliseconds), through `src/preview/plugins.ts`:
   serving nothing but previews, each under `/p/<id>/` (an id nobody can guess), framed only by
   Beluga (`frame-ancestors`), under a loopback host name only. A component's page loads and
   connects only to that server, so nothing in it can be sent off this computer; workers may run.
+  A page says where it is only to this server (`referrer-policy: same-origin`), so `/logo.svg` it
+  asks for, as an app asks its own server, is found in its app's `public/` folder (inside the
+  worktree, never a dot-folder or a secret).
 - `src/preview/runtime.ts`: draws the component in an error boundary with the props the chat sends
   (`postMessage`, to and from the window that framed it only), reports its height (menus and
   dialogs it opens included), the callbacks that fired and failures, and swaps a new build in when
-  the file changes, keeping the props.
+  the file changes, keeping the props. A failure after it has drawn (a fetch with no server
+  behind it) shows under the frame as an event, and the drawing stays.
 - `src/preview/tools.ts`, loaded the first time it's used: **pinned states** (every `:hover`,
   `:focus` or `:active` rule copied as a class put on what's drawn), an **accessibility check** (no
   description on a picture, no name on a button or link, no label on a field, low contrast,
@@ -150,6 +227,14 @@ component smoothly; a page is shown at the width picked, scaled down.
   defaults), Copy Props as JSON, Reset Props.
 - What a callback did shows under the frame.
 
+**A long chat stays light.** The conversation is virtualized, so far-off messages aren't drawn at
+all. A preview in one of the last two turns is live; one from an earlier turn starts **paused**:
+it runs nothing (no build, no frame) and shows its last picture at its last height, with **Show
+Live** (`preview-memory.ts`, `PausedPreview`). Each drawing's picture is kept once it rests, in
+memory for the session and in the worktree's `.beluga/scratch/previews` for the next time
+(a scene's in memory only). A block that was live stays live while it's on screen, and one that
+scrolls back into view takes its remembered height at once, so nothing jumps.
+
 When it can't draw, it says why in plain words (`src/preview/problems.ts`): the packages aren't
 installed, a package or file is missing, the file doesn't read right around a line, nothing answers
 at the dev server's address, it needs a provider. The bundler's own words never show; **Ask Agent
@@ -162,9 +247,9 @@ gets **Preview** beside **Source**.
 ## The phone
 
 Previews run code, and only on the Mac. The phone shows a preview's newest picture where the Mac
-drew one: with a phone paired, each drawing's picture is kept in the worktree's
-`.beluga/scratch/previews` once it rests (`companion/views.ts` withPictures); otherwise a line,
-"A live preview of PriceCard.tsx, on your Mac." `preview.open` and `preview.snapshot` are `mac` in
+drew one: each drawing's picture is kept in the worktree's `.beluga/scratch/previews` once it
+rests (`companion/views.ts` withPictures); otherwise a line, "A live preview of PriceCard.tsx, on
+your Mac." A scene is always that line: its code never goes to the phone. `preview.open` and `preview.snapshot` are `mac` in
 `src/companion/coverage.ts`.
 
 ## Not yet

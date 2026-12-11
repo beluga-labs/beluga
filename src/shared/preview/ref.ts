@@ -10,7 +10,12 @@
  * The first line is what to draw: a component file in the worktree, an .html file there, or a
  * page on this computer's own dev server (http://localhost:5173/pricing). The rest is optional:
  * which export, props to start from (the others are filled in from the component's types), a CSS
- * file the app's styles live in, a width to show a page at, and a line about it. Browser-safe.
+ * file the app's styles live in, a width to show a page at, and a line about it.
+ *
+ * A `scene:` line ends the keys: what follows is a small React module, drawn instead of the
+ * file's component (its default export), whose imports resolve from the file's folder. It shows
+ * the component in use: with state, with the parts it's made of, inside a mocked provider. It
+ * lives in the message only; nothing is written to the worktree. Browser-safe.
  */
 
 export const PREVIEW_FENCE = 'beluga-preview';
@@ -36,7 +41,14 @@ export interface PreviewRef {
   readonly wrap?: string;
   readonly size?: PreviewSize;
   readonly note?: string;
+  /** A React module drawn instead of the file's component (its default export), from the file's folder. */
+  readonly scene?: string;
 }
+
+/** The longest scene a block may carry (characters). */
+export const MAX_SCENE = 20_000;
+/** The line a scene starts after (`scene:` alone on its line). */
+const SCENE_LINE = /^[ \t]*scene[ \t]*:[ \t]*$/m;
 
 /** Files that can be drawn as a component. */
 export const COMPONENT_FILE = /\.(tsx|jsx|ts|js|mjs|vue|svelte)$/i;
@@ -86,7 +98,12 @@ function propsOf(text: string): Record<string, unknown> | undefined {
 
 /** A beluga-preview fence's text → what to draw (undefined when its first line isn't something it can). */
 export function parsePreviewRef(code: string): PreviewRef | undefined {
-  const lines = code.split('\n').map((l) => l.trim()).filter(Boolean);
+  // A scene is everything after its line, as written (its indentation kept).
+  const sceneAt = SCENE_LINE.exec(code);
+  const sceneText = sceneAt ? code.slice(sceneAt.index + sceneAt[0].length).replace(/^\n/, '').replace(/\s+$/, '') : undefined;
+  const scene = sceneText && sceneText.length <= MAX_SCENE && /\bexport\s+default\b/.test(sceneText) ? sceneText : undefined;
+  const head = sceneAt ? code.slice(0, sceneAt.index) : code;
+  const lines = head.split('\n').map((l) => l.trim()).filter(Boolean);
   const target = lines[0] ? targetOf(lines[0]) : undefined;
   if (!target) return undefined;
   let exported: string | undefined;
@@ -112,7 +129,9 @@ export function parsePreviewRef(code: string): PreviewRef | undefined {
     else if (key === 'note') note = value || undefined;
   }
   const withExport: PreviewTarget = target.kind === 'component' && exported ? { ...target, export: exported } : target;
-  return { target: withExport, ...(props ? { props } : {}), ...(css ? { css } : {}), ...(wrap ? { wrap } : {}), ...(size ? { size } : {}), ...(note ? { note } : {}) };
+  // A scene draws in a component's place: only for a component file (its folder is where it runs).
+  const withScene = scene && target.kind === 'component' ? { scene } : {};
+  return { target: withExport, ...(props ? { props } : {}), ...(css ? { css } : {}), ...(wrap ? { wrap } : {}), ...(size ? { size } : {}), ...(note ? { note } : {}), ...withScene };
 }
 
 /** Where a preview's newest picture is kept, under the worktree's scratch folder (the phone shows it). */
@@ -135,5 +154,6 @@ export function previewTitle(ref: PreviewRef): string {
     return `${url.host}${url.pathname === '/' ? '' : url.pathname}`;
   }
   const name = t.file.split('/').pop() ?? t.file;
+  if (ref.scene) return `${name.replace(/\.[^.]+$/, '')} in use`;
   return t.kind === 'component' && t.export ? `${t.export} · ${name}` : name;
 }

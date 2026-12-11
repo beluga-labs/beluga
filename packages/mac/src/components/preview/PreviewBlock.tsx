@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { type PreviewRef, type PreviewSize, PREVIEW_SIZES, SIZE_WIDTH, parsePreviewRef, previewTitle } from '@beluga/shared/preview/ref.js';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type PreviewRef, type PreviewSize, PREVIEW_SIZES, SIZE_WIDTH, STILLS_DIR, parsePreviewRef, previewTitle, stillName } from '@beluga/shared/preview/ref.js';
+import { SCRATCH_DIR } from '@beluga/shared/scratch-dir.js';
+import { shareNameOf } from '@beluga/shared/share-names.js';
+import { useImageUrl } from '../markdown/MdImage.js';
+import { PreviewRecency, heightOf, isAwake, memoryKey, pictureOf, wake } from './preview-memory.js';
 import { quoteInBox } from '../../chat/message-menu.js';
 import { copyText } from '../../lib/copy.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
@@ -106,8 +110,82 @@ function useWidth(el: React.RefObject<HTMLElement | null>): number {
   return width;
 }
 
-/** The preview itself: the frame, its header, its props. Used in chat and in Files. */
+/**
+ * A preview: live, or paused when it's from an earlier turn of the conversation (it runs nothing
+ * then, and shows its last picture until you ask for it live). Used in chat and in Files.
+ */
 export function PreviewView({ ref_: ref, wsId, embedded = false }: { ref_: PreviewRef; wsId: string; embedded?: boolean }) {
+  const recent = useContext(PreviewRecency);
+  const key = memoryKey(wsId, ref);
+  // Decided as it appears: one that was live stays live while it's on screen, and one you showed
+  // live stays so when it scrolls back (the chat draws only the rows near the screen).
+  const [live, setLive] = useState(() => recent || embedded || isAwake(key));
+  if (!live)
+    return (
+      <PausedPreview
+        ref_={ref}
+        wsId={wsId}
+        onWake={() => {
+          wake(key);
+          setLive(true);
+        }}
+      />
+    );
+  return <LivePreview ref_={ref} wsId={wsId} embedded={embedded} />;
+}
+
+/** The tallest a paused preview's picture is shown (a tall one is cut, softly). */
+const PAUSED_MAX = 360;
+
+/** A preview from an earlier turn: its last picture (or its name), and one way to make it live again. */
+function PausedPreview({ ref_: ref, wsId, onWake }: { ref_: PreviewRef; wsId: string; onWake: () => void }) {
+  const selfId = useApp((st) => st.selfId);
+  const title = previewTitle(ref);
+  const key = memoryKey(wsId, ref);
+  const inMemory = pictureOf(key);
+  // Not drawn this session: the picture kept in the worktree's scratch folder last time, if any.
+  const still = !inMemory && !ref.scene && ref.target.kind !== 'url' ? { owner: selfId, share: shareNameOf(wsId), path: `${SCRATCH_DIR}/${STILLS_DIR}/${stillName(ref.target)}` } : undefined;
+  const { url } = useImageUrl(still);
+  const picture = inMemory ?? url;
+  // Its height as it was drawn (this session), else the picture's own; a tall one is cut, softly.
+  const remembered = heightOf(key);
+  const [cut, setCut] = useState(Boolean(remembered && remembered > PAUSED_MAX));
+  const height = remembered ? Math.min(remembered, PAUSED_MAX) : undefined;
+  return (
+    <figure className={cx(s.preview, s.paused)} data-preview={title}>
+      <figcaption className={s.head}>
+        <Icon name="eye" size={12} className={s.headIcon} />
+        <span className={s.title}>{title}</span>
+        <Tip label="Earlier previews rest, so a long chat stays light">
+          <span className={s.pausedChip}>Paused</span>
+        </Tip>
+        <span className={s.grow} />
+        <Button size="small" variant="quiet" icon="play" onClick={onWake}>
+          Show Live
+        </Button>
+      </figcaption>
+      {ref.note ? <div className={s.note}>{ref.note}</div> : null}
+      <button type="button" className={cx(s.pausedStage, cut && s.pausedCut)} style={picture && height ? { height } : undefined} onClick={onWake} aria-label={`Show ${title} live`}>
+        {picture ? (
+          <img
+            className={s.pausedPicture}
+            src={picture}
+            alt={`The last drawing of ${title}`}
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth && (img.naturalHeight * img.clientWidth) / img.naturalWidth > PAUSED_MAX) setCut(true);
+            }}
+          />
+        ) : (
+          <span className={s.pausedWords}>Show it live to draw it again.</span>
+        )}
+      </button>
+    </figure>
+  );
+}
+
+/** The live preview: the frame, its header, its props. */
+function LivePreview({ ref_: ref, wsId, embedded = false }: { ref_: PreviewRef; wsId: string; embedded?: boolean }) {
   const api = useApi();
   const { client, ui } = useBeluga();
   const box = useRef<HTMLElement>(null);

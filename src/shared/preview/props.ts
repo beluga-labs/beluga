@@ -11,6 +11,8 @@ import type { ComponentInfo, Field, Shape } from './shape.js';
  */
 
 const UNKNOWN: Shape = { kind: 'unknown' };
+/** Node types that must be an element (a trigger to clone, an icon), never text. */
+const ELEMENT_TYPES = new Set(['ReactElement', 'Element', 'JSXElement', 'ReactPortal']);
 const NODE_TYPES = new Set(['ReactNode', 'ReactElement', 'ReactChild', 'ReactChildren', 'ReactFragment', 'ReactPortal', 'Element', 'JSXElement']);
 const ARRAY_TYPES = new Set(['Array', 'ReadonlyArray', 'Set', 'ReadonlySet', 'Iterable']);
 const RECORD_TYPES = new Set(['Record', 'Map', 'ReadonlyMap']);
@@ -350,7 +352,7 @@ class TypeReader {
     if (last === 'number' || last === 'Number' || last === 'bigint' || last === 'BigInt') return { kind: 'number' };
     if (last === 'boolean' || last === 'Boolean') return { kind: 'boolean' };
     if (last === 'Date') return { kind: 'date' };
-    if (NODE_TYPES.has(last)) return { kind: 'node' };
+    if (NODE_TYPES.has(last)) return ELEMENT_TYPES.has(last) ? { kind: 'node', element: true } : { kind: 'node' };
     if (ARRAY_TYPES.has(last)) return { kind: 'array', of: first ?? UNKNOWN };
     if (RECORD_TYPES.has(last)) {
       const keys = literalKeys(first);
@@ -761,9 +763,15 @@ export function findComponents(src: string, load?: SourceLoader): ComponentInfo[
 }
 
 /** The component a preview draws: the one asked for, else the default export, else the first. */
-export function pickComponent(components: readonly ComponentInfo[], wanted?: string): ComponentInfo | undefined {
+/**
+ * The component to draw: the one asked for; else the file's default export; else the one named
+ * like the file (`tooltip.tsx` draws Tooltip, not TooltipContent, which needs it around it); else
+ * the first.
+ */
+export function pickComponent(components: readonly ComponentInfo[], wanted?: string, fileName?: string): ComponentInfo | undefined {
   if (wanted) return components.find((c) => c.name === wanted || (wanted === 'default' && c.isDefault));
-  return components[0];
+  const named = fileName?.replace(/\.[^.]+$/, '').replace(/(^|[-_.\s]+)(\w)/g, (_m, _sep, ch: string) => ch.toUpperCase()).toLowerCase();
+  return components.find((c) => c.isDefault) ?? (named ? components.find((c) => c.name.toLowerCase() === named) : undefined) ?? components[0];
 }
 
 /** A file that looks like it holds React components (worth a Preview view in Files). */

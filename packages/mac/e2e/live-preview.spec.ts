@@ -238,3 +238,60 @@ test('A component that can’t be built says why in a short note, with a button 
   await expect.poll(() => ask.evaluate(contrast)).toBeGreaterThan(4.5);
   await block.screenshot({ path: shot('29-preview-cant-draw-dark.png') });
 });
+
+test('A scene draws the component in use, from the block itself: its state works, and nothing is written', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await turnOn(page);
+  await openHero(page);
+  await composer(page).fill('Show the hero in use, as a scene');
+  await composer(page).press('Enter');
+  const block = page.locator('[data-preview="Hero in use"]').last();
+  await expect(block).toBeVisible({ timeout: 20_000 });
+  await expect(block).toContainText('Click Start free to count');
+  const frame = block.frameLocator('iframe[title="Preview of Hero in use"]');
+  await expect(frame.getByRole('heading', { name: 'Started 0 times' })).toBeVisible({ timeout: 20_000 });
+  await expect(frame.locator('section.hero')).toHaveCount(2);
+  await frame.getByRole('button', { name: 'Start free' }).click();
+  await expect(frame.getByRole('heading', { name: 'Started 1 times' })).toBeVisible();
+  // A scene has no props of its own to change.
+  await expect(block.getByRole('button', { name: 'Props' })).toHaveCount(0);
+  await page.screenshot({ path: shot('26-preview-scene.png') });
+});
+
+test('A preview from an earlier turn starts paused, as its last picture, and draws live again on a click', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await turnOn(page);
+  await openHero(page);
+  await composer(page).fill('Show me the hero preview');
+  await composer(page).press('Enter');
+  // The newest Hero block is this answer's (later turns show other files).
+  const first = page.locator('[data-preview="Hero.tsx"]').last();
+  await expect(first.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
+  // Its picture is kept once the drawing rests.
+  await page.waitForTimeout(2500);
+  // Two more turns: the first preview is now an earlier one.
+  for (const words of ['Show the badges', 'Show the price tag']) {
+    await composer(page).fill(words);
+    await composer(page).press('Enter');
+    await expect(page.locator('[data-preview]').last()).toBeVisible({ timeout: 20_000 });
+  }
+  await page.reload();
+  await expect(sidebar(page)).toBeVisible();
+  await openHero(page);
+  const paused = page.locator('[data-preview="Hero.tsx"]').last();
+  await paused.scrollIntoViewIfNeeded();
+  await expect(paused).toContainText('Paused');
+  await expect(paused.locator('iframe')).toHaveCount(0);
+  await expect(paused.getByRole('img', { name: 'The last drawing of Hero.tsx' })).toBeVisible({ timeout: 10_000 });
+  // Up to it the way you would (the chat stays at its end otherwise).
+  await page.mouse.move(640, 400);
+  await page.mouse.wheel(0, -260);
+  await page.waitForTimeout(400);
+  const box = await paused.boundingBox();
+  if (box) await page.screenshot({ path: shot('27-preview-paused.png'), clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
+  await paused.getByRole('button', { name: 'Show Live' }).click();
+  await expect(paused.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
+  await expect(paused).toContainText('Live');
+});
