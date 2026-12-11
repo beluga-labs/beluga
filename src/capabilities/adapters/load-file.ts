@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { fold } from '../domain/capability.js';
+import { fold, serverKey } from '../domain/capability.js';
 import type { LoadLog, Loaded, LoadedServer, LoadedSkill } from '../ports/load-log.js';
 
 /** ~/.beluga/capability-loads.json: names, sizes and dates, readable only by you. */
@@ -38,7 +38,7 @@ export class LoadFile implements LoadLog {
     const { at } = loaded;
     const kept = this.of(runtime);
     for (const s of loaded.servers) {
-      const key = fold(s.name);
+      const key = serverKey(s.name);
       const had = kept.servers.get(key);
       if (!had && kept.servers.size >= MAX_PER_AGENT) continue;
       const newest = !had || at >= had.last;

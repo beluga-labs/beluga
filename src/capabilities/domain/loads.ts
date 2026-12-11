@@ -1,5 +1,5 @@
 import type { Loaded } from '../ports/load-log.js';
-import { capabilityOf } from './capability.js';
+import { capabilityOf, isToolUse } from './capability.js';
 
 /**
  * What Claude Code writes in a conversation about what it gave the model: the names of the tools
@@ -15,7 +15,7 @@ export function loadedOf(attachment: Json, at: number, servers: readonly string[
       const tools = new Map<string, string[]>();
       for (const name of strings(attachment.addedNames)) {
         const c = capabilityOf(name, undefined, servers);
-        if (c?.server) tools.set(c.server, [...(tools.get(c.server) ?? []), c.name]);
+        if (c?.server && isToolUse(c.id)) tools.set(c.server, [...(tools.get(c.server) ?? []), c.name]);
       }
       return tools.size ? { at, servers: [...tools].map(([name, t]) => ({ name, tools: t })), skills: [] } : undefined;
     }

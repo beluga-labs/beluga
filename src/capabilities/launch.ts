@@ -9,6 +9,7 @@ import type { CapabilityReport, ReportDays } from '../shared/capabilities.js';
 import type { ComparisonView } from '../shared/capability-compare.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { Project } from '../workspaces/types.js';
+import { claudeKeepsDays } from './adapters/claude-keeps.js';
 import { claudeServers } from './adapters/claude-servers.js';
 import { codexConfigAt, codexLoading } from './adapters/codex-loading.js';
 import { connectorLinks } from './adapters/connector-link.js';
@@ -25,7 +26,7 @@ import { belugaSuites } from './adapters/beluga-suites.js';
 import { PastAsks } from './adapters/past-asks.js';
 import type { CatalogSources, RunCatalog } from './catalog.js';
 import { SilentComparison } from './comparison.js';
-import { demoSkills, demoUses } from './demo.js';
+import { DEMO_DAYS, demoSkills, demoUses } from './demo.js';
 import { demoComparison } from './demo-comparison.js';
 import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
 import { addonFor, removeSemantic, semanticDir } from '../external/adapters/semantic-fetch.js';
@@ -114,7 +115,7 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   const skills = new SkillBook({ realOf, projectOf, scan: () => codexSkillsOnDisk(places()) });
   // Known before the first run: the live record names a skill by its file.
   void skills.refresh();
-  const importer = new TranscriptImporter({ log, loads, skills, claudeHome: claudeHome(), codexHome: codexHome(), stateFile: kept('capability-import.json'), servers, projectOf, you });
+  const importer = new TranscriptImporter({ log, loads, skills, claudeHome: claudeHome(), codexHome: codexHome(), stateFile: kept('capability-import.json'), servers, projectOf, you, claudeKeepsDays: () => claudeKeepsDays(claudeHome()) });
   const listCodex = (): Promise<readonly SkillSetup[]> => {
     const listed = host.session.backend?.skillSetups?.(folders().map((p) => p.root), 'codex');
     return listed ?? Promise.reject(new Error('Codex isn’t running here.'));
@@ -123,6 +124,7 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
     log,
     loads,
     importing: () => importer.importing,
+    coversFrom: (runtime) => importer.coversFrom(runtime),
     agents: [
       { runtime: 'claude', loading: () => 'names', servers: serversOf('claude'), skills: () => claudeSkills(claudeHome(), projects().filter((p) => p.root)) },
       { runtime: 'codex', loading: () => codexLoading(codexHome()), servers: serversOf('codex'), skills: async () => {
@@ -198,10 +200,12 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
 function launchDemo(host: Host, serversOf: ServersOf): () => void {
   const log = new UseFile({ file: null });
   const loads = new LoadFile(null);
+  const since = Date.now() - DEMO_DAYS * 86_400_000;
   demoUses(log, loads, Date.now());
   const reporter = new CapabilityReporter({
     log,
     loads,
+    coversFrom: () => since,
     agents: [
       { runtime: 'claude', loading: () => 'names', servers: serversOf('claude'), skills: async () => demoSkills('claude', Date.now()) },
       { runtime: 'codex', loading: () => 'schemas', servers: serversOf('codex'), skills: async () => demoSkills('codex', Date.now()) },

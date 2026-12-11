@@ -8,6 +8,12 @@ import type { RunUses, TakenSkill, UseRun } from './ports/run-uses.js';
 import type { UseLog } from './ports/use-log.js';
 
 /**
+ * A model of your own gives its calls ids that can come again in the same conversation, and its runs
+ * write the same transcript as Claude's: its uses come from there (importer.ts), where each has its time.
+ */
+const FROM_TRANSCRIPT = 'local';
+
+/**
  * Keeps which capability each of your runs used, from the steps every runtime already reports. It
  * only listens: nothing here can make a run fail, and nothing leaves this computer (usage
  * statistics are src/telemetry, apart from this).
@@ -41,17 +47,18 @@ export class CapabilityRecorder implements RunUses {
   step(run: UseRun, step: StepRecord): void {
     try {
       if (step.kind !== 'tool' || !step.tool) return;
+      const fromTranscript = run.runtime === FROM_TRANSCRIPT;
       if (!run.own) {
-        if (capabilityOf(step.tool, step.input, this.deps.servers())) this.deps.log.leaveOut(callKey(step.id, { runtime: run.runtime, run: run.id }));
+        if (!fromTranscript && capabilityOf(step.tool, step.input, this.deps.servers())) this.deps.log.leaveOut(callKey(step.id, { runtime: run.runtime, run: run.id }));
         return;
       }
       // Kept once, when it ended: a step reports itself again as it goes.
       if (step.status === 'running') return;
       const use = useOfStep(step, this.placeOf(run), this.deps.servers());
       if (!use) return;
-      this.deps.log.put(use);
+      if (!fromTranscript) this.deps.log.put(use);
       // Another agent wrote what a sub-agent was asked.
-      if (!step.parent) this.deps.comparison?.used(this.placeOf(run), use.call, use.capability);
+      if (!step.parent) this.deps.comparison?.used(this.placeOf(run), fromTranscript ? callKey(`${step.id} ${use.capability}`, { runtime: run.runtime, run: run.id }) : use.call, use.capability);
     } catch {
       // Never the run's problem.
     }

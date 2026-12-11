@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ToolSuite } from '../agent/tool-kit.js';
 import type { ConnectionState, ServerConnections } from './connections.js';
-import { fold } from './domain/capability.js';
+import { fold, serverKey } from './domain/capability.js';
 import { type CatalogServer, type KnownAccount, mergeServers, mergeSkills, type ServerSource } from './domain/catalog.js';
 import { isOwnRun, type RunFor } from './domain/own-run.js';
 import type { McpServer } from './domain/server.js';
@@ -19,6 +19,8 @@ export interface CatalogEntry {
   readonly id: string;
   readonly kind: 'mcp' | 'skill' | 'beluga';
   readonly name: string;
+  /** A skill's other name, where its SKILL.md gives itself one. */
+  readonly also?: string;
   readonly description: string;
   /** The server's name in the catalog. */
   readonly server?: string;
@@ -108,8 +110,8 @@ export class RunCatalog {
   /** The entries a used capability stands for (domain/capability.ts): the agent's name for a server may not be the catalog's, and each account is an entry of its own. */
   idsOf(capability: string): string[] {
     const [, server, tool] = /^mcp:([^/]+)\/(.+)$/.exec(capability) ?? [];
-    if (!server) return this.own.some((e) => e.id === capability) ? [capability] : [];
-    const named = (s: CatalogServer): boolean => fold(s.name) === server || s.sources.some((from) => fold(from.name) === server);
+    if (!server) return this.own.filter((e) => e.id === capability || (e.also !== undefined && `skill:${fold(e.also)}` === capability)).map((e) => e.id);
+    const named = (s: CatalogServer): boolean => fold(s.name) === server || s.sources.some((from) => serverKey(from.name) === server);
     return this.tools().flatMap((t) => (fold(t.entry.name) === tool && named(t.from) ? [t.entry.id] : []));
   }
 
@@ -147,7 +149,7 @@ export class RunCatalog {
   }
 }
 
-const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, description: s.description ?? '', ...(s.file ? { file: s.file } : {}) });
+const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, ...(s.also ? { also: s.also } : {}), description: s.description ?? '', ...(s.file ? { file: s.file } : {}) });
 
 function belugaEntry(server: string, t: ToolSuite['tools'][number]): CatalogEntry {
   const { $schema: _schema, ...inputSchema } = z.toJSONSchema(z.object(t.inputSchema), { io: 'input', unrepresentable: 'any' });

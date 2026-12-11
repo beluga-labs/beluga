@@ -54,6 +54,15 @@ export function statusLine(report: CapabilityReport | undefined, failed: boolean
   return 'What your agents can use, how often they do, and what it takes of every conversation’s context.';
 }
 
+/** One line an agent: since when its calls are counted, and whether that's too short for the period. */
+export function countedSince({ counted, days }: CapabilityReport, now: number): string[] {
+  const year = new Date(now).getFullYear();
+  const day = (at: number): string => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(at).getFullYear() === year ? {} : { year: 'numeric' }) });
+  return counted.map((c) =>
+    c.short ? `${agentOf(c.runtime)} is counted since ${day(c.from)}, less than ${days} days: no advice on what to turn off.` : `${agentOf(c.runtime)} is counted since ${day(c.from)}.`,
+  );
+}
+
 /** Where a skill is from. */
 const SOURCE: Record<SkillFrom, (r: CapabilityRow) => string> = {
   user: () => 'Yours',
