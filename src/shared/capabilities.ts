@@ -124,8 +124,10 @@ export interface ConnectionRow {
   readonly sources: ReadonlyArray<{ readonly runtime: 'claude' | 'codex'; readonly from: 'user' | 'project' | 'plugin' | 'claude.ai'; readonly where?: string; readonly off?: true }>;
   /** Beluga's sign-in it uses. */
   readonly account?: { readonly id: string; readonly name: string };
-  /** 'ready': nothing open now, and it answered last time. 'off': turned off in every agent that has it. */
+  /** 'ready': nothing open now, and it answered last time. 'off': turned off in every agent that has it, or denied in one. */
   readonly status: 'off' | 'starting' | 'connected' | 'ready' | 'needs-auth' | 'failed';
+  /** 'off' by a rule in one agent's settings: it counts for every copy of the server. */
+  readonly denied?: true;
   /** Why it doesn't connect. */
   readonly error?: string;
   /** The tools your agents' settings let through. */

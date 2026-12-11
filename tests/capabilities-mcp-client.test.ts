@@ -147,6 +147,52 @@ describe('connections to your MCP servers', () => {
     await expect(c.call(stdio(), 'echo', { say: 'x' })).rejects.toMatchObject({ problem: 'off' });
   });
 
+  it.skipIf(process.platform === 'win32')('a server closed or stopped takes along what it started apart from itself, as a browser', async () => {
+    for (const stop of ['reset', 'closeAll'] as const) {
+      const c = connections();
+      const file = path.join(tmp(), 'pids.json');
+      const server = stdio(['--apart', '--child', file]);
+      await c.tools(server);
+      const pids = JSON.parse(readFileSync(file, 'utf8')) as number[];
+      c[stop](server);
+      await waitFor(() => !pids.some(alive), 20_000);
+    }
+  });
+
+  it('a server still saying its tools ends when Beluga does, with no time left for anything else', async () => {
+    let killed = 0;
+    const c = new ServerConnections(async () => ({ tools: () => new Promise(() => undefined), call: () => Promise.reject(new Error()), close: async () => undefined, kill: () => void killed++ }));
+    void c.tools(stdio()).catch(() => undefined);
+    await waitFor(() => c.state(stdio()).status === 'starting');
+    await new Promise((r) => setImmediate(r));
+    process.emit('exit', 0);
+    // At once: nothing that waits its turn runs after this.
+    expect(killed).toBe(1);
+  });
+
+  it('a redirect to another address gets none of the server’s headers', async () => {
+    const there = await web();
+    const f = await httpFixture((_req, res) => (res.writeHead(307, { location: there.url }).end(), true));
+    closing.push(f.close);
+    const c = connections();
+    const server = http(f.url, { reach: { kind: 'http', url: f.url, headers: { Authorization: 'Bearer abc', 'X-Api-Key': 'k-12345' } } });
+    await c.tools(server);
+    expect(there.seen.length).toBeGreaterThan(0);
+    expect(there.seen.flatMap((h) => [h.authorization, h['x-api-key']]).filter(Boolean)).toEqual([]);
+  });
+
+  it('says that a key in its settings was refused, and shows no password or argument in an error', async () => {
+    const f = await httpFixture((_req, res) => (res.writeHead(401).end(), true));
+    closing.push(f.close);
+    const c = connections();
+    const keyed = http(f.url, { reach: { kind: 'http', url: f.url, headers: { authorization: 'Bearer abc' } } });
+    await expect(c.tools(keyed)).rejects.toMatchObject({ problem: 'failed', message: expect.stringContaining('refused the key') });
+    const said = stdio(['--crash', '--token', 'tok-value-1', '--key=key-value-2', 'postgres://me:pass%40word@host/db']);
+    const why = await c.tools(said).then(() => '', (err: Error) => err.message);
+    expect(why).toContain('Cannot start');
+    for (const secret of ['tok-value-1', 'key-value-2', 'pass%40word', 'pass@word']) expect(why).not.toContain(secret);
+  });
+
   it('never lists or calls a server that is off, or a tool you excluded', async () => {
     const f = await web();
     const c = connections();

@@ -127,6 +127,7 @@ export class OwnConnections {
       sources: c.sources.map(({ runtime, from, where, off }) => ({ runtime, from, ...(where ? { where } : {}), ...(off ? { off } : {}) })),
       ...(c.server.account ? { account: c.server.account } : {}),
       status: state.status === 'idle' ? (state.tools ? 'ready' : 'starting') : state.status,
+      ...(c.server.denied ? { denied: true as const } : {}),
       ...(state.status === 'failed' && state.error ? { error: state.error } : {}),
       ...(state.tools && state.status !== 'needs-auth' ? { tools: state.tools.length } : {}),
       canSignIn: url !== undefined && !c.server.off && (state.status === 'needs-auth' || Boolean(c.server.account)),

@@ -45,9 +45,24 @@ describe('one server, one entry', () => {
     expect(one).toMatchObject({ name: 'linear', sources: [{ runtime: 'claude' }, { runtime: 'codex' }], server: { except: ['a', 'b'] } });
     // Turned off in one agent only (as the usage report suggests for a double): still on.
     const half = mergeServers([web('x'), web('x', { ...codex, off: true, except: ['b'] })], nobody);
-    expect(half).toMatchObject([{ server: { except: [] }, sources: [{}, { off: true }] }]);
+    expect(half).toMatchObject([{ server: { except: ['b'] }, sources: [{}, { off: true }] }]);
     expect(half[0]!.server.off).toBeUndefined();
     expect(mergeServers([web('x', { off: true }), web('x', { ...codex, off: true })], nobody)[0]!.server.off).toBe(true);
+  });
+
+  it('denied or left out in one agent, it is in no copy of the server, whoever is signed in there', () => {
+    const denied = { off: true as const, denied: true as const };
+    const all = mergeServers([web('x', denied), web('other-name', { ...codex }, 'https://x/mcp'), web('keyed', codex, 'https://x/mcp', { Authorization: 'Bearer a' }), web('y')], () => [{ id: '1', name: 'Work' }]);
+    expect(all.map((s) => [s.server.name, s.server.off])).toEqual([['keyed', true], ['other-name', true], ['y', undefined]]);
+    const [limited] = mergeServers([web('x'), web('x', { ...codex, off: true, only: ['a', 'b'], except: ['b'] })], nobody);
+    expect([limited!.server.off, limited!.server.only, limited!.server.except]).toEqual([undefined, ['a', 'b'], ['b']]);
+  });
+
+  it('one command in two projects is two servers, each in its folder', () => {
+    const inProject = (folder: string): McpServer => ({ ...web('db'), from: 'project', where: path.basename(folder), project: folder, reach: { kind: 'stdio', command: 'db', args: [], env: {}, inherits: 'all', cwd: folder } });
+    const two = mergeServers([inProject('/one'), inProject('/two'), inProject('/one')], nobody);
+    expect(two.map((s) => [s.name, (s.server.reach as { cwd?: string }).cwd])).toEqual([['db (one)', '/one'], ['db (two)', '/two']]);
+    expect(two[0]!.id).not.toBe(two[1]!.id);
   });
 
   it('another account, argument or variable is another server, and its name says which', () => {
@@ -105,6 +120,17 @@ describe('the catalog of a run', () => {
 });
 
 describe('what your agents have', () => {
+  it('what Claude’s rules refuse, or Codex leaves out, is in no catalog, also where only the other agent has it', async () => {
+    const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'catalog-rules-')));
+    mkdirSync(path.join(home, '.claude'));
+    writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { linear: { type: 'http', url: 'https://linear/mcp' }, both: { command: 'both' } } }));
+    writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['mcp__linear', 'mcp__both__both-tool'] }, deniedMcpServers: [{ serverUrl: 'https://notes.example/*' }] }));
+    const entries: CodexServerEntry[] = [{ name: 'tickets', config: { url: 'https://linear/mcp' } }, { name: 'notes', config: { url: 'https://notes.example/mcp' } }, { name: 'both', config: { command: 'both', disabled_tools: ['shared'], enabled: false } }, { name: 'mine', config: { command: 'mine' } }];
+    const sources = ownerSources({ agent: () => ({ mcpEntries: async () => entries }), vars: () => ({}), home, managed: path.join(home, 'none'), accounts: nobody, claudeSkills: async () => [], codexSkills: async () => [] });
+    const run = await new CapabilityCatalog(sources, connections()).forRun(you, {});
+    expect(run.entries().map((e) => e.id)).toEqual(['mcp:mine/mine_tool', 'mcp:mine/shared']);
+  });
+
   it('a project gets its own servers and skills, whole, and none of another project’s', async () => {
     const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'catalog-')));
     const [one, two] = ['one', 'two'].map((p) => path.join(home, p)) as [string, string];

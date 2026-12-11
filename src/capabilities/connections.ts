@@ -39,6 +39,8 @@ interface Held {
   readonly key: string;
   readonly abort: AbortController;
   readonly opened: Promise<ServerLink>;
+  /** Connected, and its tools may still be on their way: there's something to end. */
+  raw?: ServerLink;
   link?: ServerLink;
   users: number;
   /** No longer for new uses: it closes when its last one ends. */
@@ -131,7 +133,7 @@ export class ServerConnections {
       held.closed = true;
       clearTimeout(held.idle);
       held.abort.abort(new ServerError('off', 'Beluga’s own connections are turned off.'));
-      held.link?.kill();
+      held.raw?.kill();
     }
     this.live.clear();
     this.held.clear();
@@ -201,6 +203,7 @@ export class ServerConnections {
         });
     };
     const link = await this.open(server, { toolsChanged: refresh, closed: () => this.retire(held) }, signal);
+    held.raw = link;
     try {
       // Too late: whoever asked is gone.
       signal.throwIfAborted();

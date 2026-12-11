@@ -34,6 +34,12 @@ export function claudeServers(folder: string | undefined, places: ClaudePlaces):
 /** The names that a rule of yours may mean a server of yours by, in any project. */
 export const claudeServerNames = (places: ClaudePlaces): string[] => everyServerName(places.vars, places.home ?? os.homedir());
 
+/** Claude's rules on what another agent has: Beluga offers its servers to Claude too, so what they refuse isn't used at all. */
+export function underYourClaudeRules(servers: readonly McpServer[], places: ClaudePlaces): McpServer[] {
+  const rules = claudeRules(places);
+  return servers.map((s) => underClaudeRules(s, rules));
+}
+
 /** Your claude.ai connectors by the names Claude Code gives them, with its rules on them. */
 export function claudeConnectors(names: readonly string[], folder: string | undefined, places: ClaudePlaces): McpServer[] {
   const home = places.home ?? os.homedir();
