@@ -17,8 +17,7 @@ import { chordLabel } from '../../lib/shortcuts-model.js';
 import { STATE } from '../../views/DiffView.js';
 import { useRowItems } from '../../views/FilesView.js';
 import { type ReaderMode, hasRenderedLook, hasText, initialMode, isPdfFile } from '../../views/reader/reader-model.js';
-import { WrapToggle } from '../../views/reader/WrapToggle.js';
-import { usePrefs } from '../../lib/prefs.js';
+import { WrapToggle, usePanelWrap } from '../../views/reader/WrapToggle.js';
 import { EditTools } from '../../views/reader/EditTools.js';
 import { ComponentPreview, PreviewToggle, useComponentPreview, usePreviewing } from '../../views/reader/component-preview.js';
 import { pendingLine, revealLine } from '../../views/reader/reveal.js';
@@ -87,7 +86,7 @@ function Preview({ viewer, wsId, local, changed }: { viewer: ViewerState; wsId: 
   const component = useComponentPreview(viewer, wsId);
   const [previewing, setPreviewing] = usePreviewing(viewer.path);
   const drawing = Boolean(component && previewing && !editing);
-  const wrap = usePrefs().panelWrap;
+  const wrap = usePanelWrap();
   // Only text drawn as lines wraps: not a picture, a web page or formatted Markdown.
   const asLines = hasText(viewer) && !editing && !drawing && (!hasRenderedLook(viewer.path) || mode === 'source');
   return (

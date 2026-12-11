@@ -14,7 +14,7 @@ import { openFocus } from '../../lib/panel.js';
 import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { chordLabel } from '../../lib/shortcuts-model.js';
 import { ChangedFileView } from '../../views/ChangedFile.js';
-import { WrapToggle } from '../../views/reader/WrapToggle.js';
+import { WrapToggle, usePanelWrap } from '../../views/reader/WrapToggle.js';
 import { signalOf } from '../attention-model.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import { useSplit } from './use-split.js';
@@ -213,7 +213,7 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
   const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const { follow, onScroll, followEnd } = useFollowEnd(body, content, file.path);
-  const wrap = usePrefs().panelWrap;
+  const wrap = usePanelWrap();
   // Only text drawn as lines wraps: not pictures, PDFs, web pages or formatted Markdown.
   const kind = fileKind(file.path);
   const asLines = kind === 'text' || kind === 'json';

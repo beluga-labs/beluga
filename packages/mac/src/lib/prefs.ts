@@ -118,8 +118,6 @@ export interface UiPrefs {
   readonly visualsWidth: number;
   /** A file open full size wraps its long lines (instead of scrolling sideways). */
   readonly readerWrap: boolean;
-  /** A file previewed in the panel (Files, Scratch) wraps its long lines; off, they scroll sideways. */
-  readonly panelWrap: boolean;
   /** Chats open as tabs above the conversation (`dm:<peerId>` / `group:<id>`). */
   readonly chatTabs: readonly string[];
   /** A changed file shows its diff, or the file as itself (Markdown formatted). Pictures and PDFs always as themselves. */
@@ -238,7 +236,6 @@ export const DEFAULT_PREFS: UiPrefs = {
   bothChat: 0.38,
   visualsWidth: 520,
   readerWrap: false,
-  panelWrap: true,
   chatTabs: [],
   changeLook: 'diff',
   changesByFolder: false,
