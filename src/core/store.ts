@@ -38,6 +38,7 @@ import { THREAD_LIMITS_DEFAULT, type ThreadLimits } from '../shared/threads.js';
 import { READS_AFTER_STEP, STOPPING_FOR } from '../shared/claude-notices.js';
 import { type ChatTriage, triageKey } from './triage/model.js';
 import type { CompanionSlice } from '../companion/protocol.js';
+import type { AskedMark } from '../shared/question-group.js';
 import type { ReactionEvent } from '../shared/reactions.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
@@ -100,7 +101,7 @@ export type LogItem =
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
-  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly dialogue?: DialogueMark }
+  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark }
   | {
       readonly id: string;
       readonly type: 'agent';
@@ -244,6 +245,8 @@ export interface Approval {
   readonly kind: 'request' | 'tool' | 'secret' | 'chain';
   readonly title: string;
   readonly detail: string;
+  /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
+  readonly why?: string;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
@@ -253,7 +256,7 @@ export interface Approval {
   readonly peer?: string;
   /** The friend's request it's about (the gateway: the request sheet and notifications open it). */
   readonly task?: string;
-  /** Only Allow once / Decline: a friend's request for a secret (trust, rules and Always never cover it). */
+  /** Only Allow once / Decline: a friend's request for a secret, or your agent on a credential file (trust, rules and Always never cover it). */
   readonly once?: boolean;
   /** An external agent asks: its name, as NeedsYou shows who it's from. */
   readonly asker?: string;
@@ -370,6 +373,11 @@ export interface Prefs {
   readonly outsideEdits: 'ask' | 'never';
   readonly autoContinueOff: readonly string[];
   readonly autoContinueSkip: number;
+  /** Your subscriptions per agent provider (shared/subscriptions.ts): this computer's, changed only through core/subscriptions.ts. */
+  readonly subscriptions: Settings['subscriptions'];
+  readonly subscriptionPicks: Settings['subscriptionPicks'];
+  /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). */
+  readonly opusAtFableLimit: boolean;
   /** How many conversations your Claude works in at once (see shared/run-slots.ts). */
   readonly parallelRuns: number;
   /** How tests, builds and type checks take turns on this computer (see shared/heavy-work.ts). */
@@ -378,6 +386,8 @@ export interface Prefs {
   readonly chatLimit: number;
   /** Your agents may start child threads (core/threads): off means your runs have no thread tools. */
   readonly agentThreads: boolean;
+  /** With threads off: 'ask' offers a thread the next time a main folder's chat needs a change; 'move' moves the chat as before (core/thread-offer.ts). */
+  readonly threadOffer: import('./thread-offer.js').ThreadOffer;
   /** How far those threads go (see shared/threads.ts). */
   readonly threadLimits: ThreadLimits;
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
@@ -400,6 +410,8 @@ export interface Prefs {
   readonly autopilotWait: number;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
+  /** A project chat's agent can turn the conversation into a plan of the chat's own, and close it (plan_open, plan_close). Off by default. */
+  readonly chatPlans: boolean;
   /** How your agents write their prose (shared/writing-style.ts): what each run is told. */
   readonly writingStyle: Settings['writingStyle'];
   /** Experimental features that are on (shared/experiments.ts), off until you turn each on. */
@@ -728,7 +740,7 @@ export type Action =
   | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
-  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; dialogue?: DialogueMark }
+  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
   | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string } }
@@ -839,10 +851,14 @@ export const DEFAULT_PREFS: Prefs = {
   outsideEdits: 'ask',
   autoContinueOff: [],
   autoContinueSkip: 0,
+  subscriptions: {},
+  subscriptionPicks: {},
+  opusAtFableLimit: false,
   parallelRuns: PARALLEL_RUNS_DEFAULT,
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
   agentThreads: false,
+  threadOffer: 'ask',
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
   settleOnMerge: true,
@@ -854,6 +870,7 @@ export const DEFAULT_PREFS: Prefs = {
   prOnReview: false,
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
+  chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
   experiments: [],
   subagents: 'full',
@@ -1232,7 +1249,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'system':
       return {
         ...state,
-        log: appendLog(state.log, { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}) }),
+        log: appendLog(state.log, { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}) }),
       };
     case 'conflicts': {
       const { [action.id]: _old, ...rest } = state.conflicts;
@@ -1406,6 +1423,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'models':
     // Which agents run here and their models (BLG-462: dropped before, so Codex stayed greyed in the picker).
     case 'runtimes':
+    case 'subscription_state':
     case 'disk':
     case 'archiving':
     case 'pr':

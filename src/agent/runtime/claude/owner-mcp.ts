@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 
 /**
@@ -40,7 +41,7 @@ export interface OwnerMcpEntry {
  */
 export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv = process.env, home = os.homedir()): OwnerMcpEntry[] {
   const configDir = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
-  const global = globalSettings(env, home);
+  const global = readJson(claudeJson(env, home));
   const projects = asRecord(global?.projects) ?? {};
   const everywhere = new Map<string, OwnerMcpEntry>();
   for (const [name, config] of Object.entries(pluginServers(configDir, env))) everywhere.set(name, { name, config, from: 'plugin', plugin: name.split(':')[1] });
@@ -57,10 +58,8 @@ export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv 
 
 /** The names of the servers you turned off in this folder, claude.ai connectors too. */
 export function turnedOffServers(cwd: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string[] {
-  return projectSettings(asRecord(globalSettings(env, home)?.projects) ?? {}, cwd).flatMap(([, p]) => turnedOff(p));
+  return projectSettings(asRecord(readJson(claudeJson(env, home))?.projects) ?? {}, cwd).flatMap(([, p]) => turnedOff(p));
 }
-
-const globalSettings = (env: NodeJS.ProcessEnv, home: string): Record<string, unknown> | undefined => readJson(env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json'));
 
 /** What ~/.claude.json holds for a folder and, in a worktree, for its main checkout. */
 function projectSettings(projects: Record<string, unknown>, cwd: string): Array<readonly [string, Record<string, unknown>]> {
@@ -70,6 +69,32 @@ function projectSettings(projects: Record<string, unknown>, cwd: string): Array<
 }
 
 const turnedOff = (p: Record<string, unknown>): string[] => (Array.isArray(p.disabledMcpServers) ? p.disabledMcpServers.filter((n): n is string => typeof n === 'string') : []);
+
+/** Servers as a .claude.json has them: everywhere, and each folder's own. */
+export interface McpServersFile {
+  readonly mcpServers?: Readonly<Record<string, unknown>>;
+  readonly projects?: Readonly<Record<string, { readonly mcpServers: Readonly<Record<string, unknown>> }>>;
+}
+
+/**
+ * The servers `file` (another subscription's .claude.json) has and yours doesn't, as they're written
+ * there, and nothing else of it. One that yours has under its name but set up otherwise is another
+ * server. Undefined: yours has them all.
+ */
+export function mcpServersOnlyIn(file: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): McpServersFile | undefined {
+  const [its, yours] = [readJson(file), readJson(claudeJson(env, home))];
+  const everywhere = asRecord(yours?.mcpServers) ?? {};
+  const others = (servers: unknown, had: Readonly<Record<string, unknown>>): Record<string, unknown> | undefined => {
+    const left = Object.entries(asRecord(servers) ?? {}).filter(([name, config]) => !isDeepStrictEqual(config, had[name]) && !isDeepStrictEqual(config, everywhere[name]));
+    return left.length ? Object.fromEntries(left) : undefined;
+  };
+  const mcpServers = others(its?.mcpServers, everywhere);
+  const projects = Object.entries(asRecord(its?.projects) ?? {}).flatMap(([folder, project]) => {
+    const left = others(asRecord(project)?.mcpServers, asRecord(asRecord(asRecord(yours?.projects)?.[folder])?.mcpServers) ?? {});
+    return left ? [[folder, { mcpServers: left }] as const] : [];
+  });
+  return mcpServers || projects.length ? { ...(mcpServers ? { mcpServers } : {}), ...(projects.length ? { projects: Object.fromEntries(projects) } : {}) } : undefined;
+}
 
 /** The MCP servers of the plugins you turned on, from where Claude Code installed them. */
 function pluginServers(configDir: string, env: NodeJS.ProcessEnv): Record<string, McpServerConfig> {
@@ -137,6 +162,9 @@ function mainCheckout(cwd: string): string | undefined {
     return undefined;
   }
 }
+
+/** Claude Code's own file, where `claude mcp add` writes. */
+const claudeJson = (env: NodeJS.ProcessEnv, home: string): string => path.join(env.CLAUDE_CONFIG_DIR || home, '.claude.json');
 
 function readJson(file: string): Record<string, unknown> | undefined {
   try {

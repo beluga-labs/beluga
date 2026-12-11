@@ -926,7 +926,7 @@ When the friend's agent asks something while working on your task (AskUserQuesti
 question goes back to you as `task_question` and waits (15 minutes, then it goes on with its best
 judgment; at most 5 per task). On your side your agent is asked first: a `wait_for` that is
 waiting returns the question; if its turn ended, a new turn starts in that conversation with it.
-It answers with `answer_question` (one answer per question, or skip) from what it knows, or asks
+It answers with `answer_question` (one answer per question, a blank one told as skipped, or skip) from what it knows, or asks
 you first (its own AskUserQuestion). If you never saw that task (it went straight to someone you
 trust), its answer waits on the task's card for you to send, change, or let them decide. Each
 question is taken once (a replay is ignored, frames are de-duplicated by id) and at most five per

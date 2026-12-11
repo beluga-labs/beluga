@@ -1,5 +1,6 @@
 import type { MacTools, PhoneTools } from '../../agent/types.js';
 import type { AgentId } from './chat-control.js';
+import type { FamilyReads } from './family.js';
 
 /**
  * The worktree life cycle, and looking at this Mac and the phone. A task or plan started here runs
@@ -17,7 +18,7 @@ export interface WorktreeRef {
 
 export type MergeOutcome = { readonly merged: true } | { readonly merged: false; readonly reason: string; readonly files: readonly string[] };
 
-export interface WorkspacePort {
+export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
   /** A worktree or a chat, archived or not. Never a main folder. */
   worktree(ref: string): WorktreeRef | undefined;
   /** A task an agent can see, by its key. */
