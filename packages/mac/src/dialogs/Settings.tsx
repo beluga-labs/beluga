@@ -623,14 +623,16 @@ function PrTitleRow() {
 /** The branch button once a worktree's work is merged (BLG-1260). Also a pin in its menu. */
 function DoneButtonRow() {
   const api = useApi();
-  const done = useApp((st) => st.prefs.doneButton ?? 'archive');
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
+  const merged: string = pins.merged ?? '';
+  const done = isDoneButton(merged) ? merged : 'archive';
   const detail = DONE_BUTTON_CHOICES.find((c) => c.value === done)?.detail ?? '';
   return (
     <Row label="Button after merging" detail={`When a worktree’s work is merged. ${detail}`}>
       <Select
         label="Button after merging"
         value={done}
-        onChange={(v) => (isDoneButton(v) ? void api.session.setPrefs({ doneButton: v }) : undefined)}
+        onChange={(v) => (isDoneButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, merged: v, closed: v } }) : undefined)}
         options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label }))}
       />
     </Row>
@@ -639,14 +641,16 @@ function DoneButtonRow() {
 
 function ShipButtonRow() {
   const api = useApi();
-  const ship = useApp((st) => st.prefs.shipButton ?? 'pr');
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
+  const unshipped: string = pins.unshipped ?? '';
+  const ship = isShipButton(unshipped) ? unshipped : 'pr';
   const detail = SHIP_BUTTON_CHOICES.find((c) => c.value === ship)?.detail ?? '';
   return (
     <Row label="Main button" detail={`For work with no pull request yet. ${detail}`}>
       <Select
         label="Main button"
         value={ship}
-        onChange={(v) => (isShipButton(v) ? void api.session.setPrefs({ shipButton: v }) : undefined)}
+        onChange={(v) => (isShipButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, unshipped: v, uncommitted: v } }) : undefined)}
         options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label }))}
       />
     </Row>

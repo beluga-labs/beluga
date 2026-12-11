@@ -1,17 +1,16 @@
 import { useRef, useState } from 'react';
-import type { BranchState, BranchStep, BranchTone, DoneButton, ShipButton } from '@beluga/core/branch-state.js';
+import { type BranchKind, type BranchState, type BranchStep, type BranchStepId, type BranchTone, pinKinds } from '@beluga/core/branch-state.js';
 import type { MergeMethod } from '@beluga/workspaces/pr.js';
 import { lastMethod, rememberMethod } from '../dialogs/native/PullRequestSheet.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { toast, useApi, useBeluga } from '../lib/beluga.js';
+import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { updateWords } from '@beluga/shared/update-words.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { showGitTrouble } from '../lib/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
-import { isDoneButton, isShipButton } from '../lib/ship-button.js';
 import { useMorphButton } from '../lib/morph-button.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
 import s from './BranchControl.module.css';
@@ -35,30 +34,6 @@ export const shortLabel = (step: BranchStep): string => STEP_SHORT[step.id] ?? s
  * a warning, so it goes: its words move to the step's tip.
  */
 export const pillHidden = (branch: BranchState, fold: BranchFold): boolean => fold !== 'none' && !branch.pr && Boolean(branch.steps[0]) && (branch.tone === 'muted' || branch.tone === 'info');
-
-/**
- * The steps you can pin as the main button (BLG-1260), each group with its setting and the order
- * its steps keep in the menu whichever is pinned: the ways to ship (Create PR's ways, then the
- * merges), and what to do with a finished worktree.
- */
-interface PinGroup {
-  readonly pins: ReadonlyArray<BranchStep['id']>;
-  readonly order: ReadonlyArray<BranchStep['id']>;
-  readonly pref: (id: string) => Partial<{ shipButton: ShipButton; doneButton: DoneButton }> | undefined;
-}
-const PIN_GROUPS: readonly PinGroup[] = [
-  { pins: ['pr', 'merge', 'merge_push'], order: ['pr', 'pr_claude', 'pr_draft', 'pr_original', 'merge', 'merge_push'], pref: (id) => (isShipButton(id) ? { shipButton: id } : undefined) },
-  { pins: ['archive', 'continue_after_merge', 'delete'], order: ['archive', 'continue_after_merge', 'delete'], pref: (id) => (isDoneButton(id) ? { doneButton: id } : undefined) },
-];
-
-/** The steps in their usual order: the pinned one back in its place among the others. */
-export function inPlace(steps: readonly BranchStep[], order: ReadonlyArray<BranchStep['id']>): readonly BranchStep[] {
-  const rank = (id: BranchStep['id']): number => order.indexOf(id);
-  const group = steps.filter((x) => rank(x.id) >= 0).sort((a, b) => rank(a.id) - rank(b.id));
-  const others = steps.filter((x) => rank(x.id) < 0);
-  // The merge without GitHub sits after a Commit… that leads, as it did.
-  return steps[0] && rank(steps[0].id) < 0 ? [...others.slice(0, 1), ...group, ...others.slice(1)] : [...group, ...others];
-}
 
 interface BranchProps {
   wsId: string;
@@ -104,11 +79,12 @@ export function BranchPill({ wsId, branch, fold = 'none' }: BranchProps) {
 export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   const api = useApi();
   const { client } = useBeluga();
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
   const actions = useActions();
   const [method, setMethod] = useState<MergeMethod>(lastMethod);
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
   const busy = useWsBusy(wsId);
-  const [main, ...rest] = branch.steps;
+  const [main] = branch.steps;
   // A new main step (one just pinned): the button becomes it in one motion (lib/morph-button.ts).
   const button = useRef<HTMLButtonElement>(null);
   useMorphButton(button, main?.id, wsId);
@@ -184,20 +160,27 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   const iconOf = (step: BranchStep): IconName => (step.claude ? 'claude' : (STEP_ICON[step.id] ?? 'branch'));
   const labelOf = (step: BranchStep): string => (step.id === 'merge_pr' ? (MERGE_METHODS.find((m) => m.method === method)?.label ?? step.label) : step.label);
 
-  // Squash, merge commit or rebase: picking one merges that way (and is remembered).
-  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, onSelect: () => void merge(m.method) })) : [];
-  // The main step's group (the ways to ship, or a finished worktree's) carries pins: the pinned one is
-  // the main button (BLG-1260), as in Settings › Workspaces. The main step stays listed too, where it
-  // always sits, so pinning another doesn't move the rows under your pointer.
-  const present = new Set<string>(branch.steps.map((x) => x.id));
-  const group = main && !(branch.pr && branch.pr.state === 'OPEN') ? PIN_GROUPS.find((g) => g.pins.includes(main.id)) : undefined;
-  const pinnable = new Set<string>(group ? group.pins.filter((id) => present.has(id)) : []);
-  const pinning = group !== undefined && pinnable.size > 1;
-  const listed = pinning ? inPlace(branch.steps, group.order) : rest;
-  const pinOf = (step: BranchStep): ActionItem['pin'] => {
-    const pref = pinning && pinnable.has(step.id) ? group.pref(step.id) : undefined;
-    return pref ? { on: step.id === main?.id, label: 'Make this the main button', onLabel: 'This is the main button', onPin: () => void api.session.setPrefs(pref) } : undefined;
+  // Every step carries a pin (BLG-1260): the pinned one is this state's main button, from now on and
+  // in every worktree in this state. The menu keeps its usual order, the main step in it too, so
+  // pinning another doesn't move the rows under your pointer. Its pin pressed again unpins it.
+  const pinned = main !== undefined && pins[branch.kind] === main.id;
+  const pinAll = (id: BranchStepId | undefined): void => {
+    const next: Partial<Record<BranchKind, BranchStepId>> = { ...pins };
+    for (const k of pinKinds(branch.kind)) {
+      if (id) next[k] = id;
+      else delete next[k];
+    }
+    void api.session.setPrefs({ branchPins: next });
   };
+  const pinOf = (step: BranchStep): ActionItem['pin'] => {
+    if (branch.menu.length < 2) return undefined;
+    const on = step.id === main?.id;
+    return { on, label: 'Make this the main button', onLabel: pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button', onPin: () => (on ? (pinned ? pinAll(undefined) : undefined) : pinAll(step.id)) };
+  };
+  // Squash, merge commit or rebase: picking one merges that way (and is remembered).
+  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(m.method) })) : [];
+  // With the ways to merge listed (Squash, merge commit, rebase), they stand for the main step.
+  const listed = methods.length ? branch.menu.filter((x) => x.id !== main?.id) : branch.menu;
   const items: ActionItem[] = [
     ...methods,
     ...listed.map((step, i) => {

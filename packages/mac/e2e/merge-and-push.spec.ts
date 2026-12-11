@@ -164,6 +164,38 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
   await filmDone.stop();
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'archive');
   await page.keyboard.press('Escape');
+
+  // 6. Every state pins the same way: an open PR whose checks run leads with Merge When Ready; pin Open PR.
+  const ago = (sec: number): string => new Date(Date.now() - sec * 1000).toISOString();
+  writeFileSync(
+    path.join(process.env.BELUGA_HOME!, 'fake-gh.json'),
+    JSON.stringify({
+      prs: {
+        'add-auth': {
+          number: 803, url: 'https://github.com/bob/api/pull/803', state: 'OPEN', title: 'Protect the payments routes', isDraft: false, reviewDecision: '', mergeable: 'MERGEABLE', autoMergeRequest: null,
+          statusCheckRollup: [{ __typename: 'CheckRun', name: 'e2e', workflowName: 'CI', status: 'IN_PROGRESS', conclusion: '', startedAt: ago(40), completedAt: '0001-01-01T00:00:00Z', detailsUrl: 'https://github.com/bob/api/actions/runs/1/job/2' }],
+        },
+      },
+    }),
+  );
+  await open(page, 'bob-api', 'add-auth');
+  await lookAgain(page, 'add-auth');
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_auto', { timeout: 20_000 });
+  await more.click();
+  await expect(pinOf(/^Merge When Ready/)).toHaveAttribute('aria-pressed', 'true');
+  await rowOf(/^Open PR/).hover();
+  const filmPr = await filmOf(page, path.join(SHOTS, 'film-pr'));
+  await page.waitForTimeout(400);
+  await pinOf(/^Open PR/).click();
+  await page.waitForTimeout(800);
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'open_pr');
+  await rowOf(/^Merge When Ready/).hover();
+  await page.waitForTimeout(400);
+  await pinOf(/^Merge When Ready/).click();
+  await page.waitForTimeout(900);
+  await filmPr.stop();
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_auto');
+  await page.keyboard.press('Escape');
 });
 
 /** Chrome's own screencast of the page, frame by frame with its times: a real-speed film for a GIF (ffmpeg's concat list). */

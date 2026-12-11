@@ -124,23 +124,35 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
 
   it('the Main button setting picks which step leads for work with no PR, when it can be done', () => {
     const w = ws({ base: 'origin/main' });
-    const first = (ship: 'pr' | 'merge' | 'merge_push', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { ship })!.steps.map((x) => x.id);
+    const first = (ship: 'pr' | 'merge' | 'merge_push', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { pins: { unshipped: ship } })!.steps.map((x) => x.id);
     expect(first('pr')[0]).toBe('pr');
     expect(first('merge').slice(0, 2)).toEqual(['merge', 'pr']);
     expect(first('merge_push').slice(0, 2)).toEqual(['merge_push', 'pr']);
     // Nowhere to push: no Squash, Merge and Push, so what led before still leads.
     expect(first('merge_push', sync({ upstream: undefined }))).not.toContain('merge_push');
     // An open PR keeps its own steps.
-    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr() }, conflicts: {} }, w, { ship: 'merge_push' })!.steps[0]?.id).toBe('merge_pr');
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr() }, conflicts: {} }, w, { pins: { unshipped: 'merge_push' } })!.steps[0]?.id).toBe('merge_pr');
   });
 
   it('the pin for a finished worktree picks Archive, Delete or Continue After Merge; Update main still leads when needed', () => {
     const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
-    const ids = (done: 'archive' | 'delete' | 'continue_after_merge', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { done })!.steps.map((x) => x.id);
+    const ids = (done: 'archive' | 'delete' | 'continue_after_merge', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { pins: { merged: done } })!.steps.map((x) => x.id);
     expect(ids('archive')).toEqual(['archive', 'continue_after_merge', 'delete']);
     expect(ids('delete')).toEqual(['delete', 'archive', 'continue_after_merge']);
     expect(ids('continue_after_merge')[0]).toBe('continue_after_merge');
-    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('update_main');
+    // Your pin wins over the usual order; with none, Update main leads when main here is behind.
+    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('delete');
+    expect(branchState({ projects: [project(w, sync({ behind: 2 }))], gh: true, prs: {}, conflicts: {} }, w)!.steps[0]?.id).toBe('update_main');
+  });
+
+  it('any state can pin any of its steps; the menu keeps the usual order', () => {
+    const w = ws({ base: 'origin/main' });
+    const open = branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ checks: 'pending' }) }, conflicts: {} }, w, { pins: { checks_running: 'open_pr' } })!;
+    expect(open.steps[0]?.id).toBe('open_pr');
+    expect(open.menu[0]?.id).toBe('merge_auto');
+    expect([...open.steps].map((x) => x.id).sort()).toEqual([...open.menu].map((x) => x.id).sort());
+    // A pin for a step that isn't there changes nothing.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: {}, conflicts: {} }, w, { pins: { unshipped: 'archive' } })!.steps[0]?.id).toBe('pr');
   });
 
   it('merged on GitHub and main here is behind: Update main leads, Archive next', () => {
