@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Tip } from '../components/ui.js';
-import { TRUST_INFO } from '@beluga/core/trust.js';
+import { GRANT_INFO, TRUST_INFO, theirTrustIn } from '@beluga/core/trust.js';
 import { TRUST_LEVELS, type TrustLevel } from '@beluga/shared/settings-schema.js';
 import { PersonRules } from '../gateway/AccessSettings.js';
 import { Select } from '../dialogs/settings-controls.js';
@@ -45,6 +45,7 @@ function FriendAccess({ peerId, name }: { peerId: string; name: string }) {
   const { client } = useBeluga();
   const gateway = useApp((st) => st.gateway.enabled);
   const level = useApp((st): TrustLevel => st.levels[peerId] ?? st.remembered[peerId]?.trust ?? (st.policy === 'deny' ? 'blocked' : st.policy === 'auto' ? 'trusted' : 'ask'));
+  const theirs = useApp((st) => theirTrustIn(st, peerId));
   const set = (v: TrustLevel): void =>
     void api.people.setTrust(peerId, v).catch((err: unknown) => client.store.dispatch({ type: 'toast', text: `Couldn't change it: ${err instanceof Error ? err.message : String(err)}`, level: 'error' }));
   return (
@@ -53,6 +54,7 @@ function FriendAccess({ peerId, name }: { peerId: string; name: string }) {
         <Select<TrustLevel> size="small" label={`Trust ${name}`} value={level} onChange={set} options={TRUST_LEVELS.map((l) => ({ value: l, label: TRUST_INFO[l].label, description: TRUST_INFO[l].detail }))} />
       </div>
       <p className={s.note}>{TRUST_INFO[level].detail}</p>
+      <Field label="Trusts you">{theirs ? GRANT_INFO[theirs].line : 'Not known yet'}</Field>
       {gateway ? <PersonRules peerId={peerId} compact /> : null}
     </Panel>
   );

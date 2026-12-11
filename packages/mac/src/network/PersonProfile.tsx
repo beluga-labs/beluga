@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useState } from 'react';
-import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
+import { GRANT_INFO, TRUST_INFO, theirTrustIn, trustOf } from '@beluga/core/trust.js';
 import type { PersonView } from '@beluga/net/mesh/views.js';
 import { ZoomAvatar } from '../components/ZoomAvatar.js';
 import { Button, cx } from '../components/ui.js';
@@ -191,6 +191,28 @@ function ProfileCard({ person, known, close }: { person: PersonView; known: Know
           </div>
         ) : null}
       </div>
+      {friend ? <TheirTrust peerId={person.peerId} name={person.name} /> : null}
     </>
   );
 }
+
+/** How much this friend trusts you, as their Beluga told yours: what your Claude may do there. */
+export function TheirTrust({ peerId, name }: { peerId: string; name: string }) {
+  const theirs = useApp((st) => theirTrustIn(st, peerId));
+  return (
+    <div className={p.block}>
+      <div className={p.blockLabel}>Their trust in you</div>
+      <div className={p.blockDetail}>
+        {theirs ? (
+          <>
+            <strong>{GRANT_INFO[theirs].line}.</strong> {sentence(GRANT_INFO[theirs].detail)}.
+          </>
+        ) : (
+          `Not known yet. ${name}’s Beluga says it the next time you’re both online.`
+        )}
+      </div>
+    </div>
+  );
+}
+
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
