@@ -47,11 +47,16 @@ others are placeholders with the tool's name and **Show app**, and ask for nothi
 - **Show app always opens it.** At the limit another one goes. Never released: an app in
   fullscreen, with the focus, or that you opened and that is still on the screen. So only your own
   clicks can go past the limit, until one of those apps may go.
-- **A result with its text alone waits for your click** (`appNoData` on the step: the tool came
-  back with neither `structuredContent` nor `_meta`, or they were too big to keep). The standard
-  has `structuredContent` for the view and `content` for the model, but a view may draw from the
-  text too, so the app is still offered. While the tool runs this isn't known: the app opens as
-  any other, and stays open when its result comes.
+- **Some apps wait for your click** (`appWaits` on the step), once their tool came back. While it
+  runs this isn't known: the app opens as any other.
+  - `close`: the result's `_meta` has `"openai/closeWidget": true`, with which a ChatGPT app tells
+    the host to hide it when that result arrives. An app open by then is released, unless it is one
+    of those never released or you opened it. Only a plain `true` counts: it is the server's word.
+  - `noData`: the result came with neither `structuredContent` nor `_meta`, or they were too big to
+    keep. The standard has `structuredContent` for the view and `content` for the model, but a view
+    may draw from the text, so an app open by then stays.
+
+  Neither proves there is nothing to show, so **Show app** stays. One never drawn takes a line.
 - **The chat doesn't jump.** A placeholder is as tall as its app was last, and when an app over
   what you read changes its height, the chat scrolls by as much.
 

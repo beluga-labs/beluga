@@ -73,6 +73,31 @@ describe('which MCP Apps are live', () => {
     expect(w.look({ a: 'near' })).toBe('a');
   });
 
+  it('releases an app its result closes, and one that waits takes its place', () => {
+    const w = windowOf('abc');
+    w.look({ a: 'on', b: 'on', c: 'on' });
+    expect(w.live()).toBe('bc');
+    w.apps.close('b');
+    expect(w.live()).toBe('ac');
+    // It opens again only when you ask.
+    w.look({ a: 'away', c: 'away' });
+    w.look({ b: 'away' });
+    expect(w.look({ b: 'on' })).toBe('ac');
+    w.apps.open('b');
+    expect(w.apps.isLive('b')).toBe(true);
+  });
+
+  it('never closes what you opened, nor one held (fullscreen, focus)', () => {
+    const w = windowOf('ab');
+    w.look({ a: 'on', b: 'on' });
+    w.apps.open('a');
+    w.look({ a: 'away' });
+    w.held.add('b');
+    w.apps.close('a');
+    w.apps.close('b');
+    expect(w.live()).toBe('ab');
+  });
+
   it('a click opens at the limit: an app off the screen gives way first, else the one longest on it', () => {
     const w = windowOf('abc');
     w.look({ a: 'on' });

@@ -28,7 +28,7 @@ const AppList = memo(function AppList({ item, running }: { item: AgentItem; runn
     <>
       {/* Only plain values: a frame isn't drawn again while its own step stays as it was. */}
       {apps.map((x) => (
-        <AppFrame key={x.id} channel={item.channel} itemId={item.id} stepId={x.id} tool={toolName(x.tool)} done={x.status !== 'running'} noData={x.appNoData === true} />
+        <AppFrame key={x.id} channel={item.channel} itemId={item.id} stepId={x.id} tool={toolName(x.tool)} done={x.status !== 'running'} waits={x.appWaits} />
       ))}
     </>
   );

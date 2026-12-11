@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppActResult, AppReadResult, AppStepRef, AppToolResult, McpAppView } from '@beluga/shared/mcp-apps.js';
+import type { StepSummary } from '@beluga/shared/steps.js';
 import type { DisplayMode } from '@beluga/mcp-apps/domain/app-requests.js';
 import { useApi, useApp, useScopedKey } from '../../lib/beluga.js';
 import { openExternal } from '../../lib/system.js';
@@ -24,17 +25,17 @@ interface AppFrameProps {
   readonly tool: string;
   /** The tool came back. */
   readonly done: boolean;
-  /** It came back with its text alone: the app opens only when you ask. */
-  readonly noData: boolean;
+  /** Why the app opens only when you ask, if it does. */
+  readonly waits: StepSummary['appWaits'];
 }
 
 /**
  * One MCP App under its Claude card: its frame while it is live, else a placeholder that opens it
  * (see live-apps.ts).
  */
-export const AppFrame = memo(function AppFrame({ channel, itemId, stepId, tool, done, noData }: AppFrameProps) {
+export const AppFrame = memo(function AppFrame({ channel, itemId, stepId, tool, done, waits }: AppFrameProps) {
   const box = useRef<HTMLDivElement>(null);
-  const { live, open } = useLiveApp(box, !noData);
+  const { live, open } = useLiveApp(box, waits);
   useSteadyScroll(box);
   const sizeKey = useScopedKey(`${channel}/${itemId}/${stepId}`);
   return (
@@ -43,7 +44,7 @@ export const AppFrame = memo(function AppFrame({ channel, itemId, stepId, tool, 
         <LiveApp channel={channel} itemId={itemId} stepId={stepId} done={done} sizeKey={sizeKey} />
       ) : (
         // One never drawn that waits for your click is a line; the others keep the room they take.
-        <Placeholder tool={tool} height={heights.get(sizeKey) ?? (noData ? undefined : FIRST_HEIGHT)} onOpen={open} />
+        <Placeholder tool={tool} height={heights.get(sizeKey) ?? (waits ? undefined : FIRST_HEIGHT)} onOpen={open} />
       )}
     </div>
   );
@@ -106,6 +107,8 @@ function Frame({ view, at, sizeKey }: { view: OkView; at: AppStepRef; sizeKey: s
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
+    // Drawn: from now on its place keeps this height, also if it never says its size.
+    keepHeight(sizeKey, height);
     const origin = new URL(view.url).origin;
     const b = new AppBridge(
       { hostContext: hostContext(el, view.tool), input: view.input, result },

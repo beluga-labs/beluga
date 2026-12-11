@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { StepSummary } from '@beluga/shared/steps.js';
 import { scrollerOf } from '../../layout/arrange-drag.js';
 import { LiveApps, type Place } from './live-apps.js';
 
@@ -13,8 +14,8 @@ const apps = new LiveApps();
 let lastId = 0;
 let settling: ReturnType<typeof setTimeout> | undefined;
 
-/** Whether the app drawn in `box` has its frame now, and how you ask for it. `auto`: it opens by itself when it comes near. */
-export function useLiveApp(box: RefObject<HTMLElement | null>, auto: boolean): { live: boolean; open: () => void } {
+/** Whether the app drawn in `box` has its frame now, and how you ask for it. `waits`: it opens only when you ask. */
+export function useLiveApp(box: RefObject<HTMLElement | null>, waits: StepSummary['appWaits']): { live: boolean; open: () => void } {
   const [id] = useState(() => `app-${++lastId}`);
   useEffect(() => {
     const el = box.current;
@@ -32,9 +33,10 @@ export function useLiveApp(box: RefObject<HTMLElement | null>, auto: boolean): {
   }, [id, box]);
   // After the effect above, which adds it.
   useEffect(() => {
-    apps.setAuto(id, auto);
+    if (waits === 'close') apps.close(id);
+    else apps.setAuto(id, !waits);
     settleSoon();
-  }, [id, auto]);
+  }, [id, waits]);
   const live = useSyncExternalStore(
     useCallback((tell) => apps.subscribe(tell), []),
     () => apps.isLive(id),

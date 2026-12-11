@@ -73,6 +73,16 @@ export class LiveApps {
     this.settle(true);
   }
 
+  /** Its result says to close it: it goes, unless you opened it or it must not go now, and opens again only when you ask. */
+  close(id: string): void {
+    const app = this.apps.get(id);
+    if (!app) return;
+    app.auto = false;
+    if (!app.live || app.opened || app.held()) return;
+    release(app);
+    this.settle(true);
+  }
+
   /** Opens what came near and releases what gives way to it. */
   settle(changed = false): void {
     while (this.live().length > this.limit) {
