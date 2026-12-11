@@ -32,11 +32,13 @@ async function skillsIn(dir: string, place: Place, prefix = ''): Promise<SkillSe
       if (text === undefined) return [];
       const head = headOf(text.slice(0, HEAD));
       const st = await stat(file).catch(() => undefined);
-      const shown = `${prefix}${head.name || name}`;
-      const line = `- ${shown}: \n`;
+      // Claude Code lists a skill by its folder, with the name it gives itself beside it, and takes either.
+      const also = head.name && head.name !== name ? `${prefix}${head.name}` : undefined;
+      const shown = `${prefix}${name}`;
+      const line = `- ${shown}${also ? ` (${head.name})` : ''}: \n`;
       // `birthtime` is 0 where the disk doesn't keep it.
       const added = st && (st.birthtimeMs || st.mtimeMs);
-      return [{ ...place, name: shown, chars: head.hidden ? 0 : line.length + Math.min(DESCRIPTION_MAX, head.description + (head.whenToUse && head.whenToUse + 1)), ...(added ? { added } : {}) }];
+      return [{ ...place, name: shown, ...(also ? { also } : {}), chars: head.hidden ? 0 : line.length + Math.min(DESCRIPTION_MAX, head.description + (head.whenToUse && head.whenToUse + 1)), ...(added ? { added } : {}) }];
     }),
   );
   return read.flat();

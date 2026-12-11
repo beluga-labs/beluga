@@ -1,6 +1,7 @@
+import { normalizeServer, splitMcpToolName } from '../../mcp-apps/domain/tool-name.js';
 import type { CapabilityReport, CapabilityRow, CapabilitySuggestion, ReportDays } from '../../shared/capabilities.js';
 import type { LoadedServer, LoadedSkill } from '../ports/load-log.js';
-import { fold } from './capability.js';
+import { fold, isToolUse, serverKey } from './capability.js';
 import { type ServerSetup, type SkillSetup, type ToolLoading, type ToolSetup, serverContext, tokensOf, toolChars } from './setup.js';
 import { type Judged, type JudgedServer, type JudgedSkill, suggest } from './suggestions.js';
 import type { CapabilityUse } from './use.js';
@@ -9,6 +10,8 @@ import type { CapabilityUse } from './use.js';
 export interface AgentSetup {
   readonly runtime: string;
   readonly loading: ToolLoading;
+  /** Since when the record has all it used. */
+  readonly from: number;
   /** Undefined: it couldn't be asked (or not yet). */
   readonly servers?: readonly ServerSetup[];
   readonly skills: readonly SkillSetup[];
@@ -27,6 +30,9 @@ export interface ReportInput {
 
 const DAY = 86_400_000;
 
+/** A model of your own runs in Claude Code, with Claude's servers and skills. */
+const agentOf = (runtime: string): string => (runtime === 'local' ? 'claude' : runtime);
+
 /** Uses of one thing: in the period, and ever. */
 interface Tally {
   readonly name: string;
@@ -44,25 +50,25 @@ const belugas = (server: string): boolean => fold(server) === 'beluga' || fold(s
 
 /** The report (shared/capabilities.ts) from what was used and what's set up. Pure. */
 export function buildReport(input: ReportInput): CapabilityReport {
-  const { days, now, uses, agents } = input;
+  const { days, now, agents } = input;
+  const uses = input.uses.map((u) => ({ ...u, runtime: agentOf(u.runtime) }));
   const start = now - days * DAY;
   const runtimes = [...new Set([...agents.map((a) => a.runtime), ...uses.map((u) => u.runtime)])];
   const rows: CapabilityRow[] = [];
   const judged: Judged[] = [];
   for (const runtime of runtimes) {
-    const agent = agents.find((a) => a.runtime === runtime) ?? { runtime, loading: 'names' as const, skills: [], loadedServers: new Map(), loadedSkills: new Map() };
+    const agent = agents.find((a) => a.runtime === runtime) ?? { runtime, loading: 'names' as const, from: start, skills: [], loadedServers: new Map(), loadedSkills: new Map() };
     const used = uses.filter((u) => u.runtime === runtime);
     const s = serverRows(agent, used, start);
     const k = skillRows(agent, used, start);
     rows.push(...s.rows, ...k.rows);
-    judged.push(...s.judged, ...k.judged);
+    if (agent.from <= start) judged.push(...s.judged, ...k.judged);
   }
   // Calls not read yet would make a used server look unused.
   const { suggestions, tooNew } = input.importing ? { suggestions: [] as CapabilitySuggestion[], tooNew: 0 } : suggest(judged, start);
-  const since = uses.reduce((n, u) => Math.min(n, u.at), Infinity);
   return {
     days,
-    ...(Number.isFinite(since) ? { since } : {}),
+    counted: input.importing ? [] : agents.filter((a) => rows.some((r) => r.runtime === a.runtime)).map((a) => ({ runtime: a.runtime, from: a.from, short: a.from > start })),
     importing: input.importing,
     checking: input.checking,
     unasked: input.checking ? [] : agents.filter((a) => !a.servers && uses.some((u) => u.runtime === a.runtime)).map((a) => a.runtime),
@@ -72,7 +78,7 @@ export function buildReport(input: ReportInput): CapabilityReport {
   };
 }
 
-function tally(uses: readonly CapabilityUse[], start: number, key: (u: CapabilityUse) => string): Map<string, Tally> {
+function tally<U extends CapabilityUse>(uses: readonly U[], start: number, key: (u: U) => string): Map<string, Tally> {
   const out = new Map<string, Tally>();
   for (const u of uses) {
     const k = key(u);
@@ -87,19 +93,46 @@ function tally(uses: readonly CapabilityUse[], start: number, key: (u: Capabilit
   return out;
 }
 
+/** An agent's servers, each by a key of its own: `my-db` and `my_db` are two. */
+function keyed(servers: readonly ServerSetup[]): Map<string, ServerSetup> {
+  const out = new Map<string, ServerSetup>();
+  for (const s of servers) {
+    const key = serverKey(s.row.name);
+    out.set(out.has(key) ? `${key}:${normalizeServer(s.row.name)}` : key, s);
+  }
+  return out;
+}
+
+/** Which of the servers a use is of, and of which tool: one whose name has `__` in it may have been split at the wrong place. */
+function placer(listed: ReadonlyMap<string, ServerSetup>): (u: CapabilityUse) => { readonly key: string; readonly name: string } {
+  const names = [...listed.values()].map((s) => s.row.name);
+  const keys = new Map([...listed].map(([key, s]) => [s.row.name, key]));
+  const known = new Map<string, { readonly key: string; readonly name: string }>();
+  return ({ server = '', name }) => {
+    const whole = `mcp__${normalizeServer(server)}__${name}`;
+    const had = known.get(whole);
+    if (had) return had;
+    const split = splitMcpToolName(whole, names);
+    const at = split ? { key: keys.get(split.server)!, name: split.tool } : { key: serverKey(server), name };
+    known.set(whole, at);
+    return at;
+  };
+}
+
 function serverRows(agent: AgentSetup, used: readonly CapabilityUse[], start: number): { rows: CapabilityRow[]; judged: JudgedServer[] } {
   const { runtime, loading, loadedServers } = agent;
-  const calls = used.filter((u) => u.server !== undefined);
-  const byServer = tally(calls, start, (u) => fold(u.server!));
-  const byTool = tally(calls, start, (u) => `${fold(u.server!)}/${fold(u.name)}`);
-  const listed = new Map((agent.servers ?? []).map((s) => [fold(s.row.name), s]));
+  const listed = keyed(agent.servers ?? []);
+  const placeOf = placer(listed);
+  const calls = used.filter((u) => u.server !== undefined).map((u) => ({ ...u, ...placeOf(u) }));
+  const byServer = tally(calls, start, (u) => u.key);
+  const byTool = tally(calls.filter((u) => isToolUse(u.capability)), start, (u) => `${u.key}/${fold(u.name)}`);
   // Beluga's own servers aren't in any agent's list: what its conversations were given says them.
   const given = [...loadedServers].filter(([key, l]) => belugas(l.name) && !listed.has(key) && l.last >= start).map(([key]) => key);
   const rows: CapabilityRow[] = [];
   const judged: JudgedServer[] = [];
   for (const key of new Set([...listed.keys(), ...given, ...byServer.keys()])) {
     const setup = listed.get(key);
-    const loaded = loadedServers.get(key);
+    const loaded = loadedServers.get(setup ? serverKey(setup.row.name) : key);
     const t = byServer.get(key);
     const name = setup?.row.name ?? loaded?.name ?? t!.server!;
     const label = setup?.row.label ?? name;
@@ -138,11 +171,14 @@ function serverRows(agent: AgentSetup, used: readonly CapabilityUse[], start: nu
 
 function skillRows(agent: AgentSetup, used: readonly CapabilityUse[], start: number): { rows: CapabilityRow[]; judged: JudgedSkill[] } {
   const { runtime, loadedSkills } = agent;
-  const byName = tally(used.filter((u) => u.kind === 'skill'), start, (u) => fold(u.name));
   const files = new Map<string, SkillSetup>();
   for (const s of agent.skills) if (!files.has(fold(s.name))) files.set(fold(s.name), s);
+  // A skill's own name counts for it, also where another skill's folder has that name: either may be the one used.
+  const others = new Map([...files].flatMap(([key, s]) => (s.also && !files.has(fold(s.also)) ? [[fold(s.also), key] as const] : [])));
+  const byName = tally(used.filter((u) => u.kind === 'skill'), start, (u) => others.get(fold(u.name)) ?? fold(u.name));
+  const mayBe = (s: SkillSetup): number => (s.also && files.has(fold(s.also)) ? (byName.get(fold(s.also))?.calls ?? 0) : 0);
   // Skills that come with the agent have no file here: they're those its conversations list.
-  const given = [...loadedSkills].filter(([, l]) => l.last >= start).map(([key]) => key);
+  const given = [...loadedSkills].filter(([key, l]) => l.last >= start && !others.has(key)).map(([key]) => key);
   const rows: CapabilityRow[] = [];
   const judged: JudgedSkill[] = [];
   for (const key of new Set([...files.keys(), ...given, ...byName.keys()])) {
@@ -152,7 +188,7 @@ function skillRows(agent: AgentSetup, used: readonly CapabilityUse[], start: num
     const setUp = Boolean(setup) || given.includes(key);
     const context = setUp && !setup?.off ? { tokens: tokensOf(loaded?.chars ?? setup!.chars), counts: 'description' as const } : undefined;
     rows.push({ id: `${runtime}:skill:${key}`, level: 'skill', kind: 'skill', runtime, label: setup?.name ?? loaded?.name ?? t!.name, ...counted(t), ...(context ? { context } : {}), ...(setUp || agent.servers ? { setUp } : {}), ...(setup ? { from: setup.from, ...(setup.where ? { where: setup.where } : {}) } : {}), ...(setup?.off ? { off: true as const } : {}) });
-    if (setup && context) judged.push({ type: 'skill', runtime, setup, calls: t?.calls ?? 0, context, first: earliest(loaded?.first, t?.first, setup.added) });
+    if (setup && context) judged.push({ type: 'skill', runtime, setup, calls: (t?.calls ?? 0) + mayBe(setup), context, first: earliest(loaded?.first, t?.first, setup.added) });
   }
   return { rows, judged };
 }

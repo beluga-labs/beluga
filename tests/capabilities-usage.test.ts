@@ -79,10 +79,21 @@ describe('a capability', () => {
     expect(capabilityOf('Skill', { skill: 'loop-do', args: SECRET })).toEqual({ id: 'skill:loop_do', kind: 'skill', name: 'loop-do' });
   });
 
+  it('is the same server by its own name and as Claude Code writes it in a tool’s', () => {
+    // Names and tools as Claude Code 2.1.345 lists them.
+    const named = { 'claude.ai Acme (prod)': 'claude_ai_Acme_prod', 'Acme (prod)': 'Acme__prod_', 'a.b': 'a_b', 'my  server': 'my__server', 'claude.ai  Two  Sp': 'claude_ai_Two_Sp', 'plugin:foo:bar': 'plugin_foo_bar' };
+    for (const [server, inTool] of Object.entries(named)) {
+      const called = capabilityOf(`mcp__${inTool}__list`, {}, [server]);
+      expect(called).toMatchObject({ name: 'list', id: capabilityOf('ReadMcpResourceTool', { server })!.id.replace('#resources', '/list') });
+    }
+    // Claude Code's account connectors are in none of the settings read here.
+    expect(capabilityOf('mcp__claude_ai_Acme_prod__list', {}, [])!.id).toBe(capabilityOf('mcp__claude_ai_Acme_prod__list', {}, ['claude.ai Acme (prod)'])!.id);
+  });
+
   it('is never an agent’s own tool, nor a title an ACP agent made of words', () => {
     expect(capabilityOf('Bash', { command: 'ls' })).toBeUndefined();
     expect(capabilityOf('mcp__acp__Look_up_the_prompt_said_hunter2', {}, ['context7'])).toBeUndefined();
-    expect(capabilityOf('Skill', { skill: 'say hello to bob' })).toBeUndefined();
+    expect(capabilityOf('Skill', { skill: 'say hello, bob' })).toBeUndefined();
   });
 });
 
@@ -108,6 +119,16 @@ describe('the record of a call', () => {
     const { log, recorder } = memory();
     for (const id of ['r1', 'r2']) acpSteps((s) => recorder.step(run({ runtime: 'cursor', id }), s));
     expect(log.all()).toHaveLength(2);
+  });
+
+  it('has a server’s resource that was read, in Claude and in Codex, and not one that was only listed', () => {
+    const { log, recorder } = memory();
+    const step = (id: string, tool: string, input: Record<string, unknown>): StepRecord => ({ id, kind: 'tool', tool, title: '', input, status: 'done', startedAt: 1, durationMs: 1, output: 'x' });
+    recorder.step(run(), step('toolu_r', 'ReadMcpResourceTool', { server: 'docs', uri: `file://${SECRET}` }));
+    recorder.step(run({ runtime: 'codex' }), step('call_r', 'mcp__docs__read_mcp_resource', { server: 'docs', uri: 'x' }));
+    recorder.step(run({ runtime: 'codex' }), step('call_l', 'mcp__codex__list_mcp_resources', {}));
+    expect(log.all().map((u) => [u.call, u.capability])).toEqual([['toolu_r', 'mcp:docs#resources'], ['call_r', 'mcp:docs#resources']]);
+    expect(JSON.stringify(log.all())).not.toContain('hunter2');
   });
 
   it('counts a skill that went in with a Codex message, once per turn', () => {

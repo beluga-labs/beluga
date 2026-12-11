@@ -2,11 +2,11 @@ import { fileURLToPath } from 'node:url';
 import { CLAUDE_BUILT_INS } from '../../shared/skills.js';
 import { resultText } from '../../shared/steps.js';
 import { askerOf, wordsOf } from './asker.js';
-import { type Capability, capabilityOf, skillCapability, toolCapability } from './capability.js';
+import { type Capability, capabilityOf, promptCapability, resourceCapability, skillCapability, toolCapability } from './capability.js';
 import type { Loaded } from '../ports/load-log.js';
 import { loadedOf } from './loads.js';
 import { skillFilesRead } from './skill-reads.js';
-import { type UseEnd, skillKey } from './use.js';
+import { type UseEnd, skillKey, timedKey } from './use.js';
 
 /**
  * What one line of a past conversation says about used capabilities: Claude Code's transcripts
@@ -31,11 +31,13 @@ export interface TranscriptPlace {
   readonly beluga?: boolean;
   /** Codex: the conversation whose sub-agent this is. */
   readonly parent?: string;
+  /** Calls of a local model still going, by the id it gave each (it may give the same one again later), and the key each is kept by. */
+  readonly open?: Readonly<Record<string, string>>;
 }
 
 export type TranscriptEvent =
   /** A capability was called; with `end`, the line also says how it ended. */
-  | { readonly type: 'use'; readonly call: string; readonly capability: Capability; readonly at: number; readonly end?: UseEnd }
+  | { readonly type: 'use'; readonly call: string; readonly capability: Capability; readonly at: number; readonly end?: UseEnd; /** On a model of your own, not Claude's: the id it gave the call. */ readonly local?: string }
   /** A call ended, known only by its id. */
   | { readonly type: 'end'; readonly call: string; readonly at: number; readonly size: number; readonly failed: boolean }
   /** Codex took in a skill in a turn: given with the message (`name`), or a SKILL.md it opened by itself. */
@@ -72,9 +74,11 @@ function parse(line: string): Json | undefined {
 }
 
 /** A skill typed as /name: Claude Code writes its message first (its own commands, like /clear, write their name first). */
-const TYPED_SKILL = /^\s*<command-message>[^<]*<\/command-message>\s*<command-name>\/?([^<\s]+)<\/command-name>/;
+const TYPED_SKILL = /^\s*<command-message>[^<]*<\/command-message>\s*<command-name>\/?([^<]+)<\/command-name>/;
 /** The lines worth reading in full: most of a transcript is words and files. */
-const CLAUDE_LINE = /"name":\s*"(?:mcp__|Skill")|"tool_result"|<command-name>|"type":\s*"user"|"(?:deferred_tools_delta|mcp_instructions_delta|skill_listing)"/;
+const CLAUDE_LINE = /"name":\s*"(?:mcp__|Skill"|ReadMcpResource)|"tool_result"|<command-name>|"type":\s*"user"|"(?:deferred_tools_delta|mcp_instructions_delta|skill_listing|mcp_resource)"/;
+/** Claude's own models; a conversation on your own endpoint names that one's. */
+const CLAUDES = /claude|<synthetic>/i;
 
 export const readClaudeLine: LineReader = (line, place, { servers, you }) => {
   const d = CLAUDE_LINE.test(line) ? parse(line) : undefined;
@@ -85,15 +89,31 @@ export const readClaudeLine: LineReader = (line, place, { servers, you }) => {
   const blocks = Array.isArray(content) ? content.map(record).filter((b): b is Json => Boolean(b)) : [];
   const events: TranscriptEvent[] = [];
   if (d.type === 'attachment') {
-    const loaded = loadedOf(record(d.attachment) ?? {}, at, servers);
+    const attachment = record(d.attachment) ?? {};
+    const loaded = loadedOf(attachment, at, servers);
     if (loaded) events.push({ type: 'loaded', loaded });
+    // A resource you named in your message (`@docs:file://x`).
+    const resource = attachment.type === 'mcp_resource' && text(attachment.server) ? resourceCapability(text(attachment.server)!) : undefined;
+    if (resource) events.push({ type: 'use', call: timedKey(at, resource.id), capability: resource, at, end: {} });
   } else if (d.type === 'assistant') {
+    const model = text(record(d.message)?.model);
+    const local = model !== undefined && !CLAUDES.test(model);
     for (const b of blocks) {
-      const capability = b.type === 'tool_use' && text(b.id) && text(b.name) ? capabilityOf(text(b.name)!, record(b.input), servers) : undefined;
-      if (capability) events.push({ type: 'use', call: text(b.id)!, capability, at });
+      const id = text(b.id);
+      const capability = b.type === 'tool_use' && id && text(b.name) ? capabilityOf(text(b.name)!, record(b.input), servers) : undefined;
+      if (!id || !capability) continue;
+      const call = local ? timedKey(at, `${id} ${capability.id}`) : id;
+      if (local) now = { ...now, open: { ...now.open, [id]: call } };
+      events.push({ type: 'use', call, capability, at, ...(local ? { local: id } : {}) });
     }
   } else if (d.type === 'user') {
-    for (const b of blocks) if (b.type === 'tool_result' && text(b.tool_use_id)) events.push({ type: 'end', call: text(b.tool_use_id)!, at, size: resultText(b.content).length, failed: b.is_error === true });
+    for (const b of blocks) {
+      const id = b.type === 'tool_result' ? text(b.tool_use_id) : undefined;
+      if (!id) continue;
+      const { [id]: kept, ...open } = now.open ?? {};
+      if (kept) now = { ...now, open };
+      events.push({ type: 'end', call: kept ?? id, at, size: resultText(b.content).length, failed: b.is_error === true });
+    }
     const said = wordsOf(typeof content === 'string' ? content : blocks.filter((b) => b.type === 'text'));
     const prompt = text(d.promptId);
     if (d.isSidechain === true) {
@@ -104,8 +124,8 @@ export const readClaudeLine: LineReader = (line, place, { servers, you }) => {
       if (said && d.isMeta !== true && d.isCompactSummary !== true) now = turnOf(now, askerOf(said, you) ?? (d.entrypoint === 'cli' ? 'you' : undefined));
       if (now.theirs && prompt && !now.theirPrompts?.includes(prompt)) now = { ...now, theirPrompts: [...(now.theirPrompts ?? []), prompt] };
     }
-    const name = said && TYPED_SKILL.exec(said)?.[1];
-    const capability = name && !CLAUDE_BUILT_INS.has(name) ? skillCapability(name) : undefined;
+    const name = said && TYPED_SKILL.exec(said)?.[1]?.trim();
+    const capability = !name || CLAUDE_BUILT_INS.has(name) ? undefined : name.startsWith('mcp__') ? promptCapability(name, servers) : skillCapability(name);
     // A continued conversation copies its lines to a new file with their times: the time is the key.
     if (capability) events.push({ type: 'use', call: skillKey(String(at), capability.name), capability, at, end: {} });
   }
@@ -135,7 +155,9 @@ export const readCodexLine: LineReader = (line, place, using) => {
   if (d.type !== 'response_item') return { place, events: [] };
   const call = text(p.call_id);
   if (p.type === 'function_call' && call) {
-    const capability = capabilityOf(codexToolName(text(p.namespace), text(p.name) ?? ''), undefined, using.servers);
+    const name = text(p.name) ?? '';
+    // Codex reads a resource with a tool of its own: which server's is in what it asks for.
+    const capability = capabilityOf(codexToolName(text(p.namespace), name), name === 'read_mcp_resource' ? parse(text(p.arguments) ?? '') : undefined, using.servers);
     return { place, events: capability ? [{ type: 'use', call, capability, at }] : readsOf(askedCommands(p), place, at, using) };
   }
   if (p.type === 'custom_tool_call') return { place, events: readsOf(scriptCommands(text(p.input) ?? ''), place, at, using) };

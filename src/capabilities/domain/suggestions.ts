@@ -1,5 +1,5 @@
 import type { CapabilitySuggestion, ContextEstimate } from '../../shared/capabilities.js';
-import { fold } from './capability.js';
+import { fold, serverKey } from './capability.js';
 import type { ServerSetup, SkillSetup } from './setup.js';
 
 /** What to turn off, and why. Pure. */
@@ -65,8 +65,10 @@ function ofServer(j: JudgedServer, twin: JudgedServer | undefined): CapabilitySu
     ...(row.where ? { where: row.where } : {}),
     ...(row.canTurnOff ? { canTurnOff: true as const } : {}),
   };
-  const id = (kind: string): string => `${kind}:${j.runtime}:${fold(row.name)}`;
-  if (twin) return { id: id('twice'), kind: 'twice', ...base, saves: j.context, twin: twin.setup.row.label === row.label ? twin.setup.row.name : twin.setup.row.label };
+  const id = (kind: string): string => `${kind}:${j.runtime}:${serverKey(row.name)}`;
+  // One you use is never advised away, also where another does the same.
+  if (j.calls && !j.usedTools) return undefined;
+  if (twin && !j.calls) return { id: id('twice'), kind: 'twice', ...base, saves: j.context, twin: twin.setup.row.label === row.label ? twin.setup.row.name : twin.setup.row.label };
   if (!j.calls) return { id: id('unused-server'), kind: 'unused-server', ...base, saves: j.context };
   if (j.tools.length < MANY_TOOLS || j.usedTools * FEW_SHARE > j.tools.length || !j.idle.tokens) return undefined;
   // Turning it off would lose the few you use: the advice is to leave out the others.
@@ -92,6 +94,8 @@ function twins(servers: readonly JudgedServer[]): Map<JudgedServer, JudgedServer
 }
 
 function isSame(a: JudgedServer, b: JudgedServer): boolean {
+  // Each in a project of its own: no conversation has both.
+  if (a.setup.project !== undefined && b.setup.project !== undefined && a.setup.project !== b.setup.project) return false;
   // Both addresses known: one service for two databases has the same tools and is two servers.
   if (a.setup.same !== undefined && b.setup.same !== undefined) return a.setup.same === b.setup.same;
   return a.tools.length >= SAME_TOOLS && a.tools.length === b.tools.length && a.tools.every((t) => b.tools.includes(t));

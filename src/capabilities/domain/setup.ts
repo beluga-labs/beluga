@@ -18,11 +18,15 @@ export interface ServerSetup {
   readonly instructions?: number;
   /** What it connects to (its address, or its command): two servers with one are the same server. */
   readonly same?: string;
+  /** The folder of the project it's set for: only conversations there get it. */
+  readonly project?: string;
 }
 
 export interface SkillSetup {
   readonly runtime: string;
   readonly name: string;
+  /** Another name its agent takes for it: the one its SKILL.md gives, where its folder has another. */
+  readonly also?: string;
   readonly from: SkillFrom;
   /** Its project's or its plugin's name. */
   readonly where?: string;

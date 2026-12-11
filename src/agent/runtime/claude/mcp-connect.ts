@@ -98,7 +98,7 @@ export class McpConnect {
       return statuses.map((st) => {
         const entry = entries.find((e) => e.name === st.name);
         // Claude Code gives a tool's description here, not its schema, and loads neither at the start.
-        return { row: toRow(st, entry), tools: (st.tools ?? []).map((t) => ({ name: t.name, chars: t.description?.length ?? 0 })), ...(entry ? { same: JSON.stringify(entry.config) } : {}) };
+        return { row: toRow(st, entry), tools: (st.tools ?? []).map((t) => ({ name: t.name, chars: t.description?.length ?? 0 })), ...(entry ? { same: JSON.stringify(entry.config) } : {}), ...(entry?.project ? { project: entry.project } : {}) };
       });
     } finally {
       session.close();

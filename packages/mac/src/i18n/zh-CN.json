@@ -13018,6 +13018,8 @@
  "It comes with the {0} plugin: turn the plugin off in {1}.": "它来自 {0} 插件：请在 {1} 中关闭该插件。",
  "Keep only the tools you use: add the others to permissions.deny in ~/.claude/settings.json.": "只保留你用的工具：把其余的加到 ~/.claude/settings.json 的 permissions.deny 中。",
  "Keep only the tools you use: list them in enabled_tools for {0} in ~/.codex/config.toml.": "只保留你用的工具：在 ~/.codex/config.toml 中 {0} 的 enabled_tools 里列出它们。",
+ "{0} is counted since {1}.": "{0} 自 {1} 起统计。",
+ "{0} is counted since {1}, less than {2} days: no advice on what to turn off.": "{0} 自 {1} 起统计，不足 {2} 天：暂不建议关闭什么。",
  "Last used": "上次使用",
  "MCP servers, tools and skills by use": "按使用情况列出的 MCP 服务器、工具和技能",
  "No calls in {0} days": "{0} 天内没有调用",

@@ -78,11 +78,13 @@ export class CodexMcp {
       const setup = (st: CodexMcpStatus): ServerSetup => {
         const entry = servers[st.name];
         const info = st.serverInfo?.description?.length;
+        const origin = originOf(config, st.name);
         return {
-          row: toCodexRow(st, entry, originOf(config, st.name)),
+          row: toCodexRow(st, entry, origin),
           tools: Object.entries(st.tools ?? {}).map(([name, tool]) => ({ name, chars: toolSize(tool) })),
           ...(info ? { instructions: info } : {}),
           ...(entry?.url ? { same: entry.url } : entry?.command ? { same: JSON.stringify([entry.command, entry.args, entry.env]) } : {}),
+          ...(origin.project ? { project: origin.project } : {}),
         };
       };
       const rows = statuses.map(setup);

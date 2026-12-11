@@ -14,8 +14,11 @@ export interface GotReport {
   readonly again: () => void;
 }
 
-/** The daemon's report for a period: asked when the tab opens, each minute, and often while it's still filling. */
-export function useCapabilities(days: ReportDays): GotReport {
+/**
+ * The daemon's report for a period: asked each minute, and often while it's still filling. Only while
+ * it's `seen`: to answer, your agents are asked what they have, and that starts your MCP servers.
+ */
+export function useCapabilities(days: ReportDays, seen: boolean): GotReport {
   const api = useApi();
   const [got, setGot] = useState<{ readonly report?: CapabilityReport; readonly failed: boolean }>({ failed: false });
   /** The last period asked for: an answer about another one comes too late. */
@@ -32,13 +35,13 @@ export function useCapabilities(days: ReportDays): GotReport {
     },
     [api, days],
   );
-  const tick = useClock(true, REFRESH_MS);
-  useEffect(() => load(), [load, tick]);
+  const tick = useClock(seen, REFRESH_MS);
+  useEffect(() => (seen ? load() : undefined), [load, tick, seen]);
   const { report, failed } = got;
   useEffect(() => {
-    if (!report?.importing && !report?.checking) return;
+    if (!seen || (!report?.importing && !report?.checking)) return;
     const t = setTimeout(load, SOON_MS);
     return () => clearTimeout(t);
-  }, [report, load]);
+  }, [report, load, seen]);
   return { report, failed, again: useCallback(() => load(true), [load]) };
 }
