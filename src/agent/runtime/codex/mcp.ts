@@ -42,9 +42,16 @@ interface ConfigEntry {
   readonly env?: unknown;
 }
 type Origin = { readonly name?: { readonly type?: string; readonly file?: string; readonly dotCodexFolder?: string } };
+/** One file Codex read, and why it uses nothing of it (a project you don't trust). */
+interface Layer {
+  readonly name?: Origin['name'];
+  readonly config?: ConfigRead['config'];
+  readonly disabledReason?: string | null;
+}
 interface ConfigRead {
   readonly config?: { readonly mcp_servers?: Readonly<Record<string, ConfigEntry>> | null };
   readonly origins?: Readonly<Record<string, Origin | undefined>>;
+  readonly layers?: readonly Layer[] | null;
 }
 
 /** Codex's names for MCP servers are TOML keys: a dotted key path must not break on one. */
@@ -95,14 +102,18 @@ export class CodexMcp {
     }
   }
 
-  /** Each server set in config.toml (yours, and the project's of `cwd`), whole, for Beluga's own connections. It can hold keys: never leaves the daemon. */
+  /**
+   * Each server of your config.toml, whole, for Beluga's own connections. It can hold keys: never leaves
+   * the daemon. One that the project of `cwd` sets, or changes in any way, comes without what it runs:
+   * friends may write to that file, as to its .mcp.json (claude/owner-mcp.ts).
+   */
   async entries(cwd: string): Promise<CodexServerEntry[]> {
     const conn = await this.connect(cwd);
     try {
-      const config = await conn.rpc.request<ConfigRead>('config/read', { cwd }, WRITE_MS);
+      const config = await conn.rpc.request<ConfigRead>('config/read', { cwd, includeLayers: true }, WRITE_MS);
       return Object.entries(config.config?.mcp_servers ?? {}).map(([name, entry]) => {
-        const folder = originOf(config, name).project;
-        return { name, config: { ...entry }, ...(folder ? { project: path.dirname(folder) } : {}) };
+        const folder = projectOf(config, name, cwd);
+        return folder === undefined ? { name, config: { ...entry } } : { name, config: {}, project: path.dirname(folder) };
       });
     } finally {
       await conn.proc.kill();
@@ -209,6 +220,15 @@ function originOf(config: ConfigRead, name: string): { readonly file?: string; r
   if (src?.type === 'project' && src.dotCodexFolder) return { project: src.dotCodexFolder };
   if (src?.type === 'user' && src.file) return { file: src.file };
   return {};
+}
+
+/** The project's `.codex` folder that has any say in a server. Its layers too: an emptied list has no origin. One whose file Codex doesn't name counts as the project's. */
+function projectOf(config: ConfigRead, name: string, cwd: string): string | undefined {
+  const origins = Object.entries(config.origins ?? {}).filter(([key]) => key === `mcp_servers.${name}` || key.startsWith(`mcp_servers.${name}.`));
+  const layers = (config.layers ?? []).filter((l) => !l.disabledReason && l.config?.mcp_servers && Object.hasOwn(l.config.mcp_servers, name));
+  const from = [...origins.map(([, o]) => o?.name), ...layers.map((l) => l.name)].filter((n) => n?.type);
+  const project = from.find((n) => n?.type === 'project');
+  return project || !from.length ? (project?.dotCodexFolder ?? path.join(cwd, '.codex')) : undefined;
 }
 
 /** Codex's error, without its Rust transport types: "MCP startup failed: …, when send initialize request". */

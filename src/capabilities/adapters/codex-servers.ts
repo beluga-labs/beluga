@@ -8,7 +8,10 @@ import type { McpServer, Reach } from '../domain/server.js';
 export interface CodexServerEntry {
   readonly name: string;
   readonly config: Readonly<Record<string, unknown>>;
-  /** The folder of the project it is set for; unset: yours. */
+  /**
+   * The folder of the project whose `.codex/config.toml` sets it, or a part of it; unset: all yours.
+   * Others may write there, so Beluga never connects to it: only Codex does, as you trusted it to.
+   */
   readonly project?: string;
 }
 
@@ -30,7 +33,7 @@ export function codexServers(entries: readonly CodexServerEntry[], vars: Vars, h
       label: name,
       from: project ? 'project' : 'user',
       ...(project ? { where: path.basename(project), project } : {}),
-      reach: reachOf(config, vars, project, home),
+      reach: project ? { kind: 'unsupported', why: THEIRS } : reachOf(config, vars, home),
       ...(config.enabled === false ? { off: true as const } : {}),
       ...(Array.isArray(config.enabled_tools) ? { only: texts(config.enabled_tools) } : {}),
       except: texts(config.disabled_tools),
@@ -40,14 +43,16 @@ export function codexServers(entries: readonly CodexServerEntry[], vars: Vars, h
   });
 }
 
-function reachOf(config: Json, vars: Vars, project: string | undefined, home: string): Reach {
+const THEIRS = 'This project’s own .codex/config.toml sets it up, and others may change that file. It stays with Codex: Beluga doesn’t start it.';
+
+function reachOf(config: Json, vars: Vars, home: string): Reach {
   // Codex can run a server on another machine (environment_id): Beluga can't follow it there.
   if (text(config.environment_id) && config.environment_id !== 'local') return { kind: 'unsupported', why: 'Codex runs it on another computer.' };
   const command = text(config.command);
   if (command) {
     const named = (Array.isArray(config.env_vars) ? config.env_vars : []).flatMap((v) => (typeof v === 'string' ? [v] : text(record(v).name) && (record(v).source ?? 'local') === 'local' ? [text(record(v).name)!] : []));
     const given = Object.fromEntries(named.flatMap((n) => (vars[n] !== undefined ? [[n, vars[n]!]] : [])));
-    const cwd = text(config.cwd) ? path.resolve(project ?? home, text(config.cwd)!) : project;
+    const cwd = text(config.cwd) ? path.resolve(home, text(config.cwd)!) : undefined;
     return { kind: 'stdio', command, args: texts(config.args), env: { ...given, ...strings(config.env) }, inherits: 'few', ...(cwd ? { cwd } : {}) };
   }
   const url = text(config.url);

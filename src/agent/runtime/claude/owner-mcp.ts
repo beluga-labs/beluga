@@ -143,7 +143,8 @@ function serversIn(raw: unknown, vars: NodeJS.ProcessEnv): Record<string, McpSer
   return out;
 }
 
-function expand(value: unknown, vars: NodeJS.ProcessEnv): unknown {
+/** `${VAR}` and `${VAR:-default}` filled in, in every text of a value. */
+export function expand(value: unknown, vars: Readonly<Record<string, string | undefined>>): unknown {
   if (typeof value === 'string') return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (whole, name: string, fallback?: string) => vars[name] ?? fallback ?? whole);
   if (Array.isArray(value)) return value.map((v) => expand(v, vars));
   const record = asRecord(value);
