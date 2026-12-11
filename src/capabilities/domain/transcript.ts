@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { CLAUDE_BUILT_INS } from '../../shared/skills.js';
 import { resultText } from '../../shared/steps.js';
-import { askerOf } from './asker.js';
+import { askerOf, wordsOf } from './asker.js';
 import { type Capability, capabilityOf, skillCapability, toolCapability } from './capability.js';
 import type { Loaded } from '../ports/load-log.js';
 import { loadedOf } from './loads.js';
@@ -94,7 +94,7 @@ export const readClaudeLine: LineReader = (line, place, { servers, you }) => {
     }
   } else if (d.type === 'user') {
     for (const b of blocks) if (b.type === 'tool_result' && text(b.tool_use_id)) events.push({ type: 'end', call: text(b.tool_use_id)!, at, size: resultText(b.content).length, failed: b.is_error === true });
-    const said = text(content) ?? text(blocks.find((b) => b.type === 'text')?.text);
+    const said = wordsOf(typeof content === 'string' ? content : blocks.filter((b) => b.type === 'text'));
     const prompt = text(d.promptId);
     if (d.isSidechain === true) {
       // In a file of its own (before that: among the lines of the turn that started it).
@@ -126,7 +126,7 @@ export const readCodexLine: LineReader = (line, place, using) => {
   if (Number.isNaN(at)) return { place, events: [] };
   if (d.type === 'event_msg') {
     if (p.type === 'task_started') return { place: placeFrom(place, undefined, text(p.turn_id)), events: [] };
-    const said = p.type === 'user_message' ? text(p.message) : p.type === 'item_completed' && record(p.item)?.type === 'UserMessage' ? firstText(record(p.item)!.content) : undefined;
+    const said = p.type === 'user_message' ? text(p.message) : p.type === 'item_completed' && record(p.item)?.type === 'UserMessage' ? wordsOf(record(p.item)!.content) : undefined;
     if (said) return { place: turnOf(place, askerOf(said, using.you) ?? (place.beluga ? undefined : 'you')), events: [] };
     if (p.type === 'item_completed' && record(p.item)?.type === 'CommandExecution') return { place, events: commandReads(record(p.item)!, placeFrom(place, undefined, text(p.turn_id)), at, using) };
     const event = p.type === 'mcp_tool_call_end' ? codexMcpEnd(p, at) : p.type === 'item_completed' ? codexItem(record(p.item), at) : undefined;
@@ -145,7 +145,7 @@ export const readCodexLine: LineReader = (line, place, using) => {
   }
   if (p.type === 'message' && p.role === 'user' && Array.isArray(p.content)) {
     // Codex puts notes of its own here too: only a line of Beluga's says whose turn it is.
-    const asker = askerOf(firstText(p.content) ?? '', using.you);
+    const asker = askerOf(wordsOf(p.content) ?? '', using.you);
     const turn = text(record(p.internal_chat_message_metadata_passthrough)?.turn_id) ?? place.turn ?? String(at);
     const events = p.content.flatMap((c): TranscriptEvent[] => {
       const [, name, file] = /^\s*<skill>\s*<name>([^<]+)<\/name>(?:\s*<path>([^<]+)<\/path>)?/.exec(text(record(c)?.text) ?? '') ?? [];
@@ -155,8 +155,6 @@ export const readCodexLine: LineReader = (line, place, using) => {
   }
   return { place, events: [] };
 };
-
-const firstText = (content: unknown): string | undefined => (Array.isArray(content) ? content.map((c) => text(record(c)?.text)).find(Boolean) : undefined);
 
 /** The conversation that started this one as its sub-agent. */
 const parentOf = (p: Json): string | undefined => text(p.parent_thread_id) ?? text(record(record(record(p.source)?.subagent)?.thread_spawn)?.parent_thread_id);
