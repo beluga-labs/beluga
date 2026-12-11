@@ -33,6 +33,7 @@ import { BuildWithChip, useBuildWith } from './BuildWith.js';
 import { ContextMeter } from './ContextMeter.js';
 import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
+import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
 import { RunsOnLabel, RunsOnPicker } from './RunsOn.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
@@ -235,7 +236,14 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   // Comments on the changes waiting above the box (CommentCards): enough to send on their own.
   const commentsWaiting = useWaitingComments(draftKey).length > 0;
   // A chat's link pasted here becomes a chip. In a friend's worktree, one of yours can take a copy along (see send).
+  // A task's key (a task card's copy button, BLG-1256) becomes its "@KEY" chip.
   const chipLinks = (text: string): string | undefined => {
+    const tasks = taskKeysAsMentions(text, (k) => (mentionWorld.tasks ? taskByKey(k, mentionWorld.tasks)?.key : undefined));
+    if (tasks) {
+      const el = ref.current;
+      const before = el ? el.value.slice(0, el.selectionStart) : '';
+      return `${before && !/\s$/.test(before) ? ' ' : ''}${tasks} `;
+    }
     const words = chatLinksToMentions(text, (r) => chatChipOf(resolveChat(client.store.getState(), r)).label);
     return words && boxChats(words);
   };
