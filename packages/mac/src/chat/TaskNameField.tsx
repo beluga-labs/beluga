@@ -1,0 +1,111 @@
+import { useMemo, useState } from 'react';
+import { Icon } from '../components/Icon.js';
+import { useApp } from '../lib/beluga.js';
+import s from './draft.module.css';
+import { matchTasks, type TaskPick } from './task-match.js';
+
+interface TaskNameFieldProps {
+  readonly projectId: string;
+  readonly name: string;
+  /** The task picked (its key): the worktree starts on it and is named after it (a pick clears the typed name). */
+  readonly task: string | undefined;
+  readonly onName: (name: string) => void;
+  readonly onTask: (task: string | undefined) => void;
+}
+
+/**
+ * The Name field of a new worktree: small until you type. What you type finds the project's tasks;
+ * one picked replaces the name with its chip, and the worktree starts on that task.
+ */
+export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNameFieldProps) {
+  const issues = useApp((st) => st.board.issues);
+  const picked = task ? issues.find((i) => i.key === task) : undefined;
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const matches = useMemo(() => (open && !task ? matchTasks(issues, projectId, name) : []), [open, task, issues, projectId, name]);
+  const pick = (m: TaskPick): void => {
+    onTask(m.key);
+    setOpen(false);
+    document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
+  };
+
+  if (task) {
+    return (
+      <span className={s.taskChip} title={picked?.title ?? task}>
+        <Icon name="task" size={11} />
+        <span className={s.taskKey}>{task}</span>
+        {picked ? <span className={s.taskTitle}>{picked.title}</span> : null}
+        <button type="button" className={s.taskClear} aria-label={`Not on ${task}`} onClick={() => onTask(undefined)}>
+          <Icon name="x" size={9} />
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <span className={s.nameWrap}>
+      <input
+        className={`${s.name} selectable`}
+        aria-label="Worktree name"
+        aria-autocomplete="list"
+        aria-expanded={matches.length > 0}
+        placeholder="Name or task"
+        value={name}
+        maxLength={60}
+        spellCheck={false}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => {
+          onName(e.target.value);
+          setOpen(true);
+          setAt(0);
+        }}
+        onKeyDown={(e) => {
+          if (matches.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            setAt((n) => (n + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length);
+            return;
+          }
+          if (e.key === 'Escape' && matches.length) {
+            e.preventDefault();
+            setOpen(false);
+            return;
+          }
+          if (e.key === 'Tab' && matches[at]) {
+            e.preventDefault();
+            pick(matches[at]);
+            return;
+          }
+          // Return picks the task shown; else it goes to the task box (or creates it when there's no task).
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (matches[at]) pick(matches[at]);
+            else document.dispatchEvent(new CustomEvent('beluga:focus-composer'));
+          }
+        }}
+      />
+      {matches.length ? (
+        <ul className={s.taskList} role="listbox" aria-label="Tasks">
+          {matches.map((m, n) => (
+            <li
+              key={m.key}
+              role="option"
+              aria-selected={n === at}
+              className={n === at ? `${s.taskOption} ${s.taskOptionOn}` : s.taskOption}
+              // Before the input's blur closes the list.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(m);
+              }}
+              onMouseEnter={() => setAt(n)}
+            >
+              <Icon name="task" size={11} />
+              <span className={s.taskKey}>{m.key}</span>
+              <span className={s.taskTitle}>{m.title}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </span>
+  );
+}

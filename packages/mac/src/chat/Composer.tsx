@@ -370,7 +370,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const [asideIn, setAsideIn] = useState<string | undefined>(undefined);
   const aside = canBtw && asideIn === channel;
   const btwOpen = useApp((st) => Boolean(st.btw?.[channel]));
-  const canCreate = Boolean(buffer.trim() && !buffer.trim().startsWith('/')) || Boolean(worktree.name.trim());
+  const canCreate = Boolean(buffer.trim() && !buffer.trim().startsWith('/')) || Boolean(worktree.name.trim()) || Boolean(worktree.task);
 
   // "@" typed in the middle of the words too: what's typed up to the caret.
   const caret = useCaret(buffer, ref);
@@ -510,6 +510,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   setRef.current = set;
   /** The first message of a new worktree starts it (on the chosen branch, with the chosen name). */
   const createWorktree = (projectId: string, text: string): void => {
+    if (worktree.task) return startOnTask(projectId, worktree.task, text);
     const name = worktree.name.trim();
     // Seen as its terminal (Settings › Terminal): the terminal opens on this message (BLG-553).
     const terminal = Boolean(text.trim()) && sendsToTerminal(client.store.getState(), getPrefs(), 'draft', worktree.agent?.runtime);
@@ -546,6 +547,24 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       ahead?.drop();
       keepWords(text);
       toast(client, `Couldn't create the worktree: ${errorText(err)}`, 'error');
+    });
+  };
+  /**
+   * A board task picked in the Name field: the board starts it (a worktree named after it, linked
+   * to it, In Progress) and its agent gets the brief, with the words in the box after it.
+   */
+  const startOnTask = (projectId: string, task: string, text: string): void => {
+    const st = client.store.getState();
+    const planning = armed ? { mode: 'tasks' as const } : st.planMode.draft === true ? { mode: 'plan' as const } : {};
+    const base = baseOf(worktree, projectId);
+    worktreeChoices.delete(scopedKey(machine, projectId));
+    setWorktreeState({ name: '' });
+    disarm();
+    drafts.delete(boxKey);
+    void api.board.start(task, { claude: true, ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
+      keepWords(text);
+      setWorktree({ ...worktree, task });
+      toast(client, `Couldn't start ${task}: ${errorText(err)}`, 'error');
     });
   };
   /** Held for a computer that can't take it now: the words go back in the box, nothing was sent. */
@@ -673,7 +692,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       putFilesBack();
       notes?.putBack();
     };
-    if (!text && !(draftProject && worktree.name.trim())) {
+    if (!text && !(draftProject && (worktree.name.trim() || worktree.task))) {
       if (draftProject) toast(client, 'Describe the task, or give the worktree a name', 'info');
       return;
     }
@@ -1014,7 +1033,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
           ) : null}
           {!readOnly ? <MicButton box={ref} /> : null}
           {draftProject ? (
-            <Tip label={worktree.name.trim() && !buffer.trim() ? `Create ${worktree.name.trim()} without a task` : `Make the branch and folder, then ${worktree.agent ? agentName(worktree.agent) : agent} starts on the task`} keys={sendKeys}>
+            <Tip label={worktree.task ? `Start ${worktree.task} in a new worktree: ${worktree.agent ? agentName(worktree.agent) : agent} gets its brief${buffer.trim() ? ' and your words' : ''}` : worktree.name.trim() && !buffer.trim() ? `Create ${worktree.name.trim()} without a task` : `Make the branch and folder, then ${worktree.agent ? agentName(worktree.agent) : agent} starts on the task`} keys={sendKeys}>
               <button type="button" className={cx(d.create, canCreate && d.createReady)} onClick={() => send(false)} aria-disabled={!canCreate}>
                 <Icon name="branch" size={12} />
                 Create Worktree

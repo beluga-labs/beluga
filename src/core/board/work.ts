@@ -396,7 +396,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -439,7 +439,7 @@ export class BoardWork {
     const along = await this.startAlong(this.board.need(issue.id), name, opts.agent ?? issue.agent);
     const mode = opts.claude && opts.mode ? this.planningIn(`${WS}${ws.id}`, opts.mode) : undefined;
     if (opts.prompt) this.deps.askClaude(opts.prompt(this.board.need(issue.id), ws), `${WS}${ws.id}`, opts.shown);
-    else if (opts.claude) this.deps.askClaude(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), `${WS}${ws.id}`);
+    else if (opts.claude) this.deps.askClaude(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), `${WS}${ws.id}`);
     return ws.id;
   }
 
@@ -1196,6 +1196,11 @@ export function startPrompt(issue: Issue, along: readonly string[] = [], mode?: 
   if (issue.github) lines.push('', gitHubLine(issue.github));
   lines.push('', `Its full brief is in your instructions. Keep ${issue.key} true as you go (decisions, sub-tasks, proof, notes for the next agent).`);
   return lines.join('\n');
+}
+
+/** The start prompt with your own words after it (none: as it is). */
+export function withNote(prompt: string, note: string | undefined): string {
+  return note?.trim() ? `${prompt}\n\nFrom me:\n${note.trim()}` : prompt;
 }
 
 /** "BLG-1", "BLG-1 and BLG-2", "BLG-1, BLG-2 and BLG-3". */
