@@ -4,6 +4,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import spawn from 'cross-spawn';
 import { killTree, ownGroup } from '../../core/process-tree.js';
+import { endFamily, familyNow, familyOf, kill } from './process-family.js';
 
 /**
  * An MCP server's process. The SDK's own transport ends only the process it started, and most
@@ -73,18 +74,25 @@ export class StdioTransport implements Transport {
     if (!child || this.ended) return;
     // Windows finds a tree only from its living root, so the server gets no time alone there.
     if (process.platform !== 'win32') {
-      const gone = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      // What it started by itself is found only while it runs.
+      const family = child.pid ? await familyOf(child.pid) : [];
+      const gone = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise<void>((resolve) => child.once('exit', () => resolve()));
       child.stdin?.end();
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([gone, new Promise<void>((resolve) => (timer = setTimeout(resolve, END_MS)))]);
       clearTimeout(timer);
+      if (child.exitCode !== null || child.signalCode !== null) await endFamily(family);
     }
     this.kill();
   }
 
   /** End it and everything it started, now. */
   kill(): void {
-    if (this.child && !this.ended) killTree(this.child);
+    if (this.child && !this.ended) {
+      const family = this.child.pid ? familyNow(this.child.pid) : [];
+      killTree(this.child);
+      kill(family);
+    }
     this.end();
   }
 

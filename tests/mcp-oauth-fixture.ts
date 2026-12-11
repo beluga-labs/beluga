@@ -14,6 +14,12 @@ export interface OAuthFixture extends HttpFixture {
   metadata: Readonly<Record<string, unknown>>;
   /** The `iss` its sign-in page sends back with the code: one, several, or none. */
   iss: readonly string[];
+  /** Holds an answer back until the test lets it go: a path, and what to wait for. */
+  hold?: { readonly path: string; readonly until: Promise<unknown> };
+  /** It refuses every code, with these words. */
+  says?: (code: string) => string;
+  /** A path that answers with a redirect to there. */
+  redirect?: { readonly path: string; readonly to: string };
   /** What was asked of its token endpoint. */
   readonly exchanges: () => number;
   /** Every secret it ever gave: tokens, codes. */
@@ -58,6 +64,8 @@ export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAut
       for await (const chunk of req) text += String(chunk);
       return text;
     };
+    if (self.hold?.path === url.pathname) await self.hold.until;
+    if (self.redirect?.path === url.pathname) return (res.writeHead(307, { location: self.redirect.to }).end(), true);
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
     if (url.pathname.startsWith('/.well-known/')) return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, ...(self.registers ? { registration_endpoint: `${origin}/register` } : {}), response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], ...self.metadata });
     if (url.pathname === '/register') return json(201, { ...(JSON.parse(await body()) as object), client_id: `client-${randomUUID()}` });
@@ -86,6 +94,7 @@ export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAut
         gone.push(old);
         if (!user) return json(400, { error: 'invalid_grant', error_description: `Unknown ${old}` });
       } else {
+        if (self.says) return json(400, { error: 'invalid_grant', error_description: self.says(form.get('code') ?? '') });
         const code = codes.get(form.get('code') ?? '');
         codes.delete(form.get('code') ?? '');
         if (!code || code.redirect !== form.get('redirect_uri') || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== code.challenge) return json(400, { error: 'invalid_grant' });

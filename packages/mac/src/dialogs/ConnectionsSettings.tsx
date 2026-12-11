@@ -34,19 +34,22 @@ export function ConnectionsSettings({ on }: { on: boolean }) {
   const [removing, setRemoving] = useState(false);
   const kept = view?.signIns ?? 0;
   const act = (work: Promise<unknown>): void => void work.catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error')).finally(() => load());
-  const signIn = (row: ConnectionRow, account?: string): void =>
+  const signIn = (row: ConnectionRow, account?: string): void => {
     act(
       client.api.capabilities.signIn({ id: row.id, ...(account ? { account } : {}) }).then(async (started) => {
         if ('error' in started) toast(client, started.error, 'error');
         else if ('url' in started) await openExternal(started.url);
       }),
     );
+    // It can be canceled from now on, before there is a page.
+    load();
+  };
 
   return (
     <div className={x.rows} role="group" aria-label="Your servers">
       {on ? (
         // agent-wording: claude (the two agents whose settings are read, by name)
-        <Row label="Your servers" detail="From your Claude and your Codex, each one once. Add or turn off a server in the agent that has it.">
+        <Row label="Your servers" detail="From your Claude and your Codex, each one once. Turned off in only one of them, a server stays on here. Turn it off in both, or deny it in one: then Beluga never uses it.">
           <Button variant="quiet" icon="refresh" disabled={view?.busy ?? true} onClick={() => load(true)}>
             {view?.busy ? 'Checking…' : 'Check Again'}
           </Button>
@@ -128,7 +131,7 @@ function Server({ row, onSignIn, onCancel, onRename, onRemove }: ServerProps) {
                 )}
               </>
             ) : null}
-            {` · ${status.words}${tools}`}
+            {` · ${row.denied ? 'Denied in your agent’s settings' : status.words}${tools}`}
             {why ? <div className={x.why}>{why}</div> : null}
           </>
         }

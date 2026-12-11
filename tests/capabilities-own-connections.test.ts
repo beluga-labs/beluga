@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -34,9 +34,9 @@ afterEach(async () => {
 });
 
 const at = (name: string, url: string, extra: Partial<McpServer> = {}): McpServer => ({ runtime: 'claude', name, label: name, from: 'user', except: [], reach: { kind: 'http', url, headers: {} }, ...extra });
-function own(): OwnConnections {
+function own(more: readonly McpServer[] = []): OwnConnections {
   const signIns = new SignIns(new SignInFile(file));
-  const servers = [at('web', web.url), at('web', web.url, { runtime: 'codex' }), at('open', open.url, { except: ['grow'] }), at('gone', 'http://127.0.0.1:1/mcp'), at('quiet', `${open.url}/off`, { off: true })];
+  const servers = [at('web', web.url), at('web', web.url, { runtime: 'codex' }), at('open', open.url, { except: ['grow'] }), at('gone', 'http://127.0.0.1:1/mcp'), at('quiet', `${open.url}/off`, { off: true }), ...more];
   const made1 = new OwnConnections({
     on: () => on,
     watch: (listener) => ((toggled = listener), () => undefined),
@@ -91,6 +91,27 @@ describe('Beluga’s own connections', () => {
     expect([...web.given, web.url].filter((secret) => answer.includes(secret))).toEqual([]);
     o.remove(both[0]!.account!.id);
     expect(await rowOf(o, 'web')).toMatchObject({ account: { name: 'Work' }, status: 'connected' });
+  });
+
+  it('turned off while a sign-in registers: no page opens, and no token is on disk', async () => {
+    const o = own();
+    const { id } = await rowOf(o, 'web');
+    let go!: () => void;
+    web.hold = { path: '/register', until: new Promise<void>((resolve) => (go = resolve)) };
+    const started = o.signIn(id);
+    expect((await o.view()).rows.find((r) => r.name === 'web')).toMatchObject({ signingIn: true });
+    on = false;
+    toggled();
+    go();
+    expect(await started).toHaveProperty('error');
+    expect([web.exchanges(), existsSync(file)]).toEqual([0, false]);
+  });
+
+  it('offers no sign-in where the settings have their own key, and says that the key was refused', async () => {
+    const o = own([at('keyed', web.url, { reach: { kind: 'http', url: web.url, headers: { Authorization: 'Bearer old' } } })]);
+    const row = await rowOf(o, 'keyed');
+    expect(row).toMatchObject({ status: 'failed', canSignIn: false, error: expect.stringContaining('refused the key') });
+    expect(await o.signIn(row.id)).toHaveProperty('error');
   });
 
   it('turned off: every connection closes and the sign-ins stay, until you remove them', async () => {

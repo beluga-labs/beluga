@@ -4,9 +4,10 @@ import { SSEClientTransport, SseError } from '@modelcontextprotocol/sdk/client/s
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolResultSchema, ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { type McpServer, type Reach, secretsOf } from '../domain/server.js';
+import { hasOwnKey, type McpServer, type Reach, secretsOf } from '../domain/server.js';
 import { type LinkEvents, type OpenLink, ServerError, type ServerLink, type ServerTool, type ToolAnswer } from '../ports/server-link.js';
 import { withoutKnown, withoutSecrets } from '../domain/words.js';
+import { carefulFetch } from './careful-fetch.js';
 import { StdioTransport } from './stdio-transport.js';
 
 /** Connects to a server with the MCP SDK: its process, Streamable HTTP or SSE. */
@@ -37,7 +38,7 @@ type WebTransport = StreamableHTTPClientTransport | SSEClientTransport;
 export function mcpLinks(opts: McpLinkOptions): OpenLink {
   return async (server, events, signal) => {
     signal.throwIfAborted();
-    const words = (err: unknown, transport?: Transport): ServerError => plainError(err, transport, [...secretsOf(server.reach), ...(opts.secretsFor?.(server) ?? [])]);
+    const words = (err: unknown, transport?: Transport): ServerError => plainError(err, transport, hasOwnKey(server.reach), [...secretsOf(server.reach), ...(opts.secretsFor?.(server) ?? [])]);
     // A careless server repeats the token it was sent. Asked for each answer, as a call can bring a new one.
     const clean: Clean = (value) => withoutKnown(value, opts.secretsFor?.(server) ?? []);
     const transport = transportFor(server, opts);
@@ -108,8 +109,7 @@ function transportFor(server: McpServer, opts: McpLinkOptions): StdioTransport |
   if (reach.kind === 'connector') throw new ServerError('failed', `Only Claude Code can reach ${server.label}.`);
   if (reach.kind === 'unsupported') throw new ServerError('failed', reach.why);
   if (!URL.canParse(reach.url)) throw new ServerError('failed', 'Its address isn’t a web address. Check it in your agent’s settings.');
-  const fetch = opts.fetchFor?.(server);
-  const how = { requestInit: { headers: { ...reach.headers } }, ...(fetch ? { fetch } : {}) };
+  const how = { requestInit: { headers: { ...reach.headers } }, fetch: opts.fetchFor?.(server) ?? carefulFetch({ own: Object.keys(reach.headers) }) };
   return reach.kind === 'sse' ? new SSEClientTransport(new URL(reach.url), how) : new StreamableHTTPClientTransport(new URL(reach.url), how);
 }
 
@@ -119,10 +119,10 @@ function processEnv(reach: Extract<Reach, { kind: 'stdio' }>, vars: Readonly<Rec
 }
 
 /** The error in words the owner can read: what the server said, with no key in it. */
-function plainError(err: unknown, transport: Transport | undefined, secrets: readonly string[]): ServerError {
+function plainError(err: unknown, transport: Transport | undefined, ownKey: boolean, secrets: readonly string[]): ServerError {
   if (err instanceof ServerError) return err;
   const code = err instanceof StreamableHTTPError || err instanceof SseError ? err.code : undefined;
-  if (err instanceof UnauthorizedError || code === 401) return new ServerError('needs-auth', 'It needs you to sign in.');
+  if (err instanceof UnauthorizedError || code === 401) return ownKey ? new ServerError('failed', KEY_REFUSED) : new ServerError('needs-auth', 'It needs you to sign in.');
   const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
   const raw = err instanceof Error ? err.message : String(err);
   const said = transport instanceof StdioTransport ? transport.lastWords : undefined;
@@ -130,6 +130,9 @@ function plainError(err: unknown, transport: Transport | undefined, secrets: rea
   const text = missing ?? [raw, cause ?? said].filter(Boolean).join(': ');
   return new ServerError('failed', cut(withoutSecrets(text, secrets)));
 }
+
+/** Signing in wouldn't help: every request brings the key in its settings. */
+const KEY_REFUSED = 'It refused the key in your agent’s settings (the Authorization header). Change the key there.';
 
 const cut = (text: string): string => (text.length > WORDS_MAX ? `${text.slice(0, WORDS_MAX - 1)}…` : text);
 const aborted = (signal: AbortSignal): Promise<never> => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
