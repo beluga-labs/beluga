@@ -923,12 +923,13 @@ function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<Co
 
 /** The branch's state, the Mac toolbar's own (core/branch-state.ts), in words. */
 function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined {
-  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)) });
+  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), pins: state.prefs.branchPins });
   if (!b) return undefined;
-  const next = b.steps[0];
   const url = state.prs[ws.id]?.url;
   // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".
-  const phoneSteps = b.steps.map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
+  // Squash, Merge and Push is the Mac's merge sheet only (the phone's Merge doesn't push yet), even when it's your Main button.
+  const phoneSteps = b.steps.filter((s) => s.id !== 'merge_push').map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
+  const next = phoneSteps[0];
   return {
     kind: b.kind,
     label: clip(b.label, 80),

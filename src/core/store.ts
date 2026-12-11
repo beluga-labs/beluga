@@ -5,6 +5,7 @@ import { isExternalRequester } from './trust.js';
 import { type AssistantChats, NO_ASSISTANT_CHATS, activeAssistantChannel, assistantChannel } from '../shared/assistant.js';
 import type { ConnectionStatus } from '../net/peer-client.js';
 import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './settings.js';
+import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
 import type { NamingRules } from '../shared/naming.js';
@@ -413,6 +414,8 @@ export interface Prefs {
   readonly autoUpdateMain: boolean;
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   readonly prOnReview: boolean;
+  /** Your pinned main button per state of a branch (core/branch-state.ts): state → step id. */
+  readonly branchPins: BranchPins;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
@@ -875,6 +878,7 @@ export const DEFAULT_PREFS: Prefs = {
   fetchEvery: FETCH_EVERY_DEFAULT,
   autoUpdateMain: false,
   prOnReview: false,
+  branchPins: {},
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
   panelWrap: true,

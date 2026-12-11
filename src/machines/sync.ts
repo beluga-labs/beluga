@@ -26,6 +26,7 @@ export const SYNCED_SETTINGS = [
   // How you work, and which experimental features you turned on (a computer then runs them too).
   'pushToPr',
   'prOnReview',
+  'branchPins',
   'autopilotWait',
   'experiments',
   'agentThreads',
@@ -122,6 +123,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   theme: 'Theme',
   pushToPr: 'Keep open pull requests current',
   prOnReview: 'Open a pull request when work is ready',
+  branchPins: 'Pinned buttons',
   experiments: 'Experimental features',
   agentThreads: 'Agent threads',
   threadOffer: 'How a chat makes a change',

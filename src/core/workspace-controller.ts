@@ -2042,7 +2042,8 @@ export class WorkspaceController {
 
   /** Merge into the main folder; on conflicts, hand the job to Claude. */
   /** Merge a worktree into its main folder. → how it went (undefined: it couldn't be tried; a toast says why). */
-  async merge(id: string): Promise<MergeResult | undefined> {
+  /** `push`: once merged, main goes to its remote too (Push main: never forced; its own toast says how it went). */
+  async merge(id: string, opts: { readonly push?: boolean } = {}): Promise<MergeResult | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
     const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id));
@@ -2051,13 +2052,16 @@ export class WorkspaceController {
     if (result.ok) {
       await this.deps.manager.markMerged(id);
       const into = this.deps.manager.mergeTarget(ws) ?? 'main';
-      const remote = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
+      const upstream = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream;
+      const push = Boolean(opts.push && upstream);
+      const remote = push ? ` Pushing it to ${upstream}…` : upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       this.deps.toast(`Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
       // A line across its chat: what's above it is in the main folder now.
       this.ensureLoaded(id);
       const mark = { into: 'the main folder' };
       this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
       this.emit({ kind: 'merged', id });
+      if (push) await this.mainSync.push(ws.projectId);
       return result;
     }
     if (result.reason === 'wrong_branch') {

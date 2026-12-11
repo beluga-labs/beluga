@@ -1,16 +1,17 @@
-import { useState } from 'react';
-import type { BranchState, BranchStep, BranchTone } from '@beluga/core/branch-state.js';
+import { useRef, useState } from 'react';
+import { type BranchKind, type BranchState, type BranchStep, type BranchStepId, type BranchTone, pinKinds } from '@beluga/core/branch-state.js';
 import type { MergeMethod } from '@beluga/workspaces/pr.js';
 import { lastMethod, rememberMethod } from '../dialogs/native/PullRequestSheet.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { toast, useApi, useBeluga } from '../lib/beluga.js';
+import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { updateWords } from '@beluga/shared/update-words.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { showGitTrouble } from '../lib/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
+import { useMorphButton } from '../lib/morph-button.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
 import s from './BranchControl.module.css';
 
@@ -18,9 +19,9 @@ const PILL_ICON: Record<BranchTone, IconName> = { merged: 'merge', ok: 'check', 
 
 export type BranchFold = 'none' | 'pill' | 'all';
 
-const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
+const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', merge_push: 'up', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
 
-const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
+const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
 
 /**
  * A step in a word or two, for the folded toolbar: the icon alone didn't say enough ("PR" alone didn't
@@ -78,11 +79,15 @@ export function BranchPill({ wsId, branch, fold = 'none' }: BranchProps) {
 export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   const api = useApi();
   const { client } = useBeluga();
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
   const actions = useActions();
   const [method, setMethod] = useState<MergeMethod>(lastMethod);
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
   const busy = useWsBusy(wsId);
-  const [main, ...rest] = branch.steps;
+  const [main] = branch.steps;
+  // A new main step (one just pinned): the button becomes it in one motion (lib/morph-button.ts).
+  const button = useRef<HTMLButtonElement>(null);
+  useMorphButton(button, main?.id, wsId);
 
   const merge = (how: MergeMethod, mode?: 'auto' | 'admin'): void => {
     setMethod(how);
@@ -130,6 +135,9 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
         // A fork's PR that can't be pushed to (BLG-948): a branch and pull request of your own. Once
         // it's yours, trying again is a plain Create PR.
         return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, { own: true }), 'pr'));
+      case 'merge_push':
+        // The merge sheet is the confirmation: it says main goes to origin too.
+        return askBeforeWork(wsId, 'merge_push');
       case 'land':
         // Straight to main, now: committed into the main folder only (not pushed); how it went is a toast, and a line in its chat.
         return void whileBusy(wsId, () => api.workspaces.land(wsId));
@@ -152,26 +160,52 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   const iconOf = (step: BranchStep): IconName => (step.claude ? 'claude' : (STEP_ICON[step.id] ?? 'branch'));
   const labelOf = (step: BranchStep): string => (step.id === 'merge_pr' ? (MERGE_METHODS.find((m) => m.method === method)?.label ?? step.label) : step.label);
 
+  // Every step carries a pin (BLG-1260): the pinned one is this state's main button, from now on and
+  // in every worktree in this state. The menu keeps its usual order, the main step in it too, so
+  // pinning another doesn't move the rows under your pointer. Its pin pressed again unpins it.
+  const pinned = main !== undefined && pins[branch.kind] === main.id;
+  const pinAll = (id: BranchStepId | undefined): void => {
+    const next: Partial<Record<BranchKind, BranchStepId>> = { ...pins };
+    for (const k of pinKinds(branch.kind)) {
+      if (id) next[k] = id;
+      else delete next[k];
+    }
+    void api.session.setPrefs({ branchPins: next });
+  };
+  const pinOf = (step: BranchStep): ActionItem['pin'] => {
+    if (branch.menu.length < 2) return undefined;
+    const on = step.id === main?.id;
+    return { on, label: 'Make this the main button', onLabel: pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button', onPin: () => (on ? (pinned ? pinAll(undefined) : undefined) : pinAll(step.id)) };
+  };
   // Squash, merge commit or rebase: picking one merges that way (and is remembered).
-  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, onSelect: () => void merge(m.method) })) : [];
+  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(m.method) })) : [];
+  // With the ways to merge listed (Squash, merge commit, rebase), they stand for the main step.
+  const listed = methods.length ? branch.menu.filter((x) => x.id !== main?.id) : branch.menu;
   const items: ActionItem[] = [
     ...methods,
-    ...rest.map((step, i) => ({ label: labelOf(step), hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), separate: i === 0 && methods.length > 0, onSelect: () => requestAnimationFrame(() => run(step)) })),
+    ...listed.map((step, i) => {
+      const pin = pinOf(step);
+      return { label: labelOf(step), hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin ? { pin } : {}), separate: i === 0 && methods.length > 0, onSelect: () => requestAnimationFrame(() => run(step)) };
+    }),
   ];
   if (!main) return null;
   const hidePill = pillHidden(branch, fold);
-  const variant = main.id === 'merge_pr' || main.id === 'merge' ? 'merge' : 'primary';
+  // A step that can't be undone (Delete Worktree, pinned as the main button) is red, as in its menu.
+  const red = branch.tone === 'error' || Boolean(main.danger);
+  const variant = main.id === 'merge_pr' || main.id === 'merge' || main.id === 'merge_push' ? 'merge' : 'primary';
 
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
       <Tip label={`${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
-        <Button size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, branch.tone === 'error' && s.mainError, branch.tone === 'merged' && s.mainMerged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} onClick={() => run(main)}>
-          {busy ? (fold === 'all' ? '…' : 'Working…') : fold === 'all' ? shortLabel(main) : labelOf(main)}
+        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} onClick={() => run(main)}>
+          <span className={s.swap}>
+            {busy ? (fold === 'all' ? '…' : 'Working…') : fold === 'all' ? shortLabel(main) : labelOf(main)}
+          </span>
         </Button>
       </Tip>
       {items.length ? (
         <ActionsDropdown items={items} align="end">
-          <Button size="large" variant={variant} className={cx(s.more, branch.tone === 'error' && s.mainError, branch.tone === 'merged' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
+          <Button size="large" variant={variant} className={cx(s.more, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
             <Icon name="chevronDown" size={11} />
           </Button>
         </ActionsDropdown>

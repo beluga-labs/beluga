@@ -68,6 +68,18 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
         confirm: 'Merge',
         icon: 'merge',
       };
+    case 'merge_push':
+      // Shown by MergeReview, its own sheet; these words only stand in.
+      return {
+        title: `Merge into ${project?.name ?? 'the project'}’s main folder and push?`,
+        message: (
+          <p>
+            Merges {plural(ahead, 'commit')} from <strong>{branch}</strong> into main in the main folder, then pushes main to {project?.sync?.upstream ?? 'its remote'}.
+          </p>
+        ),
+        confirm: 'Merge and Push',
+        icon: 'merge',
+      };
     case 'merge_claude': {
       const files = state.conflicts[ws.id]?.length ?? 0;
       return {
@@ -134,6 +146,8 @@ export function startWork(api: ReturnType<typeof useApi>, wsId: string, action: 
       return void w.commit(wsId);
     case 'merge':
       return void w.merge(wsId);
+    case 'merge_push':
+      return void w.merge(wsId, { push: true });
     case 'merge_claude':
       return void w.askClaudeToMerge(wsId);
     case 'compact':
@@ -163,7 +177,7 @@ export function WorkConfirm({ wsId, action, close }: { wsId: string; action: Ask
   const start = useRef<HTMLButtonElement>(null);
   if (!ws) return null;
   // Merging gets a closer look: where it goes, what comes along, and what would stop it.
-  if (action === 'merge') return <MergeReview ws={ws} anchor={toolbarButton(ws.id, action)} close={close} />;
+  if (action === 'merge' || action === 'merge_push') return <MergeReview ws={ws} anchor={toolbarButton(ws.id, action)} close={close} push={action === 'merge_push'} />;
   const words = wordsFor(state, ws, action);
   const go = (): void => {
     close();
