@@ -1,0 +1,106 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from './fixtures.js';
+import { pick } from './helpers.js';
+
+/**
+ * Squash, Merge and Push (BLG-1260): from Create PR's chevron, the merge sheet asks first, says main goes
+ * to origin too, and after the merge main really is on origin. The demo's projects are real git
+ * folders with a local origin, so the merge and the push both happen.
+ */
+
+const SHOTS = path.resolve(import.meta.dirname, '../../../.beluga/scratch/merge-push-ui');
+const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
+const toolbar = (page: Page) => page.locator('main header').first();
+const mainStep = (page: Page) => toolbar(page).locator('[data-branch-step]');
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd }).toString();
+
+const lookAgain = (page: Page, name: string): Promise<{ path: string; root: string }> =>
+  page.evaluate(async (n) => {
+    const boot = await import('/src/lib/boot.ts');
+    const c = await boot.connect(boot.capabilities(() => ({ ok: true, message: '' })));
+    await c.api.workspaces.refresh();
+    const p = c.store.getState().projects.find((x) => x.workspaces.some((w) => w.name === n))!;
+    const w = p.workspaces.find((x) => x.name === n)!;
+    await c.api.workbench.refreshPrs(w.id);
+    return { path: w.path, root: p.root };
+  }, name);
+
+async function onGitHub(page: Page, project: string, slug: string): Promise<void> {
+  const root = await page.evaluate(async (n) => {
+    const boot = await import('/src/lib/boot.ts');
+    const c = await boot.connect(boot.capabilities(() => ({ ok: true, message: '' })));
+    return c.store.getState().projects.find((p) => p.name === n)!.root;
+  }, project);
+  const bare = git(root, 'remote', 'get-url', 'origin').trim();
+  const url = `https://github.com/${slug}.git`;
+  git(root, 'config', `url.${bare}.insteadOf`, url);
+  git(root, 'remote', 'set-url', 'origin', url);
+}
+
+async function open(page: Page, project: string, name: string): Promise<void> {
+  const row = sidebar(page).getByRole('button', { name, exact: true });
+  const unfold = sidebar(page).getByRole('button', { name: `Show what's in ${project}` }).first();
+  if (!(await row.isVisible()) && (await unfold.isVisible())) await unfold.click();
+  await row.click();
+  await expect(toolbar(page)).toContainText(name);
+}
+
+async function theme(page: Page, name: 'Dark' | 'Light'): Promise<void> {
+  await page.keyboard.press('Meta+,');
+  await page.getByRole('button', { name: 'Appearance' }).click();
+  await pick(page, 'Appearance', name);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', name.toLowerCase());
+  await page.keyboard.press('Escape');
+}
+
+test('Squash, Merge and Push asks first, then main is on origin', async ({ page }) => {
+  mkdirSync(SHOTS, { recursive: true });
+  await page.setViewportSize({ width: 1680, height: 900 });
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await onGitHub(page, 'bob-api', 'bob/api');
+
+  await open(page, 'bob-api', 'webhook-retries');
+  const { path: hooks, root } = await lookAgain(page, 'webhook-retries');
+  git(hooks, 'add', 'src/webhooks.ts');
+  git(hooks, 'commit', '-qm', 'Retry webhooks with backoff');
+  await lookAgain(page, 'webhook-retries');
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'pr', { timeout: 20_000 });
+
+  const andPush = page.getByRole('menuitem', { name: /^Squash, Merge and Push to origin\/main…/ });
+  const panel = page.getByRole('dialog', { name: /^Merge into main and push to origin\/main/ });
+  for (const name of ['Light', 'Dark'] as const) {
+    await theme(page, name);
+    const tag = name.toLowerCase();
+    // 1. The chevron: the local merge, and the one that pushes too.
+    await toolbar(page).getByRole('button', { name: 'Other steps for this branch' }).click();
+    await expect(page.getByRole('menuitem', { name: /^Squash and Merge into main…/ })).toHaveCount(1);
+    await expect(andPush).toHaveCount(1);
+    await andPush.hover();
+    await page.screenshot({ path: path.join(SHOTS, `01-menu-${tag}.png`) });
+    // 2. The sheet is the confirmation: it says main goes to origin.
+    await andPush.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('[data-merge-push]')).toContainText('goes to origin/main');
+    await expect(panel.locator('[data-merge-confirm]')).toHaveText('Merge and Push', { timeout: 20_000 });
+    await expect(panel.locator('[data-merge-confirm]')).toBeEnabled();
+    // Its colour eases in once the checks pass.
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(SHOTS, `02-sheet-${tag}.png`) });
+    if (name === 'Light') {
+      await panel.getByRole('button', { name: 'Cancel' }).click();
+      await expect(panel).toHaveCount(0);
+    }
+  }
+
+  // 3. Merged and pushed: main here and on origin are the same commit.
+  await panel.locator('[data-merge-confirm]').click();
+  await expect(page.getByText(/^Pushed 1 commit to origin\/main/)).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: path.join(SHOTS, '03-pushed-dark.png') });
+  git(root, 'fetch', '-q', 'origin');
+  expect(git(root, 'rev-parse', 'main').trim()).toBe(git(root, 'rev-parse', 'origin/main').trim());
+  await lookAgain(page, 'webhook-retries');
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'archive', { timeout: 20_000 });
+});
