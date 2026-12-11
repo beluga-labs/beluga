@@ -155,6 +155,8 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
   await pinOf(/^Delete/).click();
   await page.waitForTimeout(800);
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'delete');
+  // Delete leads in its own red.
+  await expect(mainStep(page)).toHaveClass(/mainError/);
   await rowOf(/^Archive Worktree/).hover();
   await page.waitForTimeout(400);
   await pinOf(/^Archive Worktree/).click();
