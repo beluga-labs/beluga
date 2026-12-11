@@ -46,6 +46,8 @@ export type BranchStepId =
   | 'push'
   | 'resolve_pr'
   | 'fix_checks'
+  /** The Mac only: the deploy after a merge failed (core/ci/deploy.ts), never part of branchState's own steps. */
+  | 'investigate_deploy'
   | 'rerun_checks'
   | 'merge_claude'
   | 'review_claude'

@@ -21,7 +21,7 @@ export type BranchFold = 'none' | 'pill' | 'all';
 
 const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', merge_push: 'up', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
 
-const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
+const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', investigate_deploy: 'Investigate', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
 
 /**
  * A step in a word or two, for the folded toolbar: the icon alone didn't say enough ("PR" alone didn't
@@ -39,7 +39,15 @@ interface BranchProps {
   wsId: string;
   branch: BranchState;
   fold?: BranchFold;
+  /** The deploy after its merge failed: Investigate Deploy leads, the branch's steps move to its menu. */
+  deployFailed?: boolean;
 }
+
+/** After a failed deploy: your agent finds out why (see core/ci/deploy.ts's prompt). */
+const INVESTIGATE: BranchStep = { id: 'investigate_deploy', label: 'Investigate Deploy…', hint: 'The deploy after this merge failed: your agent reads the failed logs, finds the cause and fixes it with a new pull request', claude: true };
+
+/** The branch with Investigate Deploy leading, when the deploy failed. */
+export const withDeploy = (branch: BranchState, failed: boolean | undefined): BranchState => (failed ? { ...branch, steps: [INVESTIGATE, ...branch.steps], menu: [INVESTIGATE, ...branch.menu] } : branch);
 
 /**
  * Where a worktree's branch stands, as a small pill beside its name on the title line (Merged in
@@ -76,7 +84,8 @@ export function BranchPill({ wsId, branch, fold = 'none' }: BranchProps) {
  * toolbar it folds: `all` keeps the step's icon and one short word ("PR", "Merge"), the full words
  * moving to its tip. Where the branch stands is the BranchPill beside the worktree's name.
  */
-export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
+export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed }: BranchProps) {
+  const branch = withDeploy(plain, deployFailed);
   const api = useApi();
   const { client } = useBeluga();
   const pins = useApp((st) => st.prefs.branchPins ?? {});
@@ -118,6 +127,7 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
       case 'resolve_pr':
       case 'fix_checks':
       case 'continue_after_merge':
+      case 'investigate_deploy':
         return askBeforeWork(wsId, step.id);
       case 'open_pr':
       case 'pr_claude':
@@ -173,7 +183,8 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
     void api.session.setPrefs({ branchPins: next });
   };
   const pinOf = (step: BranchStep): ActionItem['pin'] => {
-    if (branch.menu.length < 2) return undefined;
+    // Investigate Deploy leads only while a deploy failed: nothing to pin.
+    if (branch.menu.length < 2 || step.id === 'investigate_deploy' || main?.id === 'investigate_deploy') return undefined;
     const on = step.id === main?.id;
     return { on, label: 'Make this the main button', onLabel: pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button', onPin: () => (on ? (pinned ? pinAll(undefined) : undefined) : pinAll(step.id)) };
   };
@@ -191,7 +202,7 @@ export function BranchControl({ wsId, branch, fold = 'none' }: BranchProps) {
   if (!main) return null;
   const hidePill = pillHidden(branch, fold);
   // A step that can't be undone (Delete Worktree, pinned as the main button) is red, as in its menu.
-  const red = branch.tone === 'error' || Boolean(main.danger);
+  const red = branch.tone === 'error' || Boolean(main.danger) || main.id === 'investigate_deploy';
   const variant = main.id === 'merge_pr' || main.id === 'merge' || main.id === 'merge_push' ? 'merge' : 'primary';
 
   return (
