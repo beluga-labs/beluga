@@ -2,6 +2,7 @@ import { namingFor } from '../shared/naming.js';
 import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { takeYourHand } from './by-hand.js';
+import { type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
 import { closePreviews } from '../preview/off.js';
 import { experimentOn } from '../shared/experiments.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -761,6 +762,20 @@ export class Session {
     const running = !shared && this.host.runningIn(channel);
     if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId, urgent && running, !urgent && running);
     return this.requestAgent(shared ? shared.owner : this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, actingVia(), shared ? undefined : chain);
+  }
+
+  /**
+   * Beluga tells your agent in `channel` that a task it started ended its run or asks something
+   * (BLG-1258): a notice line in the chat, Beluga's and never yours, then a turn whose prompt says
+   * Beluga sent it. Returns the request's id (undefined when the chat isn't yours to ask in).
+   */
+  noticeToOwnClaude(prompt: string, channel: string, mark: TaskRunMark): string | undefined {
+    if (this.sharing.sharedFor(channel)) return undefined;
+    if (channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
+    const requestId = randomUUID();
+    this.store.dispatch({ type: 'system', id: `task-run-${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
+    this.host.markFromBeluga(requestId);
+    return this.requestAgent(this.selfId, prompt, false, channel, false, undefined, requestId);
   }
 
   /**

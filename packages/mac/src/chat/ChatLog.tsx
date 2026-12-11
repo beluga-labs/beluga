@@ -14,6 +14,8 @@ import { AgentCard, ChatRow, ShellCard, SystemRow } from './Items.js';
 import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
+import { TaskRunNotice } from './TaskRunNotice.js';
+import { taskRunNoticeOf } from './task-run-model.js';
 import { isMergedItem, isShippedItem, withoutDoubleMerge } from './merged-model.js';
 import { DialogueCard, isDialogueItem } from './DialogueCard.js';
 import { AnsweredPlan, PlanBlock } from './PlanBlock.js';
@@ -331,6 +333,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
           {virtualizer.getVirtualItems().map((v) => {
             const item = rows[v.index] as Row;
             const part = shown[v.index]?.part;
+            const taskRun = item.type === 'chat' || item.type === 'system' ? taskRunNoticeOf(item, selfId) : undefined;
             return (
               <div key={v.key} data-index={v.index} ref={virtualizer.measureElement} className={cx(s.logRow, v.key === marked && s.logRowMarked)} data-jumped={v.key === marked ? 'true' : undefined}>
                 {item.type === 'plan_wait' ? (
@@ -339,6 +342,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <LogTaskCard task={item.task} />
                 ) : item.type === 'thread_start' ? (
                   <ThreadStartLine thread={item.thread} />
+                ) : taskRun ? (
+                  <TaskRunNotice mark={taskRun} />
                 ) : item.type === 'chat' ? (
                   <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} />
                 ) : item.type === 'agent' ? (

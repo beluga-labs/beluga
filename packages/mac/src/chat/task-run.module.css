@@ -1,0 +1,21 @@
+/* A task-run notice (BLG-1258): Beluga's own line, as quiet as a system line, with chips to act on. */
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: var(--chat-max);
+  margin: 4px auto;
+  padding: 0 24px 0 68px;
+  color: var(--text-3);
+  font-size: 0.92rem;
+}
+
+.from {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--text-2);
+}
