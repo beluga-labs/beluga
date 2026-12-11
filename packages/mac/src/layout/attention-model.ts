@@ -56,9 +56,13 @@ export const needTip = (need: Need): string => NEED_TIPS[need];
 
 const plural = (n: number, word: string): string => `${n} new ${word}${n === 1 ? '' : 's'}`;
 
-/** What holds a conversation up. `ws`: one of your workspaces (conflicts and checks are kept per workspace). */
+/**
+ * What holds a conversation up. `ws`: one of your workspaces (conflicts and checks are kept per workspace).
+ * An approval is one waiting in `approvals`, what the chat shows you to answer: a run that only says it
+ * waits for one may wait on someone else (a friend's owner), or on one that's gone.
+ */
 export function needOf(state: Source, channel: string, ws?: string): Need | undefined {
-  if (state.approvals.some((a) => a.channel === channel) || activityOf(state.log, channel).awaiting) return 'approval';
+  if (state.approvals.some((a) => a.channel === channel)) return 'approval';
   const asks = state.questions.filter((q) => q.channel === channel);
   if (asks.some((q) => q.question.kind === 'plan')) return 'plan';
   if (asks.length) return 'question';

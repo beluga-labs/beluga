@@ -17,6 +17,7 @@ import { MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET 
 import { type DomainState, Store, initialState } from '../src/core/store.js';
 import type { BodyOf, ChatOrigin } from '../src/protocol.js';
 import { humanizeTool } from '../src/shared/step-titles.js';
+import { BELUGA_ASKER } from '../src/shared/task-run-notice.js';
 import { waitFor } from './helpers.js';
 
 const ME = 'me-me-me-me-me-me-me-me-me-me-me0';
@@ -847,5 +848,29 @@ describe('a message from a chat in the queue (BLG-277)', () => {
     await waitFor(() => t.runsIn(TARGET).some((p) => p.includes('agent words')));
     expect(t.card(id)?.status).toBe('started');
     await t.end(SOURCE, TARGET);
+  });
+});
+
+describe('a task-run notice is from Beluga, not the user (BLG-1258)', () => {
+  it('its prompt names Beluga on the Request from line; your own message still names you', async () => {
+    const t = setup();
+    t.h.markFromBeluga('r-notice');
+    await t.say('ws:src', 'r-notice', '[Beluga: an automatic notice] BLG-1 finished its run');
+    await waitFor(() => t.requesters.has('ws:src'));
+    expect(t.requesters.get('ws:src')).toBe(BELUGA_ASKER);
+    await t.say('ws:tgt', 'r-mine', 'hello');
+    await waitFor(() => t.requesters.has('ws:tgt'));
+    expect(t.requesters.get('ws:tgt')).not.toBe(BELUGA_ASKER);
+  });
+
+  it('an old notice saved as your message reads as Beluga’s line in the recent chat', async () => {
+    const t = setup();
+    t.store.dispatch({ type: 'chat', id: 'c-old', from: ME, text: 'RAT-2204 finished its run', ts: 1, byAgent: false, channel: 'ws:src' });
+    t.store.dispatch({ type: 'chat', id: 'c-mine', from: ME, text: 'ship it', ts: 2, byAgent: false, channel: 'ws:src' });
+    await t.say('ws:src', 'r1', 'go');
+    await waitFor(() => t.inputs.has('ws:src'));
+    const context = t.inputs.get('ws:src')!.context;
+    expect(context).toContain('Beluga: RAT-2204 finished its run');
+    expect(context.some((l) => l.endsWith(': ship it') && !l.startsWith('Beluga'))).toBe(true);
   });
 });
