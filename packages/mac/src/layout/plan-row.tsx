@@ -31,7 +31,7 @@ import m from './signal.module.css';
 export function PlanRow({ plan, indent, extras }: { plan: Plan; indent: number; extras?: RowExtras }) {
   const view = usePlanView(plan)!;
   const { open, openList, openWorktree } = usePlanActions();
-  // Back where you left it: its page, or its whole conversation (the head Claude's chat, full size).
+  // The way you last chose to see it (Open the Whole Plan or Open the Whole Conversation): its page, or its whole conversation.
   const reopen = (): void => (planPlace(plan.id) === 'chat' && plan.home.startsWith('ws:') ? openWorktree(plan.home.slice(3)) : open(plan.id));
   const uiPrefs = usePrefs();
   // The colour of the project it's listed in, so that project's rows line up as one rail.
