@@ -1,6 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useState } from 'react';
-import { GRANT_INFO, TRUST_INFO, theirTrustIn, trustOf } from '@beluga/core/trust.js';
+import { TRUST_INFO, theirTrustIn, trustOf } from '@beluga/core/trust.js';
+import { TrustChip } from './TrustChip.js';
 import type { PersonView } from '@beluga/net/mesh/views.js';
 import { ZoomAvatar } from '../components/ZoomAvatar.js';
 import { Button, cx } from '../components/ui.js';
@@ -126,6 +127,7 @@ function ProfileCard({ person, known, close }: { person: PersonView; known: Know
   const friend = known.kind === 'friend';
   const { client } = useBeluga();
   const trust = useApp((st) => trustOf(st, person.peerId));
+  const theirs = useApp((st) => theirTrustIn(st, person.peerId));
   // Their plans, as their card told you: only when they share them with you (BLG-597).
   const usages = useApp((st) => st.gateway.cards[person.peerId]?.usages);
   const state = shownState(person);
@@ -137,6 +139,7 @@ function ProfileCard({ person, known, close }: { person: PersonView; known: Know
           <div className={p.name}>{person.name}</div>
           <div className={p.tags}>
             <Tag tone={friend ? 'accent' : 'muted'}>{knownTag(known)}</Tag>
+            {friend ? <TrustChip level={theirs} name={person.name} /> : null}
           </div>
           <div className={cx(p.line, p.presence)}>
             <PresenceDot state={state} size={8} />
@@ -191,28 +194,6 @@ function ProfileCard({ person, known, close }: { person: PersonView; known: Know
           </div>
         ) : null}
       </div>
-      {friend ? <TheirTrust peerId={person.peerId} name={person.name} /> : null}
     </>
   );
 }
-
-/** How much this friend trusts you, as their Beluga told yours: what your Claude may do there. */
-export function TheirTrust({ peerId, name }: { peerId: string; name: string }) {
-  const theirs = useApp((st) => theirTrustIn(st, peerId));
-  return (
-    <div className={p.block}>
-      <div className={p.blockLabel}>Their trust in you</div>
-      <div className={p.blockDetail}>
-        {theirs ? (
-          <>
-            <strong>{GRANT_INFO[theirs].line}.</strong> {sentence(GRANT_INFO[theirs].detail)}.
-          </>
-        ) : (
-          `Not known yet. ${name}’s Beluga says it the next time you’re both online.`
-        )}
-      </div>
-    </div>
-  );
-}
-
-const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
