@@ -32,14 +32,16 @@ export interface OwnerMcpEntry {
   readonly plugin?: string;
   /** from 'project': the folder it's set for. */
   readonly project?: string;
+  /** Turned off in the folder (only `withOff`). */
+  readonly off?: true;
 }
 
 /**
  * Your servers for these folders: the ones everywhere, then each folder's own (a later folder's
  * server of the same name wins, as the folder's own wins over yours). One a folder turned off is
- * left out there, but still comes for the other folders.
+ * left out there, but still comes for the other folders. `withOff`: it comes too, marked so.
  */
-export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv = process.env, home = os.homedir()): OwnerMcpEntry[] {
+export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv = process.env, home = os.homedir(), opts: { readonly withOff?: boolean } = {}): OwnerMcpEntry[] {
   const configDir = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
   const global = readJson(claudeJson(env, home));
   const projects = asRecord(global?.projects) ?? {};
@@ -50,8 +52,12 @@ export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv 
   for (const cwd of cwds) {
     const local = projectSettings(projects, cwd);
     const offHere = new Set(local.flatMap(([, p]) => turnedOff(p)));
-    for (const [name, entry] of everywhere) if (!offHere.has(name) && !out.has(name)) out.set(name, entry);
-    for (const [project, p] of local) for (const [name, config] of Object.entries(serversIn(p.mcpServers, env))) if (!offHere.has(name)) out.set(name, { name, config, from: 'project', project });
+    const add = (entry: OwnerMcpEntry): void => {
+      if (!offHere.has(entry.name)) out.set(entry.name, entry);
+      else if (opts.withOff) out.set(entry.name, { ...entry, off: true });
+    };
+    for (const [name, entry] of everywhere) if (!out.has(name)) add(entry);
+    for (const [project, p] of local) for (const [name, config] of Object.entries(serversIn(p.mcpServers, env))) add({ name, config, from: 'project', project });
   }
   return [...out.values()];
 }
@@ -59,6 +65,14 @@ export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv 
 /** The names of the servers you turned off in this folder, claude.ai connectors too. */
 export function turnedOffServers(cwd: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string[] {
   return projectSettings(asRecord(readJson(claudeJson(env, home))?.projects) ?? {}, cwd).flatMap(([, p]) => turnedOff(p));
+}
+
+/** The name of every server you have, in any folder, on or off: a permission rule with one means that server. */
+export function everyServerName(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string[] {
+  const config = readJson(claudeJson(env, home));
+  const projects = Object.values(asRecord(config?.projects) ?? {}).map((p) => asRecord(p) ?? {});
+  const plugins = pluginServers(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), env, true);
+  return [...new Set([config?.mcpServers, plugins, ...projects.map((p) => p.mcpServers)].flatMap((servers) => Object.keys(asRecord(servers) ?? {})).concat(projects.flatMap(turnedOff)))];
 }
 
 /** What ~/.claude.json holds for a folder and, in a worktree, for its main checkout. */
@@ -96,13 +110,13 @@ export function mcpServersOnlyIn(file: string, env: NodeJS.ProcessEnv = process.
   return mcpServers || projects.length ? { ...(mcpServers ? { mcpServers } : {}), ...(projects.length ? { projects: Object.fromEntries(projects) } : {}) } : undefined;
 }
 
-/** The MCP servers of the plugins you turned on, from where Claude Code installed them. */
-function pluginServers(configDir: string, env: NodeJS.ProcessEnv): Record<string, McpServerConfig> {
+/** The MCP servers of the plugins you turned on (`all`: or off), from where Claude Code installed them. */
+function pluginServers(configDir: string, env: NodeJS.ProcessEnv, all = false): Record<string, McpServerConfig> {
   const enabled = asRecord(readJson(path.join(configDir, 'settings.json'))?.enabledPlugins) ?? {};
   const installed = asRecord(asRecord(readJson(path.join(configDir, 'plugins', 'installed_plugins.json')))?.plugins) ?? {};
   const out: Record<string, McpServerConfig> = {};
   for (const [id, on] of Object.entries(enabled)) {
-    if (on !== true) continue;
+    if (on !== true && !all) continue;
     const installs = Array.isArray(installed[id]) ? (installed[id] as unknown[]).map(asRecord).filter(Boolean) : [];
     const install = installs.find((i) => i?.scope === 'user') ?? installs[0];
     const root = typeof install?.installPath === 'string' ? install.installPath : undefined;

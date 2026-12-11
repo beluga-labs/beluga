@@ -77,8 +77,10 @@ function together(copies: readonly McpServer[]): McpServer {
   const only = lists.length ? lists.reduce((a, b) => a.filter((t) => b.includes(t))) : undefined;
   const oauth = used.map((c) => (c.reach.kind === 'http' || c.reach.kind === 'sse' ? c.reach.oauth : undefined)).find((o) => o?.clientId);
   const reach = oauth && (first.reach.kind === 'http' || first.reach.kind === 'sse') ? { ...first.reach, oauth } : first.reach;
+  // The same whichever copies are on, so the names of the others don't change with it.
+  const { label } = copies.find((c) => c.from === 'project') ?? copies[0]!;
   const { off: _off, only: _only, ...rest } = first;
-  return { ...rest, reach, ...(on.length ? {} : { off: true as const }), ...(only ? { only } : {}), except: [...new Set(used.flatMap((c) => c.except))] };
+  return { ...rest, label, reach, ...(on.length ? {} : { off: true as const }), ...(only ? { only } : {}), except: [...new Set(used.flatMap((c) => c.except))] };
 }
 
 type Unnamed = Omit<CatalogServer, 'name'>;

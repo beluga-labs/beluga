@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { expand, ownerMcpEntries, turnedOffServers } from '../../agent/runtime/claude/owner-mcp.js';
+import { everyServerName, expand, ownerMcpEntries, turnedOffServers } from '../../agent/runtime/claude/owner-mcp.js';
 import { adminClaudeSettings, type ClaudePlaces, claudeSettings, ownClaudeSettings } from './claude-settings.js';
 import type { PermissionRules } from '../domain/owner-rules.js';
 import { type ClaudeRules, type McpServer, type Reach, type ServerRule, underClaudeRules } from '../domain/server.js';
@@ -11,7 +11,7 @@ import { type ClaudeRules, type McpServer, type Reach, type ServerRule, underCla
 export function claudeServers(folder: string | undefined, places: ClaudePlaces): McpServer[] {
   const home = places.home ?? os.homedir();
   const rules = claudeRules(places);
-  return ownerMcpEntries([folder ?? home], places.vars, home).map((e) => {
+  return ownerMcpEntries([folder ?? home], places.vars, home, { withOff: true }).map((e) => {
     const project = e.from === 'project' ? e.project : undefined;
     const config = e.config as unknown as Json;
     const policies = Array.isArray(config.tools) ? config.tools.map(record) : [];
@@ -22,6 +22,7 @@ export function claudeServers(folder: string | undefined, places: ClaudePlaces):
       from: e.from,
       ...(e.plugin ? { where: e.plugin } : project ? { where: path.basename(project) } : {}),
       ...(project ? { project } : {}),
+      ...(e.off ? { off: true as const } : {}),
       reach: reachOf(config, project),
       except: policies.filter((p) => p.permission_policy === 'always_deny').map((p) => text(p.name)).filter((n): n is string => Boolean(n)),
       ...(typeof config.timeout === 'number' && config.timeout >= 1_000 ? { callMs: config.timeout } : {}),
@@ -29,6 +30,9 @@ export function claudeServers(folder: string | undefined, places: ClaudePlaces):
     return underClaudeRules(server, rules);
   });
 }
+
+/** The names that a rule of yours may mean a server of yours by, in any project. */
+export const claudeServerNames = (places: ClaudePlaces): string[] => everyServerName(places.vars, places.home ?? os.homedir());
 
 /** Your claude.ai connectors by the names Claude Code gives them, with its rules on them. */
 export function claudeConnectors(names: readonly string[], folder: string | undefined, places: ClaudePlaces): McpServer[] {

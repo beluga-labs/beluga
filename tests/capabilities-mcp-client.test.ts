@@ -5,7 +5,7 @@ import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CodexMcp } from '../src/agent/runtime/codex/mcp.js';
 import { McpConnect } from '../src/agent/runtime/claude/mcp-connect.js';
-import { claudeConnectors, claudeServers } from '../src/capabilities/adapters/claude-servers.js';
+import { claudeConnectors, claudeServerNames, claudeServers } from '../src/capabilities/adapters/claude-servers.js';
 import { codexServers } from '../src/capabilities/adapters/codex-servers.js';
 import { connectorLinks } from '../src/capabilities/adapters/connector-link.js';
 import { mcpLinks } from '../src/capabilities/adapters/mcp-link.js';
@@ -181,7 +181,9 @@ describe('your servers as your agents have them', () => {
     const by = Object.fromEntries(claudeServers(worktree, places).map((s) => [s.name, s]));
     expect(by.db).toMatchObject({ from: 'project', where: 'repo', project: repo, reach: { kind: 'stdio', cwd: repo, env: { KEY: 'k' } } });
     expect(by.figma).toMatchObject({ except: ['get_*'], reach: { oauth: { clientId: 'abc', callbackPort: 9 } } });
-    expect([by.figma!.off, by.blocked!.off, by.denied!.off, by.gone]).toEqual([undefined, true, true, undefined]);
+    expect([by.figma!.off, by.blocked!.off, by.denied!.off, by.gone!.off]).toEqual([undefined, true, true, true]);
+    // Its name counts in each project, so nothing else takes it.
+    expect(claudeServerNames(places)).toEqual(expect.arrayContaining(['figma', 'db', 'gone', 'claude.ai Gmail']));
     expect(claudeServers(undefined, places).map((s) => s.name)).toEqual(['figma', 'blocked', 'denied', 'gone']);
     expect(claudeConnectors(['claude.ai Gmail', 'claude.ai Docs'], worktree, places).map((s) => [s.label, s.off])).toEqual([['Gmail', true], ['Docs', undefined]]);
   });

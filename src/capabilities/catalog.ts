@@ -48,6 +48,8 @@ export interface CatalogSources {
   /** Folders of skills that aren't in there, and why, in words. */
   readonly skillsLeftOut?: (folder: string | undefined, at?: string) => Promise<readonly string[]>;
   readonly accounts: (url: string) => readonly KnownAccount[];
+  /** The name of every server Claude Code has for you, in any project, on or off. */
+  readonly names?: (folder: string | undefined) => readonly string[];
   /** Claude Code's permission rules: yours and your administrator's. */
   readonly rules?: (folder: string | undefined) => PermissionRules;
   /** Your connectors with how Claude Code reaches each. Undefined: Claude Code couldn't say, or has servers Beluga doesn't know of. */
@@ -83,9 +85,9 @@ export class CapabilityCatalog {
   async forRun(run: CatalogRun, suites: Readonly<Record<string, ToolSuite>>): Promise<RunCatalog> {
     if (!isOwnRun(run)) throw new Error('Only your own runs can use your servers and skills.');
     const [servers, skills, connectors, skillsLeftOut] = await Promise.all([this.sources.servers(run.folder), this.sources.skills(run.folder, run.cwd), this.sources.connectors?.(), this.sources.skillsLeftOut?.(run.folder, run.cwd)]);
-    const merged = mergeServers(servers, this.sources.accounts).filter((s) => !s.server.off);
-    await this.warm(merged);
-    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { setUp: skills, ...(skillsLeftOut ? { skillsLeftOut } : {}), ...(connectors ? { connectors } : {}), rules: this.sources.rules?.(run.folder) ?? NO_RULES, ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
+    const merged = mergeServers(servers, this.sources.accounts);
+    await this.warm(merged.filter((s) => !s.server.off));
+    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { setUp: skills, ...(skillsLeftOut ? { skillsLeftOut } : {}), ...(connectors ? { connectors } : {}), rules: this.sources.rules?.(run.folder) ?? NO_RULES, names: this.sources.names?.(run.folder) ?? [], ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
   }
 
   /** Each server of these projects and yours, once, with how Beluga's connection to it is. `fresh`: look again at your agents' settings. */
@@ -106,6 +108,8 @@ export class CapabilityCatalog {
 /** What a run's tools are found and called under. */
 export interface RunTerms {
   readonly rules: PermissionRules;
+  /** Names of servers the owner has elsewhere: what a rule says of one is about that server. */
+  readonly names?: readonly string[];
   readonly runtime?: string;
   readonly appsShown?: boolean;
   /** Every skill its agents have, also those never offered here. */
@@ -123,17 +127,21 @@ export interface Callable {
 /** One run's catalog. Its tools are read when asked, so a change a server makes shows. */
 export class RunCatalog {
   private readonly own: readonly CatalogEntry[];
+  /** The servers that are on. */
+  private readonly list: readonly CatalogServer[];
   /** Each server's part of its tools' names, by the server's id. */
   private readonly prefixes: ReadonlyMap<string, string>;
 
   constructor(
-    private readonly list: readonly CatalogServer[],
+    /** The ones that are off too: they keep their names, and a rule with one is about them. */
+    private readonly all: readonly CatalogServer[],
     skills: readonly SkillSetup[],
     suites: Readonly<Record<string, ToolSuite>>,
     private readonly connections: ServerConnections,
     private readonly terms: RunTerms = { rules: NO_RULES },
   ) {
-    this.prefixes = prefixesOf(list, terms.runtime);
+    this.list = all.filter((s) => !s.server.off);
+    this.prefixes = prefixesOf(all, terms.runtime, terms.names);
     this.own = [...skills.map(skillEntry), ...Object.entries(suites).flatMap(([server, suite]) => suite.tools.map((t) => belugaEntry(server, t)))];
   }
 
@@ -185,7 +193,8 @@ export class RunCatalog {
     }
     const from = this.tools().find((t) => t.entry.id === entry.id)?.from;
     if (!from) return undefined;
-    const claude = [...from.sources.map((s) => s.name), this.prefixes.get(from.id)!].map((server) => ruleOnTool(rules, server, entry.name));
+    // Its name in the list too: another server may have that one as its own.
+    const claude = [...from.sources.map((s) => s.name), this.prefixes.get(from.id)!, baseOf(from)].map((server) => ruleOnTool(rules, server, entry.name));
     const codex = from.sources.filter((s) => s.runtime === 'codex' && !s.off).map((s) => codexAsks(s.approvals, entry.name, entry.annotations));
     if (claude.includes('deny')) return 'deny';
     if (claude.includes('ask') || codex.includes('ask')) return 'ask';
@@ -202,9 +211,9 @@ export class RunCatalog {
     const own = from.sources.filter((s) => s.runtime === runtime && !s.off);
     if (!own.length) return false;
     if (runtime === 'codex') return own.some((s) => codexAsks(account ? undefined : s.approvals, entry.name, entry.annotations) === 'allow');
-    const named = (s: CatalogServer): string[] => s.sources.flatMap((x) => (x.runtime === runtime && !x.off ? [normalizeServer(x.name)] : []));
+    const named = (s: CatalogServer, off = false): string[] => s.sources.flatMap((x) => (x.runtime === runtime && (off || !x.off) ? [normalizeServer(x.name)] : []));
     const prefix = this.prefixes.get(from.id)!;
-    const others = this.list.filter((s) => s.id !== from.id).flatMap(named);
+    const others = this.all.filter((s) => s.id !== from.id).flatMap((s) => named(s, true));
     const names = account ? (named(from).includes(prefix) ? [] : [prefix]) : named(from).filter((n) => !others.includes(n));
     return names.some((name) => ruleOnTool(this.terms.rules, name, entry.name) === 'allow');
   }
@@ -286,9 +295,10 @@ export class RunCatalog {
 /**
  * Each server's part of a tool's name. The agent's own name for it, so what asks you, what is shown
  * and your rules read as before. Two servers never share one: those that would, such as two accounts,
- * go by their name in the list.
+ * go by their name in the list. `list` has the servers that are off too, so a name stays when one goes
+ * on or off. `elsewhere`: names no server gets this way, as a rule of yours may mean another by it.
  */
-function prefixesOf(list: readonly CatalogServer[], runtime: string | undefined): ReadonlyMap<string, string> {
+function prefixesOf(list: readonly CatalogServer[], runtime: string | undefined, elsewhere: readonly string[] = []): ReadonlyMap<string, string> {
   const mine = (s: CatalogServer): ServerSource | undefined => s.sources.find((from) => from.runtime === (runtime === 'codex' ? 'codex' : 'claude'));
   const wanted = list.map((s) => ({ s, name: normalizeServer((mine(s) ?? s.sources[0]!).name), own: mine(s) !== undefined }));
   const out = new Map<string, string>();
@@ -301,8 +311,9 @@ function prefixesOf(list: readonly CatalogServer[], runtime: string | undefined)
       taken.add(name);
     } else rest.push(s);
   }
+  for (const name of elsewhere) taken.add(normalizeServer(name));
   for (const s of rest) {
-    const base = fold(s.name).replace(/^_+|_+$/g, '');
+    const base = baseOf(s);
     let name = base;
     for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
     out.set(s.id, name);
@@ -310,6 +321,9 @@ function prefixesOf(list: readonly CatalogServer[], runtime: string | undefined)
   }
   return out;
 }
+
+/** A server's name in the list, as a part of a tool's name. */
+const baseOf = (s: CatalogServer): string => fold(s.name).replace(/^_+|_+$/g, '');
 
 const fullName = (server: string, tool: string): string => toolName(normalizeServer(server), normalizeServer(tool));
 

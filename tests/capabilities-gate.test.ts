@@ -77,6 +77,7 @@ interface Setup {
   readonly rules?: Partial<PermissionRules>;
   readonly run?: Partial<CatalogRun>;
   readonly told?: Set<string>;
+  readonly names?: readonly string[];
 }
 
 /** A run's input with the search open over made-up servers; `called`: what reached a server. */
@@ -90,7 +91,7 @@ function setup(given: Setup = {}) {
     kill: () => undefined,
   }));
   closing.push(() => connections.closeAll());
-  const catalog = new CapabilityCatalog({ servers: async () => given.servers ?? [web('linear')], skills: async () => given.skills ?? [], accounts: () => given.accounts ?? [], rules: () => ({ ...NO_RULES, ...given.rules }) }, connections);
+  const catalog = new CapabilityCatalog({ servers: async () => given.servers ?? [web('linear')], skills: async () => given.skills ?? [], accounts: () => given.accounts ?? [], rules: () => ({ ...NO_RULES, ...given.rules }), names: () => given.names ?? [] }, connections);
   const capabilities: AgentRunInput['capabilities'] = async (suites) => {
     const run = await catalog.forRun({ requester: 'me', self: 'me', runtime: 'claude', ...given.run }, suites);
     return new Desk({ catalog: run, suites, told: given.told ?? new Set(), rank: async (_words, entries) => entries.map((e) => e.id) });
@@ -307,6 +308,63 @@ describe('the owner’s own rules', () => {
       expect(Object.values(await rulesOf({ servers, accounts: accounts.slice(1), rules: { allow } }))).toEqual([undefined]);
       const codex = [other('codex', 'https://one/mcp', { approvals: { all: 'approve', tools: {} } })];
       expect(Object.values(await rulesOf({ servers: codex, accounts, run: { runtime: 'codex' } }))).toEqual([undefined, undefined]);
+    });
+
+    describe('a server of yours has the name an account would get', () => {
+      const accounts = [{ id: '1', name: 'Home' }, { id: '2', name: 'Work' }];
+      const db = other('claude', 'https://one/mcp');
+      const work = (extra: Partial<McpServer> = {}): McpServer => ({ ...web('db_Work', { reach: { kind: 'stdio', command: 'work', args: [], env: {}, inherits: 'all' } }), ...extra });
+      const ACCOUNT = 'mcp__db_Work_2__create-issue';
+
+      it.each<[string, Setup]>([
+        ['it is turned off', { servers: [db, work({ off: true })] }],
+        ['it is on', { servers: [db, work()] }],
+        ['you have it in another project', { servers: [db], names: ['db_Work'] }],
+      ])('%s: your yes to it is none for the account, which asks you', async (_how, given) => {
+        const rules = { allow: ['mcp__db_Work'] };
+        const found = await rulesOf({ ...given, accounts, rules });
+        expect(found).toMatchObject({ 'mcp__db_Home__create-issue': undefined, [ACCOUNT]: undefined });
+        const canUseTool = vi.fn(async () => false);
+        const { capabilities, called } = setup({ ...given, accounts, rules });
+        const tools = await open(mine({ capabilities }));
+        expect(await gateCall(tools, CALL_TOOL, through(ACCOUNT, { title: 'x' }), mine({ canUseTool }), policy, { allowed: true })).toBeDefined();
+        expect([canUseTool.mock.calls.length, called]).toEqual([1, []]);
+        // A no and a question still count for the account, by the name it has in the list.
+        expect((await rulesOf({ ...given, accounts, rules: { ask: ['mcp__db_Work'] } }))[ACCOUNT]).toBe('ask');
+        expect((await open(mine({ capabilities: setup({ ...given, accounts, rules: { deny: ['mcp__db_Work'] } }).capabilities }))).judge(CALL_TOOL, through(ACCOUNT, { title: 'x' }))).toHaveProperty('refused');
+      });
+
+      it('a yes for a name that a turned-off server writes the same is none for the one that is on', async () => {
+        const servers = [web('my db', { reach: { kind: 'http', url: 'https://one/mcp', headers: {} } }), web('my.db', { reach: { kind: 'http', url: 'https://two/mcp', headers: {} }, off: true })];
+        expect(Object.values(await rulesOf({ servers, rules: { allow: ['mcp__my_db'] } }))).toEqual([undefined]);
+      });
+    });
+
+    it('no server’s name changes when another goes on or off, or doesn’t connect', async () => {
+      const at = (url: string): Partial<McpServer> => ({ reach: { kind: 'http', url, headers: {} } });
+      const all = [other('claude', 'https://one/mcp'), other('codex', 'https://two/mcp'), web('data', { runtime: 'codex', ...at('https://one/mcp') }), web('db_Codex'), web('my db', at('https://three/mcp')), web('my.db', at('https://four/mcp')), web('db Work'), web('db Work', { runtime: 'codex', ...at('https://five/mcp') })];
+      const accounts = [{ id: '1', name: 'Home' }, { id: '2', name: 'Work' }];
+      for (const runtime of ['claude', 'codex']) {
+        const namesWith = async (servers: readonly McpServer[], dead?: string): Promise<Record<string, string>> => {
+          const connections = new ServerConnections(async (s) => (s.reach.kind === 'http' && s.reach.url === dead ? Promise.reject(new Error('down')) : { instructions: '', tools: async () => TOOLS, call: async () => ({ content: [] }), close: async () => undefined, kill: () => undefined }));
+          closing.push(() => connections.closeAll());
+          const run = await new CapabilityCatalog({ servers: async () => servers, skills: async () => [], accounts: (url) => (url === 'https://one/mcp' ? accounts : []) }, connections).forRun({ requester: 'me', self: 'me', runtime }, {});
+          const names = run.entries().filter((e) => e.name === 'create-issue').map((e) => run.nameOf(e));
+          return Object.fromEntries(await Promise.all(names.map(async (name) => {
+            const found = run.callable(name) as { entry: { id: string } };
+            return [(run as unknown as { tools(): Array<{ entry: { id: string }; from: { id: string } }> }).tools().find((t) => t.entry.id === found.entry.id)!.from.id, name] as const;
+          })));
+        };
+        const before = await namesWith(all);
+        expect(new Set(Object.values(before)).size).toBe(8);
+        for (const [i, gone] of all.entries()) {
+          const off = await namesWith(all.map((s, j) => (i === j ? { ...s, off: true } : s)));
+          expect(before, `${gone.runtime} ${gone.name} off`).toMatchObject(off);
+          const down = await namesWith(all, (gone.reach as { url: string }).url);
+          expect(before, `${gone.name} down`).toMatchObject(down);
+          expect(Object.keys(off).length).toBeGreaterThan(5);
+        }
+      }
     });
   });
 });
