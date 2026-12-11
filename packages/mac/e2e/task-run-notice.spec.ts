@@ -32,5 +32,10 @@ test('task-run notices are Beluga’s, with the task, the outcome and its worktr
   // The old one isn't drawn as your message any more.
   const key = await done.getAttribute('data-task-key');
   await expect(page.locator('main').getByText(`${key} ended with an error`, { exact: true })).toHaveCount(0);
+  // Claude's turn that answers the notice says Beluga asked, not you.
+  const answer = page.locator(`[data-answering="${key}"]`);
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(answer).toContainText('Answering Beluga');
+  await expect(answer).toContainText('finished its run');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/task-run-notices.png` });
 });

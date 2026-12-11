@@ -15,7 +15,7 @@ import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
 import { TaskRunNotice } from './TaskRunNotice.js';
-import { taskRunNoticeOf } from './task-run-model.js';
+import { noticesByRequest, taskRunNoticeOf } from './task-run-model.js';
 import { isMergedItem, isShippedItem, withoutDoubleMerge } from './merged-model.js';
 import { DialogueCard, isDialogueItem } from './DialogueCard.js';
 import { AnsweredPlan, PlanBlock } from './PlanBlock.js';
@@ -169,6 +169,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const agent = agentName(agentRef);
   // A shared workspace's earlier messages arrive as system lines; drawn here as normal messages.
   const items = useMemo(() => withoutDoubleMerge(mine.map(chatRowOf)), [mine]);
+  // Your agent's turns that answer a task-run notice say so on their card (BLG-1258).
+  const notices = useMemo(() => noticesByRequest(items, selfId), [items, selfId]);
   // What waits its turn is in the queue above the box; once it runs, it's drawn where it ran (BLG-317).
   const sent = useMemo(() => asSent(items, (card) => inYourQueue(card, selfId)), [items, selfId]);
   // A message you steered in shows itself whether Claude has read it (BLG-54): its note card isn't drawn.
@@ -347,7 +349,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                 ) : item.type === 'chat' ? (
                   <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} />
                 ) : item.type === 'agent' ? (
-                  <AgentCard item={item} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
+                  <AgentCard item={item} answering={notices.get(item.requestId)} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
                 ) : item.type === 'shell' ? (
                   <ShellCard item={item} />
                 ) : isCompactItem(item) ? (

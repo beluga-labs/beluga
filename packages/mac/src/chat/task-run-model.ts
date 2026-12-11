@@ -10,3 +10,21 @@ export function taskRunNoticeOf(item: LogItem, selfId: string): TaskRunMark | un
   if (item.type === 'system') return item.taskRun;
   return item.type === 'chat' ? oldTaskRunNotice(item, selfId) : undefined;
 }
+
+/** The id of the notice line Session.noticeToOwnClaude posts for a request (`task-run-<requestId>`). */
+const NOTICE_ID = 'task-run-';
+
+/**
+ * Which notice each of your agent's turns answers, by its request id: Beluga's line names it in
+ * its id; a line saved the old way (as your message) carries it as its request.
+ */
+export function noticesByRequest(items: readonly LogItem[], selfId: string): ReadonlyMap<string, TaskRunMark> {
+  const found = new Map<string, TaskRunMark>();
+  for (const item of items) {
+    const mark = taskRunNoticeOf(item, selfId);
+    if (!mark) continue;
+    if (item.type === 'system' && item.id.startsWith(NOTICE_ID)) found.set(item.id.slice(NOTICE_ID.length), mark);
+    else if (item.type === 'chat' && item.request) found.set(item.request, mark);
+  }
+  return found;
+}

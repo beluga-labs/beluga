@@ -177,6 +177,17 @@
   color: var(--text-3);
   font-size: 0.86rem;
 }
+/* A turn that answers Beluga's task-run notice (BLG-1258): says who asked, so it never reads as you. */
+.answering {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-sunken, color-mix(in srgb, var(--text-3) 10%, transparent));
+  color: var(--text-2);
+  font-size: 0.84rem;
+}
 /* Which runtime and model an agent's message came from: a quiet pastel pill. */
 .agentBadge {
   display: inline-flex;
