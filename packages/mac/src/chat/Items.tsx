@@ -35,6 +35,7 @@ import { AgentSteps, StepsFold, StepsToggle } from './steps/AgentSteps.js';
 import { McpApps } from './mcp-app/McpApps.js';
 import { useDisclosure } from './steps/step-memory.js';
 import { useFlightLanding } from './flight.js';
+import { useSteerAbsorb } from './steer-absorb.js';
 import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
 import { useMentionWorld } from './Mention.js';
@@ -116,35 +117,52 @@ function Folding({ children }: { children: ReactNode }) {
 }
 
 /**
- * Under a message you steered in that Claude hasn't read yet: sent, not read, and (while it waits
- * for Claude's next step) Send now or Cancel. Once Claude reads it the line goes and the message
- * reads as any other; cancelled, the message goes and its words are back in the box.
+ * Under a message you steered in that Claude hasn't read yet (it waits at the chat's bottom, below
+ * the working line): dots while it waits for Claude's next step (a stop sign while the step is being
+ * stopped for it), then Send now and Take back. Once Claude reads it, the message moves to where it
+ * was read and shows SteerRead; taken back, it goes and its words are back in the box.
  */
 function SteerWaiting({ steer, channel }: { steer: SteeredMessage; channel: string }) {
   const { client, ui } = useBeluga();
   const stopping = steer.waiting === 'stopping';
   const agent = useMyAgentName();
+  const said = stopping ? `${agent} is stopping its step to read this` : `Waiting: ${agent} reads this after its current step`;
   return (
-    <div className={s.steerWaiting} data-steer-waiting={steer.waiting} role="status">
-      <Icon name="clock" size={11} />
-      <span>{stopping ? `Sent · ${agent} is stopping its step to read it` : `Sent · ${agent} reads it after its current step`}</span>
+    <div className={s.steerWaiting} data-steer-waiting={steer.waiting} role="status" aria-label={said}>
+      <Tip label={said}>
+        <span className={cx(s.steerPulse, stopping && s.steerStopping)} aria-hidden="true">
+          {stopping ? <Icon name="stop" size={9} /> : <><i /><i /><i /></>}
+        </span>
+      </Tip>
       {stopping ? null : (
         <>
           <Tip label={`Stop ${agent}’s current step so it reads this now`} keys={shortcutKeys('composer-send-now')}>
-            <button type="button" className={s.steerNow} onClick={() => sendSteerNow(client, steer.request)}>
+            <button type="button" className={cx(s.steerNow, s.steerForce)} onClick={() => sendSteerNow(client, steer.request)}>
               <Icon name="send" size={10} />
               Send now
             </button>
           </Tip>
           <Tip label={`Take it back before ${agent} reads it: its words go back in the box`}>
-            <button type="button" className={s.steerNow} data-steer-cancel onClick={() => cancelSteer({ client, ui }, steer.request, channel)}>
+            <button type="button" className={cx(s.steerNow, s.steerBack)} data-steer-cancel aria-label="Take back" onClick={() => cancelSteer({ client, ui }, steer.request, channel)}>
               <Icon name="x" size={10} />
-              Cancel
             </button>
           </Tip>
         </>
       )}
     </div>
+  );
+}
+
+/** Under a message you steered in once Claude read it mid-turn: a read mark (it sits where Claude read it). */
+function SteerRead() {
+  const agent = useMyAgentName();
+  return (
+    <Tip label={`${agent} read this while it worked`}>
+      <div className={s.steerRead} data-steer-read="" role="img" aria-label={`Read by ${agent}`}>
+        <Icon name="check" size={11} />
+        <Icon name="check" size={11} />
+      </div>
+    </Tip>
   );
 }
 
@@ -167,8 +185,8 @@ function Delivery({ request, channel }: { request: string; channel: string }) {
   );
 }
 
-/** A message from a person (or a Claude speaking in the chat). `continued`: same author, shortly after. `steer`: steered in, not read yet. */
-export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, steer }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; steer?: SteeredMessage | undefined }) {
+/** A message from a person (or a Claude speaking in the chat). `continued`: same author, shortly after. `steer`: steered in, not read yet; `read`: steered in and read mid-turn. */
+export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, steer, read = false }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; steer?: SteeredMessage | undefined; read?: boolean }) {
   countRender(`chat:${item.id}`);
   const prefs = usePrefs();
   // Screenshots and other images sent with the message show as pictures, under its words.
@@ -180,6 +198,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   const row = useRef<HTMLDivElement>(null);
   const own = mine && !item.byAgent;
   useFlightLanding(row, item.channel, 'chat', item.text, own);
+  // Read by the agent while it waited at the bottom: it glides up to where it was read (BLG-1262).
+  useSteerAbsorb(row, Boolean(steer), read);
   // Your own message in one of your conversations can be edited (BLG-385): rewound to, or forked from.
   const wsId = own && item.channel.startsWith('ws:') ? item.channel.slice(3) : undefined;
   const kind = useApp((st) => (wsId ? findWorkspace(st.projects, wsId)?.kind : undefined));
@@ -218,7 +238,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
             ) : null}
             <ImageGrid images={images} />
             {reactions.chips}
-            {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : null}
+            {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : read ? <SteerRead /> : null}
             {item.request && item.channel ? <Delivery request={item.request} channel={item.channel} /> : null}
           </div>
         </div>

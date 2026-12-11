@@ -92,7 +92,7 @@ import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
 import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
-import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
+import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
 import { mayHaveApps } from '../shared/mcp-apps.js';
@@ -463,8 +463,10 @@ function liveStep(item: AgentItem): string | undefined {
 function withSteers(state: DomainState, all: readonly LogItem[]): Array<{ item: LogItem; steer?: SteeredMessage }> {
   const me = myId(state);
   const items = asSent(all, (l) => l.owner === me && (l.requester !== undefined ? l.requester === me : l.requesterName === l.ownerName));
-  const { waiting, notes } = steeredMessages(items);
-  return items.flatMap((item) => (notes.has(item.id) ? [] : [{ item, ...(waiting.has(item.id) ? { steer: waiting.get(item.id)! } : {}) }]));
+  const steered = steeredMessages(items);
+  // As on the Mac: one not read yet waits last; one read mid-turn is where Claude read it.
+  const { rows, pending } = placeSteered(items.filter((l) => !steered.notes.has(l.id)), steered);
+  return [...rows, ...pending].map((item) => ({ item, ...(steered.waiting.has(item.id) ? { steer: steered.waiting.get(item.id)! } : {}) }));
 }
 
 /** Your message, editable from the phone (BLG-387): in a worktree or chat of yours, its words whole as shown (no code taken out). */
