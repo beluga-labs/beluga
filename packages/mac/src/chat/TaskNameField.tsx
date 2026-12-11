@@ -22,6 +22,9 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
   const issues = useApp((st) => st.board.issues);
   const picked = task ? issues.find((i) => i.key === task) : undefined;
   const [open, setOpen] = useState(false);
+  // Empty and not in use, it reads as a button ("Task"); clicked, it says what to type.
+  const [focused, setFocused] = useState(false);
+  const placeholder = focused ? 'Find a task, or a name' : 'Task';
   const [at, setAt] = useState(0);
   const matches = useMemo(() => (open && !task ? matchTasks(issues, projectId, name) : []), [open, task, issues, projectId, name]);
   // The tasks, then one more row: the words as they are, as its name (no task).
@@ -48,19 +51,30 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
   return (
     // data-value: a hidden copy of the words sizes the field to them (the placeholder when empty).
     // data-empty: nothing typed, so the field can go when the row is narrow (it's the least needed).
-    <span className={s.nameWrap} data-value={name || 'Name or task'} data-empty={name ? undefined : ''}>
+    <span className={s.nameWrap} data-value={name || placeholder} data-empty={name ? undefined : ''}>
+      {name ? null : (
+        <span className={s.nameIcon} aria-hidden="true">
+          <Icon name="task" size={11} />
+        </span>
+      )}
       <input
         className={`${s.name} selectable`}
         size={1}
         aria-label="Worktree name"
         aria-autocomplete="list"
         aria-expanded={matches.length > 0}
-        placeholder="Name or task"
+        placeholder={placeholder}
         value={name}
         maxLength={60}
         spellCheck={false}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onFocus={() => {
+          setFocused(true);
+          setOpen(true);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          setOpen(false);
+        }}
         onChange={(e) => {
           onName(e.target.value);
           setOpen(true);

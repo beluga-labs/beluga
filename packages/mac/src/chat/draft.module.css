@@ -66,6 +66,30 @@
 .name::placeholder {
   color: var(--text-3);
 }
+/* Empty: a task icon in front, and while not in use it reads as a button, like the pickers beside it. */
+.nameIcon {
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  z-index: 1;
+  display: inline-flex;
+  transform: translateY(-50%);
+  color: var(--text-2);
+  pointer-events: none;
+}
+.nameWrap[data-empty]::after,
+.nameWrap[data-empty] .name {
+  padding-left: 23px;
+}
+.nameWrap[data-empty] .name:not(:focus) {
+  cursor: pointer;
+}
+.nameWrap[data-empty] .name:not(:focus)::placeholder {
+  color: var(--text-2);
+}
+.nameWrap[data-empty] .name:not(:focus):hover {
+  background: var(--bg-hover, var(--bg-press));
+}
 .name:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
