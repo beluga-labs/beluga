@@ -179,8 +179,24 @@ export class RunCatalog {
     const codex = from.sources.filter((s) => s.runtime === 'codex' && !s.off).map((s) => codexAsks(s.approvals, entry.name, entry.annotations));
     if (claude.includes('deny')) return 'deny';
     if (claude.includes('ask') || codex.includes('ask')) return 'ask';
-    // A yes counts only for the agent it was given to: the other one would ask.
-    return (runtime === 'codex' ? codex : claude).includes('allow') ? 'allow' : undefined;
+    return this.allowed(from, entry, runtime === 'codex' ? 'codex' : 'claude') ? 'allow' : undefined;
+  }
+
+  /**
+   * A yes counts only for what it was given to: this agent's own entry, and no other server or account
+   * of the same name. Which account an agent signed in to itself is not known here, so a server with
+   * Beluga's own sign-in needs a rule that names the account, as this run does.
+   */
+  private allowed(from: CatalogServer, entry: CatalogEntry, runtime: ServerSource['runtime']): boolean {
+    const { account } = from.server;
+    const own = from.sources.filter((s) => s.runtime === runtime && !s.off);
+    if (!own.length) return false;
+    if (runtime === 'codex') return own.some((s) => codexAsks(account ? undefined : s.approvals, entry.name, entry.annotations) === 'allow');
+    const named = (s: CatalogServer): string[] => s.sources.flatMap((x) => (x.runtime === runtime && !x.off ? [normalizeServer(x.name)] : []));
+    const prefix = this.prefixes.get(from.id)!;
+    const others = this.list.filter((s) => s.id !== from.id).flatMap(named);
+    const names = account ? (named(from).includes(prefix) ? [] : [prefix]) : named(from).filter((n) => !others.includes(n));
+    return names.some((name) => ruleOnTool(this.terms.rules, name, entry.name) === 'allow');
   }
 
   /** The servers whose tools' apps can be drawn, as Claude Code names them, with each tool's `_meta` (src/mcp-apps). */

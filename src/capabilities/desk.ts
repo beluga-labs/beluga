@@ -1,4 +1,3 @@
-import { readFile, realpath } from 'node:fs/promises';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -7,6 +6,7 @@ import type { CapabilityDesk, JudgedCall, StandsIn } from '../agent/types.js';
 import { argumentsOf, CALL_TOOL, FIND_TOOL, isSearchTool, READ_SKILL_TOOL, realCall, SEARCH_SUITE, type ToolCall } from '../shared/capability-calls.js';
 import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
 import { headOf } from './adapters/skill-files.js';
+import { readSkillFile } from './adapters/skill-path.js';
 import type { CatalogEntry, RunCatalog } from './catalog.js';
 import { skillText } from './domain/skill-text.js';
 import { alwaysVisible } from './domain/visible.js';
@@ -92,9 +92,9 @@ export class Desk implements CapabilityDesk {
   async readSkill(name: string, args = ''): Promise<CallToolResult> {
     const entry = this.deps.catalog.skill(name);
     if (!entry?.file) return failed(NO_SUCH_SKILL);
-    const file = await realpath(entry.file).catch(() => entry.file!);
-    const raw = await readFile(file, 'utf8').catch(() => undefined);
-    if (raw === undefined) return failed('The skill’s file can’t be read.');
+    const read = await readSkillFile(entry.file);
+    if (!read) return failed('The skill’s file can’t be read, or it leads out of the skill’s own folder.');
+    const { file, text: raw } = read;
     const head = headOf(raw);
     // Codex doesn't say these of its skills: only the file does.
     if (head.hidden) return failed(`Only the user can start this skill. Ask them to type /${entry.name}.`);

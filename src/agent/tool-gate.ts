@@ -1,6 +1,6 @@
 import { OWNER_DECLINED, type PolicyContext, SECRET_DECLINED, declinedReason, decideTool, denyReason } from './policy.js';
 import type { RunTools } from './run-tools.js';
-import type { AgentRunInput } from './types.js';
+import type { AgentRunInput, JudgedCall } from './types.js';
 
 export { OWNER_DECLINED };
 
@@ -31,6 +31,20 @@ export async function gateCall(tools: Pick<RunTools, 'judge'>, toolName: string,
   const call = tools.judge(toolName, toolInput);
   if ('refused' in call) return call.refused;
   return gateTool(call.name, call.input, underRule(call.rule, input, opts), policy);
+}
+
+/** A tool of the owner's own servers, which their agent would reach without Beluga. Beluga's own tools, and reading a skill, are judged by Beluga alone. */
+export function isServerTool(call: JudgedCall): call is Extract<JudgedCall, { readonly name: string }> {
+  return !('refused' in call) && call.name.startsWith('mcp__') && !/^mcp__beluga(_\w+)?__/.test(call.name);
+}
+
+/**
+ * While Codex makes a plan, it asks nothing and runs only the server tools that need no question. A call
+ * through the search is no way around that: why it's refused, or undefined when it may go on.
+ */
+export function notInPlan(tools: Pick<RunTools, 'judge'>, toolName: string, toolInput: Record<string, unknown>): string | undefined {
+  const call = tools.judge(toolName, toolInput);
+  return isServerTool(call) && call.rule !== 'allow' ? `Planning only looks: ${call.name} may change something, so it waits until the plan is approved. Say in the plan what it will do.` : undefined;
 }
 
 /** What a run asks with the owner's rule on this call: a question they want is asked, one they answered is not. */

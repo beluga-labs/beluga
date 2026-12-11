@@ -7,7 +7,7 @@ import { isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
 import { openRunTools } from '../../run-tools.js';
 import { ToolHost, type StdioServerConfig } from '../../tool-host.js';
-import { gateCall, gateTool } from '../../tool-gate.js';
+import { gateCall, gateTool, notInPlan } from '../../tool-gate.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, StandsIn, Steer } from '../../types.js';
@@ -264,7 +264,8 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
       // never asks before calling them (mcpConfig), so this gate is the only one, as on Claude.
       const tools = await openRunTools(input, bridge, shelf, cwd);
       // A tool you told Codex to approve by itself needs no question here either (domain/owner-rules.ts).
-      const mounted = await host().mount(tools.suites, (name, args) => gateCall(tools, name, args, input, policy, { allowed: true }));
+      let planning = Boolean(input.plan);
+      const mounted = await host().mount(tools.suites, async (name, args) => (planning ? notInPlan(tools, name, args) : undefined) ?? gateCall(tools, name, args, input, policy, { allowed: true }));
       let conn: CodexConnection | undefined;
       // Codex's sub-agents (BLG-519): rows and steps on the request's card, as Claude's are.
       const subAgents = new CodexSubAgents(cwd, { onSub: (e) => input.onEvent('sub', JSON.stringify(e)), ...(input.onStep ? { onStep: input.onStep } : {}), onFileTouched: input.onFileTouched });
@@ -590,6 +591,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           if (verdict.approve) {
             const planned = conn;
             threadId = await open(false, threadId);
+            planning = false;
             // A resume that failed started a new thread: the place's conversation is that one now.
             remember(threadId);
             await planned?.proc.kill();

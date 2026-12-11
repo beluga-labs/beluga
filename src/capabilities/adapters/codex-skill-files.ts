@@ -2,6 +2,7 @@ import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { type SkillSetup, codexSkillChars } from '../domain/setup.js';
 import { headOf } from './skill-files.js';
+import { readSkillFile, skillFile } from './skill-path.js';
 
 /**
  * Codex's skills from the folders it reads them from, for a Codex that can't list them itself:
@@ -44,7 +45,7 @@ export async function codexSkillsOnDisk(places: CodexPlaces): Promise<SkillSetup
   for (const source of sources) {
     for (const file of await skillFiles(source.dir)) {
       if (found.has(file)) continue;
-      const text = await readFile(file, 'utf8').catch(() => undefined);
+      const text = (await readSkillFile(file))?.text;
       if (text === undefined) continue;
       const head = headOf(text.slice(0, HEAD));
       const own = head.name || path.basename(path.dirname(file));
@@ -58,9 +59,9 @@ export async function codexSkillsOnDisk(places: CodexPlaces): Promise<SkillSetup
   return [...found.values()];
 }
 
-/** Every SKILL.md under a folder, links followed, by its real path. */
+/** Every SKILL.md under a folder, links to folders followed, by its real path. A SKILL.md that is a link itself is none, as in Codex. */
 async function skillFiles(dir: string, depth = DEPTH): Promise<string[]> {
-  const own = await realpath(path.join(dir, 'SKILL.md')).catch(() => undefined);
+  const own = await skillFile(path.join(dir, 'SKILL.md'));
   if (own) return [own];
   if (!depth) return [];
   const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort();

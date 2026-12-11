@@ -8,9 +8,8 @@ import { claudeCodeCommand, claudeCodeReady } from '../../claude-code.js';
 import { type PolicyContext, isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
 import { openRunTools } from '../../run-tools.js';
-import { asksInTerminal, GATE_TOKEN_ENV, GATE_URL_ENV, gateHookFile, gateHookSettings, terminalHookAnswer } from '../../terminal-hook.js';
+import { GATE_TOKEN_ENV, GATE_URL_ENV, gateHookFile, gateHookSettings, terminalGate } from '../../terminal-hook.js';
 import { ToolHost } from '../../tool-host.js';
-import { gateCall } from '../../tool-gate.js';
 import type { AgentRunInput, RoomBridge, TerminalLaunch, TerminalSink } from '../../types.js';
 import { TerminalShelf } from '../../view-tools.js';
 import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
@@ -23,6 +22,7 @@ import { skillsOfClaude } from './skill-names.js';
 import { ownerMcpEntries, ownerMcpServers } from './owner-mcp.js';
 import type { SignInEnv } from '../types.js';
 import { claudePlansDir } from './plan-text.js';
+import { claudeLaunch } from './launch-args.js';
 
 /** Claude Code's own settings file (~/.claude.json, or in $CLAUDE_CONFIG_DIR). */
 const claudeJson = (env: NodeJS.ProcessEnv = process.env): string => (env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(os.homedir(), '.claude.json'));
@@ -101,6 +101,17 @@ export function modeArgs(autoEdit: boolean, yours: readonly string[]): string[] 
   return [...(autoEdit && !ownMode ? ['--permission-mode', 'acceptEdits'] : []), ...yours];
 }
 
+/** Whether you let this Claude Code skip its questions: by your flags, or your own settings. What its hook says of its mode counts only then. */
+function mayBypass(flags: readonly string[], env: NodeJS.ProcessEnv): boolean {
+  if (flags.includes('--allow-dangerously-skip-permissions') || claudeLaunch(flags, { plan: false, autoEdit: false }).allowDangerouslySkipPermissions) return true;
+  try {
+    const settings = JSON.parse(readFileSync(path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'), 'utf8')) as { permissions?: { defaultMode?: unknown } } | null;
+    return settings?.permissions?.defaultMode === 'bypassPermissions';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Claude Code's own terminal app on a workspace's conversation (BLG-534), as a chat run would have
  * it: the same session, Beluga's tools (served for it over the tool host, as Codex's are), Beluga's
@@ -123,12 +134,8 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   const policy: PolicyContext = { cwd, plans: claudePlansDir({ ...process.env, ...input.env, ...signInEnv }), roots: [cwd, ...extraDirs], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(place.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
   const bridge = input.channel && opts.bridge.inChannel ? opts.bridge.inChannel(input.channel) : opts.bridge;
   const tools = await openRunTools(input, bridge, new TerminalShelf(sink), cwd);
-  const mounted = await (opts.toolHost ?? toolHost()).mount(
-    tools.suites,
-    // Claude Code asked you in the terminal about a tool of your own servers (terminal-hook.ts): not a second time here.
-    (name, args) => gateCall(tools, name, args, asksInTerminal(tools.judge(name, args)) ? { ...input, canUseTool: async () => true } : input, policy),
-    async (hook) => terminalHookAnswer(hook, input, policy, tools.judge),
-  );
+  const { gate: callGate, hook } = terminalGate(tools, input, policy, { mayBypass: mayBypass(input.launchArgs?.claude ?? [], { ...process.env, ...input.env, ...signInEnv }) });
+  const mounted = await (opts.toolHost ?? toolHost()).mount(tools.suites, callGate, hook);
   const files: RunFile[] = [];
   const close = (): void => {
     mounted.close();

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
@@ -6,11 +6,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OUTSIDE_DECLINED, type PolicyContext } from '../src/agent/policy.js';
 import { openRunTools, type RunTools } from '../src/agent/run-tools.js';
 import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
-import { terminalHookAnswer } from '../src/agent/terminal-hook.js';
+import { claudeTerminal } from '../src/agent/runtime/claude/terminal.js';
+import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
+import { ToolHost } from '../src/agent/tool-host.js';
 import { gateCall, gateTool } from '../src/agent/tool-gate.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { ViewShelf } from '../src/agent/view-tools.js';
 import { codexServers } from '../src/capabilities/adapters/codex-servers.js';
+import { codexSkillsOnDisk } from '../src/capabilities/adapters/codex-skill-files.js';
+import { claudeSkills } from '../src/capabilities/adapters/skill-files.js';
 import { CapabilityCatalog, type CatalogRun } from '../src/capabilities/catalog.js';
 import { ServerConnections } from '../src/capabilities/connections.js';
 import { Desk } from '../src/capabilities/desk.js';
@@ -23,6 +27,7 @@ import { CALL_TOOL, FIND_TOOL, READ_SKILL_TOOL } from '../src/shared/capability-
 import type { StepRecord } from '../src/shared/steps.js';
 import { observedBackend } from '../src/telemetry/observe.js';
 import type { TurnFacts } from '../src/telemetry/turn.js';
+import { FakeCodex } from './fake-codex.js';
 import { room } from './runtime-conformance.js';
 
 /** A call through the search is judged, asked about and shown as the real tool (BLG-15). */
@@ -200,6 +205,11 @@ describe('the gate, natively and through the search', () => {
 });
 
 describe('the owner’s own rules', () => {
+  /** What they say of `create-issue` on the server `linear`. */
+  const ruleFor = async (given: Setup): Promise<string | undefined> => {
+    const call = (await open(mine({ capabilities: setup(given).capabilities }))).judge(CALL_TOOL, through('mcp__linear__create-issue', { title: 'x' }));
+    return 'refused' in call ? 'refused' : call.rule;
+  };
   const ask = async (given: Setup, tool = 'mcp__linear__list_issues', allowed = false) => {
     const canUseTool = vi.fn(async () => true);
     const denied = await gateCall(await open(mine({ capabilities: setup(given).capabilities })), CALL_TOOL, through(tool), mine({ canUseTool }), policy, { allowed });
@@ -236,16 +246,192 @@ describe('the owner’s own rules', () => {
     expect((await ask({ servers: [web('linear'), ...codex({ default_tools_approval_mode: 'approve' })], run, rules: { ask: ['mcp__linear'] } }, undefined, true)).asked).toBe(1);
   });
 
-  it('in the terminal, Claude Code asks about your server’s tool, unless your rules allow it', async () => {
-    const answer = async (rules: Partial<PermissionRules>, tool: string, mode = 'default') =>
-      (terminalHookAnswer({ hook_event_name: 'PreToolUse', tool_name: CALL_TOOL, tool_input: through(tool), permission_mode: mode }, {}, policy, (await open(mine({ capabilities: setup({ rules }).capabilities }))).judge) as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision;
-    const linear = 'mcp__linear__list_issues';
-    expect(await answer({}, linear)).toBe('ask');
-    expect(await answer({ allow: ['mcp__linear'] }, linear)).toBeUndefined();
-    expect(await answer({}, linear, 'bypassPermissions')).toBeUndefined();
-    expect(await answer({ ask: ['mcp__linear'] }, linear, 'bypassPermissions')).toBe('ask');
-    expect(await answer({ deny: ['mcp__linear'] }, linear)).toBe('deny');
-    expect(await answer({}, 'mcp__beluga_board__task_list')).toBeUndefined();
+  it.each(['*', 'mcp__*', 'mcp__lin*', 'mcp__linea*__create-issue', 'mcp__linear*', 'mcp__*__create-issue', 'mcp__linear__create-issue(x)', 'mcp__linearr__*'])('%s is no yes: Claude Code ignores it in allow', async (rule) => {
+    expect(await ruleFor({ rules: { allow: [rule] } })).toBeUndefined();
+  });
+
+  it.each(['mcp__linear', 'mcp__linear__*', 'mcp__linear__create*', 'mcp__linear__create-issue'])('%s is one', async (rule) => {
+    expect(await ruleFor({ rules: { allow: [rule] } })).toBe('allow');
+  });
+
+  it('the same wide rules still deny and ask', async () => {
+    for (const rule of ['mcp__*', 'mcp__lin*', '*']) {
+      expect(await ruleFor({ rules: { deny: [rule] } })).toBe('refused');
+      expect(await ruleFor({ rules: { ask: [rule], allow: ['mcp__linear'] } })).toBe('ask');
+    }
+  });
+
+  it('a yes for a skill names that skill', async () => {
+    const skills: SkillSetup[] = [{ runtime: 'claude', name: 'deploy', from: 'user', chars: 1, file: '/x' }];
+    const rule = async (allow: string) => ((await open(mine({ capabilities: setup({ skills, rules: { allow: [allow] } }).capabilities }))).judge(READ_SKILL_TOOL, { name: 'deploy' }) as { rule?: string }).rule;
+    expect([await rule('Skill(*)'), await rule('Skill(dep*)'), await rule('Skill(deploy)'), await rule('Skill(deploy:*)')]).toEqual([undefined, undefined, 'allow', 'allow']);
+  });
+
+  describe('a yes for one server or account is none for another', () => {
+    const allow = ['mcp__db'];
+    const other = (runtime: McpServer['runtime'], url: string, extra: Partial<McpServer> = {}): McpServer => web('db', { runtime, reach: { kind: 'http', url, headers: {} }, ...extra });
+    /** The rule on each tool of these servers, by the name the agent calls it. */
+    const rulesOf = async (given: Setup): Promise<Record<string, string | undefined>> => {
+      const tools = await open(mine({ capabilities: setup(given).capabilities }));
+      const found = JSON.parse(textOf(await tools.desk!.find('create-issue', 15))) as { results: Array<{ tool?: string }> };
+      const names = found.results.flatMap((x) => (x.tool?.endsWith('create-issue') ? [x.tool] : []));
+      return Object.fromEntries(names.map((name) => [name, (tools.judge(CALL_TOOL, through(name, { title: 'x' })) as { rule?: string }).rule]));
+    };
+
+    it('Codex’s server of that name, in a Claude run, and the other way round', async () => {
+      const both = [other('claude', 'https://one/mcp'), other('codex', 'https://two/mcp', { approvals: { all: 'approve', tools: {} } })];
+      const claudeRun = await rulesOf({ servers: both, rules: { allow } });
+      expect(Object.values(claudeRun).sort()).toEqual(['allow', undefined]);
+      expect(claudeRun.mcp__db__create_issue ?? claudeRun['mcp__db__create-issue']).toBe('allow');
+      const codexRun = await rulesOf({ servers: both, rules: { allow }, run: { runtime: 'codex' } });
+      expect(Object.values(codexRun).sort()).toEqual(['allow', undefined]);
+    });
+
+    it('a server only Codex has', async () => {
+      expect(Object.values(await rulesOf({ servers: [other('codex', 'https://two/mcp')], rules: { allow } }))).toEqual([undefined]);
+      // Claude's copy of it is off: its rule is about nothing that is used.
+      expect(Object.values(await rulesOf({ servers: [other('claude', 'https://two/mcp', { off: true }), other('codex', 'https://two/mcp')], rules: { allow } }))).toEqual([undefined]);
+    });
+
+    it('two servers of Claude’s whose names it writes the same', async () => {
+      const servers = [web('my db', { reach: { kind: 'http', url: 'https://one/mcp', headers: {} } }), web('my.db', { reach: { kind: 'http', url: 'https://two/mcp', headers: {} } })];
+      expect(Object.values(await rulesOf({ servers, rules: { allow: ['mcp__my_db'] } }))).toEqual([undefined, undefined]);
+    });
+
+    it('each account of Beluga’s, unless the rule names that account', async () => {
+      const servers = [other('claude', 'https://one/mcp')];
+      const accounts = [{ id: '1', name: 'Home' }, { id: '2', name: 'Work' }];
+      expect(Object.values(await rulesOf({ servers, accounts, rules: { allow } }))).toEqual([undefined, undefined]);
+      expect(await rulesOf({ servers, accounts, rules: { allow: ['mcp__db_Work__*'] } })).toEqual({ 'mcp__db_Home__create-issue': undefined, 'mcp__db_Work__create-issue': 'allow' });
+      // One account alone goes by the server's name: Claude's own sign-in there may be another one.
+      expect(Object.values(await rulesOf({ servers, accounts: accounts.slice(1), rules: { allow } }))).toEqual([undefined]);
+      const codex = [other('codex', 'https://one/mcp', { approvals: { all: 'approve', tools: {} } })];
+      expect(Object.values(await rulesOf({ servers: codex, accounts, run: { runtime: 'codex' } }))).toEqual([undefined, undefined]);
+    });
+  });
+});
+
+describe('in the terminal view', () => {
+  const NAME = 'mcp__linear__create-issue';
+  const ISSUE = { title: 'x', labels: { a: 1, b: 2 } };
+  /** A terminal, as its Claude Code reaches Beluga: the hook, and the call tool, with the token any of its commands can read. */
+  const terminal = async (given: Setup & { readonly flags?: readonly string[]; readonly yes?: boolean; readonly settings?: object } = {}) => {
+    const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'term-gate-')));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+    if (given.settings) writeFileSync(path.join(home, 'settings.json'), JSON.stringify(given.settings));
+    const host = new ToolHost({ command: 'beluga', args: [] });
+    const { capabilities, called } = setup(given);
+    const canUseTool = vi.fn(async () => given.yes ?? true);
+    const list = vi.fn(() => 'two sentinels');
+    const launch = await claudeTerminal(mine({ capabilities, canUseTool, sentinelTools: { list, remove: () => 'gone' } as never, ...(given.flags ? { launchArgs: { claude: given.flags } } : {}), place: { cwd: home, autoEdit: true, additionalDirectories: [] } as never }), { add: () => 1 }, { bridge: room, claudePath: '/bin/claude', toolHost: host, node: '/bin/node', home });
+    closing.push(() => (launch.close(), host.close(), vi.unstubAllEnvs()));
+    const url = launch.env.BELUGA_GATE_URL!;
+    const post = async (to: string, body: object) => (await fetch(to, { method: 'POST', headers: { authorization: `Bearer ${launch.env.BELUGA_GATE_TOKEN}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) })).json() as Promise<Record<string, any>>;
+    const hook = async (name: string, args: Record<string, unknown>, mode = 'default') => (await post(url, { hook_event_name: 'PreToolUse', tool_name: CALL_TOOL, tool_input: through(name, args), permission_mode: mode })).hookSpecificOutput?.permissionDecision as string | undefined;
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const { result } = await post(url.replace(/hook$/, 'mcp/beluga_tools'), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'call', arguments: through(name, args) } });
+      return { ok: !result.isError, text: textOf(result) };
+    };
+    return { hook, run, called, canUseTool, list };
+  };
+
+  it('a call asks you once, with the real tool, and then runs once', async () => {
+    const t = await terminal();
+    expect(await t.hook(NAME, ISSUE)).toBeUndefined();
+    expect(await t.run(NAME, { labels: { b: 2, a: 1 }, title: 'x' })).toEqual({ ok: true, text: 'made' });
+    expect(t.canUseTool.mock.calls).toEqual([[NAME, ISSUE]]);
+    expect(t.called).toHaveLength(1);
+  });
+
+  it.each<[string, (t: Awaited<ReturnType<typeof terminal>>) => Promise<unknown>, number]>([
+    ['with no hook before it: a command that calls Beluga itself, or your hooks turned off', async () => undefined, 0],
+    ['a second time on one yes', async (t) => (await t.hook(NAME, ISSUE), await t.run(NAME, ISSUE)), 1],
+    ['with other arguments', async (t) => t.hook(NAME, { ...ISSUE, title: 'y' }), 0],
+    ['with one argument more', async (t) => t.hook(NAME, { title: 'x' }), 0],
+    ['for another tool', async (t) => t.hook('mcp__linear__list_issues', ISSUE), 0],
+  ])('refuses a call %s, and nothing reaches the server', async (_how, before, reached) => {
+    const t = await terminal();
+    await before(t);
+    const asked = t.canUseTool.mock.calls.length;
+    expect((await t.run(NAME, ISSUE)).ok).toBe(false);
+    expect([t.called.length, t.canUseTool.mock.calls.length]).toEqual([reached, asked]);
+  });
+
+  it('a command that plays the hook too only gets you asked, and your no holds', async () => {
+    const t = await terminal({ yes: false });
+    // It can't say that this Claude Code asks nothing, either.
+    for (const mode of ['default', 'bypassPermissions', 'plan']) expect(await t.hook(NAME, ISSUE, mode)).toBe('deny');
+    expect(t.canUseTool).toHaveBeenCalledTimes(3);
+    expect((await t.run(NAME, ISSUE)).ok).toBe(false);
+    expect(t.called).toEqual([]);
+  });
+
+  it('asks nothing where Claude Code wouldn’t: a tool you allow, and a mode of yours that skips its questions', async () => {
+    for (const given of [{ rules: { allow: ['mcp__linear'] } }, { flags: ['--dangerously-skip-permissions'] }, { flags: ['--permission-mode=bypassPermissions'] }, { settings: { permissions: { defaultMode: 'bypassPermissions' } } }]) {
+      const t = await terminal({ ...given, yes: false });
+      expect(await t.hook(NAME, ISSUE, 'rules' in given ? 'default' : 'bypassPermissions')).toBeUndefined();
+      expect((await t.run(NAME, ISSUE)).ok).toBe(true);
+      expect(t.canUseTool).not.toHaveBeenCalled();
+    }
+    // Back to its usual mode in that same terminal: it asks again. So does a rule of yours that asks, in any mode.
+    const back = await terminal({ flags: ['--dangerously-skip-permissions'] });
+    await back.hook(NAME, ISSUE, 'default');
+    const ask = await terminal({ flags: ['--dangerously-skip-permissions'], rules: { ask: ['mcp__linear'] } });
+    await ask.hook(NAME, ISSUE, 'bypassPermissions');
+    expect([back.canUseTool.mock.calls.length, ask.canUseTool.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('a deny rule refuses at the hook, and Beluga’s own tools are asked about where they run, once', async () => {
+    const t = await terminal({ rules: { deny: ['mcp__linear'] } });
+    expect(await t.hook(NAME, ISSUE)).toBe('deny');
+    expect((await t.run(NAME, ISSUE)).ok).toBe(false);
+    expect(await t.hook('mcp__beluga_sentinel__sentinel_list', {})).toBeUndefined();
+    expect((await t.run('mcp__beluga_sentinel__sentinel_list', {})).text).toBe('two sentinels');
+    expect(t.canUseTool).not.toHaveBeenCalled();
+    const asks = await terminal({ rules: { ask: ['mcp__beluga_sentinel'] } });
+    await asks.hook('mcp__beluga_sentinel__sentinel_list', {});
+    await asks.run('mcp__beluga_sentinel__sentinel_list', {});
+    expect(asks.canUseTool).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('while a plan is made', () => {
+  it('Codex runs no tool of your servers that may write, unless you told it to; the work after it asks as always', async () => {
+    const codex = (config: Record<string, unknown>) => codexServers([{ name: 'linear', config: { url: 'https://linear/mcp', ...config } }], {}, '/');
+    const go = async (config: Record<string, unknown>, tool: string, plan: boolean) => {
+      const { capabilities, called } = setup({ servers: codex(config), run: { runtime: 'codex' } });
+      const host = new ToolHost({ command: 'beluga', args: [] });
+      closing.push(() => host.close());
+      const gates: Array<(name: string, args: Record<string, unknown>) => Promise<string | undefined>> = [];
+      const mount = host.mount.bind(host);
+      host.mount = (suites, gate, hook) => (gates.push(gate), mount(suites, gate, hook));
+      const canUseTool = vi.fn(async () => true);
+      const fake = new FakeCodex();
+      let planned: string | undefined | null = null;
+      const ask = () => gates[0]!(CALL_TOOL, through(tool, { title: 'x' }));
+      const askUser = async () => ((planned = await ask()), { kind: 'plan' as const, approve: true });
+      const input = mine({ capabilities, canUseTool, ...(plan ? { plan: true, askUser: askUser as never } : {}) });
+      let after: string | undefined | null = null;
+      const onAnswered = async (): Promise<void> => undefined;
+      await createCodexBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room, connect: fake.connect, toolHost: host }).run({ ...input, onAnswered, onEvent: () => undefined });
+      after = await ask();
+      return { planned, after, asked: canUseTool.mock.calls.length, called };
+    };
+    const write = await go({}, 'mcp__linear__create-issue', true);
+    expect(write.planned).toMatch(/plan/i);
+    // Approved: asked about, as Codex does when it works.
+    expect([write.after, write.asked]).toEqual([undefined, 1]);
+    expect(await go({ default_tools_approval_mode: 'approve' }, 'mcp__linear__create-issue', true)).toMatchObject({ planned: undefined, asked: 0 });
+    expect(await go({}, 'mcp__linear__list_issues', true)).toMatchObject({ planned: undefined, asked: 0 });
+    expect((await go({ default_tools_approval_mode: 'prompt' }, 'mcp__linear__list_issues', true)).planned).toMatch(/plan/i);
+  });
+
+  it('Claude asks you about the same tool, as it does by itself', async () => {
+    const canUseTool = vi.fn(async () => false);
+    claude.calls = [{ name: CALL_TOOL, input: through('mcp__linear__create-issue', { title: 'x' }) }, { name: 'mcp__linear__create-issue', input: { title: 'x' } }];
+    await createClaudeBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room }).run(mine({ capabilities: setup().capabilities, canUseTool, plan: true }));
+    expect(canUseTool.mock.calls).toEqual(Array(2).fill(['mcp__linear__create-issue', { title: 'x' }]));
+    expect(claude.decisions).toMatchObject(Array(2).fill({ hookSpecificOutput: { permissionDecision: 'deny' } }));
   });
 });
 
@@ -341,6 +527,53 @@ describe('reading a skill', () => {
       const said = await (await open(mine({ capabilities: setup({ skills: [s] }).capabilities }))).desk!.readSkill('ship');
       expect([said.isError, textOf(said).includes('secret steps')]).toEqual([true, false]);
     }
+  });
+
+  describe('a link', () => {
+    /** Skills folders with links in them, and a file outside that no skill may show. */
+    const linked = () => {
+      const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'skill-links-')));
+      const put = (file: string, text: string): string => (mkdirSync(path.dirname(path.join(home, file)), { recursive: true }), writeFileSync(path.join(home, file), text), path.join(home, file));
+      const head = '---\nname: NAME\ndescription: the secret words\n---\nthe secret words';
+      const link = (to: string, from: string): string => (mkdirSync(path.dirname(path.join(home, from)), { recursive: true }), symlinkSync(to, path.join(home, from)), path.join(home, from));
+      put('private/notes.md', head);
+      put('private/SKILL.md', head);
+      put('.ssh/SKILL.md', head);
+      put('shared/real/SKILL.md', '---\nname: real\ndescription: x\n---\nits own words');
+      return { home, put, link, head };
+    };
+    const read = async (file: string) => {
+      const s: SkillSetup = { runtime: 'claude', name: 'ship', from: 'user', chars: 1, file };
+      const said = await (await open(mine({ capabilities: setup({ skills: [s] }).capabilities }))).desk!.readSkill('ship');
+      return [Boolean(said.isError), textOf(said).includes('words')];
+    };
+
+    it('out of the skill, or to a secret place, gives nothing; a linked skill folder works', async () => {
+      const { home, link, put, head } = linked();
+      expect(await read(link(path.join(home, 'private', 'notes.md'), 'a/skills/one/SKILL.md'))).toEqual([true, false]);
+      expect(await read(link(path.join(home, 'private', 'SKILL.md'), 'a/skills/two/SKILL.md'))).toEqual([true, false]);
+      // Through another link, beside it, and a whole folder that holds secrets.
+      link(path.join(home, 'private'), 'a/skills/three/more');
+      expect(await read(link('more/notes.md', 'a/skills/three/SKILL.md'))).toEqual([true, false]);
+      expect(await read(link(path.join(home, '.ssh'), 'a/skills/four') + '/SKILL.md')).toEqual([true, false]);
+      // Already followed, as Codex lists its skills: what it points to is no skill.
+      expect(await read(path.join(home, 'private', 'notes.md'))).toEqual([true, false]);
+      put('a/skills/five/.env', head);
+      expect(await read(link('.env', 'a/skills/five/SKILL.md'))).toEqual([true, false]);
+      expect(await read(link(path.join(home, 'shared', 'real'), 'a/skills/real') + '/SKILL.md')).toEqual([false, true]);
+    });
+
+    it('is left out of the lists too, with its description', async () => {
+      const { home, link } = linked();
+      for (const dir of ['.claude', '.codex']) {
+        link(path.join(home, 'private', 'SKILL.md'), `${dir}/skills/one/SKILL.md`);
+        link(path.join(home, 'shared', 'real'), `${dir}/skills/real`);
+      }
+      link(path.join(home, 'private', 'notes.md'), '.claude/commands/two.md');
+      const lists = [await claudeSkills(path.join(home, '.claude'), []), await codexSkillsOnDisk({ codexHome: path.join(home, '.codex'), userHome: home, projects: [], adminDir: path.join(home, 'none') })];
+      expect(lists.map((l) => l.map((s) => s.name))).toEqual([['real'], ['real']]);
+      expect(JSON.stringify(lists)).not.toContain('secret words');
+    });
   });
 
   it('a rule on the skill holds, and it is judged as Claude Code’s own Skill', async () => {

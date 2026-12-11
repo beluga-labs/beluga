@@ -1,7 +1,8 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { plugins } from '../../core/claude-code/skills.js';
 import type { SkillSetup } from '../domain/setup.js';
+import { readSkillFile } from './skill-path.js';
 
 /**
  * Claude Code's skills and custom commands on this computer (yours, your projects', your plugins'),
@@ -28,7 +29,7 @@ async function skillsIn(dir: string, place: Place, prefix = ''): Promise<SkillSe
   const commands = (await names(path.join(dir, 'commands'))).filter((n) => n.endsWith('.md')).map((n) => ({ name: n.slice(0, -'.md'.length), file: path.join(dir, 'commands', n) }));
   const read = await Promise.all(
     [...skills, ...commands].map(async ({ name, file }): Promise<SkillSetup[]> => {
-      const text = await readFile(file, 'utf8').catch(() => undefined);
+      const text = (await readSkillFile(file))?.text;
       if (text === undefined) return [];
       const head = headOf(text.slice(0, HEAD));
       const st = await stat(file).catch(() => undefined);
