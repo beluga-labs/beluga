@@ -84,12 +84,16 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   const claudeJson = path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json');
   const servers = knownServers({ claudeJson, codexHome: codexHome() });
   const projectOf = (cwd: string): string | undefined => projectFolderOf(projects(), cwd);
+  const you = (): readonly string[] => {
+    const { self, network } = host.store.getState();
+    return [self?.name, network.self?.name].filter((n): n is string => Boolean(n));
+  };
   const folders = (): Array<{ name: string; root: string }> => projects().filter((p) => p.root).map((p) => ({ name: p.name, root: p.root }));
   const places = (): CodexPlaces => ({ codexHome: codexHome(), userHome: os.homedir(), projects: folders(), adminDir: '/etc/codex/skills' });
   const skills = new SkillBook({ realOf, projectOf, scan: () => codexSkillsOnDisk(places()) });
   // Known before the first run: the live record names a skill by its file.
   void skills.refresh();
-  const importer = new TranscriptImporter({ log, loads, skills, claudeHome: claudeHome(), codexHome: codexHome(), stateFile: kept('capability-import.json'), servers, projectOf });
+  const importer = new TranscriptImporter({ log, loads, skills, claudeHome: claudeHome(), codexHome: codexHome(), stateFile: kept('capability-import.json'), servers, projectOf, you });
   const listCodex = (): Promise<readonly SkillSetup[]> => {
     const listed = host.session.backend?.skillSetups?.(folders().map((p) => p.root), 'codex');
     return listed ?? Promise.reject(new Error('Codex isn’t running here.'));
