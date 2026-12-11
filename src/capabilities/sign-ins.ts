@@ -4,9 +4,10 @@ import { InvalidClientError, InvalidGrantError, UnauthorizedClientError } from '
 import type { AuthorizationServerMetadata, OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpSignIn } from '../shared/mcp.js';
+import { carefulFetch, type FetchRules } from './adapters/careful-fetch.js';
 import { type Callback, listenForCallback } from './adapters/sign-in-callback.js';
 import type { Account, SignInFile } from './adapters/sign-in-file.js';
-import { type McpServer, type Reach, secretsOf, webAddress } from './domain/server.js';
+import { hasOwnKey, type McpServer, notSafe, type Reach, secretsOf, webAddress } from './domain/server.js';
 import { withoutSecrets } from './domain/words.js';
 import { ServerError } from './ports/server-link.js';
 
@@ -26,9 +27,14 @@ export interface AccountView {
 
 type WebReach = Extract<Reach, { kind: 'http' | 'sse' }>;
 
+/** A sign-in from the moment it's asked for until it's over: stopped, nothing more is asked and nothing is kept. */
 interface Waiting {
   readonly stop: (why: Error) => void;
   readonly done: Promise<boolean>;
+  /** The account it's for, when that one signs in again. */
+  readonly account?: string;
+  /** The port its page comes back to, when the settings name one. */
+  readonly port?: number;
 }
 
 export interface SignInTimes {
@@ -75,16 +81,27 @@ export class SignIns {
   async start(server: McpServer, account?: string): Promise<McpSignIn> {
     const { reach } = server;
     if (reach.kind !== 'http' && reach.kind !== 'sse') return { error: `${server.label} isn’t a web server, so there is no sign-in.` };
-    if (!safeAddress(reach.url)) return { error: `${server.label} isn’t on https, so a sign-in there could be read by others.` };
+    if (hasOwnKey(reach)) return { error: `${server.label} has a key of its own in your agent’s settings (the Authorization header), so a sign-in wouldn’t be used. Change the key there, or take it out to sign in.` };
+    if (notSafe(reach.url)) return { error: `${server.label} isn’t on https, so a sign-in there could be read by others.` };
     const key = webAddress(reach.url);
-    this.cancel(reach.url);
+    const port = reach.oauth?.callbackPort;
+    // Its port is free again at once.
+    for (const [at, w] of [...this.waiting]) if (at === key || (port !== undefined && w.port === port)) w.stop(new Canceled());
     this.errors.delete(key);
     const over = new AbortController();
+    let settle!: (signedIn: boolean) => void;
+    const entry: Waiting = { stop: (why) => over.abort(why), done: new Promise((resolve) => (settle = resolve)), ...(account ? { account } : {}), ...(port !== undefined ? { port } : {}) };
+    this.waiting.set(key, entry);
+    over.signal.addEventListener('abort', () => this.waiting.get(key) === entry && this.waiting.delete(key), { once: true });
     try {
-      return await this.begin(server, reach, account, over);
+      const { page, finish } = await this.begin(server, reach, account, over);
+      void finish().then(settle);
+      return { url: page.href };
     } catch (err) {
-      over.abort(err);
-      return { error: this.say(err, server) };
+      const why: unknown = over.signal.aborted ? over.signal.reason : err;
+      over.abort(why);
+      settle(false);
+      return { error: why instanceof Canceled ? 'The sign-in was stopped.' : this.say(why, server) };
     }
   }
 
@@ -93,7 +110,7 @@ export class SignIns {
     return this.waiting.get(webAddress(url))?.done ?? Promise.resolve(undefined);
   }
 
-  /** A sign-in is waiting for the browser now. */
+  /** A sign-in starts, or waits for the browser, now. */
   isWaiting(url: string): boolean {
     return this.waiting.has(webAddress(url));
   }
@@ -119,6 +136,7 @@ export class SignIns {
   remove(id: string): boolean {
     const account = this.file.accounts().find((a) => a.id === id);
     if (!account) return false;
+    for (const w of [...this.waiting.values()]) if (w.account === id) w.stop(new Canceled());
     this.file.save(this.file.accounts().filter((a) => a.id !== id));
     this.changed(account.url);
     return true;
@@ -137,7 +155,7 @@ export class SignIns {
     return () => void this.listeners.delete(listener);
   }
 
-  /** Stop every sign-in still waiting. */
+  /** Stop every sign-in that starts or waits. */
   close(): void {
     for (const w of [...this.waiting.values()]) w.stop(new Canceled());
   }
@@ -146,17 +164,18 @@ export class SignIns {
   fetchFor(server: McpServer): FetchLike | undefined {
     const { account, reach } = server;
     if (!account || (reach.kind !== 'http' && reach.kind !== 'sse')) return undefined;
-    const origin = new URL(reach.url).origin;
+    const { origin } = new URL(reach.url);
+    const send = carefulFetch({ own: Object.keys(reach.headers) });
     return async (url, init) => {
-      if (new URL(url).origin !== origin) return fetch(url, init);
+      if (new URL(url).origin !== origin) return send(url, init);
       const now = await this.fresh(account.id);
-      const res = await fetch(url, asAccount(init, now));
+      const res = await send(url, asAccount(init, now));
       if (res.status !== 401) return res;
       // Ended before its time, or the server forgot it: one new token, one more try.
       const next = await this.refresh(account.id, now.tokens?.access_token);
       if (!next) return res;
       await res.body?.cancel().catch(() => undefined);
-      return fetch(url, asAccount(init, next));
+      return send(url, asAccount(init, next));
     };
   }
 
@@ -174,31 +193,40 @@ export class SignIns {
     if (more.length) this.had.set(account.id, [...had, ...more].slice(-HAD_MAX));
   }
 
-  private async begin(server: McpServer, reach: WebReach, again: string | undefined, over: AbortController): Promise<McpSignIn> {
+  /** The page to open, and what waits for it to come back. `over` ends either at once. */
+  private async begin(server: McpServer, reach: WebReach, again: string | undefined, over: AbortController): Promise<{ readonly page: URL; readonly finish: () => Promise<boolean> }> {
     const key = webAddress(reach.url);
     const own = reach.oauth ?? {};
     const state = randomBytes(32).toString('base64url');
     // A client id of the owner's own is registered with a fixed address, and agents use `localhost` in it.
     const callback = await listenForCallback({ state, host: own.clientId ? 'localhost' : '127.0.0.1', ...(own.callbackPort ? { port: own.callbackPort } : {}) });
+    if (over.signal.aborted) callback.close();
+    over.signal.throwIfAborted();
     over.signal.addEventListener('abort', callback.close, { once: true });
-    const fetchFn = this.fetchWithin(over.signal);
-    const asked = await whatItAsks(reach, fetchFn);
+    const asked = await whatItAsks(reach, this.fetchWithin({ own: Object.keys(reach.headers) }, over.signal));
     const scope = own.scopes?.join(' ') ?? asked.scope;
     const flow = new Flow(callback, state, own.clientId, scope);
+    const fetchFn = this.fetchWithin(FOR_SECRETS, over.signal);
     const options = { serverUrl: reach.url, fetchFn, ...(scope ? { scope } : {}), ...(asked.resourceMetadataUrl ? { resourceMetadataUrl: asked.resourceMetadataUrl } : {}) };
     await auth(flow, options);
-    const page = flow.page;
-    if (!page || !/^https?:$/.test(page.protocol)) throw new Error('The server gave no page to sign in on.');
+    over.signal.throwIfAborted();
+    const { page } = flow;
+    if (!page) throw new Error('The server gave no page to sign in on.');
+    const unsafe = notSafe(page);
+    if (unsafe) throw new Error(unsafe);
 
-    let stop!: (why: Error) => void;
-    const stopped = new Promise<never>((_, reject) => (stop = reject));
-    const timer = setTimeout(() => stop(new Error('Nobody finished the sign-in in the browser, so Beluga stopped waiting.')), this.times.waitMs);
+    const stopped = new Promise<never>((_, reject) => over.signal.addEventListener('abort', () => reject(over.signal.reason), { once: true }));
+    stopped.catch(() => undefined);
+    const timer = setTimeout(() => over.abort(new Error('Nobody finished the sign-in in the browser, so Beluga stopped waiting.')), this.times.waitMs);
     timer.unref();
     const finish = async (): Promise<boolean> => {
       try {
         const { code, iss } = await Promise.race([callback.answer, stopped]);
+        flow.code = code;
         flow.checkSender(iss);
         await Promise.race([auth(flow, { ...options, authorizationCode: code }), stopped]);
+        // Stopped as the tokens came: they're not kept.
+        over.signal.throwIfAborted();
         this.keep(key, flow, again);
         this.changed(key);
         return true;
@@ -207,15 +235,10 @@ export class SignIns {
         return false;
       } finally {
         clearTimeout(timer);
-        over.abort(new Error('Over.'));
-        if (this.waiting.get(key) === entry) this.waiting.delete(key);
+        over.abort(new Canceled());
       }
     };
-    const entry: Waiting = { stop, done: Promise.resolve().then(finish) };
-    stopped.catch(() => undefined);
-    this.cancel(key);
-    this.waiting.set(key, entry);
-    return { url: page.href };
+    return { page, finish };
   }
 
   private keep(url: string, flow: Flow, again: string | undefined): void {
@@ -275,7 +298,7 @@ export class SignIns {
         refreshToken: account.tokens.refresh_token,
         ...(account.issuer.metadata ? { metadata: account.issuer.metadata as unknown as AuthorizationServerMetadata } : {}),
         ...(account.issuer.resource ? { resource: account.issuer.resource } : {}),
-        fetchFn: this.fetchWithin(),
+        fetchFn: this.fetchWithin(FOR_SECRETS),
       });
       const { expiresAt: _end, ...rest } = account;
       const next: Account = { ...rest, tokens, ...this.ends(tokens) };
@@ -303,10 +326,11 @@ export class SignIns {
     return true;
   }
 
-  private fetchWithin(signal?: AbortSignal): FetchLike {
+  private fetchWithin(rules: FetchRules, signal?: AbortSignal): FetchLike {
+    const send = carefulFetch(rules);
     return (url, init) => {
       const signals = [AbortSignal.timeout(this.times.requestMs), signal, init?.signal].filter((s): s is AbortSignal => Boolean(s));
-      return fetch(url, { ...init, signal: AbortSignal.any(signals) });
+      return send(url, { ...init, signal: AbortSignal.any(signals) });
     };
   }
 
@@ -325,6 +349,9 @@ export class SignIns {
   }
 }
 
+/** Codes and tokens go there: only on https, and not on to another address. */
+const FOR_SECRETS: FetchRules = { refuse: notSafe, keepsBody: true };
+
 /** The owner stopped it, or started another: nothing went wrong. */
 class Canceled extends Error {}
 
@@ -334,6 +361,7 @@ class Flow implements OAuthClientProvider {
   client?: Account['client'];
   given?: OAuthTokens;
   discovery?: OAuthDiscoveryState;
+  code?: string;
   private verifier = '';
 
   constructor(
@@ -375,6 +403,11 @@ class Flow implements OAuthClientProvider {
   saveDiscoveryState(state: OAuthDiscoveryState): void {
     const issuer = state.authorizationServerMetadata?.issuer;
     if (issuer !== undefined && !sameIssuer(issuer, state.authorizationServerUrl)) throw new Error(`Its sign-in is set up for another service (${issuer}, not ${state.authorizationServerUrl}), so Beluga stopped.`);
+    const says = state.authorizationServerMetadata;
+    for (const url of [state.authorizationServerUrl, says?.authorization_endpoint, says?.token_endpoint, says?.registration_endpoint]) {
+      const unsafe = url === undefined ? undefined : notSafe(url);
+      if (unsafe) throw new Error(unsafe);
+    }
     this.discovery = state;
   }
   /** Before the code goes anywhere: the service that gave it is the one it goes to (RFC 9207). */
@@ -387,7 +420,7 @@ class Flow implements OAuthClientProvider {
   discoveryState = (): OAuthDiscoveryState | undefined => this.discovery;
 
   secrets(): string[] {
-    return [this.verifier, this.nonce, ...(this.client?.client_secret ? [this.client.client_secret] : []), ...(this.given ? tokenValues(this.given) : [])];
+    return [this.verifier, this.nonce, ...(this.code ? [this.code] : []), ...(this.client?.client_secret ? [this.client.client_secret] : []), ...(this.given ? tokenValues(this.given) : [])];
   }
 }
 
@@ -410,13 +443,6 @@ function sameIssuer(a: string, b: string): boolean {
   if (!URL.canParse(a) || !URL.canParse(b)) return false;
   const [x, y] = [a, b].map((url) => new URL(url).href.replace(/\/$/, ''));
   return x === y;
-}
-
-/** https, or a server on this computer. */
-function safeAddress(url: string): boolean {
-  if (!URL.canParse(url)) return false;
-  const { protocol, hostname } = new URL(url);
-  return protocol === 'https:' || (protocol === 'http:' && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname));
 }
 
 function asAccount(init: RequestInit | undefined, account: Account): RequestInit {

@@ -1,4 +1,4 @@
-import { allowsTool, connectionKey, type McpServer } from './domain/server.js';
+import { allowsTool, type McpServer, sameServer } from './domain/server.js';
 import { type OpenLink, ServerError, type ServerLink, type ServerTool, type ToolAnswer } from './ports/server-link.js';
 
 /**
@@ -39,6 +39,8 @@ interface Held {
   readonly key: string;
   readonly abort: AbortController;
   readonly opened: Promise<ServerLink>;
+  /** Connected, and its tools may still be on their way: there's something to end. */
+  raw?: ServerLink;
   link?: ServerLink;
   users: number;
   /** No longer for new uses: it closes when its last one ends. */
@@ -68,7 +70,7 @@ export class ServerConnections {
   /** The tools of one server that the owner lets be used. Known ones come at once, without a connection. */
   async tools(server: McpServer): Promise<readonly ServerTool[]> {
     this.check(server);
-    const key = connectionKey(server);
+    const key = sameServer(server);
     const known = this.known.get(key);
     if (!known?.tools) {
       if (known?.problem && this.now() - known.at < this.times.retryMs) throw known.problem;
@@ -97,7 +99,7 @@ export class ServerConnections {
 
   state(server: McpServer): ConnectionState {
     if (server.off) return { status: 'off' };
-    const key = connectionKey(server);
+    const key = sameServer(server);
     const held = this.held.get(key);
     const known = this.known.get(key);
     const tools = known?.tools && { tools: allowed(server, known.tools), ...(known.instructions ? { instructions: known.instructions } : {}) };
@@ -114,7 +116,7 @@ export class ServerConnections {
 
   /** Close this server's connection and forget what went wrong: its sign-in changed. */
   reset(server: McpServer): void {
-    const key = connectionKey(server);
+    const key = sameServer(server);
     const held = this.held.get(key);
     if (held) this.retire(held);
     this.known.delete(key);
@@ -129,7 +131,7 @@ export class ServerConnections {
       held.closed = true;
       clearTimeout(held.idle);
       held.abort.abort(new ServerError('off', 'Beluga’s own connections are turned off.'));
-      held.link?.kill();
+      held.raw?.kill();
     }
     this.live.clear();
     this.held.clear();
@@ -142,7 +144,7 @@ export class ServerConnections {
   }
 
   private async use<T>(server: McpServer, work: (link: ServerLink, held: Held) => Promise<T>): Promise<T> {
-    const key = connectionKey(server);
+    const key = sameServer(server);
     const held = this.held.get(key) ?? this.connect(key, server);
     held.users++;
     clearTimeout(held.idle);
@@ -199,6 +201,7 @@ export class ServerConnections {
         });
     };
     const link = await this.open(server, { toolsChanged: refresh, closed: () => this.retire(held) }, signal);
+    held.raw = link;
     try {
       // Too late: whoever asked is gone.
       signal.throwIfAborted();

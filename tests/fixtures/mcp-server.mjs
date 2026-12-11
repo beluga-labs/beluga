@@ -1,5 +1,6 @@
 // A small MCP server over stdio for tests. Its arguments say how it misbehaves:
 //   --child <file>  starts a process of its own that outlives it, and writes both pids to <file>
+//   --apart         that process is in a group of its own
 //   --hang          never answers
 //   --crash         ends at once, saying why on stderr
 import { spawn } from 'node:child_process';
@@ -12,11 +13,12 @@ const has = (flag) => process.argv.includes(flag);
 const after = (flag) => process.argv[process.argv.indexOf(flag) + 1];
 
 if (has('--child')) {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: has('--apart') });
   writeFileSync(after('--child'), JSON.stringify([process.pid, child.pid]));
 }
 if (has('--crash')) {
-  console.error(`Cannot start: bad key ${process.env.API_KEY ?? ''}`);
+  const address = process.argv.find((a) => a.includes('://'));
+  console.error(`Cannot start: bad key ${process.env.API_KEY ?? ''} ${process.argv.slice(2).join(' ')} ${address ? decodeURIComponent(address) : ''}`);
   process.exit(3);
 }
 if (has('--hang')) setInterval(() => {}, 1_000);

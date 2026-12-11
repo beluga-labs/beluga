@@ -2,7 +2,7 @@ import type { AgentBackend } from '../../agent/types.js';
 import type { CatalogSources } from '../catalog.js';
 import type { McpServer } from '../domain/server.js';
 import type { SkillSetup } from '../domain/setup.js';
-import { claudeConnectors, claudeServers, connectorsOn } from './claude-servers.js';
+import { claudeConnectors, claudeServers, connectorsOn, underYourClaudeRules } from './claude-servers.js';
 import { type ClaudePlaces, claudeSettings } from './claude-settings.js';
 import { codexServers } from './codex-servers.js';
 import type { Connector } from './connector-link.js';
@@ -38,7 +38,7 @@ export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
       const at = folder ?? deps.home;
       const places = placesOf(at);
       const [own, cloud] = await Promise.all([codex(at, fresh), connectorsOn(places) ? connectors(fresh) : []]);
-      return [...claudeServers(folder, places), ...own, ...claudeConnectors(cloud.map((c) => c.name), folder, places)];
+      return [...claudeServers(folder, places), ...underYourClaudeRules(own, places), ...claudeConnectors(cloud.map((c) => c.name), folder, places)];
     },
     async skills(folder) {
       const [claude, own] = await Promise.all([deps.claudeSkills(folder), keep(`skills:${folder ?? ''}`, () => deps.codexSkills(folder))]);

@@ -1,5 +1,6 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import type { McpServer } from '../src/capabilities/domain/server.js';
 import { SignIns, type SignInTimes } from '../src/capabilities/sign-ins.js';
 import { belugaHome } from '../src/core/home.js';
 import { isNeverSent, isSecretPath } from '../src/core/shares.js';
+import { waitFor } from './helpers.js';
 import { type OAuthFixture, oauthFixture } from './mcp-oauth-fixture.js';
 
 let f: OAuthFixture;
@@ -128,6 +130,113 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     expect(await slow.done(f.url)).toBe(false);
     expect(slow.lastError(f.url)).toContain('stopped waiting');
     expect(slow.accounts(f.url)).toEqual([]);
+  });
+
+  it.each(['/.well-known/oauth-protected-resource/mcp', '/register', '/token'])('stopped while the server answers at %s, it opens no page and keeps nothing', async (at) => {
+    const { signIns } = open();
+    let go!: () => void;
+    const until = new Promise<void>((resolve) => (go = resolve));
+    f.hold = { path: at, until };
+    const started = signIns.start(server());
+    expect(signIns.isWaiting(f.url)).toBe(true);
+    if (at === '/token') {
+      const { url } = (await started) as { url: string };
+      const done = signIns.done(f.url);
+      await fetch(url);
+      signIns.removeAll();
+      go();
+      expect(await done).toBe(false);
+    } else {
+      await new Promise((r) => setImmediate(r));
+      signIns.close();
+      go();
+      expect(await started).toEqual({ error: expect.stringContaining('stopped') });
+    }
+    expect([signIns.isWaiting(f.url), signIns.count, signIns.lastError(f.url), existsSync(file) && readFileSync(file, 'utf8').includes('access')]).toEqual([false, 0, undefined, false]);
+  });
+
+  it('a second sign-in takes the fixed port of the first, also for another server', async () => {
+    const { signIns } = open();
+    const other = await oauthFixture();
+    closing.push(() => other.close());
+    const port = await new Promise<number>((resolve) => {
+      const probe = http.createServer().listen(0, '127.0.0.1', () => {
+        const { port: free } = probe.address() as AddressInfo;
+        probe.close(() => resolve(free));
+      });
+    });
+    const on = (url: string) => server({ reach: { kind: 'http', url, headers: {}, oauth: { callbackPort: port } } });
+    const first = await signIns.start(on(f.url));
+    const again = await signIns.start(on(f.url));
+    const third = await signIns.start(on(other.url));
+    expect([first, again, third].map((s) => 'url' in s)).toEqual([true, true, true]);
+    expect([signIns.isWaiting(f.url), signIns.isWaiting(other.url)]).toEqual([false, true]);
+    await fetch((third as { url: string }).url);
+    await waitFor(() => signIns.accounts(other.url).length === 1);
+  });
+
+  it('sends a code or a token only over https, and not on to another address', async () => {
+    const { signIns } = open();
+    for (const metadata of [{ token_endpoint: 'http://other.example/token' }, { authorization_endpoint: 'http://other.example/authorize' }, { registration_endpoint: 'http://other.example/register' }]) {
+      f.metadata = metadata;
+      const asked = vi.spyOn(globalThis, 'fetch');
+      expect(await signIns.start(server())).toEqual({ error: expect.stringContaining('https') });
+      expect(asked.mock.calls.filter(([url]) => String(url).includes('/register') || String(url).includes('other.example'))).toEqual([]);
+      asked.mockRestore();
+    }
+    f.metadata = {};
+    const other = await oauthFixture();
+    closing.push(() => other.close());
+    f.redirect = { path: '/token', to: `${other.origin}/token` };
+    expect(await signIn(signIns)).toBe(false);
+    expect(other.exchanges()).toBe(0);
+    f.redirect = undefined;
+    await signIn(signIns);
+    // Kept by an earlier version: the refresh doesn't go there either.
+    const kept = JSON.parse(readFileSync(file, 'utf8')) as { accounts: Array<{ issuer: { metadata: Record<string, unknown> } }> };
+    kept.accounts[0]!.issuer.metadata.token_endpoint = 'http://other.example/token';
+    writeFileSync(file, JSON.stringify(kept));
+    const later = open();
+    f.endTokens();
+    const asked = vi.spyOn(globalThis, 'fetch');
+    await expect(whoami(later.connections, as(later.signIns, 0))).rejects.toMatchObject({ message: expect.stringContaining('https') });
+    expect(asked.mock.calls.filter(([url]) => String(url).includes('other.example'))).toEqual([]);
+  });
+
+  it('its first question takes none of your headers through a redirect', async () => {
+    const { signIns } = open();
+    const asked: http.IncomingHttpHeaders[] = [];
+    const there = http.createServer((req, res) => (asked.push(req.headers), res.writeHead(401).end()));
+    await new Promise<void>((resolve) => there.listen(0, '127.0.0.1', resolve));
+    closing.push(() => there.close());
+    f.redirect = { path: '/mcp', to: `http://127.0.0.1:${(there.address() as AddressInfo).port}/mcp` };
+    await signIns.start(server({ reach: { kind: 'http', url: f.url, headers: { 'X-Api-Key': 'k-12345' } } }));
+    expect(asked.map((h) => h['x-api-key'])).toEqual([undefined]);
+  });
+
+  it('isn’t offered to a server with a key of its own, and a code never shows in an error', async () => {
+    const { signIns } = open();
+    expect(await signIns.start(server({ reach: { kind: 'http', url: f.url, headers: { authorization: 'Bearer x' } } }))).toEqual({ error: expect.stringContaining('Authorization') });
+    f.iss = [];
+    const { url } = (await signIns.start(server())) as { url: string };
+    const done = signIns.done(f.url);
+    // It refuses the code, and says it.
+    f.says = (code) => `Bad code ${code}`;
+    await fetch(url);
+    expect(await done).toBe(false);
+    expect(signIns.lastError(f.url)).toContain('Bad code');
+    expect(f.given.filter((secret) => signIns.lastError(f.url)!.includes(secret))).toEqual([]);
+  });
+
+  it('a bad address on its callback gets an answer, and the sign-in goes on', async () => {
+    const { signIns } = open();
+    const { url } = (await signIns.start(server())) as { url: string };
+    const back = new URL(new URL(url).searchParams.get('redirect_uri')!);
+    const status = await new Promise<number | undefined>((resolve, reject) => http.get({ host: back.hostname, port: back.port, path: '//' }, (res) => (res.resume(), resolve(res.statusCode))).on('error', reject));
+    expect(status).toBe(404);
+    const done = signIns.done(f.url);
+    await fetch(url);
+    expect(await done).toBe(true);
   });
 
   it('comes back only to this computer, with the right state', async () => {

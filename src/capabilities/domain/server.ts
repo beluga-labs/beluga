@@ -46,6 +46,8 @@ export interface McpServer {
   readonly reach: Reach;
   /** Turned off in the agent's configuration, or by a rule there: never connected to. */
   readonly off?: true;
+  /** Refused by a rule, not only turned off: no other agent's copy of it is used either. */
+  readonly denied?: true;
   /** Only these tools, when its configuration names them. */
   readonly only?: readonly string[];
   /** Never these tools: names, or patterns with `*`. */
@@ -64,19 +66,34 @@ export function allowsTool(server: Pick<McpServer, 'off' | 'only' | 'except'>, t
   return !server.except.some((e) => wildcard(e).test(tool) || wildcard(e).test(normalizeServer(tool)));
 }
 
-/** What tells two servers apart: the command or address, its arguments and the account (its variables or headers). Hashed: it holds keys. */
+/**
+ * What tells two servers apart: the command or address, its arguments, the account (its variables or
+ * headers) and the folder it runs in (a project's server works on that project). Hashed: it holds keys.
+ */
 export function sameServer({ reach, name, account }: Pick<McpServer, 'reach' | 'name' | 'account'>): string {
   return digest(
     reach.kind === 'stdio'
-      ? ['stdio', reach.command, reach.args, sorted(reach.env)]
+      ? ['stdio', reach.command, reach.args, sorted(reach.env), reach.cwd ?? '']
       : reach.kind === 'http' || reach.kind === 'sse'
         ? ['web', webAddress(reach.url), sorted(Object.fromEntries(Object.entries(reach.headers).map(([k, v]) => [k.toLowerCase(), v]))), account?.id ?? null]
         : [reach.kind, name],
   );
 }
 
-/** What one connection is for: the server, and the folder it runs in. */
-export const connectionKey = (server: Pick<McpServer, 'reach' | 'name' | 'account'>): string => digest([sameServer(server), server.reach.kind === 'stdio' ? (server.reach.cwd ?? '') : '']);
+/** What a limit on a server is on: the program or the address, whoever is signed in and wherever it runs. */
+export const sameProgram = ({ reach, name }: Pick<McpServer, 'reach' | 'name'>): string =>
+  digest(reach.kind === 'stdio' ? ['stdio', reach.command, reach.args] : reach.kind === 'http' || reach.kind === 'sse' ? ['web', webAddress(reach.url)] : [reach.kind, name]);
+
+/** Its settings bring a key of their own, so a sign-in would never be used. */
+export const hasOwnKey = (reach: Reach): boolean => (reach.kind === 'http' || reach.kind === 'sse') && Object.keys(reach.headers).some((h) => h.toLowerCase() === 'authorization');
+
+/** Why a web address may not get a sign-in; undefined: it's https, or on this computer. */
+export function notSafe(url: string | URL): string | undefined {
+  if (!URL.canParse(String(url))) return 'Its address isn’t a web address.';
+  const { protocol, hostname } = new URL(url);
+  if (protocol === 'https:' || (protocol === 'http:' && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname))) return undefined;
+  return `${hostname} isn’t on https, so a sign-in there could be read by others.`;
+}
 
 /** An address as two configurations may both write it: no trailing slash, no fragment. */
 export function webAddress(url: string): string {
@@ -92,11 +109,39 @@ export function webAddress(url: string): string {
 
 /** The values in a server's configuration that no one may read: a message never repeats them. */
 export function secretsOf(reach: Reach): string[] {
-  if (reach.kind === 'stdio') return Object.values(reach.env);
+  if (reach.kind === 'stdio') return [...Object.values(reach.env), ...argumentsOf(reach.command, reach.args)];
   if (reach.kind !== 'http' && reach.kind !== 'sse') return [];
-  const query = URL.canParse(reach.url) ? [...new URL(reach.url).searchParams.values()] : [];
+  const query = URL.canParse(reach.url) ? [...new URL(reach.url).searchParams.values(), ...loginIn(reach.url)] : [];
   // "Bearer abc": the word before is no secret, the rest is.
   return [...Object.values(reach.headers).flatMap((h) => [h, h.replace(/^\w+\s+/, '')]), ...query];
+}
+
+/** Programs that run another one: their first argument says which, and is no secret. */
+const RUNNERS = /^(npx|bunx|uvx|pipx|node|bun|deno|python[\d.]*|py)(\.(exe|cmd))?$/i;
+
+/** Any argument can be a key (`--token x`, `postgres://me:key@host`): only flags and the program it runs are not. */
+function argumentsOf(command: string, args: readonly string[]): string[] {
+  const program = RUNNERS.test(command.split(/[\\/]/).at(-1) ?? '') ? args.findIndex((a) => !a.startsWith('-')) : -1;
+  return args.flatMap((arg, i) => {
+    if (i === program) return [];
+    const [, value] = /^--?[\w-]+(?:=(.*))?$/s.exec(arg) ?? [undefined, arg];
+    return value ? [value, ...loginIn(value)] : [];
+  });
+}
+
+/** The password in an address, and the name with it. */
+function loginIn(url: string): string[] {
+  if (!URL.canParse(url)) return [];
+  const { username, password } = new URL(url);
+  return [username, password].filter(Boolean).flatMap((v) => [v, plain(v)]);
+}
+
+function plain(encoded: string): string {
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
 }
 
 /** Claude Code's rules on MCP servers, from settings.json and your administrator's. */
@@ -121,8 +166,8 @@ export function underClaudeRules(server: McpServer, rules: ClaudeRules): McpServ
   const deny = rules.deny.map((r) => r.replace(/\(.*\)$/s, '').trim()).filter((r) => r.startsWith('mcp__'));
   const whole = deny.some((r) => wildcard(r).test(prefix) || r === `${prefix}__*`);
   const denied = rules.deniedServers.some((r) => r.serverName === server.name || matchesReach(server.reach, r, true));
-  const off = server.off || whole || denied || (rules.allowedServers !== undefined && !isAllowed(server, rules.allowedServers));
-  return { ...server, ...(off ? { off: true as const } : {}), except: [...server.except, ...deny.flatMap((r) => toolPart(r, prefix))] };
+  const refused = whole || denied || (rules.allowedServers !== undefined && !isAllowed(server, rules.allowedServers));
+  return { ...server, ...(refused ? { off: true as const, denied: true as const } : {}), except: [...server.except, ...deny.flatMap((r) => toolPart(r, prefix))] };
 }
 
 /** The tool names a deny rule names on this server: `mcp__figma__get_*` → `get_*`. */

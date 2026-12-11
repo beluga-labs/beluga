@@ -1,5 +1,5 @@
 import { fold } from './capability.js';
-import { type McpServer, sameServer } from './server.js';
+import { hasOwnKey, type McpServer, sameProgram, sameServer } from './server.js';
 import type { SkillSetup } from './setup.js';
 
 /** One list from what each agent has: a server or a skill set up twice is one entry. Pure. */
@@ -35,16 +35,17 @@ const NOT_OURS = /^(beluga(_[a-z]+)*|claude[-_]in[-_]chrome)$/i;
 /** Each server once, with one entry for each of Beluga's sign-ins to it. */
 export function mergeServers(servers: readonly McpServer[], accountsAt: (url: string) => readonly KnownAccount[]): CatalogServer[] {
   const groups = new Map<string, McpServer[]>();
+  const limits = limitsOn(servers);
   for (const server of servers) {
     if (NOT_OURS.test(server.name)) continue;
     const key = sameServer(server);
     groups.set(key, [...(groups.get(key) ?? []), server]);
   }
   const merged = [...groups.values()].flatMap((copies) => {
-    const server = together(copies);
+    const server = limits(together(copies));
     const { reach } = server;
     const sources = copies.map(sourceOf);
-    const accounts = (reach.kind === 'http' || reach.kind === 'sse') && !hasOwnKey(reach.headers) ? accountsAt(reach.url) : [];
+    const accounts = (reach.kind === 'http' || reach.kind === 'sse') && !hasOwnKey(reach) ? accountsAt(reach.url) : [];
     const entries = accounts.length ? accounts.map(({ id, name }) => ({ ...server, account: { id, name } })) : [server];
     return entries.map((s) => ({ id: sameServer(s), sources, server: s }));
   });
@@ -66,18 +67,31 @@ export function mergeSkills(skills: readonly SkillSetup[]): SkillSetup[] {
 /** A skill's name, and the other one its agent takes for it. */
 const namesOf = (s: Pick<SkillSetup, 'name' | 'also'>): string[] => [s.name, ...(s.also ? [s.also] : [])].map(fold);
 
-/** The copies of one server as one: on when any is, and without a tool that any copy in use excludes. */
+/**
+ * A no in one agent's settings holds for every copy of the server, also where that copy is turned off
+ * or signed in as someone else: a rule that refuses it, a tool left out, a list of the only ones to use.
+ */
+function limitsOn(servers: readonly McpServer[]): (server: McpServer) => McpServer {
+  const copies = new Map<string, McpServer[]>();
+  for (const s of servers) copies.set(sameProgram(s), [...(copies.get(sameProgram(s)) ?? []), s]);
+  return (server) => {
+    const all = copies.get(sameProgram(server)) ?? [];
+    const lists = all.flatMap((c) => (c.only ? [c.only] : []));
+    const only = lists.length ? lists.reduce((a, b) => a.filter((t) => b.includes(t))) : undefined;
+    return { ...server, ...(all.some((c) => c.denied) ? { off: true as const, denied: true as const } : {}), ...(only ? { only } : {}), except: [...new Set(all.flatMap((c) => c.except))] };
+  };
+}
+
+/** The copies of one server as one: on when any is. Turned off in one agent only, it's still the other's. */
 function together(copies: readonly McpServer[]): McpServer {
   const on = copies.filter((c) => !c.off);
   const used = on.length ? on : copies;
   // The project's own copy says the folder it runs in.
   const first = used.find((c) => c.from === 'project') ?? used[0]!;
-  const lists = used.flatMap((c) => (c.only ? [c.only] : []));
-  const only = lists.length ? lists.reduce((a, b) => a.filter((t) => b.includes(t))) : undefined;
   const oauth = used.map((c) => (c.reach.kind === 'http' || c.reach.kind === 'sse' ? c.reach.oauth : undefined)).find((o) => o?.clientId);
   const reach = oauth && (first.reach.kind === 'http' || first.reach.kind === 'sse') ? { ...first.reach, oauth } : first.reach;
-  const { off: _off, only: _only, ...rest } = first;
-  return { ...rest, reach, ...(on.length ? {} : { off: true as const }), ...(only ? { only } : {}), except: [...new Set(used.flatMap((c) => c.except))] };
+  const { off: _off, ...rest } = first;
+  return { ...rest, reach, ...(on.length ? {} : { off: true as const }) };
 }
 
 type Unnamed = Omit<CatalogServer, 'name'>;
@@ -99,4 +113,3 @@ function named(entries: readonly Unnamed[]): CatalogServer[] {
 }
 
 const sourceOf = (s: McpServer): ServerSource => ({ runtime: s.runtime, name: s.name, from: s.from, ...(s.where ? { where: s.where } : {}), ...(s.off ? { off: true as const } : {}) });
-const hasOwnKey = (headers: Readonly<Record<string, string>>): boolean => Object.keys(headers).some((h) => h.toLowerCase() === 'authorization');

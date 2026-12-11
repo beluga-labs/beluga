@@ -28,13 +28,17 @@ export interface CallbackOptions {
 }
 
 const PATH = '/callback';
+const HERE = 'http://127.0.0.1';
 
 export async function listenForCallback(opts: CallbackOptions): Promise<Callback> {
   let settle!: { ok: (given: Answer) => void; fail: (err: Error) => void };
   const answered = new Promise<Answer>((ok, fail) => (settle = { ok, fail }));
   answered.catch(() => undefined);
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const asked = req.url ?? '/';
+    // `//` and the like are no address, and say nothing of this sign-in.
+    if (!URL.canParse(asked, HERE)) return void answer(res, 404, 'There is nothing here.');
+    const url = new URL(asked, HERE);
     if (req.method !== 'GET' || url.pathname !== PATH) return void answer(res, 404, 'There is nothing here.');
     // Another page or program guessing the address: refused, and the real answer may still come.
     if (!same(url.searchParams.get('state') ?? '', opts.state)) return void answer(res, 400, 'This isn’t the sign-in Beluga is waiting for. Start it again from Beluga.');
