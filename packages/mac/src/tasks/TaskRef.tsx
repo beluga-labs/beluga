@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { type Issue, PRIORITY_INFO, STATUS_INFO, findIssue } from '@beluga/core/board/model.js';
 import { readTaskKeys } from '@beluga/shared/task-refs.js';
 import { Icon } from '../components/Icon.js';
@@ -8,6 +8,7 @@ import { TonePill } from '../plans/marks.js';
 import { PriorityIcon, StatusIcon } from './marks.js';
 import { useTaskActions } from './use-tasks.js';
 import { useActions } from '../lib/actions.js';
+import { copyText } from '../lib/copy.js';
 import { planTitle } from '@beluga/core/plans/model.js';
 import { type ResolvedChat, resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { type ChatRef, chatChipOf } from '@beluga/shared/chat-ref.js';
@@ -97,8 +98,19 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
   }
   const status = STATUS_INFO[issue.status];
   return (
-    <div role="listitem">
-      <button type="button" className={r.card} onClick={() => open(issue)}>
+    <div role="listitem" className={r.cardRow}>
+      <button
+        type="button"
+        className={r.card}
+        onClick={() => open(issue)}
+        onKeyDown={(e) => {
+          // ⌘C on a focused card copies its key, as its copy button does.
+          if (e.metaKey && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+            e.preventDefault();
+            void copyText(issue.key);
+          }
+        }}
+      >
         <StatusIcon status={issue.status} size={14} />
         <span className={r.key}>{issue.key}</span>
         <span className={r.cardTitle}>{issue.title}</span>
@@ -109,7 +121,34 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
           <PriorityIcon priority={issue.priority} size={14} labelled />
         </span>
       </button>
+      <CopyKey taskKey={issue.key} />
     </div>
+  );
+}
+
+/**
+ * Copies a task's key (BLG-1256): shown when its card is hovered or focused. Pasted into a message
+ * box, the key becomes the task's chip again (Composer's paste); elsewhere it's the plain key.
+ */
+function CopyKey({ taskKey }: { taskKey: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Tip label={copied ? 'Copied' : `Copy ${taskKey}`}>
+      <button
+        type="button"
+        className={r.copyKey}
+        data-copied={copied || undefined}
+        aria-label={`Copy ${taskKey}`}
+        onClick={() => {
+          void copyText(taskKey).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1600);
+          });
+        }}
+      >
+        <Icon name={copied ? 'check' : 'copy'} size={12} />
+      </button>
+    </Tip>
   );
 }
 

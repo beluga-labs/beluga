@@ -37,7 +37,26 @@ test('shows tasks in the answer, live, and opens one', async ({ page }) => {
     if (box && end) await page.screenshot({ path: SHOT, clip: { x: Math.min(box.x, end.x) - 24, y: box.y - 24, width: Math.max(box.width, end.width) + 48, height: end.y + end.height - box.y + 48 } });
   }
 
+  // Hovering a card shows its copy button (BLG-1256); a paste of the key in the box is the task's chip.
+  const row = cards.getByRole('listitem').filter({ hasText: 'Idempotent webhook retries' });
+  const copy = row.getByRole('button', { name: 'Copy BOB-4' });
+  await expect(copy).toHaveCSS('opacity', '0');
+  await row.hover();
+  await expect(copy).toHaveCSS('opacity', '1');
+  if (process.env.TASK_COPY_SHOT) await row.screenshot({ path: process.env.TASK_COPY_SHOT });
+  await composer(page).fill('look at');
+  await composer(page).evaluate((el: HTMLTextAreaElement) => {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    const data = new DataTransfer();
+    data.setData('text/plain', 'BOB-4');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(composer(page)).toHaveValue('look at @BOB-4 ');
+  await expect(page.getByTestId('mentioned-task')).toContainText('BOB-4');
+  await composer(page).fill('');
+
   // A click opens the task's page.
-  await cards.getByRole('button', { name: /BOB-5/ }).click();
+  await cards.getByRole('button', { name: /^BOB-5/ }).click();
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Refund endpoint');
 });
