@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { BOARD_METRICS, type BoardMetric, type BoardRange, type LeaderboardView } from '@beluga/shared/leaderboard.js';
+import { BOARD_METRICS, type BoardRange, type LeaderboardView } from '@beluga/shared/leaderboard.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, Segmented, cx } from '../../components/ui.js';
 import { useApi } from '../../lib/beluga.js';
 import { useClock } from '../../lib/window-active.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { openNet } from '../../network/net-sheets.js';
-import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, type Race, STANDINGS_SHOWN, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
+import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, type Race, type RaceMetric, STANDINGS_SHOWN, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
 import { Card, Chapter } from './parts.js';
 import { duration } from './stats-model.js';
 import { usePicked } from './use-stats.js';
@@ -22,10 +22,11 @@ interface BoardMetricDef extends BoardWords {
   readonly format: (n: number) => string;
 }
 
-const BOARD_DEFS: Readonly<Record<BoardMetric, BoardMetricDef>> = {
+const BOARD_DEFS: Readonly<Record<RaceMetric, BoardMetricDef>> = {
   chars: { ...BOARD_WORDS.chars, icon: 'pencil', color: 'var(--b-chars)', format: compact },
   prs: { ...BOARD_WORDS.prs, icon: 'merge', color: 'var(--b-prs)', format: (n) => n.toLocaleString() },
   agentMs: { ...BOARD_WORDS.agentMs, icon: 'clock', color: 'var(--b-time)', format: duration },
+  tokens: { ...BOARD_WORDS.tokens, icon: 'coin', color: 'var(--b-tokens)', format: compact },
 };
 
 const RANGES: ReadonlyArray<{ value: BoardRange; label: string; hint: string }> = [
@@ -224,7 +225,7 @@ function NoFriends() {
 
 /**
  * The leaderboard (BLG-904): you and your friends on prompt characters, merged pull requests and
- * agent hours. Standings by points (fixed points per unit of work, so only your own work moves yours), then each
+ * agent hours, and tokens spent beside them (a race without points, BLG-1257). Standings by points (fixed points per unit of work, so only your own work moves yours), then each
  * number head to head, with how many times more each one did than you. Friends swap these
  * numbers on their own (core/leaderboard); with none, it only says to add some.
  */
@@ -238,7 +239,7 @@ export function Leaderboard() {
     <Chapter
       title="Leaderboard"
       label="Leaderboard"
-      sub={friends ? 'You and your friends. Friends share these three numbers with each other, and nothing about their projects.' : undefined}
+      sub={friends ? 'You and your friends. Friends share these numbers with each other, and nothing about their projects. Tokens spent don’t count for points.' : undefined}
       aside={friends ? <Segmented size="small" label="Range" value={range} options={RANGES} onChange={setRange} /> : undefined}
     >
       {!view ? (

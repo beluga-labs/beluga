@@ -1,8 +1,8 @@
-import { BOARD_METRICS, type BoardMetric, type BoardPerson, type BoardRange, type BoardTotals, type LeaderboardView, boardTotals } from '../../../../../src/shared/leaderboard.js';
+import { BOARD_METRICS, type BoardMetric, type BoardPerson, type BoardRange, type BoardTotals, type LeaderboardView, boardTokenTotal, boardTotals } from '../../../../../src/shared/leaderboard.js';
 
 /**
  * The leaderboard's sums (BLG-904): each person's three numbers over a range, who leads each one
- * and by how much, and points for the podium: fixed points per unit of work (BLG-1220), so your
+ * and by how much (tokens spent too, as a race without points: BLG-1257), and points for the podium: fixed points per unit of work (BLG-1220), so your
  * points come from your work only.
  */
 
@@ -15,10 +15,15 @@ export interface BoardWords {
   readonly as: string;
 }
 
-export const BOARD_WORDS: Readonly<Record<BoardMetric, BoardWords>> = {
+/** A race: each number that gives points, and tokens spent (no points: spending more isn't more work). */
+export type RaceMetric = BoardMetric | 'tokens';
+export const RACE_METRICS: readonly RaceMetric[] = [...BOARD_METRICS, 'tokens'];
+
+export const BOARD_WORDS: Readonly<Record<RaceMetric, BoardWords>> = {
   chars: { label: 'Prompt characters', verb: 'wrote', as: 'as much as' },
   prs: { label: 'Pull requests merged', verb: 'merged', as: 'as many as' },
   agentMs: { label: 'Agent hours', verb: 'kept agents working', as: 'as long as' },
+  tokens: { label: 'Tokens spent', verb: 'spent', as: 'as many tokens as' },
 };
 
 /** `points` for every `per` of a number. */
@@ -62,7 +67,7 @@ export interface Lane {
 }
 
 export interface Race {
-  readonly metric: BoardMetric;
+  readonly metric: RaceMetric;
   readonly lanes: readonly Lane[];
   /** The line above the lanes: who leads and by how much. */
   readonly headline: string;
@@ -100,7 +105,7 @@ export function boardRows(view: LeaderboardView, range: BoardRange, now: number)
 }
 
 /** Who leads, in words: "bob wrote 2.4× as much as you", "You lead: 3× mia". */
-export function headlineOf(metric: BoardMetric, lanes: readonly Lane[]): string {
+export function headlineOf(metric: RaceMetric, lanes: readonly Lane[]): string {
   const [first, second] = lanes;
   if (!first || first.value <= 0) return 'Nobody yet in this stretch';
   if (!second || second.value <= 0) return first.person.me ? 'Only you so far' : `Only ${first.person.name} so far`;
@@ -111,10 +116,19 @@ export function headlineOf(metric: BoardMetric, lanes: readonly Lane[]): string 
   return `${first.person.name} leads: ${times(first.value / second.value)} ${inSentence(second.person)}`;
 }
 
-/** One race per number: everyone with something, most first. */
+/** Someone's number for a race, or undefined when they don't send it (nothing yet; tokens from an older Mac). */
+function raceValue(person: BoardPerson, metric: RaceMetric, range: BoardRange, now: number): number | undefined {
+  if (metric === 'tokens') return person.tokens ? boardTokenTotal(person.tokens, range, now) : undefined;
+  return person.days ? boardTotals(person.days, range, now)[metric] : undefined;
+}
+
+/** One race per number: everyone who sends it, most first. */
 export function racesOf(view: LeaderboardView, range: BoardRange, now: number): Race[] {
-  return BOARD_METRICS.map((metric) => {
-    const values = view.people.filter((p) => p.days).map((person) => ({ person, value: boardTotals(person.days, range, now)[metric] }));
+  return RACE_METRICS.map((metric) => {
+    const values = view.people.flatMap((person) => {
+      const value = raceValue(person, metric, range, now);
+      return value === undefined ? [] : [{ person, value }];
+    });
     const top = Math.max(0, ...values.map((v) => v.value));
     const mine = values.find((v) => v.person.me)?.value ?? 0;
     const lanes = values
