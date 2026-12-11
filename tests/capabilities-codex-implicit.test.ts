@@ -53,7 +53,7 @@ const start = () => {
   const skills = new SkillBook({ realOf: () => undefined, projectOf, scan: async () => [TEAPOT] });
   const deps = { log, servers: () => [], skills, projectOf };
   const recorder = new CapabilityRecorder({ ...deps, now: () => T0 + 5_000 });
-  const importer = new TranscriptImporter({ ...deps, loads, claudeHome: path.join(home, 'claude'), codexHome: path.join(home, 'codex'), stateFile: file('import.json') });
+  const importer = new TranscriptImporter({ ...deps, loads, claudeHome: path.join(home, 'claude'), codexHome: path.join(home, 'codex'), stateFile: file('import.json'), you: () => ['rob'] });
   /** A live run of yours, as the app-server notifies it. */
   const runs = (...notes: object[]): void => {
     const run = { own: true, runtime: 'codex', id: 'r1', cwd: CWD };
