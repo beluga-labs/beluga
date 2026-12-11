@@ -21,3 +21,6 @@ export function withoutKnown<T>(value: T, secrets: readonly string[]): T {
   };
   return walk(value) as T;
 }
+
+/** A name or an address with `*` for any text. */
+export const wildcard = (pattern: string): RegExp => new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's');

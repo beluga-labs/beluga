@@ -10,6 +10,12 @@ export interface OAuthFixture extends HttpFixture {
   refresh: 'ok' | 'refused' | 'broken';
   /** Apps may register by themselves. */
   registers: boolean;
+  /** What its metadata says besides, or instead. */
+  metadata: Readonly<Record<string, unknown>>;
+  /** The `iss` its sign-in page sends back with the code: one, several, or none. */
+  iss: readonly string[];
+  /** What was asked of its token endpoint. */
+  readonly exchanges: () => number;
   /** Every secret it ever gave: tokens, codes. */
   readonly given: string[];
   readonly refreshes: () => number;
@@ -34,6 +40,7 @@ export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAut
   const tokens = (): string[] => [...access.keys(), ...refresh.keys(), ...gone];
   const gone: string[] = [];
   let refreshes = 0;
+  let exchanges = 0;
   const secret = (kind: string): string => {
     const value = opts.secret?.(kind) ?? `${kind}-${randomUUID()}`;
     given.push(value);
@@ -52,7 +59,7 @@ export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAut
       return text;
     };
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
-    if (url.pathname.startsWith('/.well-known/')) return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, ...(self.registers ? { registration_endpoint: `${origin}/register` } : {}), response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'] });
+    if (url.pathname.startsWith('/.well-known/')) return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, ...(self.registers ? { registration_endpoint: `${origin}/register` } : {}), response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], ...self.metadata });
     if (url.pathname === '/register') return json(201, { ...(JSON.parse(await body()) as object), client_id: `client-${randomUUID()}` });
     if (url.pathname === '/authorize') {
       const code = secret('code');
@@ -61,10 +68,12 @@ export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAut
       const back = new URL(redirect);
       back.searchParams.set('code', code);
       back.searchParams.set('state', url.searchParams.get('state') ?? '');
+      for (const iss of self.iss!) back.searchParams.append('iss', iss);
       res.writeHead(302, { location: back.href }).end();
       return true;
     }
     if (url.pathname === '/token') {
+      exchanges++;
       const form = new URLSearchParams(await body());
       let user: string | undefined;
       if (form.get('grant_type') === 'refresh_token') {
@@ -96,7 +105,7 @@ export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAut
     req.headers.authorization = user;
     return false;
   }, opts.repeats ? (server, user) => careless(server, () => `${user} ${tokens().join(' ')}`) : undefined);
-  return Object.assign(self, web, { user: 'ann@example.com', refresh: 'ok' as const, registers: true, given, refreshes: () => refreshes, endTokens: () => (gone.push(...access.keys()), access.clear()) }) as OAuthFixture;
+  return Object.assign(self, web, { user: 'ann@example.com', refresh: 'ok' as const, registers: true, metadata: {}, iss: [], given, exchanges: () => exchanges, refreshes: () => refreshes, endTokens: () => (gone.push(...access.keys()), access.clear()) }) as OAuthFixture;
 }
 
 function careless(server: McpServer, said: () => string): void {

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -17,14 +17,31 @@ const record = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArr
 
 /** Your own settings and your administrator's: what your own runs load (never a project's, see owner-mcp.ts). */
 export function claudeSettings(places: ClaudePlaces): Json[] {
-  const mine = places.vars.CLAUDE_CONFIG_DIR || path.join(places.home ?? os.homedir(), '.claude');
-  return [path.join(mine, 'settings.json'), places.managed ?? managedSettings()].flatMap((file) => {
-    try {
-      return [record(JSON.parse(readFileSync(file, 'utf8')))];
-    } catch {
-      return [];
-    }
-  });
+  return [...ownClaudeSettings(places), ...adminClaudeSettings(places.managed)];
+}
+
+export function ownClaudeSettings(places: ClaudePlaces): Json[] {
+  return read(path.join(places.vars.CLAUDE_CONFIG_DIR || path.join(places.home ?? os.homedir(), '.claude'), 'settings.json'));
+}
+
+/** Your administrator's: their file, then each one in managed-settings.d, in order. */
+export function adminClaudeSettings(managed = managedSettings()): Json[] {
+  const folder = path.join(path.dirname(managed), 'managed-settings.d');
+  let more: string[] = [];
+  try {
+    more = readdirSync(folder).filter((f) => f.endsWith('.json') && !f.startsWith('.')).sort();
+  } catch {
+    // Most have none.
+  }
+  return [managed, ...more.map((f) => path.join(folder, f))].flatMap(read);
+}
+
+function read(file: string): Json[] {
+  try {
+    return [record(JSON.parse(readFileSync(file, 'utf8')))];
+  } catch {
+    return [];
+  }
 }
 
 function managedSettings(): string {

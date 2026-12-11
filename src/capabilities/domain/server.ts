@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { normalizeServer } from '../../mcp-apps/domain/tool-name.js';
+import { addressMatches } from './address-pattern.js';
+import { wildcard } from './words.js';
 
 /**
  * One of your MCP servers as an agent's configuration has it, whole: what Beluga needs to connect to
@@ -105,6 +107,7 @@ export interface ClaudeRules {
   /** Unset: every server is allowed. */
   readonly allowedServers?: readonly ServerRule[];
 }
+/** One entry of those lists: it has one of these. */
 export interface ServerRule {
   readonly serverName?: string;
   readonly serverCommand?: readonly string[];
@@ -117,8 +120,8 @@ export function underClaudeRules(server: McpServer, rules: ClaudeRules): McpServ
   // A rule on some uses of a tool (`mcp__x__y(...)`) can't be checked here: the tool stays out.
   const deny = rules.deny.map((r) => r.replace(/\(.*\)$/s, '').trim()).filter((r) => r.startsWith('mcp__'));
   const whole = deny.some((r) => wildcard(r).test(prefix) || r === `${prefix}__*`);
-  const listed = (list: readonly ServerRule[]): boolean => list.some((r) => matchesServer(server, r));
-  const off = server.off || whole || listed(rules.deniedServers) || (rules.allowedServers !== undefined && !listed(rules.allowedServers));
+  const denied = rules.deniedServers.some((r) => r.serverName === server.name || matchesReach(server.reach, r, true));
+  const off = server.off || whole || denied || (rules.allowedServers !== undefined && !isAllowed(server, rules.allowedServers));
   return { ...server, ...(off ? { off: true as const } : {}), except: [...server.except, ...deny.flatMap((r) => toolPart(r, prefix))] };
 }
 
@@ -129,13 +132,16 @@ function toolPart(rule: string, prefix: string): string[] {
   return wildcard(rule.slice(0, at)).test(prefix) ? [rule.slice(at + 2)] : rule.startsWith(`${prefix}__`) ? [rule.slice(prefix.length + 2)] : [];
 }
 
-function matchesServer(server: McpServer, rule: ServerRule): boolean {
-  const { reach } = server;
-  if (rule.serverName !== undefined && rule.serverName === server.name) return true;
-  if (rule.serverCommand && reach.kind === 'stdio' && JSON.stringify(rule.serverCommand) === JSON.stringify([reach.command, ...reach.args])) return true;
-  return rule.serverUrl !== undefined && (reach.kind === 'http' || reach.kind === 'sse') && wildcard(rule.serverUrl).test(reach.url);
+/** A name is only what the owner calls a server: it counts where the list has no command (no address, for a web server) to go by. */
+function isAllowed(server: McpServer, list: readonly ServerRule[]): boolean {
+  const key = server.reach.kind === 'stdio' ? 'serverCommand' : 'serverUrl';
+  return list.some((r) => matchesReach(server.reach, r)) || (!list.some((r) => r[key] !== undefined) && list.some((r) => r.serverName === server.name));
 }
 
-const wildcard = (pattern: string): RegExp => new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's');
+function matchesReach(reach: Reach, rule: ServerRule, deny = false): boolean {
+  if (reach.kind === 'stdio') return rule.serverCommand !== undefined && JSON.stringify(rule.serverCommand) === JSON.stringify([reach.command, ...reach.args]);
+  return (reach.kind === 'http' || reach.kind === 'sse') && rule.serverUrl !== undefined && addressMatches(rule.serverUrl, reach.url, deny);
+}
+
 const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
 const sorted = (record: Readonly<Record<string, string>>): Array<[string, string]> => Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

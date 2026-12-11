@@ -189,11 +189,11 @@ describe('your servers as your agents have them', () => {
   it('Codex: the whole entry counts, with its variables, folder, tools and times', () => {
     const servers = codexServers([
       { name: 'local', config: { command: 'x', args: ['a'], env: { A: '1' }, env_vars: ['TOKEN', { name: 'FAR', source: 'remote' }, 'UNSET'], enabled: false, startup_timeout_sec: 12, tool_timeout_sec: 90 } },
-      { name: 'web', config: { url: 'https://w/mcp', bearer_token_env_var: 'TOKEN', http_headers: { X: 'y' }, env_http_headers: { Z: 'FAR' }, enabled_tools: ['a', 'b'], disabled_tools: ['b'] }, project: path.join(path.sep, 'p') },
+      { name: 'web', config: { url: 'https://w/mcp', bearer_token_env_var: 'TOKEN', http_headers: { X: 'y' }, env_http_headers: { Z: 'FAR' }, enabled_tools: ['a', 'b'], disabled_tools: ['b'] } },
       { name: 'nokey', config: { url: 'https://n/mcp', bearer_token_env_var: 'UNSET' } },
     ], { TOKEN: 't', FAR: 'f' }, path.join(path.sep, 'home'));
     expect(servers[0]).toMatchObject({ off: true, startMs: 12_000, callMs: 90_000, reach: { env: { TOKEN: 't', A: '1' }, inherits: 'few' } });
-    expect(servers[1]).toMatchObject({ from: 'project', where: 'p', only: ['a', 'b'], except: ['b'], reach: { kind: 'http', headers: { X: 'y', Z: 'f', Authorization: 'Bearer t' } } });
+    expect(servers[1]).toMatchObject({ from: 'user', only: ['a', 'b'], except: ['b'], reach: { kind: 'http', headers: { X: 'y', Z: 'f', Authorization: 'Bearer t' } } });
     expect(servers[2]!.reach).toMatchObject({ kind: 'unsupported', why: expect.stringContaining('UNSET') });
   });
 
