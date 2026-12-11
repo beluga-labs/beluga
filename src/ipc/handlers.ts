@@ -109,8 +109,8 @@ export const HANDLERS = {
   // Your prompts count for your stats here, where you typed them (core/stats/counter.ts).
   'session.submit': (s, raw, opts) => {
     maybeStatsOf(s)?.prompt(opts?.channel, raw);
-    // What you sent yourself: its run uses Claude in Chrome as usual (core/by-hand.ts).
-    return byYourHand(raw, () => s.submit(raw, opts));
+    // What you sent yourself: its run uses Claude in Chrome as usual (core/by-hand.ts). `written`: the app wrote it, for a button you clicked.
+    return byYourHand(raw, () => s.submit(raw, opts), undefined, !opts?.written);
   },
   'session.copyInvite': (s) => s.copyInvite(),
   'session.copyLastAnswer': (s) => s.copyLastAnswer(),

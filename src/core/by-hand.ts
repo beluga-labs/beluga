@@ -12,6 +12,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 interface Hand {
   readonly text: string;
+  /** You typed them; else Beluga wrote them, and you clicked (Continue). */
+  readonly typed: boolean;
   readonly until: number;
 }
 
@@ -24,7 +26,7 @@ const spent = new WeakSet<Hand>();
 const plain = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** Run a screen's send action as yours, with the words you sent. */
-export const byYourHand = <T>(text: string, work: () => T, now: number = Date.now()): T => hand.run({ text: plain(text), until: now + HAND_MS }, work);
+export const byYourHand = <T>(text: string, work: () => T, now: number = Date.now(), typed = true): T => hand.run({ text: plain(text), typed, until: now + HAND_MS }, work);
 
 /** For a run itself: nothing it does (a thread it starts, a message it sends on) is ever yours by hand. */
 export const outsideYourHand = <T>(work: () => T): T => hand.exit(work);
@@ -33,11 +35,15 @@ export const outsideYourHand = <T>(work: () => T): T => hand.exit(work);
  * Whether the request now being sent to your own agent is the one you sent: its words are in
  * yours (or yours in its: "@claude fix it" asks "fix it"; a command wraps what you typed). Once only.
  */
-export function takeYourHand(prompt: string, now: number = Date.now()): boolean {
+export const takeYourHand = (prompt: string, now?: number): boolean => takeYourWords(prompt, now) !== undefined;
+
+/** The same, with the words of it that you typed: none when Beluga wrote them for your click. Undefined: not the one you sent. */
+export function takeYourWords(prompt: string, now: number = Date.now()): { readonly typed?: string } | undefined {
   const mark = hand.getStore();
-  if (!mark || spent.has(mark) || now > mark.until) return false;
+  if (!mark || spent.has(mark) || now > mark.until) return undefined;
   const asked = plain(prompt);
-  if (!asked || !mark.text || !(mark.text.includes(asked) || asked.includes(mark.text))) return false;
+  if (!asked || !mark.text || !(mark.text.includes(asked) || asked.includes(mark.text))) return undefined;
   spent.add(mark);
-  return true;
+  // What Beluga put around your words isn't yours.
+  return mark.typed ? { typed: mark.text.includes(asked) ? prompt : mark.text } : {};
 }

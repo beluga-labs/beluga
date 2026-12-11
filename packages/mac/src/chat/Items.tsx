@@ -518,7 +518,7 @@ function TurnCard({
   const limited = mine && latest && !running && (isLimitNotice(item.text) || Boolean(failure && failure.kind !== 'stopped'));
   // The same session goes on, ahead of what queued behind the failed turn (that follows, in order).
   const resume = (): void =>
-    void client.api.session.submit(`${item.channel === 'room' && group ? '@claude ' : ''}${CONTINUE_PROMPT}`, { channel: item.channel, urgent: true }).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
+    void client.api.session.submit(`${item.channel === 'room' && group ? '@claude ' : ''}${CONTINUE_PROMPT}`, { channel: item.channel, urgent: true, written: true }).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   // Claude Code isn't signed in (or its sign-in expired): Continue would fail the same way. Sign In
   // offers /login's choices; a Claude or Console account runs `claude auth login` in a shell you can
   // see (the worktree's own, else the Terminal's), and Claude goes on once it ends well.

@@ -72,7 +72,7 @@ function NoPlan({ channel, earlier, onRead }: { channel: string; earlier: readon
   const { act } = usePlanActions();
   return (
     <div className={c.none}>
-      <Empty icon="flag" title="No current plan" detail="A new plan starts from this conversation." action={<Button variant="primary" icon="plus" onClick={() => void act(() => client.api.session.submit(NEW_PLAN_ASK, { channel }))}>New Plan</Button>} />
+      <Empty icon="flag" title="No current plan" detail="A new plan starts from this conversation." action={<Button variant="primary" icon="plus" onClick={() => void act(() => client.api.session.submit(NEW_PLAN_ASK, { channel, written: true }))}>New Plan</Button>} />
       {earlier.length ? (
         <section className={c.earlier} aria-labelledby="earlier-plans">
           <h4 id="earlier-plans">Earlier Plans</h4>

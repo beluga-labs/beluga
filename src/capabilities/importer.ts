@@ -6,7 +6,7 @@ import { linesFrom } from './adapters/line-file.js';
 import { type TranscriptFile, transcriptFiles } from './adapters/transcript-files.js';
 import { type LineReader, type TranscriptEvent, type TranscriptPlace, readClaudeLine, readCodexLine } from './domain/transcript.js';
 import type { SkillBook } from './domain/skill-book.js';
-import { useOf, useOfSkill } from './domain/use.js';
+import { type CapabilityUse, useOf, useOfSkill } from './domain/use.js';
 import type { LoadLog } from './ports/load-log.js';
 import type { UseLog } from './ports/use-log.js';
 
@@ -30,6 +30,8 @@ export interface ImporterDeps {
   /** Codex's skills, by the files it opens. */
   readonly skills: SkillBook;
   readonly projectOf: (cwd: string) => string | undefined;
+  /** Your names. None known yet: it waits, as it couldn't tell your turns from a friend's. */
+  readonly you: () => readonly string[];
 }
 
 /** Saved at least this often within one long file, so a restart doesn't start it over. */
@@ -60,7 +62,7 @@ export class TranscriptImporter {
   /** Read what's new; while one is going, that one. Never throws. */
   run(): Promise<void> {
     this.going ??= this.importAll()
-      .then(() => void (this.done ||= !this.stopped))
+      .then((all) => void (this.done ||= all))
       .catch(() => undefined)
       .finally(() => (this.going = undefined));
     return this.going;
@@ -70,15 +72,20 @@ export class TranscriptImporter {
     this.stopped = true;
   }
 
-  private async importAll(): Promise<void> {
+  /** → whether it read them all. */
+  private async importAll(): Promise<boolean> {
+    if (!this.deps.you().length) return false;
     const sources = await this.sources();
     if (sources.some((s) => s.runtime === 'codex')) await this.deps.skills.refresh();
     this.state.keepOnly(new Set(sources.map((s) => s.name)));
     for (const source of sources) {
-      if (this.stopped) return;
+      if (this.stopped) return false;
       await this.importFile(source).catch(() => undefined);
     }
+    if (this.stopped) return false;
+    this.state.cleaning = false;
     this.save();
+    return true;
   }
 
   private async importFile(source: Source): Promise<void> {
@@ -88,11 +95,13 @@ export class TranscriptImporter {
     const plain = !source.file.endsWith('.zst');
     // Shorter than what was read: another file under the same name.
     const from = had && !(plain && st.size < had.next) ? had.next : 0;
-    let place: TranscriptPlace = from && had ? { ...(had.cwd ? { cwd: had.cwd } : {}), ...(had.turn ? { turn: had.turn } : {}), ...(had.items ? { items: true } : {}) } : {};
+    const { next: _next, size: _size, mtime: _mtime, ...was } = from && had ? had : { next: 0, size: 0, mtime: 0 };
+    const started = source.parent ? this.state.get(source.parent) : undefined;
+    let place: TranscriptPlace = { ...was, ...(source.parent ? { parent: source.parent, theirs: was.theirs ?? (!started || started.mixed === true), ...(started ? { theirPrompts: started.theirPrompts ?? [] } : {}) } : {}) };
     let next = from;
     let saved = from;
     const keep = (seen: Pick<FileState, 'size' | 'mtime'>): void => this.state.set(source.name, { next, ...seen, ...place });
-    const using = { servers: this.deps.servers(), home: os.homedir() };
+    const using = { servers: this.deps.servers(), home: os.homedir(), you: this.deps.you() };
     for await (const part of linesFrom(source.file, from)) {
       for (const line of part.lines) {
         const read = source.read(line, place, using);
@@ -114,17 +123,29 @@ export class TranscriptImporter {
 
   private keep(event: TranscriptEvent, runtime: Source['runtime'], place: TranscriptPlace): void {
     const { log } = this.deps;
-    if (event.type === 'loaded') return this.deps.loads.add(runtime, event.loaded);
+    const theirs = event.type !== 'end' && this.isTheirs(runtime, place);
+    const put = (use: CapabilityUse): void => {
+      if (!theirs) log.put(use);
+      else if (this.state.cleaning) log.leaveOut(use.call);
+    };
+    if (event.type === 'loaded') return theirs ? undefined : this.deps.loads.add(runtime, event.loaded);
     const project = place.cwd ? (this.deps.projectOf(place.cwd) ?? place.cwd) : undefined;
     const where = { runtime, run: '', ...(project ? { project } : {}) };
-    if (event.type === 'use') return void log.put(useOf(event.capability, event.call, event.at, where, event.end));
+    if (event.type === 'use') return put(useOf(event.capability, event.call, event.at, where, event.end));
     if (event.type === 'skill') {
       const name = (event.file ? this.deps.skills.nameOf(event.file) : undefined) ?? event.name;
       const use = name ? useOfSkill(name, event.turn, event.at, where) : undefined;
-      return void (use && log.put(use));
+      return use && put(use);
     }
     const open = log.get(event.call);
     if (open && !open.ended) log.put({ ...open, ms: Math.max(0, event.at - open.at), size: event.size, ...(event.failed ? { error: true as const } : {}), ended: true });
+  }
+
+  /** Codex's sub-agents don't say which turn started them: theirs, when any turn of that conversation may be. */
+  private isTheirs(runtime: Source['runtime'], place: TranscriptPlace): boolean {
+    if (place.theirs || runtime === 'claude' || place.parent === undefined) return place.theirs === true;
+    const started = this.state.ofThread(place.parent);
+    return !started || started.mixed === true;
   }
 
   /** The uses first: how far it read is true only once they're kept. */

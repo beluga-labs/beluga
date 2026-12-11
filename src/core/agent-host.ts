@@ -342,7 +342,7 @@ export class AgentHost {
   /** Always on an edit outside the shared folders: one requester, one folder (BLG-1244). */
   private readonly outsideGrants = new OutsideGrants();
   /** Requests you sent from a screen yourself (core/by-hand.ts): their runs use Claude in Chrome as usual. */
-  private readonly yourRequests = new Set<string>();
+  private readonly yourRequests = new Map<string, string | undefined>();
   /** "person:project" pairs you said Always to (this session). */
   private readonly alwaysProjects = new Set<string>();
   /** Claude in Chrome: the projects you said Always for, and your last answers (Settings › People & access). */
@@ -1326,9 +1326,13 @@ export class AgentHost {
     if (run) this.deps.capabilityUses?.()?.step(run, record);
   }
 
-  /** A message went into a run: what is used from here on was led by it (src/capabilities). */
+  /**
+   * A message went into a run: what is used from here on was led by it (src/capabilities). Its words
+   * only when you typed them on a screen: Beluga's own prompts, a task's result and another agent's
+   * message go out under your name too.
+   */
   private tellWords(run: UseRun | undefined, from: string, body: BodyOf<'agent_request'>): void {
-    if (run) this.deps.capabilityUses?.()?.said(run, this.ownWordsOf(from, body).ownWords);
+    if (run) this.deps.capabilityUses?.()?.said(run, this.ownWordsOf(from, body).ownWords === undefined ? undefined : this.yourRequests.get(body.requestId));
   }
 
   /**
@@ -1984,10 +1988,10 @@ export class AgentHost {
     return { text, tokens };
   }
 
-  /** A request you sent from a screen yourself (see Session.requestAgent). */
-  markYours(requestId: string): void {
-    this.yourRequests.add(requestId);
-    if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.values().next().value!);
+  /** A request you sent from a screen yourself (see Session.requestAgent), with the words you typed in it. */
+  markYours(requestId: string, typed?: string): void {
+    this.yourRequests.set(requestId, typed);
+    if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.keys().next().value!);
   }
 
   /**
@@ -2090,8 +2094,7 @@ export class AgentHost {
   /**
    * The words you typed yourself, for a run you asked for on this computer: not a friend's, not an
    * agent's, and without what Beluga adds to the prompt (worktree paths, task text, a carried
-   * conversation). Usage statistics read it, at level On (src/telemetry/observe.ts), and so does the
-   * capability search's comparison, on this computer only, while that experiment is on (src/capabilities).
+   * conversation). Usage statistics read it, at level On (src/telemetry/observe.ts).
    */
   private ownWordsOf(from: string, body: BodyOf<'agent_request'>): { ownWords?: string } {
     // A message an agent sent from another chat (BLG-149) isn't yours either.
