@@ -1,8 +1,8 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { plugins } from '../../core/claude-code/skills.js';
+import { readSkillFile, type SkillSource, staysIn } from '../../core/claude-code/skill-path.js';
+import { insideOf, plugins } from '../../core/claude-code/skills.js';
 import type { SkillSetup } from '../domain/setup.js';
-import { readSkillFile } from './skill-path.js';
 
 /**
  * Claude Code's skills and custom commands on this computer (yours, your projects', your plugins'),
@@ -15,21 +15,28 @@ const HEAD = 16_384;
 
 export async function claudeSkills(home: string, projects: ReadonlyArray<{ readonly name: string; readonly root: string }>): Promise<SkillSetup[]> {
   const found = await Promise.all([
-    ...projects.map((p) => skillsIn(path.join(p.root, '.claude'), { runtime: 'claude', from: 'project', where: p.name })),
+    ...projects.map((p) => skillsIn(path.join(p.root, '.claude'), { runtime: 'claude', from: 'project', where: p.name }, '', insideOf(p.root, home))),
     skillsIn(home, { runtime: 'claude', from: 'user' }),
-    ...(await plugins(home)).map((p) => skillsIn(p.dir, { runtime: 'claude', from: 'plugin', where: p.name }, `${p.name}:`)),
+    ...(await plugins(home)).map((p) => skillsIn(p.dir, { runtime: 'claude', from: 'plugin', where: p.name }, `${p.name}:`, p.dir)),
   ]);
   return found.flat();
 }
 
 type Place = Pick<SkillSetup, 'runtime' | 'from' | 'where'>;
 
-async function skillsIn(dir: string, place: Place, prefix = ''): Promise<SkillSetup[]> {
-  const skills = (await names(path.join(dir, 'skills'))).map((n) => ({ name: n, file: path.join(dir, 'skills', n, 'SKILL.md') }));
-  const commands = (await names(path.join(dir, 'commands'))).filter((n) => n.endsWith('.md')).map((n) => ({ name: n.slice(0, -'.md'.length), file: path.join(dir, 'commands', n) }));
+/** `inside`: the project's or the plugin's folder, which its links must not leave. Unset: your own. */
+async function skillsIn(dir: string, place: Place, prefix = '', inside?: string): Promise<SkillSetup[]> {
+  const entries = async (kind: SkillSource['kind']): Promise<Array<{ name: string; source: SkillSource }>> => {
+    const folder = path.join(dir, `${kind}s`);
+    if (inside !== undefined && !(await staysIn(inside, folder))) return [];
+    const from = inside === undefined ? {} : { from: { folder, inside } };
+    const found = await names(folder);
+    return kind === 'skill' ? found.map((n) => ({ name: n, source: { file: path.join(folder, n, 'SKILL.md'), kind, ...from } })) : found.filter((n) => n.endsWith('.md')).map((n) => ({ name: n.slice(0, -'.md'.length), source: { file: path.join(folder, n), kind, ...from } }));
+  };
   const read = await Promise.all(
-    [...skills, ...commands].map(async ({ name, file }): Promise<SkillSetup[]> => {
-      const text = (await readSkillFile(file))?.text;
+    [...(await entries('skill')), ...(await entries('command'))].map(async ({ name, source }): Promise<SkillSetup[]> => {
+      const { file } = source;
+      const text = (await readSkillFile(source))?.text;
       if (text === undefined) return [];
       const head = headOf(text.slice(0, HEAD));
       const st = await stat(file).catch(() => undefined);
@@ -37,7 +44,7 @@ async function skillsIn(dir: string, place: Place, prefix = ''): Promise<SkillSe
       const line = `- ${shown}: \n`;
       // `birthtime` is 0 where the disk doesn't keep it.
       const added = st && (st.birthtimeMs || st.mtimeMs);
-      return [{ ...place, name: shown, file, description: [head.words.description, head.words.whenToUse].filter(Boolean).join(' '), ...(head.hidden || head.hooks ? { manual: true as const } : {}), chars: head.hidden ? 0 : line.length + Math.min(DESCRIPTION_MAX, head.description + (head.whenToUse && head.whenToUse + 1)), ...(added ? { added } : {}) }];
+      return [{ ...place, name: shown, file, source, description: [head.words.description, head.words.whenToUse].filter(Boolean).join(' '), ...(head.hidden || head.hooks ? { manual: true as const } : {}), chars: head.hidden ? 0 : line.length + Math.min(DESCRIPTION_MAX, head.description + (head.whenToUse && head.whenToUse + 1)), ...(added ? { added } : {}) }];
     }),
   );
   return read.flat();

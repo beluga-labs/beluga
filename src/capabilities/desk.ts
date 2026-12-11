@@ -4,9 +4,9 @@ import { z } from 'zod';
 import type { ToolDef, ToolSuite } from '../agent/tool-kit.js';
 import type { CapabilityDesk, JudgedCall, StandsIn } from '../agent/types.js';
 import { argumentsOf, CALL_TOOL, FIND_TOOL, isSearchTool, READ_SKILL_TOOL, realCall, SEARCH_SUITE, type ToolCall } from '../shared/capability-calls.js';
+import { readSkillFile } from '../core/claude-code/skill-path.js';
 import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
 import { headOf } from './adapters/skill-files.js';
-import { readSkillFile } from './adapters/skill-path.js';
 import type { CatalogEntry, RunCatalog } from './catalog.js';
 import { skillText } from './domain/skill-text.js';
 import { alwaysVisible } from './domain/visible.js';
@@ -92,8 +92,8 @@ export class Desk implements CapabilityDesk {
   async readSkill(name: string, args = ''): Promise<CallToolResult> {
     const entry = this.deps.catalog.skill(name);
     if (!entry?.file) return failed(NO_SUCH_SKILL);
-    const read = await readSkillFile(entry.file);
-    if (!read) return failed('The skill’s file can’t be read, or it leads out of the skill’s own folder.');
+    const read = await readSkillFile(entry.source ?? { file: entry.file, kind: 'skill' });
+    if (!read) return failed('The skill’s file can’t be read, or it leads out of the skill’s own folder, its project or its plugin.');
     const { file, text: raw } = read;
     const head = headOf(raw);
     // Codex doesn't say these of its skills: only the file does.

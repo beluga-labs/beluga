@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { StandsIn } from '../agent/types.js';
 import { type ToolSuite, toolName } from '../agent/tool-kit.js';
+import type { SkillSource } from '../core/claude-code/skill-path.js';
 import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
 import { toolVisibility } from '../mcp-apps/domain/ui-meta.js';
 import type { ConnectionState, ServerConnections } from './connections.js';
@@ -30,6 +31,7 @@ export interface CatalogEntry {
   readonly annotations?: ServerTool['annotations'];
   /** A skill's SKILL.md. */
   readonly file?: string;
+  readonly source?: SkillSource;
 }
 
 /** A server of the catalog, with what it says about itself: shown with a search's results, as it's no longer in the context. */
@@ -303,7 +305,7 @@ function prefixesOf(list: readonly CatalogServer[], runtime: string | undefined)
 
 const fullName = (server: string, tool: string): string => toolName(normalizeServer(server), normalizeServer(tool));
 
-const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, description: s.description ?? '', ...(s.file ? { file: s.file } : {}) });
+const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, description: s.description ?? '', ...(s.file ? { file: s.file } : {}), ...(s.source ? { source: s.source } : {}) });
 
 function belugaEntry(server: string, t: ToolSuite['tools'][number]): CatalogEntry {
   const { $schema: _schema, ...inputSchema } = z.toJSONSchema(z.object(t.inputSchema), { io: 'input', unrepresentable: 'any' });

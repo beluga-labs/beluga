@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Options, SdkPluginConfig } from '@anthropic-ai/claude-agent-sdk';
+import { staysIn } from '../../../core/claude-code/skill-path.js';
 import { fillArguments, findSkill } from '../../../core/claude-code/skills.js';
 
 /**
@@ -98,7 +99,10 @@ export async function skillPlugins(cwd: string, home: string, root: string): Pro
   const project = path.resolve(cwd, '.claude');
   // Your own folder as the project (a run in ~): it already loads as your user settings.
   if (path.resolve(home) === project) return [];
-  const dir = shadowPlugin(project, 'project', (entry) => FROM_CLAUDE_DIR.has(entry), root);
+  // A link of the project's that leads out of it brings nothing (core/claude-code/skill-path.ts).
+  const kept = new Set<string>();
+  for (const entry of FROM_CLAUDE_DIR) if (await staysIn(cwd, path.join(project, entry))) kept.add(entry);
+  const dir = shadowPlugin(project, 'project', (entry) => kept.has(entry), root);
   return dir ? [{ type: 'local' as const, path: dir, skipMcpDiscovery: true }] : [];
 }
 

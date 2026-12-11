@@ -1,4 +1,5 @@
 import type { ContextEstimate, SkillFrom } from '../../shared/capabilities.js';
+import type { SkillSource } from '../../core/claude-code/skill-path.js';
 import type { McpServerRow } from '../../shared/mcp.js';
 import { normalizeServer } from '../../mcp-apps/domain/tool-name.js';
 
@@ -28,6 +29,8 @@ export interface SkillSetup {
   readonly where?: string;
   /** Its SKILL.md (Codex's: links followed). Kept in memory, never in the files of uses. */
   readonly file?: string;
+  /** How to read that file: as it's set up, and how far its links may lead. */
+  readonly source?: SkillSource;
   /** Turned off: its agent gets nothing about it. */
   readonly off?: true;
   /** All it says about itself, uncut. */

@@ -1,8 +1,9 @@
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { readSkillFile, skillFile, type SkillSource, staysIn } from '../../core/claude-code/skill-path.js';
+import { isUnder } from '../../shared/path-inside.js';
 import { type SkillSetup, codexSkillChars } from '../domain/setup.js';
 import { headOf } from './skill-files.js';
-import { readSkillFile, skillFile } from './skill-path.js';
 
 /**
  * Codex's skills from the folders it reads them from, for a Codex that can't list them itself:
@@ -19,7 +20,8 @@ export interface CodexPlaces {
   readonly adminDir: string;
 }
 
-type Source = Pick<SkillSetup, 'from' | 'where'> & { readonly dir: string };
+/** `inside`: the project's or the plugin's folder, which its links must not leave. Unset: yours, or your administrator's. */
+type Source = Pick<SkillSetup, 'from' | 'where'> & { readonly dir: string; readonly inside?: string };
 
 /** Folders within a skills folder: Codex looks this deep. */
 const DEPTH = 5;
@@ -27,7 +29,27 @@ const HEAD = 16_384;
 
 /** Codex's own list; when it can't say it, what its folders hold. Never rejects. */
 export async function codexSkills(list: (() => Promise<readonly SkillSetup[]>) | undefined, places: CodexPlaces): Promise<readonly SkillSetup[]> {
-  return (await list?.().catch(() => undefined)) ?? codexSkillsOnDisk(places);
+  const listed = await list?.().catch(() => undefined);
+  return listed ? keptIn(listed, places) : codexSkillsOnDisk(places);
+}
+
+/** Codex follows every link, and says only where each led: a project's or a plugin's skill is kept when its own folders lead there too. */
+async function keptIn(listed: readonly SkillSetup[], places: CodexPlaces): Promise<SkillSetup[]> {
+  if (!listed.some((s) => s.from === 'project' || s.from === 'plugin')) return [...listed];
+  const config = await readFile(path.join(places.codexHome, 'config.toml'), 'utf8').catch(() => '');
+  const sources = [...(await Promise.all(places.projects.map(projectSources))).flat(), ...(await pluginSources(places.codexHome, config))];
+  const found = new Map((await Promise.all(sources.map((s) => skillFiles(s)))).flat().map((f) => [f.file, f.source]));
+  const roots = await Promise.all([...new Set(sources.flatMap((s) => s.inside ?? [])), path.join(places.codexHome, 'plugins')].map(async (inside) => ({ inside, real: await realpath(inside).catch(() => inside) })));
+  const kept = await Promise.all(
+    listed.map(async (s): Promise<SkillSetup[]> => {
+      if ((s.from !== 'project' && s.from !== 'plugin') || !s.file) return [s];
+      const inside = roots.find((r) => isUnder(r.real, s.file!))?.inside;
+      // In a folder of the project that Beluga doesn't look in itself: it led nowhere else.
+      const source = found.get(s.file) ?? (inside === undefined ? undefined : { file: s.file, kind: 'skill' as const, from: { folder: path.dirname(path.dirname(s.file)), inside } });
+      return source && (await skillFile(source)) === s.file ? [{ ...s, source }] : [];
+    }),
+  );
+  return kept.flat();
 }
 
 export async function codexSkillsOnDisk(places: CodexPlaces): Promise<SkillSetup[]> {
@@ -43,31 +65,34 @@ export async function codexSkillsOnDisk(places: CodexPlaces): Promise<SkillSetup
   ];
   const found = new Map<string, SkillSetup>();
   for (const source of sources) {
-    for (const file of await skillFiles(source.dir)) {
+    for (const { file, source: own } of await skillFiles(source)) {
       if (found.has(file)) continue;
-      const text = (await readSkillFile(file))?.text;
+      const text = (await readSkillFile(own))?.text;
       if (text === undefined) continue;
       const head = headOf(text.slice(0, HEAD));
-      const own = head.name || path.basename(path.dirname(file));
-      const name = source.from === 'plugin' ? `${source.where}:${own}` : own;
+      const title = head.name || path.basename(path.dirname(file));
+      const name = source.from === 'plugin' ? `${source.where}:${title}` : title;
       const isOff = off.files.has(file) || off.names.has(name);
       const st = await stat(file).catch(() => undefined);
       const added = st && (st.birthtimeMs || st.mtimeMs);
-      found.set(file, { runtime: 'codex', name, from: source.from, ...(source.where ? { where: source.where } : {}), file, description: head.words.description, ...(isOff ? { off: true as const } : {}), chars: isOff ? 0 : codexSkillChars(name, head.description, file), ...(added ? { added } : {}) });
+      found.set(file, { runtime: 'codex', name, from: source.from, ...(source.where ? { where: source.where } : {}), file, source: own, description: head.words.description, ...(isOff ? { off: true as const } : {}), chars: isOff ? 0 : codexSkillChars(name, head.description, file), ...(added ? { added } : {}) });
     }
   }
   return [...found.values()];
 }
 
 /** Every SKILL.md under a folder, links to folders followed, by its real path. A SKILL.md that is a link itself is none, as in Codex. */
-async function skillFiles(dir: string, depth = DEPTH): Promise<string[]> {
-  const own = await skillFile(path.join(dir, 'SKILL.md'));
-  if (own) return [own];
+async function skillFiles({ dir: folder, inside }: Pick<Source, 'dir' | 'inside'>, dir = folder, depth = DEPTH): Promise<Array<{ readonly file: string; readonly source: SkillSource }>> {
+  const source: SkillSource = { file: path.join(dir, 'SKILL.md'), kind: 'skill', ...(inside === undefined ? {} : { from: { folder, inside } }) };
+  const file = await skillFile(source);
+  if (file) return [{ file, source }];
+  // A folder of skills that leads out isn't looked into.
+  if (inside !== undefined && !(await staysIn(inside, dir))) return [];
   if (!depth) return [];
   const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort();
   const folders: string[] = [];
   for (const name of names) if ((await stat(path.join(dir, name)).catch(() => undefined))?.isDirectory()) folders.push(path.join(dir, name));
-  return (await Promise.all(folders.map((f) => skillFiles(f, depth - 1)))).flat();
+  return (await Promise.all(folders.map((f) => skillFiles({ dir: folder, ...(inside === undefined ? {} : { inside }) }, f, depth - 1)))).flat();
 }
 
 /** `.agents/skills` in a project's folder and each one above it, up to its repository's root; only its own outside a repository. */
@@ -81,7 +106,7 @@ async function projectSources(project: { readonly name: string; readonly root: s
       break;
     }
   }
-  return dirs.map((dir) => ({ dir: path.join(dir, '.agents', 'skills'), from: 'project', where: dir === path.resolve(project.root) ? project.name : path.basename(dir) }));
+  return dirs.map((dir) => ({ dir: path.join(dir, '.agents', 'skills'), inside: dir, from: 'project', where: dir === path.resolve(project.root) ? project.name : path.basename(dir) }));
 }
 
 /** Your installed plugins' skills: `plugins/cache/<marketplace>/<plugin>/<version>/skills`, for the ones turned on. */
@@ -96,7 +121,7 @@ async function pluginSources(codexHome: string, config: string): Promise<Source[
       // One installed for your account has no table in config.toml.
       if (!(on.get(`${plugin}@${market}`) ?? entries.includes('.codex-remote-plugin-install.json'))) continue;
       const version = entries.filter((n) => !n.startsWith('.')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
-      if (version) out.push({ dir: path.join(dir, version, 'skills'), from: 'plugin', where: plugin });
+      if (version) out.push({ dir: path.join(dir, version, 'skills'), inside: path.join(dir, version), from: 'plugin', where: plugin });
     }
   }
   return out;

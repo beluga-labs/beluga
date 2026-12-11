@@ -1,8 +1,9 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { skillText } from '../../../capabilities/domain/skill-text.js';
 import { codexHome } from '../../../core/claude-code/launch.js';
+import { skillFile } from '../../../core/claude-code/skill-path.js';
 import { fillArguments, findSkill } from '../../../core/claude-code/skills.js';
 import { CLAUDE_BUILT_INS, notOnCodex } from '../../../shared/skills.js';
 
@@ -47,8 +48,10 @@ export async function mapSlash(prompt: string, cwd: string, home: string, own: C
   const notes = notesOn(name, found.fields);
   if (found.kind === 'command') return { prompt: fillArguments(found.body, args, found.source === 'plugin' ? found.dir : undefined), notes };
   // Codex drops a skill whose file it doesn't know, without a word: one that only Claude Code has goes in as its text.
-  const file = await real(found.file);
-  const { text, folder } = skillText(await readFile(file, 'utf8'), file, args);
+  const now = await found.whole();
+  if (!now) return { prompt, notes: [] };
+  const file = await real(now.file);
+  const { text, folder } = skillText(now.text, file, args);
   return { prompt: `${ask}\n\nIts folder: ${folder}\nIts instructions:\n\n${text}`, read: { name, path: file }, notes };
 }
 
@@ -61,8 +64,9 @@ export interface CodexFolders {
 /** The real path of a skill in one of Codex's folders, which is how Codex knows it. */
 async function ownSkill(name: string, cwd: string, { codexHome, userHome }: CodexFolders): Promise<string | undefined> {
   if (name.includes(':') || name.includes('..')) return undefined;
-  for (const dir of [path.join(cwd, '.agents', 'skills'), path.join(codexHome, 'skills'), path.join(userHome, '.agents', 'skills'), path.join(codexHome, 'skills', '.system')]) {
-    const file = await realpath(path.join(dir, name, 'SKILL.md')).catch(() => undefined);
+  const project = path.join(cwd, '.agents', 'skills');
+  for (const dir of [project, path.join(codexHome, 'skills'), path.join(userHome, '.agents', 'skills'), path.join(codexHome, 'skills', '.system')]) {
+    const file = await skillFile({ file: path.join(dir, name, 'SKILL.md'), kind: 'skill', ...(dir === project && path.resolve(cwd) !== path.resolve(userHome) ? { from: { folder: dir, inside: cwd } } : {}) });
     if (file) return file;
   }
   return undefined;
