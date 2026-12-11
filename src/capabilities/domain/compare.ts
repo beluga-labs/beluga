@@ -81,7 +81,7 @@ function leftOut(asks: readonly Ask[], resultOf: (id: string) => AskResult | und
     const done = resultOf(ask.id)?.compared ?? [];
     for (const c of ask.calls) {
       if (done.includes(c.call)) continue;
-      const server = c.capability.startsWith('skill:') ? 'skill' : c.capability.replace(/^\w+:/, '').replace(/\/.*$/, '');
+      const server = c.capability.startsWith('skill:') ? 'skill' : c.capability.replace(/^\w+:/, '').replace(/[/#].*$/, '');
       calls.set(server, (calls.get(server) ?? 0) + 1);
     }
   }

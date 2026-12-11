@@ -4,6 +4,7 @@ import { setImmediate as breathe } from 'node:timers/promises';
 import { type FileState, ImportState } from './adapters/import-state.js';
 import { linesFrom } from './adapters/line-file.js';
 import { type TranscriptFile, transcriptFiles } from './adapters/transcript-files.js';
+import { CLAUDE_KEEPS_DAYS } from './adapters/claude-keeps.js';
 import { type LineReader, type TranscriptEvent, type TranscriptPlace, readClaudeLine, readCodexLine } from './domain/transcript.js';
 import type { SkillBook } from './domain/skill-book.js';
 import { type CapabilityUse, useOf, useOfSkill } from './domain/use.js';
@@ -32,7 +33,14 @@ export interface ImporterDeps {
   readonly projectOf: (cwd: string) => string | undefined;
   /** Your names. None known yet: it waits, as it couldn't tell your turns from a friend's. */
   readonly you: () => readonly string[];
+  /** How many days Claude Code keeps a conversation (its own default when unset). */
+  readonly claudeKeepsDays?: () => number;
+  readonly now?: () => number;
 }
+
+const DAY = 86_400_000;
+/** How far apart the live record and the transcript may put one call. */
+const SAME_CALL_MS = 60_000;
 
 /** Saved at least this often within one long file, so a restart doesn't start it over. */
 const SAVE_EVERY_BYTES = 64 * 1024 * 1024;
@@ -57,6 +65,11 @@ export class TranscriptImporter {
   /** The first import is still going (the report says its numbers are not all there yet). */
   get importing(): boolean {
     return !this.done;
+  }
+
+  /** Since when the record has all that this agent used (undefined: its conversations aren't read yet). */
+  coversFrom(runtime: string): number | undefined {
+    return this.state.coversFrom(runtime);
   }
 
   /** Read what's new; while one is going, that one. Never throws. */
@@ -84,8 +97,19 @@ export class TranscriptImporter {
     }
     if (this.stopped) return false;
     this.state.cleaning = false;
+    this.cover(sources);
     this.save();
     return true;
+  }
+
+  private cover(sources: readonly Source[]): void {
+    const now = (this.deps.now ?? Date.now)();
+    for (const runtime of ['claude', 'codex'] as const) {
+      const first = sources.reduce((at, s) => (s.runtime === runtime ? Math.min(at, this.state.get(s.name)?.first ?? at) : at), now);
+      // Codex keeps its conversations.
+      const reach = runtime === 'claude' ? now - (this.deps.claudeKeepsDays?.() ?? CLAUDE_KEEPS_DAYS) * DAY : 0;
+      this.state.cover(runtime, { first, reach, now });
+    }
   }
 
   private async importFile(source: Source): Promise<void> {
@@ -95,15 +119,17 @@ export class TranscriptImporter {
     const plain = !source.file.endsWith('.zst');
     // Shorter than what was read: another file under the same name.
     const from = had && !(plain && st.size < had.next) ? had.next : 0;
-    const { next: _next, size: _size, mtime: _mtime, ...was } = from && had ? had : { next: 0, size: 0, mtime: 0 };
+    const { next: _next, size: _size, mtime: _mtime, first: began, ...was } = from && had ? had : { next: 0, size: 0, mtime: 0 };
     const started = source.parent ? this.state.get(source.parent) : undefined;
     let place: TranscriptPlace = { ...was, ...(source.parent ? { parent: source.parent, theirs: was.theirs ?? (!started || started.mixed === true), ...(started ? { theirPrompts: started.theirPrompts ?? [] } : {}) } : {}) };
     let next = from;
     let saved = from;
-    const keep = (seen: Pick<FileState, 'size' | 'mtime'>): void => this.state.set(source.name, { next, ...seen, ...place });
+    let first = began;
+    const keep = (seen: Pick<FileState, 'size' | 'mtime'>): void => this.state.set(source.name, { next, ...seen, ...(first !== undefined ? { first } : {}), ...place });
     const using = { servers: this.deps.servers(), home: os.homedir(), you: this.deps.you() };
     for await (const part of linesFrom(source.file, from)) {
       for (const line of part.lines) {
+        first ??= timeOf(line);
         const read = source.read(line, place, using);
         place = read.place;
         for (const event of read.events) this.keep(event, source.runtime, place);
@@ -131,7 +157,12 @@ export class TranscriptImporter {
     if (event.type === 'loaded') return theirs ? undefined : this.deps.loads.add(runtime, event.loaded);
     const project = place.cwd ? (this.deps.projectOf(place.cwd) ?? place.cwd) : undefined;
     const where = { runtime, run: '', ...(project ? { project } : {}) };
-    if (event.type === 'use') return put(useOf(event.capability, event.call, event.at, where, event.end));
+    if (event.type === 'use') {
+      // Claude Code sent elsewhere by your own settings: the live record has the call already, as Claude's.
+      const live = event.local === undefined ? undefined : log.get(event.local);
+      if (live?.capability === event.capability.id && Math.abs(live.at - event.at) < SAME_CALL_MS) return;
+      return put(useOf(event.capability, event.call, event.at, event.local === undefined ? where : { ...where, runtime: 'local' }, event.end));
+    }
     if (event.type === 'skill') {
       const name = (event.file ? this.deps.skills.nameOf(event.file) : undefined) ?? event.name;
       const use = name ? useOfSkill(name, event.turn, event.at, where) : undefined;
@@ -159,4 +190,10 @@ export class TranscriptImporter {
     const files = await transcriptFiles(this.deps.claudeHome, this.deps.codexHome);
     return files.map((f) => ({ ...f, read: f.runtime === 'claude' ? readClaudeLine : readCodexLine }));
   }
+}
+
+/** When a line was written. */
+function timeOf(line: string): number | undefined {
+  const at = Date.parse(/"timestamp":\s*"([^"]+)"/.exec(line)?.[1] ?? '');
+  return Number.isNaN(at) ? undefined : at;
 }

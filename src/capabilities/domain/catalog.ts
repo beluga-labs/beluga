@@ -58,7 +58,7 @@ export function mergeServers(servers: readonly McpServer[], accountsAt: (url: st
 /** Skills as an agent may be offered them: each once, without the ones turned off or only yours to start. The project's come first, then yours. */
 export function mergeSkills(skills: readonly SkillSetup[]): SkillSetup[] {
   const rank = { project: 0, user: 1, plugin: 2, admin: 3, system: 4 } as const;
-  const same = (a: SkillSetup) => (b: SkillSetup): boolean => (a.file !== undefined && a.file === b.file) || fold(a.name) === fold(b.name);
+  const same = (a: SkillSetup) => (b: SkillSetup): boolean => (a.file !== undefined && a.file === b.file) || namesOf(a).some((n) => namesOf(b).includes(n));
   // Codex doesn't say that a skill is only yours to start: Claude's copy of it does.
   const manual = skills.filter((s) => s.manual);
   const offered = skills.filter((s) => !s.off && !manual.some(same(s))).sort((a, b) => rank[a.from] - rank[b.from]);
@@ -66,6 +66,9 @@ export function mergeSkills(skills: readonly SkillSetup[]): SkillSetup[] {
   for (const skill of offered) if (!out.some(same(skill))) out.push(skill);
   return out;
 }
+
+/** A skill's name, and the other one its agent takes for it. */
+const namesOf = (s: Pick<SkillSetup, 'name' | 'also'>): string[] => [s.name, ...(s.also ? [s.also] : [])].map(fold);
 
 /** The copies of one server as one: on when any is, and without a tool that any copy in use excludes. */
 function together(copies: readonly McpServer[]): McpServer {

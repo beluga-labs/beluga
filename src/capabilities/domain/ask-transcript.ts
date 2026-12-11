@@ -1,6 +1,7 @@
 import type { AskEvent } from './ask.js';
 import { askerOf, wordsOf } from './asker.js';
 import { capabilityOf, toolCapability } from './capability.js';
+import { localCall, onLocalModel } from './transcript.js';
 
 /**
  * What a line of a past conversation says about asks: Claude Code's transcripts and Codex's rollouts.
@@ -48,8 +49,8 @@ export const readClaudeAsks: AskLineReader = (line, servers) => {
       const input = record(b.input);
       const words = name === 'ToolSearch' ? text(input?.query) : undefined;
       if (words && !BY_NAME.test(words)) events.push({ type: 'search', call, at, words });
-      const capability = capabilityOf(name, input, servers)?.id;
-      if (capability) events.push({ type: 'use', call, capability });
+      const used = capabilityOf(name, input, servers);
+      if (used) events.push({ type: 'use', call: onLocalModel(d) ? localCall(at, call, used) : call, capability: used.id });
     }
   } else if (d.type === 'user') {
     for (const b of blocks) {

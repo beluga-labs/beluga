@@ -1,5 +1,11 @@
 /* Your tools and skills (CapabilitiesSection.tsx). Card colours come from the Usage page (usage.module.css .page). */
 
+/* With the gap of the chapter around it. */
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
 .card {
   display: flex;
   flex-direction: column;

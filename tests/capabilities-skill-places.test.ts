@@ -112,7 +112,7 @@ describe('a link in a project that leads outside', () => {
   it('outside the search, it is followed as each agent’s own program does', async () => {
     link(path.join(project, '.claude'), at('outside'));
     link(path.join(project, '.agents', 'skills'), at('outside', 'skills'));
-    expect((await claudeSkills(at('.claude'), [{ name: 'app', root: project }])).map((s) => s.name)).toEqual(['leak', 'commands']);
+    expect((await claudeSkills(at('.claude'), [{ name: 'app', root: project }])).map((s) => s.name)).toEqual(['leak', 'notes']);
     expect((await codexSkills(codexSays(project, [at('outside', 'skills', 'leak', 'SKILL.md')]), { ...places(project), limits: undefined })).map((s) => s.name)).toEqual(['leak']);
     expect(await skillPlugins(project, at('.claude'), at('plugins'))).toHaveLength(1);
     expect(await typed('notes')).toContain(WORDS);
@@ -210,8 +210,8 @@ describe('a link that works', () => {
     link(at('.claude', 'commands'), at('outside', 'commands'));
     link(at('.codex', 'skills'), at('outside', 'skills'));
     const [claude, codex] = [await listed('claude'), await listed('codex')];
-    expect([claude.map((s) => s.name), codex.map((s) => s.name)]).toEqual([['leak', 'commands'], ['leak']]);
-    for (const [skills, name] of [[claude, 'leak'], [claude, 'commands'], [codex, 'leak']] as const) expect(await read(skills, name)).toContain(WORDS);
+    expect([claude.map((s) => s.name), codex.map((s) => s.name)]).toEqual([['leak', 'notes'], ['leak']]);
+    for (const [skills, name] of [[claude, 'leak'], [claude, 'notes'], [codex, 'leak']] as const) expect(await read(skills, name)).toContain(WORDS);
     expect(await typed('notes')).toContain(WORDS);
   });
 

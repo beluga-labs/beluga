@@ -5,7 +5,7 @@ import type { SkillSource } from '../core/claude-code/skill-path.js';
 import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
 import { toolVisibility } from '../mcp-apps/domain/ui-meta.js';
 import type { ConnectionState, ServerConnections } from './connections.js';
-import { fold } from './domain/capability.js';
+import { fold, serverKey } from './domain/capability.js';
 import { type CatalogServer, type KnownAccount, mergeServers, mergeSkills, type ServerSource } from './domain/catalog.js';
 import { isOwnRun, type RunFor } from './domain/own-run.js';
 import { codexAsks, NO_RULES, type PermissionRules, type Rule, ruleOnSkill, ruleOnTool } from './domain/owner-rules.js';
@@ -24,6 +24,8 @@ export interface CatalogEntry {
   readonly id: string;
   readonly kind: 'mcp' | 'skill' | 'beluga';
   readonly name: string;
+  /** A skill's other name, where its SKILL.md gives itself one. */
+  readonly also?: string;
   readonly description: string;
   /** The server's name in the catalog. */
   readonly server?: string;
@@ -179,13 +181,14 @@ export class RunCatalog {
 
   skill(name: string): CatalogEntry | undefined {
     const bare = fold(name.trim().replace(/^\/+/, ''));
-    return this.own.find((e) => e.kind === 'skill' && fold(e.name) === bare);
+    const named = (of: (e: CatalogEntry) => string | undefined): CatalogEntry | undefined => this.own.find((e) => e.kind === 'skill' && fold(of(e) ?? '') === bare);
+    return bare ? (named((e) => e.name) ?? named((e) => e.also)) : undefined;
   }
 
   /** What the owner's settings say of a tool or a skill: the strictest of Claude Code's rules and Codex's. */
   ruleOn(entry: CatalogEntry): Rule | undefined {
     const { rules, runtime } = this.terms;
-    if (entry.kind === 'skill') return ruleOnSkill(rules, entry.name);
+    if (entry.kind === 'skill') return ruleOnSkill(rules, entry.name, entry.also);
     if (entry.kind === 'beluga') {
       const rule = ruleOnTool(rules, entry.server!, entry.name);
       // What Beluga's own tools ask is never settled by a yes in another program's settings.
@@ -248,8 +251,8 @@ export class RunCatalog {
   /** The entries a used capability stands for (domain/capability.ts): the agent's name for a server may not be the catalog's, and each account is an entry of its own. */
   idsOf(capability: string): string[] {
     const [, server, tool] = /^mcp:([^/]+)\/(.+)$/.exec(capability) ?? [];
-    if (!server) return this.own.some((e) => e.id === capability) ? [capability] : [];
-    const named = (s: CatalogServer): boolean => fold(s.name) === server || s.sources.some((from) => fold(from.name) === server);
+    if (!server) return this.own.filter((e) => e.id === capability || (e.also !== undefined && `skill:${fold(e.also)}` === capability)).map((e) => e.id);
+    const named = (s: CatalogServer): boolean => fold(s.name) === server || s.sources.some((from) => serverKey(from.name) === server);
     return this.tools().flatMap((t) => (fold(t.entry.name) === tool && named(t.from) ? [t.entry.id] : []));
   }
 
@@ -327,7 +330,7 @@ const baseOf = (s: CatalogServer): string => fold(s.name).replace(/^_+|_+$/g, ''
 
 const fullName = (server: string, tool: string): string => toolName(normalizeServer(server), normalizeServer(tool));
 
-const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, description: s.description ?? '', ...(s.file ? { file: s.file } : {}), ...(s.source ? { source: s.source } : {}) });
+const skillEntry = (s: SkillSetup): CatalogEntry => ({ id: `skill:${fold(s.name)}`, kind: 'skill', name: s.name, ...(s.also ? { also: s.also } : {}), description: s.description ?? '', ...(s.file ? { file: s.file } : {}), ...(s.source ? { source: s.source } : {}) });
 
 function belugaEntry(server: string, t: ToolSuite['tools'][number]): CatalogEntry {
   const { $schema: _schema, ...inputSchema } = z.toJSONSchema(z.object(t.inputSchema), { io: 'input', unrepresentable: 'any' });

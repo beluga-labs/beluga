@@ -20,6 +20,8 @@ export interface ReporterDeps {
   readonly loads: LoadLog;
   readonly agents: readonly AgentSource[];
   readonly importing?: () => boolean;
+  /** Since when the record has all that an agent used; undefined: not known yet. Unset: always had. */
+  readonly coversFrom?: (runtime: string) => number | undefined;
   readonly now?: () => number;
 }
 
@@ -47,7 +49,7 @@ export class CapabilityReporter {
       uses: log.all(),
       importing: this.deps.importing?.() ?? false,
       checking: Boolean(this.asking),
-      agents: agents.map((a): AgentSetup => ({ runtime: a.runtime, loading: a.loading(), skills: [], ...this.asked.get(a.runtime), loadedServers: loads.servers(a.runtime), loadedSkills: loads.skills(a.runtime) })),
+      agents: agents.map((a): AgentSetup => ({ runtime: a.runtime, loading: a.loading(), skills: [], from: this.countsFrom(a.runtime, now), ...this.asked.get(a.runtime), loadedServers: loads.servers(a.runtime), loadedSkills: loads.skills(a.runtime) })),
     });
   }
 
@@ -68,8 +70,16 @@ export class CapabilityReporter {
     if (!servers) return;
     // Seen: from now on it's known since when each one is here.
     const now = this.now();
-    this.deps.loads.add(agent.runtime, { at: Math.min(now, agent.settledAt?.() ?? now), servers: servers.map((s) => ({ name: s.row.name })), skills: [] });
+    const settled = Math.min(now, agent.settledAt?.() ?? now);
+    // Its settings say nothing of a server that a plugin or a project brings.
+    for (const s of servers) this.deps.loads.add(agent.runtime, { at: s.row.from === 'user' ? settled : now, servers: [{ name: s.row.name }], skills: [] });
     this.deps.loads.flush();
+  }
+
+  /** Older uses were dropped for size, or were in conversations gone before they were read. */
+  private countsFrom(runtime: string, now: number): number {
+    const { log, coversFrom } = this.deps;
+    return Math.max(log.from, coversFrom ? (coversFrom(runtime) ?? now) : 0);
   }
 
   private now(): number {

@@ -37,13 +37,13 @@ const claudeFile = (): string => at('claude', 'projects', '-work-app', 's1.jsonl
 const codexFile = (): string => at('codex', 'sessions', '2026', '12', '01', 'rollout-2026-12-01T10-00-00-th.jsonl');
 
 /** Beluga after a start: the record and the importer, from the files it kept. */
-const start = (you: readonly string[] = ['rob']) => {
+const start = (you: readonly string[] = ['rob'], now = T0 + 86_400_000) => {
   const log = new UseFile({ file: at('beluga', 'uses.jsonl') });
   const projectOf = (cwd: string) => (cwd.startsWith('/work/app') ? '/work/app' : undefined);
   const skills = new SkillBook({ realOf: () => undefined, projectOf, scan: async () => [] });
   const deps = { log, servers: () => ['context7'], skills, projectOf };
   const loads = new LoadFile(at('beluga', 'loads.json'));
-  const importer = new TranscriptImporter({ ...deps, loads, claudeHome: at('claude'), codexHome: at('codex'), stateFile: at('beluga', 'import.json'), you: () => you });
+  const importer = new TranscriptImporter({ ...deps, loads, claudeHome: at('claude'), codexHome: at('codex'), stateFile: at('beluga', 'import.json'), you: () => you, now: () => now });
   const counts = (): Record<string, number> => {
     const out: Record<string, number> = {};
     for (const u of log.all()) out[`${u.runtime} ${u.capability}`] = (out[`${u.runtime} ${u.capability}`] ?? 0) + 1;
@@ -109,6 +109,70 @@ describe('importing past conversations', () => {
     const afresh = start();
     await afresh.importer.run();
     expect(afresh.counts()).toEqual(expected);
+  });
+
+  it('counts a server’s resource that was read and a prompt of it that was typed', async () => {
+    const attached = { type: 'attachment', cwd: '/work/app', timestamp: ts(5), attachment: { type: 'mcp_resource', server: 'docs', uri: SECRET } };
+    put(claudeFile(), lines(call('toolu_1', 'ReadMcpResourceTool', 1, { server: 'docs', uri: SECRET }), result('toolu_1', 2), typed('<command-message>mcp__docs__sum_up</command-message>\n<command-name>/mcp__docs__sum_up</command-name>\n<command-args>hunter2</command-args>', 3), attached));
+    put(
+      codexFile(),
+      lines(
+        meta,
+        turn,
+        item(1, { type: 'function_call', name: 'read_mcp_resource', arguments: JSON.stringify({ server: 'docs', uri: SECRET }), call_id: 'call_1' }),
+        mcpEnd('call_1', 2, { invocation: { server: 'docs', tool: 'read_mcp_resource', arguments: {} } }),
+        mcpEnd('call_2', 3, { invocation: { server: 'codex', tool: 'list_mcp_resources', arguments: {} } }),
+      ),
+    );
+    const t = start();
+    await t.importer.run();
+    expect(t.counts()).toEqual({ 'claude mcp:docs#resources': 2, 'claude mcp:docs#prompt:sum_up': 1, 'codex mcp:docs#resources': 1 });
+    expect(JSON.stringify(t.log.all())).not.toContain(SECRET);
+  });
+
+  it('counts each call of a local model, which gives the same id again, once', async () => {
+    const asLocal = (s: number) => {
+      const c = call('call_0', 'mcp__context7__query-docs', s);
+      return { ...c, message: { ...c.message, model: 'qwen3' } };
+    };
+    const main = lines(asLocal(1), result('call_0', 2), asLocal(3));
+    put(claudeFile(), main);
+    put(at('claude', 'projects', '-work-app', 's2.jsonl'), main);
+    const t = start();
+    // The live record leaves these to the transcript.
+    t.recorder.step({ own: true, runtime: 'local', id: 'r1' }, { kind: 'tool', tool: 'mcp__context7__query-docs', title: '', status: 'done', startedAt: T0 + 1000, durationMs: 1, output: 'a', id: 'call_0' });
+    await t.importer.run();
+    // Read on after a restart: the call still open gets its end.
+    appendFileSync(claudeFile(), lines(result('call_0', 5), asLocal(6), result('call_0', 7)));
+    const back = start();
+    await back.importer.run();
+    expect(back.counts()).toEqual({ 'local mcp:context7/query_docs': 3 });
+    expect(back.log.all().map((u) => [u.at - T0, u.ms, u.ended])).toEqual([[1000, 1000, true], [3000, 2000, true], [6000, 1000, true]]);
+    rmSync(at('beluga', 'import.json'));
+    const afresh = start();
+    await afresh.importer.run();
+    expect(afresh.counts()).toEqual({ 'local mcp:context7/query_docs': 3 });
+  });
+
+  it('knows since when the record is whole: not before the oldest conversation left, nor before Claude Code deletes them', async () => {
+    const DAY = 86_400_000;
+    const now = T0 + 10 * DAY;
+    put(claudeFile(), lines(call('toolu_1', 'mcp__context7__query-docs', 1), result('toolu_1', 3)));
+    const first = start(undefined, now);
+    expect(first.importer.coversFrom('claude')).toBeUndefined();
+    await first.importer.run();
+    expect(first.importer.coversFrom('claude')).toBe(T0 + 1000);
+    // No conversation of Codex: it counts from now.
+    expect(first.importer.coversFrom('codex')).toBe(now);
+
+    // Kept up with, it stays whole since then; away for longer than conversations are kept, some were missed.
+    const later = start(undefined, now + 25 * DAY);
+    await later.importer.run();
+    expect(later.importer.coversFrom('claude')).toBe(T0 + 1000);
+    const away = start(undefined, now + 100 * DAY);
+    await away.importer.run();
+    expect(away.importer.coversFrom('claude')).toBe(now + 70 * DAY);
+    expect(away.importer.coversFrom('codex')).toBe(now);
   });
 
   it('counts a call the live record has once, and never one it left out as a friend’s', async () => {

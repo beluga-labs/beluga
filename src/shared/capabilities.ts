@@ -79,8 +79,8 @@ export interface CapabilitySuggestion {
 
 export interface CapabilityReport {
   readonly days: ReportDays;
-  /** When the first use kept was. */
-  readonly since?: number;
+  /** Since when the record has all that each agent used. `short`: that's inside the period, so there's no advice for it. */
+  readonly counted: ReadonlyArray<{ readonly runtime: string; readonly from: number; readonly short: boolean }>;
   /** Past conversations are still being read: more calls may come. */
   readonly importing: boolean;
   /** Your agents are being asked what they have set up. */

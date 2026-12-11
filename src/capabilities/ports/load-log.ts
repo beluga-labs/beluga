@@ -25,8 +25,9 @@ export interface LoadedSkill {
 
 export interface LoadLog {
   add(runtime: string, loaded: Loaded): void;
-  /** By folded name (domain/capability.ts fold). */
+  /** By its key (domain/capability.ts serverKey). */
   servers(runtime: string): ReadonlyMap<string, LoadedServer>;
+  /** By folded name (domain/capability.ts fold). */
   skills(runtime: string): ReadonlyMap<string, LoadedSkill>;
   /** False: it couldn't be written. */
   flush(): boolean;

@@ -38,13 +38,14 @@ export function ruleOnTool(rules: PermissionRules, server: string, tool: string)
 }
 
 /** What they say of a skill: `Skill`, `Skill(deploy)`, `Skill(deploy:*)`, `Skill(deploy *)`. */
-export function ruleOnSkill(rules: PermissionRules, skill: string): Rule | undefined {
+/** `also`: the skill's other name. A no or a question there counts, a yes is for the name its agent lists. */
+export function ruleOnSkill(rules: PermissionRules, skill: string, also?: string): Rule | undefined {
   return strictest(rules, (rule, allow) => {
     const [, named] = /^Skill(?:\((.*)\))?$/s.exec(rule.trim()) ?? [];
     if (!/^Skill\b/.test(rule.trim())) return false;
     if (named === undefined) return true;
     const name = named.trim().replace(/(?::| )\*$/, '');
-    return allow ? name === skill : matches(name, skill);
+    return allow ? name === skill : matches(name, skill) || (also !== undefined && matches(name, also));
   });
 }
 

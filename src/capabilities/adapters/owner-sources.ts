@@ -58,7 +58,7 @@ export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
       const hidden = hiddenSkills(placesOf(folder ?? deps.home));
       // The worktree's own copy of a project's skill is the one the run means.
       const codexOwn = here ? [...here, ...(own ?? []).filter((s) => s.from !== 'project')] : (own ?? []);
-      return [...claude.map((s) => (hidden.has(s.name) ? { ...s, manual: true as const } : s)), ...codexOwn];
+      return [...claude.map((s) => (hidden.has(s.name) || (s.also !== undefined && hidden.has(s.also)) ? { ...s, manual: true as const } : s)), ...codexOwn];
     },
     async connectors() {
       if (deps.moreServers?.(undefined)) return undefined;

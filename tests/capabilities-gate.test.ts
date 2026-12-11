@@ -672,5 +672,9 @@ describe('reading a skill', () => {
     expect(await judged({ deny: ['Skill(ship)'] })).toHaveProperty('refused');
     expect(await judged({ ask: ['Skill(ship:*)'] })).toEqual({ name: 'Skill', input: { skill: 'ship' }, rule: 'ask' });
     expect(await judged({ deny: ['Skill(other)'] })).toEqual({ name: 'Skill', input: { skill: 'ship' } });
+    // Its SKILL.md gives it another name: a no to that one holds too, a yes is for the one Claude Code lists.
+    const named = async (rules: Partial<PermissionRules>) => (await open(mine({ capabilities: setup({ skills: [{ ...s, also: 'sail' }], rules }).capabilities }))).judge(READ_SKILL_TOOL, { name: 'sail' });
+    expect(await named({ deny: ['Skill(sail)'] })).toHaveProperty('refused');
+    expect(await named({ allow: ['Skill(sail)'] })).toEqual({ name: 'Skill', input: { skill: 'ship' } });
   });
 });

@@ -43,7 +43,7 @@ export interface UseEnd {
 }
 
 /** Runtimes whose call ids are unique everywhere and written in their transcripts: these ids are kept as they are. */
-const UNIQUE_IDS = new Set(['claude', 'codex', 'local']);
+const UNIQUE_IDS = new Set(['claude', 'codex']);
 
 export function callKey(id: string, place: Pick<UsePlace, 'runtime' | 'run'>): string {
   if (UNIQUE_IDS.has(place.runtime) && /^[\w:.-]{1,200}$/.test(id)) return id;
@@ -52,6 +52,9 @@ export function callKey(id: string, place: Pick<UsePlace, 'runtime' | 'run'>): s
 
 /** The key of a skill that went in with a message (Codex: no tool call of its own): its turn's. */
 export const skillKey = (turn: string, name: string): string => `skill:${turn}:${name}`;
+
+/** The key of something known only by when it happened. A conversation continued in another file copies its lines with their times, so it stays one. */
+export const timedKey = (at: number, what: string): string => `t:${createHash('sha256').update(`${at}\n${what}`).digest('hex').slice(0, 32)}`;
 
 /** A use, field by field: nothing else of a step can get in. */
 export function useOf(capability: Capability, call: string, at: number, place: UsePlace, end?: UseEnd): CapabilityUse {
