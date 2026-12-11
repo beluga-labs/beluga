@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { useApp } from '../lib/beluga.js';
 import s from './draft.module.css';
@@ -25,6 +25,13 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
   // Empty and not in use, it reads as a button ("Task"); clicked, it says what to type.
   const [focused, setFocused] = useState(false);
   const placeholder = focused ? 'Find a task, or a name' : 'Task';
+  // Its width, measured from a hidden copy of its words, so a change of width can spring (CSS can't animate auto).
+  const mirror = useRef<HTMLSpanElement>(null);
+  const [width, setWidth] = useState<number>();
+  const shown = name || placeholder;
+  useLayoutEffect(() => {
+    if (mirror.current) setWidth(Math.ceil(mirror.current.getBoundingClientRect().width) + 2);
+  }, [shown]);
   const [at, setAt] = useState(0);
   const matches = useMemo(() => (open && !task ? matchTasks(issues, projectId, name) : []), [open, task, issues, projectId, name]);
   // The tasks, then one more row: the words as they are, as its name (no task).
@@ -49,9 +56,11 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
   }
 
   return (
-    // data-value: a hidden copy of the words sizes the field to them (the placeholder when empty).
     // data-empty: nothing typed, so the field can go when the row is narrow (it's the least needed).
-    <span className={s.nameWrap} data-value={name || placeholder} data-empty={name ? undefined : ''}>
+    <span className={s.nameWrap} style={width ? { width } : undefined} data-empty={name ? undefined : ''}>
+      <span ref={mirror} className={s.nameMirror} aria-hidden="true">
+        {shown}
+      </span>
       {name ? null : (
         <span className={s.nameIcon} aria-hidden="true">
           <Icon name="task" size={11} />

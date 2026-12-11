@@ -36,27 +36,35 @@
 }
 .nameWrap {
   position: relative;
-  display: inline-grid;
-  max-width: 220px;
-}
-/* The field is as wide as its words: a hidden copy of them, in the same cell, sets the width. */
-.nameWrap::after,
-.name {
-  grid-area: 1 / 1;
+  display: inline-flex;
   min-width: 40px;
+  max-width: 220px;
+  /* As wide as its words (measured in TaskNameField), springing to each new width. */
+  transition: width var(--dur-spring) var(--ease-spring);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nameWrap {
+    transition: none;
+  }
+}
+/* The hidden copy of its words that the width is measured from. */
+.nameMirror,
+.name {
   padding: 0 8px;
   font: inherit;
   font-size: 0.92rem;
 }
-.nameWrap::after {
-  content: attr(data-value) ' ';
+.nameMirror {
+  position: absolute;
+  top: 0;
+  left: 0;
   visibility: hidden;
-  overflow: hidden;
   white-space: pre;
-  height: 0;
+  pointer-events: none;
 }
 .name {
   width: 100%;
+  min-width: 0;
   height: 22px;
   border: 0;
   border-radius: 6px;
@@ -77,7 +85,7 @@
   color: var(--text-2);
   pointer-events: none;
 }
-.nameWrap[data-empty]::after,
+.nameWrap[data-empty] .nameMirror,
 .nameWrap[data-empty] .name {
   padding-left: 23px;
 }
