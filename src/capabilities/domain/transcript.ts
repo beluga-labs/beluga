@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { CLAUDE_BUILT_INS } from '../../shared/skills.js';
 import { resultText } from '../../shared/steps.js';
+import { askerOf } from './asker.js';
 import { type Capability, capabilityOf, skillCapability, toolCapability } from './capability.js';
 import type { Loaded } from '../ports/load-log.js';
 import { loadedOf } from './loads.js';
@@ -20,6 +21,16 @@ export interface TranscriptPlace {
   readonly turn?: string;
   /** Codex: it writes each command it ran as an entry of its own, so the call that asked for it says nothing more. */
   readonly items?: boolean;
+  /** The turn the lines belong to is someone else's, or may be. */
+  readonly theirs?: boolean;
+  /** A turn before was, so a sub-agent of this conversation may be theirs. */
+  readonly mixed?: boolean;
+  /** Claude: the prompts of those turns. A sub-agent's lines name the one that started it. */
+  readonly theirPrompts?: readonly string[];
+  /** Codex: Beluga runs it, so a message without its line starts no turn of yours. */
+  readonly beluga?: boolean;
+  /** Codex: the conversation whose sub-agent this is. */
+  readonly parent?: string;
 }
 
 export type TranscriptEvent =
@@ -42,6 +53,8 @@ export interface ReadWith {
   readonly servers: readonly string[];
   /** Your home folder: `~` in a command. */
   readonly home: string;
+  /** Your names, as Beluga writes them before your messages. */
+  readonly you: readonly string[];
 }
 
 export type LineReader = (line: string, place: TranscriptPlace, using: ReadWith) => LineRead;
@@ -61,13 +74,13 @@ function parse(line: string): Json | undefined {
 /** A skill typed as /name: Claude Code writes its message first (its own commands, like /clear, write their name first). */
 const TYPED_SKILL = /^\s*<command-message>[^<]*<\/command-message>\s*<command-name>\/?([^<\s]+)<\/command-name>/;
 /** The lines worth reading in full: most of a transcript is words and files. */
-const CLAUDE_LINE = /"name":\s*"(?:mcp__|Skill")|"tool_result"|<command-name>|"(?:deferred_tools_delta|mcp_instructions_delta|skill_listing)"/;
+const CLAUDE_LINE = /"name":\s*"(?:mcp__|Skill")|"tool_result"|<command-name>|"type":\s*"user"|"(?:deferred_tools_delta|mcp_instructions_delta|skill_listing)"/;
 
-export const readClaudeLine: LineReader = (line, place, { servers }) => {
+export const readClaudeLine: LineReader = (line, place, { servers, you }) => {
   const d = CLAUDE_LINE.test(line) ? parse(line) : undefined;
   const at = Date.parse(text(d?.timestamp) ?? '');
   if (!d || Number.isNaN(at)) return { place, events: [] };
-  const now: TranscriptPlace = text(d.cwd) ? { cwd: text(d.cwd)! } : place;
+  let now: TranscriptPlace = text(d.cwd) ? { ...place, cwd: text(d.cwd)! } : place;
   const content = record(d.message)?.content;
   const blocks = Array.isArray(content) ? content.map(record).filter((b): b is Json => Boolean(b)) : [];
   const events: TranscriptEvent[] = [];
@@ -82,6 +95,15 @@ export const readClaudeLine: LineReader = (line, place, { servers }) => {
   } else if (d.type === 'user') {
     for (const b of blocks) if (b.type === 'tool_result' && text(b.tool_use_id)) events.push({ type: 'end', call: text(b.tool_use_id)!, at, size: resultText(b.content).length, failed: b.is_error === true });
     const said = text(content) ?? text(blocks.find((b) => b.type === 'text')?.text);
+    const prompt = text(d.promptId);
+    if (d.isSidechain === true) {
+      // In a file of its own (before that: among the lines of the turn that started it).
+      if (prompt && place.parent) now = { ...now, theirs: place.theirPrompts?.includes(prompt) ?? true };
+    } else {
+      // A note that Claude Code writes by itself goes on with the turn.
+      if (said && d.isMeta !== true && d.isCompactSummary !== true) now = turnOf(now, askerOf(said, you) ?? (d.entrypoint === 'cli' ? 'you' : undefined));
+      if (now.theirs && prompt && !now.theirPrompts?.includes(prompt)) now = { ...now, theirPrompts: [...(now.theirPrompts ?? []), prompt] };
+    }
     const name = said && TYPED_SKILL.exec(said)?.[1];
     const capability = name && !CLAUDE_BUILT_INS.has(name) ? skillCapability(name) : undefined;
     // A continued conversation copies its lines to a new file with their times: the time is the key.
@@ -90,17 +112,22 @@ export const readClaudeLine: LineReader = (line, place, { servers }) => {
   return { place: now, events };
 };
 
-const CODEX_LINE = /"(?:session_meta|turn_context|task_started|mcp_tool_call_end|item_completed|function_call|function_call_output)"|<skill>|"custom_tool_call".*SKILL\.md/;
+/** The same conversation with a new turn: of yours, or of someone else. */
+const turnOf = (place: TranscriptPlace, asker: 'you' | 'other' | undefined): TranscriptPlace => (asker === undefined ? place : asker === 'you' ? { ...place, theirs: false } : { ...place, theirs: true, mixed: true });
+
+const CODEX_LINE = /"(?:session_meta|turn_context|task_started|mcp_tool_call_end|item_completed|function_call|function_call_output|user_message)"|<skill>|Request from |"custom_tool_call".*SKILL\.md/;
 
 export const readCodexLine: LineReader = (line, place, using) => {
   const d = CODEX_LINE.test(line) ? parse(line) : undefined;
   const p = record(d?.payload);
   if (!d || !p) return { place, events: [] };
   const at = Date.parse(text(d.timestamp) ?? '');
-  if (d.type === 'session_meta' || d.type === 'turn_context') return { place: { ...placeFrom(place, text(p.cwd), text(p.turn_id)), ...(p.history_mode === 'paginated' ? { items: true } : {}) }, events: [] };
+  if (d.type === 'session_meta' || d.type === 'turn_context') return { place: { ...placeFrom(place, text(p.cwd), text(p.turn_id)), ...(p.history_mode === 'paginated' ? { items: true } : {}), ...(p.originator === 'beluga' ? { beluga: true } : {}), ...(parentOf(p) ? { parent: parentOf(p)! } : {}) }, events: [] };
   if (Number.isNaN(at)) return { place, events: [] };
   if (d.type === 'event_msg') {
     if (p.type === 'task_started') return { place: placeFrom(place, undefined, text(p.turn_id)), events: [] };
+    const said = p.type === 'user_message' ? text(p.message) : p.type === 'item_completed' && record(p.item)?.type === 'UserMessage' ? firstText(record(p.item)!.content) : undefined;
+    if (said) return { place: turnOf(place, askerOf(said, using.you) ?? (place.beluga ? undefined : 'you')), events: [] };
     if (p.type === 'item_completed' && record(p.item)?.type === 'CommandExecution') return { place, events: commandReads(record(p.item)!, placeFrom(place, undefined, text(p.turn_id)), at, using) };
     const event = p.type === 'mcp_tool_call_end' ? codexMcpEnd(p, at) : p.type === 'item_completed' ? codexItem(record(p.item), at) : undefined;
     return { place, events: event ? [event] : [] };
@@ -117,15 +144,22 @@ export const readCodexLine: LineReader = (line, place, using) => {
     return { place, events: [{ type: 'end', call, at, size: resultText(output ? output.content : p.output).length, failed: output?.success === false }] };
   }
   if (p.type === 'message' && p.role === 'user' && Array.isArray(p.content)) {
+    // Codex puts notes of its own here too: only a line of Beluga's says whose turn it is.
+    const asker = askerOf(firstText(p.content) ?? '', using.you);
     const turn = text(record(p.internal_chat_message_metadata_passthrough)?.turn_id) ?? place.turn ?? String(at);
     const events = p.content.flatMap((c): TranscriptEvent[] => {
       const [, name, file] = /^\s*<skill>\s*<name>([^<]+)<\/name>(?:\s*<path>([^<]+)<\/path>)?/.exec(text(record(c)?.text) ?? '') ?? [];
       return name ? [{ type: 'skill', name, ...(file ? { file } : {}), turn, at }] : [];
     });
-    return { place, events };
+    return { place: turnOf(place, asker), events };
   }
   return { place, events: [] };
 };
+
+const firstText = (content: unknown): string | undefined => (Array.isArray(content) ? content.map((c) => text(record(c)?.text)).find(Boolean) : undefined);
+
+/** The conversation that started this one as its sub-agent. */
+const parentOf = (p: Json): string | undefined => text(p.parent_thread_id) ?? text(record(record(record(p.source)?.subagent)?.thread_spawn)?.parent_thread_id);
 
 const placeFrom = (place: TranscriptPlace, cwd: string | undefined, turn: string | undefined): TranscriptPlace => ({ ...place, ...(cwd ? { cwd } : {}), ...(turn ? { turn } : {}) });
 

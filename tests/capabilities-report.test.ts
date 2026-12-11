@@ -77,7 +77,7 @@ describe('the context estimate', () => {
 
   it('takes a server’s instructions and the skills’ list from what Claude Code wrote it loaded', () => {
     const line = (attachment: object) => JSON.stringify({ type: 'attachment', timestamp: new Date(NOW).toISOString(), cwd: '/w', attachment });
-    const read = (attachment: object) => readClaudeLine(line(attachment), {}, { servers: [], home: '/' }).events;
+    const read = (attachment: object) => readClaudeLine(line(attachment), {}, { servers: [], you: [], home: '/' }).events;
     expect(read({ type: 'mcp_instructions_delta', addedNames: ['claude.ai Gmail'], addedBlocks: ['x'.repeat(50)] })).toEqual([{ type: 'loaded', loaded: { at: NOW, servers: [{ name: 'claude.ai Gmail', instructions: 50 }], skills: [] } }]);
     expect(read({ type: 'deferred_tools_delta', addedNames: ['Bash', 'mcp__a__x', 'mcp__a__y'] })).toEqual([{ type: 'loaded', loaded: { at: NOW, servers: [{ name: 'a', tools: ['x', 'y'] }], skills: [] } }]);
     const first = '- one: does it\n- with a list\n';
