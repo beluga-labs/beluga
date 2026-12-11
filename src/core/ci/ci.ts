@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Store } from '../store.js';
 import type { GitHubRepo } from '../../workspaces/github.js';
 import { ghWords } from '../issues/issues.js';
+import { type DeployList, deployLive, deployOf } from './deploy.js';
 import type { CiSource } from './gh.js';
 import { type GhRunFull, type GhWorkflow, type RunsList, type RunsQuery, isLive } from './model.js';
 
@@ -40,6 +41,7 @@ export class GitHubCi {
   private readonly runs = new Map<string, { readonly at: number; readonly run: GhRunFull }>();
   /** A file at a commit never changes. */
   private readonly files = new Map<string, string | undefined>();
+  private readonly deploys = new Map<string, { readonly at: number; readonly list: DeployList }>();
   private readonly flows = new Map<string, { readonly at: number; readonly flows: readonly GhWorkflow[] }>();
   /** The same question asked by two screens at once is one question to GitHub. */
   private readonly asking = new Map<string, Promise<unknown>>();
@@ -95,6 +97,37 @@ export class GitHubCi {
         return { kind: 'error', repo, message: ghWords(err, repo) } as const;
       }
       this.lists.set(key, { at: this.now(), list });
+      return list;
+    });
+  }
+
+  /**
+   * What ran after a merge: every run on its merge commit with its jobs, and the deployments GitHub
+   * knows of for it, as a pipeline of stages (core/ci/deploy.ts). Asked again every few seconds
+   * while it runs; nothing there yet is asked again soon (a push starts it a moment later).
+   */
+  async deploy(projectId: string, sha: string, force = false): Promise<DeployList> {
+    const key = `${projectId}\0${sha}`;
+    const kept = this.deploys.get(key);
+    const ttl = kept?.list.kind !== 'github' ? IDLE_TTL_MS : !kept.list.deploy ? LIVE_TTL_MS * 2 : deployLive(kept.list.deploy) ? LIVE_TTL_MS : DONE_TTL_MS;
+    if (kept && !force && this.now() - kept.at < ttl) return kept.list;
+    if (!this.root(projectId)) return { kind: 'none' };
+    const repo = await this.deps.repoOf(projectId);
+    if (!repo) return { kind: 'none' };
+    if (this.deps.knownHost && !this.deps.knownHost(repo.host)) return { kind: 'no_gh', repo };
+    return this.once(`deploy\0${key}`, async () => {
+      let list: DeployList;
+      try {
+        const [runs, deployments] = await Promise.all([this.deps.source.runsAt(repo, sha), this.deps.source.deployments(repo, sha).catch(() => [])]);
+        const withJobs = await Promise.all(runs.map(async (run) => ({ run, jobs: await this.deps.source.jobs(repo, run.id) })));
+        const deploy = deployOf(sha, withJobs, deployments);
+        list = { kind: 'github', repo, ...(deploy ? { deploy } : {}), fetchedAt: this.now() };
+      } catch (err) {
+        if (!(await this.deps.ghReady(repo.host).catch(() => false))) return { kind: 'no_gh', repo } as const;
+        return { kind: 'error', repo, message: ghWords(err, repo) } as const;
+      }
+      this.deploys.set(key, { at: this.now(), list });
+      if (this.deploys.size > 100) this.deploys.delete(this.deploys.keys().next().value!);
       return list;
     });
   }
@@ -208,6 +241,7 @@ export class GitHubCi {
 
   private forget(projectId: string, id: number): void {
     this.runs.delete(`${projectId}\0${id}`);
+    for (const k of [...this.deploys.keys()]) if (k.startsWith(`${projectId}\0`)) this.deploys.delete(k);
     for (const k of [...this.lists.keys()]) if (k.startsWith(`${projectId}\0`)) this.lists.delete(k);
   }
 }

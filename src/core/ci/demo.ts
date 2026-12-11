@@ -1,4 +1,5 @@
 import type { GitHubRepo } from '../../workspaces/github.js';
+import type { GhDeployment } from './deploy.js';
 import { type CiSource, logTail } from './gh.js';
 import type { GhConclusion, GhJob, GhRun, GhRunStatus, GhStep, GhWorkflow } from './model.js';
 
@@ -83,7 +84,47 @@ jobs:
       - run: npm audit --omit=dev
 `;
 
-const FLOWS: Readonly<Record<string, string>> = { '.github/workflows/ci.yml': CI, '.github/workflows/nightly.yml': NIGHTLY };
+const DEPLOY = `name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm run build
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - run: npm test
+  migrate:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run db:migrate
+  deploy:
+    needs: migrate
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/deploy.sh
+  smoke:
+    name: Smoke test
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - run: npx playwright test smoke
+`;
+
+const FLOWS: Readonly<Record<string, string>> = { '.github/workflows/ci.yml': CI, '.github/workflows/nightly.yml': NIGHTLY, '.github/workflows/deploy.yml': DEPLOY };
 
 type Plan = ReadonlyArray<{ readonly name: string; readonly steps: readonly string[]; /** Starts after these jobs (by index). */ readonly after: readonly number[]; readonly secs: number; readonly fail?: number }>;
 
@@ -92,6 +133,18 @@ const CI_JOBS = (fail: boolean): Plan => [
   ...['ubuntu-latest, 20', 'ubuntu-latest, 22', 'macos-latest, 20', 'macos-latest, 22'].map((m, i) => ({ name: `test (${m})`, steps: ['Set up job', 'Run actions/checkout@v4', 'Run actions/setup-node@v4', 'Run npm ci', 'Unit tests', 'Complete job'], after: [], secs: 40 + i * 9, ...(fail && i === 2 ? { fail: 4 } : {}) })),
   { name: 'build', steps: ['Set up job', 'Run actions/checkout@v4', 'Run npm ci', 'Build', 'Upload the build', 'Complete job'], after: [0, 1, 2, 3, 4], secs: 35 },
   { name: 'deploy', steps: ['Set up job', 'Deploy', 'Complete job'], after: [5], secs: 20 },
+];
+/**
+ * What runs on main after a merge; `fail`: its deploy step fails (a merge commit starting with "f").
+ * It plays from when it's first asked about, or is over already when the commit's second character is "d".
+ */
+const DEPLOY_JOBS = (fail: boolean): Plan => [
+  { name: 'build', steps: ['Set up job', 'Run actions/checkout@v4', 'Run npm ci', 'Run npm run build', 'Complete job'], after: [], secs: 12 },
+  { name: 'test (20)', steps: ['Set up job', 'Run npm ci', 'Run npm test', 'Complete job'], after: [0], secs: 14 },
+  { name: 'test (22)', steps: ['Set up job', 'Run npm ci', 'Run npm test', 'Complete job'], after: [0], secs: 16 },
+  { name: 'migrate', steps: ['Set up job', 'Run npm run db:migrate', 'Complete job'], after: [1, 2], secs: 8 },
+  { name: 'deploy', steps: ['Set up job', 'Run ./scripts/deploy.sh', 'Wait for healthy', 'Complete job'], after: [3], secs: 15, ...(fail ? { fail: 2 } : {}) },
+  { name: 'Smoke test', steps: ['Set up job', 'Run npx playwright test smoke', 'Complete job'], after: [4], secs: 8 },
 ];
 const NIGHTLY_JOBS: Plan = [
   { name: 'End-to-end', steps: ['Set up job', 'Run actions/checkout@v4', 'Run npm ci', 'Playwright', 'Complete job'], after: [], secs: 160 },
@@ -188,7 +241,20 @@ export function demoCiSource(now: () => number = Date.now): CiSource {
       jobs: p.jobs,
     };
   };
+  /** A merge commit's deploy, played from when it was first asked about (its id from the commit). */
+  const deploySeeds = new Map<string, Seed>();
+  const deploySeed = (sha: string): Seed => {
+    const had = deploySeeds.get(sha);
+    if (had) return had;
+    const s: Seed = { id: 9200 + deploySeeds.size, path: '.github/workflows/deploy.yml', workflow: 'Deploy', title: 'Deploy', event: 'push', branch: 'main', actor: 'you', plan: DEPLOY_JOBS(/^f/i.test(sha)) };
+    deploySeeds.set(sha, s);
+    // A commit whose second character is "d" deployed a while ago (its end shows at once).
+    restarted.set(s.id, /^.d/i.test(sha) ? now() - 10 * M : now());
+    return s;
+  };
   const seed = (id: number): Seed => {
+    const d = [...deploySeeds.values()].find((x) => x.id === id);
+    if (d) return d;
     const s = SEEDS.find((x) => x.id === id);
     if (!s) throw new Error(`There's no run ${id}`);
     return s;
@@ -240,6 +306,17 @@ export function demoCiSource(now: () => number = Date.now): CiSource {
     },
     async cancel() {
       throw new Error('The demo’s runs can’t be cancelled');
+    },
+    async runsAt(repo, sha) {
+      const { jobs: _j, ...run } = state(repo, deploySeed(sha));
+      return [{ ...run, sha, attempt: 1 }];
+    },
+    async deployments(repo, sha): Promise<readonly GhDeployment[]> {
+      const s = deploySeed(sha);
+      const job = state(repo, s).jobs.find((j) => j.name === 'deploy');
+      if (!job?.startedAt) return [];
+      const st = job.status !== 'completed' ? 'in_progress' : job.conclusion === 'success' ? 'success' : 'failure';
+      return [{ id: s.id * 10, environment: 'production', creator: 'github-actions[bot]', state: st, ...(st === 'success' ? { envUrl: `https://${repo.repo}.example.com` } : {}), logUrl: job.url, createdAt: job.startedAt, updatedAt: job.completedAt ?? job.startedAt }];
     },
   };
 }
