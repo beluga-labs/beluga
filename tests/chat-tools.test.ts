@@ -391,6 +391,13 @@ describe('the tools everywhere else', () => {
     expect(decideTool(`mcp__beluga_chats__${name}`, {}, ctx)).toBe('allow');
   });
 
+  it('settle_chat never asks, takes no arguments, and says it changes something without destroying it (an own Codex run would refuse a tool with no hints)', () => {
+    expect(decideTool('mcp__beluga_chats__settle_chat', {}, ctx)).toBe('allow');
+    const settle = createChatTools(tools(stateWith())).tools.find((t) => t.name === 'settle_chat')!;
+    expect(Object.keys(settle.inputSchema)).toEqual([]);
+    expect(settle.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
+  });
+
   it('reads as words, with no ref in them', () => {
     expect(humanizeTool('mcp__beluga_chats__list_chats', {}).done).toBe('Looked through your chats');
     expect(humanizeTool('mcp__beluga_chats__read_chat', { ref: `${ME}/ws:wt-1` }).done).toBe('Read another chat');

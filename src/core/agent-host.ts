@@ -109,6 +109,8 @@ export interface AgentHostDeps {
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
   readonly threads?: (channel: string) => import('../agent/types.js').ThreadTools | undefined;
+  /** Settle a chat when the run that asks ends (core/triage); throws why it can't. */
+  readonly settleAfterRun?: (channel: string, by: { readonly run: string; readonly turn: string }) => void;
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
   /** "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told. */
@@ -230,6 +232,8 @@ interface Lane {
   held?: boolean;
   /** The chain of the current run, or of the last one (see RunChain). */
   chain?: RunChain;
+  /** The request the open run answers now: its own, or a later message's with a turn of its own in it. */
+  turn?: { id: string };
   /** The slot wait its first message's card shows now ("requestId running/limit"), so it's said once (see pump). */
   slotNoted?: string;
   /** Where what you send the current run goes (see withSentFiles): your own run with a scratch folder only. */
@@ -1262,6 +1266,7 @@ export class AgentHost {
         const next = this.links.chainOf(body);
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
       }
+      if (lane.turn) lane.turn.id = body.requestId;
       emit('started');
     }
     return sent;
@@ -1294,6 +1299,7 @@ export class AgentHost {
       onStart: () => {
         read = true;
         settled();
+        if (lane.turn) lane.turn.id = body.requestId;
         emit('started');
       },
       // Read: the message's card says so (it was "sent, not read yet" till now: see steerIn).
@@ -1555,6 +1561,8 @@ export class AgentHost {
     lane.runFrom = from;
     const chain = this.links.chainOf(body);
     lane.chain = chain;
+    const turn = { id: body.requestId };
+    lane.turn = turn;
     const external = this.agentOf(from, body);
     lane.runAgent = external;
     const requesterName = this.requesterOf(from, body);
@@ -1613,8 +1621,9 @@ export class AgentHost {
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
       const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
+      const { settleAfterRun } = this.deps;
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
-      const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal });
+      const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, ...(settleAfterRun ? { settle: () => settleAfterRun(body.channel, { run: body.requestId, turn: turn.id }) } : {}) });
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       const previewBrief = from === this.selfId && place && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // A plan's home conversation (a main folder's chat, often): the plan's tools.

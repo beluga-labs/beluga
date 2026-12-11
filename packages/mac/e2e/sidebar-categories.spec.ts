@@ -81,6 +81,21 @@ test.describe('with the setting on', () => {
     await expect(inList(page, 'Inbox', 'add-auth')).toBeVisible({ timeout: 45_000 });
   });
 
+  test('told to settle its chat, the agent answers first, and the chat settles when the turn ends', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openFromInbox(page, 'add-auth');
+    await composer(page).fill('Settle this chat, please');
+    await composer(page).press('Enter');
+    await expect(inList(page, 'Working', 'add-auth')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('All done. This chat settles now that my turn ends.').first()).toBeVisible({ timeout: 30_000 });
+    await unfold(page, 'Settled');
+    await expect(inList(page, 'Settled', 'add-auth')).toBeVisible();
+    await expect(inList(page, 'Inbox', 'add-auth')).toHaveCount(0);
+    // As it was, for the tests after this one.
+    await page.getByRole('button', { name: 'Un-settle', exact: true }).click();
+    await expect(inList(page, 'Inbox', 'add-auth')).toBeVisible();
+  });
+
   test("a question moves a chat to Inbox with 'Input', from Working and from Later", async ({ page }) => {
     test.setTimeout(120_000);
     await openFromInbox(page, 'new-hero');

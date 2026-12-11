@@ -761,6 +761,8 @@ export interface ChatTools {
   send(ref: string, text: string, opts: { readonly mode?: 'queue' | 'steer'; readonly reply?: 'none' | 'wanted'; readonly requestId?: string }): Promise<string>;
   /** The final answer of the run that read a message this chat sent, or its state at the timeout. */
   wait(messageId: string, timeoutSec?: number): Promise<string>;
+  /** Settle this run's own chat when the run ends. Its answer says so, or it throws why it can't. */
+  settle(): string;
   /** The chats this run may read, newest activity first. */
   list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
   /** A page of one chat, oldest first. `after` is the `next` position of the page before. */
