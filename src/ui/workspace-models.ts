@@ -410,7 +410,7 @@ export function overviewNews(state: AppState): { count: number; urgent: boolean 
   for (const p of state.projects) {
     for (const w of p.workspaces) {
       if (w.archived) continue;
-      const needs = Boolean(state.conflicts[w.id]?.length) || activityOf(state.log, `ws:${w.id}`).awaiting;
+      const needs = Boolean(state.conflicts[w.id]?.length) || state.approvals.some((a) => a.channel === `ws:${w.id}`);
       if (needs) urgent = true;
       if (needs || state.unread[`ws:${w.id}`]) count++;
     }
@@ -527,7 +527,7 @@ export function overviewModel(state: AppState, frame: number, width: number, now
     .filter((g) => g.list.length);
   const all = groups.flatMap((g) => g.list);
   const working = all.filter((w) => activityOf(state.log, `ws:${w.id}`).running).length;
-  const needsYou = all.filter((w) => state.conflicts[w.id]?.length || activityOf(state.log, `ws:${w.id}`).awaiting).length;
+  const needsYou = all.filter((w) => state.conflicts[w.id]?.length || state.approvals.some((a) => a.channel === `ws:${w.id}`)).length;
   lines.push([
     { text: `${all.length} in progress`, color: theme.text, bold: true },
     ...(working ? [{ text: '  ·  ', color: theme.border }, { text: `${SPINNER[frame % SPINNER.length]} ${working} working`, color: theme.claude }] : []),

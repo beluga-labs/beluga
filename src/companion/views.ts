@@ -92,10 +92,11 @@ import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
 import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
-import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
+import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
 import { mayHaveApps } from '../shared/mcp-apps.js';
+import { oldTaskRunNotice, taskRunText } from '../shared/task-run-notice.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
 const proseOf = (markdown: string) => withMath(stripCode(markdown));
@@ -462,8 +463,10 @@ function liveStep(item: AgentItem): string | undefined {
 function withSteers(state: DomainState, all: readonly LogItem[]): Array<{ item: LogItem; steer?: SteeredMessage }> {
   const me = myId(state);
   const items = asSent(all, (l) => l.owner === me && (l.requester !== undefined ? l.requester === me : l.requesterName === l.ownerName));
-  const { waiting, notes } = steeredMessages(items);
-  return items.flatMap((item) => (notes.has(item.id) ? [] : [{ item, ...(waiting.has(item.id) ? { steer: waiting.get(item.id)! } : {}) }]));
+  const steered = steeredMessages(items);
+  // As on the Mac: one not read yet waits last; one read mid-turn is where Claude read it.
+  const { rows, pending } = placeSteered(items.filter((l) => !steered.notes.has(l.id)), steered);
+  return [...rows, ...pending].map((item) => ({ item, ...(steered.waiting.has(item.id) ? { steer: steered.waiting.get(item.id)! } : {}) }));
 }
 
 /** Your message, editable from the phone (BLG-387): in a worktree or chat of yours, its words whole as shown (no code taken out). */
@@ -476,6 +479,9 @@ function editOf(state: DomainState, channel: string, text: string, prose: ProseV
 
 function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps']): TurnView | undefined {
   const me = myId(state);
+  // A task-run notice saved as your message before BLG-1258: Beluga's line, not yours.
+  const oldNotice = item.type === 'chat' ? oldTaskRunNotice(item, me) : undefined;
+  if (oldNotice) return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(taskRunText(oldNotice)), ts: item.ts };
   if (item.type === 'chat') {
     const who = item.byAgent ? 'claude' : item.from === me ? 'you' : 'friend';
     const prose = who === 'claude' ? pictures(proseOf(item.text)) : proseOf(item.text);
@@ -500,8 +506,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
       };
     }
     if (item.said) return { id: item.id, who: item.said.byAgent ? 'claude' : item.said.from === me ? 'you' : 'friend', name: clip(item.said.name, 100), prose: proseOf(item.said.text), ts: item.said.ts };
-    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so are a plan and the questions you answered.
-    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan && !item.asked) return undefined;
+    // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so are a plan, the questions you answered and a started task's run (BLG-1258).
+    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan && !item.asked && !item.taskRun) return undefined;
     return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts };
   }
   if (item.type === 'shell') {
@@ -919,12 +925,13 @@ function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<Co
 
 /** The branch's state, the Mac toolbar's own (core/branch-state.ts), in words. */
 function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined {
-  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)) });
+  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), pins: state.prefs.branchPins });
   if (!b) return undefined;
-  const next = b.steps[0];
   const url = state.prs[ws.id]?.url;
   // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".
-  const phoneSteps = b.steps.map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
+  // Squash, Merge and Push is the Mac's merge sheet only (the phone's Merge doesn't push yet), even when it's your Main button.
+  const phoneSteps = b.steps.filter((s) => s.id !== 'merge_push').map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
+  const next = phoneSteps[0];
   return {
     kind: b.kind,
     label: clip(b.label, 80),

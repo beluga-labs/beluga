@@ -500,6 +500,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'ci.log': 'covered',
   'ci.rerun': 'covered',
   'ci.cancel': 'covered',
+  'ci.deploy': 'ui_only',
+  'ci.investigateDeploy': 'ui_only',
   'team.answer': 'gated',
   'team.leave': 'gated',
   'team.befriend': 'gated',

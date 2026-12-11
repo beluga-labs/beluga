@@ -125,6 +125,8 @@ export interface PullRequest {
   readonly head?: string;
   /** When it merged (ms), merged PRs only. */
   readonly mergedAt?: number;
+  /** The commit its merge made on the base (mergeCommit), merged PRs only: what a deploy after it runs on. */
+  readonly mergeCommit?: string;
   /** Someone's fork's pull request, checked out here by its number (BLG-948). */
   readonly fork?: PrFork;
 }

@@ -434,6 +434,12 @@ which one worked (`src/companion/dial.ts`):
 | hyperdht | LAN address first when both share a public IP, then hole-punching | `lan` or `direct` |
 | Relay | A WebSocket to the Mac's Cloudflare quick tunnel, Noise inside | `relay` |
 
+- **The phone's own hotspot.** When the computer gets its internet from the phone (Wi-Fi, USB or
+  Bluetooth tethering), the phone's traffic and the computer's often leave the carrier from different
+  public IPs. Stock hyperdht then never tries the LAN, and the hole punch through carrier NAT fails.
+  `scripts/patch-hyperdht.mjs` (run after `npm install` and before the worklet is bundled) also tries
+  the LAN when the computer sent a private address in one of the phone's own /24 subnets. The try
+  races the hole punch, so a wrong guess costs one ping (`tests/patch-hyperdht.test.ts`).
 - **Raced, not queued.** The way that worked last time on this network (kept per local subnet,
   `link-hints` in the app's storage) starts at once; the other starts 1.5 s later, or as soon as the
   first one fails. The first Noise handshake that opens with the Mac's key wins; the other is dropped.

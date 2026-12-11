@@ -96,6 +96,64 @@ test('/schedule turns the box into a schedule: a banner says when, the When chip
   await shoot(page, '05-made');
 });
 
+test('a time at the start of the message is when it sends; a preset picked wins over it, and Custom… opens at it', async ({ page }) => {
+  test.setTimeout(90_000);
+  // The page's clock: Thursday 14 January 2027, 08:00 here (later than the daemon's own now, so the moment is ahead).
+  await page.clock.setFixedTime(new Date(2027, 0, 14, 8, 0));
+  await openChat(page);
+  const chip = composer(page).getByRole('button', { name: /^When: / });
+  const schedule = composer(page).getByRole('button', { name: 'Schedule', exact: true });
+  const banner = composer(page).getByRole('status');
+  await box(page).pressSequentially('/schedule in 10 minutes');
+  // Never used by itself: the card offers it once you stop typing.
+  const card = page.locator('[data-time-offer]');
+  await expect(card).toContainText('Use this as the time?');
+  await expect(card).toContainText('today at 8:10');
+  await expect(banner).toContainText('tomorrow at 9:00');
+  const marked = composer(page).locator('mark[data-kind="time"]');
+  await expect(marked).toHaveAttribute('data-time', 'offer');
+  await card.getByRole('button', { name: 'Schedule for 8:10' }).click();
+  await expect(card).toBeHidden();
+  await expect(banner).toContainText('today at 8:10');
+  await expect(marked).toHaveAttribute('data-time', 'set');
+  // Only a time: nothing to send yet.
+  await expect(schedule).toBeDisabled();
+  await box(page).pressSequentially(' check the nightly build');
+  await expect(box(page)).toHaveValue('in 10 minutes check the nightly build');
+  await expect(chip).toHaveAccessibleName('When: Today at 8:10');
+  await expect(composer(page).locator('[data-time-chip]')).toHaveText('in 10 minutes');
+  await expect(schedule).toBeEnabled();
+  await shoot(page, '08-words');
+
+  // A preset wins over the words, and the menu gives them back their say.
+  await chip.click();
+  await page.getByRole('menuitem', { name: /Tomorrow morning/ }).click();
+  await expect(banner).toContainText('tomorrow at 9:00');
+  await expect(marked).toHaveCount(0);
+  // Kept as words: the card doesn't ask again about them.
+  await expect(card).toBeHidden();
+  await chip.click();
+  await page.getByRole('menuitem', { name: /Use “in 10 minutes”/ }).click();
+  await expect(banner).toContainText('today at 8:10');
+
+  // Custom… takes the message and the time apart.
+  await chip.click();
+  await page.getByRole('menuitem', { name: /Custom/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Schedule a Message' });
+  await expect(sheet.getByRole('textbox', { name: 'Message' })).toHaveValue('check the nightly build');
+  await expect(sheet.getByRole('radio', { name: 'In an amount of time' })).toBeChecked();
+  await expect(sheet.getByRole('spinbutton', { name: 'How many' })).toHaveValue('10');
+  await shoot(page, '09-custom-words');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  await schedule.click();
+  await expect(box(page)).toHaveValue('');
+  const row = inspector(page).locator('[data-schedule]').filter({ hasText: 'check the nightly build' });
+  await expect(row).toContainText('Once, Thu 14 Jan 8:10 · next');
+  await expect(row).not.toContainText('in 10 minutes');
+});
+
 test('esc leaves the mode; Custom… opens the sheet with the words, and making it there clears the box', async ({ page }) => {
   test.setTimeout(90_000);
   await openChat(page);
@@ -109,9 +167,10 @@ test('esc leaves the mode; Custom… opens the sheet with the words, and making 
   await shoot(page, '07-modes');
   await page.getByRole('menuitem', { name: /^Schedule/ }).click();
   await expect(composer(page)).toHaveAttribute('data-mode', 'schedule');
-  await expect(composer(page).getByRole('button', { name: 'Mode: Schedule' })).toBeVisible();
-  await composer(page).getByRole('button', { name: 'Mode: Schedule' }).click();
-  await page.getByRole('menuitem', { name: /^Act/ }).click();
+  // One chip while scheduling: the When chip takes the mode chip's place, and Send Now Instead takes the box back.
+  await expect(composer(page).getByRole('button', { name: /^Mode: / })).toHaveCount(0);
+  await composer(page).getByRole('button', { name: /^When: / }).click();
+  await page.getByRole('menuitem', { name: /Send Now Instead/ }).click();
   await expect(composer(page)).not.toHaveAttribute('data-mode', 'schedule');
 
   await box(page).fill('/schedule Weekly recap');
@@ -126,4 +185,33 @@ test('esc leaves the mode; Custom… opens the sheet with the words, and making 
   await expect(sheet).toBeHidden();
   await expect(box(page)).toHaveValue('');
   await expect(inspector(page).locator('[data-schedule]').filter({ hasText: 'Weekly recap' })).toContainText(/Every day at 9:00/);
+});
+
+test('an ordinary message that starts with a time: a card offers to schedule it, nothing changes until you click', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.setFixedTime(new Date(2027, 0, 14, 8, 0));
+  await openChat(page);
+  const card = page.locator('[data-time-offer]');
+  await box(page).pressSequentially('in 10 minutes check the nightly build');
+  await expect(card).toContainText('Send this later?');
+  await expect(composer(page)).not.toHaveAttribute('data-mode', 'schedule');
+  await shoot(page, '10-offer');
+
+  // esc keeps the words, and the card doesn't ask again about them.
+  await page.keyboard.press('Escape');
+  await expect(card).toBeHidden();
+  await expect(box(page)).toHaveValue('in 10 minutes check the nightly build');
+  await expect(composer(page)).not.toHaveAttribute('data-mode', 'schedule');
+
+  // A new message: asked again. Schedule for turns the box into a schedule at that time.
+  await box(page).fill('');
+  await box(page).pressSequentially('in 10 minutes check the nightly build');
+  await card.getByRole('button', { name: 'Schedule for 8:10' }).click();
+  await expect(composer(page)).toHaveAttribute('data-mode', 'schedule');
+  await expect(composer(page).getByRole('button', { name: /^When: / })).toHaveAccessibleName('When: Today at 8:10');
+  await expect(composer(page).locator('mark[data-kind="time"]')).toHaveAttribute('data-time', 'set');
+  // The pill has grown in, and the card folded away.
+  await expect(card).toHaveCount(0);
+  await page.waitForTimeout(800);
+  await shoot(page, '11-used');
 });

@@ -5,7 +5,6 @@ import { useEffect } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import { stepPlace } from './lib/go.js';
 import { useRememberProject } from './tasks/use-tasks.js';
-import { useRememberPlanPlace } from './plans/use-plan-place.js';
 import { inviteChoice } from '@beluga/ui/invite-menus.js';
 import { projectInView } from '@beluga/ui/invite-actions.js';
 import { Icon } from './components/Icon.js';
@@ -212,7 +211,6 @@ export function App() {
   // Speaking instead of typing: the talk shortcut, ↩ and esc while listening (Settings › Voice).
   useDictationSetup(client);
   useRememberProject();
-  useRememberPlanPlace();
   useSettingsWindow();
   // The views fetched early, and any that don't load noted in the black box (#370).
   useChunkCare();

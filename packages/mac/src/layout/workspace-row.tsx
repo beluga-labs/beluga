@@ -27,7 +27,8 @@ import { makingAs } from '../chat/CopyField.js';
 import { isInstant } from '@beluga/shared/worktree-copy.js';
 import { copyLinkItems } from './worktree-link.js';
 import { outsideLocation } from './outside-model.js';
-import { useChatSelection } from './chat-selection-view.js';
+import { pickable, useChatSelection } from './chat-selection-view.js';
+import { clickHow } from './chat-selection.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 import { HarnessMark } from '../threads/HarnessMark.js';
 import { useWorkspaceColor } from './row-color-view.js';
@@ -267,20 +268,20 @@ function SharedIcon({ icon, people }: { readonly icon: IconName; readonly people
   );
 }
 
-/** What a workspace's row does wherever the sidebar draws it (a project's list, the categories): the same menu, Rename…, Regenerate title and shift-click picking. */
+/** What a workspace's row does wherever the sidebar draws it (a project's list, the categories): the same menu, Rename…, Regenerate title and Shift/Cmd+click picking. */
 export interface WorkspaceRowActions {
-  /** One of the chats picked with shift-click. */
+  /** One of the chats and worktrees picked with Shift+click or Cmd+click. */
   readonly inSelection: boolean;
-  /** For its Row: what the shift-click picking finds it by, and whether it's picked. */
+  /** For its Row: what the picking finds it by, and whether it's picked. */
   readonly props: { readonly 'data-chat-id'?: string; readonly 'data-chat-selected'?: true; readonly 'aria-pressed'?: boolean };
   /** For its Row, picked: drawn with the others picked next to it as one box. */
   readonly className: string | undefined;
-  /** Its right-click menu: the picked chats' when it's one of them. */
+  /** Its right-click menu: the picked rows' shared actions when it's one of them. */
   readonly items: () => readonly ActionItem[];
   /** Its name, or the field that edits it while you rename it. */
   readonly label: (name: ReactNode) => ReactNode;
-  /** A click on its row: true when shift-click picking took it, so it doesn't open. */
-  readonly pick: (event: { readonly shiftKey: boolean; preventDefault: () => void }) => boolean;
+  /** A click on its row: true when Shift+click or Cmd+click picked it, so it doesn't open. */
+  readonly pick: (event: { readonly shiftKey: boolean; readonly metaKey?: boolean; readonly ctrlKey?: boolean; preventDefault: () => void }) => boolean;
   /** The colour you gave it, or its project (unset: plain). */
   readonly color: RowColor | undefined;
 }
@@ -296,8 +297,8 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   const selection = useChatSelection();
   const color = useWorkspaceColor(ws);
   if (!ws) return undefined;
-  const chat = ws.kind === 'chat';
-  const inSelection = chat && Boolean(selection?.ids.includes(ws.id));
+  const canPick = pickable(ws);
+  const inSelection = canPick && Boolean(selection?.ids.includes(ws.id));
   const regenerateTitle = async (): Promise<void> => {
     if (regenerating) return;
     setRegenerating(true);
@@ -313,7 +314,7 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   return {
     inSelection,
     color: color.color,
-    props: chat ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
+    props: canPick ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
     className: inSelection ? s.chatSelected : undefined,
     items: () => (inSelection && selection ? selection.items() : workspaceItems(client.store.getState(), ws, actions.run, client, () => setRenaming(true), { run: () => void regenerateTitle(), pending: regenerating }, color.item)),
     label: (name) =>
@@ -330,7 +331,7 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
         name
       ),
     pick: (event) => {
-      if (!chat || !selection?.click(ws.id, event.shiftKey)) return false;
+      if (!canPick || !selection?.click(ws.id, clickHow(event))) return false;
       event.preventDefault();
       return true;
     },
