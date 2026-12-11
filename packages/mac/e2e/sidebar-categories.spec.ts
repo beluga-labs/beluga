@@ -159,8 +159,17 @@ test.describe('with the setting on', () => {
     await inList(page, 'Inbox', 'add-auth').hover();
     await page.getByRole('button', { name: 'Remind me later about add-auth' }).click();
     await page.getByRole('menuitem', { name: /^Custom/ }).click();
-    await page.getByRole('textbox', { name: 'Date and time' }).fill('2099-01-05T09:00');
-    await page.getByRole('button', { name: 'Remind Me', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Remind Me Later' });
+    const remind = sheet.getByRole('button', { name: 'Remind Me', exact: true });
+    // It opens on a time that's ready to use; one gone by can't be, by Return either.
+    await expect(sheet.getByRole('textbox', { name: 'Date and time' })).toHaveValue(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/);
+    await expect(remind).toBeEnabled();
+    await sheet.getByRole('textbox', { name: 'Date and time' }).fill('2020-01-05T09:00');
+    await expect(remind).toBeDisabled();
+    await sheet.getByRole('textbox', { name: 'Date and time' }).press('Enter');
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('textbox', { name: 'Date and time' }).fill('2099-01-05T09:00');
+    await remind.click();
     await unfold(page, 'Later');
     await inList(page, 'Later', 'add-auth').click();
     await expect(page.getByRole('status', { name: 'Chat category' })).toContainText('Reminds you');

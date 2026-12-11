@@ -1,6 +1,4 @@
-import { useEffect } from 'react';
-import { useApp } from '../lib/beluga.js';
-import { PLAN_PLACE_KEY, type PlanPlace, type PlanPlaces, placeOf, placeOfView, readPlaces, withPlace } from './plan-place.js';
+import { PLAN_PLACE_KEY, type PlanPlace, type PlanPlaces, placeOf, readPlaces, withPlace } from './plan-place.js';
 
 function load(): PlanPlaces {
   try {
@@ -21,16 +19,10 @@ function save(next: PlanPlaces): void {
   }
 }
 
-/** Where a plan was left: its page, or its whole conversation. */
+/** How you last chose to see a plan: its page, or its whole conversation. */
 export const planPlace = (planId: string): PlanPlace => placeOf(places, planId);
 
-/** Keeps where you are in a plan (its page or its whole conversation), so its row brings you back there. */
-export function useRememberPlanPlace(): void {
-  const at = useApp((st) => placeOfView(st.plans, st.view));
-  const planId = at?.planId;
-  const place = at?.place;
-  useEffect(() => {
-    if (!planId || !place || placeOf(places, planId) === place) return;
-    save(withPlace(places, planId, place));
-  }, [planId, place]);
+/** You chose how to see a plan (Open the Whole Plan, Open the Whole Conversation): its row opens it that way again. */
+export function rememberPlanPlace(planId: string, place: PlanPlace): void {
+  if (placeOf(places, planId) !== place) save(withPlace(places, planId, place));
 }

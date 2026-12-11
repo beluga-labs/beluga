@@ -26,6 +26,7 @@ export const SYNCED_SETTINGS = [
   // How you work, and which experimental features you turned on (a computer then runs them too).
   'pushToPr',
   'prOnReview',
+  'branchPins',
   'autopilotWait',
   'experiments',
   'agentThreads',
@@ -115,6 +116,8 @@ export const LOCAL_SETTINGS = [
   'capabilities',
   // A model of a server on this computer, with that server's own name for it.
   'decisionModel',
+  // How this computer's app shows files: line wrap in the panel's previews.
+  'panelWrap',
 ] as const satisfies ReadonlyArray<keyof Settings>;
 
 /** What Settings calls each synced setting, for a conflict said in words. */
@@ -122,6 +125,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   theme: 'Theme',
   pushToPr: 'Keep open pull requests current',
   prOnReview: 'Open a pull request when work is ready',
+  branchPins: 'Pinned buttons',
   experiments: 'Experimental features',
   agentThreads: 'Agent threads',
   threadOffer: 'How a chat makes a change',
