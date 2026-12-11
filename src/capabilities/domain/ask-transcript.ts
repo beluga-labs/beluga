@@ -1,5 +1,6 @@
-import { capabilityOf, toolCapability } from './capability.js';
 import type { AskEvent } from './ask.js';
+import { askerOf } from './asker.js';
+import { capabilityOf, toolCapability } from './capability.js';
 
 /**
  * What a line of a past conversation says about asks: Claude Code's transcripts and Codex's rollouts.
@@ -22,6 +23,8 @@ export interface AskLine {
   readonly at: number;
   readonly cwd?: string;
   readonly events: readonly AskEvent[];
+  /** Codex says once, at the start, whether the conversation is one you type in. */
+  readonly typedIn?: boolean;
 }
 
 export type AskLineReader = (line: string, servers: readonly string[]) => AskLine | undefined;
@@ -55,11 +58,20 @@ export const readClaudeAsks: AskLineReader = (line, servers) => {
       if (found.length) events.push({ type: 'found', call: text(b.tool_use_id)!, capabilities: found });
     }
     const said = text(content) ?? text(blocks.find((b) => b.type === 'text')?.text);
-    // Another agent wrote a sub-agent's message, and Claude Code wrote its own notes and summaries.
-    if (said) events.push(saidBy(said, at, d.isSidechain === true || d.isMeta === true || d.isCompactSummary === true));
+    if (said) events.push(saidBy(said, at, typedInClaude(d)));
   }
   return { at, ...(text(d.cwd) ? { cwd: text(d.cwd)! } : {}), events };
 };
+
+/**
+ * You typed it, in Claude Code's own screen. Another agent wrote a sub-agent's message, Claude Code its
+ * own notes and summaries, and a program what went in through the SDK. A line that doesn't say isn't sure.
+ */
+const typedInClaude = (d: Json): boolean =>
+  d.entrypoint === 'cli' && d.isSidechain !== true && d.isMeta !== true && d.isCompactSummary !== true && d.promptSource !== 'system' && d.promptSource !== 'sdk' && (d.origin === undefined || record(d.origin)?.kind === 'human');
+
+/** Codex's own screens. Beluga's runs, `codex exec` and a sub-agent's conversation have another name or source. */
+const CODEX_SCREENS: readonly unknown[] = ['codex-tui', 'codex_cli_rs', 'codex_vscode'];
 
 const CODEX_LINE = /"(?:session_meta|turn_context|user_message|function_call|mcp_tool_call_end|item_completed)"/;
 
@@ -69,13 +81,14 @@ export const readCodexAsks: AskLineReader = (line, servers) => {
   const at = Date.parse(text(d?.timestamp) ?? '');
   if (!d || !p || Number.isNaN(at)) return undefined;
   const cwd = d.type === 'session_meta' || d.type === 'turn_context' ? text(p.cwd) : undefined;
-  return { at, ...(cwd ? { cwd } : {}), events: codexEvents(d, p, at, servers) };
+  return { at, ...(cwd ? { cwd } : {}), ...(d.type === 'session_meta' ? { typedIn: CODEX_SCREENS.includes(p.originator) && typeof p.source === 'string' && !text(p.parent_thread_id) } : {}), events: codexEvents(d, p, at, servers) };
 };
 
 function codexEvents(d: Json, p: Json, at: number, servers: readonly string[]): AskEvent[] {
-  if (d.type === 'event_msg' && p.type === 'user_message' && text(p.message)) return [saidBy(text(p.message)!, at, false)];
+  if (d.type === 'event_msg' && p.type === 'user_message' && text(p.message)) return [saidBy(text(p.message)!, at, true)];
   // The same call may be written twice, as it's asked for and as it ends: its capability counts once.
   const item = p.type === 'item_completed' ? record(p.item) : undefined;
+  if (item?.type === 'UserMessage' && Array.isArray(item.content)) return [saidBy(item.content.map((c) => text(record(c)?.text)).find(Boolean) ?? '', at, true)];
   const named = p.type === 'mcp_tool_call_end' ? record(p.invocation) : item?.type === 'McpToolCall' ? item : undefined;
   const asked = d.type === 'response_item' && p.type === 'function_call';
   const namespace = text(p.namespace);
@@ -88,18 +101,20 @@ function codexEvents(d: Json, p: Json, at: number, servers: readonly string[]): 
   return capability && call ? [{ type: 'use', call, capability: capability.id }] : [];
 }
 
-const saidBy = (said: string, at: number, notYours: boolean): AskEvent => {
-  const words = notYours ? undefined : ownWords(said);
+/**
+ * Without words unless you typed them. What Beluga sent has its line with a name: also with yours, the
+ * words may be Beluga's or another agent's, and only a live run knows (core/by-hand.ts).
+ */
+const saidBy = (said: string, at: number, typed: boolean): AskEvent => {
+  const words = typed && askerOf(said, []) === undefined ? ownWords(said) : undefined;
   return { type: 'said', at, ...(words ? { words } : {}) };
 };
 
-/** What Beluga put before your words when it sent them (agent/prompt.ts buildPrompt). */
-const WRAPPED = /^(?:Recent group chat \(context only;[\s\S]*?<\/chat>\s*)?Request from [^\n]{1,200}:\n/;
 /** What Claude Code writes as a message of yours: a command, its output, a background task's end, an interruption. */
-const MACHINE = /^\s*(?:<(?:command-|local-command|task-notification|bash-)|\[Request interrupted|Caveat: The messages below)/;
+const MACHINE = /^\s*(?:<(?:command-|local-command|task-notification|teammate-message|bash-)|\[(?:Beluga|beluga|klaud)\b|\[Request interrupted|Caveat: The messages below)/;
 
 /** The words you typed in a message, or undefined when it has none. A typed /name already says which skill: nobody searched. */
 export function ownWords(message: string): string | undefined {
-  const words = message.replace(WRAPPED, '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  const words = message.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
   return words && !MACHINE.test(words) && !/^\/[\w:.-]+(?:\s|$)/.test(words) ? words : undefined;
 }

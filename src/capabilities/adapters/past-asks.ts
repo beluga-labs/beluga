@@ -9,7 +9,8 @@ import { transcriptFiles } from './transcript-files.js';
 /**
  * The asks in your past conversations, so the comparison has numbers on its first day. A file that
  * changed is read again from its start: which words led to a call is said before it, and the log
- * counts each call once.
+ * counts each call once. Words of a message count only where you typed them yourself: in Claude Code's
+ * and Codex's own screens. What went through Beluga before isn't sure (domain/ask-transcript.ts).
  */
 export interface PastAsksDeps {
   readonly claudeHome: string;
@@ -36,18 +37,22 @@ export class PastAsks {
       if (!st || !mark || st.mtimeMs < since || this.seen.get(name) === mark) continue;
       const read = runtime === 'claude' ? readClaudeAsks : readCodexAsks;
       let place: string | undefined;
+      // Claude's lines each say it.
+      let typedIn = runtime === 'claude' ? true : undefined;
       const reader = new AskReader({ runtime });
       try {
         for await (const part of linesFrom(file, 0)) {
           for (const text of part.lines) {
             const line = read(text, servers);
             if (!line) continue;
+            // A copied conversation brings its own start along: yours only when each is.
+            if (line.typedIn !== undefined) typedIn = line.typedIn && typedIn !== false;
             if (line.cwd && line.cwd !== place) {
               place = line.cwd;
               reader.moved({ runtime, project: this.deps.projectOf(line.cwd) ?? line.cwd });
             }
             for (const event of line.events) {
-              for (const ask of reader.take(event)) {
+              for (const ask of reader.take(event.type === 'said' && !typedIn ? { type: 'said', at: event.at } : event)) {
                 const calls = ask.calls.filter((c) => this.deps.yours(c.call));
                 if (calls.length) keep({ ...ask, calls });
               }

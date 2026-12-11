@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { ASK_KINDS } from '../../shared/capability-compare.js';
@@ -29,7 +29,9 @@ const Kept = z.object({
   calls: z.array(z.object({ call: z.string(), capability: z.string() })),
   result: z.object({ compared: z.array(z.string()), candidates: z.number(), methods: z.record(z.string(), Result), refusedBy: z.string().optional() }).optional(),
 });
-const File = z.object({ v: z.literal(1), asks: z.array(Kept) });
+/** 2: only words you typed. An older file may have others': it's deleted, and your conversations are read again. */
+const VERSION = 2;
+const File = z.object({ v: z.literal(VERSION), asks: z.array(Kept) });
 
 export class AskFile implements AskLog {
   private asks = new Map<string, { ask: Ask; result?: AskResult }>();
@@ -38,6 +40,7 @@ export class AskFile implements AskLog {
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly opts: { readonly file: string | null; readonly now?: () => number }) {
+    if (opts.file !== null) dropHalfWritten(opts.file);
     for (const { result, ...ask } of read(opts.file)) {
       this.asks.set(ask.id, { ask, ...(result ? { result: result as AskResult } : {}) });
       for (const c of ask.calls) this.owner.set(`${ask.kind}:${c.call}`, ask.id);
@@ -94,7 +97,7 @@ export class AskFile implements AskLog {
     try {
       mkdirSync(path.dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ v: 1, asks: [...this.asks.values()].map(({ ask, result }) => ({ ...ask, ...(result ? { result } : {}) })) }), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ v: VERSION, asks: [...this.asks.values()].map(({ ask, result }) => ({ ...ask, ...(result ? { result } : {}) })) }), { mode: 0o600 });
       renameSync(tmp, file);
     } catch {
       // A full disk: kept in memory, written with the next change.
@@ -106,7 +109,9 @@ export class AskFile implements AskLog {
     this.timer = undefined;
     this.asks.clear();
     this.owner.clear();
-    if (this.opts.file !== null) for (const f of [this.opts.file, `${this.opts.file}.${process.pid}.tmp`]) rmSync(f, { force: true });
+    if (this.opts.file === null) return;
+    rmSync(this.opts.file, { force: true });
+    dropHalfWritten(this.opts.file);
   }
 
   private since(): number {
@@ -131,12 +136,23 @@ export class AskFile implements AskLog {
   }
 }
 
+/** What a Beluga that was stopped while it wrote left behind: it holds the same words. */
+function dropHalfWritten(file: string): void {
+  try {
+    for (const name of readdirSync(path.dirname(file))) if (name.startsWith(`${path.basename(file)}.`) && name.endsWith('.tmp')) rmSync(path.join(path.dirname(file), name), { force: true });
+  } catch {
+    // No folder yet.
+  }
+}
+
 function read(file: string | null): z.infer<typeof Kept>[] {
   if (file === null) return [];
   try {
     const parsed = File.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-    return parsed.success ? parsed.data.asks : [];
+    if (parsed.success) return parsed.data.asks;
   } catch {
-    return [];
+    // None yet, or cut off.
   }
+  rmSync(file, { force: true });
+  return [];
 }

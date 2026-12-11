@@ -41,7 +41,7 @@ function Steer({ sub, parent, leadName }: { sub: SubAgent; parent: Workspace | u
   const send = (): void => {
     const body = text.trim();
     if (!body || !can || !parent) return;
-    void client.api.session.submit(steerPrompt(sub.agent, body), { channel: `ws:${parent.id}` }).then(
+    void client.api.session.submit(steerPrompt(sub.agent, body), { channel: `ws:${parent.id}`, written: true }).then(
       () => {
         setText('');
         setSent(`Sent to ${lead}’s agent: it passes it on.`);
