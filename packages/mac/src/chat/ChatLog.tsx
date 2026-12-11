@@ -25,7 +25,7 @@ import { useClaudeStarting } from './flight.js';
 import { lastMineIn } from './starting-model.js';
 import { type Shown, withLiveTails } from './live-tail.js';
 import { JUMP_LOST_TEXT, JUMP_MARK_MS, JUMP_TTL_MS, chatJumpState } from '@beluga/ui/chat-jump.js';
-import { asSent, steeredMessages } from '@beluga/shared/claude-notices.js';
+import { asSent, placeSteered, steeredMessages } from '@beluga/shared/claude-notices.js';
 import { inYourQueue } from '@beluga/ui/compose.js';
 import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
 import { StartedByLine, ThreadStartLine } from '../threads/ThreadLines.js';
@@ -82,6 +82,11 @@ function withWaitingPlan(shown: readonly Shown<Row>[], waiting: WaitingPlan | un
   if (!waiting) return shown;
   const id = `plan:${waiting.qid}`;
   return [...shown, { row: { type: 'plan_wait', id, ts: shown.at(-1)?.row.ts ?? 0, plan: waiting.plan, title: waiting.title }, key: id }];
+}
+
+/** Steered messages Claude hasn't read yet: last, below the turn's working line (see placeSteered). */
+function withPending(shown: readonly Shown<Row>[], pending: readonly LogItem[]): readonly Shown<Row>[] {
+  return pending.length ? [...shown, ...pending.map((row) => ({ row, key: row.id }))] : shown;
 }
 
 function withThreadStarts(items: readonly Row[], starts: readonly ThreadStart[]): readonly Row[] {
@@ -175,9 +180,10 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const sent = useMemo(() => asSent(items, (card) => inYourQueue(card, selfId)), [items, selfId]);
   // A message you steered in shows itself whether Claude has read it (BLG-54): its note card isn't drawn.
   const steered = useMemo(() => steeredMessages(sent), [sent]);
-  const drawn = useMemo(() => (steered.notes.size ? sent.filter((l) => !steered.notes.has(l.id)) : sent), [sent, steered]);
+  // One Claude hasn't read yet waits at the very bottom, below the working line; once read, it's where Claude read it.
+  const around = useMemo(() => placeSteered(steered.notes.size ? sent.filter((l) => !steered.notes.has(l.id)) : sent, steered), [sent, steered]);
   const tasks = useApp((st) => tasksIn(st, channel), sameItems);
-  const placed = useMemo(() => placeTasks(drawn, tasks), [drawn, tasks]);
+  const placed = useMemo(() => placeTasks(around.rows, tasks), [around, tasks]);
   // A card's tasks stay the same list while they're the same tasks, so its memo holds.
   const turnTasks = useRef<ReadonlyMap<string, readonly TaskView[]>>(undefined);
   const inTurn = useMemo(() => (turnTasks.current = keepSameLists(turnTasks.current, placed.inTurn)), [placed]);
@@ -190,7 +196,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const friend = q.owner !== st.selfId ? st.peers.find((p) => p.peerId === q.owner)?.name : undefined;
     return { qid: q.qid, plan: q.question.plan, title: friend ? `${friend}'s plan` : `${agent}'s plan` };
   }, sameDeep);
-  const shown = useMemo(() => withWaitingPlan(withLiveTails(withThreadStarts(placed.rows, starts)), waiting), [placed, starts, waiting]);
+  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withThreadStarts(placed.rows, starts)), around.pending), waiting), [placed, starts, around, waiting]);
   const rows = useMemo(() => shown.map((x) => x.row), [shown]);
   const latest = useMemo(() => latestCard(items), [items]);
   const parent = useRef<HTMLDivElement>(null);
@@ -329,7 +335,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     <div className={s.logWrap} data-flight-layer="">
       <FindBar items={items} logRef={parent} onGo={go} />
       <StartedByLine channel={channel} />
-      <div ref={parent} className={s.log} onScroll={onScroll} onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markScroll} onKeyDown={markScroll}>
+      <div ref={parent} className={s.log} data-chat-scroll="" onScroll={onScroll} onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markScroll} onKeyDown={markScroll}>
         {/* The virtualizer sets the list's height and each row's position itself (see above). */}
         <div ref={virtualizer.containerRef} className={s.logInner}>
           {virtualizer.getVirtualItems().map((v) => {
@@ -347,7 +353,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                 ) : taskRun ? (
                   <TaskRunNotice mark={taskRun} />
                 ) : item.type === 'chat' ? (
-                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} />
+                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
                 ) : item.type === 'agent' ? (
                   <AgentCard item={item} answering={notices.get(item.requestId)} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
                 ) : item.type === 'shell' ? (
