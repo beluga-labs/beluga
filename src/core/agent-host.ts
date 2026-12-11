@@ -1297,8 +1297,12 @@ export class AgentHost {
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
       onStep: (record) => this.keepStep(body.requestId, useRun, record),
+      onStart: () => this.tellWords(useRun, from, body),
       // Sent close behind another, Claude Code may answer both in one turn.
-      onFolded: () => emit('done', STEERED_IN),
+      onFolded: () => {
+        emit('done', STEERED_IN);
+        this.tellWords(useRun, from, body);
+      },
       onDone: (final) => {
         this.steps.flush(runKey(body.requestId));
         emit('done', final || '(done)');

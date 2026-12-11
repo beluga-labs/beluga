@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { setImmediate as breathe } from 'node:timers/promises';
 import type { LearnedGraph } from '../external/adapters/semantic-search.js';
 import type { CatalogEntry } from './catalog.js';
 import { ASK_KINDS, type AskKind, type ComparedMethod, type Comparison } from '../shared/capability-compare.js';
 import { type Ask, AskReader } from './domain/ask.js';
 import { ADAPTIVE, type AskResult, comparisonOf, type MethodResult, ranksOf } from './domain/compare.js';
+import type { CleanWords } from './domain/clean-words.js';
 import { alwaysVisible } from './domain/visible.js';
 import type { AskLog } from './ports/ask-log.js';
 import type { CapabilityRanker, CatalogRanking } from './ranker.js';
@@ -20,6 +22,8 @@ export interface ComparedCatalog {
   entries(): readonly CatalogEntry[];
   /** The entries a used capability stands for. */
   idsOf(capability: string): readonly string[];
+  /** Servers whose tools aren't there, as they don't connect: without them the rest would look easier to find. */
+  readonly missing?: readonly string[];
 }
 
 export interface ComparisonDeps {
@@ -32,6 +36,8 @@ export interface ComparisonDeps {
   readonly past: { read(keep: (ask: Ask) => void, goOn: () => boolean): Promise<void>; forget(): void };
   /** The decision model the owner picked, if any. */
   readonly decision?: () => string | undefined;
+  /** Takes out of a message what no file may keep. */
+  readonly clean?: CleanWords;
   readonly now?: () => number;
   readonly quietMs?: number;
 }
@@ -46,6 +52,8 @@ export interface AskRun {
 const QUIET_MS = 60_000;
 /** Runs whose words are remembered for the calls to come. */
 const RUNS_MAX = 50;
+/** A decision model this many times too late in a row hangs: the rest waits for the next pass. */
+const LATE_MAX = 2;
 
 interface Row {
   readonly ask: Ask;
@@ -67,6 +75,8 @@ export class SilentComparison {
   private going?: Promise<void>;
   private again = false;
   private timer?: ReturnType<typeof setTimeout>;
+  /** Servers that the last pass missed. */
+  private missing: readonly string[] = [];
 
   constructor(private readonly deps: ComparisonDeps) {}
 
@@ -92,7 +102,7 @@ export class SilentComparison {
   /** A message came into a run of yours: your words, or none when they aren't yours. */
   said(run: AskRun, words: string | undefined, at = this.now()): void {
     if (!this.active) return;
-    const reader = this.runs.get(run.id) ?? new AskReader({ runtime: run.runtime, ...(run.project ? { project: run.project } : {}) });
+    const reader = this.runs.get(run.id) ?? new AskReader({ runtime: run.runtime, ...(run.project ? { project: run.project } : {}) }, this.deps.clean);
     this.runs.delete(run.id);
     this.runs.set(run.id, reader);
     for (const old of this.runs.keys()) if (this.runs.size > RUNS_MAX) this.runs.delete(old);
@@ -139,7 +149,7 @@ export class SilentComparison {
   }
 
   view(): Comparison {
-    return comparisonOf(this.active ? this.deps.log.all() : [], (id) => this.deps.log.resultOf(id));
+    return { ...comparisonOf(this.active ? this.deps.log.all() : [], (id) => this.deps.log.resultOf(id)), ...(this.active && this.missing.length ? { missing: this.missing } : {}) };
   }
 
   /** Beluga is going away: what was kept stays for the next start. */
@@ -157,6 +167,7 @@ export class SilentComparison {
     this.runs.clear();
     this.lastUse.clear();
     this.learned.clear();
+    this.missing = [];
     this.deps.past.forget();
     this.deps.log.clear();
   }
@@ -170,9 +181,16 @@ export class SilentComparison {
     log.flush();
     for (const ranking of new Set(rows.map((r) => r.ranking))) await ranking.settled();
     for (const row of rows) for (const method of ['semantic', 'hybrid'] as const) if (!(await this.rank(row, method, goOn))) return;
-    // Its server stopped or is slow: the rest waits for the next time, not each for its own time limit.
-    for (const row of rows) if (this.lacks(row, 'decision') && this.known(row)?.refusedBy !== this.model && !(await this.decide(row, goOn))) break;
-    for (const kind of ASK_KINDS) await this.rankLearning(kind, rows.filter((r) => r.ask.kind === kind), goOn);
+    let late = 0;
+    for (const row of rows) {
+      if (!this.lacks(row, 'decision')) continue;
+      const answer = await this.decide(row, goOn);
+      late = answer === 'late' ? late + 1 : 0;
+      // Its server stopped or hangs: the rest waits for the next time, not each for its own time limit.
+      if (answer === 'none' || late === LATE_MAX) break;
+    }
+    // Without the asks of a project that waits for its servers, the others would learn less: not now.
+    if (!this.missing.length) for (const kind of ASK_KINDS) await this.rankLearning(kind, rows.filter((r) => r.ask.kind === kind), goOn);
     if (goOn()) log.flush();
   }
 
@@ -180,6 +198,7 @@ export class SilentComparison {
   private async rows(goOn: () => boolean): Promise<Row[]> {
     const catalogs = new Map<string | undefined, { readonly catalog: ComparedCatalog; readonly ranking: CatalogRanking; readonly candidates: number } | undefined>();
     const rows: Row[] = [];
+    const missing = new Set<string>();
     for (const ask of this.deps.log.all()) {
       const last = this.lastUse.get(ask.id);
       if (last !== undefined && this.now() - last < this.quiet) {
@@ -190,7 +209,8 @@ export class SilentComparison {
       if (!catalogs.has(ask.project)) {
         const catalog = await this.deps.catalog(ask.project).catch(() => undefined);
         if (!goOn()) return [];
-        const entries = catalog?.entries().filter((e) => !alwaysVisible(e.id)) ?? [];
+        for (const name of catalog?.missing ?? []) missing.add(name);
+        const entries = catalog?.missing?.length ? [] : catalog?.entries().filter((e) => !alwaysVisible(e.id)) ?? [];
         catalogs.set(ask.project, catalog && entries.length ? { catalog, ranking: this.deps.ranker.over(entries), candidates: entries.length } : undefined);
       }
       const here = catalogs.get(ask.project);
@@ -199,8 +219,11 @@ export class SilentComparison {
         const ids = here.catalog.idsOf(capability);
         return ids.length ? [{ call, ids }] : [];
       });
+      // What it used is gone from the catalog: its old numbers say nothing of a search now.
+      if (!used.length) this.deps.log.settle(ask.id, undefined);
       if (used.length) rows.push({ ask, used, ranking: here.ranking, candidates: here.candidates });
     }
+    this.missing = [...missing].sort();
     return rows;
   }
 
@@ -216,32 +239,36 @@ export class SilentComparison {
     return goOn();
   }
 
-  /** The decision model on one ask, after the method it starts from. False: it can't answer now. A refusal is of this ask only, and kept. */
-  private async decide(row: Row, goOn: () => boolean): Promise<boolean> {
+  /**
+   * The decision model on one ask, after the method it starts from. One it refuses or is too late for keeps
+   * that method's order, as in a real search, and counts with it. `none`: it can't answer anything now.
+   */
+  private async decide(row: Row, goOn: () => boolean): Promise<'kept' | 'late' | 'none'> {
     const model = this.model;
-    if (!goOn() || model === undefined) return false;
+    if (!goOn() || model === undefined) return 'none';
     await breathe();
     const started = performance.now();
     const ranked = await row.ranking.rank(row.ask.query, 'decision');
-    if (!goOn() || this.model !== model) return false;
-    if (ranked.refusedBy === model) {
-      const had = this.known(row);
-      this.deps.log.settle(row.ask.id, { compared: had?.compared ?? row.used.map((u) => u.call), candidates: had?.candidates ?? row.candidates, methods: had?.methods ?? {}, refusedBy: model });
-      return true;
-    }
-    if (ranked.by !== 'decision' || ranked.model !== model) return false;
-    this.keep(row, 'decision', ranked.ids, performance.now() - started, model);
-    return true;
+    const why = ranked.fellBack?.model === model ? ranked.fellBack.why : undefined;
+    if (!goOn() || this.model !== model || (!why && (ranked.by !== 'decision' || ranked.model !== model))) return 'none';
+    this.keep(row, 'decision', ranked.ids, performance.now() - started, { model, ...(why ? { fallback: why } : {}) });
+    return why === 'late' ? 'late' : 'kept';
   }
 
   /**
    * The methods that learn, walking through time: each ask is ranked with what the ones before it
-   * taught, and only then taught itself. An ask that turns up late makes every later one be ranked
-   * again, so the same asks give the same numbers in whatever order they were read.
+   * taught, and only then taught itself. An ask that turns up late, or goes, makes every later one be
+   * ranked again, so the same asks give the same numbers in whatever order they were read.
    */
   private async rankLearning(kind: AskKind, rows: readonly Row[], goOn: () => boolean): Promise<void> {
     const methods = Object.keys(ADAPTIVE) as Array<'semantic-adaptive' | 'hybrid-adaptive'>;
-    const first = rows.findIndex((row) => methods.some((m) => this.lacks(row, m)));
+    const asks = new Set(this.deps.log.all().map((a) => a.id));
+    const follows = (row: Row, m: ComparedMethod, before: Row | undefined): boolean => {
+      const after = this.known(row)?.methods[m]?.after;
+      // The oldest one learned from those that are no longer kept: they went for their age, and it stays.
+      return before ? after === lessonOf(before) : !after || !asks.has(after.split(' ')[0]!);
+    };
+    const first = rows.findIndex((row, i) => methods.some((m) => this.lacks(row, m) || !follows(row, m, rows[i - 1])));
     if (first < 0 || !goOn()) return;
     let learned = this.learned.get(kind);
     if (!learned || learned.from.length !== first || learned.from.some((key, i) => key !== keyOf(rows[i]!))) {
@@ -261,7 +288,8 @@ export class SilentComparison {
         const started = performance.now();
         const ids = await engine.rank(row.ask.query, ADAPTIVE[method] as 'semantic' | 'hybrid');
         if (!goOn()) return;
-        if (again) this.keep(row, method, ids, performance.now() - started);
+        const before = rows[learned.from.length - 1];
+        if (again) this.keep(row, method, ids, performance.now() - started, before ? { after: lessonOf(before) } : {});
       }
       engine.learn(row.ask.query, row.used.flatMap((u) => u.ids));
       learned.from.push(keyOf(row));
@@ -273,18 +301,18 @@ export class SilentComparison {
     return !result?.methods[method];
   }
 
-  /** What's kept for this ask, unless a call can be compared now that couldn't then. */
+  /** What's kept for this ask, unless the catalog changed or a call can be compared now that couldn't then. */
   private known(row: Row): AskResult | undefined {
     const result = this.deps.log.resultOf(row.ask.id);
-    return result && row.used.every((u) => result.compared.includes(u.call)) ? result : undefined;
+    return result && result.catalog === row.ranking.key && row.used.every((u) => result.compared.includes(u.call)) ? result : undefined;
   }
 
-  private keep(row: Row, method: ComparedMethod, ids: readonly string[], ms: number, model?: string): void {
+  private keep(row: Row, method: ComparedMethod, ids: readonly string[], ms: number, more: Pick<MethodResult, 'model' | 'fallback' | 'after'> = {}): void {
     const had = this.known(row);
     const compared = had?.compared ?? row.used.map((u) => u.call);
     const { ranks, above } = ranksOf(ids, compared.map((call) => row.used.find((u) => u.call === call)?.ids ?? []));
-    const result: MethodResult = { ranks, above, ms: Math.round(ms * 10) / 10, ...(model ? { model } : {}) };
-    this.deps.log.settle(row.ask.id, { ...had, compared, candidates: had?.candidates ?? row.candidates, methods: { ...had?.methods, [method]: result } });
+    const result: MethodResult = { ranks, above, ms: Math.round(ms * 10) / 10, ...more };
+    this.deps.log.settle(row.ask.id, { compared, candidates: row.candidates, catalog: row.ranking.key, methods: { ...had?.methods, [method]: result } });
   }
 
   private later(ms: number): void {
@@ -307,4 +335,6 @@ export class SilentComparison {
 }
 
 /** An ask with the calls it taught: another call makes it another lesson. */
-const keyOf = (row: Row): string => `${row.ask.id}:${row.used.map((u) => u.call).join(',')}`;
+const keyOf = (row: Row): string => `${row.ask.id}:${row.ranking.key}:${row.used.map((u) => u.ids.join('+')).join(',')}`;
+/** That lesson, short enough to keep beside what learned from it. */
+const lessonOf = (row: Row): string => `${row.ask.id} ${createHash('sha256').update(keyOf(row)).digest('hex').slice(0, 12)}`;

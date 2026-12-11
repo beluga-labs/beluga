@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { LearnedGraph, LearningEngine, MeaningEngine, SemanticIndex } from '../external/adapters/semantic-search.js';
 import { bm25Ranking, type ToolRanking } from '../external/domain/tool-search.js';
 import type { CatalogEntry } from './catalog.js';
-import { type DecisionModel, DecisionRefused } from './ports/decision-model.js';
+import { DecisionLate, type DecisionModel, DecisionRefused } from './ports/decision-model.js';
 import { rankedText } from './domain/ranked-text.js';
 
 /**
@@ -24,11 +24,13 @@ export interface Ranked {
   readonly by: RankMethod;
   /** The decision model that had the last word. */
   readonly model?: string;
-  /** The decision model that works and refused this request: the first method's order stayed. */
-  readonly refusedBy?: string;
+  /** The decision model had no answer for this request, so the first method's order stayed. */
+  readonly fellBack?: { readonly model: string; readonly why: 'refused' | 'late' };
 }
 
 export interface CatalogRanking {
+  /** The same for the same catalog: another one gives other places. */
+  readonly key: string;
   rank(query: string, method: RankMethod): Promise<Ranked>;
   /** Ends once ranking by meaning works for this catalog, or won't: only for work that has time. */
   settled(): Promise<void>;
@@ -64,7 +66,7 @@ export class CapabilityRanker {
   over(entries: readonly CatalogEntry[]): CatalogRanking {
     const docs = entries.map(rankedText);
     const key = createHash('sha256').update(JSON.stringify(docs)).digest('hex');
-    const found = this.kept.get(key) ?? this.make(docs);
+    const found = this.kept.get(key) ?? this.make(docs, key);
     // The last one asked for goes last.
     this.kept.delete(key);
     this.kept.set(key, found);
@@ -72,7 +74,7 @@ export class CapabilityRanker {
     return found;
   }
 
-  private make(docs: ReadonlyArray<ReturnType<typeof rankedText>>): CatalogRanking {
+  private make(docs: ReadonlyArray<ReturnType<typeof rankedText>>, key: string): CatalogRanking {
     let words: ToolRanking | undefined;
     let opened: { readonly index: SemanticIndex; readonly opening: Promise<void>; engine?: MeaningEngine } | undefined;
     /** Embeds what's new, in the background. Again when Ratel was turned off and on. */
@@ -113,10 +115,12 @@ export class CapabilityRanker {
         const ids = await model.order(query, best.map((id) => ({ id, text: texts.get(id) ?? id })));
         return { ids: [...ids, ...first.ids.slice(DECIDED)], by: 'decision', model: model.id };
       } catch (err) {
-        return err instanceof DecisionRefused ? { ...first, refusedBy: model.id } : first;
+        const why = err instanceof DecisionRefused ? 'refused' : err instanceof DecisionLate ? 'late' : undefined;
+        return why ? { ...first, fellBack: { model: model.id, why } } : first;
       }
     };
     return {
+      key,
       rank: (query, method) => (method === 'decision' ? decide(query) : rank(query, method)),
       settled: async () => open()?.opening,
       learning: async (graph) => {

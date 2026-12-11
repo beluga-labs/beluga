@@ -115,6 +115,14 @@ export class RunCatalog {
     return this.tools().flatMap((t) => (fold(t.entry.name) === tool && named(t.from) ? [t.entry.id] : []));
   }
 
+  /** Servers here whose tools aren't known, as they don't connect (one that only waits for a sign-in isn't). */
+  get missing(): string[] {
+    return this.list.filter((s) => {
+      const { status, tools } = this.connections.state(s.server);
+      return !tools && (status === 'failed' || status === 'starting');
+    }).map((s) => s.name);
+  }
+
   /** A server here still starts: its tools come later. */
   get starting(): boolean {
     return this.list.some((s) => this.connections.state(s.server).status === 'starting');

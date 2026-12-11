@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AskKind } from '../../shared/capability-compare.js';
-import { redactSecrets } from '../../shared/steps.js';
+import { type CleanWords, wordsCleaner } from './clean-words.js';
 import { alwaysVisible } from './visible.js';
 
 /**
@@ -11,7 +11,11 @@ import { alwaysVisible } from './visible.js';
 export interface AskedCall {
   readonly call: string;
   readonly capability: string;
+  /** The other calls of it that the same words led to: they belong to this ask too, and count for nothing more. */
+  readonly also?: readonly string[];
 }
+
+export const callsOf = (c: AskedCall): string[] => [c.call, ...(c.also ?? [])];
 
 export interface Ask {
   /** The same for the same words at the same time, however often they're read. */
@@ -43,12 +47,15 @@ export interface AskPlace {
 /** Longer than any model reads (about 512 tokens), short enough to keep. */
 const QUERY_MAX = 2_000;
 
-/** One conversation's asks. Feed it the events in order; `take` gives an ask each time it has a new call. */
+/** One conversation's asks. Feed it the events in order; `take` gives an ask each time it has another call. */
 export class AskReader {
   private said?: Open;
   private searches: Array<Open & { readonly call: string; found: ReadonlySet<string> }> = [];
 
-  constructor(private place: AskPlace) {}
+  constructor(
+    private place: AskPlace,
+    private readonly clean: CleanWords = wordsCleaner(),
+  ) {}
 
   /** The conversation goes on in another folder. */
   moved(place: AskPlace): void {
@@ -78,13 +85,14 @@ export class AskReader {
 
   private open(kind: AskKind, at: number, words: string): Open | undefined {
     // Secrets go before anything is cut: half a key is not recognized as one.
-    const query = redactSecrets(words).trim().slice(0, QUERY_MAX);
+    const query = this.clean(words).trim().slice(0, QUERY_MAX);
     return query ? { ask: { id: askId(kind, at, query), kind, at, query, ...this.place, calls: [] } } : undefined;
   }
 
   private add(open: Open, { call, capability }: AskedCall): Ask[] {
-    if (open.ask.calls.some((c) => c.capability === capability)) return [];
-    open.ask = { ...open.ask, calls: [...open.ask.calls, { call, capability }] };
+    const had = open.ask.calls.find((c) => c.capability === capability);
+    if (had && callsOf(had).includes(call)) return [];
+    open.ask = { ...open.ask, calls: had ? open.ask.calls.map((c) => (c === had ? { ...c, also: [...(c.also ?? []), call] } : c)) : [...open.ask.calls, { call, capability }] };
     return [open.ask];
   }
 }

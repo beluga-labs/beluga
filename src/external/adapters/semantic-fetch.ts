@@ -205,19 +205,25 @@ export async function fetchSemantic(opts: FetchOptions = {}): Promise<string> {
 
 /**
  * Before a load: every unpacked file is still what was checked at the fetch, and no file was added, and each model
- * file has its size. Throws when anything changed on disk.
+ * file has its size. Throws when anything changed on disk, and deletes that part.
  */
 export async function checkSemantic(root: string, opts: Pick<FetchOptions, 'home' | 'model'> = {}): Promise<void> {
-  const want = JSON.parse(await readFile(path.join(root, MANIFEST), 'utf8')) as Record<string, string>;
+  const want = await readFile(path.join(root, MANIFEST), 'utf8').then((text) => JSON.parse(text) as Record<string, string>).catch((): Record<string, string> => ({ [MANIFEST]: '' }));
   const have = await hashTree(path.join(root, 'node_modules'));
   const changed = [...new Set([...Object.keys(want), ...Object.keys(have)])].filter((file) => want[file] !== have[file]);
-  if (changed.length) throw new Error(`Semantic tool search's packages changed on disk (${changed.slice(0, 3).join(', ')}): turn it off and on to fetch them again`);
+  if (changed.length) throw await damaged(root, `Semantic tool search's packages changed on disk (${changed.slice(0, 3).join(', ')})`);
   const model = opts.model ?? BGE_SMALL;
   const models = path.join(semanticDir(opts.home), 'models', model.name);
   for (const file of model.files) {
     const size = await stat(path.join(models, file.path)).then((s) => s.size, () => -1);
-    if (size !== file.size) throw new Error(`Semantic tool search's model changed on disk (${file.path}): turn it off and on to fetch it again`);
+    if (size !== file.size) throw await damaged(models, `Semantic tool search's model changed on disk (${file.path})`);
   }
+}
+
+/** Deleted, so the next try fetches it again: turning one feature off keeps the files while the other uses them. */
+async function damaged(dir: string, what: string): Promise<Error> {
+  const gone = await rm(dir, { recursive: true, force: true }).then(() => true, () => false);
+  return new Error(gone ? `${what}, so Beluga deleted it: turn it off and on to fetch it again` : `${what}: delete ${dir}, then turn it off and on to fetch it again`);
 }
 
 /**

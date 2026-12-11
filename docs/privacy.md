@@ -31,7 +31,7 @@ Every level that sends carries a random install id, made once on your computer. 
 Some features keep records that are not part of usage statistics. Beluga never sends these, at any level:
 
 - **Which tools and skills your agents use** (Usage › Your tools and skills): names, times and sizes. No text.
-- **The search comparison** (Settings › Experimental › Your own connections, off by default): while it's on, Beluga keeps your messages that led to a tool or a skill, and the words your agents searched with, to measure how well a search would have found them. Secrets are taken out first. It keeps them for 30 days in one file that only you can read. Turning the experiment off deletes it. The search runs on your computer: the only thing it gets from the internet is its own files, once.
+- **The search comparison** (Settings › Experimental › Your own connections, off by default): while it's on, Beluga keeps your messages that led to a tool or a skill, and the words your agents searched with, to measure how well a search would have found them. Secrets, passwords, email addresses, home folder names and the values of your saved variables are taken out first. It keeps them for 30 days in one file that only you can read. Turning the experiment off deletes it. The search runs on your computer: the only thing it gets from the internet is its own files, once.
 
 ## Why
 

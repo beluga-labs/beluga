@@ -17,6 +17,10 @@ export interface MethodResult {
   readonly ms: number;
   /** `decision`: the model that ranked. Another one's results don't mix with it. */
   readonly model?: string;
+  /** `decision`: the model refused or was too late, so this is the first method's order, as a search would give. */
+  readonly fallback?: 'refused' | 'late';
+  /** A method that learns: the ask it learned from last, with its lesson (comparison.ts). Unset or empty: none. */
+  readonly after?: string;
 }
 
 export interface AskResult {
@@ -24,9 +28,9 @@ export interface AskResult {
   readonly compared: readonly string[];
   /** How many tools and skills were ranked. */
   readonly candidates: number;
+  /** Which catalog was ranked (its hash): results of another one don't say how a search does now. */
+  readonly catalog: string;
   readonly methods: Readonly<Partial<Record<ComparedMethod, MethodResult>>>;
-  /** The decision model that won't take these words: it isn't asked again, and the ask counts for nothing there. */
-  readonly refusedBy?: string;
 }
 
 /** Each used capability's place among those that weren't: two used for one ask don't push each other down. */

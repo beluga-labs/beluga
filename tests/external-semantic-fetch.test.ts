@@ -103,6 +103,20 @@ describe('fetching semantic tool search', () => {
     await expect(checkSemantic(root, f.opts)).rejects.toThrow(/changed on disk/);
   });
 
+  it('deletes what is damaged, so the next try fetches that part again, also while another feature keeps it on', async () => {
+    const f = fixture();
+    const model = path.join(semanticDir(dir), 'models', 'tiny');
+    for (const damage of [(root: string) => appendFileSync(path.join(root, 'node_modules', '@x', 'pkg', 'index.js'), 'x'), (root: string) => writeFileSync(path.join(root, 'files.json'), '{"cut'), () => appendFileSync(path.join(model, '1_Pooling', 'config.json'), 'x')]) {
+      const root = await fetchSemantic(f.opts);
+      damage(root);
+      const before = f.fetchTo.mock.calls.length;
+      await expect(checkSemantic(root, f.opts)).rejects.toThrow(/changed on disk.*deleted it/);
+      const again = await fetchSemantic(f.opts);
+      await expect(checkSemantic(again, f.opts)).resolves.toBeUndefined();
+      expect(f.fetchTo.mock.calls.length).toBe(before + 1);
+    }
+  });
+
   it('refuses a download bigger than its pin, before it ends', async () => {
     const f = fixture();
     await expect(fetchSemantic({ ...f.opts, pins: [{ ...f.pkg.pin, size: 10 }] })).rejects.toThrow(/bigger than/);

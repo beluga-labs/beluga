@@ -48,6 +48,8 @@ export interface Comparison {
   readonly missed: readonly MissedCall[];
   /** Calls that can't be compared, as their capability isn't in the catalog: by server (`skill` for skills), most first. Beluga isn't signed in there, it's off or it's gone. */
   readonly left: ReadonlyArray<{ readonly server: string; readonly calls: number }>;
+  /** Servers that don't connect: calls in their projects wait until they do, or are turned off. */
+  readonly missing?: readonly string[];
 }
 
 /** A model on this computer that can put the best matches of the search in order. */

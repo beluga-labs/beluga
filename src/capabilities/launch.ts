@@ -25,13 +25,14 @@ import { ASK_FILE, AskFile } from './adapters/ask-file.js';
 import { belugaSuites } from './adapters/beluga-suites.js';
 import { PastAsks } from './adapters/past-asks.js';
 import type { CatalogSources, RunCatalog } from './catalog.js';
-import { SilentComparison } from './comparison.js';
+import { type ComparedCatalog, SilentComparison } from './comparison.js';
 import { DEMO_DAYS, demoSkills, demoUses } from './demo.js';
 import { demoComparison } from './demo-comparison.js';
 import { DEMO_SERVERS, demoLinks } from './demo-connections.js';
 import { addonFor, removeSemantic, semanticDir } from '../external/adapters/semantic-fetch.js';
 import { openIndex, semanticFeature, type SemanticFeature, type SemanticIndex } from '../external/adapters/semantic-search.js';
 import { decisionModelView, pickedDecisionModel } from './decision.js';
+import { wordsCleaner } from './domain/clean-words.js';
 import type { ServerSetup, SkillSetup } from './domain/setup.js';
 import { SkillBook } from './domain/skill-book.js';
 import { TranscriptImporter } from './importer.js';
@@ -150,11 +151,13 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   })));
   const decision = pickedDecisionModel(host.session);
   const { feature, ranker } = meaning(host, decision, () => comparison.soon());
-  const past = new PastAsks({ claudeHome: claudeHome(), codexHome: codexHome(), servers, projectOf, yours: (call) => log.get(call) !== undefined });
+  const clean = wordsCleaner(() => host.session.env.secretValues());
+  const past = new PastAsks({ claudeHome: claudeHome(), codexHome: codexHome(), servers, projectOf, yours: (call) => log.get(call) !== undefined, clean });
   const comparison: SilentComparison = new SilentComparison({
     on: capabilitiesOn(host),
     log: new AskFile({ file: kept(ASK_FILE) }),
     ranker,
+    clean,
     decision: () => decision()?.id,
     catalog: (project) => settledCatalog(own, project),
     past: {
@@ -219,7 +222,7 @@ function launchDemo(host: Host, serversOf: ServersOf): () => void {
     skills: async () => [],
     accounts: (url) => signIns.accounts(url),
   }, demoLinks(mcpLinks({ vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) })));
-  const comparison = demoComparison({ on: capabilitiesOn(host), catalog: () => settledCatalog(own, undefined), decision: pickedDecisionModel(host.session) });
+  const comparison = demoComparison({ on: capabilitiesOn(host), catalog: () => demoCatalog(own), decision: pickedDecisionModel(host.session) });
   comparison.follow();
   const unfollow = host.store.subscribe(() => comparison.follow());
   running.set(host.session, { own, comparison, meaning: () => ({ state: 'ready' }), recorder: new CapabilityRecorder({ log, servers: () => [], skills: { nameOf: () => undefined }, projectOf: () => undefined }), report: (days, fresh) => reporter.report(days, fresh) });
@@ -255,6 +258,12 @@ async function settledCatalog(own: OwnConnections, project: string | undefined):
   return catalog;
 }
 const SETTLE_TRIES = 6;
+
+/** One of the made-up servers never connects. The numbers show all the same: they're made up too. */
+async function demoCatalog(own: OwnConnections): Promise<ComparedCatalog | undefined> {
+  const whole = await settledCatalog(own, undefined);
+  return whole && { entries: () => whole.entries(), idsOf: (id) => whole.idsOf(id) };
+}
 
 /** Ranking by meaning for your own runs: Ratel gets ready once the experiment is on, and its files go when nothing uses them. */
 function meaning(host: Host, decision: () => DecisionModel | undefined, onReady: () => void): { readonly feature: SemanticFeature<SemanticIndex>; readonly ranker: CapabilityRanker } {

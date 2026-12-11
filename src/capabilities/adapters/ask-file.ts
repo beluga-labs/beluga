@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import path from 'node:path';
 import { z } from 'zod';
 import { ASK_KINDS } from '../../shared/capability-compare.js';
-import { type Ask, byTime } from '../domain/ask.js';
+import { type Ask, type AskedCall, byTime, callsOf } from '../domain/ask.js';
 import type { AskResult } from '../domain/compare.js';
 import type { AskLog } from '../ports/ask-log.js';
 
@@ -18,7 +18,7 @@ export const ASKS_DAYS = 30;
 const ASKS_MAX = 1_000;
 const FLUSH_MS = 2_000;
 
-const Result = z.object({ ranks: z.array(z.number().int().min(0)), above: z.array(z.string()), ms: z.number().min(0), model: z.string().optional() });
+const Result = z.object({ ranks: z.array(z.number().int().min(0)), above: z.array(z.string()), ms: z.number().min(0), model: z.string().optional(), fallback: z.enum(['refused', 'late']).optional(), after: z.string().optional() });
 const Kept = z.object({
   id: z.string(),
   kind: z.enum(ASK_KINDS),
@@ -26,11 +26,11 @@ const Kept = z.object({
   query: z.string(),
   runtime: z.string(),
   project: z.string().optional(),
-  calls: z.array(z.object({ call: z.string(), capability: z.string() })),
-  result: z.object({ compared: z.array(z.string()), candidates: z.number(), methods: z.record(z.string(), Result), refusedBy: z.string().optional() }).optional(),
+  calls: z.array(z.object({ call: z.string(), capability: z.string(), also: z.array(z.string()).optional() })),
+  result: z.object({ compared: z.array(z.string()), candidates: z.number(), catalog: z.string(), methods: z.record(z.string(), Result) }).optional(),
 });
-/** 2: only words you typed. An older file may have others': it's deleted, and your conversations are read again. */
-const VERSION = 2;
+/** 2: only words you typed. 3: more kinds of secrets are taken out, and results say their catalog. An older file is deleted, and your conversations are read again. */
+const VERSION = 3;
 const File = z.object({ v: z.literal(VERSION), asks: z.array(Kept) });
 
 export class AskFile implements AskLog {
@@ -43,17 +43,33 @@ export class AskFile implements AskLog {
     if (opts.file !== null) dropHalfWritten(opts.file);
     for (const { result, ...ask } of read(opts.file)) {
       this.asks.set(ask.id, { ask, ...(result ? { result: result as AskResult } : {}) });
-      for (const c of ask.calls) this.owner.set(`${ask.kind}:${c.call}`, ask.id);
+      for (const c of ask.calls) for (const id of callsOf(c)) this.owner.set(`${ask.kind}:${id}`, ask.id);
     }
   }
 
   put(ask: Ask): boolean {
     if (ask.at < this.since()) return false;
     const had = this.asks.get(ask.id);
-    const fresh = ask.calls.filter((c) => !this.owner.has(`${ask.kind}:${c.call}`) && !had?.ask.calls.some((h) => h.capability === c.capability));
-    if (!fresh.length) return false;
-    for (const c of fresh) this.owner.set(`${ask.kind}:${c.call}`, ask.id);
-    this.asks.set(ask.id, { ask: { ...(had?.ask ?? ask), calls: [...(had?.ask.calls ?? []), ...fresh] } });
+    let calls = had?.ask.calls ?? [];
+    let [fresh, more] = [false, false];
+    for (const c of ask.calls) {
+      const ids = callsOf(c).filter((id) => !this.owner.has(`${ask.kind}:${id}`));
+      if (!ids.length) continue;
+      const owner = callsOf(c).flatMap((id) => this.owner.get(`${ask.kind}:${id}`) ?? [])[0] ?? ask.id;
+      for (const id of ids) this.owner.set(`${ask.kind}:${id}`, owner);
+      more = true;
+      if (owner !== ask.id) {
+        // Read another way (as it ran, and from its transcript), the same words have this call's twin already.
+        const kept = this.asks.get(owner)!;
+        kept.ask = { ...kept.ask, calls: withCalls(kept.ask.calls, c.capability, ids) };
+        continue;
+      }
+      fresh ||= !calls.some((h) => h.capability === c.capability);
+      calls = withCalls(calls, c.capability, ids);
+    }
+    if (!more) return false;
+    // Another capability makes the results too short; another call of one it has changes none.
+    if (calls.length) this.asks.set(ask.id, { ask: { ...(had?.ask ?? ask), calls }, ...(had?.result && !fresh ? { result: had.result } : {}) });
     this.later();
     return true;
   }
@@ -67,22 +83,20 @@ export class AskFile implements AskLog {
     return this.asks.get(id)?.result;
   }
 
-  settle(id: string, result: AskResult): void {
+  settle(id: string, result: AskResult | undefined): void {
     const kept = this.asks.get(id);
-    if (!kept) return;
-    kept.result = result;
+    if (!kept || kept.result === result) return;
+    if (result) kept.result = result;
+    else delete kept.result;
     this.later();
   }
 
   keepDecisionsOf(model: string | undefined): void {
     for (const kept of this.asks.values()) {
       if (!kept.result) continue;
-      const { refusedBy, ...result } = kept.result;
-      const { decision, ...methods } = result.methods;
-      const stale = decision !== undefined && decision.model !== model;
-      const refusal = refusedBy !== undefined && refusedBy !== model;
-      if (!stale && !refusal) continue;
-      kept.result = { ...result, ...(stale ? { methods } : {}), ...(refusedBy && !refusal ? { refusedBy } : {}) };
+      const { decision, ...methods } = kept.result.methods;
+      if (decision === undefined || decision.model === model) continue;
+      kept.result = { ...kept.result, methods };
       this.later();
     }
   }
@@ -94,13 +108,14 @@ export class AskFile implements AskLog {
     const { file } = this.opts;
     if (file === null) return;
     this.prune();
+    const tmp = `${file}.${process.pid}.tmp`;
     try {
       mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify({ v: VERSION, asks: [...this.asks.values()].map(({ ask, result }) => ({ ...ask, ...(result ? { result } : {}) })) }), { mode: 0o600 });
       renameSync(tmp, file);
     } catch {
-      // A full disk: kept in memory, written with the next change.
+      // A full disk: kept in memory, written with the next change. What was written has the same words.
+      rmSync(tmp, { force: true });
     }
   }
 
@@ -124,7 +139,7 @@ export class AskFile implements AskLog {
       const of = [...this.asks.values()].filter((k) => k.ask.kind === kind).sort((a, b) => byTime(b.ask, a.ask));
       for (const { ask } of [...of.slice(ASKS_MAX), ...of.slice(0, ASKS_MAX).filter((k) => k.ask.at < since)]) {
         this.asks.delete(ask.id);
-        for (const c of ask.calls) this.owner.delete(`${kind}:${c.call}`);
+        for (const c of ask.calls) for (const id of callsOf(c)) this.owner.delete(`${kind}:${id}`);
         this.later();
       }
     }
@@ -134,6 +149,13 @@ export class AskFile implements AskLog {
     this.timer ??= setTimeout(() => this.flush(), FLUSH_MS);
     this.timer.unref?.();
   }
+}
+
+function withCalls(calls: readonly AskedCall[], capability: string, ids: readonly string[]): readonly AskedCall[] {
+  const had = calls.find((c) => c.capability === capability);
+  const [call, ...also] = ids;
+  if (!had) return [...calls, { call: call!, capability, ...(also.length ? { also } : {}) }];
+  return calls.map((c) => (c === had ? { ...c, also: [...(c.also ?? []), ...ids] } : c));
 }
 
 /** What a Beluga that was stopped while it wrote left behind: it holds the same words. */
