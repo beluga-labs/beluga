@@ -8,6 +8,7 @@ import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWor
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
 import { sentinelOfChannel } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../components/Icon.js';
+import type { TaskRunMark } from '@beluga/shared/task-run-notice.js';
 import { Avatar, Button, Dot, Tip, claudeColor, cx, personColor } from '../components/ui.js';
 import { ActionsContext, ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { openExternal } from '../lib/system.js';
@@ -449,9 +450,12 @@ export const AgentCard = memo(function AgentCard({
   part,
   working,
   subs,
+  answering,
 }: {
   item: AgentItem;
   tasks?: readonly TaskView[] | undefined;
+  /** The task-run notice this turn answers (BLG-1258): Beluga asked, not a person. */
+  answering?: TaskRunMark | undefined;
   /** The newest Claude card in its conversation. */
   latest?: boolean;
   /** Drawn in parts, things having been said while it worked or another turn having taken over (see live-tail.ts). */
@@ -470,7 +474,7 @@ export const AgentCard = memo(function AgentCard({
   return (
     <>
       {from}
-      {part?.side === 'head' ? <TurnHead item={item} part={part} mine={item.owner === selfId} /> : <TurnCard item={item} tasks={tasks} latest={latest} part={part} selfId={selfId} working={working} subs={subs} />}
+      {part?.side === 'head' ? <TurnHead item={item} part={part} mine={item.owner === selfId} /> : <TurnCard item={item} tasks={tasks} latest={latest} part={part} selfId={selfId} working={working} subs={subs} answering={answering} />}
     </>
   );
 });
@@ -483,6 +487,7 @@ function TurnCard({
   selfId,
   working,
   subs,
+  answering,
 }: {
   item: AgentItem;
   tasks: readonly TaskView[] | undefined;
@@ -491,6 +496,7 @@ function TurnCard({
   selfId: string;
   working: AgentItem | undefined;
   subs: 'running' | 'settled' | undefined;
+  answering: TaskRunMark | undefined;
 }) {
   // A steered message's card waiting for Claude's next step (or for its step to stop) isn't a turn at work: a note.
   const waitingNote = item.text === READS_AFTER_STEP || item.text === STOPPING_FOR;
@@ -548,7 +554,13 @@ function TurnCard({
               {mine ? agentName(item.agent) : `${item.ownerName}'s ${agentName(item.agent)}`}
             </span>
             <AgentBadge agent={item.agent} />
-            {forSomeoneElse ? <span className={s.time}>for {item.requesterName}</span> : null}
+            {answering ? (
+              <span className={s.time} data-answering={answering.key} title="Beluga told this chat that a task it started changed. You didn’t write it.">
+                replying to Beluga about {answering.key}
+              </span>
+            ) : forSomeoneElse ? (
+              <span className={s.time}>for {item.requesterName}</span>
+            ) : null}
             {!running && item.text && item.status === 'done' && !steeredIn ? (
               <span className={s.hoverActions}>
                 {/* Folded: anyone's steps show again; kept showing, only your own Claude's open further. */}
