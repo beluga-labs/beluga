@@ -33,8 +33,18 @@ export interface StandsIn {
   readonly skills: { readonly claude: readonly string[]; readonly codex: readonly string[] };
   /** Skills each agent keeps to itself, such as one with hooks. */
   readonly keptSkills: { readonly claude: readonly string[]; readonly codex: readonly string[] };
-  /** Whether it has this server, for an agent whose configuration Beluga doesn't list. */
-  readonly same: (server: { readonly url: string } | { readonly command: readonly string[] }) => boolean;
+  /** Whether it has this server, for an agent whose configuration Beluga doesn't list. Another key or variable is another account or database: another server. */
+  readonly same: (server: OtherCopy) => boolean;
+}
+
+/** A server as another agent's configuration has it. */
+export type OtherCopy = { readonly url: string; readonly headers?: Readonly<Record<string, string>> } | { readonly command: readonly string[]; readonly env?: Readonly<Record<string, string>> };
+
+/** What an agent file of the owner's lets a sub-agent use (`tools`, `disallowedTools`), as it writes them. */
+export interface AgentLimits {
+  /** Only these; unset: every tool. */
+  readonly tools?: readonly string[];
+  readonly never: readonly string[];
 }
 
 /** The search over the owner's servers and skills and this run's Beluga tools (src/capabilities/desk.ts). */
@@ -42,8 +52,8 @@ export interface CapabilityDesk {
   find(words: string, limit?: number): Promise<CallToolResult>;
   readSkill(name: string, args?: string): Promise<CallToolResult>;
   call(input: Readonly<Record<string, unknown>>, extra: unknown): Promise<CallToolResult>;
-  /** The real tool of a call through `call` or `read_skill`; undefined for any other tool. */
-  judge(name: string, input: Readonly<Record<string, unknown>>): JudgedCall | undefined;
+  /** The real tool of a call through `call` or `read_skill`; undefined for any other tool. `limits`: those of the sub-agent that calls. */
+  judge(name: string, input: Readonly<Record<string, unknown>>, limits?: AgentLimits): JudgedCall | undefined;
   /** The same for what is shown: it never refuses. */
   shown(name: string, input: Readonly<Record<string, unknown>>): { readonly name: string; readonly input: Record<string, unknown> };
   /** What was served when the run started. */

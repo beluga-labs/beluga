@@ -33,7 +33,7 @@ import { room } from './runtime-conformance.js';
 /** A call through the search is judged, asked about and shown as the real tool (BLG-15). */
 
 // Claude Code behind a scripted `query`: it makes the calls given, each through the hook as the real one does, then the tool.
-const claude = vi.hoisted(() => ({ calls: [] as Array<{ name: string; input: Record<string, unknown> }>, result: {} as Record<string, unknown>, decisions: [] as unknown[] }));
+const claude = vi.hoisted(() => ({ calls: [] as Array<{ name: string; input: Record<string, unknown>; agent?: string }>, result: {} as Record<string, unknown>, decisions: [] as unknown[] }));
 vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
   ...(await original<object>()),
   query: ({ prompt, options }: { prompt: AsyncIterable<unknown>; options: Options }) => {
@@ -44,7 +44,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
         for (const [i, call] of claude.calls.entries()) {
           const id = `t${i}`;
           yield { type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: call.name, input: call.input }] } };
-          claude.decisions.push(await hook({ hook_event_name: 'PreToolUse', tool_name: call.name, tool_input: call.input, tool_use_id: id, session_id: 's1', transcript_path: '', cwd: '' } as never, id, { signal: new AbortController().signal }));
+          claude.decisions.push(await hook({ hook_event_name: 'PreToolUse', tool_name: call.name, tool_input: call.input, tool_use_id: id, session_id: 's1', transcript_path: '', cwd: '', ...(call.agent ? { agent_id: 'a1', agent_type: call.agent } : {}) } as never, id, { signal: new AbortController().signal }));
           yield { type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'made' }] }, tool_use_result: claude.result };
         }
         yield { type: 'result', subtype: 'success', is_error: false, result: 'done', modelUsage: {}, total_cost_usd: 0, session_id: 's1' };
@@ -78,6 +78,7 @@ interface Setup {
   readonly run?: Partial<CatalogRun>;
   readonly told?: Set<string>;
   readonly names?: readonly string[];
+  readonly tools?: (server: string) => ReadonlyArray<(typeof TOOLS)[number] | object>;
 }
 
 /** A run's input with the search open over made-up servers; `called`: what reached a server. */
@@ -85,7 +86,7 @@ function setup(given: Setup = {}) {
   const called: unknown[] = [];
   const connections = new ServerConnections(async (s) => ({
     instructions: `How to use ${s.label}`,
-    tools: async () => TOOLS,
+    tools: async () => (given.tools?.(s.name) ?? TOOLS) as typeof TOOLS,
     call: async (tool, args) => (called.push([s.account?.name ?? s.name, tool, args]), { content: [{ type: 'text', text: 'made' }] }),
     close: async () => undefined,
     kill: () => undefined,
@@ -247,6 +248,17 @@ describe('the owner’s own rules', () => {
     expect((await ask({ servers: [web('linear'), ...codex({ default_tools_approval_mode: 'approve' })], run, rules: { ask: ['mcp__linear'] } }, undefined, true)).asked).toBe(1);
   });
 
+  it('a rule added while a run goes on counts at its next call, and at its next search', async () => {
+    const rules = { ...NO_RULES, deny: [] as string[] };
+    const tools = await open(mine({ capabilities: setup({ rules }).capabilities }));
+    const call = () => gateCall(tools, CALL_TOOL, through('mcp__linear__list_issues'), mine(), policy);
+    const found = async () => textOf(await tools.desk!.find('issue')).includes('mcp__linear__list_issues');
+    expect([await call(), await found()]).toEqual([undefined, true]);
+    rules.deny = ['mcp__linear__list_issues'];
+    expect(await call()).toMatch(/deny/);
+    expect(await found()).toBe(false);
+  });
+
   it.each(['*', 'mcp__*', 'mcp__lin*', 'mcp__linea*__create-issue', 'mcp__linear*', 'mcp__*__create-issue', 'mcp__linear__create-issue(x)', 'mcp__linearr__*'])('%s is no yes: Claude Code ignores it in allow', async (rule) => {
     expect(await ruleFor({ rules: { allow: [rule] } })).toBeUndefined();
   });
@@ -372,14 +384,69 @@ describe('the owner’s own rules', () => {
 /** Servers of yours whose tools' names start as Beluga's own do. */
 const NEARLY_BELUGA = [['beluga_db2', 'mcp__beluga_db2__create-issue'], ['beluga__db', 'mcp__beluga__db__create-issue'], ['beluga_', 'mcp__beluga___create-issue']] as const;
 
+/** Your own agent files: a name, and the lines of its head. */
+function agentFiles(home: string, agents: Readonly<Record<string, string>>): void {
+  mkdirSync(path.join(home, 'agents', 'more'), { recursive: true });
+  for (const [name, head] of Object.entries(agents)) writeFileSync(path.join(home, 'agents', 'more', `${name}-file.md`), `---\nname: ${name}\ndescription: Looks\n${head}\n---\nLook at it.\n`);
+}
+
+describe('a sub-agent with limits of its own', () => {
+  const CREATE = { name: CALL_TOOL, input: through('mcp__linear__create-issue', { title: 'x' }) };
+  const LIST = { name: CALL_TOOL, input: through('mcp__linear__list_issues') };
+  const SKILL = { name: READ_SKILL_TOOL, input: { name: 'ship' } };
+  const skills: SkillSetup[] = [{ runtime: 'claude', name: 'ship', from: 'user', chars: 1, file: '/s/ship/SKILL.md' }];
+  /** What the hook says of these calls by this agent, and what you were asked. */
+  const by = async (agent: string | undefined, agents: Readonly<Record<string, string>> = {}, over: { readonly flags?: readonly string[]; readonly servers?: readonly McpServer[]; readonly accounts?: readonly KnownAccount[]; readonly calls?: typeof claude.calls } = {}) => {
+    const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'agent-limits-')));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+    closing.push(() => vi.unstubAllEnvs());
+    agentFiles(home, agents);
+    claude.decisions = [];
+    claude.calls = (over.calls ?? [CREATE, LIST, SKILL]).map((c) => ({ ...c, ...(agent ? { agent } : {}) }));
+    const { capabilities } = setup({ skills, ...over });
+    await createClaudeBackend({ cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room }).run(mine({ capabilities, ...(over.flags ? { launchArgs: { claude: over.flags } } : {}) }));
+    return claude.decisions.map((d) => (d as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision !== 'deny');
+  };
+
+  it('can’t use through the search what its file leaves out: a tool, a server, a pattern, the skills', async () => {
+    expect(await by('look', { look: 'disallowedTools: mcp__linear__create-issue' })).toEqual([false, true, true]);
+    expect(await by('look', { look: 'disallowedTools: Write, mcp__linear' })).toEqual([false, false, true]);
+    expect(await by('look', { look: 'disallowedTools:\n  - mcp__linear__create*\n  - Skill # none\nmodel: opus' })).toEqual([false, true, false]);
+    expect(await by('look', { look: 'disallowedTools: ["Skill(ship)"]' })).toEqual([true, true, false]);
+  });
+
+  it('with a list of the only tools it has, it gets no others', async () => {
+    expect(await by('look', { look: `tools: Read, ${CALL_TOOL}, mcp__linear__list_issues` })).toEqual([false, true, false]);
+    expect(await by('look', { look: 'tools: "*"' })).toEqual([true, true, true]);
+  });
+
+  it('a rule with the name your agent has for a server holds for each account of it', async () => {
+    const accounts = [{ id: '1', name: 'Home' }, { id: '2', name: 'Work' }];
+    const calls = [{ name: CALL_TOOL, input: through('mcp__linear_Work__list_issues') }];
+    expect(await by('look', { look: 'model: opus' }, { accounts, calls })).toEqual([true]);
+    expect(await by('look', { look: 'disallowedTools: mcp__linear' }, { accounts, calls })).toEqual([false]);
+  });
+
+  it('one from your flags too; one whose file Beluga can’t find gets none of them, and hears why', async () => {
+    expect(await by('flag', {}, { flags: ['--agents', JSON.stringify({ flag: { description: 'x', prompt: 'y', disallowedTools: ['mcp__linear'] } })] })).toEqual([false, false, true]);
+    expect(await by('stranger')).toEqual([false, false, false]);
+    expect(JSON.stringify(claude.decisions[0])).toContain('“stranger”');
+  });
+
+  it('the main conversation and Claude Code’s own agents have no such limits', async () => {
+    for (const agent of [undefined, 'general-purpose', 'Explore']) expect(await by(agent, { look: 'disallowedTools: mcp__linear' })).toEqual([true, true, true]);
+  });
+});
+
 describe('in the terminal view', () => {
   const NAME = 'mcp__linear__create-issue';
   const ISSUE = { title: 'x', labels: { a: 1, b: 2 } };
   /** A terminal, as its Claude Code reaches Beluga: the hook, and the call tool, with the token any of its commands can read. */
-  const terminal = async (given: Setup & { readonly flags?: readonly string[]; readonly yes?: boolean; readonly settings?: object; readonly autoEdit?: boolean } = {}) => {
+  const terminal = async (given: Setup & { readonly agents?: Readonly<Record<string, string>>; readonly flags?: readonly string[]; readonly yes?: boolean; readonly settings?: object; readonly autoEdit?: boolean } = {}) => {
     const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'term-gate-')));
     vi.stubEnv('CLAUDE_CONFIG_DIR', home);
     if (given.settings) writeFileSync(path.join(home, 'settings.json'), JSON.stringify(given.settings));
+    agentFiles(home, given.agents ?? {});
     const host = new ToolHost({ command: 'beluga', args: [] });
     const { capabilities, called } = setup(given);
     const canUseTool = vi.fn(async () => given.yes ?? true);
@@ -388,7 +455,7 @@ describe('in the terminal view', () => {
     closing.push(() => (launch.close(), host.close(), vi.unstubAllEnvs()));
     const url = launch.env.BELUGA_GATE_URL!;
     const post = async (to: string, body: object) => (await fetch(to, { method: 'POST', headers: { authorization: `Bearer ${launch.env.BELUGA_GATE_TOKEN}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) })).json() as Promise<Record<string, any>>;
-    const hook = async (name: string, args: Record<string, unknown>, mode = 'default') => (await post(url, { hook_event_name: 'PreToolUse', tool_name: CALL_TOOL, tool_input: through(name, args), permission_mode: mode })).hookSpecificOutput?.permissionDecision as string | undefined;
+    const hook = async (name: string, args: Record<string, unknown>, mode = 'default', agent?: string) => (await post(url, { hook_event_name: 'PreToolUse', tool_name: CALL_TOOL, tool_input: through(name, args), permission_mode: mode, ...(agent ? { agent_id: 'a1', agent_type: agent } : {}) })).hookSpecificOutput?.permissionDecision as string | undefined;
     const run = async (name: string, args: Record<string, unknown>) => {
       const { result } = await post(url.replace(/hook$/, 'mcp/beluga_tools'), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'call', arguments: through(name, args) } });
       return { ok: !result.isError, text: textOf(result) };
@@ -416,6 +483,13 @@ describe('in the terminal view', () => {
     const asked = t.canUseTool.mock.calls.length;
     expect((await t.run(NAME, ISSUE)).ok).toBe(false);
     expect([t.called.length, t.canUseTool.mock.calls.length]).toEqual([reached, asked]);
+  });
+
+  it('a sub-agent’s own limits hold here too', async () => {
+    const t = await terminal({ agents: { look: 'disallowedTools: mcp__linear__create-issue' } });
+    expect(await t.hook(NAME, ISSUE, 'default', 'look')).toBe('deny');
+    expect((await t.run(NAME, ISSUE)).ok).toBe(false);
+    expect(await t.hook('mcp__linear__list_issues', {}, 'default', 'look')).toBeUndefined();
   });
 
   it('a command that plays the hook too only gets you asked, and your no holds', async () => {
@@ -536,6 +610,26 @@ describe('what can be called', () => {
       expect((await tools.desk!.call(through(tool), {})).isError, tool).toBe(true);
     }
     expect([canUseTool.mock.calls, called]).toEqual([[], []]);
+  });
+
+  it('checks each tool’s arguments by its own schema, also where two give theirs the same $id', async () => {
+    const schema = (key: string) => ({ $id: 'https://example.test/input', type: 'object', properties: { [key]: { type: 'string' } }, required: [key] });
+    const tools = await open(mine({ capabilities: setup({ tools: () => [{ name: 'one', inputSchema: schema('a') }, { name: 'two', inputSchema: schema('b') }] }).capabilities }));
+    const fits = (tool: string, args: Record<string, unknown>) => !('refused' in tools.judge(CALL_TOOL, through(`mcp__linear__${tool}`, args)));
+    expect([fits('one', { a: 'x' }), fits('two', { b: 'x' }), fits('one', { b: 'x' }), fits('two', { a: 'x' })]).toEqual([true, true, false, false]);
+  });
+
+  it('gives two tools that would be written the same a name each, and keeps it when a server comes later', async () => {
+    const tool = (name: string) => ({ name, description: 'issue', inputSchema: { type: 'object' } });
+    let late = false;
+    const { capabilities, called } = setup({ servers: [web('a'), web('b')], tools: (server) => (server === 'b' ? [tool('x.y'), tool('x_y')] : late ? [tool('z')] : []) });
+    const tools = await open(mine({ capabilities }));
+    const names = async () => (JSON.parse(textOf(await tools.desk!.find('issue', 15))) as { results: Array<{ tool?: string }> }).results.flatMap((r) => (r.tool?.startsWith('mcp__b__') ? [r.tool] : []));
+    expect(await names()).toEqual(['mcp__b__x_y', 'mcp__b__x_y_2']);
+    for (const name of await names()) await tools.desk!.call(through(name), {});
+    expect(called.map((c) => (c as string[])[1])).toEqual(['x.y', 'x_y']);
+    late = true;
+    expect(await names()).toEqual(['mcp__b__x_y', 'mcp__b__x_y_2']);
   });
 
   it('runs a server’s tool and one of Beluga’s by a name it knows, with no search', async () => {

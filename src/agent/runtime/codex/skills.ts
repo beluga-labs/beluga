@@ -29,7 +29,8 @@ export interface MappedPrompt {
   readonly notes: readonly string[];
 }
 
-export async function mapSlash(prompt: string, cwd: string, home: string, own: CodexFolders = { codexHome: codexHome(), userHome: os.homedir() }): Promise<MappedPrompt> {
+/** `own`: only for a run with Beluga's search (its list of skills may be left out), where Codex drops a skill whose file it doesn't list. */
+export async function mapSlash(prompt: string, cwd: string, home: string, own?: CodexFolders): Promise<MappedPrompt> {
   // "//name": the / menu's way of saying a skill that shares a Beluga command's name.
   const m = /^\/\/?([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(prompt.trim());
   if (!m) return { prompt, notes: [] };
@@ -38,7 +39,7 @@ export async function mapSlash(prompt: string, cwd: string, home: string, own: C
   const ask = args ? `Use the ${name} skill: ${args}` : `Use the ${name} skill.`;
   const found = await findSkill(name, cwd, home);
   // Codex's own skill: it knows the file, also when its list of skills is left out of the run.
-  const codexs = found?.kind === 'command' ? undefined : await ownSkill(name, cwd, own);
+  const codexs = !own || found?.kind === 'command' ? undefined : await ownSkill(name, cwd, own);
   if (codexs && (!found || (await real(found.file)) === codexs)) return { prompt: ask, skill: { name, path: codexs }, notes: found ? notesOn(name, found.fields) : [] };
   if (!found) {
     if (CLAUDE_BUILT_INS.has(name)) return { prompt, notes: [`/${name} is one of Claude Code's own commands: not on Codex, so it went in as plain text.`] };
@@ -46,6 +47,7 @@ export async function mapSlash(prompt: string, cwd: string, home: string, own: C
   }
   const notes = notesOn(name, found.fields);
   if (found.kind === 'command') return { prompt: fillArguments(found.body, args, found.source === 'plugin' ? found.dir : undefined), notes };
+  if (!own) return { prompt: ask, skill: { name, path: found.file }, notes };
   // Codex drops a skill whose file it doesn't know, without a word: one that only Claude Code has goes in as its text.
   const file = await real(found.file);
   const { text, folder } = skillText(await readFile(file, 'utf8'), file, args);
@@ -57,6 +59,8 @@ export interface CodexFolders {
   readonly codexHome: string;
   readonly userHome: string;
 }
+
+export const codexFolders = (): CodexFolders => ({ codexHome: codexHome(), userHome: os.homedir() });
 
 /** The real path of a skill in one of Codex's folders, which is how Codex knows it. */
 async function ownSkill(name: string, cwd: string, { codexHome, userHome }: CodexFolders): Promise<string | undefined> {

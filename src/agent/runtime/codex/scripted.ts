@@ -61,6 +61,8 @@ export class ScriptedCodex {
    * each answers mcpServerStatus/list (shapes recorded from codex-cli 0.166): a web one waiting
    * for a sign-in, a working one with its tools, one that won't start. A plugin's has no config entry.
    */
+  /** Of those, the ones the project of the folder sets in its own .codex. */
+  projectServers: readonly string[] = [];
   mcpServers: Record<string, { url?: string; command?: string; enabled: boolean; default_tools_approval_mode?: string }> = {
     figma: { url: 'https://figma.example/mcp', enabled: true },
     github: { command: 'github-mcp', enabled: true },
@@ -298,7 +300,7 @@ export class ScriptedCodex {
           return { rateLimits: this.rateLimits, rateLimitsByLimitId: null };
         case 'config/read': {
           const file = '/home/.codex/config.toml';
-          const origins = Object.fromEntries(Object.entries(this.mcpServers).map(([name, s]) => [`mcp_servers.${name}.${s.url ? 'url' : 'command'}`, { name: { type: 'user', file, profile: null }, version: 'sha256:0' }]));
+          const origins = Object.fromEntries(Object.entries(this.mcpServers).map(([name, s]) => [`mcp_servers.${name}.${s.url ? 'url' : 'command'}`, { name: this.projectServers.includes(name) ? { type: 'project', dotCodexFolder: '/work/.codex' } : { type: 'user', file, profile: null }, version: 'sha256:0' }]));
           return { config: { ...this.config, mcp_servers: this.mcpServers }, origins, layers: null };
         }
         case 'config/value/write': {

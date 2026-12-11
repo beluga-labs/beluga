@@ -44,7 +44,7 @@ function read(file: string): Json[] {
   }
 }
 
-function managedSettings(): string {
+export function managedSettings(): string {
   if (process.platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
   return process.platform === 'win32' ? 'C:\\Program Files\\ClaudeCode\\managed-settings.json' : '/etc/claude-code/managed-settings.json';
 }

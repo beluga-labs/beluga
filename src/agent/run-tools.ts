@@ -15,7 +15,7 @@ import { toolCapability } from '../capabilities/domain/capability.js';
 import { alwaysVisible } from '../capabilities/domain/visible.js';
 import { type ToolCall, realCall } from '../shared/capability-calls.js';
 import { createRoomTools } from './tools.js';
-import type { AgentRunInput, CapabilityDesk, JudgedCall, RoomBridge } from './types.js';
+import type { AgentLimits, AgentRunInput, CapabilityDesk, JudgedCall, RoomBridge } from './types.js';
 import { type ViewShelf, createViewTools } from './view-tools.js';
 
 /**
@@ -57,7 +57,7 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
 export interface RunTools {
   readonly suites: Readonly<Record<string, ToolSuite>>;
   /** What the gate judges (agent/tool-gate.ts): every runtime asks this before any check of its own. */
-  readonly judge: (name: string, input: Record<string, unknown>) => JudgedCall;
+  readonly judge: (name: string, input: Record<string, unknown>, limits?: AgentLimits) => JudgedCall;
   /** What a step, a title and a trace show. */
   readonly shown: (name: string, input: Record<string, unknown>) => ToolCall;
   readonly desk?: CapabilityDesk;
@@ -70,7 +70,7 @@ export async function openRunTools(input: AgentRunInput, bridge: RoomBridge, she
   const search = createCapabilityTools(desk);
   return {
     suites: { ...visibleOf(all), [search.name]: search },
-    judge: (name, args) => desk.judge(name, args) ?? { name, input: args },
+    judge: (name, args, limits) => desk.judge(name, args, limits) ?? { name, input: args },
     shown: (name, args) => desk.shown(name, args),
     desk,
   };

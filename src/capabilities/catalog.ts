@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { StandsIn } from '../agent/types.js';
+import type { AgentLimits, OtherCopy, StandsIn } from '../agent/types.js';
 import { type ToolSuite, toolName } from '../agent/tool-kit.js';
 import type { SkillSource } from '../core/claude-code/skill-path.js';
 import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
@@ -9,7 +9,7 @@ import { fold, serverKey } from './domain/capability.js';
 import { type CatalogServer, type KnownAccount, mergeServers, mergeSkills, type ServerSource } from './domain/catalog.js';
 import { isOwnRun, type RunFor } from './domain/own-run.js';
 import { codexAsks, NO_RULES, type PermissionRules, type Rule, ruleOnSkill, ruleOnTool } from './domain/owner-rules.js';
-import { type McpServer, webAddress } from './domain/server.js';
+import { type McpServer, sameServer } from './domain/server.js';
 import type { SkillSetup } from './domain/setup.js';
 import type { ServerTool, ToolAnswer } from './ports/server-link.js';
 
@@ -89,7 +89,7 @@ export class CapabilityCatalog {
     const [servers, skills, connectors, skillsLeftOut] = await Promise.all([this.sources.servers(run.folder), this.sources.skills(run.folder, run.cwd), this.sources.connectors?.(), this.sources.skillsLeftOut?.(run.folder, run.cwd)]);
     const merged = mergeServers(servers, this.sources.accounts);
     await this.warm(merged.filter((s) => !s.server.off));
-    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { setUp: skills, ...(skillsLeftOut ? { skillsLeftOut } : {}), ...(connectors ? { connectors } : {}), rules: this.sources.rules?.(run.folder) ?? NO_RULES, names: this.sources.names?.(run.folder) ?? [], ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
+    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { setUp: skills, ...(skillsLeftOut ? { skillsLeftOut } : {}), ...(connectors ? { connectors } : {}), rules: () => this.sources.rules?.(run.folder) ?? NO_RULES, names: this.sources.names?.(run.folder) ?? [], ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
   }
 
   /** Each server of these projects and yours, once, with how Beluga's connection to it is. `fresh`: look again at your agents' settings. */
@@ -109,7 +109,8 @@ export class CapabilityCatalog {
 
 /** What a run's tools are found and called under. */
 export interface RunTerms {
-  readonly rules: PermissionRules;
+  /** Read when asked: a rule the owner adds counts at once, also in a run that goes on. */
+  readonly rules: () => PermissionRules;
   /** Names of servers the owner has elsewhere: what a rule says of one is about that server. */
   readonly names?: readonly string[];
   readonly runtime?: string;
@@ -133,6 +134,8 @@ export class RunCatalog {
   private readonly list: readonly CatalogServer[];
   /** Each server's part of its tools' names, by the server's id. */
   private readonly prefixes: ReadonlyMap<string, string>;
+  /** Which tool has each full name. It keeps it for the run, so a tool that comes later never takes the name of one found before. */
+  private readonly named = new Map<string, string>();
 
   constructor(
     /** The ones that are off too: they keep their names, and a rule with one is about them. */
@@ -140,7 +143,7 @@ export class RunCatalog {
     skills: readonly SkillSetup[],
     suites: Readonly<Record<string, ToolSuite>>,
     private readonly connections: ServerConnections,
-    private readonly terms: RunTerms = { rules: NO_RULES },
+    private readonly terms: RunTerms = { rules: () => NO_RULES },
   ) {
     this.list = all.filter((s) => !s.server.off);
     this.prefixes = prefixesOf(all, terms.runtime, terms.names);
@@ -164,8 +167,7 @@ export class RunCatalog {
   nameOf(entry: CatalogEntry): string {
     if (entry.kind === 'skill') return entry.name;
     if (entry.kind === 'beluga') return toolName(entry.server!, entry.name);
-    const tool = this.tools().find((t) => t.entry.id === entry.id);
-    return tool ? this.fullName(tool.from, entry.name) : entry.name;
+    return this.tools().find((t) => t.entry.id === entry.id)?.full ?? entry.name;
   }
 
   /** The tool with this name, which may also be another agent's name for it. `many`: it stands for more than one, as a server with several accounts does. */
@@ -173,10 +175,10 @@ export class RunCatalog {
     const own = this.own.find((e) => e.kind === 'beluga' && this.nameOf(e) === name);
     if (own) return { name, entry: own };
     const tools = this.tools();
-    const exact = tools.find((t) => this.fullName(t.from, t.entry.name) === name);
+    const exact = tools.find((t) => t.full === name);
     if (exact) return { name, entry: exact.entry };
     const also = tools.filter((t) => t.from.sources.some((s) => fullName(s.name, t.entry.name) === name));
-    return also.length > 1 ? 'many' : also[0] && { name: this.fullName(also[0].from, also[0].entry.name), entry: also[0].entry };
+    return also.length > 1 ? 'many' : also[0] && { name: also[0].full, entry: also[0].entry };
   }
 
   skill(name: string): CatalogEntry | undefined {
@@ -185,9 +187,14 @@ export class RunCatalog {
     return bare ? (named((e) => e.name) ?? named((e) => e.also)) : undefined;
   }
 
-  /** What the owner's settings say of a tool or a skill: the strictest of Claude Code's rules and Codex's. */
-  ruleOn(entry: CatalogEntry): Rule | undefined {
-    const { rules, runtime } = this.terms;
+  /** The owner's permission rules as they are now. */
+  rules(): PermissionRules {
+    return this.terms.rules();
+  }
+
+  /** What the owner's settings say of a tool or a skill: the strictest of Claude Code's rules and Codex's. `rules`: read once for many entries. */
+  ruleOn(entry: CatalogEntry, rules = this.rules()): Rule | undefined {
+    const { runtime } = this.terms;
     if (entry.kind === 'skill') return ruleOnSkill(rules, entry.name, entry.also);
     if (entry.kind === 'beluga') {
       const rule = ruleOnTool(rules, entry.server!, entry.name);
@@ -196,12 +203,27 @@ export class RunCatalog {
     }
     const from = this.tools().find((t) => t.entry.id === entry.id)?.from;
     if (!from) return undefined;
-    // Its name in the list too: another server may have that one as its own.
-    const claude = [...from.sources.map((s) => s.name), this.prefixes.get(from.id)!, baseOf(from)].map((server) => ruleOnTool(rules, server, entry.name));
+    const claude = this.namesOf(from).map((server) => ruleOnTool(rules, server, entry.name));
     const codex = from.sources.filter((s) => s.runtime === 'codex' && !s.off).map((s) => codexAsks(s.approvals, entry.name, entry.annotations));
     if (claude.includes('deny')) return 'deny';
     if (claude.includes('ask') || codex.includes('ask')) return 'ask';
-    return this.allowed(from, entry, runtime === 'codex' ? 'codex' : 'claude') ? 'allow' : undefined;
+    return this.allowed(from, entry, runtime === 'codex' ? 'codex' : 'claude', rules) ? 'allow' : undefined;
+  }
+
+  /** Whether a sub-agent's own lists leave this out. Claude Code reads an entry there as it does a rule: a tool, a whole server, or a pattern. */
+  keptFrom(entry: CatalogEntry, { tools, never }: AgentLimits): boolean {
+    const says = (list: readonly string[]): boolean => {
+      const rules = { ...NO_RULES, deny: list };
+      if (entry.kind === 'skill') return ruleOnSkill(rules, entry.name, entry.also) !== undefined;
+      const from = entry.kind === 'beluga' ? undefined : this.tools().find((t) => t.entry.id === entry.id)?.from;
+      return (from ? this.namesOf(from) : [entry.server!]).some((server) => ruleOnTool(rules, server, entry.name) !== undefined);
+    };
+    return says(never) || (tools !== undefined && !tools.includes('*') && !says(tools));
+  }
+
+  /** Every name a rule may have for a server: its agents', its own here and the one in the list. */
+  private namesOf(from: CatalogServer): string[] {
+    return [...from.sources.map((s) => s.name), this.prefixes.get(from.id)!, baseOf(from)];
   }
 
   /**
@@ -209,7 +231,7 @@ export class RunCatalog {
    * of the same name. Which account an agent signed in to itself is not known here, so a server with
    * Beluga's own sign-in needs a rule that names the account, as this run does.
    */
-  private allowed(from: CatalogServer, entry: CatalogEntry, runtime: ServerSource['runtime']): boolean {
+  private allowed(from: CatalogServer, entry: CatalogEntry, runtime: ServerSource['runtime'], rules: PermissionRules): boolean {
     const { account } = from.server;
     const own = from.sources.filter((s) => s.runtime === runtime && !s.off);
     if (!own.length) return false;
@@ -218,7 +240,7 @@ export class RunCatalog {
     const prefix = this.prefixes.get(from.id)!;
     const others = this.all.filter((s) => s.id !== from.id).flatMap((s) => named(s, true));
     const names = account ? (named(from).includes(prefix) ? [] : [prefix]) : named(from).filter((n) => !others.includes(n));
-    return names.some((name) => ruleOnTool(this.terms.rules, name, entry.name) === 'allow');
+    return names.some((name) => ruleOnTool(rules, name, entry.name) === 'allow');
   }
 
   /** The servers whose tools' apps can be drawn, as Claude Code names them, with each tool's `_meta` (src/mcp-apps). */
@@ -244,7 +266,7 @@ export class RunCatalog {
       ...(connectors ? { connectors: connectors.filter((c) => !named('claude').includes(c.name)) } : {}),
       skills: { claude: skills('claude', true), codex: skills('codex', true) },
       keptSkills: { claude: skills('claude', false), codex: skills('codex', false) },
-      same: (to) => served.some(({ server: { reach } }) => ('url' in to ? 'url' in reach && webAddress(reach.url) === webAddress(to.url) : reach.kind === 'stdio' && JSON.stringify([reach.command, ...reach.args]) === JSON.stringify(to.command))),
+      same: (to) => served.some(({ server: { reach } }) => sameReach(reach, to)),
     };
   }
 
@@ -283,11 +305,17 @@ export class RunCatalog {
     return this.connections.call(found.server, found.entry.name, args, signal, { apps: this.terms.appsShown === true });
   }
 
+  /** The name of this tool alone: two that would be written the same (`a.b` and `a_b`) get a number. */
   private fullName(from: CatalogServer, tool: string): string {
-    return fullName(this.prefixes.get(from.id)!, tool);
+    const key = JSON.stringify([from.id, tool]);
+    const base = fullName(this.prefixes.get(from.id)!, tool);
+    let name = base;
+    for (let n = 2; (this.named.get(name) ?? key) !== key; n++) name = `${base}_${n}`;
+    this.named.set(name, key);
+    return name;
   }
 
-  private tools(): Array<{ readonly entry: CatalogEntry; readonly server: McpServer; readonly from: CatalogServer }> {
+  private tools(): Array<{ readonly entry: CatalogEntry; readonly server: McpServer; readonly from: CatalogServer; /** What an agent calls it by. */ readonly full: string }> {
     const ids = new Set<string>();
     return this.list.flatMap((from) => {
       const { name, server } = from;
@@ -297,7 +325,7 @@ export class RunCatalog {
         let id = base;
         for (let n = 2; ids.has(id); n++) id = `${base}~${n}`;
         ids.add(id);
-        return { server, from, entry: { id, kind: 'mcp' as const, name: t.name, description: t.description ?? t.title ?? '', server: name, ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}), ...(t.annotations ? { annotations: t.annotations } : {}) } };
+        return { server, from, full: this.fullName(from, t.name), entry: { id, kind: 'mcp' as const, name: t.name, description: t.description ?? t.title ?? '', server: name, ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}), ...(t.annotations ? { annotations: t.annotations } : {}) } };
       });
     });
   }
@@ -335,6 +363,14 @@ function prefixesOf(list: readonly CatalogServer[], runtime: string | undefined,
 
 /** A server's name in the list, as a part of a tool's name. */
 const baseOf = (s: CatalogServer): string => fold(s.name).replace(/^_+|_+$/g, '');
+
+/** The same program or address, with the same variables or headers. Where it runs isn't said there. */
+function sameReach(reach: McpServer['reach'], to: OtherCopy): boolean {
+  const key = (r: McpServer['reach']): string => sameServer({ name: '', reach: r });
+  if ('url' in to) return (reach.kind === 'http' || reach.kind === 'sse') && key(reach) === key({ ...reach, url: to.url, headers: to.headers ?? {} });
+  const [command = '', ...args] = to.command;
+  return reach.kind === 'stdio' && key(reach) === key({ ...reach, command, args, env: to.env ?? {} });
+}
 
 const fullName = (server: string, tool: string): string => toolName(normalizeServer(server), normalizeServer(tool));
 

@@ -1,8 +1,9 @@
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
+import type { JsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/types.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { ToolDef, ToolSuite } from '../agent/tool-kit.js';
-import type { CapabilityDesk, JudgedCall, StandsIn } from '../agent/types.js';
+import type { AgentLimits, CapabilityDesk, JudgedCall, StandsIn } from '../agent/types.js';
 import { argumentsOf, CALL_TOOL, FIND_TOOL, isSearchTool, READ_SKILL_TOOL, realCall, SEARCH_SUITE, type ToolCall } from '../shared/capability-calls.js';
 import { readSkillFile } from '../core/claude-code/skill-path.js';
 import { normalizeServer } from '../mcp-apps/domain/tool-name.js';
@@ -47,7 +48,15 @@ const LEFT_OUT = '\0skills';
 const SEVERAL = `More than one account has this tool. Find it with ${FIND_TOOL}: each result says its account and the name to call.`;
 const DENIED = 'The owner’s settings deny this tool.';
 
-const schemas = new AjvJsonSchemaValidator();
+const NOT_THIS_AGENT = 'This agent’s own file (tools, disallowedTools) leaves this out, so it can’t use it here either. Say so in your answer.';
+
+/** One reader for each schema: two tools may give theirs the same `$id`, and one reader would take them for one. */
+const readers = new WeakMap<object, JsonSchemaValidator<unknown>>();
+function readerOf(schema: object): JsonSchemaValidator<unknown> {
+  const reader = readers.get(schema) ?? new AjvJsonSchemaValidator().getValidator(schema as never);
+  readers.set(schema, reader);
+  return reader;
+}
 
 export class Desk implements CapabilityDesk {
   readonly stands: StandsIn;
@@ -59,7 +68,8 @@ export class Desk implements CapabilityDesk {
   async find(words: string, limit = FOUND): Promise<CallToolResult> {
     const { catalog, told } = this.deps;
     this.deps.seen?.('find');
-    const entries = catalog.entries().filter((e) => !alwaysVisible(e.id) && catalog.ruleOn(e) !== 'deny');
+    const rules = catalog.rules();
+    const entries = catalog.entries().filter((e) => !alwaysVisible(e.id) && catalog.ruleOn(e, rules) !== 'deny');
     const byId = new Map(entries.map((e) => [e.id, e]));
     const named = entries.filter((e) => catalog.nameOf(e) === words.trim());
     let ids: readonly string[] = [];
@@ -129,16 +139,18 @@ export class Desk implements CapabilityDesk {
     return answer;
   }
 
-  judge(name: string, input: Readonly<Record<string, unknown>>): JudgedCall | undefined {
+  judge(name: string, input: Readonly<Record<string, unknown>>, limits?: AgentLimits): JudgedCall | undefined {
     if (name === READ_SKILL_TOOL) {
       const entry = typeof input.name === 'string' ? this.deps.catalog.skill(input.name) : undefined;
       if (!entry) return { refused: this.noSuchSkill() };
+      if (limits && this.deps.catalog.keptFrom(entry, limits)) return { refused: NOT_THIS_AGENT };
       const rule = this.deps.catalog.ruleOn(entry);
       return rule === 'deny' ? { refused: 'The owner’s settings deny this skill.' } : { ...realCall(name, { ...input, name: entry.name }), ...(rule ? { rule } : {}) };
     }
     if (name !== CALL_TOOL) return undefined;
     const found = this.target(input);
     if ('refused' in found) return found;
+    if (limits && this.deps.catalog.keptFrom(found.entry, limits)) return { refused: NOT_THIS_AGENT };
     const rule = this.deps.catalog.ruleOn(found.entry);
     return rule === 'deny' ? { refused: DENIED } : { name: found.name, input: found.args, ...(rule ? { rule } : {}), ...(found.entry.kind === 'mcp' ? { server: true as const } : {}) };
   }
@@ -182,7 +194,7 @@ export class Desk implements CapabilityDesk {
     }
     if (!entry.inputSchema) return undefined;
     try {
-      const read = schemas.getValidator(entry.inputSchema as never)(args);
+      const read = readerOf(entry.inputSchema)(args);
       return read.valid ? undefined : cut(read.errorMessage ?? 'they are not valid', DESCRIPTION_MAX);
     } catch {
       // A schema this reader doesn't know: the server checks its own.

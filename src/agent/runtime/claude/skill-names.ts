@@ -1,6 +1,6 @@
 import { type Options, query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { claudeExecutable } from '../../claude-code.js';
-import { modelStandIn } from './model-stand-in.js';
+import { modelStandIn, toStandIn } from './model-stand-in.js';
 import { knownSkills, rememberSkills } from './native-copies.js';
 
 /**
@@ -35,10 +35,9 @@ async function ask(skills: Pick<Options, 'plugins' | 'skills'>, { cwd, claudePat
   let session: ReturnType<typeof query> | undefined;
   const timer = setTimeout(() => session?.close(), ASK_MS);
   try {
-    const url = await model.url;
-    // Over your settings.json too: a gateway named there would be asked.
-    const settings = { disableAllHooks: true, env: { ANTHROPIC_BASE_URL: url } };
-    session = query({ prompt: oneMessage(), options: { ...skills, cwd, settingSources: ['user'], mcpServers: {}, strictMcpConfig: true, settings, persistSession: false, env: { ...env, ANTHROPIC_BASE_URL: url }, ...claudeExecutable(claudePath) } });
+    const here = toStandIn(await model.url, env);
+    if (!here) return undefined;
+    session = query({ prompt: oneMessage(), options: { ...skills, cwd, settingSources: ['user'], mcpServers: {}, strictMcpConfig: true, settings: { disableAllHooks: true, ...here.settings }, persistSession: false, env: here.env, ...claudeExecutable(claudePath) } });
     for await (const msg of session) {
       if (msg.type !== 'system' || msg.subtype !== 'init') continue;
       rememberSkills(msg.skills, account);

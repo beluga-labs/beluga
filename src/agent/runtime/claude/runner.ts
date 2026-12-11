@@ -38,6 +38,7 @@ import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
 import { rememberSkills, withHiddenServers, withHiddenSkills } from './native-copies.js';
 import { skillsOfClaude } from './skill-names.js';
+import { limitsOfAgent } from './agent-limits.js';
 import { connectorShapes } from './connector-shapes.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
@@ -450,7 +451,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   input.onToolRun?.(hookInput.tool_use_id, Date.now());
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
                   // A call through the search is judged as the tool it calls, before anything else looks at it.
-                  const call = tools.judge(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>);
+                  const limits = await limitsOfAgent(hookInput.tool_name, hookInput.agent_type, { env: { ...process.env, ...input.env, ...signInEnv }, flags: input.launchArgs?.claude ?? [] });
+                  if (limits && 'refused' in limits) return verdict('deny', limits.refused);
+                  const call = tools.judge(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, limits);
                   if ('refused' in call) return verdict('deny', call.refused);
                   const { name: toolName, input: toolInput } = call;
                   const asks = underRule(call.rule, input);

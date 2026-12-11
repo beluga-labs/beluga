@@ -624,7 +624,7 @@ describe('what the agent reads (BLG-149)', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'chat-skill-'));
     mkdirSync(path.join(dir, '.claude', 'skills', 'deploy'), { recursive: true });
     writeFileSync(path.join(dir, '.claude', 'skills', 'deploy', 'SKILL.md'), '---\nname: deploy\ndescription: Ship\n---\nDeploy.\n');
-    expect((await mapSlash('/deploy now', dir, dir)).read).toBeDefined();
+    expect((await mapSlash('/deploy now', dir, dir)).skill).toBeDefined();
     const mapped = await mapSlash(prompt, dir, dir);
     expect(mapped.skill).toBeUndefined();
     expect(mapped.prompt).toBe(prompt);

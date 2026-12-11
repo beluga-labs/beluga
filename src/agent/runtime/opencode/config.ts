@@ -66,15 +66,33 @@ export interface HiddenCopies {
   readonly skills: readonly string[];
 }
 
-/** Of OpenCode's own servers, those the search has (the same program or address), and the skills it shares with Claude Code and Codex. */
+/**
+ * Of OpenCode's own servers, those the search has (the same program or address, with the same variables
+ * or headers), and the skills it shares with Claude Code and Codex. One with limits of its own in your
+ * configuration stays: the search doesn't know them.
+ */
 export function hiddenCopies(resolved: ResolvedConfig | undefined, stands: StandsIn | undefined): HiddenCopies | undefined {
   if (!stands) return undefined;
   const servers = Object.entries(resolved?.mcp ?? {}).flatMap(([name, config]) => {
-    const { url, command } = (config ?? {}) as { url?: unknown; command?: unknown };
-    const there = typeof url === 'string' ? stands.same({ url }) : Array.isArray(command) && stands.same({ command: command.filter((c): c is string => typeof c === 'string') });
-    return there ? [name] : [];
+    const { url, headers, command, environment } = (config ?? {}) as { url?: unknown; headers?: unknown; command?: unknown; environment?: unknown };
+    const there = typeof url === 'string' ? stands.same({ url, headers: texts(headers) }) : Array.isArray(command) && stands.same({ command: command.filter((c): c is string => typeof c === 'string'), env: texts(environment) });
+    return there && !limited(resolved!, name) ? [name] : [];
   });
   return { servers, skills: [...new Set([...stands.skills.claude, ...stands.skills.codex])] };
+}
+
+const texts = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries((v ?? {}) as object).map(([k, x]) => [k, String(x)]));
+
+/** Whether your `tools` or `permission`, for all or for one agent, say anything but yes of a tool of this server (`linear_create_issue`, `linear_*`, `*_delete`). */
+function limited(config: ResolvedConfig, server: string): boolean {
+  const prefix = `${server.replace(/[^\w-]/g, '_')}_`;
+  const names = (key: string): boolean => {
+    const start = key.split(/[*?]/, 1)[0]!;
+    return key !== '*' && (start.startsWith(prefix) || (start !== key && prefix.startsWith(start)));
+  };
+  const no = (v: unknown): boolean => (v && typeof v === 'object' ? Object.values(v).some(no) : v !== true && v !== 'allow');
+  const all = [config, ...Object.values(config.agent ?? {}), ...Object.values(config.mode ?? {})] as Array<{ tools?: unknown; permission?: unknown } | undefined>;
+  return all.some((c) => [c?.tools, c?.permission].some((rules) => rules && typeof rules === 'object' && Object.entries(rules).some(([key, v]) => names(key) && no(v))));
 }
 
 /** OPENCODE_CONFIG_CONTENT for a run: your config made to ask about everything, and Beluga's instructions. */

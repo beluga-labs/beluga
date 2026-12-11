@@ -77,20 +77,10 @@ describe("a project's instructions on Codex", () => {
 });
 
 describe("Claude Code's skills and commands on Codex", () => {
-  it('a skill Codex has too goes in as its own skill input, by its real path', async () => {
-    const own = { codexHome: mkdtempSync(path.join(os.tmpdir(), 'codex-home-')), userHome: home };
-    mkdirSync(path.join(own.codexHome, 'skills', 'mine'), { recursive: true });
-    writeFileSync(path.join(own.codexHome, 'skills', 'mine', 'SKILL.md'), '---\nname: mine\n---\nGo.\n');
-    const real = realpathSync(path.join(own.codexHome, 'skills', 'mine', 'SKILL.md'));
-    expect(await mapSlash('/mine now', project, home, own)).toEqual({ prompt: 'Use the mine skill: now', skill: { name: 'mine', path: real }, notes: [] });
-  });
-
-  it("one that only Claude Code has goes in as its text (Codex drops a file it doesn't know); what it can't take is said", async () => {
+  it("a skill goes in as Codex's own skill input; what it can't take is said", async () => {
     const mapped = await mapSlash('/deploy staging', project, home);
-    expect(mapped.skill).toBeUndefined();
-    expect(mapped.read?.name).toBe('deploy');
-    expect(mapped.prompt).toContain('Use the deploy skill: staging');
-    expect(mapped.prompt).toContain('Deploy the app.');
+    expect(mapped.skill).toEqual({ name: 'deploy', path: path.join(project, '.claude', 'skills', 'deploy', 'SKILL.md') });
+    expect(mapped.prompt).toBe('Use the deploy skill: staging');
     expect(mapped.notes).toEqual(['/deploy runs on Codex without its allowed tools, its model (not on Codex).']);
   });
 
@@ -112,7 +102,8 @@ describe("Claude Code's skills and commands on Codex", () => {
     const run = input('/deploy staging');
     const answer = await backend(codex).run(run);
     const turn = codex.sent('turn/start')[0]!;
-    expect((turn.input as Array<{ type: string; text?: string }>)[0]!.text).toContain('Deploy the app.');
+    expect(turn.input).toContainEqual({ type: 'skill', name: 'deploy', path: path.join(project, '.claude', 'skills', 'deploy', 'SKILL.md') });
+    expect((turn.input as Array<{ type: string; text?: string }>)[0]!.text).toContain('Use the deploy skill: staging');
     expect(run.events).toContainEqual(['text', '/deploy runs on Codex without its allowed tools, its model (not on Codex).']);
     expect(answer.startsWith('/deploy runs on Codex without')).toBe(true);
   });

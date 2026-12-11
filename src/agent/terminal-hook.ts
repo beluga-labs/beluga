@@ -9,7 +9,7 @@ import { isSearchTool } from '../shared/capability-calls.js';
 import type { RunTools } from './run-tools.js';
 import { gateCall, isServerTool } from './tool-gate.js';
 import type { HookAnswer, ToolGate } from './tool-host.js';
-import type { AgentRunInput } from './types.js';
+import type { AgentLimits, AgentRunInput } from './types.js';
 
 /**
  * Beluga's rules for Claude Code in its own terminal (BLG-534). A run in the chat checks every
@@ -176,7 +176,7 @@ const NO_PASS = 'Nothing ran: Beluga didn’t get to ask your user about this ca
  * the agent can read the terminal's token, so it can play the hook or call the tool itself: the first
  * only gets the owner asked, the second is refused.
  */
-export function terminalGate(tools: Pick<RunTools, 'judge'>, input: AgentRunInput, policy: PolicyContext, opts: { /** This Claude Code started in the mode that asks nothing. What the hook says of its mode counts only then, as a command can play the hook. */ readonly startsInBypass: boolean; readonly now?: () => number }): { readonly gate: ToolGate; readonly hook: HookAnswer } {
+export function terminalGate(tools: Pick<RunTools, 'judge'>, input: AgentRunInput, policy: PolicyContext, opts: { /** This Claude Code started in the mode that asks nothing. What the hook says of its mode counts only then, as a command can play the hook. */ readonly startsInBypass: boolean; /** What the sub-agent that calls may use, by its own file. */ readonly limitsOf?: (tool: string, agent: unknown) => Promise<AgentLimits | { readonly refused: string } | undefined>; readonly now?: () => number }): { readonly gate: ToolGate; readonly hook: HookAnswer } {
   const now = opts.now ?? Date.now;
   const passes: Array<{ readonly key: string; readonly until: number }> = [];
   const yes = async (): Promise<boolean> => true;
@@ -195,7 +195,9 @@ export function terminalGate(tools: Pick<RunTools, 'judge'>, input: AgentRunInpu
       const tool = typeof hook.tool_name === 'string' ? hook.tool_name : '';
       if (hook.hook_event_name !== 'PreToolUse' || !isSearchTool(tool)) return terminalHookAnswer(hook, input, policy);
       const args = argsOf(hook);
-      const call = tools.judge(tool, args);
+      const limits = await opts.limitsOf?.(tool, hook.agent_type);
+      if (limits && 'refused' in limits) return verdict('deny', limits.refused);
+      const call = tools.judge(tool, args, limits);
       if ('refused' in call) return verdict('deny', call.refused);
       if (!isServerTool(call)) return {};
       const free = opts.startsInBypass && hook.permission_mode === 'bypassPermissions' && call.rule !== 'ask';

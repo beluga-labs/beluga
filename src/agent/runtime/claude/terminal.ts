@@ -18,6 +18,7 @@ import { claudeSettingsRouting } from '../subscription-home.js';
 import { type RunFile, writeRunFile } from './run-file.js';
 import { settingsFor, settingsOver, takeSettings } from './settings-over.js';
 import { withHiddenServers, withHiddenSkills } from './native-copies.js';
+import { limitsOfAgent } from './agent-limits.js';
 import { skillsOfClaude } from './skill-names.js';
 import { ownerMcpEntries, ownerMcpServers } from './owner-mcp.js';
 import type { SignInEnv } from '../types.js';
@@ -134,7 +135,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   // Claude Code takes one --settings: on another subscription, yours goes in with ours.
   const yours = signInEnv ? takeSettings(flags) : { args: flags };
   const mode = modeArgs(autoEdit, yours.args);
-  const { gate: callGate, hook } = terminalGate(tools, input, policy, { startsInBypass: startsInBypass(mode, modeSettings(flags, { ...process.env, ...input.env, ...signInEnv })) });
+  const { gate: callGate, hook } = terminalGate(tools, input, policy, { startsInBypass: startsInBypass(mode, modeSettings(flags, { ...process.env, ...input.env, ...signInEnv })), limitsOf: (tool, agent) => limitsOfAgent(tool, agent, { env: { ...process.env, ...input.env, ...signInEnv }, flags }) });
   const mounted = await (opts.toolHost ?? toolHost()).mount(tools.suites, callGate, hook);
   const files: RunFile[] = [];
   const close = (): void => {

@@ -5,6 +5,7 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
 import { withHiddenSkills } from '../src/agent/runtime/claude/native-copies.js';
+import { toStandIn } from '../src/agent/runtime/claude/model-stand-in.js';
 import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
 import { hiddenServerArgs } from '../src/agent/runtime/copilot/run-parts.js';
 import { hiddenCopies, runConfig } from '../src/agent/runtime/opencode/config.js';
@@ -152,6 +153,26 @@ describe('Claude', () => {
     }
   });
 
+  it('that question reaches no cloud and no gateway of yours, whatever your variables and settings say', async () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'claude-home-'));
+    writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ env: { CLAUDE_CODE_USE_VERTEX: '1', ANTHROPIC_BEDROCK_BASE_URL: 'https://cloud.test', MINE: '1' } }));
+    const env = { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_USE_BEDROCK: '1', AWS_BEARER_TOKEN_BEDROCK: 'k', ANTHROPIC_FOUNDRY_RESOURCE: 'r', ANTHROPIC_API_KEY: 'a', PATH: '/bin' };
+    const here = toStandIn('http://127.0.0.1:1', env, path.join(home, 'none.json'))!;
+    expect(here.env).toEqual({ CLAUDE_CONFIG_DIR: home, ANTHROPIC_API_KEY: 'a', PATH: '/bin', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' });
+    expect(here.settings).toEqual({ env: { CLAUDE_CODE_USE_VERTEX: '', ANTHROPIC_BEDROCK_BASE_URL: '', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' } });
+    // Your administrator's settings go over everything: nothing is asked then.
+    const managed = path.join(home, 'managed-settings.json');
+    writeFileSync(managed, JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } }));
+    expect(toStandIn('http://127.0.0.1:1', env, managed)).toBeUndefined();
+
+    vi.stubEnv('BELUGA_HOME', mkdtempSync(path.join(os.tmpdir(), 'new-home-')));
+    for (const [k, v] of Object.entries({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_USE_BEDROCK: '1' })) vi.stubEnv(k, v);
+    const before = sdk.options.length;
+    await claudeOptions(search().agents.forRun(you('claude')));
+    expect(sdk.options[before]!.env).not.toHaveProperty('CLAUDE_CODE_USE_BEDROCK');
+    expect((sdk.options[before]!.settings as { env: object }).env).toMatchObject({ CLAUDE_CODE_USE_VERTEX: '' });
+  });
+
   it('on another subscription, it keeps that account’s own connectors, and your settings over it still hide the skills', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'second-'));
     const capabilities = search().agents.forRun(you('claude'));
@@ -177,13 +198,27 @@ describe('Claude', () => {
 });
 
 describe('Codex', () => {
-  const start = async (capabilities: AgentRunInput['capabilities']): Promise<{ config: Record<string, unknown>; developerInstructions: string }> => {
+  const start = async (capabilities: AgentRunInput['capabilities'], more: FakeCodex['mcpServers'] = {}, projects?: string): Promise<{ config: Record<string, unknown>; developerInstructions: string }> => {
     const codex = new FakeCodex();
+    Object.assign(codex.mcpServers, { linear: { url: 'https://linear/mcp', enabled: true }, locked: { url: 'https://locked/mcp', enabled: true }, ...more });
+    if (projects) codex.projectServers = [projects];
     await createCodexBackend({ cwd: '/work', autoEdit: true, additionalDirectories: [], bridge: room, connect: codex.connect }).run(input(capabilities));
     const { config, ...rest } = codex.sent('thread/start')[0] as { config: Record<string, unknown>; developerInstructions: string };
     // Each run's tools have an address and a token of their own.
     return { ...rest, config: Object.fromEntries(Object.entries(config).map(([k, v]) => [k, k.startsWith('mcp_servers.beluga') ? 'ours' : v])) };
   };
+
+  it('turns off only what its own folder’s configuration has and can be named there: another folder’s server starts no thread', async () => {
+    const reach = (url: string) => ({ kind: 'http' as const, url, headers: {} });
+    const servers = [...SERVERS, at('elsewhere', { runtime: 'codex' }), at('my.db', { runtime: 'codex', reach: reach('https://my-db/mcp') })];
+    const on = await start(search({ servers }).agents.forRun(you('codex')), { 'my.db': { url: 'https://my-db/mcp', enabled: true } });
+    expect(Object.keys(on.config).filter((k) => k.endsWith('.enabled'))).toEqual(['mcp_servers.linear.enabled']);
+  });
+
+  it('a server that the run’s own project changes stays Codex’s', async () => {
+    const on = await start(search().agents.forRun(you('codex')), {}, 'linear');
+    expect(on.config).not.toHaveProperty(['mcp_servers.linear.enabled']);
+  });
 
   it('off, its thread starts as it always did; on, without the servers and the list of skills the search has', async () => {
     const before = await start(undefined);
@@ -196,7 +231,7 @@ describe('Codex', () => {
 });
 
 describe('OpenCode and Copilot', () => {
-  const stands = { servers: { claude: [], codex: [] }, skills: { claude: ['ship'], codex: ['ship'] }, keptSkills: { claude: [], codex: [] }, same: (s) => ('url' in s ? s.url === 'https://linear/mcp' : s.command.join(' ') === 'db --ro') } satisfies StandsIn;
+  const stands = { servers: { claude: [], codex: [] }, skills: { claude: ['ship'], codex: ['ship'] }, keptSkills: { claude: [], codex: [] }, same: (s) => ('url' in s ? s.url === 'https://linear/mcp' && !s.headers?.Authorization : s.command.join(' ') === 'db --ro' && s.env?.DB !== 'dev') } satisfies StandsIn;
   const resolved = { mcp: { tickets: { type: 'remote', url: 'https://linear/mcp' }, db: { type: 'local', command: ['db', '--ro'] }, other: { type: 'local', command: ['x'] } }, permission: { skill: { secret: 'deny' as const } } };
 
   it('OpenCode leaves out the servers and skills the search has, and keeps its other rules', () => {
@@ -207,6 +242,28 @@ describe('OpenCode and Copilot', () => {
     for (const p of [on.permission, on.agent.build!.permission]) expect(p).toMatchObject({ skill: { '*': 'ask', secret: 'deny', ship: 'deny' }, bash: 'ask' });
     expect(runConfig(resolved, {})).not.toHaveProperty('mcp');
     expect((runConfig(resolved, {}) as typeof on).permission.skill).toEqual({ secret: 'deny' });
+  });
+
+  it('a copy with another variable or key is another server, and one with limits of its own stays', () => {
+    const url = 'https://linear/mcp';
+    const mcp = { dev: { type: 'local', command: ['db', '--ro'], environment: { DB: 'dev' } }, keyed: { type: 'remote', url, headers: { Authorization: 'Bearer mine' } }, linear: { type: 'remote', url }, db: { type: 'local', command: ['db', '--ro'], environment: { DB: 'prod' } } };
+    const left = (over: object) => hiddenCopies({ mcp, ...over } as never, stands)!.servers;
+    expect(left({})).toEqual(['linear', 'db']);
+    expect(left({ permission: { linear_delete: 'deny' } })).toEqual(['db']);
+    expect(left({ tools: { 'lin*': false }, agent: { plan: { permission: { 'db_*': 'ask' } } } })).toEqual([]);
+    expect(left({ permission: { '*': 'ask', bash: 'deny', 'linear_*': 'allow' } })).toEqual(['linear', 'db']);
+    const home = mkdtempSync(path.join(os.tmpdir(), 'copilot-'));
+    mkdirSync(path.join(home, '.copilot'));
+    writeFileSync(path.join(home, '.copilot', 'mcp-config.json'), JSON.stringify({ mcpServers: { dev: { command: 'db', args: ['--ro'], env: { DB: 'dev' } }, some: { command: 'db', args: ['--ro'], tools: ['read'] }, keyed: { url, headers: { Authorization: 'x' } }, all: { url, tools: ['*'] } } }));
+    expect(hiddenServerArgs(stands, {}, home)).toEqual(['--disable-mcp-server', 'all']);
+  });
+
+  it('two databases with other variables never stand for each other', async () => {
+    const db = (DB: string): McpServer => at('db', { reach: { kind: 'stdio', command: 'db', args: ['--ro'], env: { DB }, inherits: 'all' } });
+    const desk = (await search({ servers: [db('prod'), at('web', { reach: { kind: 'http', url: 'https://web/mcp', headers: { 'X-Key': 'a' } } })] }).agents.forRun(you('opencode'))!({}))!;
+    const { same } = desk.stands;
+    expect([same({ command: ['db', '--ro'], env: { DB: 'prod' } }), same({ command: ['db', '--ro'], env: { DB: 'dev' } }), same({ command: ['db', '--ro'] })]).toEqual([true, false, false]);
+    expect([same({ url: 'https://web/mcp/', headers: { 'x-key': 'a' } }), same({ url: 'https://web/mcp', headers: { 'X-Key': 'b' } }), same({ url: 'https://web/mcp' })]).toEqual([true, false, false]);
   });
 
   it('Copilot gets a flag for each such server', () => {

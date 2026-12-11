@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CodexConnect } from '../src/agent/runtime/codex/app-server.js';
 import { createCodexBackend } from '../src/agent/runtime/codex/runner.js';
+import { mapSlash } from '../src/agent/runtime/codex/skills.js';
 import { listCodexSkills } from '../src/agent/runtime/codex/skill-list.js';
 import { codexSkills, codexSkillsOnDisk } from '../src/capabilities/adapters/codex-skill-files.js';
 import { LoadFile } from '../src/capabilities/adapters/load-file.js';
@@ -128,3 +129,23 @@ function snapshot(root: string): Record<string, string> {
   const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
   return Object.fromEntries(files.map((f) => [f, `${statSync(f).mtimeMs} ${readFileSync(f, 'utf8')}`]));
 }
+
+describe('a typed /name on Codex with the search on, where its list of skills may be left out', () => {
+  const own = () => ({ codexHome: at('codex'), userHome: at('home') });
+
+  it('a skill Codex has too goes in as its own skill input, by its real path', async () => {
+    const file = skillAt(at('codex', 'skills', 'mine'));
+    expect(await mapSlash('/mine now', at('app'), at('claude'), own())).toEqual({ prompt: 'Use the mine skill: now', skill: { name: 'mine', path: file }, notes: [] });
+  });
+
+  it('one that only Claude Code has goes in as its text, as Codex drops a file it doesn’t know; with the search off, as it always did', async () => {
+    const file = at('app', '.claude', 'skills', 'deploy', 'SKILL.md');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, '---\nname: deploy\ndescription: Ship it\nmodel: opus\n---\nDeploy the app.\n');
+    const on = await mapSlash('/deploy staging', at('app'), at('claude'), own());
+    expect(on).toMatchObject({ read: { name: 'deploy', path: file }, notes: ['/deploy runs on Codex without its model (not on Codex).'] });
+    expect(on.skill).toBeUndefined();
+    expect(on.prompt).toMatch(/^Use the deploy skill: staging[\s\S]*Deploy the app\./);
+    expect(await mapSlash('/deploy staging', at('app'), at('claude'))).toEqual({ prompt: 'Use the deploy skill: staging', skill: { name: 'deploy', path: file }, notes: on.notes });
+  });
+});

@@ -233,6 +233,16 @@ function projectOf(config: ConfigRead, name: string, cwd: string): string | unde
   return project || !from.length ? (project?.dotCodexFolder ?? path.join(cwd, '.codex')) : undefined;
 }
 
+/**
+ * The servers of your config.toml that a run in this folder may turn off by name. Not one its project
+ * sets or changes, as Beluga's copy isn't that one. Nor one with a dot in its name: an override for one
+ * thread can't write it. None when Codex can't say.
+ */
+export async function yoursHere(rpc: CodexConnection['rpc'], cwd: string): Promise<ReadonlySet<string>> {
+  const config = await rpc.request<ConfigRead>('config/read', { cwd, includeLayers: true }, WRITE_MS).catch((): ConfigRead => ({}));
+  return new Set(Object.keys(config.config?.mcp_servers ?? {}).filter((name) => SAFE_NAME.test(name) && projectOf(config, name, cwd) === undefined));
+}
+
 /** Codex's error, without its Rust transport types: "MCP startup failed: …, when send initialize request". */
 export function shortMcpError(error: string): string {
   const plain = error

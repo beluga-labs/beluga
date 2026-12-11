@@ -2,7 +2,7 @@ import { type McpServerStatus, query, type SDKUserMessage } from '@anthropic-ai/
 import { toolName } from '../../tool-kit.js';
 import { normalizeServer } from '../../../mcp-apps/domain/tool-name.js';
 import { claudeExecutable } from '../../claude-code.js';
-import { modelStandIn } from './model-stand-in.js';
+import { modelStandIn, toStandIn } from './model-stand-in.js';
 
 /**
  * What each tool of your claude.ai connectors does and takes. Claude Code lists only their names
@@ -27,7 +27,8 @@ export function connectorShapes(claudePath?: string): ReadShapes {
     const server = modelStandIn((tools) => {
       for (const t of tools) if (t.name?.startsWith('mcp__')) shapes.set(t.name, { ...(t.description ? { description: t.description } : {}), ...(t.input_schema ? { inputSchema: t.input_schema } : {}) });
     });
-    const url = await server.url;
+    const here = toStandIn(await server.url, process.env);
+    if (!here) return (server.close(), shapes);
     let say!: () => void;
     let end!: () => void;
     const said = new Promise<void>((resolve) => (say = resolve));
@@ -37,7 +38,7 @@ export function connectorShapes(claudePath?: string): ReadShapes {
       yield { type: 'user', message: { role: 'user', content: 'List your tools.' }, parent_tool_use_id: null, session_id: '' } as SDKUserMessage;
       await over;
     })();
-    const session = query({ prompt: words, options: { cwd, settingSources: [], mcpServers: {}, tools: [], persistSession: false, env: { ...process.env, ANTHROPIC_BASE_URL: url, ENABLE_TOOL_SEARCH: 'false' }, ...claudeExecutable(claudePath) } });
+    const session = query({ prompt: words, options: { cwd, settingSources: [], mcpServers: {}, tools: [], persistSession: false, env: { ...here.env, ENABLE_TOOL_SEARCH: 'false' }, ...claudeExecutable(claudePath) } });
     const timer = setTimeout(() => session.close(), WAIT_MS);
     try {
       const until = Date.now() + WAIT_MS / 2;

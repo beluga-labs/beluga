@@ -22,22 +22,34 @@ export function httpServers(servers: Readonly<Record<string, HttpServerConfig>>)
   return Object.entries(servers).map(([name, s]) => ({ type: 'http', name, url: s.url, headers: Object.entries(s.headers).map(([k, value]) => ({ name: k, value })) }));
 }
 
+interface CopilotServer {
+  readonly url?: unknown;
+  readonly headers?: unknown;
+  readonly command?: unknown;
+  readonly args?: unknown;
+  readonly env?: unknown;
+  readonly tools?: unknown;
+}
+
 /**
  * Flags that leave out Copilot's own copy of each server Beluga's search has (the same program or
- * address in ~/.copilot/mcp-config.json). Its GitHub server and its skills stay: it can't leave out
- * single skills.
+ * address in ~/.copilot/mcp-config.json, with the same variables or headers). One that gives Copilot only
+ * some of its tools stays: the search doesn't know that limit. Its GitHub server and its skills stay too:
+ * it can't leave out single skills.
  */
 export function hiddenServerArgs(stands: StandsIn | undefined, env: Readonly<Record<string, string | undefined>>, home = os.homedir()): string[] {
   if (!stands) return [];
-  let servers: Record<string, { url?: unknown; command?: unknown; args?: unknown }>;
+  let servers: Record<string, CopilotServer>;
   try {
     servers = (JSON.parse(readFileSync(path.join(env.COPILOT_HOME ?? path.join(home, '.copilot'), 'mcp-config.json'), 'utf8')) as { mcpServers?: typeof servers }).mcpServers ?? {};
   } catch {
     return [];
   }
-  const there = (s: { url?: unknown; command?: unknown; args?: unknown }): boolean => {
-    if (typeof s.url === 'string') return stands.same({ url: s.url });
-    return typeof s.command === 'string' && stands.same({ command: [s.command, ...(Array.isArray(s.args) ? s.args.filter((a): a is string => typeof a === 'string') : [])] });
+  const texts = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries((v ?? {}) as object).map(([k, x]) => [k, String(x)]));
+  const there = (s: CopilotServer): boolean => {
+    if (s.tools !== undefined && !(Array.isArray(s.tools) && s.tools.includes('*'))) return false;
+    if (typeof s.url === 'string') return stands.same({ url: s.url, headers: texts(s.headers) });
+    return typeof s.command === 'string' && stands.same({ command: [s.command, ...(Array.isArray(s.args) ? s.args.filter((a): a is string => typeof a === 'string') : [])], env: texts(s.env) });
   };
   return Object.entries(servers).flatMap(([name, s]) => (there(s) ? ['--disable-mcp-server', name] : []));
 }
