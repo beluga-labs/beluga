@@ -43,9 +43,11 @@ export function TaskNameField({ projectId, name, task, onName, onTask }: TaskNam
   }
 
   return (
-    <span className={s.nameWrap}>
+    // data-value: a hidden copy of the words sizes the field to them (the placeholder when empty).
+    <span className={s.nameWrap} data-value={name || 'Name or task'}>
       <input
         className={`${s.name} selectable`}
+        size={1}
         aria-label="Worktree name"
         aria-autocomplete="list"
         aria-expanded={matches.length > 0}

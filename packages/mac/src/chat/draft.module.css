@@ -35,25 +35,35 @@
 }
 .nameWrap {
   position: relative;
-  display: inline-flex;
+  display: inline-grid;
+  max-width: 220px;
 }
-/* Small: it's seldom used. It widens while you type in it. */
+/* The field is as wide as its words: a hidden copy of them, in the same cell, sets the width. */
+.nameWrap::after,
 .name {
-  width: 104px;
-  transition: width var(--dur-fast);
-  height: 22px;
+  grid-area: 1 / 1;
+  min-width: 40px;
   padding: 0 8px;
+  font: inherit;
+  font-size: 0.92rem;
+}
+.nameWrap::after {
+  content: attr(data-value) ' ';
+  visibility: hidden;
+  overflow: hidden;
+  white-space: pre;
+  height: 0;
+}
+.name {
+  width: 100%;
+  height: 22px;
   border: 0;
   border-radius: 6px;
   background: var(--bg-raised);
   box-shadow: 0 0 0 0.5px var(--hairline-strong);
-  font-size: 0.92rem;
 }
 .name::placeholder {
   color: var(--text-3);
-}
-.name:focus {
-  width: 190px;
 }
 .name:focus-visible {
   outline: none;
