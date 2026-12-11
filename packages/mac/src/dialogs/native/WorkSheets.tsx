@@ -251,7 +251,7 @@ const NO_CHATS: readonly string[] = [];
 
 /** "Are you sure?" for anything; about chats, with what goes with them. */
 function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'confirm' }>; close: () => void }) {
-  const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive');
+  const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive', sheet.family?.own ?? false);
   return (
     <Alert
       title={sheet.title}
