@@ -158,8 +158,8 @@
 }
 /*
  * The time words at the start of a message ("in 10 minutes"), in blue whatever your accent. Offered
- * by the card: a soft dotted underline, the words as they are. Used as when it sends: a pill (its
- * padding a ring, so the words never move) that grows in with a sheen.
+ * by the card: a soft dotted underline, the words as they are. Used as when it sends: a chip with
+ * a clock (below).
  */
 .highlighter[data-ink] .mark[data-kind='time'] {
   position: relative;
@@ -178,30 +178,75 @@
   text-underline-offset: 3px;
 }
 .highlighter[data-ink] .mark[data-time='set'] {
-  background: color-mix(in srgb, var(--info) 14%, var(--bg));
+  background: none;
+  box-shadow: none;
+}
+/*
+ * The time it sends at: a chip with a clock, over the room its words take (as a key's is), drawn a
+ * little smaller when the clock and padding wouldn't fit (--fit, key-chip-fit.ts). It grows in out of
+ * a soft blur, its clock turning to the hour, with a sheen at the end.
+ */
+.chipFace.timeChip.timeChip {
+  /* Always at the start of the box: it may reach a little into the box's padding, leaving its room for the words. */
+  inset: -2px auto -2px -7px;
+  width: max-content;
+  min-width: calc(100% + 5px);
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0 4px 0 3px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--info) 15%, var(--bg));
   box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--info) 14%, var(--bg)),
-    0 0 0 2.5px color-mix(in srgb, var(--info) 30%, transparent);
+    inset 0 0 0 0.5px color-mix(in srgb, var(--info) 40%, transparent),
+    0 1px 2px -1px color-mix(in srgb, var(--info) 40%, transparent);
   color: color-mix(in srgb, var(--info) 88%, var(--text));
+  font-size: 0.94em;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  transform-origin: 10% 55%;
 }
-.highlighter[data-ink] .mark[data-time='set'][data-pop] {
-  animation: timeIn 520ms cubic-bezier(0.34, 1.36, 0.64, 1) both;
+.timeChip :global(svg) {
+  flex: none;
 }
-.highlighter[data-ink] .mark[data-time='set'][data-pop]::after {
+.timeChipName {
+  min-width: 0;
+  font-size: calc(1em * var(--fit, 1));
+  white-space: nowrap;
+}
+.timeChip[data-enter] {
+  animation: timeIn 560ms cubic-bezier(0.34, 1.36, 0.64, 1) both;
+}
+.timeChip[data-enter] :global(svg) {
+  animation: timeTurn 700ms cubic-bezier(0.34, 1.4, 0.64, 1) 80ms both;
+}
+.timeChip[data-enter]::after {
   content: '';
   position: absolute;
-  inset: -2px;
-  border-radius: 7px;
-  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, white 45%, transparent) 50%, transparent 80%);
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, white 50%, transparent) 50%, transparent 80%);
   background-size: 220% 100%;
-  animation: timeSheen 720ms ease-out 260ms both;
+  animation: timeSheen 720ms ease-out 300ms both;
   pointer-events: none;
 }
 @keyframes timeIn {
   0% {
-    background: transparent;
-    box-shadow: 0 0 0 0 transparent;
-    color: var(--text);
+    opacity: 0;
+    transform: scale(0.6);
+    filter: blur(4px);
+  }
+  55% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes timeTurn {
+  from {
+    transform: rotate(-180deg) scale(0.5);
   }
 }
 @keyframes timeSheen {
@@ -215,13 +260,15 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .highlighter[data-ink] .mark[data-time='set'][data-pop],
-  .highlighter[data-ink] .mark[data-time='set'][data-pop]::after {
+  .timeChip[data-enter],
+  .timeChip[data-enter] :global(svg),
+  .timeChip[data-enter]::after {
     animation: none;
   }
 }
-:root[data-motion='reduce'] .highlighter[data-ink] .mark[data-time='set'][data-pop],
-:root[data-motion='reduce'] .highlighter[data-ink] .mark[data-time='set'][data-pop]::after {
+:root[data-motion='reduce'] .timeChip[data-enter],
+:root[data-motion='reduce'] .timeChip[data-enter] :global(svg),
+:root[data-motion='reduce'] .timeChip[data-enter]::after {
   animation: none;
 }
 .inkBehind {

@@ -207,7 +207,8 @@ export function MentionHighlighter({
       .flatMap(withImages)
       .flatMap((p) => withWorktrees(p, names));
     return start === undefined || end === undefined ? drawn : markTime(drawn, { start, end });
-  }, [text, world, known, chatTitles, client, keys, commands, start, end]);
+    // The time's state too: becoming a chip is a new layout, for the chips to fit again.
+  }, [text, world, known, chatTitles, client, keys, commands, start, end, time?.state, time?.pop]);
   // A chip covers its words and a time is in its own colour: the words are drawn here, not by the box.
   const inked = pieces.some((p) => isChip(p) || ("ref" in p && p.ref.kind === "time"));
   const spans = useMemo(() => chipSpans(pieces), [pieces]);
@@ -260,8 +261,17 @@ export function MentionHighlighter({
             <span className={m.chipRoom}>{p.raw}</span>
             <ImageChip className={isBare(p) ? `${m.chipFace} ${m.chipHug}` : p.ref.kind === "image" ? m.chipFace : `${m.chipFace} ${m.chipSnug}`} label={p.ref.label} icon={p.ref.kind === "worktree" ? "branch" : p.ref.kind === "chat" ? "chat" : "image"} />
           </mark>
+        ) : "ref" in p && p.ref.kind === "time" && time?.state === "set" ? (
+          // The time it sends at: a chip with a clock over the room its words take (the words stay editable under it).
+          <mark key={`t${time.pop ?? 0}`} className={m.imageChip} data-kind="time" data-time="set" data-mention={p.raw}>
+            <span className={m.chipRoom}>{p.raw}</span>
+            <span className={`${m.chipFace} ${m.timeChip}`} data-time-chip={p.raw} data-enter={time.pop ? true : undefined}>
+              <Icon name="clock" size={10} />
+              <span className={m.timeChipName}>{p.raw}</span>
+            </span>
+          </mark>
         ) : "ref" in p && p.ref.kind === "time" ? (
-          <mark key={`t${time?.pop ?? 0}`} className={m.mark} data-kind="time" data-time={time?.state} data-pop={time?.pop ? true : undefined} data-mention={p.raw}>
+          <mark key={i} className={m.mark} data-kind="time" data-time="offer" data-mention={p.raw}>
             {p.raw}
           </mark>
         ) : "ref" in p ? (

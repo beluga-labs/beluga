@@ -121,7 +121,7 @@ test('a time at the start of the message is when it sends; a preset picked wins 
   await box(page).pressSequentially(' check the nightly build');
   await expect(box(page)).toHaveValue('in 10 minutes check the nightly build');
   await expect(chip).toHaveAccessibleName('When: Today at 8:10');
-  await expect(marked).toHaveText('in 10 minutes');
+  await expect(composer(page).locator('[data-time-chip]')).toHaveText('in 10 minutes');
   await expect(schedule).toBeEnabled();
   await shoot(page, '08-words');
 
