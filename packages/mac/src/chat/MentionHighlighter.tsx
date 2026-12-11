@@ -188,8 +188,8 @@ export function MentionHighlighter({
   entering?: readonly string[];
   /** Commands and skills the / list offers here: one picked at the start shows as a chip (BLG-1187). */
   commands?: readonly string[];
-  /** Where the words are that say when a schedule sends: shown in blue. */
-  time?: { readonly start: number; readonly end: number } | undefined;
+  /** The time words at the start (schedule-mode.tsx): underlined while the card offers them, a blue pill once they're when it sends. */
+  time?: { readonly start: number; readonly end: number; readonly state: "offer" | "set"; readonly pop?: number } | undefined;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { client } = useBeluga();
@@ -259,6 +259,10 @@ export function MentionHighlighter({
           <mark key={i} className={m.imageChip} data-mention={p.raw} data-kind={p.ref.kind}>
             <span className={m.chipRoom}>{p.raw}</span>
             <ImageChip className={isBare(p) ? `${m.chipFace} ${m.chipHug}` : p.ref.kind === "image" ? m.chipFace : `${m.chipFace} ${m.chipSnug}`} label={p.ref.label} icon={p.ref.kind === "worktree" ? "branch" : p.ref.kind === "chat" ? "chat" : "image"} />
+          </mark>
+        ) : "ref" in p && p.ref.kind === "time" ? (
+          <mark key={`t${time?.pop ?? 0}`} className={m.mark} data-kind="time" data-time={time?.state} data-pop={time?.pop ? true : undefined} data-mention={p.raw}>
+            {p.raw}
           </mark>
         ) : "ref" in p ? (
           <mark

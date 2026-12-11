@@ -3,7 +3,7 @@ import { SentinelDraftSchema } from '../src/core/sentinel/schema.js';
 import type { ChatSchedule } from '../src/core/sentinel/model.js';
 import { type Moment, canSchedule, customMoment, customTime, isoLocal, momentAt, nextWholeHour, once, presetHint, presetLabel, presetRepeats, presetTrigger, scheduleCommand, scheduleDraft, scheduleMark, scheduleName, schedulePresets, scheduleSpent, timeIn, whenWords } from '../packages/mac/src/chat/schedule-model.js';
 import { type MentionPiece, markTime } from '../packages/mac/src/chat/mentions.js';
-import { spokenTime } from '../packages/mac/src/chat/schedule-words.js';
+import { mayStartWithTime, spokenTime } from '../packages/mac/src/chat/schedule-words.js';
 
 /** The /schedule sheet's model (BLG-400): an amount of time from now, the name, and the sentinel it makes. */
 
@@ -213,6 +213,19 @@ describe('spokenTime', () => {
     expect(spokenTime('in 2 hours check', NOW)?.moment).toEqual<Moment>({ by: 'in', amount: 2, unit: 'hours' });
     expect(spokenTime('in a week check', NOW)?.moment).toEqual<Moment>({ by: 'in', amount: 7, unit: 'days' });
     expect(spokenTime('tomorrow check', NOW)?.moment).toEqual<Moment>({ by: 'at', at: day(13, 9) });
+  });
+});
+
+describe('mayStartWithTime', () => {
+  it('lets through every start a time can have, and skips the rest before chrono reads it', () => {
+    for (const text of ['in 10 minutes check', 'at 5 ask', 'tomorrow at 9', 'tmrw', 'tonight', 'next friday', 'friday, ship it', '10:30 standup', 'dec 24 wrap up', '  on monday', 'the day after tomorrow', '2027-01-14 go']) expect(mayStartWithTime(text), text).toBe(true);
+    for (const text of ['Check the build', 'fix the login bug', 'why is this slow?', '']) expect(mayStartWithTime(text), text).toBe(false);
+  });
+  it('never hides a time spokenTime finds', () => {
+    for (const text of ['in 10 minutes check the build', 'tomorrow at 9:30, review', 'next friday send the notes', 'at 5 ask mia']) {
+      expect(spokenTime(text, NOW), text).toBeDefined();
+      expect(mayStartWithTime(text), text).toBe(true);
+    }
   });
 });
 

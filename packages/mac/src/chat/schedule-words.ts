@@ -57,6 +57,10 @@ const REPEATS_NEXT = re(`^[\\s,]*(?:(?:every|each)\\b|(?:on\\s+)?(?:weekdays|wee
 const REPEATS = re(`\\b(?:every|each)\\s+(?:other\\s+|\\d+\\s+)?${PERIOD}\\b`);
 const REPEATS_CLOCK = /^\s*(?:hourly|daily|weekly|monthly)\b|\b(?:hourly|daily|weekly|monthly)[.!]?$/i;
 
+/** A quick first look: whether `text` may start with a time at all (most messages don't, and chrono isn't asked). */
+const MAY_START = /^\s*(?:in|at|on|next|this|today|tomorrow|tmrw?|tonight|the\b|\d|(?:mon|tue|wed|thu|fri|sat|sun)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i;
+export const mayStartWithTime = (text: string): boolean => MAY_START.test(text);
+
 /** The time `text` starts with, and the message after it; none when it starts with no time ahead of now. */
 export function spokenTime(text: string, now: number): SpokenTime | undefined {
   const words = text.trim();

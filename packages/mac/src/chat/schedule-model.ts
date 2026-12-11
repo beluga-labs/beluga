@@ -191,7 +191,12 @@ export function whenLabel(t: OnceTrigger | ScheduleTrigger, now: number): string
 export function presetHint(p: SchedulePreset, now: number): string {
   const t = presetTrigger(p, now);
   if (t.kind === 'schedule') return clockText(t.at);
-  const d = new Date(t.at);
+  return clockHint(new Date(t.at).getTime(), now);
+}
+
+/** A moment's clock time, with its weekday when it isn't today ("15:31", "Tue 9:00"). */
+export function clockHint(at: number, now: number): string {
+  const d = new Date(at);
   const clock = clockText(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
   return dayStart(d.getTime()) === dayStart(now) ? clock : `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${clock}`;
 }
