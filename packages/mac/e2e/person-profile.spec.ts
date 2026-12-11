@@ -76,10 +76,18 @@ test('a friend’s profile shows how much of their plans they have left, when th
   await expect(claude).toContainText('Resets');
   await expect(card.getByRole('group', { name: 'Codex plan usage' }).getByRole('meter', { name: 'Weekly: 60% left' })).toBeVisible();
   await shot(page, 'profile-usage');
+  // How much bob trusts you, as his card said (BLG-1272).
+  await expect(card).toContainText('Their trust in you');
+  await expect(card).toContainText('Lets you use their agent without asking');
+  await card.getByText('Their trust in you').scrollIntoViewIfNeeded();
+  await shot(page, 'profile-their-trust');
   await page.keyboard.press('Escape');
   // mia has you on "Ask me each time": hers stays hers.
   await sidebar(page).locator('[data-friend-row]').getByRole('button', { name: 'mia’s profile' }).click();
   const mia = page.getByRole('dialog', { name: 'mia' });
   await expect(mia).toContainText('doesn’t share how much of their plans is left with you');
   await expect(mia.getByRole('meter')).toHaveCount(0);
+  await expect(mia).toContainText('Approves each of your requests');
+  await mia.getByText('Their trust in you').scrollIntoViewIfNeeded();
+  await shot(page, 'profile-their-trust-ask');
 });
