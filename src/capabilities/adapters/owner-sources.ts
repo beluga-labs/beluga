@@ -19,6 +19,8 @@ export interface OwnerSourcesDeps {
   readonly codexSkills: (folder: string | undefined) => Promise<readonly SkillSetup[]>;
   /** A worktree's own Codex skills, from its folder. */
   readonly codexSkillsAt?: (at: string) => Promise<readonly SkillSetup[]>;
+  /** What the search leaves out of the skills there, and why. */
+  readonly skillsLeftOut?: (folder: string | undefined, at?: string) => Promise<readonly string[]>;
   /** When Codex's settings for a folder last changed. */
   readonly codexChanged?: (folder: string) => string;
   /** Your administrator gives Claude Code servers Beluga doesn't list. */
@@ -42,6 +44,7 @@ export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
 
   return {
     accounts: deps.accounts,
+    ...(deps.skillsLeftOut ? { skillsLeftOut: deps.skillsLeftOut } : {}),
     rules: (folder) => claudePermissions(placesOf(folder ?? deps.home)),
     async servers(folder, fresh) {
       const at = folder ?? deps.home;

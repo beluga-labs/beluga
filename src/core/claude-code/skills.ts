@@ -1,7 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { type ClaudeSkill, notOnCodex } from '../../shared/skills.js';
-import { readSkillFile, type SkillSource, staysIn } from './skill-path.js';
 
 /**
  * The skills and custom commands Claude Code can use in a folder, for the message box's / list
@@ -45,59 +44,50 @@ async function list(dir: string): Promise<string[]> {
   }
 }
 
-/** The file, whole. In your own folders every link is yours to make; a project's and a plugin's must stay in it (skill-path.ts). */
-async function readWhole(source: SkillSource): Promise<{ readonly file: string; readonly text: string } | undefined> {
-  if (source.from) return readSkillFile(source);
-  return readFile(source.file, 'utf8').then((text) => ({ file: source.file, text }), () => undefined);
+async function read(file: string): Promise<string | undefined> {
+  try {
+    return (await readFile(file, 'utf8')).slice(0, 8192);
+  } catch {
+    return undefined;
+  }
 }
-
-const read = async (source: SkillSource): Promise<string | undefined> => (await readWhole(source))?.text.slice(0, 8192);
-
-/** The project whose links must stay in it, for the skills of its `.claude`: none when that is your own folder (a run in ~). */
-export const insideOf = (project: string, home: string): string | undefined => (path.resolve(project, '.claude') === path.resolve(home) ? undefined : project);
-
-const sourceIn = (dir: string, kind: SkillSource['kind'], inside: string | undefined, ...file: string[]): SkillSource => {
-  const folder = path.join(dir, `${kind}s`);
-  return { file: path.join(folder, ...file), kind, ...(inside === undefined ? {} : { from: { folder, inside } }) };
-};
 
 /** One skill or command file as the / list names it (a skill's frontmatter `name`, a command's file name). */
 interface Entry {
   readonly name: string;
   readonly kind: 'skill' | 'command';
-  readonly source: SkillSource;
+  readonly file: string;
   readonly text: string;
 }
 
-/** `<dir>/skills/<name>/SKILL.md` and `<dir>/commands/**\/<name>.md` (commands one folder deep). `inside`: the project or plugin they must stay in. */
-async function entries(dir: string, inside: string | undefined): Promise<Entry[]> {
+/** `<dir>/skills/<name>/SKILL.md` and `<dir>/commands/**\/<name>.md` (commands one folder deep). */
+async function entries(dir: string): Promise<Entry[]> {
   const out: Entry[] = [];
-  const here = async (...folder: string[]): Promise<string[]> => (inside === undefined || (await staysIn(inside, path.join(dir, ...folder))) ? list(path.join(dir, ...folder)) : []);
-  for (const entry of await here('skills')) {
+  for (const entry of await list(path.join(dir, 'skills'))) {
     if (!entry.endsWith('/')) continue;
-    const source = sourceIn(dir, 'skill', inside, entry, 'SKILL.md');
-    const text = await read(source);
+    const file = path.join(dir, 'skills', entry, 'SKILL.md');
+    const text = await read(file);
     if (text === undefined) continue;
-    out.push({ name: frontmatter(text).fields.name || entry.slice(0, -1), kind: 'skill', source, text });
+    out.push({ name: frontmatter(text).fields.name || entry.slice(0, -1), kind: 'skill', file, text });
   }
   const commands = async (sub: string): Promise<void> => {
-    for (const entry of await here('commands', sub)) {
+    for (const entry of await list(path.join(dir, 'commands', sub))) {
       if (entry.endsWith('/')) {
         if (!sub) await commands(entry);
         continue;
       }
       if (!entry.endsWith('.md')) continue;
-      const source = sourceIn(dir, 'command', inside, sub, entry);
-      const text = await read(source);
-      if (text !== undefined) out.push({ name: entry.slice(0, -3), kind: 'command', source, text });
+      const file = path.join(dir, 'commands', sub, entry);
+      const text = await read(file);
+      if (text !== undefined) out.push({ name: entry.slice(0, -3), kind: 'command', file, text });
     }
   };
   await commands('');
   return out;
 }
 
-async function scan(dir: string, source: ClaudeSkill['source'], prefix = '', inside?: string): Promise<ClaudeSkill[]> {
-  return (await entries(dir, inside)).map((e) => {
+async function scan(dir: string, source: ClaudeSkill['source'], prefix = ''): Promise<ClaudeSkill[]> {
+  return (await entries(dir)).map((e) => {
     const { fields, firstLine } = frontmatter(e.text);
     return { name: `${prefix}${e.name}`, description: short(fields.description || firstLine), kind: e.kind, source, ...(e.kind === 'command' && fields['argument-hint'] ? { args: fields['argument-hint'] } : {}), ...codexNote(fields) };
   });
@@ -125,21 +115,14 @@ export async function plugins(home: string): Promise<Array<{ name: string; dir: 
 /** Everything Claude Code can use in `cwd`, the project's first (they win a name clash), then yours, then plugins'. */
 export async function listSkills(cwd: string | undefined, home: string): Promise<ClaudeSkill[]> {
   const found = [
-    ...(cwd ? await scan(path.join(cwd, '.claude'), 'project', '', insideOf(cwd, home)) : []),
+    ...(cwd ? await scan(path.join(cwd, '.claude'), 'project') : []),
     ...(await scan(home, 'user')),
-    ...(await Promise.all((await plugins(home)).map((p) => scan(p.dir, 'plugin', `${p.name}:`, p.dir)))).flat(),
+    ...(await Promise.all((await plugins(home)).map((p) => scan(p.dir, 'plugin', `${p.name}:`)))).flat(),
   ];
   const seen = new Set<string>();
   return found
     .filter((s) => /^[\w.:-]+$/.test(s.name) && !seen.has(s.name) && Boolean(seen.add(s.name)))
     .slice(0, MAX_SKILLS);
-}
-
-/** A folder of skills and commands; `inside`: what its links must not leave (unset: your own). */
-interface Place {
-  readonly dir: string;
-  readonly source: ClaudeSkill['source'];
-  readonly inside?: string;
 }
 
 /** One skill or command found by name, with its file, frontmatter and body (for a runtime that expands them itself). */
@@ -152,8 +135,6 @@ export interface FoundSkill {
   readonly fields: Readonly<Record<string, string>>;
   /** The text after the frontmatter. */
   readonly body: string;
-  /** Its file whole, frontmatter too, read now. */
-  readonly whole: () => Promise<{ readonly file: string; readonly text: string } | undefined>;
 }
 
 /**
@@ -164,26 +145,27 @@ export interface FoundSkill {
 export async function findSkill(name: string, cwd: string | undefined, home: string): Promise<FoundSkill | undefined> {
   if (!/^[\w.:-]+$/.test(name)) return undefined;
   const [plugin, inPlugin] = name.includes(':') ? (name.split(':', 2) as [string, string]) : [undefined, name];
-  const inProject = cwd && insideOf(cwd, home);
-  const own: Place[] = [...(cwd ? [{ dir: path.join(cwd, '.claude'), source: 'project' as const, ...(inProject ? { inside: inProject } : {}) }] : []), { dir: home, source: 'user' as const }];
-  const dirs = plugin ? (await plugins(home)).filter((p) => p.name === plugin).map((p) => ({ dir: p.dir, source: 'plugin' as const, inside: p.dir })) : own;
-  const found = ({ dir, source }: Place, at: SkillSource, text: string): FoundSkill => ({ kind: at.kind, source, file: at.file, dir, whole: () => readWhole(at), fields: frontmatter(text).fields, body: text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '') });
-  for (const place of dirs) {
-    const { dir, inside } = place;
-    for (const at of [sourceIn(dir, 'skill', inside, inPlugin, 'SKILL.md'), sourceIn(dir, 'command', inside, `${inPlugin}.md`)]) {
-      const text = await read(at);
-      if (text !== undefined) return found(place, at, text);
+  const own = [...(cwd ? [{ dir: path.join(cwd, '.claude'), source: 'project' as const }] : []), { dir: home, source: 'user' as const }];
+  const dirs: Array<{ dir: string; source: ClaudeSkill['source'] }> = plugin ? (await plugins(home)).filter((p) => p.name === plugin).map((p) => ({ dir: p.dir, source: 'plugin' as const })) : own;
+  const found = (kind: 'skill' | 'command', source: ClaudeSkill['source'], dir: string, file: string, text: string): FoundSkill => ({ kind, source, file, dir, fields: frontmatter(text).fields, body: text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '') });
+  for (const { dir, source } of dirs) {
+    for (const [kind, file] of [
+      ['skill', path.join(dir, 'skills', inPlugin, 'SKILL.md')],
+      ['command', path.join(dir, 'commands', `${inPlugin}.md`)],
+    ] as const) {
+      const text = await read(file);
+      if (text !== undefined) return found(kind, source, dir, file, text);
     }
     // Named as the / list names it: a skill by its frontmatter name, a command in a subfolder.
-    const listed = (await entries(dir, inside)).find((e) => e.name === inPlugin);
-    if (listed) return found(place, listed.source, listed.text);
+    const listed = (await entries(dir)).find((e) => e.name === inPlugin);
+    if (listed) return found(listed.kind, source, dir, listed.file, listed.text);
   }
   // "git:sync" where no plugin is called git: commands/git/sync.md, the project's then yours.
   if (plugin && /^[\w.-]+$/.test(plugin)) {
-    for (const place of own) {
-      const at = sourceIn(place.dir, 'command', place.inside, plugin, `${inPlugin}.md`);
-      const text = await read(at);
-      if (text !== undefined) return found(place, at, text);
+    for (const { dir, source } of own) {
+      const file = path.join(dir, 'commands', plugin, `${inPlugin}.md`);
+      const text = await read(file);
+      if (text !== undefined) return found('command', source, dir, file, text);
     }
   }
   return undefined;

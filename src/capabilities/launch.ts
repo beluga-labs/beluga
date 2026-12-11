@@ -21,7 +21,8 @@ import { type CodexPlaces, codexSkills, codexSkillsOnDisk } from './adapters/cod
 import { mcpLinks } from './adapters/mcp-link.js';
 import { ownerSources } from './adapters/owner-sources.js';
 import { SIGN_IN_FILE, SignInFile } from './adapters/sign-in-file.js';
-import { claudeSkills } from './adapters/skill-files.js';
+import { claudeSkills, type SkillLimits } from './adapters/skill-files.js';
+import { leftOut, skillLimits } from './adapters/skill-limits.js';
 import { UseFile } from './adapters/use-file.js';
 import { ASK_FILE, AskFile } from './adapters/ask-file.js';
 import { belugaSuites } from './adapters/beluga-suites.js';
@@ -155,15 +156,19 @@ function launchYours(host: Host, projects: () => readonly Project[], serversOf: 
   const signIns = new SignIns(new SignInFile(kept(SIGN_IN_FILE)));
   const vars = (folder: string): NodeJS.ProcessEnv => ({ ...process.env, ...host.session.env.envFor({ dir: folder }, { claude: true }) });
   const here = (folder: string | undefined): Array<{ name: string; root: string }> => folders().filter((p) => p.root === folder);
+  const skillsAt = (folder: string | undefined, at: string | undefined): Array<{ name: string; root: string }> => here(folder).map((p) => ({ ...p, root: at ?? p.root }));
+  // Only the search has a limit: it reads a skill for the agent.
+  const limits = (folder: string | undefined): SkillLimits => skillLimits(projects, folder);
   const own = ownConnections(host, signIns, ownerSources({
     agent: () => host.session.backend,
     vars,
     home: os.homedir(),
-    claudeSkills: (folder, at) => claudeSkills(claudeHome(), here(folder).map((p) => ({ ...p, root: at ?? p.root }))),
-    codexSkillsAt: async (at) => (await codexSkillsOnDisk({ ...places(), projects: [{ name: path.basename(at), root: at }] })).filter((s) => s.from === 'project'),
+    claudeSkills: (folder, at) => claudeSkills(claudeHome(), skillsAt(folder, at), limits(folder)),
+    skillsLeftOut: (folder, at) => leftOut(claudeHome(), skillsAt(folder, at)[0], limits(folder)),
+    codexSkillsAt: async (at) => (await codexSkillsOnDisk({ ...places(), projects: [{ name: path.basename(at), root: at }], limits: limits(projectOf(at)) })).filter((s) => s.from === 'project'),
     codexChanged: (folder) => [codexConfigAt(codexHome()), codexConfigAt(path.join(folder, '.codex'))].join(),
     moreServers: () => hasMoreServers(),
-    codexSkills: (folder) => codexSkills(() => host.session.backend?.skillSetups?.(here(folder).map((p) => p.root), 'codex') ?? Promise.reject(new Error('Codex isn’t running here.')), { ...places(), projects: here(folder) }),
+    codexSkills: (folder) => codexSkills(() => host.session.backend?.skillSetups?.(here(folder).map((p) => p.root), 'codex') ?? Promise.reject(new Error('Codex isn’t running here.')), { ...places(), projects: here(folder), limits: limits(folder) }),
     accounts: (url) => signIns.accounts(url),
   }), byReach(mcpLinks({ vars, home: os.homedir(), fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }), connectorLinks({
     list: async () => (await host.session.backend?.mcpConnectors?.()) ?? [],

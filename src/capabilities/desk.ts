@@ -42,6 +42,8 @@ const SCHEMAS_MAX = 24_000;
 
 const NO_SUCH_TOOL = `There is no tool with this name in this conversation, or it is turned off. Look for it with ${FIND_TOOL}.`;
 const NO_SUCH_SKILL = `There is no skill with this name for you to use. Look for it with ${FIND_TOOL}.`;
+/** In `told`, once the conversation heard what is left out. No server has this name. */
+const LEFT_OUT = '\0skills';
 const SEVERAL = `More than one account has this tool. Find it with ${FIND_TOOL}: each result says its account and the name to call.`;
 const DENIED = 'The owner’s settings deny this tool.';
 
@@ -81,19 +83,22 @@ export class Desk implements CapabilityDesk {
     });
     const about = catalog.servers().filter((s) => s.instructions && !told.has(s.name) && results.some((r) => 'server' in r && r.server === s.name));
     for (const s of about) told.add(s.name);
+    const missing = told.has(LEFT_OUT) ? [] : catalog.skillsLeftOut;
+    if (missing.length) told.add(LEFT_OUT);
     const answer = {
       results,
       ...(about.length ? { servers: Object.fromEntries(about.map((s) => [s.name, cut(s.instructions!, INSTRUCTIONS_MAX)])) } : {}),
       ...(catalog.starting ? { note: 'Some servers are still starting. Search again in a moment if what you need is not here.' } : results.length ? {} : { note: 'Nothing matches. Try other words: an action and the thing it is done to.' }),
+      ...(missing.length ? { skills_left_out: missing } : {}),
     };
     return { content: [{ type: 'text', text: JSON.stringify(answer) }] };
   }
 
   async readSkill(name: string, args = ''): Promise<CallToolResult> {
     const entry = this.deps.catalog.skill(name);
-    if (!entry?.file) return failed(NO_SUCH_SKILL);
+    if (!entry?.file) return failed(this.noSuchSkill());
     const read = await readSkillFile(entry.source ?? { file: entry.file, kind: 'skill' });
-    if (!read) return failed('The skill’s file can’t be read, or it leads out of the skill’s own folder, its project or its plugin.');
+    if (!read) return failed('The skill’s file can’t be read, or it leads out of the skill’s own folder, its project’s repository or its plugin.');
     const { file, text: raw } = read;
     const head = headOf(raw);
     // Codex doesn't say these of its skills: only the file does.
@@ -102,6 +107,11 @@ export class Desk implements CapabilityDesk {
     const { text, folder, notes } = skillText(raw, file, args, this.deps.session?.());
     const lead = [`Skill: ${entry.name}`, `Folder: ${folder} (its scripts and files are there)`, ...(notes.length ? ['What does not apply here:', ...notes.map((n) => `- ${n}`)] : [])];
     return { content: [{ type: 'text', text: `${lead.join('\n')}\n\n${text}` }] };
+  }
+
+  private noSuchSkill(): string {
+    const missing = this.deps.catalog.skillsLeftOut;
+    return missing.length ? `${NO_SUCH_SKILL} Beluga leaves out: ${missing.join('; ')}.` : NO_SUCH_SKILL;
   }
 
   /** Runs the tool. The gate has judged it by now (`judge`). */
@@ -122,7 +132,7 @@ export class Desk implements CapabilityDesk {
   judge(name: string, input: Readonly<Record<string, unknown>>): JudgedCall | undefined {
     if (name === READ_SKILL_TOOL) {
       const entry = typeof input.name === 'string' ? this.deps.catalog.skill(input.name) : undefined;
-      if (!entry) return { refused: NO_SUCH_SKILL };
+      if (!entry) return { refused: this.noSuchSkill() };
       const rule = this.deps.catalog.ruleOn(entry);
       return rule === 'deny' ? { refused: 'The owner’s settings deny this skill.' } : { ...realCall(name, { ...input, name: entry.name }), ...(rule ? { rule } : {}) };
     }

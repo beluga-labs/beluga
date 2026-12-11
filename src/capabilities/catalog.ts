@@ -45,6 +45,8 @@ export interface CatalogSources {
   readonly servers: (folder: string | undefined, fresh?: boolean) => Promise<readonly McpServer[]>;
   /** `at`: the folder the run works in, when it's a worktree with skills of its own. */
   readonly skills: (folder: string | undefined, at?: string) => Promise<readonly SkillSetup[]>;
+  /** Folders of skills that aren't in there, and why, in words. */
+  readonly skillsLeftOut?: (folder: string | undefined, at?: string) => Promise<readonly string[]>;
   readonly accounts: (url: string) => readonly KnownAccount[];
   /** Claude Code's permission rules: yours and your administrator's. */
   readonly rules?: (folder: string | undefined) => PermissionRules;
@@ -80,10 +82,10 @@ export class CapabilityCatalog {
   /** The list for one of your own runs. `suites`: the Beluga tools that run has (agent/run-tools.ts). Throws for anyone else's run. */
   async forRun(run: CatalogRun, suites: Readonly<Record<string, ToolSuite>>): Promise<RunCatalog> {
     if (!isOwnRun(run)) throw new Error('Only your own runs can use your servers and skills.');
-    const [servers, skills, connectors] = await Promise.all([this.sources.servers(run.folder), this.sources.skills(run.folder, run.cwd), this.sources.connectors?.()]);
+    const [servers, skills, connectors, skillsLeftOut] = await Promise.all([this.sources.servers(run.folder), this.sources.skills(run.folder, run.cwd), this.sources.connectors?.(), this.sources.skillsLeftOut?.(run.folder, run.cwd)]);
     const merged = mergeServers(servers, this.sources.accounts).filter((s) => !s.server.off);
     await this.warm(merged);
-    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { setUp: skills, ...(connectors ? { connectors } : {}), rules: this.sources.rules?.(run.folder) ?? NO_RULES, ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
+    return new RunCatalog(merged, mergeSkills(skills), suites, this.connections, { setUp: skills, ...(skillsLeftOut ? { skillsLeftOut } : {}), ...(connectors ? { connectors } : {}), rules: this.sources.rules?.(run.folder) ?? NO_RULES, ...(run.runtime ? { runtime: run.runtime } : {}), ...(run.appsShown ? { appsShown: true } : {}) });
   }
 
   /** Each server of these projects and yours, once, with how Beluga's connection to it is. `fresh`: look again at your agents' settings. */
@@ -108,6 +110,7 @@ export interface RunTerms {
   readonly appsShown?: boolean;
   /** Every skill its agents have, also those never offered here. */
   readonly setUp?: readonly SkillSetup[];
+  readonly skillsLeftOut?: readonly string[];
   readonly connectors?: ReadonlyArray<{ readonly name: string; readonly config?: Readonly<Record<string, unknown>> }>;
 }
 
@@ -132,6 +135,11 @@ export class RunCatalog {
   ) {
     this.prefixes = prefixesOf(list, terms.runtime);
     this.own = [...skills.map(skillEntry), ...Object.entries(suites).flatMap(([server, suite]) => suite.tools.map((t) => belugaEntry(server, t)))];
+  }
+
+  /** Folders of skills this catalog doesn't have, and why, in words. */
+  get skillsLeftOut(): readonly string[] {
+    return this.terms.skillsLeftOut ?? [];
   }
 
   entries(): CatalogEntry[] {

@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
-import { open, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { isUnder } from '../../shared/path-inside.js';
 import { isSecretPath } from '../shares.js';
@@ -8,7 +9,7 @@ import { isSecretPath } from '../shares.js';
 export interface SkillSource {
   readonly file: string;
   readonly kind: 'skill' | 'command';
-  /** Unset: your own folders, whose links only you can change. */
+  /** The search's limit. Unset: your own folders, whose links only you can change. */
   readonly from?: SkillHome;
 }
 
@@ -16,11 +17,13 @@ export interface SkillSource {
 export interface SkillHome {
   /** Its folder of skills or commands. */
   readonly folder: string;
-  /** The project, or the plugin's install folder. */
-  readonly inside: string;
+  /** The real folders it may lead to: the project's repository, a worktree's main folder, or the plugin's install folder. */
+  readonly inside: readonly string[];
 }
 
 /**
+ * For the search alone. Your agents' own programs, the / menu and a typed /name find skills their own way.
+ *
  * The file a skill really is, or undefined when Beluga must not read it: a skill comes with a project
  * or a plugin, and Beluga reads it outside every agent's own limits. A SKILL.md never leads out of its
  * own folder, and nothing leads to a secret. That folder may itself be a link (skills/x →
@@ -56,32 +59,27 @@ export async function readSkillFile(source: SkillSource): Promise<{ readonly fil
   }
 }
 
-/** Whether these, links followed, are in that project or plugin. A worktree's main checkout is the same project. */
-export async function staysIn(inside: string, ...paths: readonly string[]): Promise<boolean> {
-  const root = await realOf(inside);
-  if (!root) return false;
-  const main = await mainCheckoutOf(root);
+/** Whether these, links followed, are in one of those real folders. */
+export async function staysIn(inside: readonly string[], ...paths: readonly string[]): Promise<boolean> {
   const reals = await Promise.all(paths.map(realOf));
-  return reals.every((p) => p !== undefined && (isUnder(root, p) || (main !== undefined && isUnder(main, p))));
+  return reals.every((p) => p !== undefined && inside.some((root) => isUnder(root, p)));
 }
 
 /**
- * The main checkout of the worktree this real folder is in. Its `.git` file only says so, and a friend
- * may write it: the main checkout must name this worktree too, where they can't write.
+ * The real top folder of the repository this folder is in; the folder itself outside one. Found by
+ * going up from it, and what a `.git` says is never read, as whoever writes to the project may have
+ * written it: one more only makes this smaller. With one taken away, `known` (the project's or the
+ * worktree's folder in Beluga's own record) is as far as it goes, and it never holds your home folder.
  */
-async function mainCheckoutOf(root: string): Promise<string | undefined> {
-  for (let dir = root; ; dir = path.dirname(dir)) {
-    const dotGit = path.join(dir, '.git');
-    const st = await stat(dotGit).catch(() => undefined);
-    if (!st && path.dirname(dir) !== dir) continue;
-    if (!st?.isFile()) return undefined;
-    const said = /^gitdir:\s*(.+)$/m.exec(await readFile(dotGit, 'utf8').catch(() => ''))?.[1]?.trim();
-    const gitDir = said && (await realOf(path.resolve(dir, said)));
-    if (!gitDir) return undefined;
-    const worktrees = path.dirname(gitDir);
-    if (path.basename(worktrees) !== 'worktrees' || path.basename(path.dirname(worktrees)) !== '.git') return undefined;
-    const back = (await readFile(path.join(gitDir, 'gitdir'), 'utf8').catch(() => '')).trim();
-    return back && (await realOf(path.resolve(gitDir, back))) === (await realOf(dotGit)) ? path.dirname(path.dirname(worktrees)) : undefined;
+export async function repoOf(folder: string, known?: string, home = os.homedir()): Promise<string | undefined> {
+  const [start, end, yours] = await Promise.all([realOf(folder), known === undefined ? undefined : realOf(known), realOf(home)]);
+  if (!start) return undefined;
+  // A link that led out of the record's folder brings no other repository.
+  if (end && !isUnder(end, start)) return end;
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (dir !== start && yours && isUnder(dir, yours)) return start;
+    if (dir === end || (await lstat(path.join(dir, '.git')).catch(() => undefined))) return dir;
+    if (path.dirname(dir) === dir) return start;
   }
 }
 

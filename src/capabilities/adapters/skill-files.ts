@@ -1,7 +1,7 @@
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { readSkillFile, type SkillSource, staysIn } from '../../core/claude-code/skill-path.js';
-import { insideOf, plugins } from '../../core/claude-code/skills.js';
+import { plugins } from '../../core/claude-code/skills.js';
 import type { SkillSetup } from '../domain/setup.js';
 
 /**
@@ -13,19 +13,27 @@ import type { SkillSetup } from '../domain/setup.js';
 const DESCRIPTION_MAX = 1_536;
 const HEAD = 16_384;
 
-export async function claudeSkills(home: string, projects: ReadonlyArray<{ readonly name: string; readonly root: string }>): Promise<SkillSetup[]> {
+/** The real folders that the links of a project in this folder may lead to. */
+export type SkillLimits = (root: string) => Promise<readonly string[]>;
+
+/** `limits`: the search's, which reads the skills for the agent. Without them every link is followed, as Claude Code does. */
+export async function claudeSkills(home: string, projects: ReadonlyArray<{ readonly name: string; readonly root: string }>, limits?: SkillLimits): Promise<SkillSetup[]> {
   const found = await Promise.all([
-    ...projects.map((p) => skillsIn(path.join(p.root, '.claude'), { runtime: 'claude', from: 'project', where: p.name }, '', insideOf(p.root, home))),
+    // In ~ the project's .claude is your own folder.
+    ...projects.map(async (p) => skillsIn(path.join(p.root, '.claude'), { runtime: 'claude', from: 'project', where: p.name }, '', path.resolve(p.root, '.claude') === path.resolve(home) ? undefined : await limits?.(p.root))),
     skillsIn(home, { runtime: 'claude', from: 'user' }),
-    ...(await plugins(home)).map((p) => skillsIn(p.dir, { runtime: 'claude', from: 'plugin', where: p.name }, `${p.name}:`, p.dir)),
+    ...(await plugins(home)).map(async (p) => skillsIn(p.dir, { runtime: 'claude', from: 'plugin', where: p.name }, `${p.name}:`, limits && (await installed(p.dir)))),
   ]);
   return found.flat();
 }
 
 type Place = Pick<SkillSetup, 'runtime' | 'from' | 'where'>;
 
-/** `inside`: the project's or the plugin's folder, which its links must not leave. Unset: your own. */
-async function skillsIn(dir: string, place: Place, prefix = '', inside?: string): Promise<SkillSetup[]> {
+/** The folder where a plugin really is. */
+export const installed = async (dir: string): Promise<readonly string[]> => [await realpath(dir).catch(() => dir)];
+
+/** `inside`: the real folders that its links must not leave. Unset: your own, or no limit. */
+async function skillsIn(dir: string, place: Place, prefix = '', inside?: readonly string[]): Promise<SkillSetup[]> {
   const entries = async (kind: SkillSource['kind']): Promise<Array<{ name: string; source: SkillSource }>> => {
     const folder = path.join(dir, `${kind}s`);
     if (inside !== undefined && !(await staysIn(inside, folder))) return [];
