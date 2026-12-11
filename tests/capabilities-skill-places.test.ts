@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { READ_SKILL_TOOL } from '../src/shared/capability-calls.js';
@@ -32,7 +32,8 @@ const put = (file: string, text = `---\nname: NAME\ndescription: ${WORDS}\n---\n
 };
 const link = (from: string, to: string): void => {
   mkdirSync(path.dirname(from), { recursive: true });
-  symlinkSync(to, from, 'junction');
+  // Windows: a junction is for a folder only, and one to a file leads nowhere.
+  symlinkSync(to, from, statSync(to, { throwIfNoEntry: false })?.isFile() ? 'file' : 'junction');
 };
 
 beforeEach(() => {
