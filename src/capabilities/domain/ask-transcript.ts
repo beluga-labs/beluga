@@ -1,5 +1,5 @@
 import type { AskEvent } from './ask.js';
-import { askerOf } from './asker.js';
+import { askerOf, wordsOf } from './asker.js';
 import { capabilityOf, toolCapability } from './capability.js';
 
 /**
@@ -57,7 +57,7 @@ export const readClaudeAsks: AskLineReader = (line, servers) => {
       const found = b.content.flatMap((c) => (record(c)?.type === 'tool_reference' ? (capabilityOf(text(record(c)!.tool_name) ?? '', undefined, servers)?.id ?? []) : []));
       if (found.length) events.push({ type: 'found', call: text(b.tool_use_id)!, capabilities: found });
     }
-    const said = text(content) ?? text(blocks.find((b) => b.type === 'text')?.text);
+    const said = wordsOf(typeof content === 'string' ? content : blocks.filter((b) => b.type === 'text'));
     if (said) events.push(saidBy(said, at, typedInClaude(d)));
   }
   return { at, ...(text(d.cwd) ? { cwd: text(d.cwd)! } : {}), events };
@@ -88,7 +88,7 @@ function codexEvents(d: Json, p: Json, at: number, servers: readonly string[]): 
   if (d.type === 'event_msg' && p.type === 'user_message' && text(p.message)) return [saidBy(text(p.message)!, at, true)];
   // The same call may be written twice, as it's asked for and as it ends: its capability counts once.
   const item = p.type === 'item_completed' ? record(p.item) : undefined;
-  if (item?.type === 'UserMessage' && Array.isArray(item.content)) return [saidBy(item.content.map((c) => text(record(c)?.text)).find(Boolean) ?? '', at, true)];
+  if (item?.type === 'UserMessage') return [saidBy(wordsOf(item.content) ?? '', at, true)];
   const named = p.type === 'mcp_tool_call_end' ? record(p.invocation) : item?.type === 'McpToolCall' ? item : undefined;
   const asked = d.type === 'response_item' && p.type === 'function_call';
   const namespace = text(p.namespace);
