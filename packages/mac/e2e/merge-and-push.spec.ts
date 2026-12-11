@@ -189,6 +189,13 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
   await pinOf(/^Open PR/).click();
   await page.waitForTimeout(800);
   await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'open_pr');
+  await rowOf(/^Merge Now, Skipping Checks/).hover();
+  await page.waitForTimeout(400);
+  await pinOf(/^Merge Now, Skipping Checks/).click();
+  await page.waitForTimeout(800);
+  // It can't be undone, so it leads in red.
+  await expect(mainStep(page)).toHaveAttribute('data-branch-step', 'merge_admin');
+  await expect(mainStep(page)).toHaveClass(/mainError/);
   await rowOf(/^Merge When Ready/).hover();
   await page.waitForTimeout(400);
   await pinOf(/^Merge When Ready/).click();
