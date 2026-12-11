@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { isOwnBoard, isStartable, issueForWorkspace, reposOf, worktreeDoing } from '../src/core/board/model.js';
 import { boardNote, briefPrompt, describeIssue, describeList } from '../src/core/board/prompt.js';
-import { BoardWork, startPrompt } from '../src/core/board/work.js';
+import { BoardWork, startPrompt, withNote } from '../src/core/board/work.js';
 import { type Approval, Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -203,6 +203,14 @@ describe('starting a task planning first, from its page', () => {
     expect(planningAtAsk).toEqual([true]);
     expect(asked.at(-1)![0]).toContain('propose your plan first');
     expect(board.need(t.key).status).toBe('in_progress');
+  });
+
+  it('your words from the new worktree box go after its brief; blank words add nothing', async () => {
+    const { board, work, asked } = setup();
+    const t = board.create(task, work.me());
+    const id = await work.start(t.key, { claude: true, note: '  Keep the old endpoint too.  ' });
+    expect(asked.at(-1)).toEqual([`${startPrompt(board.need(t.key))}\n\nFrom me:\nKeep the old endpoint too.`, `ws:${id}`]);
+    expect(withNote('brief', '   ')).toBe('brief');
   });
 
   it('Advanced Planning: its worktree is a draft plan’s home before the brief goes, with no plan mode', async () => {
