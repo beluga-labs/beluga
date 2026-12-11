@@ -3,7 +3,7 @@ import type { AskKind, ComparisonView, MissedCall } from '@beluga/shared/capabil
 import { Button, Segmented, cx } from '../components/ui.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { useComparison } from '../lib/comparison.js';
-import { barParts, KIND, leftWords, meaningWords, methodOf, nameOf, percent, placeOf, time } from './comparison-words.js';
+import { barParts, KIND, leftWords, meaningWords, methodOf, missingWords, nameOf, percent, placeOf, time } from './comparison-words.js';
 import { Row, Select } from './settings-controls.js';
 import s from './settings.module.css';
 import x from './comparison.module.css';
@@ -40,12 +40,14 @@ export function ComparisonSettings() {
   const options = [{ value: NONE, label: 'None' }, ...choices, ...(picked && !choices.some((c) => c.value === picked) ? [{ value: picked, label: `${picked} (not answering)` }] : [])];
   const said = meaningWords(view);
   const left = leftWords(view);
+  const missing = missingWords(view);
   return (
     <section className={x.comparison} aria-label="How well a search would do">
       <Row label="How well a search would do" detail="After your agents used a tool or a skill, Beluga looks for it with each method and sees where it comes. Your agents never see this and never wait for it.">
         {view.busy ? <span className={x.busy}>Comparing…</span> : null}
       </Row>
       {said ? <div className={s.note}>{said}</div> : null}
+      {missing ? <div className={s.note}>{missing}</div> : null}
       <Bar view={view} />
       <Scores view={view} />
       <Row label="Local decision model" detail={choices.length || picked ? 'A model on this computer that puts the best matches in order. Beluga tries it once before it’s used.' : 'None of your local model servers on this computer answers. Add one in Settings › Agent › Local models.'}>

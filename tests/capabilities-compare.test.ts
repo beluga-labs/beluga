@@ -12,6 +12,7 @@ import type { CatalogEntry } from '../src/capabilities/catalog.js';
 import { type ComparisonDeps, SilentComparison } from '../src/capabilities/comparison.js';
 import { type Ask, AskReader } from '../src/capabilities/domain/ask.js';
 import { ownWords } from '../src/capabilities/domain/ask-transcript.js';
+import { wordsCleaner } from '../src/capabilities/domain/clean-words.js';
 import { type AskResult, comparisonOf, ranksOf } from '../src/capabilities/domain/compare.js';
 import { CapabilityRanker } from '../src/capabilities/ranker.js';
 import { CapabilityRecorder } from '../src/capabilities/recorder.js';
@@ -123,9 +124,10 @@ describe('which words led to a call', () => {
       { type: 'use', call: 'c2', capability: 'mcp:slack/send_message' },
       { type: 'use', call: 'c3', capability: 'mcp:linear/create_issue' },
     );
-    expect(asks.map((a) => [a.kind, a.query, a.calls.map((c) => c.call)])).toEqual([
-      ['owner', 'tell marco', ['c1', 'c3']],
-      ['agent', 'slack send', ['c1']],
+    const send = { call: 'c1', capability: 'mcp:slack/send_message', also: ['c2'] };
+    expect(asks.map((a) => [a.kind, a.query, a.calls])).toEqual([
+      ['owner', 'tell marco', [send, { call: 'c3', capability: 'mcp:linear/create_issue' }]],
+      ['agent', 'slack send', [send]],
     ]);
   });
 
@@ -138,6 +140,24 @@ describe('which words led to a call', () => {
     const [a] = read({ type: 'said', at: 1, words: `use sk-ant-${'a'.repeat(40)} for ${'x'.repeat(9_000)}` }, { type: 'use', call: 'c', capability: 'mcp:a/b' });
     expect(a!.query).toContain('use [redacted] for');
     expect(a!.query.length).toBe(2_000);
+  });
+
+  it.each([
+    ['Hugging Face', `hf_${'a1B2'.repeat(9)}`],
+    ['GitLab', `glpat-${'a1B2'.repeat(6)}`],
+    ['Google', `AIza${'a1B2c'.repeat(7)}`],
+    ['a password in an address', 'hunter2x', 'postgres://me:hunter2x@db.example.com/app'],
+    ['a variable', 'hunter2x', 'DB_PASS=hunter2x'],
+    ['a bearer token', 'a1B2c3D4e5F6a1B2c3D4', 'Bearer a1B2c3D4e5F6a1B2c3D4'],
+    ['a variable of yours, whatever it looks like', 'plain value 7'],
+  ])('keeps no secret of %s, also where the cut goes through it', (_what, secret, written = secret) => {
+    const clean = wordsCleaner(() => ['plain value 7']);
+    for (const before of ['', `${'x'.repeat(1_995 - written.length / 2)} `]) {
+      const reader = new AskReader({ runtime: 'claude' }, clean);
+      reader.take({ type: 'said', at: 1, words: `${before}${written} for it` });
+      const [a] = reader.take({ type: 'use', call: 'c', capability: 'mcp:a/b' });
+      for (let n = 6; n <= secret.length; n++) expect(a!.query).not.toContain(secret.slice(0, n));
+    }
   });
 
   it('takes your words out of what Beluga and Claude Code put around them', () => {
@@ -179,6 +199,43 @@ describe('past conversations', () => {
         ['codex', '/work/app', 'owner', 'what is on today', [{ call: 'x1', capability: 'mcp:calendar/list_events' }]],
       ].sort(),
     );
+  });
+});
+
+describe('a note that Claude Code writes in a turn', () => {
+  // As Claude Code 2.1.345 writes them after a skill was used, and when it sums up a long turn.
+  it.each<[string, object]>([
+    ['a skill’s text', { isMeta: true, sourceToolUseID: 's', message: { content: [{ type: 'text', text: 'Base directory for this skill: /x\n\nBody' }] } }],
+    ['a reminder beside a result', { message: { content: [{ type: 'tool_result', tool_use_id: 's', content: 'ok' }, { type: 'text', text: '<system-reminder>x</system-reminder>' }] } }],
+    ['a summary', { isCompactSummary: true, message: { content: 'This session is being continued…' } }],
+  ])('%s: the calls after it are still led by your message', async (_what, note) => {
+    const claudeHome = tempDir();
+    mkdirSync(path.join(claudeHome, 'projects', 'p'), { recursive: true });
+    const go = async (over: object): Promise<string[]> => {
+      writeFileSync(path.join(claudeHome, 'projects', 'p', 'a.jsonl'), [line({ type: 'user', entrypoint: 'cli', message: { content: 'tell marco' } }), uses(['s', 'Skill', { skill: 'pdf' }]), line({ type: 'user', entrypoint: 'cli', ...note, ...over }), uses(['c', 'mcp__slack__search'])].join(''));
+      const log = new AskFile({ file: null, now: () => NOW });
+      await new PastAsks({ claudeHome, codexHome: tempDir(), servers: () => ['slack'], projectOf: () => undefined, yours: () => true, now: () => NOW }).read((a) => void log.put(a), () => true);
+      return log.all().flatMap((a) => a.calls.map((c) => `${a.query}: ${c.capability}`));
+    };
+    expect(await go({})).toEqual(['tell marco: skill:pdf', 'tell marco: mcp:slack/search']);
+    // A background task's end starts a turn of its own.
+    if ('isMeta' in note) expect(await go({ promptSource: 'system', origin: { kind: 'task-notification' } })).toEqual(['tell marco: skill:pdf']);
+  });
+});
+
+describe('one call, one ask', () => {
+  it('parallel calls of one tool count once, whichever ended first and however they’re read again', () => {
+    const search = 'mcp:slack/search';
+    const ran = ask({ query: 'look it up', at: T0 + 5 });
+    const live = { ...ran, calls: [{ call: 'c2', capability: search, also: ['c1'] }] };
+    const readAgain = { ...ran, id: 'from-the-transcript', at: T0, calls: [{ call: 'c1', capability: search }] };
+    const whole = { ...readAgain, calls: [{ call: 'c1', capability: search, also: ['c2', 'c3'] }] };
+    for (const order of [[live, readAgain, whole], [{ ...live, calls: [{ call: 'c2', capability: search }] }, live, whole], [{ ...live, calls: [{ call: 'c1', capability: search }] }, readAgain, whole, live]]) {
+      const log = new AskFile({ file: null, now: () => NOW });
+      for (const a of order) log.put(a);
+      expect(log.all().flatMap((a) => a.calls.map((c) => c.capability))).toEqual([search]);
+      expect(log.put(whole)).toBe(false);
+    }
   });
 });
 
@@ -234,6 +291,41 @@ describe('the comparison', () => {
     expect(await numbers(HISTORY.slice(2), HISTORY.slice(0, 2))).toEqual(once);
   });
 
+  it('a change of the catalog ranks every call again, and servers that went and came back leave the same numbers', async () => {
+    const numbers = (log: ReturnType<typeof comparison>['log']): unknown => log.all().map((a) => [a.id, Object.entries(log.resultOf(a.id)?.methods ?? {}).map(([m, r]) => [m, r.ranks, r.above])]);
+    const { index } = fakeSemantic(ORDERS);
+    let entries = CATALOG;
+    let missing: string[] = [];
+    const { c, log } = comparison({ asks: HISTORY, semantic: () => index, catalog: async () => ({ entries: () => entries, missing, idsOf: (id) => entries.filter((e) => e.id === id).map((e) => e.id) }) });
+    const fresh = async (): Promise<unknown> => {
+      const { index: its } = fakeSemantic(ORDERS);
+      const other = comparison({ asks: HISTORY, semantic: () => its, catalog: async () => ({ entries: () => entries, idsOf: (id) => entries.filter((e) => e.id === id).map((e) => e.id) }) });
+      await other.c.run();
+      return numbers(other.log);
+    };
+    await c.run();
+    const whole = numbers(log);
+    // Slack doesn't connect: a smaller catalog would look easier, so nothing is ranked.
+    entries = CATALOG.filter((e) => e.server !== 'slack');
+    missing = ['slack'];
+    await c.run();
+    expect(numbers(log)).toEqual(whole);
+    expect(c.view().missing).toEqual(['slack']);
+    // Turned off: the calls that need it can't be compared, and the others are ranked in what is left.
+    missing = [];
+    await c.run();
+    expect(numbers(log)).toEqual(await fresh());
+    expect(numbers(log)).not.toEqual(whole);
+    expect(c.view().missing).toBeUndefined();
+    entries = CATALOG;
+    await c.run();
+    expect(numbers(log)).toEqual(whole);
+    // One more tool in between.
+    entries = [...CATALOG, { id: 'mcp:slack/send_marco', kind: 'mcp', server: 'slack', name: 'send_marco', description: 'marco marco marco' }];
+    await c.run();
+    expect(numbers(log)).toEqual(await fresh());
+  });
+
   it('learning is never tested on a call it learned from, nor on an earlier one', async () => {
     const { index, ranked } = fakeSemantic(ORDERS);
     const agents = [ask({ kind: 'agent', query: 'slack send', at: T0 + 1 }, 'mcp:slack/send_message')];
@@ -287,7 +379,7 @@ describe('the numbers', () => {
   /** `calls` asks a day apart, each method at the rank given for the nth ask. */
   const made = (calls: number, rank: Readonly<Record<string, (n: number) => number>>, kind: Ask['kind'] = 'owner') => {
     const asks = Array.from({ length: calls }, (_, n) => ask({ kind, query: `q${n}`, at: T0 + (n * 8 * day) / calls }, 'mcp:slack/search'));
-    const results = new Map(asks.map((a, n) => [a.id, { compared: [a.calls[0]!.call], candidates: 9, methods: Object.fromEntries(Object.entries(rank).map(([m, r]) => [m, { ranks: [r(n)], above: ['x'], ms: 1 }])) } as AskResult]));
+    const results = new Map(asks.map((a, n) => [a.id, { compared: [a.calls[0]!.call], candidates: 9, catalog: 'k', methods: Object.fromEntries(Object.entries(rank).map(([m, r]) => [m, { ranks: [r(n)], above: ['x'], ms: 1 }])) } as AskResult]));
     return { asks, resultOf: (id: string) => results.get(id) };
   };
   const view = (m: ReturnType<typeof made>) => comparisonOf(m.asks, m.resultOf);
@@ -303,6 +395,12 @@ describe('the numbers', () => {
     expect(view(made(BAR.calls, { bm25: () => 1 })).bar).toMatchObject({ calls: 100, days: 7, top5: 1, met: true });
     expect(view(made(BAR.calls - 1, { bm25: () => 1 })).bar.met).toBe(false);
     expect(view(made(BAR.calls, { bm25: (n) => (n < 89 ? 1 : 6) })).bar.met).toBe(false);
+  });
+
+  it('a decision model that refuses half of the calls counts with the first method’s order there', () => {
+    const half = made(BAR.calls * 2, { hybrid: (n) => (n % 4 < 2 ? 1 : 9), decision: (n) => (n % 2 ? 1 : n % 4 < 2 ? 1 : 9) });
+    expect(view(half).scores.owner.map((m) => [m.method, m.calls, m.top5])).toEqual([['hybrid', 200, 0.5], ['decision', 200, 0.75]]);
+    expect(view(half).bar).toMatchObject({ top5: 0.75, met: false });
   });
 
   it('uses what agents searched with once there is enough of it, and says which kind it used', () => {
@@ -387,6 +485,25 @@ describe('the numbers', () => {
   });
 });
 
+/** A host of yours with this agent, whose runs the recorder hears. */
+function hostOf(agent: AgentBackend, recorder: CapabilityRecorder, store = new Store(initialState('room', 'auto'))): AgentHost {
+  return new AgentHost({
+    store,
+    selfId: () => 'me',
+    send: (() => true) as never,
+    agent: () => agent,
+    shares: {} as never,
+    sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => true } as never,
+    people: {} as never,
+    questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
+    toast: () => undefined,
+    system: () => undefined,
+    approvalTimeoutMs: () => 60_000,
+    refreshUsage: async () => undefined,
+    capabilityUses: () => recorder,
+  });
+}
+
 describe('the words of a run as it goes', () => {
   /** A host whose agent uses one tool in each run; `send` starts one. → the words kept. */
   const keptOf = async (send: (h: AgentHost) => unknown, runs = 1): Promise<string[]> => {
@@ -404,21 +521,7 @@ describe('the words of a run as it goes', () => {
       },
     } as unknown as AgentBackend;
     const store = new Store(initialState('room', 'auto'));
-    const h = new AgentHost({
-      store,
-      selfId: () => 'me',
-      send: (() => true) as never,
-      agent: () => agent,
-      shares: {} as never,
-      sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => true } as never,
-      people: {} as never,
-      questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
-      toast: () => undefined,
-      system: () => undefined,
-      approvalTimeoutMs: () => 60_000,
-      refreshUsage: async () => undefined,
-      capabilityUses: () => recorder,
-    });
+    const h = hostOf(agent, recorder, store);
     void send(h);
     await waitFor(() => {
       for (const a of store.getState().approvals) h.answerApproval('yes', a.id);
@@ -427,6 +530,42 @@ describe('the words of a run as it goes', () => {
     c.close();
     return log.all().map((a) => a.query);
   };
+  it.each(['onStart', 'onFolded'] as const)('a follow-up in an open run has its own words (%s)', async (when) => {
+    const { c, log } = comparison({ now: Date.now, log: new AskFile({ file: null }) });
+    const recorder = new CapabilityRecorder({ log: new UseFile({ file: null }), servers: () => ['slack', 'calendar'], skills: { nameOf: () => undefined }, projectOf: () => '/work/app', comparison: c });
+    let finish!: () => void;
+    let followUps = 0;
+    const step = (onStep: ((r: never) => void) | undefined, id: string, name: string): void => {
+      const rec = new StepRecorder({ emit: (r) => onStep?.(r as never) });
+      rec.observe({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input: {} }] } });
+      rec.observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+    };
+    const agent = {
+      id: 'claude',
+      run: async (input: { onStep?: (r: never) => void; onFollowUps?: (send: (f: never) => boolean) => void }) => {
+        step(input.onStep, 't0', 'mcp__slack__send_message');
+        input.onFollowUps?.(((f: { onStep?: (r: never) => void; onStart?: () => void; onFolded?: () => void }) => {
+          f[when]?.();
+          step(f.onStep, 't1', 'mcp__calendar__list_events');
+          followUps++;
+          return true;
+        }) as never);
+        await new Promise<void>((resolve) => (finish = resolve));
+        return 'ok';
+      },
+    } as unknown as AgentBackend;
+    const h = hostOf(agent, recorder);
+    h.markYours('r1', 'tell marco');
+    void h.onAgentRequest('me', request({ requestId: 'r1' }));
+    await waitFor(() => finish !== undefined);
+    h.markYours('r2', 'what is on today');
+    void h.onAgentRequest('me', request({ requestId: 'r2' }));
+    await waitFor(() => followUps === 1);
+    finish();
+    c.close();
+    expect(log.all().map((a) => [a.query, a.calls.map((x) => x.capability)])).toEqual([['tell marco', ['mcp:slack/send_message']], ['what is on today', ['mcp:calendar/list_events']]]);
+  });
+
   const request = (over: object = {}) => ({ kind: 'agent_request' as const, requestId: 'r', prompt: 'words', viaAgent: false, channel: 'room', urgent: false, plan: false, ...over });
 
   it('keeps what you typed, without what Beluga put around it', async () => {
@@ -468,21 +607,7 @@ describe('while a run goes on', () => {
           return 'ok';
         },
       } as unknown as AgentBackend;
-      const h = new AgentHost({
-        store: new Store(initialState('room', 'auto')),
-        selfId: () => 'me',
-        send: (() => true) as never,
-        agent: () => agent,
-        shares: {} as never,
-        sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => true } as never,
-        people: {} as never,
-        questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
-        toast: () => undefined,
-        system: () => undefined,
-        approvalTimeoutMs: () => 60_000,
-        refreshUsage: async () => undefined,
-        capabilityUses: () => recorder,
-      });
+      const h = hostOf(agent, recorder);
       const started = performance.now();
       for (const requestId of ['r1', 'r2']) {
         const before = done;
@@ -562,11 +687,19 @@ describe('what is kept', () => {
     expect(existsSync(at)).toBe(false);
   });
 
-  it('a start with it off deletes what an earlier run left', () => {
+  it('a start with it off, and turning it off, delete what an earlier run left, also half-written', () => {
     const at = file();
+    const half = `${at}.123.tmp`;
     writeFileSync(at, '{"v":1,"asks":[]}');
+    writeFileSync(half, 'words');
     comparison({ file: at, on: () => false });
-    expect(existsSync(at)).toBe(false);
+    expect([existsSync(at), existsSync(half)]).toEqual([false, false]);
+    let on = true;
+    const { c } = comparison({ file: at, on: () => on });
+    writeFileSync(half, 'words');
+    on = false;
+    c.follow();
+    expect(existsSync(half)).toBe(false);
   });
 
   it('deletes at the next start what an earlier version kept, also half-written, and reads again', async () => {

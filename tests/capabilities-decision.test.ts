@@ -90,7 +90,7 @@ describe('ranking with a decision model', () => {
     const s = await server(() => undefined);
     const r = await ranking(decisionModel('a/b', { baseUrl: s.url, model: 'b' }, { ms: 150 }));
     const started = performance.now();
-    expect(await r.rank('join', 'decision')).toEqual({ ids: FIRST, by: 'hybrid' });
+    expect(await r.rank('join', 'decision')).toEqual({ ids: FIRST, by: 'hybrid', fellBack: { model: 'a/b', why: 'late' } });
     expect(performance.now() - started).toBeLessThan(1_500);
   });
 
@@ -100,7 +100,7 @@ describe('ranking with a decision model', () => {
       res.on('close', () => clearInterval(drip));
     });
     const r = await ranking(decisionModel('a/b', { baseUrl: s.url, model: 'b' }, { ms: 150 }));
-    expect(await r.rank('join', 'decision')).toEqual({ ids: FIRST, by: 'hybrid' });
+    expect(await r.rank('join', 'decision')).toMatchObject({ ids: FIRST, by: 'hybrid', fellBack: { why: 'late' } });
   });
 
   it.each<[string, Parameters<typeof server>[0]]>([
@@ -222,13 +222,15 @@ describe('a call the model can’t answer', () => {
     ['llama-server’s “too large”', 500, TOO_LONG],
     ['a bad request', 400, '{}'],
     ['too much at once', 413, ''],
-  ])('%s: the other calls get their result in the same pass, and it is no hit and no miss', async (_what, status, body) => {
+  ])('%s: the other calls get their result in the same pass, and it counts with the first method’s', async (_what, status, body) => {
     const s = await server(refusing(status, body));
     const t = three(() => s.url);
     await t.c.run();
-    expect(t.decided()).toEqual(['second', 'third']);
+    expect(t.decided()).toEqual(CALLS);
+    expect(t.log.resultOf('first')!.methods.decision).toMatchObject({ fallback: 'refused', ranks: t.log.resultOf('first')!.methods.hybrid!.ranks });
     const scores = t.c.view().scores.owner;
-    expect(scores.find((m) => m.method === 'decision')).toMatchObject({ calls: 2, top1: 1, top5: 1 });
+    // What it needed is 4th in the first method's order, as a search would give it.
+    expect(scores.find((m) => m.method === 'decision')).toMatchObject({ calls: 3, top1: 2 / 3, top5: 1 });
     expect(scores.find((m) => m.method === 'hybrid')).toMatchObject({ calls: 3 });
   });
 
@@ -242,7 +244,7 @@ describe('a call the model can’t answer', () => {
     const after = three(() => s.url, 2_000, path.join(dir, 'asks.json'));
     await after.c.run();
     expect(s.asked.map((a) => a.body.state)).toEqual(CALLS);
-    expect(after.decided()).toEqual(['second', 'third']);
+    expect(after.decided()).toEqual(CALLS);
   });
 
   it('is not sent again, and another model gets it', async () => {
@@ -251,10 +253,10 @@ describe('a call the model can’t answer', () => {
     await t.c.run();
     await t.c.run();
     expect(s.asked.map((a) => a.body.state)).toEqual(CALLS);
-    expect(t.log.resultOf('first')).toMatchObject({ refusedBy: 'llama/one' });
+    expect(t.log.resultOf('first')!.methods.decision).toMatchObject({ fallback: 'refused', model: 'llama/one' });
     t.pick('two');
     await t.c.run();
-    expect(t.decided()).toEqual(CALLS);
+    expect(CALLS.map((q) => t.log.resultOf(q)!.methods.decision!.fallback)).toEqual([undefined, undefined, undefined]);
     expect(s.asked.slice(3).map((a) => [a.body.model, a.body.state])).toEqual(CALLS.map((q) => ['two', q]));
     // Back to the first: it's a change of model too.
     t.pick('one');
@@ -263,7 +265,6 @@ describe('a call the model can’t answer', () => {
   });
 
   it.each<[string, Parameters<typeof server>[0]]>([
-    ['over the time limit', () => undefined],
     ['still loading its model', (_a, res) => res.writeHead(503).end('{"error":{"message":"Loading model"}}')],
     ['broken', (_a, res) => res.writeHead(500).end('{"error":{"message":"internal error"}}')],
   ])('a server %s stops the pass at the first call, and the next pass goes on', async (_what, down) => {
@@ -278,6 +279,37 @@ describe('a call the model can’t answer', () => {
     expect(t.decided()).toEqual(CALLS);
   });
 
+  /** `n` calls of yours, each a minute after the one before. */
+  const many = (url: string, n: number, ms: number) => {
+    const log = new AskFile({ file: null, now: () => 10 });
+    for (let i = 0; i < n; i++) log.put({ id: `q${i}`, kind: 'owner', at: i, query: `q${i}`, runtime: 'claude', calls: [{ call: `c${i}`, capability: 'mcp:x/tool_3' }] });
+    const model = decisionModel('a/b', { baseUrl: url, model: 'b' }, { ms });
+    const c = new SilentComparison({ on: () => true, log, ranker: new CapabilityRanker({ semantic: () => index, failed: () => undefined, decision: () => model }), decision: () => model.id, catalog: async () => ({ entries: () => CATALOG, idsOf: (id) => [id] }), past: { read: async () => undefined, forget: () => undefined } });
+    closing.push(() => c.close());
+    c.follow();
+    const decided = (): Array<string | undefined> => Array.from({ length: n }, (_, i) => log.resultOf(`q${i}`)?.methods.decision).map((r) => r && (r.fallback ?? 'answered'));
+    return { c, decided };
+  };
+
+  it('one slow answer among 30 keeps the first method’s order, and every other call gets its own', async () => {
+    const s = await server((a, res) => (a.body.state === 'q4' ? undefined : choose('merge')(a, res)));
+    const t = many(s.url, 30, 400);
+    await t.c.run();
+    expect(t.decided()).toEqual(Array.from({ length: 30 }, (_, i) => (i === 4 ? 'late' : 'answered')));
+  });
+
+  it('a server that hangs stops the pass after two late answers in a row, and the next pass goes on', async () => {
+    let up = false;
+    const s = await server((a, res) => (up ? choose('merge')(a, res) : undefined));
+    const t = many(s.url, 5, 100);
+    await t.c.run();
+    expect(s.asked.map((a) => a.body.state)).toEqual(['q0', 'q1']);
+    expect(t.decided()).toEqual(['late', 'late', undefined, undefined, undefined]);
+    up = true;
+    await t.c.run();
+    expect(t.decided()).toEqual(['late', 'late', 'answered', 'answered', 'answered']);
+  });
+
   it('a stopped server stops the pass too', async () => {
     const gone = await server();
     gone.stop();
@@ -285,7 +317,7 @@ describe('a call the model can’t answer', () => {
     const t = three(() => url);
     await t.c.run();
     expect(t.decided()).toEqual([]);
-    expect(t.log.resultOf('first')?.refusedBy).toBeUndefined();
+    expect(t.log.resultOf('first')?.methods.decision).toBeUndefined();
     url = (await server()).url;
     await t.c.run();
     expect(t.decided()).toEqual(CALLS);

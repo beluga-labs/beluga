@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { z } from 'zod';
-import { type DecisionModel, DecisionRefused } from '../ports/decision-model.js';
+import { DecisionLate, type DecisionModel, DecisionRefused } from '../ports/decision-model.js';
 
 /**
  * A decision model on this computer puts the best candidates of a search in order. It asks a server
@@ -65,7 +65,7 @@ function post(url: URL, body: string, key: string | undefined, ms: number): Prom
       res.on('error', reject);
       res.on('end', () => (res.statusCode === 200 ? resolve(text) : reject(failure(res.statusCode ?? 0, text))));
     });
-    req.on('error', (err: NodeJS.ErrnoException) => reject(err.name === 'TimeoutError' || err.name === 'AbortError' ? new Error(`It took longer than ${ms / 1000} seconds.`) : err.code === 'ECONNREFUSED' ? new Error('It isn’t running.') : err));
+    req.on('error', (err: NodeJS.ErrnoException) => reject(err.name === 'TimeoutError' || err.name === 'AbortError' ? new DecisionLate(`It took longer than ${ms / 1000} seconds.`) : err.code === 'ECONNREFUSED' ? new Error('It isn’t running.') : err));
     req.end(body);
   });
 }

@@ -58,11 +58,18 @@ export const readClaudeAsks: AskLineReader = (line, servers) => {
       const found = b.content.flatMap((c) => (record(c)?.type === 'tool_reference' ? (capabilityOf(text(record(c)!.tool_name) ?? '', undefined, servers)?.id ?? []) : []));
       if (found.length) events.push({ type: 'found', call: text(b.tool_use_id)!, capabilities: found });
     }
-    const said = wordsOf(typeof content === 'string' ? content : blocks.filter((b) => b.type === 'text'));
+    const said = isNote(d, blocks) ? undefined : wordsOf(typeof content === 'string' ? content : blocks.filter((b) => b.type === 'text'));
     if (said) events.push(saidBy(said, at, typedInClaude(d)));
   }
   return { at, ...(text(d.cwd) ? { cwd: text(d.cwd)! } : {}), events };
 };
+
+/**
+ * What Claude Code adds in the middle of a turn: a skill's text after the skill was used, a summary of the
+ * turn so far, a reminder beside a tool's result. The turn goes on, still led by the message before it.
+ */
+const isNote = (d: Json, blocks: readonly Json[]): boolean =>
+  d.isCompactSummary === true || (d.isMeta === true && d.promptSource !== 'system' && d.origin === undefined) || blocks.some((b) => b.type === 'tool_result');
 
 /**
  * You typed it, in Claude Code's own screen. Another agent wrote a sub-agent's message, Claude Code its

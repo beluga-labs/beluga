@@ -13,7 +13,7 @@ const METHOD: Readonly<Record<Exclude<ComparedMethod, 'decision'>, { readonly na
 export function methodOf(method: ComparedMethod, view: Pick<ComparisonView, 'decision'>): { readonly name: string; readonly how: string } {
   if (method !== 'decision') return METHOD[method];
   const model = view.decision.picked?.replace(/^[^/]*\//, '') ?? 'Local model';
-  return { name: `Local model: ${model}`, how: 'It puts the best 20 of “Words and meaning” in order.' };
+  return { name: `Local model: ${model}`, how: 'It puts the best 20 of “Words and meaning” in order. Where it refuses or is too slow, that order counts.' };
 }
 
 export const percent = (share: number): string => `${Math.round(share * 100)}%`;
@@ -53,6 +53,10 @@ export function nameOf(capability: string): { readonly name: string; readonly of
 }
 
 export const placeOf = ({ rank, candidates }: Pick<MissedCall, 'rank' | 'candidates'>): string => (rank ? `${rank.toLocaleString()} of ${candidates.toLocaleString()}` : 'Not found');
+
+export function missingWords({ missing }: Pick<ComparisonView, 'missing'>): string | undefined {
+  return missing?.length ? `New calls wait to be compared until these servers connect: ${missing.join(', ')}. Without their tools the numbers would look better than they are. Fix each one, or turn it off in the agent that has it.` : undefined;
+}
 
 export function leftWords({ left }: Pick<ComparisonView, 'left'>): string | undefined {
   if (!left.length) return undefined;
