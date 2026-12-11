@@ -1,3 +1,4 @@
+import { isBelugaServer } from '../../shared/beluga-servers.js';
 import { splitMcpToolName } from '../../mcp-apps/domain/tool-name.js';
 
 /**
@@ -20,8 +21,6 @@ export interface Capability {
 /** Tool and skill names: never free text (an ACP agent may title a call with words of the prompt). */
 const NAME = /^[\w.:@/-]{1,128}$/;
 const SERVER = /^[\w.:@/ -]{1,100}$/;
-/** Beluga's own servers (mcp__beluga__…, mcp__beluga_board__…), as every runtime names them. */
-const BELUGA_SERVER = /^beluga(_[a-z]+)*$/;
 /** What an ACP runtime puts where the server goes when it doesn't know it: the rest is the agent's own word for the tool. */
 const STAND_INS = ['acp', 'opencode', 'copilot', 'antigravity'];
 
@@ -37,7 +36,7 @@ export function capabilityOf(tool: string, input: Readonly<Record<string, unknow
 
 export function toolCapability(server: string, tool: string): Capability | undefined {
   if (!SERVER.test(server) || !NAME.test(tool)) return undefined;
-  const kind = BELUGA_SERVER.test(server) ? 'beluga' : 'mcp';
+  const kind = isBelugaServer(server) ? 'beluga' : 'mcp';
   return { id: `${kind}:${fold(server)}/${fold(tool)}`, kind, server, name: tool };
 }
 
