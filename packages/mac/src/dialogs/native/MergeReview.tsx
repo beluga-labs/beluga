@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useState } from 'react';
+import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import type { MergePreview } from '@beluga/workspaces/merge-preview.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { Icon, type IconName } from '../../components/Icon.js';
@@ -174,12 +175,12 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
       ) : null}
       {push && sync?.upstream ? (
         <p className={s.note} data-merge-push>
-          Its commits become one commit on {into} in your main folder, so its files change. Then <strong>{into}</strong> goes to <strong>{sync.upstream}</strong>
-          {waiting ? `, with the ${plural(waiting, 'commit')} already on ${into} that ${sync.upstream} doesn’t have yet` : ''}: others see it there. If {sync.upstream} moved on, your commit goes on top. Nothing is forced.
+          Merges into {into} on {THIS_COMPUTER}, then pushes {into} to {sync.upstream}.
+          {waiting ? ` This also pushes ${plural(waiting, 'other commit')} already on ${into}.` : ''} Nothing is forced.
         </p>
       ) : (
         <p className={s.note}>
-          Its commits become one commit on {into} in your main folder, so its files change. Nothing is pushed{hasRemote ? `: afterwards this button offers Push ${into}, for whenever you’re ready` : ''}.
+          Merges into {into} on {THIS_COMPUTER}. Nothing is pushed{hasRemote ? `: you can push ${into} after` : ''}.
         </p>
       )}
     </>

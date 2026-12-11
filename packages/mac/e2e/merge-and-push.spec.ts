@@ -83,7 +83,7 @@ test('Squash, Merge and Push asks first, then main is on origin', async ({ page 
     // 2. The sheet is the confirmation: it says main goes to origin.
     await andPush.click();
     await expect(panel).toBeVisible();
-    await expect(panel.locator('[data-merge-push]')).toContainText('goes to origin/main');
+    await expect(panel.locator('[data-merge-push]')).toContainText('pushes main to origin/main');
     await expect(panel.locator('[data-merge-confirm]')).toHaveText('Merge and Push', { timeout: 20_000 });
     await expect(panel.locator('[data-merge-confirm]')).toBeEnabled();
     // Its colour eases in once the checks pass.

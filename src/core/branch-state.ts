@@ -201,8 +201,7 @@ export function pushMainStep(sync: ProjectSync | undefined, into: string): { rea
  */
 export function mergePushStep(sync: ProjectSync | undefined, into: string): BranchStep[] {
   if (!sync?.upstream || !sync.local || sync.branch !== into) return [];
-  const others = sync.ahead > 0 ? ` (with the ${plural(sync.ahead, 'commit')} already waiting on ${into})` : '';
-  return [{ id: 'merge_push', label: `Squash, Merge and Push to ${sync.upstream}…`, hint: `No pull request: one commit on ${into} in your main folder, checked first, then ${into} goes to ${sync.upstream}${others}. Never forced; you confirm first` }];
+  return [{ id: 'merge_push', label: `Squash, Merge and Push to ${sync.upstream}…`, hint: `Merges into ${into} and pushes it to ${sync.upstream}` }];
 }
 
 /**
@@ -412,16 +411,16 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     !planned && github
       ? [
           // One agent way: the Mac opens its sheet (instructions optional), the phone runs it at once.
-          { id: 'pr_claude', label: 'Create PR with Your Agent…', hint: 'Your agent commits what belongs, then writes the title and description. Add anything extra for this one if you like', claude: true },
-          { id: 'pr_draft', label: 'Create Draft PR', hint: `Like Create PR, as a draft: it can’t merge until it’s marked ready` },
-          ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
+          { id: 'pr_claude', label: 'Create PR with Your Agent…', hint: 'Your agent writes the PR for you', claude: true },
+          { id: 'pr_draft', label: 'Create Draft PR', hint: 'A PR that can’t merge until you mark it ready' },
+          ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Opens a PR into ${originalName}’s ${project.fork.branch} for its maintainers` }] : []),
           // No pull request: one merge, checked in the main folder first; Push main leads after it (BLG-1201, BLG-1234).
-          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
+          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `Merges into ${into} on ${THIS_COMPUTER}. You push it later` },
           ...mergePush,
         ]
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
-  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
+  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Each change goes to ${into} on ${THIS_COMPUTER}. You push later` };
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
   if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, ...mergePush, landOn]);
