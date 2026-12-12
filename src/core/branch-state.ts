@@ -46,6 +46,8 @@ export type BranchStepId =
   | 'push'
   | 'resolve_pr'
   | 'fix_checks'
+  /** The Mac only: the deploy after a merge failed (core/ci/deploy.ts), never part of branchState's own steps. */
+  | 'investigate_deploy'
   | 'rerun_checks'
   | 'merge_claude'
   | 'review_claude'
@@ -57,6 +59,7 @@ export type BranchStepId =
   | 'pr_original'
   | 'pr_own'
   | 'merge'
+  | 'merge_push'
   | 'land'
   | 'land_on'
   | 'land_off'
@@ -86,14 +89,45 @@ export interface BranchState {
   /** What it merges into ("main"). */
   readonly into: string;
   readonly pr?: { readonly number: number; readonly state: 'OPEN' | 'CLOSED' | 'MERGED' };
-  /** The first is the main one. Empty: nothing to do (or the plan does it). */
+  /** The first is the main one (your pin for this state, when it's here). Empty: nothing to do (or the plan does it). */
   readonly steps: readonly BranchStep[];
+  /** The same steps in their usual order, whichever is pinned: the menu keeps its rows where they are. */
+  readonly menu: readonly BranchStep[];
 }
 
 export interface BranchOptions {
   /** Doing a plan's task: the plan merges it, so no merge or PR steps of its own. */
   readonly planned?: boolean;
+  /** Your pins (BLG-1260): for a state, the step its main button does, when that step is there. */
+  readonly pins?: BranchPins;
 }
+
+/** Your pinned main button per state of the branch (a pin in the branch button's menu, or Settings). */
+export type BranchPins = Readonly<Partial<Record<BranchKind, BranchStepId>>>;
+
+/**
+ * States that share one pin: work with no PR yet (changes or commits), and a finished worktree
+ * (merged, or its PR closed). Pinning in one pins in the others of its family.
+ */
+const PIN_FAMILIES: ReadonlyArray<readonly BranchKind[]> = [
+  ['unshipped', 'uncommitted'],
+  ['merged', 'closed'],
+];
+
+/** The states a pin made in `kind` applies to. */
+export const pinKinds = (kind: BranchKind): readonly BranchKind[] => PIN_FAMILIES.find((f) => f.includes(kind)) ?? [kind];
+
+/** The Main button setting's choices (work with no PR yet). */
+export type ShipButton = 'pr' | 'merge' | 'merge_push';
+
+/** The button after merging setting's choices (a finished worktree). */
+export type DoneButton = 'archive' | 'delete' | 'continue_after_merge';
+
+/** `id` first, when it's there: the rest keep their order. */
+const lead = (steps: readonly BranchStep[], id: BranchStepId | undefined): readonly BranchStep[] => {
+  const first = id ? steps.find((s) => s.id === id) : undefined;
+  return first ? [first, ...steps.filter((s) => s !== first)] : steps;
+};
 
 /** "origin/main" → "main". */
 const short = (ref: string): string => ref.replace(/^(refs\/heads\/|refs\/remotes\/)?origin\//, '');
@@ -195,6 +229,15 @@ export function pushMainStep(sync: ProjectSync | undefined, into: string): { rea
 }
 
 /**
+ * Squash, Merge and Push: the local merge, then `into` goes to its remote in the same step. Only
+ * when the main folder's `into` tracks a remote branch. Empty: no remote, or `into` isn't the tracked branch.
+ */
+export function mergePushStep(sync: ProjectSync | undefined, into: string): BranchStep[] {
+  if (!sync?.upstream || !sync.local || sync.branch !== into) return [];
+  return [{ id: 'merge_push', label: `Squash, Merge and Push to ${sync.upstream}…`, hint: `Merges into ${into} and pushes it to ${sync.upstream}` }];
+}
+
+/**
  * Update main here (after a merge on GitHub): the main folder's `into` is behind its remote, so the work
  * merged there isn't in it yet. Undefined: up to date, no remote, or `into` isn't the branch the project tracks.
  */
@@ -216,6 +259,8 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   // Its PR is on the fork's original (BLG-727): that repository's maintainers merge it.
   const original = prOnOriginal(project?.fork, pr);
   const originalName = project?.fork ? `${project.fork.owner}/${project.fork.repo}` : '';
+  // Your pin for this state leads, when its step is here; the menu keeps the usual order.
+  const ordered = (kind: BranchKind, menu: readonly BranchStep[]) => ({ steps: lead(menu, opts.pins?.[kind]), menu });
   const at = (kind: BranchKind, label: string, tone: BranchTone, detail: string, steps: ReadonlyArray<BranchStep | false | undefined>): BranchState => ({
     kind,
     label,
@@ -224,12 +269,12 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     branch: ws.branch!,
     into,
     ...(pr ? { pr: { number: pr.number, state: pr.state } } : {}),
-    steps: steps.filter((x): x is BranchStep => Boolean(x)),
+    ...ordered(kind, steps.filter((x): x is BranchStep => Boolean(x))),
   });
 
   const commit: BranchStep | false = changed > 0 && { id: 'commit', label: 'Commit…', hint: `Your agent commits the ${plural(changed, 'uncommitted change')} with a message`, claude: true };
   // Merged is done: putting it away leads; carrying on here (a new PR next) is the other way.
-  const archive: BranchStep = { id: 'archive', label: 'Archive Worktree', hint: 'It’s done: put it away (the branch and the conversation are kept)' };
+  const archive: BranchStep = { id: 'archive', label: 'Archive Worktree', hint: 'Puts it away. Its branch and chat are kept' };
   // Commits pushed nowhere go with the branch (BLG-617): its hint says so, and the phone's confirm leads with Archive.
   const unpushed = st?.unpushed ?? 0;
   const remove: BranchStep = {
@@ -238,7 +283,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     hint: unpushed ? `${plural(unpushed, 'commit')} on ${ws.branch} ${unpushed === 1 ? 'was' : 'were'} never pushed or merged into ${into}: deleting loses ${unpushed === 1 ? 'it' : 'them'} and the conversation. Archive keeps both.` : 'Remove the folder and its branch for good',
     danger: true,
   };
-  const finish: BranchStep[] = [archive, { id: 'continue_after_merge', label: 'Continue After Merge…', hint: `Keep working here instead: start ${ws.branch} again from the latest ${into}, keeping the conversation; the next change gets a new PR` }, remove];
+  const finish: BranchStep[] = [archive, { id: 'continue_after_merge', label: 'Continue After Merge…', hint: `Starts again from the latest ${into}, with the same chat` }, remove];
   const auto: BranchStep = { id: 'merge_auto', label: 'Merge When Ready', hint: `Beluga merges PR #${pr?.number} once its checks pass, and tells you if they fail` };
   const admin: BranchStep = { id: 'merge_admin', label: 'Merge Now, Skipping Checks', hint: 'Past its checks and reviews, and stops the checks still running (needs admin rights on the repository)', danger: true };
   const openPr: BranchStep | false = Boolean(pr) && { id: 'open_pr', label: `Open PR #${pr?.number}`, hint: 'Its checks, review and every way to merge' };
@@ -392,25 +437,28 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
 
   const ahead = st?.ahead ?? 0;
   const ship: BranchStep | false = !planned && (github
-    ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left, pushes' : 'Pushes'} ${ws.branch} and opens a pull request into ${into}, titled from its commits` }
+    ? { id: 'pr', label: 'Create PR', hint: `${changed ? 'Commits what’s left and opens' : 'Opens'} a pull request into ${into} on GitHub` }
     : { id: 'merge', label: `Merge into ${into}…`, hint: `Its commits become one commit on ${into} on ${THIS_COMPUTER}: shows what would merge and checks it first` });
+  // The same merge, then main goes to its remote at once (never forced): the merge sheet asks first.
+  const mergePush = planned ? [] : mergePushStep(project?.sync, into);
   // Create PR's other ways, under its chevron.
   const prWays: BranchStep[] =
     !planned && github
       ? [
           // One agent way: the Mac opens its sheet (instructions optional), the phone runs it at once.
-          { id: 'pr_claude', label: 'Create PR with Your Agent…', hint: 'Your agent commits what belongs, then writes the title and description. Add anything extra for this one if you like', claude: true },
-          { id: 'pr_draft', label: 'Create Draft PR', hint: `Like Create PR, as a draft: it can’t merge until it’s marked ready` },
-          ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Pushes ${ws.branch} to your fork and opens a pull request into ${originalName}’s ${project.fork.branch}, for its maintainers` }] : []),
+          { id: 'pr_claude', label: 'Create PR with Your Agent…', hint: 'Your agent writes the PR for you', claude: true },
+          { id: 'pr_draft', label: 'Create Draft PR', hint: 'A PR that can’t merge until you mark it ready' },
+          ...(project?.fork ? [{ id: 'pr_original' as const, label: `Create PR on ${originalName}`, hint: `Opens a PR into ${originalName}’s ${project.fork.branch} for its maintainers` }] : []),
           // No pull request: one merge, checked in the main folder first; Push main leads after it (BLG-1201, BLG-1234).
-          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `No pull request: its commits become one commit on ${into} in your main folder, checked first. Afterwards this button pushes ${into}` },
+          { id: 'merge', label: `Squash and Merge into ${into}…`, hint: `Merges into ${into} on ${THIS_COMPUTER}. You push it later` },
+          ...mergePush,
         ]
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
-  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Commits its work to ${into} in your main folder now and each time your agent finishes. No PR; you push when you’re ready` };
+  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `Each change goes to ${into} on ${THIS_COMPUTER}. You push later` };
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
-  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, landOn]);
-  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, [ship, ...prWays, landOn]);
+  if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, ...mergePush, landOn]);
+  if (ahead) return at('unshipped', github ? `${plural(ahead, 'commit')} · no PR` : 'Ready to merge', github ? 'info' : 'ok', `${plural(ahead, 'commit')} on ${ws.branch} not in ${into} yet`, github ? [ship, ...prWays, landOn] : [ship, ...mergePush, landOn]);
   return at('clean', 'No changes', 'muted', `Nothing on ${ws.branch} that isn’t in ${into}`, []);
 }

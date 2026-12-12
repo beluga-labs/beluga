@@ -18,6 +18,7 @@ import { type DomainState, Store, initialState } from '../src/core/store.js';
 import { TriageService } from '../src/core/triage/service.js';
 import type { BodyOf, ChatOrigin } from '../src/protocol.js';
 import { humanizeTool } from '../src/shared/step-titles.js';
+import { BELUGA_ASKER } from '../src/shared/task-run-notice.js';
 import { waitFor } from './helpers.js';
 
 const ME = 'me-me-me-me-me-me-me-me-me-me-me0';
@@ -28,7 +29,7 @@ const refOf = (channel: string, owner = ME): string => `${owner}/${channel}`;
 
 const ws = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `chat ${id}`, projectId: 'p1', projectRoot: '/p', path: `/p/${id}`, kind: 'worktree', createdAt: 1000, ...extra });
 
-function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex'; categories?: boolean } = {}) {
+function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?: 'look' | 'work' | 'ship' } | undefined; lateEvents?: boolean; recipients?: (channel: string) => string[]; canSee?: (peer: string, channel: string) => boolean; runtimeOf?: (channel: string) => 'claude' | 'codex'; categories?: boolean } = {}) {
   const base = initialState('room', 'auto', opts.categories ? { chatCategories: true, settleIdleDays: 0 } : {});
   const store = new Store({
     ...base,
@@ -41,6 +42,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
   const plans: Array<[string, boolean]> = [];
   const tools = new Map<string, ChatTools>();
   const requesters = new Map<string, string>();
+  const inputs = new Map<string, AgentRunInput>();
   const finish = new Map<string, (text: string) => void>();
   const steered: FollowUp[] = [];
   const live: { status: LiveStatus } = { status: { lastEventAt: Date.now(), between: false } };
@@ -51,6 +53,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
       prompts.push([channel, input.prompt]);
       plans.push([channel, input.plan === true]);
       requesters.set(channel, input.requesterName);
+      inputs.set(channel, input);
       if (input.chatTools) tools.set(channel, input.chatTools);
       return new Promise<string>((resolve, reject) => {
         input.signal.addEventListener('abort', () => reject(new Error('aborted')));
@@ -105,6 +108,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
     refreshUsage: async () => undefined,
     workspaces: { place, ensureLoaded: () => undefined, inChannel: () => undefined, agentIn: () => undefined, refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
     terminalDriving: (channel) => driving.has(channel),
+    sentinel: ((channel: string) => opts.sentinel && { tools: {}, brief: '', ...opts.sentinel(channel) }) as never,
     ...(opts.runtimeOf ? { agentRef: (channel?: string) => (opts.runtimeOf!(channel ?? '') === 'codex' ? { runtime: 'codex', label: 'Codex' } : { runtime: 'claude', label: 'Claude' }) } : {}),
   });
   const say = (channel: string, requestId: string, prompt = 'go', extra: Partial<BodyOf<'agent_request'>> = {}): Promise<void> =>
@@ -127,7 +131,7 @@ function setup(opts: { lateEvents?: boolean; recipients?: (channel: string) => s
       if (h.runningIn(channel)) await end(channel);
     }
   };
-  return { h, store, say, working, card, runsIn, finish, steered, live, places, driving, end, tools, requesters, plans, sent, triage };
+  return { h, store, say, working, card, runsIn, finish, steered, live, places, driving, end, tools, requesters, inputs, plans, sent, triage };
 }
 
 const parsed = (text: string): { message_id: string; state: string; delivery: string; note?: string; answer?: string } => JSON.parse(text);
@@ -317,22 +321,32 @@ describe('a private chat’s title in a chat you share (BLG-305)', () => {
   });
 });
 
-describe('mode_wider', () => {
-  it('your launch flags count: a chat whose agent never asks is out of reach of one that asks (BLG-304)', async () => {
+describe('your own chats have no permission levels between them: the target runs with its own', () => {
+  /** A message from SOURCE is delivered, and the target chat runs it. */
+  const reaches = async (t: ReturnType<typeof setup>, from: ChatTools): Promise<void> => {
+    expect(parsed(await from.send(refOf(TARGET), 'hi', {})).delivery).toBe('started');
+    await waitFor(() => t.runsIn(TARGET).length === 1);
+    await t.end(SOURCE, TARGET);
+  };
+
+  it('a chat that asks reaches a chat whose agent never asks', async () => {
     const t = setup({ runtimeOf: (channel) => (channel === SOURCE ? 'codex' : 'claude') });
     t.store.dispatch({ type: 'prefs', prefs: { claudeArgs: ['--dangerously-skip-permissions'] } } as never);
-    const from = await t.working(SOURCE);
-    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    expect(t.runsIn(TARGET)).toEqual([]);
+    await reaches(t, await t.working(SOURCE));
   });
 
-  it('a Codex approval mode that never asks counts too, and the chat that never asks reaches the other one', async () => {
-    const t = setup({ runtimeOf: (channel) => (channel === TARGET ? 'codex' : 'claude') });
-    t.store.dispatch({ type: 'prefs', prefs: { codexArgs: ['-a', 'never'] } } as never);
+  it('a chat in plan mode reaches a chat that can act, and that chat is not put in plan mode', async () => {
+    const t = setup();
     const from = await t.working(SOURCE);
-    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    const back = await t.working(TARGET);
-    expect(parsed(await back.send(refOf(SOURCE), 'hi', {})).delivery).not.toBe('refused');
+    t.store.dispatch({ type: 'plan_mode', channel: SOURCE, on: true });
+    await reaches(t, from);
+    expect(t.plans.filter(([c]) => c === TARGET)).toEqual([[TARGET, false]]);
+  });
+
+  it('a read-only chat reaches a chat that edits', async () => {
+    const t = setup();
+    t.places.set(SOURCE, { askOnly: { project: 'p' } } as never);
+    await reaches(t, await t.working(SOURCE));
   });
 
   it('a chat in plan mode stays in plan mode for a message from another chat', async () => {
@@ -344,26 +358,49 @@ describe('mode_wider', () => {
     expect(t.plans.filter(([c]) => c === TARGET)).toEqual([[TARGET, true]]);
     await t.end(SOURCE, TARGET);
   });
+});
 
-  it('a chat in plan mode cannot send to a chat that can act', async () => {
-    const t = setup();
+describe('a run that only looks, with nobody there, lists and reads chats and sends to none', () => {
+  const chatToolNames = (t: ReturnType<typeof setup>) => createChatTools(t.inputs.get(SOURCE)!.chatTools!).tools.map((x) => x.name);
+  const readsOnly = async (t: ReturnType<typeof setup>): Promise<void> => {
     const from = await t.working(SOURCE);
-    t.store.dispatch({ type: 'plan_mode', channel: SOURCE, on: true });
-    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    expect(t.runsIn(TARGET)).toEqual([]);
+    expect(chatToolNames(t)).toEqual(['list_chats', 'read_chat']);
+    expect(runInstructions(t.inputs.get(SOURCE)!, 'kay')).not.toContain('send_to_chat');
+    expect(from.list({})).toContain(refOf(TARGET));
+    await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^requester_refused:/);
+    await expect(from.wait('m1', 0)).rejects.toThrow(/^requester_refused:/);
     await t.end(SOURCE);
+    expect(t.runsIn(TARGET)).toEqual([]);
+  };
+
+  it('a Look sentinel’s run, wherever it runs', async () => {
+    const sentinel = (channel: string) => (channel === SOURCE ? { inRun: true, access: 'look' as const } : undefined);
+    await readsOnly(setup({ sentinel }));
+    const look = setup({ sentinel });
+    look.places.set(SOURCE, { autoEdit: false, askOnly: { project: 'p' } } as never);
+    await readsOnly(look);
   });
 
-  it('a read-only chat cannot send to a chat that edits; a chat that edits can send to a read-only one', async () => {
+  it('a run that brings main up to date', async () => {
     const t = setup();
-    t.places.set(SOURCE, { askOnly: { project: 'p' } } as never);
-    const narrow = await t.working(SOURCE);
-    await expect(narrow.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^mode_wider:/);
-    await t.end(SOURCE);
+    t.places.set(SOURCE, { autoEdit: false, askOnly: { project: 'p' }, syncMain: { branch: 'main', upstream: 'origin/main' } } as never);
+    await readsOnly(t);
+  });
 
-    const wide = await t.working(TARGET);
-    expect(parsed(await wide.send(refOf(SOURCE), 'hi', {})).delivery).toBe('started');
-    await t.end(TARGET, SOURCE);
+  it('a Work or Ship sentinel’s run sends, also from a look-only place; so does your own turn in a Look run’s chat', async () => {
+    for (const [sentinel, place] of [
+      [{ inRun: true, access: 'work' }, {}],
+      [{ inRun: true, access: 'ship' }, {}],
+      [{ inRun: true, access: 'work' }, { autoEdit: false, askOnly: { project: 'p' } }],
+      [{ inRun: false }, { autoEdit: false, askOnly: { project: 'p' } }],
+    ] as const) {
+      const t = setup({ sentinel: (channel) => (channel === SOURCE ? sentinel : undefined) });
+      t.places.set(SOURCE, place as never);
+      const from = await t.working(SOURCE);
+      expect(chatToolNames(t)).toContain('send_to_chat');
+      expect(parsed(await from.send(refOf(TARGET), 'hi', {})).delivery).toBe('started');
+      await t.end(SOURCE, TARGET);
+    }
   });
 });
 
@@ -845,5 +882,29 @@ describe('settle_chat: the run settles its own chat when it ends', () => {
     await t.end(SOURCE);
     expect(settledIn(t.store, SOURCE)?.why).toBe('you');
     t.triage!.stop();
+  });
+});
+
+describe('a task-run notice is from Beluga, not the user (BLG-1258)', () => {
+  it('its prompt names Beluga on the Request from line; your own message still names you', async () => {
+    const t = setup();
+    t.h.markFromBeluga('r-notice');
+    await t.say('ws:src', 'r-notice', '[Beluga: an automatic notice] BLG-1 finished its run');
+    await waitFor(() => t.requesters.has('ws:src'));
+    expect(t.requesters.get('ws:src')).toBe(BELUGA_ASKER);
+    await t.say('ws:tgt', 'r-mine', 'hello');
+    await waitFor(() => t.requesters.has('ws:tgt'));
+    expect(t.requesters.get('ws:tgt')).not.toBe(BELUGA_ASKER);
+  });
+
+  it('an old notice saved as your message reads as Beluga’s line in the recent chat', async () => {
+    const t = setup();
+    t.store.dispatch({ type: 'chat', id: 'c-old', from: ME, text: 'RAT-2204 finished its run', ts: 1, byAgent: false, channel: 'ws:src' });
+    t.store.dispatch({ type: 'chat', id: 'c-mine', from: ME, text: 'ship it', ts: 2, byAgent: false, channel: 'ws:src' });
+    await t.say('ws:src', 'r1', 'go');
+    await waitFor(() => t.inputs.has('ws:src'));
+    const context = t.inputs.get('ws:src')!.context;
+    expect(context).toContain('Beluga: RAT-2204 finished its run');
+    expect(context.some((l) => l.endsWith(': ship it') && !l.startsWith('Beluga'))).toBe(true);
   });
 });

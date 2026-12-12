@@ -18,7 +18,9 @@ import { MachineTag } from '../machines/MachineTag.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import type { AppState } from '@beluga/core/store.js';
 import { type ToolAction, isPrStep, shortOf, toolbarActions } from './toolbar-actions.js';
-import { type BranchFold, BranchControl, BranchPill, pillHidden, shortLabel } from './BranchControl.js';
+import { type BranchFold, BranchControl, BranchPill, pillHidden, shortLabel, withDeploy } from './BranchControl.js';
+import { DeployPill, deployPillWidth } from '../deploy/DeployPill.js';
+import { useDeploy } from '../deploy/use-deploy.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
@@ -37,6 +39,7 @@ import { shareWithTeamItems } from '../team/Team.js';
 import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
+import { projectsOf } from '../plans/plans-model.js';
 import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
@@ -196,6 +199,8 @@ export function Toolbar() {
   const view = state.view;
   // Continue On ▸ another computer of yours (BLG-808).
   const continueItem = useContinueOn(view.kind === 'workspace' ? state.ws : undefined);
+  // After its pull request merged: what runs on the merge commit, in place of "Merged".
+  const deployed = useDeploy(view.kind === 'workspace' ? view.id : undefined);
 
   if (view.kind === 'workspace') {
     const ws = state.ws;
@@ -218,10 +223,14 @@ export function Toolbar() {
       );
     }
     const { st } = state.made;
-    const { branch, primary, icons, more } = state.made.tools;
+    const { branch: plainBranch, primary, icons, more } = state.made.tools;
+    const deploy = plainBranch && deployed.pr && deployed.projectId ? deployed.deploy : undefined;
+    const deployFailed = deploy?.phase === 'failed';
+    // Its width counts Investigate Deploy when it leads.
+    const branch = plainBranch && withDeploy(plainBranch, deployFailed);
     // A narrow window: the icons that don't fit move under ⋯ first, then the branch pill (beside the
     // name) keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
-    const pillW = (fold: BranchFold): number => (branch && !pillHidden(branch, fold) ? (fold === 'none' ? branch.label.length * 5.8 + 34 : 30) + (branch.pr ? 24 : 0) : 0);
+    const pillW = (fold: BranchFold): number => (deploy ? deployPillWidth(deploy, fold) : branch && !pillHidden(branch, fold) ? (fold === 'none' ? branch.label.length * 5.8 + 34 : 30) + (branch.pr ? 24 : 0) : 0);
     const stepW = (fold: BranchFold): number => (branch?.steps[0] ? (fold === 'all' ? shortLabel(branch.steps[0]).length * 7.4 + 42 : branch.steps[0].label.length * 7.4 + 42) + 34 : 0);
     const primaryW = (fold: BranchFold): number => (primary ? (fold === 'all' ? shortOf(primary).length * 7.4 + 48 : primary.label.length * 7.4 + 48) : 0);
     // The Chat · Terminal · Both switch (BLG-534): with its words while there's room, then its icons.
@@ -253,7 +262,11 @@ export function Toolbar() {
           <>
             {project?.root ? <ProjectName id={project.id} name={project.name} /> : null}
             <span className={s.name}>{ws.name}</span>
-            {branch ? (
+            {branch && deploy && deployed.pr && deployed.projectId ? (
+              <span className={s.branchPill}>
+                <DeployPill wsId={ws.id} deploy={deploy} pr={deployed.pr} projectId={deployed.projectId} into={branch.into} fold={fold} />
+              </span>
+            ) : branch ? (
               <span className={s.branchPill}>
                 <BranchPill wsId={ws.id} branch={branch} fold={fold} />
               </span>
@@ -291,7 +304,7 @@ export function Toolbar() {
           <>
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
-            {branch ? <BranchControl wsId={ws.id} branch={branch} fold={fold} /> : null}
+            {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} /> : null}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}
             {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
               <span className={s.primaryWrap}>
@@ -461,8 +474,9 @@ export function Toolbar() {
 
   if (view.kind === 'plan') {
     const plan = state.plans.plans.find((x) => x.id === view.id);
-    const project = plan ? state.projects.find((p) => p.id === plan.projectId) : undefined;
-    // Where it runs: its project, and the branch its work comes together on (the panel's Info used to say).
+    // Where it runs: its project (in several, the page says which task runs where), and the branch its work comes together on (the panel's Info used to say).
+    const places = plan ? projectsOf(plan) : [];
+    const project = places.length === 1 ? state.projects.find((p) => p.id === places[0]) : undefined;
     const branch = plan?.branch ?? (plan?.home.startsWith('ws:') ? findWorkspace(state.projects, plan.home.slice(3))?.branch : undefined) ?? project?.base;
     return (
       <Shell

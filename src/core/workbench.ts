@@ -8,7 +8,10 @@ import { type PtyProcess, type TerminalManager, defaultShell, installedMonoFonts
 import { type ShellChoice, commandArgs, shellArgs } from '../shared/shells.js';
 import type { EnvPlace } from './env-vars.js';
 import { type OsCommand, spawnOptions, systemOpen } from './os-open.js';
-import { shQuote as shWord, signInScript } from './sign-in-script.js';
+import { shPlace, shQuote as shWord, signInScript } from './sign-in-script.js';
+import { settingsArgs } from '../agent/runtime/claude/settings-over.js';
+import { ROUTING_NAMES } from '../agent/runtime/routing-env.js';
+import { hasSubscriptions } from '../shared/subscriptions.js';
 import { editorCommand } from './editor-command.js';
 import { tilde } from './paths.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
@@ -85,7 +88,9 @@ export interface WorkbenchDeps {
   /** Whether each runtime that can say so is ready here (Codex: installed, signed in) and its models (BLG-455). */
   readonly runtimeStatus?: () => Promise<ReadonlyArray<{ readonly id: string } & RuntimeStatus>>;
   /** How to sign in to a runtime, as a command for Terminal (BLG-507); undefined: it has none. */
-  readonly signInCommand?: (id: string) => Promise<readonly string[] | undefined>;
+  readonly signInCommand?: (id: string, its?: Readonly<Record<string, string>>) => Promise<readonly string[] | undefined>;
+  /** What signs a chat's own subscription in (core/subscriptions.ts); undefined: the agent's usual sign-in. */
+  readonly signInEnvOf?: (runtime: string, channel: string) => (() => Readonly<Record<string, string>>) | undefined;
   /** The system Sign In writes its script for (injected in tests; default: this one). */
   readonly platform?: NodeJS.Platform;
   /** Whether a program is on PATH (injected in tests: which Linux terminal there is). */
@@ -835,7 +840,16 @@ export class Workbench {
     if (!isGlobalShell(key)) return { ok: false, message: 'That isn’t one of your shells' };
     const ws = channel.startsWith('ws:') ? this.manager.find(channel.slice(3)) : undefined;
     this.closeTerminal(key);
-    const session = this.openSession(key, { path: ws?.path ?? os.homedir() }, `${shQuote(claudeCodeCommand())} auth login --${how}`);
+    const its = this.deps.signInEnvOf?.('claude', channel)?.();
+    const login = [claudeCodeCommand(), ...(its ? settingsArgs(its, how) : []), 'auth', 'login', `--${how}`];
+    let line = `${shQuote(login[0]!)} auth login --${how}`;
+    if (its) {
+      // In a file, as it's long, and for `sh`, whatever your shell is (fish too): what your shell sets for your first subscription goes out there.
+      const file = path.join(os.tmpdir(), `beluga-sign-in-claude-${path.basename(its.CLAUDE_CONFIG_DIR ?? '')}.sh`);
+      await writeFile(file, [...shPlace({ env: its, without: ROUTING_NAMES.claude }), `exec ${login.map(shQuote).join(' ')}`, ''].join('\n'), { mode: 0o700 });
+      line = `sh ${shQuote(file)}`;
+    }
+    const session = this.openSession(key, { path: ws?.path ?? os.homedir() }, line);
     if (!session) return { ok: false, message: 'There’s no terminal here to run it in' };
     this.deps.store.dispatch({ type: 'terminal_name', id: key, name: 'Claude sign-in' });
     this.deps.toast('Sign in to Claude in your browser…');
@@ -1660,7 +1674,7 @@ export class Workbench {
    * terminal app (BLG-534). Your variables and the worktree's, the program's own over them. One
    * already there under `key` is closed first.
    */
-  openProgram(key: string, ws: Workspace, program: { readonly file: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly title: string }, size = START_SIZE): PtyProcess | undefined {
+  openProgram(key: string, ws: Workspace, program: { readonly file: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly title: string }, size = START_SIZE): PtyProcess | undefined {
     const terminals = this.deps.terminals;
     if (!terminals) return undefined;
     if (terminals.get(key)) this.closeTerminal(key);
@@ -2221,17 +2235,19 @@ export class Workbench {
    * Sign in to a runtime (Claude Code, Codex): its own sign-in, in a console window, since it asks
    * there (a browser page, then back). A script for this system (core/sign-in-script.ts): a `.command`
    * Terminal runs on a Mac, a `.cmd` on Windows, a `.sh` in a terminal found on Linux (#692).
-   * Check Again sees the result.
+   * Check Again sees the result. `as`: another subscription's (core/subscriptions.ts), its script under a
+   * name of its own: two opened one after the other must not run the same one.
    */
-  async agentSignIn(id: string): Promise<boolean> {
-    const command = await this.deps.signInCommand?.(id);
+  async agentSignIn(id: string, as?: { readonly name: string; readonly env: Readonly<Record<string, string>> }): Promise<boolean> {
+    const command = await this.deps.signInCommand?.(id, as?.env);
     if (!command || !this.deps.open) {
       this.deps.toast('Signing in from here isn’t available. Run its sign-in in a terminal.', 'warn');
       return false;
     }
-    const script = signInScript(id, command, this.deps.platform ?? process.platform, this.deps.hasProgram);
+    const its = as && { env: as.env, without: hasSubscriptions(id) ? ROUTING_NAMES[id] : [] };
+    const script = signInScript(as?.name ?? id, command, this.deps.platform ?? process.platform, this.deps.hasProgram, its);
     if (!script) {
-      this.deps.toast(`No terminal app found. Run this in a terminal, then press Check Again: ${command.map(shWord).join(' ')}`, 'warn');
+      this.deps.toast(`No terminal app found. Run this in a terminal, then press Check Again: ${[...(its ? shPlace(its).map((line) => `${line};`) : []), ...command.map(shWord)].join(' ')}`, 'warn');
       return false;
     }
     const file = path.join(os.tmpdir(), script.name);

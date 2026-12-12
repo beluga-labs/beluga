@@ -100,7 +100,8 @@ describe('a conversation’s signal: needs you > unread > working > idle', () =>
 
   it('needs you for an approval, a question, a plan, a conflict or failed checks, until it is resolved', () => {
     const s = base();
-    expect(needOf(apply(s, run('awaiting_approval')), 'ws:auth', 'auth')).toBe('approval');
+    // A run that only says it waits for an approval (a friend's owner's, or one that's gone) is not yours to answer: nothing in the chat to act on.
+    expect(needOf(apply(s, run('awaiting_approval')), 'ws:auth', 'auth')).toBeUndefined();
     expect(needOf(apply(s, { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Bash', detail: '', channel: 'ws:auth' } }), 'ws:auth', 'auth')).toBe('approval');
     expect(needOf(apply(s, question('q1', 'ws:auth')), 'ws:auth', 'auth')).toBe('question');
     expect(needOf(apply(s, question('q1', 'ws:auth', 'plan')), 'ws:auth', 'auth')).toBe('plan');

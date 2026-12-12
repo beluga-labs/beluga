@@ -1,4 +1,5 @@
 import { baseName } from '@beluga/shared/os-path.js';
+import { DONE_BUTTON_CHOICES, SHIP_BUTTON_CHOICES, isDoneButton, isShipButton } from '../lib/ship-button.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { TRUST_INFO, trustOf } from '@beluga/core/trust.js';
@@ -29,6 +30,7 @@ import { EnvironmentSettings } from './EnvironmentSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
 import { UsageLimitSettings } from './UsageLimitSettings.js';
+import { SubscriptionsSettings } from './SubscriptionsSettings.js';
 import { ParallelSettings } from './ParallelSettings.js';
 import { HeavyWorkSettings } from './HeavyWorkSettings.js';
 import { AgentThreadsSettings, ThreadLimitsSettings } from './AgentThreadsSettings.js';
@@ -361,7 +363,13 @@ const TONE: Record<RuntimeState, 'ok' | 'warn' | 'muted'> = { ready: 'ok', signe
  * (Sign In, Get Codex, Set Up…); Check Again asks them all now. The same rows as onboarding's.
  */
 function AgentsGroup({ mine }: { mine: string }) {
+  const api = useApi();
   const { rows, checking, check, act } = useAgents();
+  // Your other subscriptions too (the group below): Terminal says to press it after signing in to one.
+  const checkAll = (): void => {
+    void check();
+    void api.subscriptions.check().catch(() => undefined);
+  };
   return (
     <Group title="Your agents">
       {rows.map((row) => (
@@ -394,7 +402,7 @@ function AgentsGroup({ mine }: { mine: string }) {
         </div>
       ))}
       <Row label="Signed in or installed one just now?" detail="Beluga looks again by itself when you come back to the window.">
-        <Button variant="quiet" icon="refresh" disabled={checking} onClick={() => void check()}>
+        <Button variant="quiet" icon="refresh" disabled={checking} onClick={checkAll}>
           {checking ? 'Checking…' : 'Check Again'}
         </Button>
       </Row>
@@ -458,6 +466,7 @@ function AgentPane() {
       </Group>
       <AutopilotWaitSettings />
       <AgentsGroup mine={runtime} />
+      <SubscriptionsSettings />
       <LaunchFlagsSettings />
       <McpSettings />
       <div id={LOCAL_MODELS_ID}>
@@ -483,6 +492,7 @@ function AgentPane() {
       <ParallelSettings />
       <HeavyWorkSettings />
       <ChatLimitSettings />
+      <AgentThreadsSettings />
       {p.agentThreads ? <ThreadLimitsSettings /> : null}
       <Group title="Scratch folder">
         <Row label="Give your agent a scratch folder" detail="Screenshots, JSON, logs and notes your agent makes while it works go to the workspace’s .beluga/scratch/ folder (kept out of git; never touches other tools’ .context/).">
@@ -490,6 +500,11 @@ function AgentPane() {
         </Row>
         <Row label="Show the Scratch tab" detail={`Watch that folder live in the right panel, newest first${shortcutKeys('panel-scratch') ? ` (${shortcutKeys('panel-scratch')})` : ''}.`}>
           <Switch label="Scratch tab" on={macPrefs.scratchTab} onChange={(v) => setPrefs({ scratchTab: v })} />
+        </Row>
+      </Group>
+      <Group title="Chat plans">
+        <Row label="A chat can run its own plan" detail="Ask any of your chats, in a project or in none, to turn the conversation into a plan: the chat writes and runs it, and shows it in the Plan tab of the right panel. Close it to open a new one; earlier plans stay there, read-only.">
+          <Switch label="Chat plans" on={p.chatPlans} onChange={(v) => void api.session.setPrefs({ chatPlans: v })} />
         </Row>
       </Group>
       <Group title="Pull requests and templates">
@@ -604,6 +619,44 @@ function PrTitleRow() {
   );
 }
 
+/** The branch button's main step for work with no PR yet (BLG-1260). Also in its chevron's Main Button ▸. */
+/** The branch button once a worktree's work is merged (BLG-1260). Also a pin in its menu. */
+function DoneButtonRow() {
+  const api = useApi();
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
+  const merged: string = pins.merged ?? '';
+  const done = isDoneButton(merged) ? merged : 'archive';
+  const detail = DONE_BUTTON_CHOICES.find((c) => c.value === done)?.detail ?? '';
+  return (
+    <Row label="Button after merging" detail={`When a worktree’s work is merged. ${detail}`}>
+      <Select
+        label="Button after merging"
+        value={done}
+        onChange={(v) => (isDoneButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, merged: v, closed: v } }) : undefined)}
+        options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label }))}
+      />
+    </Row>
+  );
+}
+
+function ShipButtonRow() {
+  const api = useApi();
+  const pins = useApp((st) => st.prefs.branchPins ?? {});
+  const unshipped: string = pins.unshipped ?? '';
+  const ship = isShipButton(unshipped) ? unshipped : 'pr';
+  const detail = SHIP_BUTTON_CHOICES.find((c) => c.value === ship)?.detail ?? '';
+  return (
+    <Row label="Main button" detail={`For work with no pull request yet. ${detail}`}>
+      <Select
+        label="Main button"
+        value={ship}
+        onChange={(v) => (isShipButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, unshipped: v, uncommitted: v } }) : undefined)}
+        options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label }))}
+      />
+    </Row>
+  );
+}
+
 /** How often Beluga fetches each project on its own (#479): presets, plus a pace set some other way. */
 function FetchEveryRow() {
   const api = useApi();
@@ -635,6 +688,8 @@ function Workspaces() {
         <WorktreeNameRow />
         <PrTitleRow />
         <FetchEveryRow />
+        <ShipButtonRow />
+        <DoneButtonRow />
         <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
           <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
         </Row>
@@ -811,7 +866,6 @@ function Advanced() {
   return (
     <>
       <WebAccessSettings />
-      <AgentThreadsSettings />
     </>
   );
 }
