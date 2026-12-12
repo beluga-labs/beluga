@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type GhDeployment, timeLeft, typicalDuration, withEstimate, deployLive, deployOf, deployWords, investigateDeployPrompt, jobWords, stageName } from '../src/core/ci/deploy.js';
+import { type GhDeployment, timeLeft, typicalDuration, withEstimate, deployLive, deployOf, deployWords, investigateDeployPrompt, jobWords, stageName, checkKey, withUncounted } from '../src/core/ci/deploy.js';
 import { GitHubCi } from '../src/core/ci/ci.js';
 import { demoCiSource } from '../src/core/ci/demo.js';
 import { parseDeployment } from '../src/core/ci/gh.js';
@@ -167,3 +167,62 @@ describe('how long it usually takes', () => {
   });
 });
 
+
+describe('a check that doesn’t count', () => {
+  // The deploy passed; a docs check in another workflow failed (as Markdown links does).
+  const pipeline = () =>
+    deployOf(SHA, [
+      { run: run(1, { status: 'completed', conclusion: 'success' }), jobs: [job(1, 'build', 'completed', 'success', 100), job(2, 'deploy', 'completed', 'success', 200)] },
+      { run: run(2, { workflow: 'Markdown links', path: '.github/workflows/links.yml', status: 'completed', conclusion: 'failure' }), jobs: [job(3, 'links', 'completed', 'failure', 150)] },
+    ])!;
+
+  it('fails the deploy until you say not to count it', () => {
+    const d = pipeline();
+    expect(d.phase).toBe('failed');
+    expect(checkKey(d.stages[d.current]!)).toBe('Markdown links › links');
+    const yours = withUncounted(d, ['Markdown links › links']);
+    expect(yours.phase).toBe('deployed');
+    expect(deployWords(yours)).toBe('Deployed');
+    expect(yours.stages.find((st) => st.name === 'links')!.uncounted).toBe('yours');
+    expect(yours.headline).toBe('deploy');
+    expect(yours.finishedAt).toBeDefined();
+    // Still counted as a job done, never hidden.
+    expect([yours.done, yours.total]).toEqual([3, 3]);
+  });
+
+  it('counts again once taken off the list, and leaves other projects’ names alone', () => {
+    const yours = withUncounted(pipeline(), ['Markdown links › links']);
+    expect(withUncounted(yours, []).phase).toBe('failed');
+    expect(withUncounted(pipeline(), ['Other › links']).phase).toBe('failed');
+    expect(withUncounted(pipeline(), undefined)).toEqual(pipeline());
+  });
+
+  it('a check you don’t count still waits for the rest while they run', () => {
+    const d = deployOf(SHA, [
+      { run: run(1), jobs: [job(1, 'build', 'in_progress', undefined, 100)] },
+      { run: run(2, { workflow: 'Markdown links', status: 'completed', conclusion: 'failure' }), jobs: [job(3, 'links', 'completed', 'failure', 150)] },
+    ])!;
+    const yours = withUncounted(d, ['Markdown links › links']);
+    expect(yours.phase).toBe('running');
+    expect(yours.stages[yours.current]!.name).toBe('build');
+    expect(yours.headline).toBe('build');
+  });
+
+  it('a job allowed to fail (its run passed: continue-on-error) never fails the deploy', () => {
+    const d = deployOf(SHA, [{ run: run(1, { status: 'completed', conclusion: 'success' }), jobs: [job(1, 'deploy', 'completed', 'success', 100), job(2, 'links', 'completed', 'failure', 200)] }])!;
+    expect(d.phase).toBe('deployed');
+    expect(d.stages.find((st) => st.name === 'links')!.uncounted).toBe('allowed');
+    // Your list doesn't change what the workflow allows.
+    expect(withUncounted(d, ['Deploy › links']).stages.find((st) => st.name === 'links')!.uncounted).toBe('allowed');
+  });
+
+  it('Investigate Deploy asks only about the failures that count', () => {
+    const both = deployOf(SHA, [
+      { run: run(1, { status: 'completed', conclusion: 'failure' }), jobs: [job(1, 'deploy', 'completed', 'failure', 100)] },
+      { run: run(2, { workflow: 'Markdown links', status: 'completed', conclusion: 'failure' }), jobs: [job(3, 'links', 'completed', 'failure', 150)] },
+    ])!;
+    const prompt = investigateDeployPrompt({ pr: { number: 7, url: 'https://github.com/acme/api/pull/7' }, into: 'main', deploy: withUncounted(both, ['Markdown links › links']) });
+    expect(prompt).toContain('Deploy › deploy');
+    expect(prompt).not.toContain('Markdown links › links');
+  });
+});

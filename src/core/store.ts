@@ -374,6 +374,8 @@ export interface Prefs {
   readonly generateChatTitles: boolean;
   /** Your naming rules per project (by project name), over the rules above and the project's beluga.json. */
   readonly projectNaming?: Readonly<Record<string, NamingRules>>;
+  /** Checks after a merge whose failure doesn't fail the deploy, per project (by project name; core/ci/deploy.ts checkKey). */
+  readonly uncountedChecks?: Readonly<Record<string, readonly string[]>>;
   readonly contextMeter: boolean;
   /** Compact a conversation on its own when its context passes `autoCompactAt` percent. */
   readonly autoCompact: boolean;
@@ -908,7 +910,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'uncountedChecks', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 

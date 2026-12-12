@@ -1,4 +1,4 @@
-import { investigateDeployPrompt } from '../core/ci/deploy.js';
+import { type DeployList, investigateDeployPrompt, withUncounted } from '../core/ci/deploy.js';
 import { needCi } from '../core/ci/registry.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
@@ -7,6 +7,14 @@ import type { Args, Method } from './api.js';
 
 type CiMethod = Extract<Method, `ci.${string}`>;
 type CiHandlers = { readonly [M in CiMethod]: (s: Session, ...args: Args<M>) => unknown };
+
+/** The deploy with the checks you said not to count, in that project, set apart (core/ci/deploy.ts withUncounted). */
+function counted(s: Session, projectId: string, list: DeployList): DeployList {
+  if (list.kind !== 'github' || !list.deploy) return list;
+  const state = s.store.getState();
+  const name = state.projects.find((p) => p.id === projectId)?.name;
+  return { ...list, deploy: withUncounted(list.deploy, name ? state.prefs.uncountedChecks?.[name] : undefined) };
+}
 
 /**
  * A worktree whose merge's deploy failed: what failed is read again (fresh), and its agent gets a
@@ -18,8 +26,9 @@ async function investigateDeploy(s: Session, wsId: string): Promise<{ readonly o
   const pr = state.prs[wsId];
   if (!ws || ws.kind !== 'worktree') return { ok: false, message: 'That worktree is gone' };
   if (pr?.state !== 'MERGED' || !pr.mergeCommit) return { ok: false, message: 'Its pull request hasn’t merged on GitHub, so there’s no deploy to look at' };
-  const list = await needCi(s).deploy(ws.projectId, pr.mergeCommit, true);
+  const list = counted(s, ws.projectId, await needCi(s).deploy(ws.projectId, pr.mergeCommit, true));
   if (list.kind !== 'github' || !list.deploy) return { ok: false, message: list.kind === 'error' ? list.message : 'GitHub has no runs on the merge commit' };
+  if (list.deploy.phase !== 'failed') return { ok: false, message: 'Nothing that counts failed in that deploy' };
   const project = state.projects.find((p) => p.id === ws.projectId);
   const into = (ws.base ?? project?.base ?? 'main').replace(/^origin\//, '');
   const prompt = investigateDeployPrompt({ pr, into, deploy: list.deploy, repo: list.repo });
@@ -36,6 +45,6 @@ export const CI_HANDLERS = {
   'ci.log': (s, projectId, id) => needCi(s).log(projectId, id),
   'ci.rerun': (s, projectId, id, opts) => needCi(s).rerun(projectId, id, opts?.failed ?? false),
   'ci.cancel': (s, projectId, id) => needCi(s).cancel(projectId, id),
-  'ci.deploy': (s, projectId, sha, opts) => needCi(s).deploy(projectId, sha.toLowerCase(), opts?.force ?? false),
+  'ci.deploy': async (s, projectId, sha, opts) => counted(s, projectId, await needCi(s).deploy(projectId, sha.toLowerCase(), opts?.force ?? false)),
   'ci.investigateDeploy': (s, wsId) => investigateDeploy(s, wsId),
 } satisfies CiHandlers;

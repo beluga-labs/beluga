@@ -14,6 +14,10 @@ import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
 import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
+/** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
+export const UNCOUNTED_CHECK_MAX = 300;
+export const UNCOUNTED_CHECKS_MAX = 50;
+
 import { coercePerKind, coerceSound, DEFAULT_SOUND, DEFAULT_VOLUME, PerKindSounds, SoundChoice } from './notify-sound.js';
 
 // Settings as data (no file access), so the reducer and the clients can use them anywhere.
@@ -154,6 +158,8 @@ export const Settings = z.object({
   generateChatTitles: z.boolean().catch(false),
   /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
   projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
+  /** Checks after a merge you said not to count (by project name): their failure doesn't fail the deploy. */
+  uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
   autoSetup: z.boolean().default(true),
   /** Show how full each conversation's context is. */

@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import type { Deploy, DeployStage } from '@beluga/core/ci/deploy.js';
-import { deployLive, deployWords, timeLeft } from '@beluga/core/ci/deploy.js';
+import { checkKey, deployLive, deployWords, timeLeft } from '@beluga/core/ci/deploy.js';
 import { type GhJob, durationWords, runTone, statusWords } from '@beluga/core/ci/model.js';
 import { issueForWorkspace } from '@beluga/core/board/model.js';
 import type { PullRequest } from '@beluga/core/work-store.js';
 import { Button, IconButton, cx } from '../components/ui.js';
 import { RunMark } from '../ci/parts.js';
 import { useCiActions, useNow } from '../ci/use-ci.js';
-import { useApp } from '../lib/beluga.js';
+import { useApi, useApp } from '../lib/beluga.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { StatusIcon } from '../tasks/marks.js';
 import { useTaskActions } from '../tasks/use-tasks.js';
@@ -21,6 +21,8 @@ interface PanelProps {
   readonly projectId: string;
   readonly into: string;
   readonly close: () => void;
+  /** Ask for the deploy again (after a check is counted, or not). */
+  readonly refresh: () => void;
 }
 
 const took = (from: number | undefined, to: number | undefined, now: number): string | undefined => (from ? durationWords((to ?? now) - from) : undefined);
@@ -40,7 +42,7 @@ const stepOf = (job: GhJob): string | undefined => (job.steps.find((s) => runTon
  * failed one, else the one running) is open with its jobs and the step each is on; any other opens
  * with a click. What to do sits at the bottom: Investigate Deploy when it failed.
  */
-export function DeployPanel({ wsId, deploy, pr, projectId, into, close }: PanelProps) {
+export function DeployPanel({ wsId, deploy, pr, projectId, into, close, refresh }: PanelProps) {
   const live = deployLive(deploy);
   const now = useNow(live);
   const left = timeLeft(deploy, now);
@@ -57,6 +59,18 @@ export function DeployPanel({ wsId, deploy, pr, projectId, into, close }: PanelP
   const runId = shownStage?.runId ?? deploy.runs[0]?.id;
   const workflows = new Set(deploy.stages.map((s) => s.workflow).filter(Boolean));
   const ghUrl = shownStage?.url ?? deploy.runs[0]?.url;
+  const api = useApi();
+  const project = useApp((st) => st.projects.find((p) => p.id === projectId)?.name);
+  const all = useApp((st) => st.prefs.uncountedChecks);
+  // Count a check, or not, in this project from now on: the deploy reads again at once.
+  const setCounted = project
+    ? (stage: DeployStage, count: boolean) => {
+        const key = checkKey(stage);
+        const rest = (all?.[project] ?? []).filter((k) => k !== key);
+        const others = Object.fromEntries(Object.entries(all ?? {}).map(([k, v]) => [k, [...v]]));
+        void api.session.setPrefs({ uncountedChecks: { ...others, [project]: count ? rest : [...rest, key] } }).then(refresh);
+      }
+    : undefined;
 
   return (
     <div className={d.panel} data-deploy-panel={deploy.phase}>
@@ -99,7 +113,7 @@ export function DeployPanel({ wsId, deploy, pr, projectId, into, close }: PanelP
 
       <ol className={d.stages}>
         {deploy.stages.map((stage, i) => (
-          <Stage key={stage.id} stage={stage} last={i === deploy.stages.length - 1} open={stage.id === openId} showFlow={workflows.size > 1} now={now} onToggle={() => setPicked(stage.id === openId ? '' : stage.id)} onJob={() => stage.runId && (close(), a.openRun(projectId, stage.runId))} />
+          <Stage key={stage.id} stage={stage} last={i === deploy.stages.length - 1} open={stage.id === openId} showFlow={workflows.size > 1} now={now} onToggle={() => setPicked(stage.id === openId ? '' : stage.id)} onJob={() => stage.runId && (close(), a.openRun(projectId, stage.runId))} {...(setCounted ? { onCount: (count: boolean) => setCounted(stage, count) } : {})} />
         ))}
       </ol>
 
@@ -142,16 +156,26 @@ interface StageProps {
   readonly now: number;
   readonly onToggle: () => void;
   readonly onJob: () => void;
+  /** Count its failure toward the deploy, or not (a failed stage only). */
+  readonly onCount?: (count: boolean) => void;
 }
 
-function Stage({ stage, last, open, showFlow, now, onToggle, onJob }: StageProps) {
+const UNCOUNTED_WORDS = { allowed: 'allowed to fail', yours: 'not counted' } as const;
+const UNCOUNTED_HINT = {
+  allowed: 'Its workflow passed anyway (continue-on-error), so it doesn’t fail the deploy',
+  yours: 'You said not to count it in this project: its failure doesn’t fail the deploy',
+} as const;
+
+function Stage({ stage, last, open, showFlow, now, onToggle, onJob, onCount }: StageProps) {
   const jobs = stage.jobs;
   const done = jobs.filter((j) => runTone(j) !== 'running' && runTone(j) !== 'queued' && runTone(j) !== 'waiting').length;
   const time = took(stage.startedAt, stage.completedAt, now);
-  const passed = stage.tone === 'passed' || stage.tone === 'skipped';
+  // A check that doesn't count lets the rail run on past it.
+  const passed = stage.tone === 'passed' || stage.tone === 'skipped' || Boolean(stage.uncounted);
+  const counting = stage.tone === 'failed' && stage.uncounted !== 'allowed' && onCount;
   return (
-    <li className={cx(d.stage, d[`stage_${stage.tone}`], open && d.stageOpen, last && d.stageLast, passed && d.stagePassed)} data-stage={stage.name} data-stage-tone={stage.tone}>
-      <button type="button" className={d.stageRow} onClick={onToggle} aria-expanded={open}>
+    <li className={cx(d.stage, d[`stage_${stage.tone}`], open && d.stageOpen, last && d.stageLast, passed && d.stagePassed, stage.uncounted && d.stageUncounted)} data-stage={stage.name} data-stage-tone={stage.tone} data-stage-uncounted={stage.uncounted}>
+      <button type="button" className={d.stageRow} onClick={onToggle} aria-expanded={open} title={stage.uncounted ? UNCOUNTED_HINT[stage.uncounted] : undefined}>
         <span className={d.stageMark}>
           <RunMark tone={stage.tone} size={16} label={stage.tone} />
         </span>
@@ -159,11 +183,12 @@ function Stage({ stage, last, open, showFlow, now, onToggle, onJob }: StageProps
           {stage.name}
           {showFlow && stage.workflow ? <span className={d.stageFlow}>{stage.workflow}</span> : null}
           {stage.kind === 'deployment' ? <span className={d.stageFlow}>deployment</span> : null}
+          {stage.uncounted ? <span className={d.stageFlow}>{UNCOUNTED_WORDS[stage.uncounted]}</span> : null}
         </span>
         {jobs.length > 1 ? <span className={d.stageCount}>{done}/{jobs.length}</span> : null}
         {time ? <span className={d.stageTime}>{time}</span> : null}
       </button>
-      {open && (jobs.length > 0 || stage.envUrl) ? (
+      {open && (jobs.length > 0 || stage.envUrl || counting) ? (
         <ul className={d.jobs}>
           {jobs.map((job) => {
             const step = stepOf(job);
@@ -180,6 +205,19 @@ function Stage({ stage, last, open, showFlow, now, onToggle, onJob }: StageProps
             );
           })}
           {stage.envUrl ? <li className={d.jobStep}>{stage.envUrl.replace(/^https?:\/\//, '')}</li> : null}
+          {counting ? (
+            <li>
+              <button
+                type="button"
+                className={d.countToggle}
+                onClick={() => onCount(stage.uncounted === 'yours')}
+                title={stage.uncounted === 'yours' ? 'Its failure fails the deploy again' : 'For a check that may fail: its failure no longer fails the deploy in this project. You can count it again here.'}
+                data-stage-count
+              >
+                {stage.uncounted === 'yours' ? 'Count this check again' : 'Don’t count this check'}
+              </button>
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </li>

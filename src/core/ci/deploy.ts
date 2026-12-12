@@ -44,6 +44,11 @@ export interface DeployStage {
   /** For a deployment: its environment, and where it runs now. */
   readonly environment?: string;
   readonly envUrl?: string;
+  /**
+   * It failed, but its failure doesn't fail the whole: 'allowed' when its run passed anyway
+   * (continue-on-error), 'yours' when you said not to count it (by checkKey, per project).
+   */
+  readonly uncounted?: 'allowed' | 'yours';
 }
 
 export type DeployPhase = 'running' | 'waiting' | 'deployed' | 'failed' | 'cancelled';
@@ -223,32 +228,68 @@ export function deployOf(sha: string, runs: ReadonlyArray<{ readonly run: GhRun;
     ...outside.map(deploymentStage),
   ]);
   if (!stages.length) return undefined;
-  const phase = phaseOf(stages);
-  const failedAt = stages.findIndex((s) => s.tone === 'failed');
-  const runningAt = stages.findIndex((s) => s.tone === 'running' || s.tone === 'waiting');
-  const queuedAt = stages.findIndex((s) => s.tone === 'queued');
-  const current = failedAt >= 0 ? failedAt : runningAt >= 0 ? runningAt : queuedAt >= 0 ? queuedAt : stages.length - 1;
+  const marked = stages.map((st) => (st.tone === 'failed' && allowedToFail(st, after) ? { ...st, uncounted: 'allowed' as const } : st));
   const deploys = deployments.length > 0 || after.some(({ run, jobs }) => DEPLOY_WORDS.test(run.workflow) || DEPLOY_WORDS.test(run.path ?? '') || jobs.some((j) => DEPLOY_WORDS.test(j.name)));
   const startedAt = minOf([...after.map(({ run }) => run.startedAt), ...stages.map((s) => s.startedAt)]) ?? 0;
-  const finishedAt = phase === 'running' || phase === 'waiting' ? undefined : maxOf(stages.map((s) => s.completedAt));
   const live = [...deployments].sort((a, b) => b.updatedAt - a.updatedAt).find((d) => d.envUrl && deploymentTone(d.state) === 'passed');
-  const units = stages.flatMap((st) => (st.jobs.length ? st.jobs.map((j) => ({ name: j.name, tone: runTone(j), startedAt: j.startedAt })) : [{ name: st.name, tone: st.tone, startedAt: st.startedAt }]));
+  const units = unitsOf(marked);
   const done = units.filter((u) => u.tone !== 'running' && u.tone !== 'queued' && u.tone !== 'waiting').length;
-  const headline = headlineOf(units);
   return {
     sha,
-    phase,
     deploys,
-    stages,
-    current,
     runs: after.map(({ run }) => run),
     startedAt,
-    ...(finishedAt ? { finishedAt } : {}),
     ...(live?.envUrl ? { liveUrl: live.envUrl } : {}),
     done,
     total: units.length,
-    ...(headline ? { headline } : {}),
+    ...summary(marked),
   };
+}
+
+/** A failed job stage whose run still passed: its jobs may fail (continue-on-error). */
+function allowedToFail(stage: DeployStage, runs: ReadonlyArray<{ readonly run: GhRun }>): boolean {
+  const run = stage.kind === 'job' && stage.runId ? runs.find((r) => r.run.id === stage.runId)?.run : undefined;
+  return run?.status === 'completed' && run.conclusion === 'success';
+}
+
+/** A stage's jobs (or the stage itself, with none) as units to count and name. */
+function unitsOf(stages: readonly DeployStage[]): Array<{ readonly name: string; readonly tone: RunTone; readonly startedAt?: number | undefined }> {
+  return stages.flatMap((st) => (st.jobs.length ? st.jobs.map((j) => ({ name: j.name, tone: runTone(j), startedAt: j.startedAt })) : [{ name: st.name, tone: st.tone, startedAt: st.startedAt }]));
+}
+
+/** The phase, the stage to look at, when it ended and the one line, from the stages that count. */
+function summary(stages: readonly DeployStage[]): Pick<Deploy, 'stages' | 'phase' | 'current' | 'finishedAt' | 'headline'> {
+  const counts = (st: DeployStage): boolean => !st.uncounted;
+  const phase = phaseOf(stages.filter(counts));
+  const at = (pick: (st: DeployStage) => boolean): number => stages.findIndex((st) => counts(st) && pick(st));
+  const failedAt = at((st) => st.tone === 'failed');
+  const runningAt = at((st) => st.tone === 'running' || st.tone === 'waiting');
+  const queuedAt = at((st) => st.tone === 'queued');
+  const current = failedAt >= 0 ? failedAt : runningAt >= 0 ? runningAt : queuedAt >= 0 ? queuedAt : stages.length - 1;
+  const finishedAt = phase === 'running' || phase === 'waiting' ? undefined : maxOf(stages.map((s) => s.completedAt));
+  const headline = headlineOf(unitsOf(stages.filter(counts)));
+  return { stages, phase, current, ...(finishedAt ? { finishedAt } : {}), ...(headline ? { headline } : {}) };
+}
+
+/** What names a check in your list of ones not to count: "Markdown links › links", or the stage alone. */
+export const checkKey = (stage: Pick<DeployStage, 'name' | 'workflow'>): string => (stage.workflow ? `${stage.workflow} › ${stage.name}` : stage.name);
+
+/**
+ * The deploy with the checks you said not to count (by checkKey) set apart: their failure no longer
+ * fails it, so it reads Deployed (or still Deploying) with them shown as not counted.
+ */
+export function withUncounted(deploy: Deploy, yours: readonly string[] | undefined): Deploy {
+  const names = new Set(yours ?? []);
+  const had = deploy.stages.some((st) => st.uncounted === 'yours');
+  if (!names.size && !had) return deploy;
+  const stages = deploy.stages.map((st): DeployStage => {
+    const { uncounted, ...rest } = st;
+    const mine = st.tone === 'failed' && names.has(checkKey(st));
+    if (uncounted === 'allowed') return st;
+    return mine ? { ...rest, uncounted: 'yours' } : rest;
+  });
+  const { finishedAt: _f, headline: _h, ...rest } = deploy;
+  return { ...rest, ...summary(stages) };
 }
 
 /** The job to name in one line (see Deploy.headline). */
@@ -290,7 +331,7 @@ const failedStep = (steps: readonly GhStep[]): string | undefined => steps.find(
  */
 export function investigateDeployPrompt(p: { readonly pr: { readonly number: number; readonly url: string }; readonly into: string; readonly deploy: Deploy; readonly repo?: GitHubRepo }): string {
   const { deploy, pr, into } = p;
-  const failed = deploy.stages.filter((s) => s.tone === 'failed');
+  const failed = deploy.stages.filter((s) => s.tone === 'failed' && !s.uncounted);
   const what = deploy.deploys ? 'the deploy' : `the checks on ${into}`;
   const lines = failed.flatMap((s) => (s.kind === 'deployment' ? [`- Deployment to ${s.environment ?? s.name} failed${s.url ? ` (logs: ${s.url})` : ''}`] : [`- ${s.workflow ? `${s.workflow} › ` : ''}${s.name}: ${failedSteps(s).join('; ') || 'failed'}`]));
   const runs = deploy.runs.filter((r) => runTone(r) === 'failed').map((r) => `- ${r.workflow} run ${r.id}: ${r.url}`);

@@ -264,7 +264,7 @@ export function Toolbar() {
             <span className={s.name}>{ws.name}</span>
             {branch && deploy && deployed.pr && deployed.projectId ? (
               <span className={s.branchPill}>
-                <DeployPill wsId={ws.id} deploy={deploy} pr={deployed.pr} projectId={deployed.projectId} into={branch.into} fold={fold} />
+                <DeployPill wsId={ws.id} deploy={deploy} pr={deployed.pr} projectId={deployed.projectId} into={branch.into} fold={fold} refresh={deployed.refresh} />
               </span>
             ) : branch ? (
               <span className={s.branchPill}>
