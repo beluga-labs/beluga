@@ -620,6 +620,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'assistant.scratch': { refused: YOUR_MAC },
   'assistant.newChat': { refused: YOUR_MAC },
   'assistant.ask': { refused: YOUR_MAC },
+  'assistant.sources': { refused: YOUR_MAC },
   'assistant.openChat': { refused: YOUR_MAC },
   'assistant.deleteChat': { refused: YOUR_MAC },
   'voice.models': 'gated',

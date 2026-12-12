@@ -27,6 +27,7 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 /** Your Mac's scratch folder (one, whichever of its chats is open). */
 const MAC_SCRATCH: ScratchOf = { assistant: true };
 
+const SourcesTab = lazyView('layout/panel/SourcesTab', () => import('./panel/SourcesTab.js').then((m) => m.SourcesTab), false);
 const PhonePanel = lazyView('phone/PhonePanel', () => import('../phone/PhoneView.js').then((m) => m.PhonePanel), false);
 
 const ICONS: Record<PanelTab, IconName> = {
@@ -38,6 +39,7 @@ const ICONS: Record<PanelTab, IconName> = {
   scratch: 'pulse',
   background: 'play',
   phone: 'phone',
+  sources: 'link',
 };
 const SLIDE_MS = 200;
 /** A drag of a divider is saved once it stops, not at every step. */
@@ -388,6 +390,8 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
     }
     case 'phone':
       return <PhonePanel />;
+    case 'sources':
+      return <SourcesTab />;
   }
 });
 
@@ -428,8 +432,9 @@ function useDockTabs(): { tabs: PanelTab[]; key: string; central: PanelTab[]; in
   const prefs = usePrefs();
   const view = useApp((st) => st.view);
   const projects = useApp((st) => st.projects);
+  const assistant = useApp((st) => st.assistant);
   usePanelRuntime((r) => r.phone);
-  const tabs = tabsOf({ view, projects });
+  const tabs = tabsOf({ view, projects, assistant });
   const key = layoutKey(tabs);
   // The terminal is under the chat where you keep it there, and wherever the panel has no Terminal tab (⌘J opens one all the same).
   const under = terminalUnderChat(prefs.termIn, tabs, view);

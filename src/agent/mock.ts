@@ -569,17 +569,19 @@ async function mockAskChats(input: AgentRunInput, tools: NonNullable<AgentRunInp
   let hits: AskHit[] = [];
   for (const query of tries) {
     await sleep(300 * pace, input.signal);
-    input.onEvent('tool', `search_chats ${query}`);
-    hits = dataOf<{ chats: AskHit[] }>(await tools.search(query, { limit: 5 })).chats;
+    const found = await tools.search(query, { limit: 5 });
+    input.onEvent('tool', `search_chats ${query}${MORE}${JSON.stringify({ $tool: 'mcp__beluga_chats__search_chats', $output: found, query, limit: 5 })}`);
+    hits = dataOf<{ chats: AskHit[] }>(found).chats;
     if (hits.length) break;
   }
   if (!hits.length) return `I found nothing about that in your chats. I searched for: ${tries.map((q) => `“${q}”`).join(', ') || 'nothing (the question had no key words)'}.`;
   const lines: string[] = [];
   for (const hit of hits.slice(0, 2)) {
     await sleep(300 * pace, input.signal);
-    input.onEvent('tool', `read_chat ${hit.title ?? hit.ref}`);
     const at = hit.excerpts[0]?.after;
-    const page = dataOf<{ items: Array<{ provenance: string; text: string }> }>(await tools.read(hit.ref, { ...(at ? { after: at } : {}), limit: 4 }));
+    const read = await tools.read(hit.ref, { ...(at ? { after: at } : {}), limit: 4 });
+    input.onEvent('tool', `read_chat ${hit.title ?? hit.ref}${MORE}${JSON.stringify({ $tool: 'mcp__beluga_chats__read_chat', $output: read, ref: hit.ref, ...(at ? { after: at } : {}), limit: 4 })}`);
+    const page = dataOf<{ items: Array<{ provenance: string; text: string }> }>(read);
     const said = page.items.find((i) => i.provenance === 'agent')?.text ?? hit.excerpts[0]?.text ?? '';
     const first = said.split(/(?<=\.)\s/).slice(0, 2).join(' ');
     lines.push(`- **${hit.title ?? 'A chat'}**: ${first} \`chat:${hit.ref}\``);

@@ -712,6 +712,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- assistant
   'assistant.newChat': 'drive',
   'assistant.ask': 'drive',
+  'assistant.sources': 'drive',
   'assistant.openChat': 'drive',
   'assistant.deleteChat': 'drive',
   'assistant.scratch': 'drive',

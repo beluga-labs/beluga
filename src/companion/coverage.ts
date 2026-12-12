@@ -411,6 +411,7 @@ export const PHONE: Record<Method, Side> = {
   'chats.snapshot': 'mac',
   'assistant.newChat': 'phone',
   'assistant.ask': 'phone',
+  'assistant.sources': 'mac',
   'assistant.openChat': 'mac',
   'assistant.deleteChat': 'phone',
   // Its scratch folder as the Mac's Scratch tab shows it (the phone has it already, as Your Mac's outputs).

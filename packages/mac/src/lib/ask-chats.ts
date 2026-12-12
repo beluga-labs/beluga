@@ -1,4 +1,6 @@
 import { useActions } from './actions.js';
+import { setPanelTab } from './panel.js';
+import { setPrefs } from './prefs.js';
 import { toast, useApi, useBeluga } from './beluga.js';
 
 /**
@@ -15,7 +17,13 @@ export function useAskChats(): (question: string) => void {
     if (!q) return;
     api.assistant
       .ask(q)
-      .then((chat) => actions.run({ type: 'view', view: { kind: 'assistant', chat } }))
+      .then((chat) => {
+        const view = { kind: 'assistant', chat } as const;
+        actions.run({ type: 'view', view });
+        // Its Sources show beside the answer as it comes (BLG-64).
+        setPrefs({ inspector: true });
+        setPanelTab(view, 'sources');
+      })
       .catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   };
 }

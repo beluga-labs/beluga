@@ -40,3 +40,25 @@ test('the sidebar search’s last row asks about the query, and the answer cites
   await expect(page.locator('main [data-md]').filter({ hasText: 'about it' })).toHaveCount(2, { timeout: 30_000 });
   await shot(page, '03-follow-up');
 });
+
+test('the Sources tab lists the cited chats in order, with excerpt, project, date and archived mark; Open jumps to the message', async ({ page }) => {
+  await page.goto('/');
+  await field(page).fill('how did we fix the flaky tests?');
+  await results(page).getByRole('option').last().click();
+  await expect(page.locator('main [data-md]').filter({ hasText: 'about it' }).last()).toBeVisible({ timeout: 30_000 });
+
+  const rows = page.getByRole('list', { name: 'Sources' }).getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  // In the order the answer cites them.
+  await expect(rows.nth(0)).toContainText('CI keeps going red');
+  await expect(rows.nth(0)).toContainText('landing');
+  await expect(rows.nth(0)).toContainText('archived');
+  await expect(rows.nth(0)).toContainText('The sign-in e2e test was flaky');
+  await expect(rows.nth(1)).toContainText('Webhook tests fail on CI');
+  await expect(rows.nth(1)).toContainText('bob-api');
+  await shot(page, '04-sources');
+
+  await rows.nth(1).getByRole('button', { name: 'Open Webhook tests fail on CI' }).click();
+  await expect(page.locator('[data-jumped="true"]')).toContainText('fake timers');
+  await shot(page, '05-opened');
+});

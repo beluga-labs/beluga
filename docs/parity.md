@@ -590,6 +590,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `stats.saveImage` | ✓ Usage › your card › Share… (and the recap's last slide): Save Image… writes the picture of your stats where you pick in the Save panel; Copy Image needs no daemon |
 | `assistant.newChat` | ✓ Your Mac's tab strip › + (a new empty chat, open now); on the phone, New chat in Your Mac's chats list or ••• |
 | `assistant.ask` | ✓ the sidebar search's last row **Ask about “…”** (a new read-only Ask chat of Your Mac, open now, answered from your chats with their chips); the phone may call it |
+| `assistant.sources` | ✓ an Ask chat's **Sources** tab in the right panel (the chats its answer used, cited first, each with **Open**); not on the phone |
 | `assistant.openChat` | ✓ clicking one of Your Mac's tabs (or a notification from one of its chats); kept across restarts, and the phone's Ask your Mac follows it |
 | `assistant.deleteChat` | ✓ a tab's × › Delete Chat (asks first; its run stops, its messages, folder and agent transcript go for good, no archive; the last one leaves a fresh chat); on the phone, long-press in Your Mac's chats list or ••• › Delete this chat |
 | `assistant.scratch` | ✓ the panel's Scratch tab beside Your Mac's chat (BLG-704): its `work/.beluga/scratch/`, which all its chats share, newest first and live, with how much it holds in total; what nobody touched for 30 days goes to the Trash on its own (a minute after Beluga starts, then daily) |
