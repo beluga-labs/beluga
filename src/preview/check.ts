@@ -27,6 +27,8 @@ export interface DrawnFrame {
   readonly timedOut?: boolean;
   /** How many things in it you can use (buttons, fields, tabs…). */
   readonly controls?: number;
+  /** The picture's density (2: taken at twice its size, on a Retina screen). */
+  readonly scale?: number;
 }
 
 /** What a frame to draw needs: where the preview is, and the props it starts with. */
@@ -92,21 +94,25 @@ export async function checkPreview(block: string, deps: CheckDeps): Promise<{ re
     return { ok: false, text: `It builds but doesn’t draw: ${p.title}. ${p.detail}\n\n${p.forClaude ?? frame.error.message}\n\nFix it (a scene with sample data, or a preview-wrapper), or show a screenshot instead and say why.` };
   }
   if (!frame.drawn) return { ok: false, text: `${name} builds but never drew${frame.timedOut ? ' in time' : ''}: it may wait for data that never comes. Give it data in a scene, or show a screenshot instead.` };
-  // Kept where the chat's picture of this block looks for it (a `show: picture` block, an earlier turn's).
-  const picture = frame.png && deps.pictures ? await savePicture(deps.pictures, stillName(ref.target, ref.scene), frame.png).catch(() => undefined) : undefined;
+  // Kept where the live block's first picture is looked for (it shows at once, then turns live behind it).
+  const still = stillName(ref.target, ref.scene);
+  const picture = frame.png && deps.pictures ? await savePicture(deps.pictures, still, frame.png).catch(() => undefined) : undefined;
+  // And a copy for the answer itself, named by its density (the chat shows an @2x picture at half
+  // its pixels, as macOS names Retina pictures), so it's sharp at its own size.
+  const scale = frame.scale && frame.scale >= 2 ? 2 : 1;
+  const forChat = picture && scale === 2 && deps.pictures ? await savePicture(deps.pictures, still.replace(/\.png$/, '@2x.png'), frame.png!).catch(() => undefined) : picture;
   const empty = frame.height !== undefined && frame.height < EMPTY_HEIGHT;
   const controls = frame.controls ?? 0;
-  const how = ref.show
-    ? `Shown as you said (show: ${ref.show}).`
-    : controls === 0
-      ? 'Nothing in it is to click or type in: show it as a picture (add "show: picture" to the block). It appears at once, and the user can still Try It Live.'
-      : `It has ${controls} thing${controls === 1 ? '' : 's'} to use (buttons, fields, tabs…): show it live if using it is the point; if only its look matters, add "show: picture".`;
+  // The cheapest way that shows what matters: its picture when there's nothing in it to use, live when there is.
+  const how =
+    controls === 0 && forChat
+      ? `Nothing in it is to click or type in: show its picture instead of the block, as a Markdown image on its own line: ![${name}](${forChat}). It costs nothing to show.`
+      : `It has ${controls} thing${controls === 1 ? '' : 's'} to use (buttons, fields, tabs…): show the block, so it’s live. If only its look matters here, its picture will do: ![${name}](${forChat ?? picture ?? ''}).`;
   const notes = [
     empty ? `It drew nothing visible (height ${frame.height}): with these props it may show nothing. Give it props or a scene that show something.` : `It draws (${frame.height ?? '?'} px tall).`,
-    ...(picture ? [`Its picture: ${picture}. Read it to see that it looks right (styles, data) before you show it.`] : []),
+    ...(picture ? [`Its picture is ${forChat ?? picture}; Read it only if you need to see that it looks right.`] : []),
     ...(frame.events?.length ? [`While drawing: ${frame.events.slice(0, 5).join('; ')}.`] : []),
     ...(empty ? [] : [how]),
-    'Show the block as you checked it.',
   ];
   return { ok: !(frame.height !== undefined && frame.height < EMPTY_HEIGHT), text: notes.join('\n') };
 }

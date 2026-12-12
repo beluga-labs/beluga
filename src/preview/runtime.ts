@@ -31,7 +31,7 @@ body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-
 :root[data-beluga-canvas='dark'] body { color: #ece9f6; }
 #stage { box-sizing: border-box; padding: 20px; min-height: 0; display: flow-root; }
 /* A small part (a badge, a button, a card): centred, at its own size (the chat asks, use-preview.ts). */
-#stage[data-center] { display: flex; justify-content: center; align-items: center; padding: 28px 20px; }
+#stage[data-center] { display: flex; justify-content: center; align-items: center; }
 #stage[data-center] > #root { width: max-content; max-width: 100%; }
 #stage[data-variants] { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 #stage[data-gallery] { display: flex; flex-direction: column; gap: 22px; }

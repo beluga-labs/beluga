@@ -155,12 +155,6 @@ const SCRIPTS: readonly Script[] = [
     answer: ['Badges.tsx has two small pieces, a Badge and a Stat:', '', '```beluga-preview', 'src/components/Badges.tsx', '```'].join('\n'),
   },
   {
-    // A picture first (show: picture): its look is the point; Try It Live from it.
-    match: /\bhero picture\b|picture of the hero/i,
-    steps: ['Read src/components/Hero.tsx'],
-    answer: ['Here is how the hero looks now:', '', '```beluga-preview', 'src/components/Hero.tsx', 'props: {"title": "Build together", "subtitle": "You, your friends, and everyone’s Claude.", "cta": "Start free"}', 'show: picture', '```'].join('\n'),
-  },
-  {
     // A scene: the component in use, written in the block (its state, two tones side by side).
     match: /\bscene\b|hero in use/i,
     steps: ['Read src/components/Hero.tsx'],

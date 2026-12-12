@@ -9,7 +9,7 @@ import { runToolSuites } from '../src/agent/run-tools.js';
 import { ViewShelf } from '../src/agent/view-tools.js';
 import { CAPS, COMPUTER_CAPS } from '../src/ipc/protocol.js';
 import { ClientRegistry } from '../src/daemon/clients.js';
-import { DESKTOP, isSmall, pageLike, parsePreviewRef, stillName } from '../src/shared/preview/ref.js';
+import { DESKTOP, isSmall, pageLike, stillName } from '../src/shared/preview/ref.js';
 import { fitOf } from '../packages/mac/src/components/preview/preview-model.js';
 import type { AgentRunInput, RoomBridge } from '../src/agent/types.js';
 
@@ -94,13 +94,20 @@ describe('who may draw one', () => {
 });
 
 describe('picture or live, and how it sits', () => {
-  it('a part with nothing to use is shown as a picture; one with controls, live', async () => {
+  it('a part with nothing to use is shown as its picture (a line to paste); one with controls, live', async () => {
     const still = await checkPreview('src/Card.tsx', deps({ draw: async () => ({ drawn: true, height: 120, png: PNG, controls: 0 }) }));
-    expect(still.text).toContain('show it as a picture (add "show: picture"');
+    expect(still.text).toContain('show its picture instead of the block');
+    expect(still.text).toContain(`![Card](${path.join(dir, 'src_Card.tsx.png')})`);
     const used = await checkPreview('src/Card.tsx', deps({ draw: async () => ({ drawn: true, height: 120, png: PNG, controls: 3 }) }));
     expect(used.text).toContain('It has 3 things to use');
-    const said = await checkPreview('src/Card.tsx\nshow: live', deps({ draw: async () => ({ drawn: true, height: 120, png: PNG, controls: 0 }) }));
-    expect(said.text).toContain('Shown as you said (show: live)');
+    expect(used.text).toContain('show the block, so it’s live');
+  });
+
+  it('a Retina picture gets an @2x copy for the answer, shown at its own size', async () => {
+    const out = await checkPreview('src/Card.tsx', deps({ draw: async () => ({ drawn: true, height: 120, png: PNG, controls: 0, scale: 2 }) }));
+    const copy = path.join(dir, 'src_Card.tsx@2x.png');
+    expect(out.text).toContain(`![Card](${copy})`);
+    expect(readFileSync(copy).subarray(1, 4).toString()).toBe('PNG');
   });
 
   it('keeps its picture where the chat’s picture of the block looks', async () => {
@@ -124,10 +131,7 @@ describe('picture or live, and how it sits', () => {
     expect(isSmall(200, 300, 700)).toBe(false);
   });
 
-  it('a block says how it first shows; a scene’s picture is its own', () => {
-    expect(parsePreviewRef('src/Card.tsx\nshow: picture')?.show).toBe('picture');
-    expect(parsePreviewRef('src/Card.tsx\nshow: sometimes')?.show).toBeUndefined();
-    expect(parsePreviewRef('http://localhost:3000/\nshow: picture')?.show).toBeUndefined();
+  it('a scene’s picture is its own', () => {
     const file = { kind: 'component' as const, file: 'src/Card.tsx' };
     expect(stillName(file)).toBe('src_Card.tsx.png');
     expect(stillName(file, 'a')).not.toBe(stillName(file, 'b'));

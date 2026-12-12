@@ -47,8 +47,7 @@ wrap: src/test/Providers.tsx
   draws `Tooltip`, not `TooltipContent`), else the first.
 - `props:` are the ones that matter; the rest are filled in from the component's types.
 - `css:` bundles a stylesheet; `wrap:` names a wrapper other than the project's own (below);
-  `size: phone|tablet|desktop` sets the width it's drawn at; `show: picture` shows its checked
-  picture first (below).
+  `size: phone|tablet|desktop` sets the width it's drawn at.
 - `scene:` ends the keys. What follows is a small React module whose default export is drawn in
   the component's place, its imports resolved from the file's folder: the component in use, with
   state, with the parts it's made of (a Tooltip with its Trigger and Content), several states side
@@ -70,17 +69,25 @@ export default function Scene() {
 ```
 ````
 
-## Picture or live, and how often
+## A picture, or live: the agent's choice, never yours
 
-A block shows a component as a **picture** (`show: picture`: its checked drawing, at once, nothing
-built, with **Try It Live**) or **live** (clickable, props beside it). The agent shows one when UI
-it built or changed has a look that matters, or when you ask to see some, at most two an answer,
-never for a copy edit or an invisible change. Its look is the point (a card, a layout, a page, an
-empty state): a picture. Using it is the point (a form, a menu, tabs, a toggle): live. The check
-counts what in it can be used and says which (`src/preview/check.ts`). A screenshot is only for
-what a preview can't draw (a native app, a running app's state). Try It Live is the question "do
-you want the interactive version?", asked by the block itself; unsure, the agent shows the
-picture and says so in a few words.
+There are no modes to pick. Your agent shows UI only when its look matters (UI it built or changed
+visibly, or UI you ask to see), at most two an answer, never for a copy edit or an invisible change,
+and the cheapest way that does the job. It checks first (`mcp__beluga_preview__check_preview`): the
+check draws it off screen in a second or two, with no dev server or browser, and counts what in it
+can be used. Nothing to use, or only its look matters (a card, a layout, a page): the agent shows
+the check's **picture** as a plain image in its answer (no block). Using it is the point (a form, a
+menu, tabs, a toggle): it shows the **block**, live. Its own screenshot is only for what a preview
+can't draw (a native app, a running app's state). After a picture of something usable it may offer
+it live in a few words.
+
+A block itself is one thing: it appears at once as its **last picture** (the check's, or the last
+drawing's), at its own size, then turns live behind it and crossfades when the live drawing is
+there, with nothing to click. One from an earlier turn rests as its picture (nothing built) until
+you point at it a moment or click it; then it turns live the same way, and stays live when it
+scrolls back. A picture the check keeps for an answer is named for its density (`card@2x.png`), and
+the chat shows an `@2x` or `@3x` picture at its own size, as macOS names Retina pictures (your own
+screenshots too). A small part's picture is cropped to the part.
 
 Measured on this Mac's projects: a live preview takes about one to two seconds to build and draw
 (more for a big app's first Tailwind build); a picture is there at once; a screenshot from a
@@ -304,9 +311,9 @@ component smoothly; a page is shown at the width picked, scaled down.
 - What a callback did shows under the frame.
 
 **A long chat stays light.** The conversation is virtualized, so far-off messages aren't drawn at
-all. A preview in one of the last two turns is live; one from an earlier turn starts **paused**:
-it runs nothing (no build, no frame) and shows its last picture at its last height, with **Show
-Live** (`preview-memory.ts`, `PausedPreview`). Each drawing's picture is kept once it rests, in
+all. A preview in one of the last two turns turns live by itself; one from an earlier turn rests:
+it runs nothing (no build, no frame) and shows its last picture at its last height until you point
+at it (`preview-memory.ts`, `PreviewView`). Each drawing's picture is kept once it rests, in
 memory for the session and in the worktree's `.beluga/scratch/previews` for the next time
 (a scene's in memory only). A block that was live stays live while it's on screen, and one that
 scrolls back into view takes its remembered height at once, so nothing jumps.

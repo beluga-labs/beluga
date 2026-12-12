@@ -259,7 +259,7 @@ test('A scene draws the component in use, from the block itself: its state works
   await page.screenshot({ path: shot('26-preview-scene.png') });
 });
 
-test('A preview from an earlier turn starts paused, as its last picture, and draws live again on a click', async ({ page }) => {
+test('A preview from an earlier turn rests as its last picture, and turns live when you point at it', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await turnOn(page);
@@ -280,41 +280,41 @@ test('A preview from an earlier turn starts paused, as its last picture, and dra
   await page.reload();
   await expect(sidebar(page)).toBeVisible();
   await openHero(page);
-  const paused = page.locator('[data-preview="Hero.tsx"]').last();
-  await paused.scrollIntoViewIfNeeded();
-  await expect(paused).toContainText('Paused');
-  await expect(paused.locator('iframe')).toHaveCount(0);
-  await expect(paused.getByRole('img', { name: 'The last drawing of Hero.tsx' })).toBeVisible({ timeout: 10_000 });
+  const resting = page.locator('[data-preview="Hero.tsx"]').last();
   // Up to it the way you would (the chat stays at its end otherwise).
   await page.mouse.move(640, 400);
   await page.mouse.wheel(0, -260);
   await page.waitForTimeout(400);
-  const box = await paused.boundingBox();
-  if (box) await page.screenshot({ path: shot('27-preview-paused.png'), clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
-  await paused.getByRole('button', { name: 'Show Live', exact: true }).click();
-  await expect(paused.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
-  await expect(paused).toContainText('Live');
+  await expect(resting).toHaveAttribute('data-resting', '');
+  await expect(resting.locator('iframe')).toHaveCount(0);
+  await expect(resting.getByRole('img', { name: 'Hero.tsx, as it last looked' })).toBeVisible({ timeout: 10_000 });
+  // No mode to pick, no button: it's just the component.
+  await expect(resting).not.toContainText('Show Live');
+  await resting.screenshot({ path: shot('27-preview-resting.png') });
+  // Pointing at it (resting there a moment) wakes it: the live drawing takes the picture's place.
+  await resting.hover({ position: { x: 200, y: 80 } });
+  await resting.hover({ position: { x: 210, y: 84 } });
+  await expect(resting.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
+  await expect(resting).toContainText('Live');
 });
 
-test('A block that starts as a picture shows at once, and Try It Live makes it live', async ({ page }) => {
+test('A new block shows its last picture at once, then turns live by itself', async ({ page }) => {
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await turnOn(page);
   await openHero(page);
-  // Drawn live once (its picture is kept), then asked for as a picture.
+  // Drawn once (its picture is kept), then asked for again.
   await composer(page).fill('Show me the hero preview');
   await composer(page).press('Enter');
   await expect(page.locator('[data-preview="Hero.tsx"]').last().frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(2500);
-  await composer(page).fill('Show me a hero picture');
+  await composer(page).fill('Show me the hero preview again');
   await composer(page).press('Enter');
-  const pictured = page.locator('[data-preview="Hero.tsx"]').last();
-  await expect(pictured).toContainText('Picture', { timeout: 20_000 });
-  await expect(pictured.locator('iframe')).toHaveCount(0);
-  await expect(pictured.getByRole('img', { name: 'The last drawing of Hero.tsx' })).toBeVisible({ timeout: 10_000 });
-  await pictured.screenshot({ path: shot('28-preview-picture.png') });
-  await pictured.getByRole('button', { name: 'Try It Live', exact: true }).click();
-  await expect(pictured.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
+  const again = page.locator('[data-preview="Hero.tsx"]').last();
+  // Its picture first (or straight away live, if the build was quicker), then live, with nothing to click.
+  await expect(again.getByRole('img', { name: 'Hero.tsx, as it last looked' }).or(again.locator('iframe'))).toBeVisible({ timeout: 20_000 });
+  await expect(again.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
+  await expect(again.getByRole('img', { name: 'Hero.tsx, as it last looked' })).toHaveCount(0);
 });
 
 test('A small part sits centred at its own size', async ({ page }) => {

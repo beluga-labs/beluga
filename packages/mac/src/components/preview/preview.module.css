@@ -652,68 +652,6 @@ button.title {
   color: var(--text-3);
 }
 
-/* A preview from an earlier turn: its last picture, quiet until you ask for it live. */
-.pausedChip {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 550;
-  background: var(--bg-selected);
-  color: var(--text-2);
-  cursor: default;
-}
-.pausedStage {
-  all: unset;
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 64px;
-  overflow: hidden;
-  cursor: pointer;
-  /* The live stage's own canvas, so a picture and its live drawing look the same. */
-  background:
-    linear-gradient(45deg, color-mix(in srgb, var(--text) 2.5%, transparent) 25%, transparent 25%) 0 0 / 16px 16px,
-    linear-gradient(-45deg, color-mix(in srgb, var(--text) 2.5%, transparent) 25%, transparent 25%) 0 0 / 16px 16px,
-    #ffffff;
-}
-.pausedStage:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-/* At its own size (taken at twice it, so sharp), never wider than the chat; a page's is shown smaller. */
-.pausedPicture {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto;
-  opacity: 0.94;
-  transition: opacity var(--dur) var(--ease-out);
-}
-.pausedStage:hover .pausedPicture {
-  opacity: 1;
-}
-.pausedStage {
-  max-height: 360px;
-}
-/* A tall picture is cut softly at the bottom, never squeezed. */
-.pausedCut {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
-}
-.pausedWords {
-  align-self: center;
-  margin: 0 auto;
-  padding: 20px 12px;
-  /* The stage is a white canvas in either theme. */
-  color: #8a84a3;
-  font-size: 12px;
-}
-
 /* Taller than the chat shows: the bottom fades into the stage's canvas, with one way to see it all. */
 .cutFade {
   position: absolute;
@@ -735,4 +673,23 @@ button.title {
   pointer-events: auto;
   background: var(--bg);
   box-shadow: 0 0 0 1px var(--hairline), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Its last picture, at its own size, centred like the live drawing, while that's on its way. */
+.lastPicture {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  max-width: 100%;
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.lastPictureGone {
+  opacity: 0;
+}
+/* A resting one (an earlier turn) wakes when you point at it: it says so with the pointer only. */
+.preview[data-resting] .stage {
+  cursor: pointer;
 }

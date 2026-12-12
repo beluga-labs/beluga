@@ -16,6 +16,8 @@ export interface DrawnFrame {
   readonly timedOut?: boolean;
   /** How many things in it you can use (buttons, fields, tabs…): none, and a picture says it all. */
   readonly controls?: number;
+  /** The picture's density (2: taken at twice its size). */
+  readonly scale?: number;
 }
 
 /** How long a drawing may take (a first build of a big app's CSS included). */
@@ -58,7 +60,7 @@ export function drawPreview(frame: unknown): Promise<DrawnFrame> {
     const events: string[] = [];
     let height: number | undefined;
     let controls: number | undefined;
-    let centred = false;
+    let cropped = false;
     let drawn = false;
     let settled: ReturnType<typeof setTimeout> | undefined;
     let shot: ReturnType<typeof setTimeout> | undefined;
@@ -71,7 +73,9 @@ export function drawPreview(frame: unknown): Promise<DrawnFrame> {
       clearTimeout(shot);
       window.removeEventListener('message', onMessage);
       iframe.remove();
-      resolve({ ...out, ...(height !== undefined ? { height } : {}), ...(controls !== undefined ? { controls } : {}), ...(events.length ? { events } : {}) });
+      // Pictures are taken at this screen's density (twice on a Retina screen, at most; preview/tools.ts).
+      const scale = Math.min(2, window.devicePixelRatio || 1) || 1;
+      resolve({ ...out, scale, ...(height !== undefined ? { height } : {}), ...(controls !== undefined ? { controls } : {}), ...(events.length ? { events } : {}) });
     };
     const post = (msg: Record<string, unknown>): void => iframe.contentWindow?.postMessage(msg, '*');
     const picture = (): void => {
@@ -88,10 +92,11 @@ export function drawPreview(frame: unknown): Promise<DrawnFrame> {
           break;
         case 'size':
           if (typeof msg.controls === 'number') controls = msg.controls;
-          // A small part is pictured as the chat shows it: centred, at its own size.
-          if (!centred && isSmall((msg as { width?: number }).width, msg.height, width)) {
-            centred = true;
-            post({ beluga: 'layout', center: true });
+          // A small part is pictured at its own size: the frame narrows to it (with the stage's
+          // padding), so the picture is the part, not a wide canvas with the part in it.
+          if (!cropped && isSmall((msg as { width?: number }).width, msg.height, width)) {
+            cropped = true;
+            iframe.style.width = `${Math.ceil((msg as { width: number }).width) + 40}px`;
           }
           if (typeof msg.height === 'number') {
             height = msg.height;

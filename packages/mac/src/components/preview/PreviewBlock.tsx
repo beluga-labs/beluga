@@ -116,97 +116,52 @@ function useWidth(el: React.RefObject<HTMLElement | null>): number {
  */
 export function PreviewView({ ref_: ref, wsId, embedded = false }: { ref_: PreviewRef; wsId: string; embedded?: boolean }) {
   const recent = useContext(PreviewRecency);
-  const key = memoryKey(wsId, ref);
-  // Decided as it appears: a picture when it asked to start as one (show: picture) or is from an
-  // earlier turn; live otherwise. One that was live stays live while it's on screen, and one you
-  // showed live stays so when it scrolls back (the chat draws only the rows near the screen).
-  const [live, setLive] = useState(() => embedded || isAwake(key) || (recent && ref.show !== 'picture'));
-  const goLive = (): void => {
-    wake(key);
-    setLive(true);
-  };
-  if (!live) return <PicturePreview ref_={ref} wsId={wsId} mode={recent ? 'picture' : 'paused'} onWake={goLive} />;
-  return <LivePreview ref_={ref} wsId={wsId} embedded={embedded} />;
+  // One from an earlier turn rests as its picture until you point at it (a long chat stays light);
+  // one you woke stays awake when it scrolls back. Decided as it appears.
+  const [dormant] = useState(() => !recent && !embedded && !isAwake(memoryKey(wsId, ref)));
+  return <LivePreview ref_={ref} wsId={wsId} embedded={embedded} dormant={dormant} />;
 }
 
-/** The tallest a picture is shown before it's cut, softly (a paused one shorter: it's from before). */
-const PICTURE_MAX = { picture: 560, paused: 360 } as const;
 /**
  * Pictures are taken at the screen's density (twice their size on a Retina screen, at most;
  * preview/tools.ts), on this Mac, so they're shown at that density: sharp, at their own size.
  */
 const pictureScale = (): number => Math.min(2, window.devicePixelRatio || 1) || 1;
+/** How long the pointer rests on a resting preview before it wakes (passing over it on the way elsewhere doesn't). */
+const WAKE_DWELL_MS = 350;
 
 /**
- * A preview as a picture: one shown as a picture on purpose (`show: picture`: instant, nothing
- * built), or one from an earlier turn (paused, so a long chat stays light). One click makes it live.
+ * Its last picture (this session's, else the one kept in the worktree's scratch folder: the
+ * check's or the last drawing's), shown at its own size until the live drawing takes its place.
  */
-function PicturePreview({ ref_: ref, wsId, mode, onWake }: { ref_: PreviewRef; wsId: string; mode: 'picture' | 'paused'; onWake: () => void }) {
+function useLastPicture(wsId: string, ref: PreviewRef): string | undefined {
   const selfId = useApp((st) => st.selfId);
-  const title = previewTitle(ref);
-  const key = memoryKey(wsId, ref);
-  const inMemory = pictureOf(key);
-  // Not drawn this session: its picture in the worktree's scratch folder (the check's, or the last drawing's).
+  const inMemory = pictureOf(memoryKey(wsId, ref));
   const still = !inMemory && ref.target.kind !== 'url' ? { owner: selfId, share: shareNameOf(wsId), path: `${SCRATCH_DIR}/${STILLS_DIR}/${stillName(ref.target, ref.scene)}` } : undefined;
-  const { url, error } = useImageUrl(still);
-  const picture = inMemory ?? url;
-  // Asked to show as a picture, but there's none (never checked): live instead.
-  useEffect(() => {
-    if (mode === 'picture' && !inMemory && (error || !still)) onWake();
-  }, [mode, error]);
-  const max = PICTURE_MAX[mode];
-  const remembered = heightOf(key);
-  const [size, setSize] = useState<{ w: number; h: number }>();
-  const cut = (size ? size.h : remembered ?? 0) > max;
-  const live = mode === 'picture' ? 'Try It Live' : 'Show Live';
-  return (
-    <figure className={cx(s.preview, s.paused)} data-preview={title}>
-      <figcaption className={s.head}>
-        <Icon name="eye" size={12} className={s.headIcon} />
-        <span className={s.title}>{title}</span>
-        {mode === 'paused' ? (
-          <Tip label="Earlier previews rest, so a long chat stays light">
-            <span className={s.pausedChip}>Paused</span>
-          </Tip>
-        ) : (
-          <Tip label="A picture of it, drawn when your agent checked it">
-            <span className={s.pausedChip}>Picture</span>
-          </Tip>
-        )}
-        <span className={s.grow} />
-        <Button size="small" variant="quiet" icon="play" onClick={onWake}>
-          {live}
-        </Button>
-      </figcaption>
-      {ref.note ? <div className={s.note}>{ref.note}</div> : null}
-      <button type="button" className={cx(s.pausedStage, cut && s.pausedCut)} style={{ maxHeight: max, ...(picture || !remembered ? {} : { height: Math.min(remembered, max) }) }} onClick={onWake} aria-label={`${live}: ${title}`}>
-        {picture ? (
-          <img
-            className={s.pausedPicture}
-            src={picture}
-            alt={`The last drawing of ${title}`}
-            style={size ? { width: size.w } : undefined}
-            onLoad={(e) => {
-              const img = e.currentTarget;
-              if (img.naturalWidth) setSize({ w: Math.round(img.naturalWidth / pictureScale()), h: Math.round(img.naturalHeight / pictureScale()) });
-            }}
-          />
-        ) : (
-          <span className={s.pausedWords}>{mode === 'picture' ? 'Getting its picture…' : 'Show it live to draw it again.'}</span>
-        )}
-      </button>
-    </figure>
-  );
+  const { url } = useImageUrl(still);
+  return inMemory ?? url;
 }
 
 /** The live preview: the frame, its header, its props. */
-function LivePreview({ ref_: ref, wsId, embedded = false }: { ref_: PreviewRef; wsId: string; embedded?: boolean }) {
+function LivePreview({ ref_: ref, wsId, embedded = false, dormant = false }: { ref_: PreviewRef; wsId: string; embedded?: boolean; dormant?: boolean }) {
   const api = useApi();
   const { client, ui } = useBeluga();
   const box = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const seen = useSeen(box);
-  const near = useOnScreen(box, NEAR);
+  // Resting (from an earlier turn): nothing is built until you point at it or click it.
+  const [awake, setAwake] = useState(!dormant);
+  const dwell = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wakeUp = (): void => {
+    clearTimeout(dwell.current);
+    if (awake) return;
+    wake(memoryKey(wsId, ref));
+    setAwake(true);
+  };
+  useEffect(() => () => clearTimeout(dwell.current), []);
+  const seen = useSeen(box) && awake;
+  const near = useOnScreen(box, NEAR) && awake;
+  const picture = useLastPicture(wsId, ref);
+  const [pictureSize, setPictureSize] = useState<{ readonly w: number; readonly h: number }>();
   const stageWidth = useWidth(stage);
   const target = ref.target;
   const page = target.kind !== 'component';
@@ -286,7 +241,9 @@ function LivePreview({ ref_: ref, wsId, embedded = false }: { ref_: PreviewRef; 
   const pageHeight = expanded ? PAGE_HEIGHT.expanded : PAGE_HEIGHT.regular;
   // A component's height follows it, shown at its scale, up to a cap: taller, it's cut softly with Show All.
   const cap = expanded ? FRAME.maxExpanded : FRAME.max;
-  const drawnHeight = p.height === undefined ? FRAME.initial : Math.ceil(p.height * scale);
+  // Before the live drawing has measured itself, its picture's height (so nothing jumps when it takes over).
+  const pictureHeight = pictureSize && stageWidth ? Math.round(pictureSize.h * Math.min(1, stageWidth / pictureSize.w)) : pictureSize?.h;
+  const drawnHeight = p.height !== undefined ? Math.ceil(p.height * scale) : pictureHeight ?? FRAME.initial;
   const componentHeight = Math.max(FRAME.min, Math.min(drawnHeight, cap));
   const cut = !page && p.drawn && !p.problem && p.height !== undefined && p.height * scale > cap + 2;
   const stageHeight = page ? (size === 'desktop' ? Math.min(pageHeight, Math.round(stageWidth * 0.62) || pageHeight) : pageHeight) : componentHeight;
@@ -303,7 +260,16 @@ function LivePreview({ ref_: ref, wsId, embedded = false }: { ref_: PreviewRef; 
 
   return (
     <ActionsContext items={items}>
-      <figure ref={box} className={cx(s.preview, embedded && s.embedded)} data-preview={title}>
+      <figure
+        ref={box}
+        className={cx(s.preview, embedded && s.embedded)}
+        data-preview={title}
+        data-resting={awake ? undefined : ''}
+        onPointerMove={awake ? undefined : () => void (dwell.current ??= setTimeout(wakeUp, WAKE_DWELL_MS))}
+        onPointerLeave={awake ? undefined : () => (clearTimeout(dwell.current), (dwell.current = undefined))}
+        onFocus={awake ? undefined : wakeUp}
+        onClick={awake ? undefined : wakeUp}
+      >
         <figcaption className={s.head}>
           <Icon name="eye" size={12} className={s.headIcon} />
           {exports.length > 1 ? (
@@ -359,11 +325,25 @@ function LivePreview({ ref_: ref, wsId, embedded = false }: { ref_: PreviewRef; 
           ) : null}
           {p.problem ? (
             <ProblemCard problem={p.problem} touched={p.touched.size > 0} onReset={p.reset} onAsk={ask} onRetry={p.redraw} onTurnOn={() => ui.patch({ settings: 'experimental' })} url={target.kind === 'url' ? target.url : undefined} />
-          ) : !shown ? (
+          ) : !shown && !picture ? (
             <div className={s.skeleton}>
               <span className={s.skeletonPulse} />
               {seen ? `Drawing ${name}…` : title}
             </div>
+          ) : null}
+          {/* Its last picture, at its own size, until the live drawing is there: then it fades away. */}
+          {picture && !page && !p.problem ? (
+            <img
+              className={cx(s.lastPicture, shown && s.lastPictureGone)}
+              src={picture}
+              alt={shown ? '' : `${title}, as it last looked`}
+              aria-hidden={shown || undefined}
+              style={pictureSize ? { width: pictureSize.w } : undefined}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth) setPictureSize({ w: Math.round(img.naturalWidth / pictureScale()), h: Math.round(img.naturalHeight / pictureScale()) });
+              }}
+            />
           ) : null}
           {cut && !expanded ? (
             <div className={s.cutFade}>
