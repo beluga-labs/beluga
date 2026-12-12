@@ -140,7 +140,8 @@ export class StepRecorder {
     const rec = this.open.get(block.tool_use_id!);
     if (!rec) return;
     this.open.delete(rec.id);
-    const out = boundText(redactSecrets(resultText(block.content)));
+    const whole = redactSecrets(resultText(block.content));
+    const out = boundText(whole);
     const error = block.is_error === true;
     this.opts.emit({
       ...rec,
@@ -148,6 +149,7 @@ export class StepRecorder {
       endedAt: now,
       durationMs: now - rec.startedAt,
       output: out.text,
+      ...(out.truncated ? { outputChars: whole.length } : {}),
       ...(error ? { isError: true } : {}),
       ...(typeof block.exit_code === 'number' ? { exitCode: block.exit_code } : {}),
       ...(out.truncated || rec.truncated ? { truncated: true } : {}),

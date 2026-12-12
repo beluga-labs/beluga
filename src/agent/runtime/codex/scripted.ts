@@ -66,6 +66,8 @@ export class ScriptedCodex {
     github: { command: 'github-mcp', enabled: true },
     sentry: { command: '/nonexistent/sentry-mcp', enabled: true },
   };
+  /** What skills/list answers (codex-cli 0.175); undefined: a Codex too old to know it. */
+  skills: ReadonlyArray<{ readonly cwd: string; readonly skills: readonly unknown[] }> | undefined;
   /** Signed in to (oauth), by name. */
   readonly mcpSignedIn = new Set<string>();
   /** How a sign-in ends once its page is "opened": true signs in, false fails, undefined waits forever. */
@@ -306,6 +308,9 @@ export class ScriptedCodex {
           server.enabled = params.value;
           return { status: 'ok', version: 'sha256:1', filePath: params.filePath ?? '/home/.codex/config.toml', overriddenMetadata: null };
         }
+        case 'skills/list':
+          if (!this.skills) throw new Error('unknown method skills/list');
+          return { data: this.skills.map((s) => ({ ...s, errors: [] })) };
         case 'mcpServerStatus/list':
           return { data: this.mcpStatuses(), nextCursor: null };
         case 'mcpServer/oauth/login': {
