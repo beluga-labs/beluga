@@ -991,6 +991,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (/^\/compact/.test(input.prompt.trim())) return context.compact(input, (ms) => sleep(ms * pace, input.signal));
     // Claude Code's sign-in ran out mid-run (BLG-589): the failed card offers Sign In's choices.
     if (/^sign-in expired$/i.test(input.prompt.trim())) throw new RunFailedError(classifyRun({ result: 'Failed to authenticate: Auth session expired and could not be refreshed', apiError: 'authentication_failed' }));
+    // The connection to Anthropic dropped (BLG-1273): told in several chats, the card offers Continue All.
+    if (/^connection lost$/i.test(input.prompt.trim())) throw new RunFailedError(classifyRun({ error: 'Claude Code process exited with code 1', stderr: ['API Error: Connection error.', 'TypeError: fetch failed', 'cause: ECONNRESET'] }));
     // Your plan's usage limit (BLG-757): the card says when Beluga continues it, two hours from now. Also a child thread's task (its last line).
     if (/(^|\n)usage limit$/i.test(input.prompt.trim())) throw new RunFailedError({ kind: 'usage_limit', resetsAt: Date.now() + 2 * 60 * 60_000, detail: 'You’ve hit your limit' });
     // Updating main (the one thing a main-folder run may change): what real Claude would report.

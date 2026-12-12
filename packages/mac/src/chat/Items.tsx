@@ -42,6 +42,7 @@ import { useMentionWorld } from './Mention.js';
 import type { TaskView } from '@beluga/core/gateway/model.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
+import { continuedWords, stalledChats } from './stalled-chats.js';
 import { EditPrompt } from './EditPrompt.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { PersonButton } from '../network/PersonProfile.js';
@@ -650,11 +651,7 @@ function TurnCard({
           ) : limited && failure?.kind === 'usage_limit' ? (
             <LimitResume channel={item.channel} failure={failure} stoppedAt={item.endTs ?? item.lastAt ?? item.ts} agent={item.agent} onContinue={resume} />
           ) : limited ? (
-            <div className={s.limitActions}>
-              <Button size="small" icon="play" onClick={resume} title={`Send “continue”: ${agentName(item.agent)} picks up where it stopped`}>
-                Continue
-              </Button>
-            </div>
+            <ContinueActions channel={item.channel} agent={item.agent} onContinue={resume} />
           ) : null}
           {working ? <WorkingLine item={working} quiet={Boolean(quietWorking)} /> : null}
         </div>
@@ -733,6 +730,62 @@ function LimitResume({ channel, failure, stoppedAt, agent, onContinue }: { chann
         </Button>
       ) : null}
       {sentinelRun ? null : <SwitchSubscription channel={channel} agent={agent} now={now} onContinue={onContinue} />}
+    </div>
+  );
+}
+
+/**
+ * Under a run that lost its connection, failed on the API or crashed: Continue. When other chats
+ * of yours stopped the same way (an outage stops several at once), Continue All sends “continue”
+ * to each of them, and a toast names the chats it went to.
+ */
+function ContinueActions({ channel, agent, onContinue }: { channel: string; agent: AgentRef | undefined; onContinue: () => void }) {
+  const { client } = useBeluga();
+  // A string, so the card redraws only when the set of stopped chats changes.
+  const key = useApp((st) => stalledChats(st).map((c) => `${c.channel}\t${c.title}`).join('\n'));
+  const others = key
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split('\t') as [string, string])
+    .filter(([ch]) => ch !== channel);
+  const name = agentName(agent);
+  const continueAll = (): void => {
+    onContinue();
+    const sent = others.map(([ch, title]) =>
+      client.api.session.submit(CONTINUE_PROMPT, { channel: ch, urgent: true }).then(
+        () => title,
+        () => undefined,
+      ),
+    );
+    void Promise.all(sent).then((titles) => {
+      const went = ['This chat', ...titles.filter((t): t is string => t !== undefined)];
+      const missed = titles.length + 1 - went.length;
+      toast(client, `${continuedWords(went)}${missed ? ` · ${missed} couldn’t be sent` : ''}`, missed ? 'warn' : 'success');
+    });
+  };
+  if (!others.length) {
+    return (
+      <div className={s.limitActions}>
+        <Button size="small" icon="play" onClick={onContinue} title={`Send “continue”: ${name} picks up where it stopped`}>
+          Continue
+        </Button>
+      </div>
+    );
+  }
+  const names = others.map(([, title]) => title).join(', ');
+  return (
+    <div className={cx(s.limitActions, s.limitResume)}>
+      <Button size="small" icon="play" onClick={continueAll} title={`Send “continue” here and in ${names}`}>
+        Continue All {others.length + 1} Chats
+      </Button>
+      <Button size="small" variant="quiet" onClick={onContinue} title={`Send “continue” here only: ${name} picks up where it stopped`}>
+        Continue This Chat
+      </Button>
+      <Tip label={`Also stopped: ${names}`}>
+        <span className={s.limitResumeText}>
+          {others.length === 1 ? '1 other chat' : `${others.length} other chats`} stopped too
+        </span>
+      </Tip>
     </div>
   );
 }
