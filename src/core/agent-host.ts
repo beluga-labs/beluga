@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
+import { readChatsOnly } from '../agent/ask-run.js';
 import { ALWAYS_ASK_YOU, WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
 import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
@@ -155,7 +156,7 @@ export interface AgentHostDeps {
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
   /** "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told. */
-  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string } | undefined;
+  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly ask?: true } | undefined;
   /** Your own agent asked in a friend's worktree (your "@claude" there): where it runs here, and what it's told about theirs. */
   readonly guestRun?: (channel: string, from: string) => { readonly place: AgentPlace; readonly brief: string } | undefined;
   /** Open a web page on your screen: an MCP sign-in your own run starts (core/mcp-sign-in.ts). */
@@ -445,6 +446,7 @@ export class AgentHost {
       ...(deps.agentRef ? { agentRef: deps.agentRef } : {}),
       ...(deps.terminalDriving ? { terminalDriving: deps.terminalDriving } : {}),
       load: (channel) => void (channel.startsWith('ws:') && deps.workspaces?.ensureLoaded(channel.slice(3))),
+      history: (channel) => (channel.startsWith('ws:') ? deps.workspaces?.savedHistory(channel.slice(3)) : undefined),
       queuedFromChats: (channel) => this.lanes.get(channel)?.waiting.filter((w) => w.body.origin).length ?? 0,
       deliver: (body, steer) => this.deliverFromChat(body, steer),
       send: (body, to) => this.send(body, { to }),
@@ -1727,7 +1729,8 @@ export class AgentHost {
       const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from) : undefined;
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
       // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
-      const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look');
+      // An Ask chat (BLG-63) only reads: it gets no way to send at all.
+      const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look') && !mac?.ask;
       const { settleAfterRun } = this.deps;
       const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends, ...(settleAfterRun ? { settle: () => settleAfterRun(body.channel, { run: body.requestId, turn: turn.id }) } : {}) });
       const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
@@ -1774,7 +1777,9 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats.
       const runPlace = planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
-      const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run({
+      // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
+      const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
+      const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
         ...(board?.tools ? { board: board.tools, ...(checking ? { boardCheckOnly: true } : {}) } : {}),
@@ -1864,7 +1869,7 @@ export class AgentHost {
         ...(yours ? chatVarsOf(this.store.getState().envKeys.worktrees, body.channel) : {}),
         ...(yours && (this.deps.envFor || phone?.env) ? { env: { ...this.deps.envFor?.(body.channel, place?.cwd), ...(phone?.env ?? {}), ...tag } } : worktree || remote ? { env: tag } : {}),
         ...this.compactor.threshold(),
-      }))]);
+      })))]);
       if (controller.signal.aborted) throw new Error('aborted');
       this.emitAgent(body.requestId, from, 'done', final || '(done)', body.channel);
     } catch (err) {

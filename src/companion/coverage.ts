@@ -420,6 +420,8 @@ export const PHONE: Record<Method, Side> = {
   // A copy of your chat for another person's agent: only from the Mac's composer, after Share copy (BLG-152).
   'chats.snapshot': 'mac',
   'assistant.newChat': 'phone',
+  'assistant.ask': 'phone',
+  'assistant.sources': 'mac',
   'assistant.openChat': 'mac',
   'assistant.deleteChat': 'phone',
   // Its scratch folder as the Mac's Scratch tab shows it (the phone has it already, as Your Mac's outputs).

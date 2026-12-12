@@ -441,7 +441,7 @@ test('New Plan with no project known (⌘K) asks which project, and the title fo
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('Meta+K');
-  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByPlaceholder('Find a chat, or go to, do or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   const sheet = page.getByRole('dialog', { name: /^Plan in / });
   const picker = sheet.getByRole('combobox', { name: 'Project' });
@@ -647,7 +647,7 @@ test('a plan for a new project (BLG-37): Beluga makes its folder, and it drafts 
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('Meta+K');
-  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByPlaceholder('Find a chat, or go to, do or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   const sheet = page.getByRole('dialog', { name: /^Plan in / });
   await sheet.getByRole('combobox', { name: 'Project' }).click();
@@ -687,7 +687,7 @@ test('New Plan on a short window: the title and the buttons stay put, only the f
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('Meta+K');
-  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByPlaceholder('Find a chat, or go to, do or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   const sheet = page.getByRole('dialog', { name: /^Plan in / });
   const submit = sheet.getByRole('button', { name: 'Plan with Your Agent' });

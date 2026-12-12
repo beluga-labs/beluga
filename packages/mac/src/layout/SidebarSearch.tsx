@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { snippet } from '@beluga/core/search.js';
+import type { SearchHit } from '@beluga/core/work-store.js';
 import { Icon } from '../components/Icon.js';
 import { IconButton, cx } from '../components/ui.js';
+import { Marked, MarkedPlace } from '../components/Marked.js';
 import { useActions } from '../lib/actions.js';
+import { useAskChats } from '../lib/ask-chats.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { sameDeep } from '../lib/stable.js';
-import { type ChatTarget, FOCUS_SIDEBAR_SEARCH, MESSAGE_SEARCH_DEBOUNCE_MS, type RemoteMatch, type SidebarResult, matchChats, matchRemoteChats, moveSelection, searchesMessages, sidebarResults } from './sidebar-search-model.js';
+import { type ChatTarget, chatHitOf, FOCUS_SIDEBAR_SEARCH, MESSAGE_SEARCH_DEBOUNCE_MS, type RemoteMatch, type SidebarResult, matchChats, matchRemoteChats, moveSelection, searchesMessages, sidebarResults } from './sidebar-search-model.js';
 import { onMachine } from '../machines/pane-model.js';
 import { machineClientOf } from '../machines/pane-clients.js';
 import type { RemoteSource } from '../machines/remote-work.js';
@@ -15,13 +17,14 @@ import s from './SidebarSearch.module.css';
 
 /**
  * The field at the top of the sidebar: finds a conversation by name, branch, PR or project at once,
- * and a message (through the same search as the Search page). While it has a query its results take
+ * then the other chats by what was said in them, ranked (through the same search as the Search page). While it has a query its results take
  * the place of `children`, which stay mounted, so their folds and scroll come back as they were.
  */
 export function SidebarSearch({ children }: { children: React.ReactNode }) {
   const api = useApi();
   const actions = useActions();
   const { ui } = useBeluga();
+  const askChats = useAskChats();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -68,7 +71,10 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
     if (result.type === 'chat') openChat(result.chat.target);
     else if (result.type === 'message') actions.run({ type: 'search_hit', index: result.index });
     else if (result.type === 'remote') actions.run({ type: 'view', view: onMachine(result.match.machine.id, { kind: 'workspace', id: result.match.id, tab: 'chat' }) });
-    else seeAll();
+    else if (result.type === 'ask') {
+      askChats(result.question);
+      clear();
+    } else seeAll();
   };
 
   return (
@@ -82,6 +88,11 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
           placeholder="Search chats and messages"
           aria-label="Search chats and messages"
           title={shortcutKeys('sidebar-search')}
+          // A click opens ⌘K's Find (BLG-61), with what the field has; ⌥⌘F still searches here.
+          onMouseDown={(e) => {
+            e.preventDefault();
+            ui.patch({ palette: true, paletteQuery: query });
+          }}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -109,7 +120,7 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
 function Results({ list, results, selected, looking, open }: { list: React.RefObject<HTMLDivElement | null>; results: readonly SidebarResult[]; selected: number; looking: boolean; open: (result: SidebarResult) => void }) {
   const firstMessage = results.findIndex((r) => r.type === 'message');
   const firstRemoteMessage = results.findIndex((r) => r.type === 'remote' && r.match.hit);
-  const onlyAll = results.length === 1;
+  const onlyAll = results.every((r) => r.type === 'all' || r.type === 'ask');
   return (
     <div ref={list} className={s.results} role="listbox" aria-label="Search results">
       {onlyAll && !looking ? <div className={s.note}>No chats match.</div> : null}
@@ -118,11 +129,20 @@ function Results({ list, results, selected, looking, open }: { list: React.RefOb
           {i === firstMessage || (firstMessage < 0 && i === firstRemoteMessage) ? <div className={s.heading}>Messages</div> : null}
           {r.type === 'all' && looking ? <div className={s.note}>Searching messages…</div> : null}
           <div role="option" aria-selected={i === selected} className={cx(s.result, i === selected && s.resultOn)} onClick={() => open(r)}>
-            {r.type === 'chat' ? <ChatResult label={r.chat.label} detail={r.chat.detail} /> : r.type === 'message' ? <MessageResult result={r} /> : r.type === 'remote' ? <RemoteResult match={r.match} /> : <span className={s.all}>See All in Search</span>}
+            {r.type === 'chat' ? <ChatResult label={r.chat.label} detail={r.chat.archived ? `${r.chat.detail} · archived` : r.chat.detail} /> : r.type === 'message' ? <MessageResult result={r} /> : r.type === 'remote' ? <RemoteResult match={r.match} /> : r.type === 'ask' ? <AskResult question={r.question} /> : <span className={s.all}>See All in Search</span>}
           </div>
         </div>
       ))}
     </div>
+  );
+}
+
+/** The last row: ask about the query in a new Ask chat, answered from your chats. */
+function AskResult({ question }: { question: string }) {
+  return (
+    <span className={s.all}>
+      <Icon name="bulb" size={12} /> Ask about “{question}”
+    </span>
   );
 }
 
@@ -136,33 +156,30 @@ function ChatResult({ label, detail }: { label: string; detail: string }) {
 }
 
 function MessageResult({ result }: { result: Extract<SidebarResult, { type: 'message' }> }) {
-  const { before, match, after } = snippet(result.hit, 80);
-  return (
-    <>
-      <span className={s.detail}>{result.hit.place}</span>
-      <span className={s.excerpt}>
-        {before}
-        <mark>{match}</mark>
-        {after}
-      </span>
-    </>
-  );
+  return <FoundChat hit={result.hit} />;
 }
 
 /** A chat or a message on one of your computers: as this Mac's, with where it is. */
 function RemoteResult({ match }: { match: RemoteMatch }) {
   if (!match.hit) return <ChatResult label={match.label} detail={match.detail} />;
-  const { before, match: found, after } = snippet(match.hit, 80);
+  return <FoundChat hit={match.hit} machine={match.machine.name} />;
+}
+
+/** A chat found by what was said in it: where it is, and its best excerpt with every query word marked. */
+function FoundChat({ hit, machine }: { hit: SearchHit; machine?: string }) {
+  const best = hit.excerpts[0];
   return (
     <>
       <span className={s.detail}>
-        {match.hit.place} · {match.machine.name}
+        <MarkedPlace place={hit.place} title={hit.title} ranges={hit.titleRanges} />
+        {machine ? ` · ${machine}` : ''}
+        {hit.archived ? ' · archived' : ''}
       </span>
-      <span className={s.excerpt}>
-        {before}
-        <mark>{found}</mark>
-        {after}
-      </span>
+      {best ? (
+        <span className={s.excerpt}>
+          <Marked text={best.text} ranges={best.ranges} />
+        </span>
+      ) : null}
     </>
   );
 }
@@ -172,7 +189,7 @@ const REMOTE_SEARCH_MS = 6000;
 const REMOTE_HITS = 10;
 
 /**
- * The query's messages on each of your computers that's there now: asked of each (the same search
+ * The chats each of your computers that's there now finds for the query: asked of each (the same search
  * as this Mac's), the first few of each kept, each opening its worktree there.
  */
 function useRemoteMessages(q: string, sources: readonly RemoteSource[]): readonly RemoteMatch[] {
@@ -192,7 +209,12 @@ function useRemoteMessages(q: string, sources: readonly RemoteSource[]): readonl
           if (st.query !== q) return false;
           // Only what's in a worktree or chat it lists (a demo computer is this daemon: only its own work).
           const ids = new Set(src.snapshot?.projects.flatMap((p) => p.workspaces.map((w) => `ws:${w.id}`)) ?? []);
-          const hits = st.hits.filter((h) => ids.has(h.channel)).slice(0, REMOTE_HITS);
+          // One per chat, in this version's shape: a computer with an older Beluga sends one per message.
+          const seen = new Set<string>();
+          const hits = st.hits
+            .map(chatHitOf)
+            .filter((h) => ids.has(h.channel) && !seen.has(h.channel) && seen.add(h.channel))
+            .slice(0, REMOTE_HITS);
           if (alive) setFound((had) => [...had.filter((m) => m.machine.id !== src.machine.id), ...hits.map((hit) => ({ machine: { id: src.machine.id, name: src.machine.name }, id: hit.channel.slice(3), label: hit.place, detail: src.machine.name, hit }))]);
           return true;
         };

@@ -1038,6 +1038,7 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   // The chat tools act on your own chats (chat links). External agents are refused them.
   list_chats: 'chat_only',
   read_chat: 'chat_only',
+  search_chats: 'chat_only',
   send_to_chat: 'chat_only',
   wait_for_chat: 'chat_only',
   settle_chat: 'chat_only',

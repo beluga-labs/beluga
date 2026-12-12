@@ -79,7 +79,8 @@ export type UiAction =
   | { readonly type: 'templates_menu' }
   | { readonly type: 'trust'; readonly peerId: string; readonly level: TrustLevel }
   | { readonly type: 'trust_later'; readonly peerId: string }
-  | { readonly type: 'search_hit'; readonly index: number }
+  /** `excerpt`: which of the hit's excerpts to jump to (the best one when left out). */
+  | { readonly type: 'search_hit'; readonly index: number; readonly excerpt?: number }
   | { readonly type: 'term_tab'; readonly key: string }
   /** Another shell in the global Terminal tab. */
   | { readonly type: 'term_new' }
