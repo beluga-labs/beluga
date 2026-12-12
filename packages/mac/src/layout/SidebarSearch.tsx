@@ -83,6 +83,11 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
           placeholder="Search chats and messages"
           aria-label="Search chats and messages"
           title={shortcutKeys('sidebar-search')}
+          // A click opens ⌘K's Find (BLG-61), with what the field has; ⌥⌘F still searches here.
+          onMouseDown={(e) => {
+            e.preventDefault();
+            ui.patch({ palette: true, paletteQuery: query });
+          }}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
