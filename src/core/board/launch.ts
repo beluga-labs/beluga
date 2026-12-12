@@ -74,6 +74,8 @@ export function launchBoard(host: BoardHost): () => void {
     selfId: () => session.selfId,
     selfName: () => store.getState().self?.name ?? store.getState().network.self?.name ?? 'You',
     askClaude: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown ?? true),
+    // A started task's run ended or asks (BLG-1258): Beluga's notice, never a message from you.
+    notifyStarter: (prompt, channel, mark) => void session.noticeToOwnClaude(prompt, channel, mark),
     ...(session.draftsTasks ? { draftTask: (text: string, ctx: DraftContext) => session.draftTask(text, ctx) } : {}),
     ...(session.describesProjects ? { describeProject: (dir: string, project: string) => session.describeProject(dir, project) } : {}),
     toast: (text: string) => session.toast(text, 'info'),
@@ -150,8 +152,9 @@ export function launchBoard(host: BoardHost): () => void {
     stopRun: (channel) => void session.host.stopRun(channel),
     // A milestone check you passed past: its run stops, so nothing the plan asks next waits behind it.
     cancel: (requestId) => void session.host.cancelRun(requestId, 'Stopped by Beluga: the milestone was passed without this check'),
-    titlePlan: (goal) => session.titlePlan(goal),
-    // A plan with no project (BLG-37): a new project for it in your code folder (the demo's: its own temporary one).
+    titlePlan: (goal, project) => session.titlePlan(goal, project),
+    takesTools: (runtime) => session.takesTools(runtime),
+    // A new project for a plan's work, when asked for (BLG-37): in your code folder (the demo's: its own temporary one).
     ...(session.workspaces
       ? {
           newProject: async (name: string) => {
@@ -184,7 +187,7 @@ export function launchBoard(host: BoardHost): () => void {
   const standIn = new AutopilotStandIn({
     store,
     selfId: () => session.selfId,
-    ask: ({ prompt, system, plan }) => session.standIn({ prompt, system }, plan ? roleAgent(plan, 'planner') : undefined),
+    ask: ({ prompt, system, plan, channel }) => session.standIn({ prompt, system }, plan ? roleAgent(plan, 'planner') : undefined, { channel }),
     answerQuestion: (qid, answer) => session.questions.answer(qid, answer),
     answerApproval: (id, answer) => void session.answerApproval(answer, id),
     approvePlan: (planId) => void planWork.approve(planId),
@@ -246,8 +249,10 @@ export function launchBoard(host: BoardHost): () => void {
   if (host.demo && !board.list().length) {
     stopSeed = seedDemoBoard(store, work, (ms) => (back = ms), () => void seedDemoPlan(store, planWork, work, (ms) => (back = ms)).catch(() => undefined));
   }
+  const stopScene = host.demo && belugaEnv('DEMO_SCENE') === 'task-run' ? demoTaskRunNotices(session, store, board) : () => undefined;
   return () => {
     stopSeed();
+    stopScene();
     stopTeam();
     sync.useTeam(undefined);
     decisions?.stop();
@@ -265,4 +270,26 @@ export function launchBoard(host: BoardHost): () => void {
     store.dispatch({ type: 'board_off' });
     if (host.demo) rmSync(dir, { recursive: true, force: true });
   };
+}
+
+/**
+ * BELUGA_DEMO_SCENE=task-run (BLG-1258): a chat that started a task hears how its run went, as
+ * Beluga's notices: one saved the old way (as your message) and one as Beluga sends them now.
+ */
+function demoTaskRunNotices(session: Session, store: Store, board: Board, tries = 60): () => void {
+  const chat = store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.name === 'How do deploys work?');
+  const task = board.list().find((i) => i.title === 'Add auth to the payment routes' && i.worktrees.length);
+  if (!chat || !task) {
+    // The demo's projects and tasks arrive a moment after the daemon starts.
+    if (tries <= 0) return () => undefined;
+    let stop = (): void => undefined;
+    const timer = setTimeout(() => (stop = demoTaskRunNotices(session, store, board, tries - 1)), 500);
+    return () => (clearTimeout(timer), stop());
+  }
+  const channel = `ws:${chat.id}`;
+  session.workspaces?.ensureLoaded(chat.id);
+  if (store.getState().log.some((l) => l.channel === channel && (l.id === 'demo-old-notice' || (l.type === 'system' && l.taskRun)))) return () => undefined;
+  store.dispatch({ type: 'chat', id: 'demo-old-notice', from: session.selfId, text: `${task.key} ended with an error`, ts: Date.now() - 60_000, byAgent: false, channel });
+  session.noticeToOwnClaude(`[Beluga: an automatic notice about a task this chat started.] ${task.key} finished its run.`, channel, { key: task.key, worktree: task.worktrees[0]!, outcome: 'done' });
+  return () => undefined;
 }

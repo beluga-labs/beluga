@@ -759,7 +759,7 @@ export class CompanionHost {
     let channel: string;
     if ('project' in a.target) {
       const title = chatTitleFrom(a.text, 'From my phone');
-      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title]);
+      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title, null, { titleFrom: a.text }]);
       if (typeof id !== 'string') throw new Error('Couldn’t start a chat in that project');
       channel = `ws:${id}`;
     } else {

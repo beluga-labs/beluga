@@ -1,4 +1,5 @@
 import type { AppState } from '@beluga/core/store.js';
+import { familyHolds } from '@beluga/core/threads/family.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import type { Project, Workspace } from '@beluga/workspaces/types.js';
@@ -133,7 +134,8 @@ export function cleanups(state: AppState, rows: readonly ProjectRow[], now: numb
   for (const pr of rows) {
     for (const r of pr.rows) {
       const st = r.ws.status;
-      if (!r.archivable || !st || st.changed > 0) continue;
+      // A thread of it at work, or one that needs you: its archive would stop it.
+      if (!r.archivable || !st || st.changed > 0 || familyHolds(state, r.ws.id)) continue;
       const reason: CleanupReason | undefined = state.prs[r.ws.id]?.state === 'MERGED' ? 'merged' : st.ahead === 0 && now - r.lastActive > DAY ? 'nothing_new' : now - r.lastActive > IDLE_AFTER ? 'idle' : undefined;
       if (reason) out.push({ key: r.ws.id, reason, project: pr.project, slot: pr.slot, disk: r.disk ?? 0, ws: r.ws });
     }
@@ -151,8 +153,13 @@ export function formatCost(usd: number): string {
   return usd >= 100 ? `$${Math.round(usd)}` : `$${usd.toFixed(2)}`;
 }
 
-/** "35k tokens"-style compact counts: 950, 35k, 1.2M. */
+/** One decimal under 10 ("2.4B", "2B"), none from 10 up ("12B"). */
+const scaled = (n: number, unit: number, suffix: string): string => `${(n / unit).toFixed(n >= 9.95 * unit ? 0 : 1).replace(/\.0$/, '')}${suffix}`;
+
+/** "35k tokens"-style compact counts: 950, 35k, 1.2M, 2.4B, 1.1T. */
 export function compact(n: number): string {
+  if (n >= 999_500_000_000) return scaled(n, 1_000_000_000_000, 'T');
+  if (n >= 999_500_000) return scaled(n, 1_000_000_000, 'B');
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   if (n >= 10_000) return `${Math.round(n / 1000)}k`;
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;

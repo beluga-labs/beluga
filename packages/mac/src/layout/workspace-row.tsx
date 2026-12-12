@@ -3,6 +3,7 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
 import { type SharedWithPerson, sharedWithWords, worktreeSharedWith } from '@beluga/ui/worktree-share.js';
 import { notOnPr, notOnPrLabel } from '@beluga/core/branch-state.js';
+import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { cx } from '../components/ui.js';
@@ -26,12 +27,10 @@ import { makingAs } from '../chat/CopyField.js';
 import { isInstant } from '@beluga/shared/worktree-copy.js';
 import { copyLinkItems } from './worktree-link.js';
 import { outsideLocation } from './outside-model.js';
-import { useChatSelection } from './chat-selection-view.js';
+import { pickable, useChatSelection } from './chat-selection-view.js';
+import { clickHow } from './chat-selection.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 import { HarnessMark } from '../threads/HarnessMark.js';
-import { FamilyEnd, FamilyMark } from '../threads/FamilyRow.js';
-import { threadFamilyRow } from '../threads/threads-model.js';
-import { useNow } from '../chat/Items.js';
 import { useWorkspaceColor } from './row-color-view.js';
 import s from './Sidebar.module.css';
 import o from './other-worktrees.module.css';
@@ -92,15 +91,15 @@ const ARCHIVING: Record<NonNullable<AppState['archiving'][string]>, string> = {
   removing: 'Archiving: removing the folder',
 };
 
-/** A row's sub-agents and child threads, folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
+/** A row's sub-agents, folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
 export interface WorkspaceFold {
   readonly open: boolean;
   readonly count: number;
   readonly running: number;
-  /** What it holds, for the arrow's name: "sub-agents", "threads". */
-  readonly noun: string;
   /** "2 sub-agents · 1 running". */
   readonly summary: string;
+  /** The threads that have a row under it while it's open: opening one selects that row, not this one. */
+  readonly shows?: readonly string[];
   readonly toggle: () => void;
 }
 
@@ -108,16 +107,19 @@ export interface WorkspaceFold {
  * A chat or worktree in the sidebar. What it waits on sits at the row's right edge: a hand
  * when it needs you (the row faintly tinted), a count and a bold name when Claude finished or
  * someone wrote while you were elsewhere, Claude's pulse while it works; otherwise its git state.
+ * Its threads have no row of their own elsewhere: what they need shows here, and it's the selected row while
+ * you're in one, unless that thread's row is open under it.
  * `extras`: what a list of conversations (the categories, Unread) adds to it; it stays this row.
  */
-export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFamily, extras }: { ws: Workspace; indent: number; fold?: WorkspaceFold; inFamily?: boolean; extras?: RowExtras }) {
+export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extras }: { ws: Workspace; indent: number; fold?: WorkspaceFold; extras?: RowExtras }) {
   const actions = useActions();
   const { client } = useBeluga();
   const row = useWorkspaceRowActions(ws);
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
-  const { selected, st, signal, where, archiving, gap, scheduled } = useApp(
+  const { selected, threads, st, signal, where, archiving, gap, scheduled } = useApp(
     (state) => ({
-      selected: state.view.kind === 'workspace' && state.view.id === ws.id,
+      selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
+      threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
       st: stateOf(state, ws, 0),
       signal: workspaceSignal(state, ws),
       // Made outside Beluga: where it is, quietly after its name (the full path in the tooltip).
@@ -131,15 +133,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
     }),
     sameDeep,
   );
-  // A child thread in its parent's fold: the row a native sub-agent has too (threads/FamilyRow.tsx).
-  const family = useApp((state) => (inFamily && ws.thread ? threadFamilyRow(state, ws) : undefined), sameDeep);
-  const now = useNow(family?.state === 'running');
   // Shared with someone (a friend, or someone from your room): a small green dot on its icon says so.
   const shared = useApp((state) => (ws.kind === 'main' ? [] : worktreeSharedWith(state, ws.id)), sameDeep);
   // A task taking turns in the main folder (BLG-1068) has a branch of its own, like a worktree.
   const icon: IconName = ws.kind === 'chat' && !ws.turn ? 'chat' : ws.kind === 'main' ? 'folder' : 'branch';
   const mark = <HarnessMark ws={ws} />;
-  const kindIcon = family ? <FamilyMark row={family} /> : <SharedIcon icon={icon} people={shared} />;
+  const kindIcon = <SharedIcon icon={icon} people={shared} />;
   // Being made: its page opens here (the core has nothing to open yet), with nothing to do on it until it's there.
   if (ws.pending) {
     return (
@@ -187,7 +186,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
               <button
                 type="button"
                 className={s.agentFold}
-                aria-label={fold.open ? `Fold the ${fold.noun} of ${ws.name}` : `Show the ${fold.noun} of ${ws.name}`}
+                aria-label={fold.open ? `Fold the sub-agents of ${ws.name}` : `Show the sub-agents of ${ws.name}`}
                 title={fold.open ? `Fold away ${fold.summary}` : `Show ${fold.summary}`}
                 onClick={(e) => (e.stopPropagation(), fold.toggle())}
               >
@@ -213,7 +212,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
             {where ? <span className={o.where}>{where.folder}</span> : null}
           </>,
         )}
-        detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${where ? `\n${where.path}` : ''}`}`}
+        detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();
@@ -246,15 +245,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, inFam
                 </span>
               ) : null}
               {extras?.trailing}
-              {family ? (
-                <FamilyEnd row={family} now={now} />
-              ) : (
-                <>
-                  {scheduled ? <ScheduledMark count={scheduled.count} paused={scheduled.paused} /> : null}
-                  <SignalMark signal={signal} fallback={gap ? null : quiet} working={ws.kind === 'worktree' ? 'worktree' : 'claude'} />
-                  {mark}
-                </>
-              )}
+              {scheduled ? <ScheduledMark count={scheduled.count} paused={scheduled.paused} /> : null}
+              <SignalMark signal={signal} fallback={gap ? null : quiet} working={ws.kind === 'worktree' ? 'worktree' : 'claude'} />
+              {mark}
             </>
           )
         }
@@ -275,20 +268,20 @@ function SharedIcon({ icon, people }: { readonly icon: IconName; readonly people
   );
 }
 
-/** What a workspace's row does wherever the sidebar draws it (a project's list, the categories): the same menu, Rename…, Regenerate title and shift-click picking. */
+/** What a workspace's row does wherever the sidebar draws it (a project's list, the categories): the same menu, Rename…, Regenerate title and Shift/Cmd+click picking. */
 export interface WorkspaceRowActions {
-  /** One of the chats picked with shift-click. */
+  /** One of the chats and worktrees picked with Shift+click or Cmd+click. */
   readonly inSelection: boolean;
-  /** For its Row: what the shift-click picking finds it by, and whether it's picked. */
+  /** For its Row: what the picking finds it by, and whether it's picked. */
   readonly props: { readonly 'data-chat-id'?: string; readonly 'data-chat-selected'?: true; readonly 'aria-pressed'?: boolean };
   /** For its Row, picked: drawn with the others picked next to it as one box. */
   readonly className: string | undefined;
-  /** Its right-click menu: the picked chats' when it's one of them. */
+  /** Its right-click menu: the picked rows' shared actions when it's one of them. */
   readonly items: () => readonly ActionItem[];
   /** Its name, or the field that edits it while you rename it. */
   readonly label: (name: ReactNode) => ReactNode;
-  /** A click on its row: true when shift-click picking took it, so it doesn't open. */
-  readonly pick: (event: { readonly shiftKey: boolean; preventDefault: () => void }) => boolean;
+  /** A click on its row: true when Shift+click or Cmd+click picked it, so it doesn't open. */
+  readonly pick: (event: { readonly shiftKey: boolean; readonly metaKey?: boolean; readonly ctrlKey?: boolean; preventDefault: () => void }) => boolean;
   /** The colour you gave it, or its project (unset: plain). */
   readonly color: RowColor | undefined;
 }
@@ -304,8 +297,8 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   const selection = useChatSelection();
   const color = useWorkspaceColor(ws);
   if (!ws) return undefined;
-  const chat = ws.kind === 'chat';
-  const inSelection = chat && Boolean(selection?.ids.includes(ws.id));
+  const canPick = pickable(ws);
+  const inSelection = canPick && Boolean(selection?.ids.includes(ws.id));
   const regenerateTitle = async (): Promise<void> => {
     if (regenerating) return;
     setRegenerating(true);
@@ -321,7 +314,7 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   return {
     inSelection,
     color: color.color,
-    props: chat ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
+    props: canPick ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
     className: inSelection ? s.chatSelected : undefined,
     items: () => (inSelection && selection ? selection.items() : workspaceItems(client.store.getState(), ws, actions.run, client, () => setRenaming(true), { run: () => void regenerateTitle(), pending: regenerating }, color.item)),
     label: (name) =>
@@ -338,7 +331,7 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
         name
       ),
     pick: (event) => {
-      if (!chat || !selection?.click(ws.id, event.shiftKey)) return false;
+      if (!canPick || !selection?.click(ws.id, clickHow(event))) return false;
       event.preventDefault();
       return true;
     },

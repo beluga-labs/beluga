@@ -1,6 +1,7 @@
 import type { DomainState } from '../store.js';
 import { planOf } from '../plans/owner.js';
 import { sentinelOfChannel } from '../sentinel/model.js';
+import { rowHolders } from '../threads/holder.js';
 
 /**
  * Each chat's category for one person: Active (the UI says Inbox), Working, Snoozed (the UI says
@@ -12,7 +13,7 @@ import { sentinelOfChannel } from '../sentinel/model.js';
 export type ChatCategory = 'active' | 'working' | 'snoozed' | 'settled';
 export type SettleWhy = 'you' | 'pr_merged' | 'merged_here' | 'idle';
 
-/** One chat's record, by channel: `ws:<id>` for own and shared chats, `plan:<id>` for a plan's row. */
+/** One chat's record, by channel: `ws:<id>` for own and shared chats (its threads' too), `plan:<id>` for a plan's row. */
 export interface ChatTriage {
   readonly settled?: { readonly at: number; readonly why: SettleWhy; readonly pr?: number };
   /** `seen`: the approval and question ids open when you snoozed; those don't end the snooze. */
@@ -64,14 +65,14 @@ export type TriageEvent =
   | { readonly kind: 'merged_here' }
   | { readonly kind: 'system' };
 
-export type TriageSource = Pick<DomainState, 'projects' | 'shared' | 'plans' | 'board' | 'sentinel'>;
+export type TriageSource = Pick<DomainState, 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'>;
 
 export const SETTLE_WORKING_MESSAGE = 'This chat is working. Settle it when its turn ends, or remind yourself later now.';
 
 const NO_RECORD: ChatTriage = {};
 
 /**
- * Which record speaks for a conversation: its own, or its plan's row. None for what has no category:
+ * Which record speaks for a conversation: its own, its plan's row, or for a thread the chat whose row stands for it. None for what has no category:
  * the room, Your Mac, friends' chats, a sentinel's chats, archived worktrees, a project's main folder
  * and a worktree made outside Beluga that nobody talked in (a Claude Code sub-agent's left-over).
  */
@@ -82,7 +83,8 @@ export function triageKey(state: TriageSource, channel: string): string | undefi
   const plan = planOf(state, id);
   if (plan) return `plan:${plan.id}`;
   const own = state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
-  if (own) return own.archived || own.kind === 'main' || own.external ? undefined : channel;
+  if (own?.archived || own?.kind === 'main' || own?.external) return undefined;
+  if (own) return `ws:${rowHolders(state).get(id) ?? id}`;
   return state.shared.some((w) => w.id === id) ? channel : undefined;
 }
 
@@ -94,6 +96,9 @@ export function categoryOf(record: ChatTriage | undefined, facts: TriageFacts): 
   if (facts.working) return 'working';
   return 'active';
 }
+
+/** When a chat came to the Inbox, or last had news there (`saidAt`: the last line of its log): what the Inbox sorts on (shared/inbox-order.ts). */
+export const inboxAt = (record: ChatTriage | undefined, saidAt: number): number => Math.max(record?.backAt ?? 0, record?.lastAt ?? 0, saidAt);
 
 /**
  * Whether the chat needs you. What was open when you snoozed stays quiet, and a failed run counts

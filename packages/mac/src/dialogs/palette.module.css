@@ -186,7 +186,7 @@
   padding: 10px 12px;
   color: var(--text-3);
 }
-/* Nothing found: Claude can read the chats that come close (Ask). */
+/* Nothing found: your agent can read the chats that come close (Ask). */
 .none {
   display: flex;
   flex-direction: column;

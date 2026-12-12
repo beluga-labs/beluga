@@ -513,7 +513,7 @@ describe('workMenuSpec', () => {
     const passing = reduce(base(), { type: 'pr', id: 'w1', pr: pr() });
     expect(ids(spec(passing, { kind: 'pr', id: 'w1' }))).toEqual(['pr-open', 'pr-update', 'pr-refresh', 'pr-edit-prompt', 'close']);
     const merged = reduce(base(), { type: 'pr', id: 'w1', pr: pr({ state: 'MERGED', checks: 'failing' }) });
-    expect(ids(spec(merged, { kind: 'pr', id: 'w1' }))).toEqual(['pr-open', 'pr-fix', 'pr-refresh', 'pr-edit-prompt', 'close']);
+    expect(ids(spec(merged, { kind: 'pr', id: 'w1' }))).toEqual(['pr-open', 'pr-refresh', 'pr-edit-prompt', 'close']);
   });
 
   it('pr: unknown workspace is undefined; branchless falls back', () => {

@@ -1,5 +1,5 @@
 import type { ToolSuite } from '../tool-kit.js';
-import type { AgentBackend, AgentRunInput, RoomBridge } from '../types.js';
+import type { AgentBackend, AgentRunInput, CallFor, RoomBridge } from '../types.js';
 
 /**
  * The seam between Beluga and whatever agent does the work (Claude Code today; Codex, a local
@@ -130,7 +130,30 @@ export interface RuntimeOptions {
    * there isn't reported missing (#442). Never for a friend's run, never logged or shown.
    */
   readonly ownEnv?: (cwd: string) => Readonly<Record<string, string>>;
+  /**
+   * Another subscription of yours (runtime/subscribed.ts): the variables that run the provider's CLI
+   * on that sign-in, over everything else's, its folder made ready at each call. Unset: its own sign-in here.
+   */
+  readonly signInEnv?: SignInEnv;
+  /** Whether the provider has other subscriptions too, so a conversation may come from one of them. */
+  readonly severalSignIns?: () => boolean;
+  /** The room's conversation (a run with no place), shared by the backends of every subscription. */
+  readonly roomSession?: { id?: string };
+  /** With other subscriptions: the models this one's account has, as a run read them, and the one that run is on. */
+  readonly onModels?: (models: RuntimeStatus['models'], run: ModelRun) => void;
 }
+
+/** Which model a run is on, told with its account's list. */
+export interface ModelRun {
+  readonly channel?: string;
+  /** As picked; unset: none of its own was (a Claude alias is none of Codex's). */
+  readonly picked?: string;
+  readonly model: string;
+  /** The ids the account has. */
+  readonly ids: readonly string[];
+}
+
+export type SignInEnv = () => Readonly<Record<string, string>>;
 
 /**
  * A one-shot side call (BLG-441): name a worktree, draft a task, answer room chat, fix a setup.
@@ -156,6 +179,11 @@ export interface CompletionRequest {
   /** At most this many turns (default 1). */
   readonly maxTurns?: number;
   readonly signal?: AbortSignal;
+  /** What it is made for: it runs on that one's subscription (runtime/subscribed.ts). */
+  readonly for?: CallFor;
+  /** The subscription it runs on (RuntimeOptions.signInEnv). */
+  readonly signInEnv?: SignInEnv;
+  readonly severalSignIns?: () => boolean;
 }
 
 /** Why a side call has no answer: it ran out of turns, failed, or ended saying nothing. */
@@ -186,7 +214,7 @@ export interface AgentRuntime {
   /** A side call (agent/side-calls.ts): its answer's text, or a CompletionError. */
   readonly complete: Complete;
   /** Whether it's installed and signed in here, and its models (the picker greys it out until it is). */
-  status?(): Promise<RuntimeStatus>;
+  status?(signInEnv?: SignInEnv): Promise<RuntimeStatus>;
 }
 
 /** Why an external agent below Full trust can't run on a runtime that neither gates each step nor has a sandbox. */
@@ -199,6 +227,9 @@ export type RunSafety =
   /** It can't: the run needs a sandbox, and refuses what only per-tool gating made safe. */
   | { readonly kind: 'sandbox'; readonly refuse?: string };
 
+/** Why an Ask chat does not run on an agent that Beluga can't check at each step. */
+export const ASK_NEEDS_GATING = "This agent can't check each step, so it can't answer an Ask chat: what other people wrote in your chats could make it run a command. Switch this chat to Claude and ask again.";
+
 /**
  * The safety rule as code: no per-tool gating ⇒ sandbox required (its secrets, .env files
  * included, kept out by the sandbox, not by asking). A guest can't run at all without gating; a
@@ -207,9 +238,12 @@ export type RunSafety =
  * agent's run below Full trust (asOwner, scope 'folder') holds to its folders only by gating or that
  * sandbox: on any other runtime it reads your home and secrets unasked, so it's refused.
  */
-export function safetyFor(caps: RuntimeCapabilities, input?: Pick<AgentRunInput, 'vetTool' | 'guest' | 'asOwner'> & Partial<Pick<AgentRunInput, 'scope'>>): RunSafety {
+export function safetyFor(caps: RuntimeCapabilities, input?: Pick<AgentRunInput, 'vetTool' | 'guest' | 'asOwner'> & Partial<Pick<AgentRunInput, 'scope' | 'askChats'>>): RunSafety {
   if (caps.canGateEveryTool) return { kind: 'gated' };
-  const refuse = input?.vetTool && !input.asOwner && !caps.hasSandbox
+  // An Ask chat (BLG-63) reads what other people wrote: only per-tool gating keeps it from running a command that text asks for.
+  const refuse = input?.askChats
+    ? ASK_NEEDS_GATING
+    : input?.vetTool && !input.asOwner && !caps.hasSandbox
     ? "This agent can't check each step against a friend's limits, so it can't take friends' tasks."
     : input?.guest
       ? "This agent can't check each step, so it can't answer guests."

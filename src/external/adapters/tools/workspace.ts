@@ -3,6 +3,7 @@ import { createMacToolDefs } from '../../../agent/mac-tools.js';
 import { createPhoneToolDefs } from '../../../agent/phone-tools.js';
 import type { MacTools, PhoneTools } from '../../../agent/types.js';
 import { isSecretPath } from '../../../core/shares.js';
+import { withFamily } from '../chat-family.js';
 import { ToolRefusal } from '../../domain/decide.js';
 import { STANDALONE_CHATS, reachesProject, type Grant } from '../../domain/grant.js';
 import type { AgentId, ChatControl } from '../../ports/chat-control.js';
@@ -43,7 +44,14 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     // Standalone chats share one project id: an Always there would cover every one of them, so they ask once.
     const project = found.projectId === STANDALONE_CHATS ? {} : { project: { id: found.projectId, name: untrusted(projectName, NAME_MAX).text } };
     // An agent of yours at work there: each stop gets its own card.
-    return { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    const own: Resolved = { target: `chat:${found.id}`, inScope: has(grant, found.projectId), ...project, ...(busy ? { mustAsk: true } : {}), detail: `${found.kind === 'chat' ? 'Chat' : 'Worktree'} ${untrusted(found.name, NAME_MAX).text}${busy ? ': an agent works there now, and this stops it.' : '.'}` };
+    return merging ? own : withFamily(own, port.family([found.id], wants === 'archived' ? 'restore' : 'archive'), grant);
+  };
+
+  /** A card can wait for minutes, and a chat can start a thread in another project meanwhile. */
+  const stillIn = (now: Resolved): void => {
+    if ('denial' in now) throw new ToolRefusal(now.denial, now.message);
+    if (!now.inScope) throw new ToolRefusal('project_denied', 'This grant does not reach that project.');
   };
 
   const macDefs = createMacToolDefs({} as MacTools); // Only names and schemas: each call makes its own.
@@ -113,7 +121,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const by = agent(grant);
         const pick = pickOf(args);
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
-        if (Object.keys(pick).length) await control.checkPick(pick, port.task(String(args.key))?.runtime);
+        const task = port.task(String(args.key));
+        if (Object.keys(pick).length) await control.checkPick(pick, task?.runtime, { project: task?.projectId });
         const { chatId, message } = await port.startTask(String(args.key), by);
         return { chatId, ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
       },
@@ -127,20 +136,22 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'archive_worktree',
-      description: 'Archive a worktree or a chat: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
+      description: 'Archive a worktree or a chat: its branch, conversation and uncommitted work are kept, and restore_worktree brings it back. The threads that it started are archived and restored with it, and one at work stops. A main folder is never archived. A person is asked, at Full once per project if they choose Always. An agent working there stops.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'open'),
-      run: async (args) => {
+      run: async (args, grant) => {
+        stillIn(worktreeTarget(args.worktree, grant, 'open'));
         if (!(await port.archive(String(args.worktree)))) throw new Error('Beluga could not archive it. It stays as it was.');
         return { archived: true };
       },
     },
     {
       name: 'restore_worktree',
-      description: 'Bring back an archived worktree or chat, with its branch and conversation.',
+      description: 'Bring back an archived worktree or chat, with its branch and conversation, and the threads that were archived with it.',
       inputSchema: { worktree: z.string().max(300).describe('Its id, from list_work.') },
       resolve: (args, grant) => worktreeTarget(args.worktree, grant, 'archived'),
-      run: async (args) => {
+      run: async (args, grant) => {
+        stillIn(worktreeTarget(args.worktree, grant, 'archived'));
         if (!(await port.restore(String(args.worktree)))) throw new Error('Beluga could not restore it.');
         return { restored: true };
       },

@@ -4,13 +4,14 @@ import { runToolSuites } from '../src/agent/run-tools.js';
 import { runInstructions } from '../src/agent/run-instructions.js';
 import { toolName } from '../src/agent/tool-kit.js';
 import type { AgentRunInput, ChatTools } from '../src/agent/types.js';
+import { safetyFor } from '../src/agent/runtime/types.js';
 
 /**
  * BLG-63: an Ask chat's run only reads chats. It has search_chats, read_chat and list_chats, and no
  * tool that edits, runs a command or sends. Its other tools and briefs are dropped from its input.
  */
 
-const chatTools: ChatTools = { list: () => '', read: () => '', search: () => '', send: async () => '', wait: async () => '', chain: () => ({}) as never };
+const chatTools: ChatTools = { list: () => '', read: () => '', search: () => '', send: async () => '', wait: async () => '', settle: () => '', chain: () => ({}) as never };
 const nothing = () => undefined;
 
 function fullInput(): AgentRunInput {
@@ -69,6 +70,12 @@ describe('readChatsOnly', () => {
     expect(input.writingBrief).toBe('plain words');
     expect(input.macBrief).toBe(askBrief());
     expect((input.place as { autoEdit: boolean }).autoEdit).toBe(false);
+  });
+
+  it('runs only on an agent that Beluga gates at each step: others could run a command a chat put in its mind', () => {
+    const asked = readChatsOnly(fullInput());
+    expect(safetyFor({ canGateEveryTool: true, hasSandbox: false } as never, asked)).toEqual({ kind: 'gated' });
+    for (const hasSandbox of [true, false]) expect(safetyFor({ canGateEveryTool: false, hasSandbox } as never, asked)).toMatchObject({ kind: 'sandbox', refuse: expect.stringMatching(/Ask/) });
   });
 
   it('its gate lets the chat reads through and refuses edits, commands, sends and other tools', () => {

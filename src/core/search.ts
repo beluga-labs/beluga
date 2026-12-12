@@ -1,7 +1,7 @@
 import type { LogItem } from './store.js';
 import { agentLabel } from '../shared/agent-label.js';
 import type { SearchHit, SearchRange } from './work-store.js';
-import { bm25Term, idf, oneEditApart, stem, tokens } from '../shared/text-search.js';
+import { bm25Term, findsInside, idf, oneEditApart, stem, tokens } from '../shared/text-search.js';
 
 export interface SearchSource {
   readonly channel: string;
@@ -52,6 +52,8 @@ const RECENCY_HALF_LIFE = 30 * 86_400_000;
 const PREFIX_WEIGHT = 0.8;
 /** A word one letter off counts less still: it may be a different word. */
 const TYPO_WEIGHT = 0.6;
+/** A query word inside a longer word ("auth" in "OAuth", a Chinese word in a sentence) counts least: it is often part of another word. */
+const INSIDE_WEIGHT = 0.4;
 /** Words shorter than this never match by prefix, and query words shorter than TYPO_MIN never match by typo. */
 const PREFIX_MIN = 4;
 const TYPO_MIN = 5;
@@ -80,7 +82,7 @@ export function rankChats(query: string, sources: readonly SearchSource[], now: 
     }
     return w;
   };
-  const chats = sources.map((source) => scanChat(source, terms.length, weightsOf));
+  const chats = sources.map((source) => scanChat(source, terms, weightsOf));
   const idfs = terms.map((_, t) => idf(chats.filter((c) => c.tf[t]! > 0 || c.titleBest[t]! > 0).length, chats.length));
   const average = chats.reduce((sum, c) => sum + c.length, 0) / Math.max(chats.length, 1);
   return chats
@@ -144,11 +146,12 @@ function termWeight(word: string, term: Term): number {
   if (s === term.stem || word === term.raw) return 1;
   if (Math.min(s.length, term.stem.length) >= PREFIX_MIN && (s.startsWith(term.stem) || term.stem.startsWith(s))) return PREFIX_WEIGHT;
   if (term.raw.length >= TYPO_MIN && s.length >= PREFIX_MIN && (oneEditApart(s, term.stem) || oneEditApart(word, term.raw))) return TYPO_WEIGHT;
+  if (findsInside(term.raw) && word.includes(term.raw)) return INSIDE_WEIGHT;
   return 0;
 }
 
-function scanChat(source: SearchSource, termCount: number, weightsOf: (word: string) => readonly number[] | null): ScannedChat {
-  const tf = new Array<number>(termCount).fill(0);
+function scanChat(source: SearchSource, terms: readonly Term[], weightsOf: (word: string) => readonly number[] | null): ScannedChat {
+  const tf = new Array<number>(terms.length).fill(0);
   const messages: ScannedMessage[] = [];
   let length = 0;
   let ts = 0;
@@ -159,28 +162,36 @@ function scanChat(source: SearchSource, termCount: number, weightsOf: (word: str
     if (!found) continue;
     const words = tokens(found.text);
     length += words.length;
-    const { ranges, best } = matchWords(words, termCount, weightsOf, tf);
+    const { ranges, best } = matchWords(words, terms, weightsOf, tf);
     if (ranges.length) messages.push({ item, who: found.who, text: found.text, ts: said, ranges, best });
   }
-  const title = matchWords(source.title ? tokens(source.title) : [], termCount, weightsOf);
+  const title = matchWords(source.title ? tokens(source.title) : [], terms, weightsOf);
   return { source, ts, length, tf, titleBest: title.best, titleRanges: title.ranges, messages };
 }
 
 /** Where the query words are among `words`, and each one's best weight; adds the weights to `tf` when given. */
-function matchWords(words: ReturnType<typeof tokens>, termCount: number, weightsOf: (word: string) => readonly number[] | null, tf?: number[]): { ranges: Range[]; best: number[] } {
+function matchWords(words: ReturnType<typeof tokens>, terms: readonly Term[], weightsOf: (word: string) => readonly number[] | null, tf?: number[]): { ranges: Range[]; best: number[] } {
   const ranges: Range[] = [];
-  const best = new Array<number>(termCount).fill(0);
+  const best = new Array<number>(terms.length).fill(0);
   for (const w of words) {
     const weights = weightsOf(w.word);
     if (!weights) continue;
-    ranges.push([w.start, w.end]);
-    for (let t = 0; t < termCount; t++) {
+    ranges.push(rangeOf(w, terms, weights));
+    for (let t = 0; t < terms.length; t++) {
       const x = weights[t]!;
       if (x > best[t]!) best[t] = x;
       if (tf) tf[t]! += x;
     }
   }
   return { ranges, best };
+}
+
+/** The whole word, or only the query word inside it when that is all that matched ("Auth" of "OAuth"). */
+function rangeOf(w: ReturnType<typeof tokens>[number], terms: readonly Term[], weights: readonly number[]): Range {
+  if (Math.max(...weights) !== INSIDE_WEIGHT) return [w.start, w.end];
+  const raw = terms[weights.indexOf(INSIDE_WEIGHT)]!.raw;
+  const at = w.word.indexOf(raw);
+  return [w.start + at, w.start + at + raw.length];
 }
 
 function resultOf(c: ScannedChat, score: number, idfs: readonly number[]): ChatResult {

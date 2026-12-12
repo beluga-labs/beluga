@@ -685,19 +685,19 @@ describe('auto-settle', () => {
     const KEY = 'plan:p';
     const HOME = 'ws:home';
     const body = normalizeBody({ title: 'P', goal: 'g', milestones: [{ id: 'one', title: 'One', tasks: [{ id: 'a', title: 'A', issueId: 'ia' }] }] });
-    const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'p', projectId: 'p1', home: HOME, status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0, ...over });
+    const plan = (over: Partial<Plan> = {}): Plan => ({ id: 'p', defaultProject: 'p1', perRepo: true, home: HOME, status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0, ...over });
     const issue = { id: 'ia', key: 'X-1', number: 1, projectId: 'p1', title: 'A', status: 'in_progress', priority: 'medium', labels: [], blockedBy: [], related: [], rank: 0, brief: {}, revisions: [], worktrees: ['w1'] } as unknown as Issue;
     const planStore = (on = true, over: Partial<Plan> = {}): Store => {
       const base = makeStore(on, [project(ws('w1'), ws('home'))]).getState();
       return new Store({ ...base, board: { ...base.board, issues: [issue] }, plans: { ...base.plans, plans: [plan(over)] } });
     };
     /** Every milestone passed, so the plan is done, and its own PR merged: how it really looks when that PR merges. */
-    const merged = (store: Store, number = 9) => store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', pr: pr(number, 'MERGED') }) });
+    const merged = (store: Store, number = 9) => store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', along: { p1: { pr: pr(number, 'MERGED') } }, shipped: { at: 1, how: 'pr', number } }) });
 
     it('the plan’s own PR merging settles the row with its number', () => {
       const store = planStore();
       start(store);
-      store.dispatch({ type: 'plan_put', plan: plan({ pr: pr(9, 'OPEN') }) });
+      store.dispatch({ type: 'plan_put', plan: plan({ along: { p1: { pr: pr(9, 'OPEN') } } }) });
       expect(store.getState().triage[KEY]?.settled).toBeUndefined();
       merged(store);
       expect(store.getState().triage[KEY]?.settled).toEqual({ at: NOW, why: 'pr_merged', pr: 9 });
@@ -730,7 +730,7 @@ describe('auto-settle', () => {
       merged(store);
       service.unsettle(KEY);
       merged(store);
-      store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', pr: pr(9, 'MERGED'), updatedAt: 1 }) });
+      store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', along: { p1: { pr: pr(9, 'MERGED') } }, shipped: { at: 1, how: 'pr', number: 9 }, updatedAt: 1 }) });
       vi.advanceTimersByTime(2 * 60_000);
       expect(store.getState().triage[KEY]?.settled).toBeUndefined();
     });
@@ -1028,7 +1028,7 @@ describe('auto-settle', () => {
     it('a friend’s chat and a plan’s row are never archived', () => {
       writeFileSync(file, JSON.stringify({ chats: { 'ws:f1': { ...settledLongAgo, shared: true }, 'plan:p': settledLongAgo } }));
       const base = makeStore().getState();
-      const plan = { id: 'p', projectId: 'p1', home: 'ws:w1', status: 'done', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
+      const plan = { id: 'p', defaultProject: 'p1', home: 'ws:w1', status: 'done', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
       serve(new Store({ ...base, shared: [{ id: 'f1' }] as unknown as DomainState['shared'], plans: { ...base.plans, plans: [plan] } }));
       after(1);
       expect(archived).toEqual([]);
@@ -1099,5 +1099,136 @@ describe('auto-settle', () => {
         expect(src).not.toMatch(/^import (?!type)[^'"]*from '[^']*board\//m);
       }
     });
+  });
+});
+
+describe('a settle the agent asks for (settle_chat)', () => {
+  const approval = (id: string, channel = CH) => ({ id, kind: 'tool', title: 'Run it?', detail: '', channel, askedAt: NOW, timeoutMs: HOUR }) as unknown as DomainState['approvals'][number];
+  /** The user asked, and the run called the tool in the middle of its turn. */
+  function asked(store = makeStore()): { store: Store; service: TriageService } {
+    const service = start(store);
+    chat(store, 'me', 'settle this chat');
+    run(store, 'started');
+    vi.advanceTimersByTime(10);
+    service.settleAfterRun(CH, { run: 'r1', turn: 'r1' });
+    return { store, service };
+  }
+  const settled = (store: Store, key = CH) => store.getState().triage[key]?.settled;
+
+  it('tool call, final answer, end of turn, settled: and the answer stays unread', () => {
+    const { store } = asked();
+    expect(category(store)).toBe('working');
+    run(store, 'text');
+    chat(store, 'me', 'All done.', { byAgent: true });
+    expect(settled(store)).toBeUndefined();
+    vi.advanceTimersByTime(10);
+    run(store, 'done');
+    expect(category(store)).toBe('settled');
+    expect(settled(store)).toEqual({ at: Date.now(), why: 'you' });
+    expect(store.getState().unread[CH]).toBeGreaterThan(0);
+    chat(store, 'me', 'A late word', { byAgent: true });
+    expect(category(store)).toBe('settled');
+  });
+
+  it.each(['me', 'bob'])('a message from %s before the end cancels it', (from) => {
+    const { store } = asked();
+    chat(store, from, 'wait, one more thing');
+    run(store, 'done');
+    expect(category(store)).toBe('active');
+  });
+
+  it('a turn that fails or is stopped drops it, also for the turn after', () => {
+    const { store } = asked();
+    run(store, 'error');
+    expect(settled(store)).toBeUndefined();
+    run(store, 'started', 'r2');
+    run(store, 'done', 'r2');
+    expect(category(store)).toBe('active');
+  });
+
+  it('an approval or a question still open at the end drops it; one answered during the turn does not', () => {
+    const { store } = asked();
+    store.dispatch({ type: 'question_add', question: question('q1') });
+    run(store, 'done');
+    expect(category(store)).toBe('active');
+    store.dispatch({ type: 'question_remove', qid: 'q1' });
+    expect(settled(store)).toBeUndefined();
+
+    const other = asked();
+    other.store.dispatch({ type: 'approval_add', approval: approval('a1') });
+    other.store.dispatch({ type: 'approval_remove', id: 'a1' });
+    run(other.store, 'done');
+    expect(category(other.store)).toBe('settled');
+  });
+
+  it('a message that waits for the next turn cancels it: not settled between the turns, nor after', () => {
+    const { store } = asked();
+    store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r2', requester: 'me', event: 'queued', text: 'next', ts: Date.now(), channel: CH });
+    run(store, 'done');
+    expect(settled(store)).toBeUndefined();
+    run(store, 'started', 'r2');
+    run(store, 'done', 'r2');
+    expect(category(store)).toBe('active');
+  });
+
+  it('asked in a turn of its own inside an open run: that turn’s end waits for the run, and its failure drops it', () => {
+    const open = (): { store: Store; service: TriageService } => {
+      const store = makeStore();
+      const service = start(store);
+      run(store, 'started', 'r1');
+      run(store, 'started', 'r2');
+      service.settleAfterRun(CH, { run: 'r1', turn: 'r2' });
+      return { store, service };
+    };
+    const ok = open().store;
+    run(ok, 'done', 'r2');
+    expect(settled(ok)).toBeUndefined();
+    run(ok, 'done', 'r1');
+    expect(category(ok)).toBe('settled');
+
+    const bad = open().store;
+    run(bad, 'error', 'r2');
+    run(bad, 'done', 'r1');
+    expect(category(bad)).toBe('active');
+  });
+
+  it('Remind Me Later, or the categories going off, cancels it', () => {
+    const later = asked();
+    later.service.snooze(CH, NOW + HOUR);
+    run(later.store, 'done');
+    expect(category(later.store)).toBe('snoozed');
+
+    const off = asked();
+    off.store.dispatch({ type: 'prefs', prefs: { chatCategories: false } });
+    off.store.dispatch({ type: 'prefs', prefs: { chatCategories: true } });
+    run(off.store, 'done');
+    expect(settled(off.store)).toBeUndefined();
+  });
+
+  it('a restart drops it', () => {
+    const { store, service } = asked();
+    service.stop();
+    start(store);
+    run(store, 'done');
+    expect(category(store)).toBe('active');
+  });
+
+  it('says why it can’t: categories off, no category, another run, something open or at work', () => {
+    const ids = { run: 'r1', turn: 'r1' };
+    const off = start(makeStore(false));
+    expect(() => off.settleAfterRun(CH, ids)).toThrow(/categories are off/i);
+
+    const store = makeStore(true, [project(ws('w1'), ws('m', { kind: 'main' }))]);
+    const service = start(store);
+    expect(() => service.settleAfterRun('ws:m', ids)).toThrow(/no category/);
+    expect(() => service.settleAfterRun(CH, ids)).toThrow(/ended/);
+    run(store, 'started');
+    store.dispatch({ type: 'approval_add', approval: approval('a1') });
+    expect(() => service.settleAfterRun(CH, ids)).toThrow(/approval or an answer/);
+    store.dispatch({ type: 'approval_remove', id: 'a1' });
+    store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r2', requester: 'me', event: 'queued', text: 'next', ts: Date.now(), channel: CH });
+    expect(() => service.settleAfterRun(CH, ids)).toThrow(/waits|works/);
+    run(store, 'done');
+    expect(settled(store)).toBeUndefined();
   });
 });
