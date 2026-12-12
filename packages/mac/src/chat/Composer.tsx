@@ -91,6 +91,12 @@ const draftKeyOf = (view: View): string => (view.kind === 'draft' ? `new-chat:${
 
 /** What you left unsent in each chat and on each new chat or new worktree page (kept while the app runs, like the network's chats). */
 const drafts = new Map<string, string>();
+/**
+ * Where you were typing when a box went while you wrote in it, by its key. The same chat's box can
+ * be drawn again under you (a worktree's "Making…" page gives way to its conversation): the new box
+ * takes your caret on, instead of starting at the first character.
+ */
+const carets = new Map<string, { readonly start: number; readonly end: number }>();
 /** The branch and name picked on each project's new worktree page, kept with its words. */
 const worktreeChoices = new Map<string, WorktreeChoice>();
 /**
@@ -491,6 +497,21 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const focus = (): void => ref.current?.focus();
     document.addEventListener('beluga:focus-composer', focus);
     return () => document.removeEventListener('beluga:focus-composer', focus);
+  }, []);
+  // A box drawn again while you typed in it (a PR's worktree made under you) keeps your caret and focus.
+  const keyNow = useRef(boxKey);
+  keyNow.current = boxKey;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const was = carets.get(keyNow.current);
+    carets.delete(keyNow.current);
+    if (el && was && was.end <= el.value.length) {
+      el.focus();
+      el.setSelectionRange(was.start, was.end);
+    }
+    return () => {
+      if (el && document.activeElement === el) carets.set(keyNow.current, { start: el.selectionStart, end: el.selectionEnd });
+    };
   }, []);
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
