@@ -32,6 +32,7 @@
       "supportsTablet": false,
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Beluga writes down what you say on this phone, so you can ask your Mac by voice. Nothing you say leaves the phone.",
+        "NSLocalNetworkUsageDescription": "Beluga connects straight to your Mac when it is on the same network as this phone, also through this phone's Personal Hotspot.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }

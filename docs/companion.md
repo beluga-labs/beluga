@@ -427,6 +427,7 @@ which one worked (`src/companion/dial.ts`):
 |---|---|---|
 | hyperdht | LAN address first when both share a public IP, then hole-punching | `lan` or `direct` |
 | Relay | A WebSocket to the Mac's Cloudflare quick tunnel, Noise inside | `relay` |
+| LAN (1.64) | A TCP socket to each private address the Mac's record names, Noise inside | `lan` |
 
 - **Raced, not queued.** The way that worked last time on this network (kept per local subnet,
   `link-hints` in the app's storage) starts at once; the other starts 1.5 s later, or as soon as the
@@ -449,6 +450,18 @@ which one worked (`src/companion/dial.ts`):
   Every tunnel's public URL is checked each minute and right after a wake (the clock jumped); two
   misses while Cloudflare itself answers kill it, and a fresh one (a new name, a new record) opens
   30 s later. Offline isn't counted. Rooms' fallback relays come back the same way.
+- **The LAN way (1.64).** hyperdht tries the Mac's LAN address only when both share a public IP.
+  On an iPhone's Personal Hotspot they don't: the phone uses cellular itself, the Mac sits behind
+  the phone's tether NAT, and the carrier often gives tethered traffic another public IP. The
+  hole-punch then fails, though the two are one hop apart. So the Mac also listens on a TCP port on
+  every interface (`RelayServer.listenLan`), and its DHT record names its private IPv4 addresses
+  with that port (`RelayRecord.lan`). The addresses are checked every 5 s, and the record is put
+  again when they change (the Mac changes networks often). The phone reads the record and dials
+  each address at once, beside hyperdht. A socket starts with the 32-byte key it dials, then runs
+  the relay's Noise handshake (the same keys pinned, the same firewall). An old Mac names no
+  addresses, so an old pair dials as before; a hello never names the `lan` way, since an older Mac
+  refuses a way it doesn't know. iOS asks for Local Network access the first time
+  (`NSLocalNetworkUsageDescription`). Off in the demo.
 - **On the phone**, Bare has no WebSocket, so the worklet asks the app's (React Native's, with the
   OS's TLS) through its IPC and passes ciphertext both ways in base64.
 - **Only while needed.** The relay server and its tunnel run only while a phone is paired or a
