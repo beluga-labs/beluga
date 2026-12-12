@@ -1,6 +1,6 @@
 import type { LogItem } from './store.js';
 import { agentLabel } from '../shared/agent-label.js';
-import type { SearchHit } from './work-store.js';
+import type { SearchHit, SearchRange } from './work-store.js';
 import { bm25Term, idf, oneEditApart, stem, tokens } from '../shared/text-search.js';
 
 export interface SearchSource {
@@ -14,7 +14,7 @@ export interface SearchSource {
 }
 
 /** Where a word is in a text: [start, end). */
-export type Range = readonly [number, number];
+export type Range = SearchRange;
 
 /** A message of a chat that matches, and where. */
 export interface ChatMatch {
@@ -24,36 +24,13 @@ export interface ChatMatch {
   readonly ranges: readonly Range[];
 }
 
-/** A short piece of a matching message to show, with its matched words. */
-export interface ChatExcerpt {
-  readonly id?: string;
-  readonly ts: number;
-  readonly who: string;
-  /** Whitespace collapsed, cut around the matches with "…". */
-  readonly text: string;
-  /** Every matched word, in `text`. */
-  readonly ranges: readonly Range[];
-}
-
-/** One chat found for a query. */
-export interface ChatResult {
-  readonly channel: string;
-  readonly place: string;
-  readonly title?: string;
-  readonly archived?: boolean;
-  /** The chat's newest message. */
-  readonly ts: number;
+/** One chat found for a query: what the screens show, its score and every match. */
+export interface ChatResult extends SearchHit {
   readonly score: number;
-  /** How many messages match. */
-  readonly count: number;
-  readonly titleRanges: readonly Range[];
-  /** The best matching messages, best first. */
-  readonly excerpts: readonly ChatExcerpt[];
   /** Every matching message, in chat order. */
   readonly matches: readonly ChatMatch[];
 }
 
-const MAX_HITS = 200;
 /** The most chats one search returns. */
 const MAX_CHATS = 100;
 /** Excerpts shown per chat. */
@@ -260,39 +237,3 @@ function excerptOf(text: string, ranges: readonly Range[]): { text: string; rang
 /** A shared chat's earlier message arrived later than it was said: the chat draws it at `said.ts`. */
 const shownTs = (item: LogItem): number => (item.type === 'system' && item.said?.ts) || item.ts;
 const idOf = (item: LogItem): { id?: string } => (item.id ? { id: item.id } : {});
-
-/**
- * Find messages in every conversation. All words must appear (any order, any case);
- * newest first. Each hit remembers where its first word was found, for highlighting.
- */
-export function searchConversations(query: string, sources: readonly SearchSource[]): SearchHit[] {
-  const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
-  if (!words.length) return [];
-  const hits: SearchHit[] = [];
-  for (const source of sources) {
-    for (const item of source.items) {
-      const found = textOf(item);
-      if (!found) continue;
-      const lower = found.text.toLowerCase();
-      if (!words.every((w) => lower.includes(w) || found.who.toLowerCase().includes(w))) continue;
-      const at = Math.max(0, lower.indexOf(words[0]!));
-      const ts = shownTs(item);
-      hits.push({ channel: source.channel, place: source.place, who: found.who, text: found.text, at, ts, ...(item.id ? { id: item.id } : {}), ...(source.archived ? { archived: true } : {}) });
-    }
-  }
-  return hits.sort((a, b) => b.ts - a.ts).slice(0, MAX_HITS);
-}
-
-/** A one-line excerpt around the match: "…the auth middleware rejects…" */
-export function snippet(hit: Pick<SearchHit, 'text' | 'at'>, width: number): { before: string; match: string; after: string } {
-  const flat = hit.text.replace(/\s+/g, ' ');
-  // Positions shift when whitespace collapses; find the match again in the flat text.
-  const original = hit.text.slice(hit.at).split(/\s+/)[0] ?? '';
-  const at = Math.max(0, flat.toLowerCase().indexOf(original.toLowerCase()));
-  const lead = Math.max(0, Math.floor(width / 3));
-  const start = Math.max(0, at - lead);
-  const shown = flat.slice(start, start + Math.max(10, width));
-  const rel = at - start;
-  const end = Math.min(shown.length, rel + original.length);
-  return { before: (start > 0 ? '…' : '') + shown.slice(0, rel), match: shown.slice(rel, end), after: shown.slice(end) + (start + shown.length < flat.length ? '…' : '') };
-}
