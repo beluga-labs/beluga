@@ -71,6 +71,8 @@ const ALWAYS_OK = new Set([
   ...['phone_status', 'phone_screenshot', 'phone_screen', 'phone_apps', 'phone_info', 'phone_pull', 'phone_notifications', 'phone_macro_list'].map((n) => `mcp__beluga_phone__${n}`),
   // Your MCP servers: only your own runs have these. A sign-in only opens its page in your browser: you finish it there.
   ...['mcp_servers', 'mcp_sign_in'].map((n) => `mcp__beluga_mcp__${n}`),
+  // A preview checked before it's shown: it builds and draws what the agent would show anyway, inside the previews' fence.
+  'mcp__beluga_preview__check_preview',
 ]);
 
 /** The board tools that only look. */

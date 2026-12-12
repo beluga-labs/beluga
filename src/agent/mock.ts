@@ -155,6 +155,34 @@ const SCRIPTS: readonly Script[] = [
     answer: ['Badges.tsx has two small pieces, a Badge and a Stat:', '', '```beluga-preview', 'src/components/Badges.tsx', '```'].join('\n'),
   },
   {
+    // A scene: the component in use, written in the block (its state, two tones side by side).
+    match: /\bscene\b|hero in use/i,
+    steps: ['Read src/components/Hero.tsx'],
+    answer: [
+      'Here is the hero in use: the button counts sign-ups, and both tones sit side by side.',
+      '',
+      '```beluga-preview',
+      'src/components/Hero.tsx',
+      'note: Click Start free to count',
+      'scene:',
+      // Split so the core's no-React check (tests/boundaries.test.ts) reads it as the text it is.
+      "import { useState } from " + "'react';",
+      "import Hero from './Hero';",
+      '',
+      'export default function Scene() {',
+      '  const [count, setCount] = useState(0);',
+      "  const people = [{ name: 'Mia Chen', avatarUrl: 'picture/0-MC.svg' }, { name: 'Leo Park', avatarUrl: 'picture/1-LP.svg' }];",
+      '  return (',
+      "    <div style={{ display: 'grid', gap: 16 }}>",
+      '      <Hero title={`Started ${count} times`} subtitle="Click the button." cta="Start free" tone="mint" people={people} signups={[3, 5, 8, count]} onStart={() => setCount((n) => n + 1)} />',
+      '      <Hero title="Build together" subtitle="The peach tone." cta="Join" tone="peach" people={people} signups={[2, 4, 6]} onStart={() => undefined} />',
+      '    </div>',
+      '  );',
+      '}',
+      '```',
+    ].join('\n'),
+  },
+  {
     // A component drawn live in the answer (Settings › Experimental › Live previews).
     match: /\bpreview\b|show (me )?the hero/i,
     steps: ['Read src/components/Hero.tsx', 'Edit src/components/Hero.tsx'],

@@ -53,6 +53,18 @@ import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { fromMachine } from './client-context.js';
 import { buildPreviewAppend } from '../agent/preview-prompt.js';
+import type { PreviewTools } from '../agent/types.js';
+import type { DrawRequest } from '../preview/check.js';
+
+/** A run's preview check, in `root` (the worktree): the previews and the check load the first time it's used. */
+function previewToolsFor(root: string, pictures: string | undefined, draw: ((frame: DrawRequest) => Promise<unknown>) | undefined): PreviewTools {
+  return {
+    check: async (block) => {
+      const [{ checkPreview }, { previews }] = await Promise.all([import('../preview/check.js'), import('../preview/manager.js')]);
+      return checkPreview(block, { open: (spec) => previews().open(root, spec), ...(draw ? { draw } : {}), ...(pictures ? { pictures } : {}) });
+    },
+  };
+}
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
@@ -128,6 +140,8 @@ export interface AgentHostDeps {
   readonly guestRun?: (channel: string, from: string) => { readonly place: AgentPlace; readonly brief: string } | undefined;
   /** Open a web page on your screen: an MCP sign-in your own run starts (core/mcp-sign-in.ts). */
   readonly openPage?: (url: string) => Promise<void>;
+  /** Draw a live preview off screen in the Mac window: your own runs check a preview before they show it (preview/check.ts). */
+  readonly drawPreview?: (frame: import('../preview/check.js').DrawRequest) => Promise<unknown>;
   /** The notes of calls you were in (core/calls, BLG-715), as tools for your own runs. */
   readonly callNotes?: () => import('../agent/types.js').CallNotesTools | undefined;
   /** Your phone (core/phone, BLG-150), your own runs: tools to act on it, saving screenshots in `scratchDir`. `env` lets Bash use adb/scrcpy (BLG-174). */
@@ -1671,6 +1685,8 @@ export class AgentHost {
       const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       const previewBrief = from === this.selfId && place && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
+      // And check one before they show it: built here, drawn off screen in the Mac window (preview/check.ts, loaded when used).
+      const previewTools = previewBrief && place ? previewToolsFor(place.cwd, scratch ? path.join(place.cwd, scratch, 'previews') : undefined, this.deps.drawPreview) : undefined;
       // A plan's home conversation (a main folder's chat, often): the plan's tools.
       const plans = from !== this.selfId || place?.syncMain ? undefined : this.deps.plans?.(body.channel, from, () => ({ ...chain }));
       // A plan's home (its head Claude), not a chat that can only open one (chatPlans' plan_open): that chat stays as it is.
@@ -1750,6 +1766,7 @@ export class AgentHost {
         ...(mcpTools ? { mcpTools } : {}),
         ...(chats ? { chatTools: chats } : {}),
         ...(previewBrief ? { previewBrief } : {}),
+        ...(previewTools ? { previewTools } : {}),
         ...this.writingOf(),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).

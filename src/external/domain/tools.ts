@@ -1019,6 +1019,8 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   continue_in_worktree: 'chat_only',
   end_dialogue: 'chat_only',
   show: 'chat_only',
+  // A live preview checked before the chat shows it (preview/check.ts): it draws in this Mac's window, for this Mac's chat.
+  check_preview: 'chat_only',
   show_block: 'chat_only',
   task_define: 'chat_only',
   // Starting a task from your own agent's conversation: an external agent starts one through board.start, under its grant.
