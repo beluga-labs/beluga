@@ -47,7 +47,8 @@ wrap: src/test/Providers.tsx
   draws `Tooltip`, not `TooltipContent`), else the first.
 - `props:` are the ones that matter; the rest are filled in from the component's types.
 - `css:` bundles a stylesheet; `wrap:` names a wrapper other than the project's own (below);
-  `size: phone|tablet|desktop` sets the width it's drawn at.
+  `size: phone|tablet|desktop` sets the width it's drawn at; `show: picture` shows its checked
+  picture first (below).
 - `scene:` ends the keys. What follows is a small React module whose default export is drawn in
   the component's place, its imports resolved from the file's folder: the component in use, with
   state, with the parts it's made of (a Tooltip with its Trigger and Content), several states side
@@ -68,6 +69,31 @@ export default function Scene() {
 }
 ```
 ````
+
+## Picture or live, and how often
+
+A block shows a component as a **picture** (`show: picture`: its checked drawing, at once, nothing
+built, with **Try It Live**) or **live** (clickable, props beside it). The agent shows one when UI
+it built or changed has a look that matters, or when you ask to see some, at most two an answer,
+never for a copy edit or an invisible change. Its look is the point (a card, a layout, a page, an
+empty state): a picture. Using it is the point (a form, a menu, tabs, a toggle): live. The check
+counts what in it can be used and says which (`src/preview/check.ts`). A screenshot is only for
+what a preview can't draw (a native app, a running app's state). Try It Live is the question "do
+you want the interactive version?", asked by the block itself; unsure, the agent shows the
+picture and says so in a few words.
+
+Measured on this Mac's projects: a live preview takes about one to two seconds to build and draw
+(more for a big app's first Tailwind build); a picture is there at once; a screenshot from a
+browser needs the app running and signed in, and often can't show a page that needs data.
+
+**How it sits** (`preview-model.ts` `fitOf`, with Width on Auto): a small part (under 60% of the
+chat's width and 280 points tall) is centred at its own size; a page (a route's page or layout, a
+`…Page`, `…Screen`, `…View`) or a layout wider than the chat is drawn at a desktop's width
+(1280) and shown smaller; the rest fills the chat's width. Taller than 560 points, the bottom fades
+out with **Show All** (920, then it scrolls inside). A picture is shown at its own size and the
+screen's density (it was taken at it, so it's sharp), centred, no wider than the chat. The frame
+reports its natural width, its overflow and what can be used in it (`size`), and centres a small
+part when the chat asks (`layout`).
 
 ## Checked before it's shown
 

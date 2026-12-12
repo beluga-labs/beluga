@@ -670,25 +670,29 @@ button.title {
   position: relative;
   display: flex;
   align-items: flex-start;
-  justify-content: flex-start;
+  justify-content: center;
   box-sizing: border-box;
   width: 100%;
   min-height: 64px;
   overflow: hidden;
   cursor: pointer;
-  background: var(--bg-raised, var(--bg));
+  /* The live stage's own canvas, so a picture and its live drawing look the same. */
+  background:
+    linear-gradient(45deg, color-mix(in srgb, var(--text) 2.5%, transparent) 25%, transparent 25%) 0 0 / 16px 16px,
+    linear-gradient(-45deg, color-mix(in srgb, var(--text) 2.5%, transparent) 25%, transparent 25%) 0 0 / 16px 16px,
+    #ffffff;
 }
 .pausedStage:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* At its own size (taken at twice it, so sharp), never wider than the chat; a page's is shown smaller. */
 .pausedPicture {
   display: block;
-  width: 100%;
+  max-width: 100%;
   height: auto;
-  object-fit: cover;
-  object-position: top left;
-  opacity: 0.92;
+  margin: 0 auto;
+  opacity: 0.94;
   transition: opacity var(--dur) var(--ease-out);
 }
 .pausedStage:hover .pausedPicture {
@@ -705,6 +709,30 @@ button.title {
   align-self: center;
   margin: 0 auto;
   padding: 20px 12px;
-  color: var(--text-3);
+  /* The stage is a white canvas in either theme. */
+  color: #8a84a3;
   font-size: 12px;
+}
+
+/* Taller than the chat shows: the bottom fades into the stage's canvas, with one way to see it all. */
+.cutFade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 64px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 10px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff 78%);
+  pointer-events: none;
+}
+.stageDark .cutFade {
+  background: linear-gradient(to bottom, rgba(30, 28, 38, 0), #1e1c26 78%);
+}
+.cutButton {
+  pointer-events: auto;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--hairline), 0 1px 2px rgba(0, 0, 0, 0.06);
 }

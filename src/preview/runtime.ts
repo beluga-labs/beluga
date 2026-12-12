@@ -11,8 +11,8 @@ import { SERVER_RUNTIME_JS } from './server-components.js';
  * Messages, all `{ beluga: … }`, only to and from the page that framed it:
  * - in:  { beluga: 'props', props, variants?: { name, values }, gallery?: [{ name, label, props }] }
  *        { beluga: 'canvas', dark } · { beluga: 'pin', states: ['hover', …] } · { beluga: 'audit' }
- *        { beluga: 'highlight', id } · { beluga: 'snapshot' }
- * - out: { beluga: 'ready' } · { beluga: 'size', height } · { beluga: 'event', name, detail }
+ *        { beluga: 'highlight', id } · { beluga: 'snapshot' } · { beluga: 'layout', center }
+ * - out: { beluga: 'ready' } · { beluga: 'size', height, width, scrollWidth, controls } · { beluga: 'event', name, detail }
  *        { beluga: 'drawn' } · { beluga: 'error', message, stack } · { beluga: 'rebuilt', v }
  *        { beluga: 'stale', problem } · { beluga: 'lost' } · { beluga: 'audit', issues }
  *        { beluga: 'snapshot', png } (or { beluga: 'snapshot', failed })
@@ -30,6 +30,9 @@ html:root > body { display: block !important; }
 body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: #2e2a3d; }
 :root[data-beluga-canvas='dark'] body { color: #ece9f6; }
 #stage { box-sizing: border-box; padding: 20px; min-height: 0; display: flow-root; }
+/* A small part (a badge, a button, a card): centred, at its own size (the chat asks, use-preview.ts). */
+#stage[data-center] { display: flex; justify-content: center; align-items: center; padding: 28px 20px; }
+#stage[data-center] > #root { width: max-content; max-width: 100%; }
 #stage[data-variants] { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 #stage[data-gallery] { display: flex; flex-direction: column; gap: 22px; }
 .beluga-cell { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
@@ -252,7 +255,7 @@ ${SERVER_RUNTIME_JS}
   }
 
   // How tall: the stage, and anything open over it (a menu or dialog put at the page's end, or fixed).
-  var lastHeight = -1;
+  var lastHeight = '';
   function measure() {
     var h = stage.getBoundingClientRect().bottom;
     var kids = document.body.children;
@@ -268,11 +271,22 @@ ${SERVER_RUNTIME_JS}
       if (f.height > 0) h = Math.max(h, f.bottom + 16);
     }
     h = Math.ceil(h);
-    if (h !== lastHeight) {
-      lastHeight = h;
-      post({ beluga: 'size', height: h });
+    // Its natural width (as wide as its content wants, measured in place and put back before any
+    // paint), how wide the page is when something overflows, and how many things you can use in it.
+    var root = document.getElementById('root');
+    var was = root.style.width;
+    root.style.width = 'max-content';
+    var natural = Math.ceil(root.getBoundingClientRect().width);
+    root.style.width = was;
+    var scroll = document.documentElement.scrollWidth;
+    var controls = stage.querySelectorAll(CONTROLS).length;
+    var sizeKey = h + ':' + natural + ':' + scroll + ':' + controls;
+    if (sizeKey !== lastHeight) {
+      lastHeight = sizeKey;
+      post({ beluga: 'size', height: h, width: natural, scrollWidth: scroll, controls: controls });
     }
   }
+  var CONTROLS = 'button,a[href],input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="tab"],[role="switch"],[role="checkbox"],[role="radio"],[role="slider"],[role="menuitem"],[role="combobox"],[contenteditable="true"],[draggable="true"]';
   var pending = 0;
   function measureSoon() {
     if (pending) return;
@@ -311,6 +325,10 @@ ${SERVER_RUNTIME_JS}
       // Tailwind's and most apps' dark switch.
       root.classList.toggle('dark', Boolean(msg.dark));
       root.setAttribute('data-theme', msg.dark ? 'dark' : 'light');
+      measureSoon();
+    } else if (msg.beluga === 'layout') {
+      if (msg.center) stage.setAttribute('data-center', '');
+      else stage.removeAttribute('data-center');
       measureSoon();
     } else if (msg.beluga === 'pin' || msg.beluga === 'audit' || msg.beluga === 'highlight' || msg.beluga === 'snapshot') {
       if (msg.beluga === 'pin' && !(msg.states && msg.states.length) && !window.__belugaTools) return;

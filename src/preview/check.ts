@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open as openFile } from 'node:fs/promises';
 import path from 'node:path';
 import { type PreviewResult, renderProblem } from '../shared/preview/opened.js';
-import { type PreviewRef, parsePreviewRef, previewTitle } from '../shared/preview/ref.js';
+import { DESKTOP, type PreviewRef, pageLike, parsePreviewRef, previewTitle, stillName } from '../shared/preview/ref.js';
 
 /**
  * Your agent checks a preview before it shows one (its `check_preview` tool, BLG-1269): the block
@@ -25,12 +25,16 @@ export interface DrawnFrame {
   readonly events?: readonly string[];
   /** It never said it drew, in time. */
   readonly timedOut?: boolean;
+  /** How many things in it you can use (buttons, fields, tabs…). */
+  readonly controls?: number;
 }
 
 /** What a frame to draw needs: where the preview is, and the props it starts with. */
 export interface DrawRequest {
   readonly url: string;
   readonly props: Readonly<Record<string, unknown>>;
+  /** How wide to draw it (a page: a desktop's; else a chat column's). */
+  readonly width?: number;
 }
 
 export interface CheckDeps {
@@ -47,24 +51,24 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** Drawn this short, it shows nothing (the stage alone is 40: its padding, preview/runtime.ts). */
 const EMPTY_HEIGHT = 44;
 
-/** A picture written into `dir` (never through a link): its path, or nothing. */
-async function savePicture(dir: string, name: string, png: string): Promise<string | undefined> {
+/** A picture written into `dir` as `file` (never through a link): its path, or nothing. */
+async function savePicture(dir: string, file: string, png: string): Promise<string | undefined> {
   if (!png.startsWith(PNG)) return undefined;
   const bytes = Buffer.from(png.slice(PNG.length), 'base64');
   if (!bytes.subarray(0, 8).equals(PNG_MAGIC)) return undefined;
   const there = await lstat(dir).catch(() => undefined);
   if (there && !there.isDirectory()) return undefined;
   if (!there) await mkdir(dir, { recursive: true });
-  const file = path.join(dir, `check-${name.replace(/[^\w.-]+/g, '-').slice(0, 80) || 'preview'}.png`);
-  const was = await lstat(file).catch(() => undefined);
+  const out = path.join(dir, file);
+  const was = await lstat(out).catch(() => undefined);
   if (was && !was.isFile()) return undefined;
-  const handle = await openFile(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
+  const handle = await openFile(out, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
   try {
     await handle.writeFile(bytes);
   } finally {
     await handle.close();
   }
-  return file;
+  return out;
 }
 
 const asFrame = (v: unknown): DrawnFrame | undefined => (v && typeof v === 'object' && typeof (v as DrawnFrame).drawn === 'boolean' ? (v as DrawnFrame) : undefined);
@@ -80,18 +84,28 @@ export async function checkPreview(block: string, deps: CheckDeps): Promise<{ re
   if (opened.kind !== 'component') return { ok: true, text: `${title} is served and will load in the chat. Show the block.` };
   const name = opened.component?.name ?? title;
   if (!deps.draw) return { ok: true, text: `${name} builds. No Beluga window is open to draw it, so whether it draws isn’t known: show the block, or a screenshot if you need to be sure.` };
-  const frame = asFrame(await deps.draw({ url: opened.url, props: opened.props ?? {} }).catch(() => undefined));
+  const page = pageLike(ref.target.kind === 'component' ? ref.target.file : undefined, name);
+  const frame = asFrame(await deps.draw({ url: opened.url, props: opened.props ?? {}, ...(page ? { width: DESKTOP } : {}) }).catch(() => undefined));
   if (!frame) return { ok: true, text: `${name} builds, but no Beluga window could draw it just now, so whether it draws isn’t known.` };
   if (frame.error) {
     const p = renderProblem(name, frame.error.message, frame.error.stack ?? '');
     return { ok: false, text: `It builds but doesn’t draw: ${p.title}. ${p.detail}\n\n${p.forClaude ?? frame.error.message}\n\nFix it (a scene with sample data, or a preview-wrapper), or show a screenshot instead and say why.` };
   }
   if (!frame.drawn) return { ok: false, text: `${name} builds but never drew${frame.timedOut ? ' in time' : ''}: it may wait for data that never comes. Give it data in a scene, or show a screenshot instead.` };
-  const picture = frame.png && deps.pictures ? await savePicture(deps.pictures, name, frame.png).catch(() => undefined) : undefined;
+  // Kept where the chat's picture of this block looks for it (a `show: picture` block, an earlier turn's).
+  const picture = frame.png && deps.pictures ? await savePicture(deps.pictures, stillName(ref.target, ref.scene), frame.png).catch(() => undefined) : undefined;
+  const empty = frame.height !== undefined && frame.height < EMPTY_HEIGHT;
+  const controls = frame.controls ?? 0;
+  const how = ref.show
+    ? `Shown as you said (show: ${ref.show}).`
+    : controls === 0
+      ? 'Nothing in it is to click or type in: show it as a picture (add "show: picture" to the block). It appears at once, and the user can still Try It Live.'
+      : `It has ${controls} thing${controls === 1 ? '' : 's'} to use (buttons, fields, tabs…): show it live if using it is the point; if only its look matters, add "show: picture".`;
   const notes = [
-    frame.height !== undefined && frame.height < EMPTY_HEIGHT ? `It drew nothing visible (height ${frame.height}): with these props it may show nothing. Give it props or a scene that show something.` : `It draws (${frame.height ?? '?'} px tall).`,
+    empty ? `It drew nothing visible (height ${frame.height}): with these props it may show nothing. Give it props or a scene that show something.` : `It draws (${frame.height ?? '?'} px tall).`,
     ...(picture ? [`Its picture: ${picture}. Read it to see that it looks right (styles, data) before you show it.`] : []),
     ...(frame.events?.length ? [`While drawing: ${frame.events.slice(0, 5).join('; ')}.`] : []),
+    ...(empty ? [] : [how]),
     'Show the block as you checked it.',
   ];
   return { ok: !(frame.height !== undefined && frame.height < EMPTY_HEIGHT), text: notes.join('\n') };

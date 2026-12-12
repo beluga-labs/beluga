@@ -123,8 +123,8 @@ test('The ••• menu: a dark canvas, a pinned hover, a phone’s width, the 
   await expect(sidebar(page)).toBeVisible();
   await turnOn(page);
   await openHero(page);
-  // The chat's newest Hero preview (one is asked for when there's none yet).
-  const blocks = page.locator('[data-preview="Hero.tsx"]');
+  // The chat's newest live Hero preview (one is asked for when there's none yet; a picture has no ••• menu).
+  const blocks = page.locator('[data-preview="Hero.tsx"]:has(iframe)');
   if (!(await blocks.count())) {
     await composer(page).fill('Show me the hero preview');
     await composer(page).press('Enter');
@@ -291,7 +291,41 @@ test('A preview from an earlier turn starts paused, as its last picture, and dra
   await page.waitForTimeout(400);
   const box = await paused.boundingBox();
   if (box) await page.screenshot({ path: shot('27-preview-paused.png'), clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
-  await paused.getByRole('button', { name: 'Show Live' }).click();
+  await paused.getByRole('button', { name: 'Show Live', exact: true }).click();
   await expect(paused.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
   await expect(paused).toContainText('Live');
+});
+
+test('A block that starts as a picture shows at once, and Try It Live makes it live', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await turnOn(page);
+  await openHero(page);
+  // Drawn live once (its picture is kept), then asked for as a picture.
+  await composer(page).fill('Show me the hero preview');
+  await composer(page).press('Enter');
+  await expect(page.locator('[data-preview="Hero.tsx"]').last().frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(2500);
+  await composer(page).fill('Show me a hero picture');
+  await composer(page).press('Enter');
+  const pictured = page.locator('[data-preview="Hero.tsx"]').last();
+  await expect(pictured).toContainText('Picture', { timeout: 20_000 });
+  await expect(pictured.locator('iframe')).toHaveCount(0);
+  await expect(pictured.getByRole('img', { name: 'The last drawing of Hero.tsx' })).toBeVisible({ timeout: 10_000 });
+  await pictured.screenshot({ path: shot('28-preview-picture.png') });
+  await pictured.getByRole('button', { name: 'Try It Live', exact: true }).click();
+  await expect(pictured.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 20_000 });
+});
+
+test('A small part sits centred at its own size', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await turnOn(page);
+  await openHero(page);
+  await composer(page).fill('Show the badges');
+  await composer(page).press('Enter');
+  const block = page.locator('[data-preview="Badges.tsx"]').last();
+  const frame = block.frameLocator('iframe[title="Preview of Badges.tsx"]');
+  await expect(frame.locator('#stage[data-center]')).toHaveCount(1, { timeout: 20_000 });
+  await block.screenshot({ path: shot('29-preview-small-centred.png') });
 });

@@ -1,3 +1,5 @@
+import { isSmall } from '../../../../../src/shared/preview/ref.js';
+
 /**
  * The window's `drawPreview` capability (BLG-1269): a preview your agent is about to show, drawn
  * off screen so it can check it first (src/preview/check.ts). The frame is the chat's own (the same
@@ -12,6 +14,8 @@ export interface DrawnFrame {
   readonly error?: { readonly message: string; readonly stack?: string };
   readonly events?: readonly string[];
   readonly timedOut?: boolean;
+  /** How many things in it you can use (buttons, fields, tabs…): none, and a picture says it all. */
+  readonly controls?: number;
 }
 
 /** How long a drawing may take (a first build of a big app's CSS included). */
@@ -20,7 +24,7 @@ const DRAW_MS = 15_000;
 const SETTLE_MS = 700;
 /** How long its picture may take. */
 const SHOT_MS = 6_000;
-/** The width it's drawn at (a chat column). */
+/** The width it's drawn at (a chat column); a page asks for a desktop's. */
 const WIDTH = 760;
 
 /** Only a preview of this computer's own preview server (http://127.0.0.1:port/p/<id>/). */
@@ -37,10 +41,11 @@ export function previewAddress(url: unknown): string | undefined {
 
 /** Draw one preview off screen and say how it went. */
 export function drawPreview(frame: unknown): Promise<DrawnFrame> {
-  const req = (frame ?? {}) as { url?: unknown; props?: unknown };
+  const req = (frame ?? {}) as { url?: unknown; props?: unknown; width?: unknown };
   const url = previewAddress(req.url);
   if (!url) return Promise.reject(new Error('Not a preview of this computer'));
   const props = req.props && typeof req.props === 'object' ? req.props : {};
+  const width = typeof req.width === 'number' && req.width >= 320 && req.width <= 1600 ? Math.round(req.width) : WIDTH;
   return new Promise<DrawnFrame>((resolve) => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
@@ -49,9 +54,11 @@ export function drawPreview(frame: unknown): Promise<DrawnFrame> {
     iframe.tabIndex = -1;
     // Drawn, but where nobody sees it: inside the window (a frame far off screen or hidden outright is
     // throttled, and never measures itself), fully clipped and behind everything.
-    iframe.style.cssText = `position:fixed;left:0;top:0;width:${WIDTH}px;height:600px;border:0;clip-path:inset(0 100% 100% 0);z-index:-1;pointer-events:none;`;
+    iframe.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:600px;border:0;clip-path:inset(0 100% 100% 0);z-index:-1;pointer-events:none;`;
     const events: string[] = [];
     let height: number | undefined;
+    let controls: number | undefined;
+    let centred = false;
     let drawn = false;
     let settled: ReturnType<typeof setTimeout> | undefined;
     let shot: ReturnType<typeof setTimeout> | undefined;
@@ -64,7 +71,7 @@ export function drawPreview(frame: unknown): Promise<DrawnFrame> {
       clearTimeout(shot);
       window.removeEventListener('message', onMessage);
       iframe.remove();
-      resolve({ ...out, ...(height !== undefined ? { height } : {}), ...(events.length ? { events } : {}) });
+      resolve({ ...out, ...(height !== undefined ? { height } : {}), ...(controls !== undefined ? { controls } : {}), ...(events.length ? { events } : {}) });
     };
     const post = (msg: Record<string, unknown>): void => iframe.contentWindow?.postMessage(msg, '*');
     const picture = (): void => {
@@ -73,13 +80,19 @@ export function drawPreview(frame: unknown): Promise<DrawnFrame> {
     };
     const onMessage = (e: MessageEvent): void => {
       if (e.source !== iframe.contentWindow || !e.data || typeof e.data !== 'object') return;
-      const msg = e.data as { beluga?: string; height?: number; message?: string; stack?: string; name?: string; detail?: string; png?: string };
+      const msg = e.data as { beluga?: string; height?: number; controls?: number; message?: string; stack?: string; name?: string; detail?: string; png?: string };
       switch (msg.beluga) {
         case 'ready':
           post({ beluga: 'props', props });
           post({ beluga: 'canvas', dark: false });
           break;
         case 'size':
+          if (typeof msg.controls === 'number') controls = msg.controls;
+          // A small part is pictured as the chat shows it: centred, at its own size.
+          if (!centred && isSmall((msg as { width?: number }).width, msg.height, width)) {
+            centred = true;
+            post({ beluga: 'layout', center: true });
+          }
           if (typeof msg.height === 'number') {
             height = msg.height;
             // The frame grows with it, so what's below the first screen is in the picture too.

@@ -5,7 +5,7 @@ import { useApi, useBeluga } from '../../lib/beluga.js';
 import { forwardedUrl } from '../../machines/forwarded-url.js';
 import { useClock } from '../../lib/window-active.js';
 import { keptKey, readKept, withKept, writeKept } from './kept-props.js';
-import { type FiredEvent, RETRYING, RETRY_MS, addEvent, mergeProps, variantField } from './preview-model.js';
+import { type FiredEvent, type Measured, RETRYING, RETRY_MS, addEvent, mergeProps, variantField } from './preview-model.js';
 import { heightOf, memoryKey, rememberHeight, rememberPicture } from './preview-memory.js';
 
 /**
@@ -37,6 +37,8 @@ export interface UsePreview {
   readonly src: { readonly id: string; readonly url: string } | undefined;
   readonly drawn: boolean;
   readonly height: number | undefined;
+  /** Its size as it last drew (height, natural width, overflow): how it sits in the chat (preview-model.ts fitOf). */
+  readonly measured: Measured;
   readonly problem: PreviewProblem | undefined;
   readonly stale: PreviewProblem | undefined;
   readonly values: Readonly<Record<string, unknown>>;
@@ -59,6 +61,8 @@ export interface UsePreview {
   setGallery(on: boolean): void;
   setCanvas(c: Canvas): void;
   setPinned(states: readonly PinState[]): void;
+  /** A small part drawn centred at its own size (or not). */
+  setCenter(on: boolean): void;
   check(): void;
   closeAudit(): void;
   highlight(id: string): void;
@@ -80,6 +84,8 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
   const [src, setSrc] = useState<{ id: string; url: string }>();
   const [drawn, setDrawn] = useState(false);
   const [height, setHeightNow] = useState<number | undefined>(() => heightOf(memory));
+  const [measured, setMeasured] = useState<Measured>({});
+  const [center, setCenter] = useState(false);
   const setHeight = useCallback((h: number) => {
     rememberHeight(memory, h);
     setHeightNow(h);
@@ -220,16 +226,21 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
   useEffect(() => {
     const onMessage = (e: MessageEvent): void => {
       if (!frame.current || e.source !== frame.current.contentWindow || !e.data || typeof e.data !== 'object') return;
-      const msg = e.data as { beluga?: string; height?: number; name?: string; detail?: string; message?: string; stack?: string; problem?: PreviewProblem; issues?: AuditIssue[]; png?: string; failed?: string };
+      const msg = e.data as { beluga?: string; height?: number; width?: number; scrollWidth?: number; name?: string; detail?: string; message?: string; stack?: string; problem?: PreviewProblem; issues?: AuditIssue[]; png?: string; failed?: string };
       switch (msg.beluga) {
         case 'ready':
           ready.current = true;
           send();
           post({ beluga: 'canvas', dark: canvas === 'dark' });
+          if (center) post({ beluga: 'layout', center: true });
           if (pinned.length) post({ beluga: 'pin', states: pinned });
           break;
         case 'size':
           if (typeof msg.height === 'number') setHeight(msg.height);
+          setMeasured((was) => {
+            const next = { height: msg.height ?? was.height, width: msg.width ?? was.width, scrollWidth: msg.scrollWidth ?? was.scrollWidth };
+            return next.height === was.height && next.width === was.width && next.scrollWidth === was.scrollWidth ? was : next;
+          });
           break;
         case 'drawn':
           setDrawn(true);
@@ -273,12 +284,13 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [send, post, open, ok, title, canvas, pinned]);
+  }, [send, post, open, ok, title, canvas, pinned, center]);
 
   // Every change of props goes straight to the frame.
   useEffect(() => send(), [send]);
   useEffect(() => void post({ beluga: 'canvas', dark: canvas === 'dark' }), [canvas, post]);
   useEffect(() => void post({ beluga: 'pin', states: pinned }), [pinned, post]);
+  useEffect(() => void post({ beluga: 'layout', center }), [center, post]);
 
   /** A picture from the frame, as a PNG data URL. */
   const shoot = useCallback(
@@ -334,6 +346,7 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
     src,
     drawn,
     height,
+    measured,
     problem,
     stale,
     values,
@@ -378,6 +391,7 @@ export function usePreview({ wsId, ref, pick, seen, framed }: { wsId: string; re
     },
     setCanvas,
     setPinned,
+    setCenter,
     check: () => void post({ beluga: 'audit' }),
     closeAudit: () => setAudit(undefined),
     highlight: (id) => void post({ beluga: 'highlight', id }),
