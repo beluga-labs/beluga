@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { t } from '../i18n/index.js';
+import { useNotChatRowShows } from '../layout/ChatFilter.js';
 import { type CcSession, outsideSessions, runningAgents, sessionsIn } from '@beluga/core/claude-code/model.js';
 import { useNow } from '../chat/Items.js';
 import { Icon } from '../components/Icon.js';
@@ -168,8 +169,13 @@ export function ClaudeCodeInspector() {
   );
 }
 
-/** Whether Activity has a row in the sidebar: only while a session runs outside Beluga, or you're looking at it. */
-export const useActivityShown = (): boolean => useApp((st) => st.view.kind === 'claude_code' || outsideSessions(st.claudeCode.sessions).length > 0);
+/** Whether Activity has a row in the sidebar: only while a session runs outside Beluga, or you're looking at it; never while the chat filter is on, unless you're looking at it. */
+export function useActivityShown(): boolean {
+  const here = useApp((st) => st.view.kind === 'claude_code');
+  const live = useApp((st) => outsideSessions(st.claudeCode.sessions).length > 0);
+  // The chat filter on: not a conversation, so it goes (layout/ChatFilter.tsx).
+  return useNotChatRowShows(here) && (here || live);
+}
 
 /** The sidebar's Activity row: how many agents are running outside Beluga right now. */
 export function ActivityRow() {

@@ -49,9 +49,9 @@ export function CategorySections() {
   const activity = useActivityShown();
   const keepRequests = useRequestsWaiting() > 0;
   const view = useApp((st) => st.view.kind);
-  // Not conversations: a filter on leaves them out.
-  const first = requests && !filter.on ? { row: <RequestsNav key="requests" />, keep: keepRequests || view === 'requests' } : undefined;
-  const last = activity && !filter.on ? { row: <ActivityRow key="activity" />, keep: view === 'claude_code' } : undefined;
+  // Not conversations: while the chat filter is on, useRequestsShown and useActivityShown leave them out.
+  const first = requests ? { row: <RequestsNav key="requests" />, keep: keepRequests || view === 'requests' } : undefined;
+  const last = activity ? { row: <ActivityRow key="activity" />, keep: view === 'claude_code' } : undefined;
   return (
     <>
       {CATEGORY_ORDER.map((c) => {

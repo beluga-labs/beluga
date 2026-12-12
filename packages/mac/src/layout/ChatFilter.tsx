@@ -46,6 +46,15 @@ export function useChatFilter(): { readonly filter: ChatFilter; readonly on: boo
   return { filter, on: filterCount(filter) > 0 };
 }
 
+/**
+ * Whether a row that is no conversation (Activity, Requests) shows: never while a filter is on, as no
+ * filter's options match it, unless you are on its page (as the chat you're in always shows). One rule
+ * for wherever the sidebar draws them: under the places, or in the categories.
+ */
+export function useNotChatRowShows(here: boolean): boolean {
+  return !useChatFilter().on || here;
+}
+
 /** Which rows show: every one while the filter is off. Only what the lists need, drawn again when that changes (KLD-48). */
 export function useFilterView(): { readonly on: boolean; readonly shows: (channel: string) => boolean; readonly hasProject: (id: string) => boolean; readonly none: boolean } {
   const { filter, on } = useChatFilter();

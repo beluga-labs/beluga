@@ -4,13 +4,20 @@ import { t } from '../i18n/index.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { Row } from '../layout/sidebar-parts.js';
+import { useNotChatRowShows } from '../layout/ChatFilter.js';
 import { waitingForYou } from './RequestsView.js';
 
 /**
  * Whether Requests has a row in the sidebar. Calm: none until there's a request at all (or you're
- * looking at them); then it stays, so what you sent (and your rules) is a click away.
+ * looking at them); then it stays, so what you sent (and your rules) is a click away. Never while the
+ * chat filter is on, unless you're looking at them.
  */
-export const useRequestsShown = (): boolean => useApp((st) => st.gateway.enabled && (st.gateway.tasks.length > 0 || st.view.kind === 'requests'));
+export function useRequestsShown(): boolean {
+  const here = useApp((st) => st.gateway.enabled && st.view.kind === 'requests');
+  const any = useApp((st) => st.gateway.enabled && st.gateway.tasks.length > 0);
+  // The chat filter on: not a conversation, so it goes (layout/ChatFilter.tsx).
+  return useNotChatRowShows(here) && (here || any);
+}
 
 /** How many requests wait for you. */
 export const useRequestsWaiting = (): number => useApp((st) => waitingForYou(st.gateway.tasks));
