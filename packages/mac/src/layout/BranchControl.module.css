@@ -113,8 +113,11 @@
   top: 6px;
   bottom: 6px;
   left: 1px;
-  width: 1px;
-  background: color-mix(in srgb, var(--on-accent) 35%, transparent);
+  /* A touch bolder than a hairline, its sides fading and its ends rounded so it reads soft. */
+  --divider: color-mix(in srgb, var(--on-accent) 38%, transparent);
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--on-accent) 14%, transparent), var(--divider) 35%, var(--divider) 65%, color-mix(in srgb, var(--on-accent) 14%, transparent));
 }
 /* A tone is the button's own accent, so its every state (hover, pressed, its edge) takes it. Set as the
    background alone, a pressed ▾ fell back to the accent blue: its Mac menu opens on the press, so the
