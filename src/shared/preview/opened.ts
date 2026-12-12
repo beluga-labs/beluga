@@ -72,12 +72,14 @@ export const problem = (kind: ProblemKind, title: string, detail: string, forCla
  * contexts named in "could not find … context".
  */
 const PROVIDERS: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => string]> = [
-  [/\bmust be used (?:with)?in(?:side)? (?:an? |the )?<?([A-Z][\w.]*)>?/, (m) => m[1]!],
+  [/\bmust be used (?:with)?in(?:side)? (?:an? |the )?[<`'"]?([A-Z][\w.]*)[>`'"]?/, (m) => m[1]!],
   [/\buseNavigate\(\) may be used only in the context of a <Router>|\buse\w+\(\) may be used only in the context of a <(\w+)>/, (m) => m[1] ?? 'Router'],
   [/could not find react-redux context value/i, () => 'a Redux Provider'],
   [/No QueryClient set, use QueryClientProvider/i, () => 'QueryClientProvider'],
   [/could not find (?:the )?["'`]?([A-Z][\w.]*)["'`]? context/i, (m) => m[1]!],
   [/\b([A-Z][\w]*(?:Provider|Context))\b(?: is)? (?:missing|not found)/, (m) => m[1]!],
+  // "useProject outside ProjectProvider", "used outside of <ThemeProvider>", "called without a StoreProvider".
+  [/\b(?:outside|without)(?: of)?(?: (?:an?|the))? <?([A-Z]\w*(?:Provider|Context|Root))>?/, (m) => m[1]!],
 ];
 
 /** The provider a failure says the component needs, if it says one. */

@@ -254,6 +254,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       send: (body, o) => session.send(body, o),
       agent: () => session.backend,
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
+      ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
       agentRef: (channel) => (channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef,
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.

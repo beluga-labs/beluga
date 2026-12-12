@@ -1,3 +1,5 @@
+import { SERVER_RUNTIME_JS } from './server-components.js';
+
 /**
  * What runs inside a preview's frame besides the component (served by preview/server.ts): it
  * draws the component with the props the chat sends (React inside the project's wrapper and
@@ -113,6 +115,8 @@ export const RUNTIME_JS = String.raw`(function () {
     return out;
   }
 
+${SERVER_RUNTIME_JS}
+
   function pickComponent(mod, pick) {
     if (pick && pick !== 'default' && mod[pick]) return mod[pick];
     if (mod.default) return mod.default;
@@ -186,16 +190,15 @@ export const RUNTIME_JS = String.raw`(function () {
     var tree;
     if (list) {
       tree = React.createElement(React.Fragment, null, list.map(function (c, i) {
-        var C = pickComponent(api.Mod, c.pick || api.pick);
+        var C = server(pickComponent(api.Mod, c.pick || api.pick));
         return React.createElement('div', { className: 'beluga-cell', key: i },
           React.createElement('span', { className: 'beluga-tag' }, c.label),
           C ? wrapped(React, api, React.createElement(C, asElements(React, c.props, c.pick || api.pick)), c.props) : null);
       }));
     } else {
-      var Component = pickComponent(api.Mod, api.pick);
+      // An async component (a Next page or layout) is drawn as it waits (server-components.ts).
+      var Component = server(pickComponent(api.Mod, api.pick));
       if (!Component) return fail(new Error('No component to draw'));
-      // An async component (a Next page or layout) is a server component: said at once, never half drawn.
-      if (Component.constructor && Component.constructor.name === 'AsyncFunction') return fail(new Error(String(Component.name || 'It') + ' is an async Client Component'));
       tree = wrapped(React, api, React.createElement(Component, asElements(React, props, api.pick)), props);
     }
     if (!state.root) state.root = api.ReactDOM.createRoot(document.getElementById('root'));
@@ -348,6 +351,8 @@ export const RUNTIME_JS = String.raw`(function () {
     // Sample values made real (a callback that reports when it fires, a date): for the app's own
     // providers, which take samples too (providers.ts ownProvidersFor).
     revive: revive,
+    // An async component made drawable (the project's JSX runtime asks, server-components.ts).
+    server: server,
     // What a framework stand-in did (a link followed, a router push): shown like a callback.
     note: function (what, detail) { post({ beluga: 'event', name: what, detail: detail ? JSON.stringify(String(detail)) : '' }); }
   };

@@ -69,6 +69,19 @@ export default function Scene() {
 ```
 ````
 
+## Checked before it's shown
+
+Your agent checks each block before it writes it (`mcp__beluga_preview__check_preview`,
+`src/agent/preview-tools.ts`, only with the experiment on, in your own runs): Beluga builds it
+(`src/preview/check.ts`), then asks the Mac window to draw it off screen (its `drawPreview`
+capability, `packages/mac/src/components/preview/draw-check.ts`: the chat's own frame, clipped
+out of sight, taken away after; only a preview of this computer's own preview server, and never
+asked by one of your other computers). The agent hears whether it drew, how tall, why not (in the
+words the chat would show, with the details), and where its picture is
+(`.beluga/scratch/previews/check-<name>.png`), which it reads to see it looks right. It shows the
+block once it drew; else it fixes it and checks again, or shows a screenshot as before and says
+why. With no window open, the check says it builds and that the rest isn't known.
+
 ## Props from types, without a model
 
 `src/shared/preview/props.ts` reads the component file itself: a small parser of declarations
@@ -149,9 +162,9 @@ milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `provi
   when this Mac has it). Server modules a shared file imports (`next/headers`, `next/cache`,
   `next/server`, `server-only`) are quiet stand-ins.
 - **Public env values**: `process.env.NEXT_PUBLIC_*`, `import.meta.env.VITE_*` and their kin
-  (`EXPO_PUBLIC_`, `PUBLIC_`, `REACT_APP_`) in the project's own files are placeholders by name (an
-  address, a key, a word), so a client made from them (Supabase's) is made; it reaches nothing,
-  since the frame connects nowhere. No `.env` file is ever read.
+  (`EXPO_PUBLIC_`, `PUBLIC_`, `REACT_APP_`), and every other `process.env` name, in the project's
+  own files are placeholders by name (an address, a key, a word), so a client made from them is
+  made; it reaches nothing, since the frame connects nowhere. No `.env` file is ever read.
 - **Vite** (`vite.ts`): `import.meta.env` is a production build's (`MODE`, `DEV`, `PROD`,
   `BASE_URL`; never values from `.env` files), `import.meta.glob` finds its files in the worktree
   (eager or not, `import:` and `query:`), `?url` is a data URL, `?raw` and `?inline` text, and
@@ -181,10 +194,24 @@ milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `provi
   that uses it. A file in a build step's output (`dist/`, `build/`, `out/`, `generated/`) that
   hasn't been made yet is an empty module, and a picture or font a stylesheet names that isn't
   there is left out, so the component draws anyway.
-- **Server code**: a component that reaches a database driver or the like (`pg`, Prisma,
-  `ioredis`, a native `.node` addon), a Next server component through a shared module, says so
-  ("SetupGuide reaches server code (pg)"); an async component (a Next page or layout) says it's
-  a server component. Your agent is told to show either with a scene. A component that waits
+- **Whole pages, server components** (`server-components.ts`): a Next page or layout, and any
+  async component inside it at any depth, draws. The project's own files get a JSX runtime that
+  hands an async component to the frame, which draws it with React's `use()` inside the preview's
+  Suspense (its answer kept per props, so it's asked once).
+- **Server data, mocked** (`server-mock.ts`): the clients apps load data with (`pg`, `postgres`,
+  Drizzle, Prisma, Supabase, Neon, Redis, Mongo, ClickHouse, Stripe, mail, AWS and Google SDKs,
+  OpenAI and Anthropic, bcrypt, jsonwebtoken) are one stand-in each: every name, call and chain is
+  accepted, and awaiting one answers as that client would (Supabase's `{ data, error }` and a
+  signed-in user, Prisma's records and counts, Drizzle's and pg's rows) with sample records filled
+  by field name (`email`, `created_at`, `owner.name`, a list of `comments`). A client made or
+  connected isn't an answer (awaiting it gives it back, as a real one). A package with a native
+  addon (a `.node` file, or a napi-rs loader) is mocked the same way, and so is a Node built-in
+  with no stand-in of its own (`net`, `http`, `zlib`). Every `process.env` name in the project's
+  own files is a placeholder (never read), and Node's `Buffer` is there for code that names it, as
+  Next gives it. WebAssembly may run (`wasm-unsafe-eval`). An app may still choose its own
+  "nothing set up yet" state from its config: that's what it would draw without a database.
+- **Server code** that still can't run says so ("SetupGuide reaches server code (pg)"), and your
+  agent is told to show it with a scene. A component that waits
   (`lazy`, `use()`, a suspending query) draws inside `Suspense`; `process` has the parts packages
   call in a browser (`cwd`, `nextTick`, `platform`), and `fs` finds nothing (never a crash). An
   async component is known before it's drawn.

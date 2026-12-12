@@ -103,7 +103,7 @@ function sampleString(name: string, i: number, inList = false): string {
   if (has(name, /\b(colou?r|bg|background|tint|accent|fill|stroke)\b/)) return PASTELS[i % PASTELS.length]!;
   if (has(name, /\b(date|day|at|time|created|updated|due|deadline)\b/)) return new Date(BASE_DAY - i * 86_400_000).toISOString().slice(0, 10);
   if (has(name, /\b(phone|tel)\b/)) return '+1 415 555 0134';
-  if (has(name, /\b(time ?zone|tz|zone)\b/)) return 'Europe/Istanbul';
+  if (has(name, /\b(time ?zone|tz|zone)\b/)) return 'UTC';
   if (has(name, /\b(locale|lang|language)\b/)) return 'en';
   if (has(name, /\b(price|amount|cost|total)\b/)) return `$${[24, 12, 48][i % 3]}`;
   if (has(name, /\b(status|state)\b/)) return ['active', 'pending', 'done'][i % 3]!;

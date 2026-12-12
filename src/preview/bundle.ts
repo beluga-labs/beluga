@@ -9,6 +9,8 @@ import { nextPlugin } from './next.js';
 import { VITE_DEFINE, vitePlugin } from './vite.js';
 import { type AutoProvider, packageOfInput, providersFor, providersPlugin } from './providers.js';
 import { previewMayRead } from './project.js';
+import { serverMockPlugin } from './server-mock.js';
+import { serverComponentsPlugin } from './server-components.js';
 import { ownProvidersFor } from './own-providers.js';
 import { appDirOf } from './app.js';
 import { svelteKitPlugin } from './sveltekit.js';
@@ -197,6 +199,20 @@ export function softAssetsPlugin(): Plugin {
   };
 }
 
+/**
+ * Node's Buffer as a global, as Next's own browser builds give it when code names it: the buffer
+ * package when installed, else preview's small one (react-native.ts). Only builds that name it get it.
+ */
+export function globalsPlugin(): Plugin {
+  return {
+    name: 'beluga-globals',
+    setup(build) {
+      build.onResolve({ filter: /^beluga-node-globals$/ }, (args) => ({ path: 'beluga-node-globals', namespace: 'beluga-globals', pluginData: { resolveDir: args.resolveDir } }));
+      build.onLoad({ filter: /.*/, namespace: 'beluga-globals' }, (args) => ({ contents: `export { Buffer } from 'buffer';`, loader: 'js', resolveDir: (args.pluginData as { resolveDir?: string } | undefined)?.resolveDir ?? process.cwd() }));
+    },
+  };
+}
+
 /** A scene's module, from the message: served from memory, its imports resolved from its folder. */
 export function scenePlugin(scene: { readonly path: string; readonly contents: string } | undefined): Plugin {
   return {
@@ -235,6 +251,8 @@ export async function makeBundler(root: string, file: string, rel: string, entry
   const virtual = new Map(entry.shell ? [[shellPath, entry.shell.contents]] : []);
   // The library providers it needs, known once a build shows which packages it uses.
   let auto: readonly AutoProvider[] = [];
+  // Packages with a native addon (.node): server code, mocked once a build finds one (server-mock.ts).
+  const natives = new Set<string>();
   // The context as it's made: a dispose during its making waits for it, so none is left behind.
   let ctx: Promise<BuildContext<{ write: false; metafile: true }>> | undefined;
   let disposed = false;
@@ -266,7 +284,8 @@ export async function makeBundler(root: string, file: string, rel: string, entry
       legalComments: 'none',
       charset: 'utf8',
       // The fence first: nothing outside the worktree is read by the others either.
-      plugins: [fencePlugin(root), softAssetsPlugin(), scenePlugin(entry.scene), providersPlugin(() => auto, path.dirname(file)), shellPlugin(entry.shell, shellPath), browserPlugin(), ...(native ? [reactNativePlugin()] : []), tailwindPlugin(root, entry.app ?? root), nextPlugin(virtual), ...(entry.framework === 'vue' ? [vuePlugin(root)] : []), ...(entry.framework === 'svelte' ? [svelteKitPlugin(root), sveltePlugin(root, entry.svelte ?? 5)] : []), vitePlugin(root)],
+      inject: ['beluga-node-globals'],
+      plugins: [fencePlugin(root), softAssetsPlugin(), globalsPlugin(), serverMockPlugin(() => natives), serverComponentsPlugin(), scenePlugin(entry.scene), providersPlugin(() => auto, path.dirname(file)), shellPlugin(entry.shell, shellPath), browserPlugin(), ...(native ? [reactNativePlugin()] : []), tailwindPlugin(root, entry.app ?? root), nextPlugin(virtual), ...(entry.framework === 'vue' ? [vuePlugin(root)] : []), ...(entry.framework === 'svelte' ? [svelteKitPlugin(root), sveltePlugin(root, entry.svelte ?? 5)] : []), vitePlugin(root)],
     }));
   return {
     async build(): Promise<BuildResult> {
@@ -275,6 +294,13 @@ export async function makeBundler(root: string, file: string, rel: string, entry
       try {
         const made = await context();
         let out = await made.rebuild();
+        // A package with a native addon can't run in a browser: mocked, and built again (twice at most).
+        for (let pass = 0; pass < 2; pass++) {
+          const found = Object.keys(out.metafile.inputs).filter((p) => p.endsWith('.node')).map(packageOfInput).filter((p): p is string => Boolean(p) && !natives.has(p!));
+          if (!found.length) break;
+          for (const p of found) natives.add(p);
+          out = await made.rebuild();
+        }
         // Providers it needs, known from what the build put together; a provider's own code may
         // need another, so it settles in a few passes.
         for (let pass = 0; entry.framework === 'react' && pass < 3; pass++) {

@@ -35,6 +35,7 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
       'Your agent can show a component it made or changed as a live preview in its answer: React, Vue or Svelte, a web page, or your own dev server.',
       'Props are filled in from the component’s own types, and you can change each one beside it. What you change is kept.',
       'Components look as in your app: its global styles, fonts and Tailwind come along, in a monorepo’s app too. Next.js, Vite, common providers (a router, React Query) and your app’s own providers, with sample data, work by themselves.',
+      'Whole pages draw too: server components, with their database and backend answered by sample data. Nothing is reached.',
       'Your agent can show a component in use, with state and sample data, written in the answer itself; nothing is added to your project.',
       'Each preview can pin hover and focus, switch to a dark canvas or a phone’s width, check accessibility and save a picture.',
       'Component files in Files get a Preview view. The preview follows the file: save it and the drawing updates in place.',

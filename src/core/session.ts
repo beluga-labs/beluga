@@ -137,6 +137,8 @@ export interface SessionOptions {
   readonly open?: (target: string) => void;
   /** Open a web page on the screen in use (its `openExternal` capability), else with the system: an MCP sign-in's page. */
   readonly openPage?: (url: string) => Promise<void>;
+  /** Draw a live preview off screen in the Mac window (its `drawPreview` capability), so your agent checks it first (preview/check.ts). */
+  readonly drawPreview?: (frame: import('../preview/check.js').DrawRequest) => Promise<unknown>;
   /** Keep Claude Code current in the background (the Mac app's daemon; never in tests or the demo). */
   readonly updateAgent?: () => Promise<boolean>;
   /** Injected in tests: pull request lookups and the GitHub CLI check. */

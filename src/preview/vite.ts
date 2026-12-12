@@ -193,8 +193,11 @@ export function expandAssetUrls(src: string): string | undefined {
   return n ? `${head.join('\n')}\n${out}` : undefined;
 }
 
-/** Env names a browser build is given (public by their prefix): Next, Vite, Expo, SvelteKit and Astro's. */
-const PUBLIC_ENV = /\b(?:process\.env|import\.meta\.env)\.((?:NEXT_PUBLIC|VITE|EXPO_PUBLIC|PUBLIC|REACT_APP)_\w+)\b/g;
+/**
+ * Env names the project's own code reads: every process.env name (a server's too: its clients are
+ * stand-ins, server-mock.ts), and import.meta.env's public ones. Never NODE_ENV, which the build sets.
+ */
+const PUBLIC_ENV = /\b(?:process\.env\.(?!NODE_ENV\b)([A-Z_][A-Z0-9_]*)|import\.meta\.env\.((?:VITE|PUBLIC)_\w+))\b/g;
 
 /** A stand-in for a public env value, by its name: an address, a key, or a word. Never read from .env. */
 export function envPlaceholder(name: string): string {
@@ -205,12 +208,13 @@ export function envPlaceholder(name: string): string {
 }
 
 /**
- * Public env values (`process.env.NEXT_PUBLIC_SUPABASE_URL`, `import.meta.env.VITE_API_URL`) as
- * placeholders: a client made from them is made (it reaches nothing: the preview connects nowhere).
+ * Env values (`process.env.NEXT_PUBLIC_SUPABASE_URL`, `process.env.DATABASE_URL`,
+ * `import.meta.env.VITE_API_URL`) as placeholders by name: a client made from them is made (it
+ * reaches nothing: the preview connects nowhere). No value is ever read from .env.
  */
 export function expandPublicEnv(src: string): string | undefined {
-  if (!/(NEXT_PUBLIC|VITE|EXPO_PUBLIC|PUBLIC|REACT_APP)_/.test(src)) return undefined;
-  const out = src.replace(PUBLIC_ENV, (_all, name: string) => JSON.stringify(envPlaceholder(name)));
+  if (!/process\.env\.|import\.meta\.env\.(VITE|PUBLIC)_/.test(src)) return undefined;
+  const out = src.replace(PUBLIC_ENV, (_all, a: string | undefined, b: string | undefined) => JSON.stringify(envPlaceholder(a ?? b ?? '')));
   return out === src ? undefined : out;
 }
 

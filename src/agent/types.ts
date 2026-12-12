@@ -201,6 +201,8 @@ export interface AgentRunInput {
   readonly dashboardTools?: DashboardTools;
   /** Your own runs: the notes of calls you were in (core/calls, BLG-715), to look up, never pasted in. */
   readonly callNotesTools?: CallNotesTools;
+  /** Live previews on: check a preview before showing it (agent/preview-tools.ts). */
+  readonly previewTools?: PreviewTools;
   /** Your own runs: your MCP servers, and signing in to one from the chat (core/mcp-sign-in.ts). */
   readonly mcpTools?: McpTools;
   /** Your own runs: find and read other chats (core/chat-links); never a friend's or a guest's. */
@@ -798,4 +800,9 @@ export interface ChatTools {
   list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
   /** A page of one chat, oldest first. `after` is the `next` position of the page before. */
   read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string;
+}
+
+/** A preview checked before it's shown (preview/check.ts): whether it draws, in words, and where its picture is. */
+export interface PreviewTools {
+  check(block: string): Promise<{ readonly ok: boolean; readonly text: string }>;
 }

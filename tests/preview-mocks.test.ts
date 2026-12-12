@@ -115,7 +115,7 @@ export function Dot({ status }: { status: Status }) { return status; }`;
   it('public env values are placeholders, never read', () => {
     expect(envPlaceholder('NEXT_PUBLIC_SUPABASE_URL')).toBe('http://localhost/preview');
     expect(envPlaceholder('NEXT_PUBLIC_SUPABASE_ANON_KEY')).toBe('preview-key');
-    expect(expandPublicEnv('const u = process.env.NEXT_PUBLIC_API_URL; const k = import.meta.env.VITE_KEY; const s = process.env.SECRET;')).toBe('const u = "http://localhost/preview"; const k = "preview-key"; const s = process.env.SECRET;');
+    expect(expandPublicEnv('const u = process.env.NEXT_PUBLIC_API_URL; const k = import.meta.env.VITE_KEY; const s = process.env.DATABASE_URL; const m = process.env.NODE_ENV;')).toBe('const u = "http://localhost/preview"; const k = "preview-key"; const s = "http://localhost/preview"; const m = process.env.NODE_ENV;');
   });
 
   it('a server component says what it is', () => {
