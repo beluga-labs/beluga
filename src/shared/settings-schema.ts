@@ -149,6 +149,8 @@ export const Settings = z.object({
   prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).optional().catch(undefined),
   /** How a new worktree is named from its first message, in your words (its branch follows; BLG-1230). */
   worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).optional().catch(undefined),
+  /** A small model titles a new chat from its first message. Off until you turn it on. */
+  generateChatTitles: z.boolean().catch(false),
   /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
   projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */

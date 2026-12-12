@@ -686,6 +686,9 @@ function Workspaces() {
         </Row>
         <BranchPrefixRow />
         <WorktreeNameRow />
+        <Row label="Generate chat titles" detail="A small, fast model of your default agent titles each new chat from your first message. A first message of one or two words stays the title. Off: the title is the start of your message.">
+          <Switch label="Generate chat titles" on={p.generateChatTitles} onChange={(v) => void api.session.setPrefs({ generateChatTitles: v })} />
+        </Row>
         <PrTitleRow />
         <FetchEveryRow />
         <ShipButtonRow />

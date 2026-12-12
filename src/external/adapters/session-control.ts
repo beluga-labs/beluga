@@ -99,7 +99,7 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
       const made = strategy === 'existing_worktree'
         ? undefined
         : strategy === 'root'
-          ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true })
+          ? await ctl.newChat(projectId, chatTitleFrom(message), undefined, { quiet: true, titleFrom: message })
           : await ctl.startWorktree(projectId, '', async () => 'worktree', { name: slugify(name ?? message), quiet: true, ...(baseRef ? { base: baseRef } : {}), ...(agent ? { agent } : {}) });
       const id = made?.id ?? (strategy === 'existing_worktree' ? chatId : undefined);
       if (!id) throw new Error('Beluga could not start this chat.');

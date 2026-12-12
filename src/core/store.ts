@@ -369,7 +369,9 @@ export interface Prefs {
   readonly prTitleRule?: string;
   /** How a new worktree is named from its first message, for projects without a rule of their own. */
   readonly worktreeNameRule?: string;
-  /** Your naming rules per project (by project name), over the two above and the project's beluga.json. */
+  /** A small model titles a new chat from its first message (core/workspace-controller.ts); off: the title is that message's start. */
+  readonly generateChatTitles: boolean;
+  /** Your naming rules per project (by project name), over the rules above and the project's beluga.json. */
   readonly projectNaming?: Readonly<Record<string, NamingRules>>;
   readonly contextMeter: boolean;
   /** Compact a conversation on its own when its context passes `autoCompactAt` percent. */
@@ -854,6 +856,7 @@ export const DEFAULT_PREFS: Prefs = {
   startMode: 'act',
   autoSetup: true,
   branchPrefix: BRANCH_PREFIX_DEFAULT,
+  generateChatTitles: false,
   contextMeter: true,
   autoCompact: false,
   autoCompactAt: AUTO_COMPACT_DEFAULT,
