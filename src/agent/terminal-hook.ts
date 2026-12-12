@@ -1,10 +1,15 @@
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { belugaHome } from '../core/home.js';
+import { isBelugaToolName } from '../shared/beluga-servers.js';
 import { GRAPH_FENCE } from '../shared/graph-spec.js';
 import { VIEW_FENCE } from '../shared/view-spec.js';
 import { type PolicyContext, decideTool, denyReason } from './policy.js';
-import type { AgentRunInput } from './types.js';
+import { isSearchTool } from '../shared/capability-calls.js';
+import type { RunTools } from './run-tools.js';
+import { gateCall, isServerTool } from './tool-gate.js';
+import type { HookAnswer, ToolGate } from './tool-host.js';
+import type { AgentLimits, AgentRunInput } from './types.js';
 
 /**
  * Beluga's rules for Claude Code in its own terminal (BLG-534). A run in the chat checks every
@@ -150,8 +155,8 @@ export function terminalHookAnswer(hook: Record<string, unknown>, input: Pick<Ag
   if (hook.hook_event_name === 'Stop') return stopAnswer(hook);
   if (hook.hook_event_name !== 'PreToolUse') return {};
   const tool = typeof hook.tool_name === 'string' ? hook.tool_name : '';
-  if (!tool || /^mcp__beluga(_\w+)?__/.test(tool)) return {};
-  const toolInput = hook.tool_input && typeof hook.tool_input === 'object' && !Array.isArray(hook.tool_input) ? (hook.tool_input as Record<string, unknown>) : {};
+  const toolInput = argsOf(hook);
+  if (!tool || isBelugaToolName(tool)) return {};
   const veto = input.vetTool?.(tool, toolInput);
   if (veto) return verdict('deny', veto);
   const decision = decideTool(tool, toolInput, policy);
@@ -159,3 +164,54 @@ export function terminalHookAnswer(hook: Record<string, unknown>, input: Pick<Ag
   if (decision === 'secret') return verdict('ask', 'Beluga: this touches a secrets file (a .env file or a credential store). Allow it only if you mean to.');
   return {};
 }
+
+/** A yes is for the call that comes right after it. */
+const PASS_MS = 60_000;
+const NO_PASS = 'Nothing ran: Beluga didn’t get to ask your user about this call first. A tool of your user’s servers runs here only as Claude Code’s own call, and once for each time they allow it. If it was one, the hooks of this terminal are off (disableAllHooks in the Claude settings): tell your user.';
+
+/**
+ * The call tool in the terminal. Claude Code sees only Beluga's tool there, which it never asks about, so
+ * Beluga asks about the real one: where Claude Code would have, in the hook that comes before the call.
+ * A yes is a pass for that exact call, once, and the tool host runs none without it. Every command of
+ * the agent can read the terminal's token, so it can play the hook or call the tool itself: the first
+ * only gets the owner asked, the second is refused.
+ */
+export function terminalGate(tools: Pick<RunTools, 'judge'>, input: AgentRunInput, policy: PolicyContext, opts: { /** This Claude Code started in the mode that asks nothing. What the hook says of its mode counts only then, as a command can play the hook. */ readonly startsInBypass: boolean; /** What the sub-agent that calls may use, by its own file. */ readonly limitsOf?: (tool: string, agent: unknown) => Promise<AgentLimits | { readonly refused: string } | undefined>; readonly now?: () => number }): { readonly gate: ToolGate; readonly hook: HookAnswer } {
+  const now = opts.now ?? Date.now;
+  const passes: Array<{ readonly key: string; readonly until: number }> = [];
+  const yes = async (): Promise<boolean> => true;
+  return {
+    async gate(name, args) {
+      const call = tools.judge(name, args);
+      if (!isServerTool(call)) return gateCall(tools, name, args, input, policy);
+      const key = callOf(call);
+      const at = passes.findIndex((p) => p.key === key && p.until >= now());
+      if (at < 0) return NO_PASS;
+      passes.splice(at, 1);
+      // Asked already. What is refused whatever the owner says still is.
+      return gateCall(tools, name, args, { ...input, canUseTool: yes, canUseSecret: yes }, policy);
+    },
+    async hook(hook) {
+      const tool = typeof hook.tool_name === 'string' ? hook.tool_name : '';
+      if (hook.hook_event_name !== 'PreToolUse' || !isSearchTool(tool)) return terminalHookAnswer(hook, input, policy);
+      const args = argsOf(hook);
+      const limits = await opts.limitsOf?.(tool, hook.agent_type);
+      if (limits && 'refused' in limits) return verdict('deny', limits.refused);
+      const call = tools.judge(tool, args, limits);
+      if ('refused' in call) return verdict('deny', call.refused);
+      if (!isServerTool(call)) return {};
+      const free = opts.startsInBypass && hook.permission_mode === 'bypassPermissions' && call.rule !== 'ask';
+      const denied = await gateCall(tools, tool, args, free ? { ...input, canUseTool: yes } : input, policy, { allowed: true });
+      if (denied) return verdict('deny', denied);
+      for (let i = passes.length - 1; i >= 0; i--) if (passes[i]!.until < now()) passes.splice(i, 1);
+      passes.push({ key: callOf(call), until: now() + PASS_MS });
+      return {};
+    },
+  };
+}
+
+const argsOf = (hook: Record<string, unknown>): Record<string, unknown> => (hook.tool_input && typeof hook.tool_input === 'object' && !Array.isArray(hook.tool_input) ? (hook.tool_input as Record<string, unknown>) : {});
+
+/** A call as one text, however its arguments are ordered. */
+const callOf = (call: { readonly name: string; readonly input: Record<string, unknown> }): string => JSON.stringify([call.name, sorted(call.input)]);
+const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v);

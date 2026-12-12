@@ -399,6 +399,22 @@ export const PHONE: Record<Method, Side> = {
   'stats.leaderboard': 'mac',
   'stats.note': 'mac',
   'stats.saveImage': 'mac',
+  // ---- the Usage tab's report on MCP servers, tools and skills
+  'capabilities.report': 'mac',
+  // ---- Beluga's own connections to your MCP servers: settings
+  'capabilities.connections': 'mac',
+  'capabilities.signIn': 'mac',
+  'capabilities.cancelSignIn': 'mac',
+  'capabilities.renameAccount': 'mac',
+  'capabilities.removeAccount': 'mac',
+  'capabilities.removeSignIns': 'mac',
+  'capabilities.comparison': 'mac',
+  'capabilities.pickDecisionModel': 'mac',
+  // Your agents' search: the proposal is answered on the phone too (a NeedsYou card), the switch and its projects are settings.
+  'capabilities.searchSwitch': 'mac',
+  'capabilities.setSearch': 'mac',
+  'capabilities.setProjectSearch': 'mac',
+  'capabilities.answerSearch': 'phone',
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',
@@ -821,6 +837,7 @@ export const PHONE: Record<Method, Side> = {
   'external.stopAgent': 'phone',
   'external.stopAll': 'phone',
   'external.setPaused': 'mac',
+  'external.toolSearch': 'mac',
   'external.activity': 'phone',
 };
 

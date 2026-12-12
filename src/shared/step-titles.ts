@@ -1,3 +1,4 @@
+import { FIND_TOOL } from './capability-calls.js';
 import { chatLinkOf, formatChatRef } from './chat-ref.js';
 import { editDiff } from './line-diff.js';
 import { underPart } from './path-inside.js';
@@ -194,6 +195,8 @@ export function humanizeTool(tool: string, input: Readonly<Record<string, unknow
       return both('Updated the plan', 'Updating the plan');
     case 'ToolSearch':
       return both('Looked up its tools', 'Looking up its tools');
+    case FIND_TOOL:
+      return both(`Looked for a tool: ${clip(str(input.query), 56)}`, `Looking for a tool: ${clip(str(input.query), 56)}`);
     case 'Skill':
       return both(`Used the ${str(input.skill) || 'a'} skill`, `Using the ${str(input.skill) || 'a'} skill`);
     case 'AskUserQuestion':

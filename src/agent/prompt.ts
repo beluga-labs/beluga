@@ -1,6 +1,7 @@
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
 import type { AgentRunInput, OpenPr } from './types.js';
+import { CALL_TOOL, FIND_TOOL, READ_SKILL_TOOL, realCall } from '../shared/capability-calls.js';
 import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
@@ -329,6 +330,22 @@ export function buildAskOnlyAppend(project: string, canMove: boolean, board = fa
   ].join('\n');
 }
 
+/**
+ * A run whose servers, skills and other Beluga tools are behind the search: how to get at them, also
+ * at the ones these instructions name (the board's, a plan's and a sentinel's briefs name many).
+ */
+export function buildSearchAppend(): string {
+  return [
+    '',
+    'Most of your tools are not in your list. This includes the user’s MCP servers, their skills and most of Beluga’s tools.',
+    `- ${FIND_TOOL} finds a tool or a skill. Use it before you say that you cannot do something.`,
+    `- ${CALL_TOOL} calls a tool by its full name, mcp__<server>__<tool>.`,
+    `- ${READ_SKILL_TOOL} gives the instructions of a skill. A message that starts with /name asks for that skill: read it at once, without a search.`,
+    `When these instructions name a tool that is not in your list, call it through ${CALL_TOOL}. You do not need to search for it first.`,
+    'For example: {"tool": "mcp__beluga__who_can", "arguments": {}}.',
+  ].join('\n');
+}
+
 export function buildPrompt(input: Pick<AgentRunInput, 'prompt' | 'requesterName' | 'viaAgent' | 'context'>): string {
   const who = input.viaAgent ? `${input.requesterName} (another agent)` : input.requesterName;
   const recent = input.context.length
@@ -337,7 +354,8 @@ export function buildPrompt(input: Pick<AgentRunInput, 'prompt' | 'requesterName
   return `${recent}Request from ${who}:\n${input.prompt}`;
 }
 
-export function summarizeTool(name: string, input: Record<string, unknown>, cwd?: string): string {
+export function summarizeTool(called: string, given: Record<string, unknown>, cwd?: string): string {
+  const { name, input } = realCall(called, given);
   const short = name.replace(/^mcp__beluga__/, '');
   const arg = input.file_path ?? input.command ?? input.pattern ?? input.path ?? input.peer ?? input.title ?? input.url;
   const raw = typeof arg === 'string' ? arg : '';

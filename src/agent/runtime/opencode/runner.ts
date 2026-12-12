@@ -8,10 +8,10 @@ import { type RunEnd, RunFailedError, classifyRun } from '../../../shared/run-fa
 import { buildPrompt } from '../../prompt.js';
 import { isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
-import { runToolSuites } from '../../run-tools.js';
+import { openRunTools } from '../../run-tools.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateCall, gateTool } from '../../tool-gate.js';
 import { ToolHost, type StdioServerConfig } from '../../tool-host.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
@@ -20,7 +20,7 @@ import { INTERRUPT_TIMEOUT_MS } from '../types.js';
 import { type AcpMcpServer, type ConfigOption, type ContentBlock, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, permissionAnswer } from './acp.js';
 import { askOpenCodeBtw } from './btw.js';
 import { openCodeComplete } from './complete.js';
-import { type ResolvedConfig, configContent, resolveConfig, runConfig } from './config.js';
+import { type ResolvedConfig, configContent, resolveConfig, hiddenCopies, runConfig } from './config.js';
 import { type OpenCodeConnect, type OpenCodeConnection, findOpenCode, spawnOpenCode } from './connection.js';
 import { OpenCodeEvents, type TurnSink, contextEvent, usageEvent } from './events.js';
 import { listOpenCodeModels } from './models.js';
@@ -130,11 +130,12 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       const shelf = new ViewShelf();
 
       // Beluga's tools, served for this run alone and gated per call (vetTool, policy, you).
-      const mounted = await host().mount(runToolSuites(input, bridge, shelf, cwd), (name, args) => gateTool(name, args, input, policy));
+      const belugaTools = await openRunTools(input, bridge, shelf, cwd);
+      const mounted = await host().mount(belugaTools.suites, (name, args) => gateCall(belugaTools, name, args, input, policy));
       const suites = Object.keys(mounted.servers);
       // Beluga's instructions for the run, as one more of OpenCode's instructions files.
       const instructions = path.join(os.tmpdir(), `beluga-opencode-${randomUUID()}.md`);
-      writeFileSync(instructions, runInstructions(input, opts.bridge.selfName(), OPENCODE_AGENT), { mode: 0o600 });
+      writeFileSync(instructions, runInstructions({ ...input, searches: belugaTools.desk !== undefined }, opts.bridge.selfName(), OPENCODE_AGENT), { mode: 0o600 });
 
       let planning = Boolean(input.plan);
       let model: string | undefined;
@@ -160,7 +161,8 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       try {
         const env = { ...process.env, ...input.env };
         const resolved = await resolve(cwd, env);
-        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent(runConfig(resolved, { instructions }), env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
+        const hidden = hiddenCopies(resolved, belugaTools.desk?.stands);
+        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent(runConfig(resolved, { instructions, ...(hidden ? { hidden } : {}) }), env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
         const link = conn;
         input.onProcess?.(link.proc);
         const { rpc } = link;

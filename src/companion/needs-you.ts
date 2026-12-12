@@ -596,6 +596,26 @@ function dialogueItems(state: DomainState): NeedsYou[] {
   });
 }
 
+/** Beluga proposes that your agents search for their tools (src/capabilities/switching.ts): only you say yes. */
+function searchItems(state: DomainState): NeedsYou[] {
+  const p = state.searchSwitch?.proposal;
+  if (!p) return [];
+  return [
+    {
+      id: p.id,
+      kind: 'decision',
+      title: clip(p.title, 500),
+      detail: clip(p.detail, 64_000),
+      from: 'Beluga',
+      askedAt: p.at,
+      actions: [
+        { label: 'Switch', tone: 'main', method: 'capabilities.answerSearch', args: [{ id: p.id, yes: true }] },
+        { label: 'Not Now', tone: 'danger', method: 'capabilities.answerSearch', args: [{ id: p.id, yes: false }] },
+      ],
+    },
+  ];
+}
+
 /** Everything waiting for you, in no order and uncut (needsYou sorts and keeps 50), minus what you dismissed. */
 export function allNeeds(state: DomainState): NeedsYou[] {
   const dismissed = state.dismissedNeeds ?? [];
@@ -622,6 +642,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...sharedPlanItems(state),
     ...sentinelItems(state),
     ...dialogueItems(state),
+    ...searchItems(state),
   ];
 }
 

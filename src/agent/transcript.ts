@@ -1,3 +1,4 @@
+import { realCall } from '../shared/capability-calls.js';
 import type { LogItem } from '../core/store.js';
 import { type StepRecord, boundInput, boundText, redactSecrets, resultText, thinkingOf, thinkingTitle, wordsOf } from '../shared/steps.js';
 import { summarizeTool } from './prompt.js';
@@ -143,13 +144,15 @@ export function transcriptToTurns(messages: readonly TranscriptMessage[], opts: 
     for (const b of blocksOf(m.message)) {
       if (b.type === 'text' && b.text?.trim()) turn.text = b.text.trim();
       if (b.type === 'tool_use' && b.name) {
-        const title = summarizeTool(b.name, b.input ?? {}, opts.cwd);
+        // A call through the search reads as the tool it called.
+        const real = realCall(b.name, b.input ?? {});
+        const title = summarizeTool(real.name, real.input, opts.cwd);
         turn.steps.push(title);
         if (turn.records.length >= MAX_TURN_RECORDS) continue;
-        const { input, truncated } = boundInput(b.input ?? {});
+        const { input, truncated } = boundInput(real.input);
         const id = b.id ?? `tool-${i}-${turn.records.length}`;
         if (b.id) open.set(b.id, { records: turn.records, at: turn.records.length });
-        turn.records.push({ id, kind: 'tool', tool: b.name, title: redactSecrets(title), ...wordsOf(b.name, b.input ?? {}, opts.cwd), status: 'running', startedAt: ts, input, ...(truncated ? { truncated: true } : {}) });
+        turn.records.push({ id, kind: 'tool', tool: real.name, title: redactSecrets(title), ...wordsOf(real.name, real.input, opts.cwd), status: 'running', startedAt: ts, input, ...(truncated ? { truncated: true } : {}) });
       }
       if ((b.type === 'thinking' || b.type === 'redacted_thinking') && turn.records.length < MAX_TURN_RECORDS) {
         const t = b.type === 'thinking' ? thinkingOf(b) : { text: '', hidden: true, truncated: false };

@@ -7,7 +7,7 @@ import { runInstructions } from '../../run-instructions.js';
 import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, planFileOf } from '../../policy.js';
 import { NO_PLAN_TEXT, claudePlansDir, planText } from './plan-text.js';
 import { baseEnv } from '../../../core/peer-run.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateCall, underRule } from '../../tool-gate.js';
 import { syncProbes } from '../../sync-main.js';
 import { fromRateLimitEvent, fromUsageResponse, toMs } from './usage.js';
 import { FableLimit } from './fable-limit.js';
@@ -33,9 +33,13 @@ import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWit
 import { claudeSettingsRouting } from '../subscription-home.js';
 import { settingsFor, settingsOver } from './settings-over.js';
 import { ViewShelf } from '../../view-tools.js';
-import { runToolSuites } from '../../run-tools.js';
+import { type RunTools, openRunTools } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
+import { rememberSkills, withHiddenServers, withHiddenSkills } from './native-copies.js';
+import { skillsOfClaude } from './skill-names.js';
+import { limitsOfAgent } from './agent-limits.js';
+import { connectorShapes } from './connector-shapes.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
 import { keepLines, trackedSpawn } from './claude-process.js';
@@ -266,6 +270,14 @@ export function harnessFacts(init: { readonly claude_code_version?: unknown; rea
   };
 }
 
+/** A message with the real tool in each call made through the search. */
+function shownMessage<M extends { readonly type: string }>(msg: M, shown: RunTools['shown']): M {
+  const message = (msg as { message?: { content?: unknown } }).message;
+  if (msg.type !== 'assistant' || !Array.isArray(message?.content)) return msg;
+  const content = (message.content as Array<{ type?: string; name?: string; input?: unknown }>).map((b) => (b.type === 'tool_use' && b.name?.startsWith('mcp__') ? { ...b, ...shown(b.name, (b.input ?? {}) as Record<string, unknown>) } : b));
+  return { ...msg, message: { ...message, content } };
+}
+
 function toolOutput(content: unknown): string {
   if (!Array.isArray(content)) return '';
   return content.map((b) => (b && typeof b === 'object' && 'type' in b && b.type === 'tool_result' && 'content' in b ? resultText(b.content) : '')).join('\n');
@@ -314,7 +326,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
   };
   const fable = new FableLimit(() => Boolean(opts.bridge.opusAtFableLimit?.()));
   // Settings' MCP list reads your saved variables as your runs do (#442).
-  const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
+  const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), { shapes: connectorShapes(opts.claudePath), ...(opts.ownEnv ? { ownEnv: opts.ownEnv } : {}) });
   // Every Claude Code query running now with your servers: a sign-in that connects reaches each of them.
   const live = new Set<Query>();
   mcp.onSignedIn((name) => {
@@ -410,6 +422,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const browser = chromeLaunch({ allowed: Boolean(input.chrome), noChromeFlag: chromeOffByFlags(input.launchArgs?.claude), ...(signIn ? { signIn, signInFromPlace: signInChanges(input.env).includes(signIn) } : {}) });
       // mcp_servers lists Claude in Chrome as this session has it, and mcp_sign_in reconnects it here.
       const tooled: AgentRunInput = input.mcpTools ? { ...input, mcpTools: withChrome(input.mcpTools, { launch: browser, servers: () => q.mcpServerStatus(), reconnect: (name) => q.reconnectMcpServer(name), enable: (name) => q.toggleMcpServer(name, true) }) } : input;
+      const tools = await openRunTools(tooled, bridge, shelf, cwd);
+      const itsSkills = tools.desk ? await skillsOfClaude(skills, { cwd, ...(opts.claudePath ? { claudePath: opts.claudePath } : {}), ...(launchEnv ? { env: launchEnv } : {}), ...(signInEnv ? { account: signInEnv.CLAUDE_CONFIG_DIR } : {}) }) : undefined;
+      const { servers, ...hidden } = withHiddenServers(input.ownerMcp && !input.guest ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}, tools.desk?.stands, Boolean(signInEnv));
       const failure = (end: RunEnd): RunFailedError => new RunFailedError(withSignInHint(classifyRun(end), launchEnv, inheritsDaemonEnv(input) || Boolean(signInEnv)));
       const options: Options = {
         cwd,
@@ -422,7 +437,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(launch.allowDangerouslySkipPermissions ? { allowDangerouslySkipPermissions: true } : {}),
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
-        mcpServers: { ...(input.ownerMcp && !input.guest ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...servers, ...sdkServers(tools.suites) },
+        ...hidden,
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
@@ -434,33 +450,39 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   // It runs now: until here it waited behind the calls before it (usage statistics: BLG-1029).
                   input.onToolRun?.(hookInput.tool_use_id, Date.now());
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
-                  const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
-                  const veto = input.vetTool?.(hookInput.tool_name, toolInput);
+                  // A call through the search is judged as the tool it calls, before anything else looks at it.
+                  const limits = await limitsOfAgent(hookInput.tool_name, hookInput.agent_type, { env: { ...process.env, ...input.env, ...signInEnv }, flags: input.launchArgs?.claude ?? [] });
+                  if (limits && 'refused' in limits) return verdict('deny', limits.refused);
+                  const call = tools.judge(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, limits);
+                  if ('refused' in call) return verdict('deny', call.refused);
+                  const { name: toolName, input: toolInput } = call;
+                  const asks = underRule(call.rule, input);
+                  const veto = input.vetTool?.(toolName, toolInput);
                   if (veto) return verdict('deny', veto);
-                  if (isChromeTool(hookInput.tool_name)) {
-                    const said = await chrome(hookInput.tool_name, toolInput);
+                  if (isChromeTool(toolName)) {
+                    const said = await chrome(toolName, toolInput);
                     if (said.kind === 'deny') return verdict('deny', said.reason);
                     if (said.kind === 'allow') return verdict('allow', 'Approved by the machine owner.');
                   }
                   // A directory search is narrowed so it never opens a credential file, then judged on that.
-                  const confined = confineSearch(hookInput.tool_name, toolInput, policy);
+                  const confined = confineSearch(toolName, toolInput, policy);
                   const judged = confined ?? toolInput;
-                  const decision = decideTool(hookInput.tool_name, judged, policy);
-                  if (decision === 'deny') return verdict('deny', denyReason(hookInput.tool_name, judged, policy));
+                  const decision = decideTool(toolName, judged, policy);
+                  if (decision === 'deny') return verdict('deny', denyReason(toolName, judged, policy));
                   // The plan file it writes: what the card shows when ExitPlanMode brings no plan text.
-                  planFile = planFileOf(hookInput.tool_name, judged, policy) ?? planFile;
+                  planFile = planFileOf(toolName, judged, policy) ?? planFile;
                   // A sub-agent is told where its own scratch folder is, so what it makes shows on its page.
-                  const scratched = scratchRoot ? withAgentScratch(hookInput.tool_name, judged, hookInput.tool_use_id, scratchRoot) : undefined;
+                  const scratched = scratchRoot ? withAgentScratch(toolName, judged, hookInput.tool_use_id, scratchRoot) : undefined;
                   // In a worktree, what's kept on purpose is made to outlive the turn (see workspaces/test-procs.ts).
                   const keptLog = path.join(cwd, SCRATCH_DIR, `kept-${hookInput.tool_use_id.slice(-8)}.log`);
-                  const kept = input.env?.KLAUD_WORKTREE ? keptBashInput(hookInput.tool_name, scratched ?? judged, keptLog, compat.CLAUDE_ENV_FILE) : undefined;
+                  const kept = input.env?.KLAUD_WORKTREE ? keptBashInput(toolName, scratched ?? judged, keptLog, compat.CLAUDE_ENV_FILE) : undefined;
                   // Tests, builds and type checks take turns on this computer (workspaces/heavy-work.ts, BLG-1212).
-                  const heavy = kept || planning ? undefined : heavyBashInput(hookInput.tool_name, scratched ?? judged, hookInput.tool_use_id, cwd);
+                  const heavy = kept || planning ? undefined : heavyBashInput(toolName, scratched ?? judged, hookInput.tool_use_id, cwd);
                   const patched = kept ?? heavy ?? scratched ?? confined;
                   const allow = (reason: string) => (patched ? { hookSpecificOutput: { ...verdict('allow', reason).hookSpecificOutput, updatedInput: patched } } : verdict('allow', reason));
-                  if (decision === 'allow' && !input.asksFirst?.(hookInput.tool_name)) return patched ? allow('Allowed by Beluga.') : {};
-                  if (decision === 'secret') return (await input.canUseSecret?.(hookInput.tool_name, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', SECRET_DECLINED);
-                  return (await input.canUseTool(hookInput.tool_name, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', declinedReason(hookInput.tool_name, judged, policy));
+                  if (decision === 'allow' && !asks.asksFirst?.(toolName)) return patched ? allow('Allowed by Beluga.') : {};
+                  if (decision === 'secret') return (await input.canUseSecret?.(toolName, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', SECRET_DECLINED);
+                  return (await asks.canUseTool(toolName, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', declinedReason(toolName, judged, policy));
                 },
               ],
             },
@@ -477,9 +499,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             },
           ],
         },
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: runInstructions(input, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: runInstructions({ ...input, searches: tools.desk !== undefined }, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
         ...ownerSettings(input),
-        ...skills,
+        ...withHiddenSkills(skills, tools.desk?.stands, itsSkills),
         ...(model ? { model } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
         // Claude Code's own auto-compact follows Beluga's threshold (see shared/context-usage.ts), and zsh-compat.sh.
@@ -493,7 +515,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           // The same gate the stdio tool server asks (agent/tool-gate.ts). A directory search is narrowed first.
           const confined = confineSearch(toolName, toolInput, policy);
           const judged = confined ?? toolInput;
-          const denied = await gateTool(toolName, judged, input, policy);
+          const denied = await gateCall(tools, toolName, judged, input, policy);
           return denied ? { behavior: 'deny', message: denied } : { behavior: 'allow', updatedInput: judged };
         },
       };
@@ -548,7 +570,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Steps in detail go to the request whose turn it is (a follow-up's turn: the follow-up).
       let stepTo = input.onStep;
       // MCP Apps: a UI tool's step carries its app (when this Claude Code can host them); the tools' _meta comes from this session.
-      const apps = tracksMcpApps(input) ? new McpAppTracker({ servers: () => q.mcpServerStatus() }, (record) => stepTo?.(record)) : undefined;
+      const apps = tracksMcpApps(input) ? new McpAppTracker({ servers: async () => [...(await q.mcpServerStatus()), ...(tools.desk?.apps() ?? [])] }, (record) => stepTo?.(record)) : undefined;
       const recorder = new StepRecorder({ cwd, emit: (record) => stepTo?.(apps ? apps.decorate(record) : record) });
       recorder.begin();
       /** Kept open after answering, for background work: follow-ups are offered until the run ends. */
@@ -590,14 +612,14 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       const send = (followUp: FollowUp): boolean => deliver(followUp, false) !== false;
       // What Claude is doing now, for a steer to judge whether it reads a message soon (see Steer.status).
-      const tools = new Map<string, { label: string; since: number }>();
-      /** Sub-agents launched this step and not back yet (not in `tools`: they show as sub-agents, not steps). */
+      const working = new Map<string, { label: string; since: number }>();
+      /** Sub-agents launched this step and not back yet (not in `working`: they show as sub-agents, not steps). */
       const launches = new Set<string>();
       let lastEventAt = Date.now();
       /** Claude's last word in the main conversation was thinking. */
       let thinking = false;
       const status = (): LiveStatus => {
-        const tool = [...tools.values()].sort((a, b) => a.since - b.since)[0];
+        const tool = [...working.values()].sort((a, b) => a.since - b.since)[0];
         return { ...(tool ? { tool } : {}), lastEventAt, between: turns.between, ...(thinking ? { thinking } : {}), ...(proc ? { alive: proc.alive() } : {}) };
       };
       /** Set while a turn is being interrupted: what that turn ends with, and the run stays open for the next. */
@@ -735,7 +757,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       const ends = () => ({ stderr, ...(rejectedUntil !== undefined ? { rejectedUntil } : {}), ...(apiError ? { apiError } : {}) });
       // Another subscription's settings, over your settings.json and over settings your flags name.
-      const over = signInEnv ? settingsFor(signInEnv, yourSettings, cwd) : undefined;
+      const over = signInEnv ? settingsFor(signInEnv, yourSettings, cwd, typeof options.settings === 'object' ? { ...options.settings } : {}) : undefined;
       const start = (): Query => {
         try {
           return query({ prompt: prompts, options: { ...options, ...(over ? { settings: over.file?.file ?? (over.settings as Settings) } : {}) } });
@@ -750,13 +772,16 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       showThinking(q);
       let failed = true;
       try {
-        for await (const msg of q) {
+        for await (const raw of q) {
+          // From here on a call through the search is the tool it called: in its step, its app and the label.
+          const msg = shownMessage(raw, tools.shown);
           lastEventAt = Date.now();
           background.observe(msg as Parameters<BackgroundAgents['observe']>[0]);
           watchQuiet();
           if (msg.type === 'system' && msg.subtype === 'init') {
             remember(msg.session_id);
             input.onHarness?.(harnessFacts(msg));
+            if (own) rememberSkills(msg.skills, signInEnv?.CLAUDE_CONFIG_DIR);
             running = msg.model ?? model;
             // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
             armLimit();
@@ -801,11 +826,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             if (Array.isArray(content))
               for (const block of content)
                 if (block.type === 'tool_result') {
-                  tools.delete(block.tool_use_id);
+                  working.delete(block.tool_use_id);
                   launches.delete(block.tool_use_id);
                 }
             // Every tool and sub-agent of its step came back: Claude thinks about what's next (an empty progress says so; older peers ignore it).
-            if (returned && !count && !tools.size && !launches.size) turns.current().onEvent('progress', '');
+            if (returned && !count && !working.size && !launches.size) turns.current().onEvent('progress', '');
           }
           if (msg.type === 'result' || (msg.type === 'user' && msg.parent_tool_use_id === null)) thinking = false;
           if (msg.type === 'assistant' && msg.parent_tool_use_id === null) {
@@ -820,7 +845,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               if (block.type === 'tool_use' && !subagents.isLaunch(block)) {
                 const toolInput = (block.input ?? {}) as Record<string, unknown>;
                 const label = summarizeTool(block.name, toolInput, cwd);
-                tools.set(block.id, { label: block.name === 'Bash' && typeof toolInput.command === 'string' ? (toolInput.command.split('\n')[0] ?? '').slice(0, 80) : label, since: Date.now() });
+                working.set(block.id, { label: block.name === 'Bash' && typeof toolInput.command === 'string' ? (toolInput.command.split('\n')[0] ?? '').slice(0, 80) : label, since: Date.now() });
                 route?.onEvent('tool', label);
                 if (WRITE_TOOLS.has(block.name) && typeof toolInput.file_path === 'string') {
                   input.onFileTouched(toolInput.file_path);
@@ -848,7 +873,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             const stopped = ok ? '' : failure({ result: failedResult, ...ends() }).message;
             // The prompts this turn took in: a message steered in mid-turn is answered by it.
             const named = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
-            tools.clear();
+            working.clear();
             launches.clear();
             if (!ok && msg.subtype === 'success' && msg.api_error_status === 429 && opusGoesOn(named) && goOnWithOpus(named)) continue;
             const took = named && [...refused.splice(0), ...named];
@@ -902,6 +927,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
 
     // Your MCP servers (BLG-251): the room's folder first, where Claude Code starts, then your projects'.
     mcpServers: (projects) => mcp.list([opts.cwd, ...projects]),
+    mcpSetups: (projects) => mcp.setups([opts.cwd, ...projects]),
+    mcpConnectors: () => mcp.connectors(),
+    mcpConnectorCall: (server, tool, args) => mcp.connectorCall(server, tool, args),
     mcpSignIn: (projects, name) => mcp.signIn([opts.cwd, ...projects], name),
     mcpSignedIn: (name) => mcp.signedIn(name),
     mcpReadUiResource: (projects, server, uri) => mcp.readUiResource([opts.cwd, ...projects], server, uri),

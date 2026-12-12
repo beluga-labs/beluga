@@ -7,7 +7,7 @@ import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { CHROME_LOG_KEEP, ChromeAccessBook } from '../src/core/chrome-access.js';
-import { HAND_MS, byYourHand, outsideYourHand, takeYourHand } from '../src/core/by-hand.js';
+import { HAND_MS, byYourHand, outsideYourHand, takeYourHand, takeYourWords } from '../src/core/by-hand.js';
 import { Store, initialState } from '../src/core/store.js';
 import { waitFor } from './helpers.js';
 
@@ -104,6 +104,10 @@ describe('what you sent yourself', () => {
 
   it('marks a command that wraps what you typed', () => {
     byYourHand('the login flow', () => expect(takeYourHand('Draw a diagram of: the login flow')).toBe(true));
+    // The words you typed, never what was put around them, nor what the app wrote for a button.
+    byYourHand('the login flow', () => expect(takeYourWords('Draw a diagram of: the login flow')).toEqual({ typed: 'the login flow' }));
+    byYourHand('@claude fix the\ntest', () => expect(takeYourWords('fix the\ntest')).toEqual({ typed: 'fix the\ntest' }));
+    byYourHand('Continue.', () => expect(takeYourWords('Continue.')).toEqual({}), undefined, false);
   });
 
   it('never marks other words, a request outside your action, or one that comes too late', () => {

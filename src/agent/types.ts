@@ -1,3 +1,5 @@
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { ToolSuite } from './tool-kit.js';
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
@@ -20,6 +22,46 @@ export interface HarnessFacts {
   readonly mcpServers?: readonly string[];
 }
 
+/** A call as the gate judges it: the real tool, what the owner's settings say of it, or why it can't run at all. */
+export type JudgedCall = { readonly refused: string } | { readonly name: string; readonly input: Record<string, unknown>; readonly rule?: 'ask' | 'allow'; /** A tool of one of the owner's own servers, whatever its name looks like. */ readonly server?: true };
+
+/** What the search has whole, so a run's own copy of it may go: by the names each agent has for it. */
+export interface StandsIn {
+  readonly servers: { readonly claude: readonly string[]; readonly codex: readonly string[] };
+  /** Your claude.ai connectors that stay with Claude Code. Undefined: it couldn't say which there are, so all of its servers stay. */
+  readonly connectors?: ReadonlyArray<{ readonly name: string; readonly config?: Readonly<Record<string, unknown>> }>;
+  readonly skills: { readonly claude: readonly string[]; readonly codex: readonly string[] };
+  /** Skills each agent keeps to itself, such as one with hooks. */
+  readonly keptSkills: { readonly claude: readonly string[]; readonly codex: readonly string[] };
+  /** Whether it has this server, for an agent whose configuration Beluga doesn't list. Another key or variable is another account or database: another server. */
+  readonly same: (server: OtherCopy) => boolean;
+}
+
+/** A server as another agent's configuration has it. */
+export type OtherCopy = { readonly url: string; readonly headers?: Readonly<Record<string, string>> } | { readonly command: readonly string[]; readonly env?: Readonly<Record<string, string>> };
+
+/** What an agent file of the owner's lets a sub-agent use (`tools`, `disallowedTools`), as it writes them. */
+export interface AgentLimits {
+  /** Only these; unset: every tool. */
+  readonly tools?: readonly string[];
+  readonly never: readonly string[];
+}
+
+/** The search over the owner's servers and skills and this run's Beluga tools (src/capabilities/desk.ts). */
+export interface CapabilityDesk {
+  find(words: string, limit?: number): Promise<CallToolResult>;
+  readSkill(name: string, args?: string): Promise<CallToolResult>;
+  call(input: Readonly<Record<string, unknown>>, extra: unknown): Promise<CallToolResult>;
+  /** The real tool of a call through `call` or `read_skill`; undefined for any other tool. `limits`: those of the sub-agent that calls. */
+  judge(name: string, input: Readonly<Record<string, unknown>>, limits?: AgentLimits): JudgedCall | undefined;
+  /** The same for what is shown: it never refuses. */
+  shown(name: string, input: Readonly<Record<string, unknown>>): { readonly name: string; readonly input: Record<string, unknown> };
+  /** What was served when the run started. */
+  readonly stands: StandsIn;
+  /** The servers whose tools may have an app, as Claude Code names them. */
+  apps(): ReadonlyArray<{ readonly name: string; readonly tools: readonly import('../mcp-apps/ports/tool-catalog.js').CatalogTool[] }>;
+}
+
 export interface AgentRunInput {
   readonly prompt: string;
   /** Instructions for the agent's own terminal (BLG-534), not a turn: visuals as tokens, no fences (agent/terminal-prompt.ts). */
@@ -30,7 +72,8 @@ export interface AgentRunInput {
   readonly viaAgent: boolean;
   /**
    * Only for a run you asked for yourself on this computer: the words you typed, without what
-   * Beluga adds to the prompt. Usage statistics send it at level On, masked; nothing else reads it.
+   * Beluga adds to the prompt. Usage statistics send it at level On, masked. With the
+   * capability search experiment on, the comparison keeps it on this computer (src/capabilities).
    */
   readonly ownWords?: string;
   readonly context: readonly string[];
@@ -56,6 +99,11 @@ export interface AgentRunInput {
    * this computer only: kept beside the chat, never sent anywhere (see core/step-book.ts).
    */
   readonly onStep?: (record: StepRecord) => void;
+  /**
+   * The agent took in a skill in this turn without a tool call that says so (Codex): its own skill
+   * input, or a SKILL.md it opened by itself. Kept on this computer only (src/capabilities).
+   */
+  readonly onSkill?: (skill: import('../capabilities/ports/run-uses.js').TakenSkill) => void;
   /**
    * What the agent's own program said about itself when the run started: its version, how it asks
    * before acting, the tools the model was given and its MCP servers. Usage statistics only.
@@ -207,6 +255,13 @@ export interface AgentRunInput {
   readonly chatTools?: ChatTools;
   /** Your own runs, when you turned agent threads on: tools to start and follow child threads (core/threads), bound to this run's chat. */
   readonly threadTools?: ThreadTools;
+  /**
+   * Your own runs, once you switched to the search: opens it over this run's Beluga tools. Undefined:
+   * it can't start, and the run keeps the tools it always had.
+   */
+  readonly capabilities?: (suites: Readonly<Record<string, ToolSuite>>) => Promise<CapabilityDesk | undefined>;
+  /** The search is open for this run (its runtime says so): what its instructions name may be behind it. */
+  readonly searches?: boolean;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */
   readonly dialogue?: import('./dialogue-tools.js').DialogueTurnTools;
 }
@@ -692,6 +747,15 @@ export interface AgentBackend {
    * Codex: codex/mcp.ts). `runtime`: whose (a routed backend asks that runtime's; unset: the default's).
    */
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
+  /** The same servers with their tools and sizes, for the report on used capabilities (src/capabilities). Stays in the daemon. */
+  mcpSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').ServerSetup[]>;
+  /** Codex: each server of its configuration for this folder, whole, for Beluga's own connections (src/capabilities). Stays in the daemon. */
+  mcpEntries?(folder: string, runtime?: string): Promise<readonly import('../capabilities/adapters/codex-servers.js').CodexServerEntry[]>;
+  /** Claude: your claude.ai connectors with their tools, and a call to one (no permission check: the caller does it). */
+  mcpConnectors?(): Promise<readonly import('../capabilities/adapters/connector-link.js').Connector[]>;
+  mcpConnectorCall?(server: string, tool: string, args: Readonly<Record<string, unknown>>): Promise<import('../shared/mcp-apps.js').AppToolResult>;
+  /** The skills its own program lists (Codex), for the same report. Rejects when it can't say. */
+  skillSetups?(projects: readonly string[], runtime?: string): Promise<readonly import('../capabilities/domain/setup.js').SkillSetup[]>;
   /** Start signing in to one of them: the page to open in your browser. */
   mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;
   /** Waits for that sign-in: true once connected, false when it gave up, undefined when none is waiting. */

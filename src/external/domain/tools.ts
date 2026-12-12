@@ -1041,6 +1041,10 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   // Your own MCP servers, and a sign-in to one opened in your browser (BLG-353): for your own agent's runs only.
   mcp_servers: 'chat_only',
   mcp_sign_in: 'chat_only',
+  // Your own agents' search over your tools and skills: an external agent has beluga_find and beluga_call, under its grant.
+  find: 'chat_only',
+  read_skill: 'chat_only',
+  call: 'chat_only',
   // A chat opens and closes its own plan (the chatPlans pref): an external agent has no chat of its own.
   plan_open: 'chat_only',
   plan_close: 'chat_only',

@@ -51,6 +51,8 @@ export interface StepRecord extends StepSummary {
   readonly input?: Readonly<Record<string, unknown>>;
   /** What came back (bounded: its start and end, with a marker in between). */
   readonly output?: string;
+  /** How long the output was, when it was cut to fit. */
+  readonly outputChars?: number;
   readonly isError?: boolean;
   /** Something was cut to fit (the input, the output or the thinking). */
   readonly truncated?: boolean;

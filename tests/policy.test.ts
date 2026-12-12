@@ -78,7 +78,7 @@ describe('decideTool', () => {
 
   describe("commands that name Beluga's private files (BLG-109)", () => {
     const own = { ...rw, scope: 'full' as const, dotenv: true };
-    const files = ['daemon.json', 'identity.json', 'env.json', 'devices.json', 'web-sessions.json'];
+    const files = ['daemon.json', 'identity.json', 'env.json', 'devices.json', 'web-sessions.json', 'mcp-sign-ins.json', 'capability-asks.json', 'capability-switch.json'];
     const forms = (file: string): string[] => [
       `cat ~/.beluga/${file}`,
       `cat $HOME/.beluga/${file}`,

@@ -5,12 +5,14 @@
 
 /** What a tool is found by. */
 export interface SearchableTool {
+  /** What a ranking calls it; its name unless two tools may share one. */
+  readonly id?: string;
   readonly name: string;
   readonly description: string;
   readonly inputSchema: unknown;
 }
 
-/** Ranks tool names for a query, best first; a tool that shares no word with it is left out. */
+/** Ranks tools (by id) for a query, best first; a tool that shares no word with it is left out. */
 export type ToolRanking = (query: string) => readonly string[];
 
 const K1 = 1.2;
@@ -49,7 +51,7 @@ export function bm25Ranking(tools: readonly SearchableTool[]): ToolRanking {
     const words = [...searchWords(toolText(tool)), ...Array.from({ length: NAME_WEIGHT - 1 }, () => nameWords).flat()];
     const counts = new Map<string, number>();
     for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
-    return { name: tool.name, counts, length: words.length };
+    return { id: tool.id ?? tool.name, counts, length: words.length };
   });
   const average = docs.reduce((sum, doc) => sum + doc.length, 0) / Math.max(docs.length, 1);
   const holders = new Map<string, number>();
@@ -62,14 +64,14 @@ export function bm25Ranking(tools: readonly SearchableTool[]): ToolRanking {
     const words = [...new Set(searchWords(query))];
     return docs
       .map((doc) => ({
-        name: doc.name,
+        id: doc.id,
         score: words.reduce((sum, word) => {
           const f = doc.counts.get(word) ?? 0;
           return f ? sum + (idf(word) * f * (K1 + 1)) / (f + K1 * (1 - B + (B * doc.length) / average)) : sum;
         }, 0),
       }))
       .filter((hit) => hit.score > 0)
-      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
-      .map((hit) => hit.name);
+      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+      .map((hit) => hit.id);
   };
 }

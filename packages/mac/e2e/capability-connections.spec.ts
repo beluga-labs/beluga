@@ -1,0 +1,84 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { type OAuthFixture, oauthFixture } from '../../../tests/mcp-oauth-fixture.js';
+import { expect, test, type Locator, type Page } from './fixtures.js';
+
+/**
+ * Beluga's own connections (Settings › Experimental, BLG-10): off until you turn them on, then each
+ * server once, a sign-in to a real (fixture) OAuth server, a second account beside it, and off again
+ * with the sign-ins kept until they're removed. The other servers are the demo's made-up ones.
+ */
+
+let web: OAuthFixture;
+test.beforeAll(async () => void (web = await oauthFixture()));
+// Where the demo's Claude keeps its servers (src/capabilities/launch.ts). It takes the demo: this file's home is only known once it runs.
+test.beforeEach(({ demo }) => {
+  const home = path.join(demo.home, 'demo-agents');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { notes: { type: 'http', url: web.url } } }));
+});
+test.afterAll(() => web.close());
+
+const settingsOf = (page: Page): Locator => page.getByRole('dialog', { name: 'Settings' });
+const server = (page: Page, name: string): Locator => settingsOf(page).getByRole('group', { name, exact: true });
+
+async function openExperimental(page: Page): Promise<Locator> {
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Sidebar' }).waitFor();
+  await page.keyboard.press('Meta+,');
+  const settings = settingsOf(page);
+  await settings.getByRole('combobox', { name: 'Search settings' }).fill('your own connections');
+  await page.keyboard.press('Enter');
+  return settings.getByRole('switch', { name: 'Your own connections' });
+}
+/** The page opens in your browser, the server sends it back to Beluga, and it says so. */
+async function inBrowser(page: Page, press: () => Promise<void>): Promise<void> {
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), press()]);
+  await expect(tab.getByText('Signed in.')).toBeVisible();
+  await tab.close();
+}
+
+test('turn it on, sign in, add an account, and turn it off', async ({ page }) => {
+  const toggle = await openExperimental(page);
+  const settings = settingsOf(page);
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(settings).toContainText('mcp-sign-ins.json');
+  await expect(server(page, 'context7')).toHaveCount(0);
+  await toggle.click();
+
+  // One entry for what Claude and Codex both have, and why one doesn't connect.
+  await expect(server(page, 'context7')).toHaveCount(1);
+  await expect(server(page, 'context7')).toContainText('Claude and Codex');
+  await expect(server(page, 'linear')).toContainText('Connected · 3 tools');
+  await expect(server(page, 'sentry')).toContainText('wasn’t found');
+
+  await inBrowser(page, () => server(page, 'notes').getByRole('button', { name: 'Sign In…' }).click());
+  await expect(server(page, 'notes')).toContainText('ann@example.com · Connected · 2 tools');
+
+  web.user = 'bob@example.com';
+  await inBrowser(page, async () => {
+    await server(page, 'notes').getByRole('button', { name: 'More for notes' }).click();
+    await page.getByRole('menuitem', { name: 'Add Another Account…' }).click();
+  });
+  const bob = server(page, 'notes (bob@example.com)');
+  await expect(bob).toContainText('Connected');
+  await expect(server(page, 'notes (ann@example.com)')).toContainText('Connected');
+
+  await bob.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await bob.getByRole('textbox').fill('Work');
+  await page.keyboard.press('Enter');
+  const work = server(page, 'notes (Work)');
+  await expect(work).toContainText('Connected');
+  await work.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('menuitem', { name: 'Remove Account' }).click();
+  await expect(server(page, 'notes')).toContainText('ann@example.com · Connected');
+
+  // Off: no server, and the sign-in is still kept until it's removed.
+  await toggle.click();
+  await expect(server(page, 'notes')).toHaveCount(0);
+  await expect(settings).toContainText('1 account kept on this computer');
+  await settings.getByRole('button', { name: 'Remove All…' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove All' }).click();
+  await expect(settings).not.toContainText('kept on this computer');
+});

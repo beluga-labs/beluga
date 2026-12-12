@@ -62,6 +62,9 @@ describe('what a client lists', () => {
       // Through find and call, a tool that is not listed is there.
       const found = JSON.parse(((await client.callTool({ name: 'beluga_find', arguments: { query: 'git log' } })) as { content: Array<{ text: string }> }).content[0]!.text) as { tools: Array<{ name: string; inputSchema: { properties: object } }> };
       expect(found.tools.map((t) => t.name)).toContain('git_log');
+      // The task tools are not listed, so they are found too.
+      const task = JSON.parse(((await client.callTool({ name: 'beluga_find', arguments: { query: 'update a task status' } })) as { content: Array<{ text: string }> }).content[0]!.text) as { tools: Array<{ name: string }> };
+      expect(task.tools.map((t) => t.name)).toContain('task_update');
       // Each real tool can be described to a client.
       const big = JSON.parse(((await client.callTool({ name: 'beluga_find', arguments: { query: 'person asked each time', limit: 20 } })) as { content: Array<{ text: string }> }).content[0]!.text) as { tools: unknown[] };
       expect(big.tools).toHaveLength(20);

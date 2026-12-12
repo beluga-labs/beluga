@@ -61,11 +61,15 @@ export class ScriptedCodex {
    * each answers mcpServerStatus/list (shapes recorded from codex-cli 0.166): a web one waiting
    * for a sign-in, a working one with its tools, one that won't start. A plugin's has no config entry.
    */
+  /** Of those, the ones the project of the folder sets in its own .codex. */
+  projectServers: readonly string[] = [];
   mcpServers: Record<string, { url?: string; command?: string; enabled: boolean; default_tools_approval_mode?: string }> = {
     figma: { url: 'https://figma.example/mcp', enabled: true },
     github: { command: 'github-mcp', enabled: true },
     sentry: { command: '/nonexistent/sentry-mcp', enabled: true },
   };
+  /** What skills/list answers (codex-cli 0.175); undefined: a Codex too old to know it. */
+  skills: ReadonlyArray<{ readonly cwd: string; readonly skills: readonly unknown[] }> | undefined;
   /** Signed in to (oauth), by name. */
   readonly mcpSignedIn = new Set<string>();
   /** How a sign-in ends once its page is "opened": true signs in, false fails, undefined waits forever. */
@@ -296,7 +300,7 @@ export class ScriptedCodex {
           return { rateLimits: this.rateLimits, rateLimitsByLimitId: null };
         case 'config/read': {
           const file = '/home/.codex/config.toml';
-          const origins = Object.fromEntries(Object.entries(this.mcpServers).map(([name, s]) => [`mcp_servers.${name}.${s.url ? 'url' : 'command'}`, { name: { type: 'user', file, profile: null }, version: 'sha256:0' }]));
+          const origins = Object.fromEntries(Object.entries(this.mcpServers).map(([name, s]) => [`mcp_servers.${name}.${s.url ? 'url' : 'command'}`, { name: this.projectServers.includes(name) ? { type: 'project', dotCodexFolder: '/work/.codex' } : { type: 'user', file, profile: null }, version: 'sha256:0' }]));
           return { config: { ...this.config, mcp_servers: this.mcpServers }, origins, layers: null };
         }
         case 'config/value/write': {
@@ -306,6 +310,9 @@ export class ScriptedCodex {
           server.enabled = params.value;
           return { status: 'ok', version: 'sha256:1', filePath: params.filePath ?? '/home/.codex/config.toml', overriddenMetadata: null };
         }
+        case 'skills/list':
+          if (!this.skills) throw new Error('unknown method skills/list');
+          return { data: this.skills.map((s) => ({ ...s, errors: [] })) };
         case 'mcpServerStatus/list':
           return { data: this.mcpStatuses(), nextCursor: null };
         case 'mcpServer/oauth/login': {

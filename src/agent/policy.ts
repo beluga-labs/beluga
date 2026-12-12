@@ -69,6 +69,8 @@ const ALWAYS_OK = new Set([
   // Your phone (BLG-150): looking at it never asks (like the Mac's screenshot). Acting on it falls
   // to 'ask', then the owner-approval gate honours the phone's own setting (Off · Ask · Use · Full).
   ...['phone_status', 'phone_screenshot', 'phone_screen', 'phone_apps', 'phone_info', 'phone_pull', 'phone_notifications', 'phone_macro_list'].map((n) => `mcp__beluga_phone__${n}`),
+  // The search of your servers, skills and Beluga's tools: it only looks. What it calls is judged as the real tool (agent/tool-gate.ts gateCall).
+  'mcp__beluga_tools__find',
   // Your MCP servers: only your own runs have these. A sign-in only opens its page in your browser: you finish it there.
   ...['mcp_servers', 'mcp_sign_in'].map((n) => `mcp__beluga_mcp__${n}`),
 ]);
@@ -107,7 +109,7 @@ export const SECRET_IN_COMMAND = new RegExp(`${DOTENV_IN_COMMAND.source}|${CREDE
  * whole API). Only there: a project's .beluga holds reports and scratch, and worktrees live under
  * ~/.beluga/workspaces. In any case, as the Mac's file system ignores it. Not a fence: see docs/security.md.
  */
-const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(?:(daemon|identity|env|devices|web-sessions|cli-grant)\.json|subscriptions[\\/][\w./\\-]*(auth|\.claude)\.json)(?![\w-])/i;
+const BELUGA_FILE_IN_COMMAND = /(?<![\w.-])\.(beluga|klaude?)[\\/]+(\.[\\/]+)*(?:(daemon|identity|env|devices|web-sessions|cli-grant|mcp-sign-ins|capability-asks|capability-switch)\.json|subscriptions[\\/][\w./\\-]*(auth|\.claude)\.json)(?![\w-])/i;
 
 /** The name `re` finds in a command, as written or with its quotes and backslashes out. */
 const nameIn = (re: RegExp, command: string): string | undefined => (re.exec(command) ?? re.exec(command.replace(/['"\\]/g, '')))?.[0];

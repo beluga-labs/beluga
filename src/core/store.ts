@@ -1,3 +1,4 @@
+import type { SearchSwitchState } from '../shared/capability-switch.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
 import { type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
@@ -451,6 +452,8 @@ export interface Prefs {
   readonly codexArgs: readonly string[];
   /** The currency every earnings total is shown in (lowercase ISO code; undefined: the one most was earned in). */
   readonly earningsCurrency?: string;
+  /** The local model the capability search compares itself with ("<endpoint id>/<model>"). */
+  readonly decisionModel?: string;
 }
 
 export interface Transfer {
@@ -632,6 +635,8 @@ export interface DomainState extends CollabState, WorkState, NetworkSlice, Earni
   readonly hiddenProjects: readonly string[];
   /** Needs-you items you dismissed without answering, by id (core/dismissed-needs.ts). */
   readonly dismissedNeeds: readonly string[];
+  /** Whether your agents search for their tools, and Beluga's proposal to (src/capabilities/switching.ts). */
+  readonly searchSwitch?: SearchSwitchState;
   /** Files with merge conflicts from the last merge attempt, per workspace. */
   readonly conflicts: Readonly<Record<string, readonly string[]>>;
   readonly review?: ReviewDomain;
@@ -808,6 +813,7 @@ export type Action =
   | { type: 'assistant_chats'; assistant: AssistantChats }
   /** The needs-you items you dismissed (all of them: on start, and after a Dismiss). */
   | { type: 'needs_dismissed'; ids: readonly string[] }
+  | { type: 'search_switch'; state: SearchSwitchState }
   /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
   | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
   | CollabAction
@@ -901,7 +907,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency', 'decisionModel']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 
@@ -1477,6 +1483,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, telemetry: action.telemetry };
     case 'assistant_chats':
       return { ...state, assistant: action.assistant };
+    case 'search_switch':
+      return { ...state, searchSwitch: action.state };
     case 'needs_dismissed':
       return { ...state, dismissedNeeds: action.ids };
     case 'triage_set':

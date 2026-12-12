@@ -35,6 +35,23 @@ export function claudeLaunch(args: readonly string[], run: { readonly plan: bool
 }
 
 /**
+ * Whether the Claude Code that these arguments start is in the mode that asks nothing, as its own
+ * rules say: the skip flag wins, then the last `--permission-mode`, then the settings (strongest
+ * first). Settings may also turn the mode off. `--allow-dangerously-skip-permissions` only makes
+ * the mode one to choose later, so it doesn't count.
+ */
+export function startsInBypass(args: readonly string[], settings: ReadonlyArray<Readonly<Record<string, unknown>>>): boolean {
+  const permissions = settings.map((s) => (s.permissions ?? {}) as { readonly defaultMode?: unknown; readonly disableBypassPermissionsMode?: unknown });
+  if (permissions.some((p) => p.disableBypassPermissionsMode === 'disable')) return false;
+  const end = args.indexOf('--');
+  const flags = (end < 0 ? args : args.slice(0, end)).map(splitFlag);
+  if (flags.some(([flag]) => flag === SKIP)) return true;
+  const at = flags.map(([flag]) => flag).lastIndexOf(MODE);
+  const mode = at >= 0 ? (flags[at]![1] ?? args[at + 1]) : permissions.find((p) => p.defaultMode !== undefined)?.defaultMode;
+  return mode === 'bypassPermissions';
+}
+
+/**
  * Claude in Chrome (agent/chrome.ts): `--chrome` on a run that has it, unless your flags said
  * `--no-chrome`. A run without it never connects, whatever your flags asked for.
  */

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type RunEnd, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
+import type { StandsIn } from '../../types.js';
 import type { HttpServerConfig } from '../../tool-host.js';
 import type { AcpHttpMcpServer, ConfigOption } from '../opencode/acp.js';
 import { COPILOT_NOT_ALLOWED, COPILOT_SIGNED_OUT } from './status.js';
@@ -19,6 +20,38 @@ export function copilotModel(model: string | undefined): string | undefined {
 /** Beluga's tool suites as ACP's http MCP servers (Copilot turns a client's stdio servers down). */
 export function httpServers(servers: Readonly<Record<string, HttpServerConfig>>): AcpHttpMcpServer[] {
   return Object.entries(servers).map(([name, s]) => ({ type: 'http', name, url: s.url, headers: Object.entries(s.headers).map(([k, value]) => ({ name: k, value })) }));
+}
+
+interface CopilotServer {
+  readonly url?: unknown;
+  readonly headers?: unknown;
+  readonly command?: unknown;
+  readonly args?: unknown;
+  readonly env?: unknown;
+  readonly tools?: unknown;
+}
+
+/**
+ * Flags that leave out Copilot's own copy of each server Beluga's search has (the same program or
+ * address in ~/.copilot/mcp-config.json, with the same variables or headers). One that gives Copilot only
+ * some of its tools stays: the search doesn't know that limit. Its GitHub server and its skills stay too:
+ * it can't leave out single skills.
+ */
+export function hiddenServerArgs(stands: StandsIn | undefined, env: Readonly<Record<string, string | undefined>>, home = os.homedir()): string[] {
+  if (!stands) return [];
+  let servers: Record<string, CopilotServer>;
+  try {
+    servers = (JSON.parse(readFileSync(path.join(env.COPILOT_HOME ?? path.join(home, '.copilot'), 'mcp-config.json'), 'utf8')) as { mcpServers?: typeof servers }).mcpServers ?? {};
+  } catch {
+    return [];
+  }
+  const texts = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries((v ?? {}) as object).map(([k, x]) => [k, String(x)]));
+  const there = (s: CopilotServer): boolean => {
+    if (s.tools !== undefined && !(Array.isArray(s.tools) && s.tools.includes('*'))) return false;
+    if (typeof s.url === 'string') return stands.same({ url: s.url, headers: texts(s.headers) });
+    return typeof s.command === 'string' && stands.same({ command: [s.command, ...(Array.isArray(s.args) ? s.args.filter((a): a is string => typeof a === 'string') : [])], env: texts(s.env) });
+  };
+  return Object.entries(servers).flatMap(([name, s]) => (there(s) ? ['--disable-mcp-server', name] : []));
 }
 
 /** A session mode's value by its name (`plan`, `agent`): Copilot's are ACP's mode URIs (…/session-modes#plan). */

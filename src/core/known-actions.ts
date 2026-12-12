@@ -84,6 +84,7 @@ const KNOWN = {
   models: true,
   my_shares: true,
   needs_dismissed: true,
+  search_switch: true,
   net_call_notes: true,
   net_calls: true,
   net_cleared: true,

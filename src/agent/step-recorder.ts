@@ -1,3 +1,4 @@
+import { realCall } from '../shared/capability-calls.js';
 import { type StepRecord, boundInput, boundText, redactSecrets, resultText, thinkingOf, thinkingTitle, wordsOf } from '../shared/steps.js';
 import { summarizeTool } from './prompt.js';
 
@@ -119,14 +120,15 @@ export class StepRecorder {
   }
 
   private toolUse(block: Block, parent: string | undefined, now: number): void {
-    const raw = (block.input ?? {}) as Record<string, unknown>;
+    // A call through the search is kept as the tool it called.
+    const { name, input: raw } = realCall(block.name!, (block.input ?? {}) as Record<string, unknown>);
     const { input, truncated } = boundInput(raw);
     this.update({
       id: block.id!,
       kind: 'tool',
-      tool: block.name!,
-      title: redactSecrets(summarizeTool(block.name!, raw, this.opts.cwd)),
-      ...wordsOf(block.name!, raw, this.opts.cwd),
+      tool: name,
+      title: redactSecrets(summarizeTool(name, raw, this.opts.cwd)),
+      ...wordsOf(name, raw, this.opts.cwd),
       status: 'running',
       startedAt: now,
       input,
@@ -140,7 +142,8 @@ export class StepRecorder {
     const rec = this.open.get(block.tool_use_id!);
     if (!rec) return;
     this.open.delete(rec.id);
-    const out = boundText(redactSecrets(resultText(block.content)));
+    const whole = redactSecrets(resultText(block.content));
+    const out = boundText(whole);
     const error = block.is_error === true;
     this.opts.emit({
       ...rec,
@@ -148,6 +151,7 @@ export class StepRecorder {
       endedAt: now,
       durationMs: now - rec.startedAt,
       output: out.text,
+      ...(out.truncated ? { outputChars: whole.length } : {}),
       ...(error ? { isError: true } : {}),
       ...(typeof block.exit_code === 'number' ? { exitCode: block.exit_code } : {}),
       ...(out.truncated || rec.truncated ? { truncated: true } : {}),

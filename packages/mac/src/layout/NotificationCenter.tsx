@@ -161,7 +161,7 @@ function useGo(): (view: View) => void {
 /** Something waiting for you: who and where, answered right here, or opened where it lives. */
 /** `on`: one of your computers' (BLG-790), drawn with its client: its name in the line, opened there. */
 function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () => void; on?: { readonly name: string; readonly open: (view: View) => void } }) {
-  const { client } = useBeluga();
+  const { client, ui } = useBeluga();
   const api = useApi();
   const go = useGo();
   const [busy, setBusy] = useState(false);
@@ -176,7 +176,13 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
       },
     );
   };
+  // Beluga's proposal has no page: Settings shows all of it, and the switch.
+  const proposes = item.id.startsWith('search:') && !on;
   const open = (): void => {
+    if (proposes) {
+      ui.patch({ settings: 'experimental' });
+      return close();
+    }
     if (!w.view) return;
     (on?.open ?? go)(w.view);
     close();
@@ -193,7 +199,7 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   return (
     <ActionsContext items={items}>
       <li className={cx(s.row, s.unread, s.waiting)} data-need={item.id}>
-        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
+        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view && !proposes} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
           <span className={cx(s.tile, s.tone_warn)}>
             <Icon name={waitingIcon(w)} size={14} />
           </span>

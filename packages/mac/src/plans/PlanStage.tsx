@@ -175,7 +175,7 @@ function LimitPause({ view }: { view: PlanView }) {
   if (plan.status !== 'active' || (!paused.length && home === undefined)) return null;
   const until = Math.max(home ?? 0, ...paused.map((t) => (t.pulse?.kind === 'paused' ? t.pulse.until : 0)));
   const resume = (): void => {
-    if (home !== undefined) void act(() => client.api.session.submit(CONTINUE_PROMPT, { channel: plan.home, urgent: true }));
+    if (home !== undefined) void act(() => client.api.session.submit(CONTINUE_PROMPT, { channel: plan.home, urgent: true, written: true }));
     for (const t of paused) void act(() => api.resumeTask(plan.id, t.task.id));
   };
   return (

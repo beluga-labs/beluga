@@ -114,6 +114,8 @@ export const LOCAL_SETTINGS = [
   'askMeFor',
   'askFreely',
   'capabilities',
+  // A model of a server on this computer, with that server's own name for it.
+  'decisionModel',
   // How this computer's app shows files: line wrap in the panel's previews.
   'panelWrap',
 ] as const satisfies ReadonlyArray<keyof Settings>;

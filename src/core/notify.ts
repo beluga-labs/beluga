@@ -91,7 +91,7 @@ export function remindLaterNotice(state: DomainState, e: Pick<NoticeEvent, 'kind
 }
 
 /** Where what waits for you lives (companion/needs-you.ts reads these). */
-const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'sentinel'] as const satisfies ReadonlyArray<keyof DomainState>;
+const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'sentinel', 'searchSwitch'] as const satisfies ReadonlyArray<keyof DomainState>;
 
 /** Runs that end like this were your own doing, so they're not worth a notification. */
 const QUIET_ERRORS = /^(Interrupted by a newer message|Cancelled by owner|Stopped by owner|Stopped: its worktree was (archived|deleted))/;
@@ -411,6 +411,8 @@ function dialogueNews(prev: DomainState, next: DomainState): NoticeEvent[] {
  */
 export function detectNotices(prev: DomainState, next: DomainState, now = Date.now()): NoticeEvent[] {
   const out = [...finishedRuns(prev, next), ...finishedSetups(prev, next), ...messagesForYou(prev, next), ...taskMentions(prev, next, now), ...networkMessages(prev, next, now), ...planNews(prev, next), ...dialogueNews(prev, next)];
+  const proposal = next.searchSwitch?.proposal;
+  if (proposal && prev.searchSwitch?.proposal?.id !== proposal.id) out.push({ kind: 'needsYou', tag: 'question', title: proposal.title, body: firstLine(proposal.detail), need: proposal.id, key: proposal.id });
   if (prev.approvals !== next.approvals) {
     const seen = new Set(prev.approvals.map((a) => a.id));
     // Someone else's request waits for you either way; on Do Not Disturb it just doesn't make a sound.

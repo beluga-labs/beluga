@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PrefsPatch } from '../src/ipc/api.js';
 import { agentArgsProblem } from '../src/shared/agent-args.js';
-import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
+import { claudeLaunch, startsInBypass } from '../src/agent/runtime/claude/launch-args.js';
 import { appServerArgs } from '../src/agent/runtime/codex/app-server.js';
 import { modeArgs } from '../src/agent/runtime/claude/terminal.js';
 import { Settings } from '../src/shared/settings-schema.js';
@@ -72,6 +72,45 @@ describe('modeArgs (the terminal)', () => {
   it('lets your own mode stand alone', () => {
     expect(modeArgs(true, ['--dangerously-skip-permissions'])).toEqual(['--dangerously-skip-permissions']);
     expect(modeArgs(true, ['--permission-mode=auto'])).toEqual(['--permission-mode=auto']);
+  });
+});
+
+describe('startsInBypass', () => {
+  const SKIP = '--dangerously-skip-permissions';
+  const ALLOW = '--allow-dangerously-skip-permissions';
+  const mode = (m: string): string[] => ['--permission-mode', m];
+  const BYPASS = mode('bypassPermissions');
+  const says = (defaultMode: string) => ({ permissions: { defaultMode } });
+  const off = { permissions: { disableBypassPermissionsMode: 'disable' } };
+
+  // The main rows are what Claude Code 2.1.345 itself says its mode is with each.
+  it.each<[boolean, string, readonly string[], ReadonlyArray<Readonly<Record<string, unknown>>>]>([
+    [false, 'nothing', [], []],
+    [true, 'the skip flag', [SKIP], []],
+    [false, 'the allow flag, which only makes the mode available', [ALLOW], []],
+    [true, 'the mode', BYPASS, []],
+    [true, 'the mode, in one word', ['--permission-mode=bypassPermissions'], []],
+    [false, 'another mode', mode('acceptEdits'), []],
+    [true, 'the skip flag, then another mode: the skip flag wins', [SKIP, ...mode('plan')], []],
+    [true, 'another mode, then the skip flag', [...mode('plan'), SKIP], []],
+    [false, 'the mode, then a later one that wins', [...BYPASS, ...mode('plan')], []],
+    [false, 'the mode, then a later one that wins, in one word', [...BYPASS, '--permission-mode=default'], []],
+    [true, 'another mode, then this one', [...mode('plan'), ...BYPASS], []],
+    [true, 'the allow flag and the mode', [ALLOW, ...BYPASS], []],
+    [false, 'the allow flag and another mode', [ALLOW, ...mode('acceptEdits')], []],
+    [true, 'your settings', [], [says('bypassPermissions')]],
+    [true, 'your settings and the allow flag', [ALLOW], [says('bypassPermissions')]],
+    [false, 'your settings, with another mode in the flags', mode('acceptEdits'), [says('bypassPermissions')]],
+    [false, 'another mode in your settings, and the allow flag', [ALLOW], [says('plan')]],
+    [true, 'another mode in your settings, and the skip flag', [SKIP], [says('plan')]],
+    [false, 'stronger settings with another mode', [], [says('default'), says('bypassPermissions')]],
+    [true, 'stronger settings that say nothing of it', [], [{}, { permissions: null }, says('bypassPermissions')]],
+    [false, 'the skip flag, where settings turn the mode off', [SKIP], [{}, off]],
+    [false, 'the mode, where settings turn it off', BYPASS, [off]],
+    [false, 'settings that turn it off over ones that pick it', [], [off, says('bypassPermissions')]],
+    [false, 'the skip flag after --, as a word of the prompt', ['--', SKIP], []],
+  ])('%s: %s', (yes, _how, args, settings) => {
+    expect(startsInBypass(args, settings)).toBe(yes);
   });
 });
 

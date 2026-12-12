@@ -21,6 +21,8 @@ const SECRET_VALUES = 'It holds or returns a secret value.';
 const ENV_LIST = 'It replaces the whole list of variables, and an agent cannot read the values it would have to keep.';
 const PAIRING = 'A person pairs a phone, with the phone in hand.';
 const SIGN_IN = 'A sign-in is a person\'s, in a browser.';
+const CONNECTIONS = 'Beluga\'s own connections are the owner\'s, past any grant\'s scope.';
+const SEARCH_SWITCH = 'How the owner\'s agents get their tools is the owner\'s to decide, on a screen of theirs.';
 const PHONE_LINK = 'The phone\'s own link: an agent uses the chat, file and board tools for the same work.';
 const YOUR_MAC = 'The owner gave agents the sidebar\'s chats, not the computer’s own assistant chats (BLG-243).';
 const OTHERS_RUNS = 'It stops runs that are not this agent\'s: beluga_chat_interrupt stops its own.';
@@ -362,6 +364,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'external.stopAgent': { refused: GRANTS },
   'external.stopAll': { refused: GRANTS },
   'external.setPaused': { refused: GRANTS },
+  'external.toolSearch': { refused: 'Progress for a pane in Settings: beluga_find already uses semantic tool search once it is ready.' },
   'external.activity': { refused: GRANTS },
   'gateway.list': 'gated',
   'gateway.confirm': { refused: APPROVALS },
@@ -646,6 +649,19 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'stats.leaderboard': { refused: STATS },
   'stats.note': { refused: STATS },
   'stats.saveImage': { refused: SAVE_PANEL },
+  'capabilities.report': { refused: STATS },
+  'capabilities.connections': { refused: CONNECTIONS },
+  'capabilities.signIn': { refused: SIGN_IN },
+  'capabilities.cancelSignIn': { refused: SIGN_IN },
+  'capabilities.renameAccount': { refused: SIGN_IN },
+  'capabilities.removeAccount': { refused: SIGN_IN },
+  'capabilities.removeSignIns': { refused: SIGN_IN },
+  'capabilities.comparison': { refused: STATS },
+  'capabilities.pickDecisionModel': { refused: CONNECTIONS },
+  'capabilities.searchSwitch': { refused: SEARCH_SWITCH },
+  'capabilities.setSearch': { refused: SEARCH_SWITCH },
+  'capabilities.setProjectSearch': { refused: SEARCH_SWITCH },
+  'capabilities.answerSearch': { refused: SEARCH_SWITCH },
   'preview.open': { refused: PREVIEW },
   'preview.snapshot': { refused: PREVIEW },
   'apps.get': { refused: MCP_APP },

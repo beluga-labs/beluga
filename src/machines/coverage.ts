@@ -391,6 +391,20 @@ export const MACHINE: Record<Method, MachineSide> = {
   'stats.leaderboard': 'drive',
   'stats.note': 'drive',
   'stats.saveImage': 'drive',
+  // ---- MCP servers, tools and skills
+  'capabilities.report': 'drive',
+  'capabilities.connections': 'drive',
+  'capabilities.signIn': 'drive',
+  'capabilities.cancelSignIn': 'drive',
+  'capabilities.renameAccount': 'drive',
+  'capabilities.removeAccount': 'drive',
+  'capabilities.removeSignIns': 'drive',
+  'capabilities.comparison': 'drive',
+  'capabilities.pickDecisionModel': 'drive',
+  'capabilities.searchSwitch': 'drive',
+  'capabilities.setSearch': 'drive',
+  'capabilities.setProjectSearch': 'drive',
+  'capabilities.answerSearch': 'drive',
   // ---- diagnostics
   'diagnostics.report': 'drive',
   // The window couldn't load a part of itself (#370): noted in that computer's black box.
@@ -780,6 +794,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'external.status': 'drive',
   'external.stopAgent': 'drive',
   'external.stopAll': 'drive',
+  'external.toolSearch': 'drive',
 };
 
 /** A method a screen driving a computer may not call (unknown names are left to the API, which refuses them). */

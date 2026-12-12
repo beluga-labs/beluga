@@ -5,12 +5,12 @@ import { fallbackFor } from '../../../shared/runtime-fallbacks.js';
 import { buildPrompt } from '../../prompt.js';
 import { isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
-import { runToolSuites } from '../../run-tools.js';
+import { openRunTools } from '../../run-tools.js';
 import { ToolHost, type StdioServerConfig } from '../../tool-host.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateCall, gateTool, notInPlan } from '../../tool-gate.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
-import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
+import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, StandsIn, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
 import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS, type RuntimeOptions, type SignInEnv } from '../types.js';
 import { type CodexConnect, type CodexConnection, OPENAI_PROVIDER, connectOn, spawnAppServer } from './app-server.js';
@@ -24,8 +24,9 @@ import { type CodexConfinement, approvalFor, codexConfinement, originOf, readsUn
 import { ELICITATION, mcpToolCallOf } from './tool-questions.js';
 import { CODEX_USAGE_AGENT, type CodexRateLimits, fromRateLimits } from './rate-limits.js';
 import { findCodex } from './app-server.js';
-import { CodexMcp } from './mcp.js';
-import { type MappedPrompt, mapSlash } from './skills.js';
+import { CodexMcp, yoursHere } from './mcp.js';
+import { listCodexSkills } from './skill-list.js';
+import { codexFolders, type MappedPrompt, mapSlash } from './skills.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 
 export interface CodexBackendOptions {
@@ -146,6 +147,21 @@ export function mcpConfig(servers: Readonly<Record<string, StdioServerConfig>>):
 }
 
 /**
+ * What a run of yours leaves out of its own setup, as Beluga's search has it: each of those servers,
+ * and the list of skills once the search has every one of them (Codex can't leave out single ones for
+ * one thread). Its apps and its plugins stay: Beluga can't reach those. Nothing in your files changes.
+ * `here`: the servers that are yours in the run's own folder (yoursHere, mcp.ts). Codex starts no thread
+ * when one is turned off that isn't in its configuration.
+ */
+export function hiddenConfig(stands: StandsIn | undefined, here: ReadonlySet<string>): Record<string, unknown> {
+  if (!stands) return {};
+  return {
+    ...Object.fromEntries(stands.servers.codex.filter((name) => here.has(name)).map((name) => [`mcp_servers.${name}.enabled`, false])),
+    ...(stands.keptSkills.codex.length ? {} : { 'skills.include_instructions': false }),
+  };
+}
+
+/**
  * Codex's own features a side call (complete.ts) never uses: its multi-agent (a one-shot answer
  * spawns no helpers).
  */
@@ -248,12 +264,14 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
 
       // Beluga's tools, served for this run alone and gated per call (vetTool, policy, you). Codex
       // never asks before calling them (mcpConfig), so this gate is the only one, as on Claude.
-      const suites = runToolSuites(input, bridge, shelf, cwd);
-      const mounted = await host().mount(suites, (name, args) => gateTool(name, args, input, policy));
+      const tools = await openRunTools(input, bridge, shelf, cwd);
+      // A tool you told Codex to approve by itself needs no question here either (domain/owner-rules.ts).
+      let planning = Boolean(input.plan);
+      const mounted = await host().mount(tools.suites, async (name, args) => (planning ? notInPlan(tools, name, args) : undefined) ?? gateCall(tools, name, args, input, policy, { allowed: true }));
       let conn: CodexConnection | undefined;
       // Codex's sub-agents (BLG-519): rows and steps on the request's card, as Claude's are.
       const subAgents = new CodexSubAgents(cwd, { onSub: (e) => input.onEvent('sub', JSON.stringify(e)), ...(input.onStep ? { onStep: input.onStep } : {}), onFileTouched: input.onFileTouched });
-      const events = new CodexEvents(cwd, { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) }, { onFileTouched: input.onFileTouched, expand: (t) => shelf.expand(t), onTokens, model: () => model ?? threadModel, subAgents });
+      const events = new CodexEvents(cwd, { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) }, { onFileTouched: input.onFileTouched, ...(input.onSkill ? { onSkillFile: (file, turn) => input.onSkill!({ file, turn }) } : {}), expand: (t) => shelf.expand(t), onTokens, model: () => model ?? threadModel, subAgents });
       let failed = true;
       let closed = false;
       try {
@@ -336,9 +354,10 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           // On another subscription, its commands see what they would on your first one.
           const commands = link.moved ? commandEnv(link.moved.from, link.moved.to, { ...(await configOf(rpc)).shell_environment_policy, ...(confined.row.yourTools ? {} : { inherit: 'core' }) }) : {};
           const provider = await providerHere(rpc);
-          const instructions = runInstructions(input, opts.bridge.selfName(), CODEX_AGENT);
+          const instructions = runInstructions({ ...input, searches: tools.desk !== undefined }, opts.bridge.selfName(), CODEX_AGENT);
+          const hidden = hiddenConfig(tools.desk?.stands, tools.desk ? await yoursHere(rpc, cwd) : new Set());
           const begin = async (c: CodexConfinement, loose: boolean): Promise<ThreadStartResponse> => {
-            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...mcpConfig(mounted.servers), ...commands }, approvalPolicy: approval };
+            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...hidden, ...mcpConfig(mounted.servers), ...commands }, approvalPolicy: approval };
             let thread: ThreadStartResponse | undefined;
             if (resume) {
               // Its sandbox refusing the profile isn't a lost conversation: that's told by opening it again below.
@@ -429,7 +448,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
         };
 
         /** One turn: its answer's text, how it ended. */
-        const runTurn = async (sink: TurnSink, text: string, prompt: string, skill?: MappedPrompt['skill']): Promise<{ text: string; turn: Turn }> => {
+        const runTurn = async (sink: TurnSink, text: string, prompt: string, { skill, read }: Pick<MappedPrompt, 'skill' | 'read'> = {}): Promise<{ text: string; turn: Turn }> => {
           events.beginTurn(sink);
           const done = deferred<Turn>();
           const turnNow: NonNullable<typeof active> = { done };
@@ -438,6 +457,8 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             // No sandboxPolicy here: a turn's would replace the thread's profile (and its .env denials).
             const res = await rpc().request<{ turn: Turn }>('turn/start', { threadId, input: codexInput(text, prompt, skill), approvalPolicy: approval, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
             turnNow.id ??= res.turn.id;
+            const taken = skill ?? read;
+            if (taken) input.onSkill?.({ name: taken.name, file: taken.path, turn: res.turn.id });
             const early = ended.get(res.turn.id);
             if (early) done.resolve(early);
             const turn = await Promise.race([done.promise, stopped.promise, abort.promise]);
@@ -470,12 +491,14 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             active = undefined;
           }
         };
+        // With the search on, Codex may list no skills at all: it's given each by the file it knows.
+        const ownSkills = tools.desk && codexFolders();
         /** A message as its turn: /compact is Codex's own compaction, anything else a turn of words. */
         const turnOf = async (sink: TurnSink, prompt: string, built: (p: string) => string): Promise<string> => {
           if (isCompact(prompt)) return answerOf(await compactTurn(sink), sink);
-          const its = await mapSlash(prompt, cwd, claudeHome());
+          const its = await mapSlash(prompt, cwd, claudeHome(), ownSkills);
           const note = noted(its, sink);
-          return note(answerOf(await runTurn(sink, built(its.prompt), prompt, its.skill), sink));
+          return note(answerOf(await runTurn(sink, built(its.prompt), prompt, its), sink));
         };
 
         // Messages for the run: steered in while a turn works, or a turn of their own after it.
@@ -550,10 +573,10 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
         // Plan mode, the Codex way: a read-only turn that answers with a plan, for you to approve.
         // `/name`: one of Claude Code's skills or commands, mapped to Codex (what doesn't map is said, see skills.ts).
         const compacting = !input.plan && isCompact(input.prompt);
-        const mapped = compacting ? { prompt: input.prompt, notes: [] } : await mapSlash(input.prompt, cwd, claudeHome());
+        const mapped: MappedPrompt = compacting ? { prompt: input.prompt, notes: [] } : await mapSlash(input.prompt, cwd, claudeHome(), ownSkills);
         const said = noted(mapped, original);
         const asked = buildPrompt({ ...input, prompt: mapped.prompt });
-        let r = compacting ? await compactTurn(original) : await runTurn(original, input.plan ? `${asked}\n\n${PLAN_NOTE}` : asked, input.prompt, mapped.skill);
+        let r = compacting ? await compactTurn(original) : await runTurn(original, input.plan ? `${asked}\n\n${PLAN_NOTE}` : asked, input.prompt, mapped);
         let answer = said(answerOf(r, original));
         let askedToDefine = false;
         for (let round = 0; input.plan && input.askUser && round < PLAN_ROUNDS && r.turn.status === 'completed'; round++) {
@@ -573,6 +596,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           if (verdict.approve) {
             const planned = conn;
             threadId = await open(false, threadId);
+            planning = false;
             // A resume that failed started a new thread: the place's conversation is that one now.
             remember(threadId);
             await planned?.proc.kill();
@@ -677,6 +701,9 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
 
     // Your Codex MCP servers (codex/mcp.ts): what your own Codex runs get from ~/.codex/config.toml.
     mcpServers: (projects) => mcp.list(mcpCwd(projects)),
+    mcpSetups: (projects) => mcp.setups(mcpCwd(projects)),
+    mcpEntries: (folder) => mcp.entries(folder),
+    skillSetups: (projects) => listCodexSkills(() => connect({ cwd: opts.cwd, env: { ...process.env, ...opts.ownEnv?.(opts.cwd) }, ...(opts.codexPath ? { bin: opts.codexPath } : {}) }), projects.length ? projects : [opts.cwd]),
     mcpSignIn: (projects, name) => mcp.signIn(mcpCwd(projects), name),
     mcpSignedIn: (name) => mcp.signedIn(name),
     mcpSigningIn: (name) => mcp.signingIn(name),
