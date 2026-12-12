@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * BLG-61: ⌘K finds chats as you type (mock-up B, Find). Keyboard only: open, type, move with the
- * arrows, Enter opens the chat at its message, Esc closes. Nothing found offers Ask. The sidebar's
+ * arrows, Enter opens the chat at its message, Esc closes. Nothing found says so. The sidebar's
  * field opens it too. SHOTS=<folder>: save screenshots there.
  */
 
@@ -53,13 +53,12 @@ test('⌘K, a word, Enter: the chat opens at the message that says it; Esc close
   await expect(overlay(page)).toBeHidden();
 });
 
-test('nothing found offers Ask; the commands still run from ⌘K', async ({ page }) => {
+test('nothing found says so; the commands still run from ⌘K', async ({ page }) => {
   await page.goto('/');
   await sidebar(page).getByRole('button', { name: 'bob-api' }).first().waitFor();
   await page.keyboard.press('Meta+K');
   await page.keyboard.type('zzqxv nobody said this');
   await expect(overlay(page).getByText('No chat says “zzqxv nobody said this”')).toBeVisible();
-  await expect(overlay(page).getByRole('button', { name: /Ask/ })).toBeVisible();
   await shot(page, 'find-none');
   // The arrows move between commands.
   await box(page).fill('usage');

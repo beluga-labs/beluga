@@ -77,6 +77,11 @@ describe('matchChats', () => {
 });
 
 describe('searchesMessages', () => {
+  it('searches a two-character Chinese word, which is a whole word', () => {
+    expect(searchesMessages('通知')).toBe(true);
+    expect(searchesMessages('通')).toBe(false);
+  });
+
   it('asks only when a word has 3 letters or more', () => {
     expect(searchesMessages('')).toBe(false);
     expect(searchesMessages('ab')).toBe(false);

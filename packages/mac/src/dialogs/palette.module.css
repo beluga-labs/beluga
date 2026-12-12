@@ -186,7 +186,7 @@
   padding: 10px 12px;
   color: var(--text-3);
 }
-/* Nothing found: Claude can read the chats that come close (Ask). */
+/* Nothing found: no chat and no command matches. */
 .none {
   display: flex;
   flex-direction: column;
@@ -204,23 +204,6 @@
 }
 .none p {
   margin: 0 0 8px;
-}
-.ask {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--accent);
-  color: white;
-  font: inherit;
-  font-weight: 500;
-}
-.ask kbd {
-  color: rgba(255, 255, 255, 0.85);
-  font-family: var(--font);
 }
 .foot {
   display: flex;

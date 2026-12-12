@@ -2,12 +2,12 @@ import type { AppState } from '../../../../src/core/store.js';
 import { isLivePlan } from '../../../../src/core/plans/owner.js';
 import { planPlaces, planPrs, planTitle } from '../../../../src/core/plans/model.js';
 import type { SearchHit } from '../../../../src/core/work-store.js';
+import { findsInside } from '../../../../src/shared/text-search.js';
 
 /** Sent to focus the field (⌥⌘F). */
 export const FOCUS_SIDEBAR_SEARCH = 'beluga:sidebar-search';
 /** A message search reads every history file, so it waits for a pause and for a real word. */
 export const MESSAGE_SEARCH_DEBOUNCE_MS = 200;
-const MESSAGE_WORD_MIN = 3;
 /** The rest are on the Search page. */
 const MAX_MESSAGES = 30;
 /** How much of an older computer's message to keep around its match. */
@@ -74,8 +74,8 @@ export function matchChats(query: string, sources: SidebarSearchSources): ChatMa
   return ranked.sort((a, b) => a.rank - b.rank).map(({ chat: { others: _others, ...match } }) => match);
 }
 
-/** Whether a query is worth a message search: one of its words has 3 letters or more. */
-export const searchesMessages = (query: string): boolean => wordsOf(query).some((w) => w.length >= MESSAGE_WORD_MIN);
+/** Whether a query is worth a message search: one of its words has 3 letters or more (2 characters of Chinese or Japanese). */
+export const searchesMessages = (query: string): boolean => wordsOf(query).some(findsInside);
 
 /**
  * What the sidebar lists for a query: the chats by name, the chats found by what was said in them (ranked)

@@ -72,6 +72,14 @@ export function bm25Term(f: number, wordIdf: number, length: number, average: nu
   return f ? (wordIdf * f * (K1 + 1)) / (f + K1 * (1 - B + (B * length) / Math.max(average, 1))) : 0;
 }
 
+/** Scripts written with no spaces between words: a run of them is one token, so a word is found inside it. */
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+
+/** Whether a query word is long enough to look for inside other words: 2 characters of Chinese or Japanese, 3 letters otherwise. */
+export function findsInside(word: string): boolean {
+  return word.length >= (NO_SPACES.test(word) ? 2 : 3);
+}
+
 /** True when `a` and `b` differ by at most one letter added, removed, changed or swapped with its neighbour. */
 export function oneEditApart(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;

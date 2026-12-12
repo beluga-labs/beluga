@@ -38,8 +38,6 @@ const keysOf = (id: string): { keys?: string } => {
   return keys ? { keys } : {};
 };
 
-/** Sent with `{ detail: { question } }` to ask your agent about your chats (the Ask milestone listens). */
-export const ASK_CHATS = 'beluga:ask-chats';
 /** How many chats the overlay lists for a query. */
 const MAX_CHATS = 8;
 /** cmdk's fuzzy score under which a command is noise: letters scattered far apart ("tamarind" in "Connect Earnings"). */
@@ -164,10 +162,6 @@ function Overlay() {
   const first = values[0] ?? '';
   // A new query, or chats that came in, select the first row again.
   useEffect(() => setSelected(first), [q, first]);
-  const ask = (): void => {
-    close();
-    document.dispatchEvent(new CustomEvent(ASK_CHATS, { detail: { question: q } }));
-  };
   const none = q && !values.length && !chats.looking;
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
@@ -184,12 +178,6 @@ function Overlay() {
                 onValueChange={setQuery}
                 placeholder="Find a chat, or go to, do or start anything…"
                 autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && none) {
-                    e.preventDefault();
-                    ask();
-                  }
-                }}
               />
             </div>
             <Command.List className={s.list}>
@@ -197,10 +185,7 @@ function Overlay() {
                 <div className={s.none}>
                   <Icon name="search" size={26} />
                   <h3>No chat says “{q}”</h3>
-                  <p>Your agent can try other words and read the chats that come close.</p>
-                  <button type="button" className={s.ask} onClick={ask}>
-                    Ask <kbd>↩</kbd>
-                  </button>
+                  <p>Try other words, or fewer of them.</p>
                 </div>
               ) : null}
               {chats.rows.length ? (

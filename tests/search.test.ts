@@ -63,6 +63,32 @@ describe('rankChats', () => {
     expect(channels('cat', [chatOf('b', ['a car'])])).toEqual([]);
   });
 
+  it('finds a query word inside a longer word, as the old search did, and marks only that part', () => {
+    const [hit] = rankChats('auth', [chatOf('a', ['the OAuth callback fails'])], NOW);
+    expect(hit?.channel).toBe('a');
+    const { text, ranges } = hit!.excerpts[0]!;
+    expect(ranges.map(([a, b]) => text.slice(a, b))).toEqual(['Auth']);
+  });
+
+  it('finds Chinese words inside a sentence with no spaces, and marks only them', () => {
+    const sources = [chatOf('zh', ['我们修复了手机通知的问题']), chatOf('other', ['今天天气很好'])];
+    for (const q of ['手机通知', '通知']) {
+      const hits = rankChats(q, sources, NOW);
+      expect(hits.map((h) => h.channel)).toEqual(['zh']);
+      const { text, ranges } = hits[0]!.excerpts[0]!;
+      expect(ranges.map(([a, b]) => text.slice(a, b))).toEqual([q]);
+    }
+  });
+
+  it('ranks a whole-word match above a match inside a longer word', () => {
+    const hits = rankChats('auth', [chatOf('inside', ['the OAuth callback fails']), chatOf('whole', ['auth fails on login'])], NOW);
+    expect(hits.map((h) => h.channel)).toEqual(['whole', 'inside']);
+  });
+
+  it('does not match two Latin letters inside a word', () => {
+    expect(rankChats('ca', [chatOf('a', ['the OAuth callback fails'])], NOW)).toEqual([]);
+  });
+
   it('finds a chat with only some of the words, below one with more of them', () => {
     const sources = [chatOf('one', ['phone phone phone phone']), chatOf('both', ['the phone got a notification'])];
     expect(channels('phone notification', sources)).toEqual(['both', 'one']);
