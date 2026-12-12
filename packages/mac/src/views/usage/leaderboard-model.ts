@@ -1,4 +1,4 @@
-import { BOARD_METRICS, type BoardDays, type BoardMetric, type BoardPerson, type BoardRange, type BoardTokens, type BoardTotals, type LeaderboardView, boardStart, boardTokenTotal, boardTotals } from '../../../../../src/shared/leaderboard.js';
+import { BOARD_METRICS, type BoardMetric, type BoardPerson, type BoardRange, type BoardTokens, type BoardTotals, type LeaderboardView, boardStart, boardTokenTotal, boardTotals } from '../../../../../src/shared/leaderboard.js';
 import { statDay } from '../../../../../src/shared/stats.js';
 
 /**
@@ -33,38 +33,17 @@ export interface PointRule {
   readonly points: number;
 }
 
-/** The numbers that score at a fixed rate (pull requests and tokens grow slowly instead). */
-export type FlatMetric = Exclude<BoardMetric, 'prs'>;
-
 /**
  * Points for work, the same for everyone and with no limit, so a friend doing more never lowers
- * your points: it can only pass you. 1 point per 250 prompt characters, 1 per 20 minutes of agent
- * time. Pull requests: PR_POINTS.
+ * your points: it can only pass you. Set so each number gives about a third of all points across
+ * a real board: 1 point per 250 prompt characters, 5 per merged pull request, 1 per 20 minutes
+ * of agent time.
  */
-export const POINT_RULES: Readonly<Record<FlatMetric, PointRule>> = {
+export const POINT_RULES: Readonly<Record<BoardMetric, PointRule>> = {
   chars: { per: 250, points: 1 },
+  prs: { per: 1, points: 5 },
   agentMs: { per: 20 * 60_000, points: 1 },
 };
-
-/**
- * Points for merged pull requests, a day: PR_POINTS.first × √(merged that day). A flat rate let a
- * day of many small PRs drown everything else; on this scale 1 PR gives 8, 4 give 16, 9 give 24
- * and 25 give 40 (the top of a day's tokens). More is still always more.
- */
-export const PR_POINTS = { first: 8 } as const;
-
-/** Points for one day's merged pull requests (PR_POINTS). */
-export const dayPrPoints = (prs: number): number => (prs > 0 ? PR_POINTS.first * Math.sqrt(prs) : 0);
-
-/** Points for someone's merged pull requests over `range`: each day's, summed. */
-export function prPointsOf(days: BoardDays | undefined, range: BoardRange, now: number): number {
-  if (!days) return 0;
-  const from = boardStart(range, now);
-  const to = statDay(now);
-  let sum = 0;
-  for (const [key, d] of Object.entries(days)) if (key >= from && key <= to) sum += dayPrPoints(d[1]);
-  return sum;
-}
 
 /**
  * Points for tokens, a day: TOKEN_POINTS.per10x points for each 10× more, from TOKEN_POINTS.from
@@ -136,17 +115,17 @@ function placed<T extends { readonly points: number }>(rows: readonly T[]): Arra
   return sorted.map((r) => ({ ...r, place: sorted.findIndex((x) => Math.round(x.points) === Math.round(r.points)) + 1 }));
 }
 
-/** Points for the fixed-rate numbers in someone's totals, at POINT_RULES. */
-export function pointsOf(totals: Pick<BoardTotals, FlatMetric>): Readonly<Record<FlatMetric, number>> {
-  const of = (m: FlatMetric): number => (totals[m] * POINT_RULES[m].points) / POINT_RULES[m].per;
-  return { chars: of('chars'), agentMs: of('agentMs') };
+/** Points per number for someone's totals, at POINT_RULES. */
+export function pointsOf(totals: BoardTotals): BoardTotals {
+  const of = (m: BoardMetric): number => (totals[m] * POINT_RULES[m].points) / POINT_RULES[m].per;
+  return { chars: of('chars'), prs: of('prs'), agentMs: of('agentMs') };
 }
 
 /** Everyone on the board over `range`, with points and places. Your points depend on your work only. */
 export function boardRows(view: LeaderboardView, range: BoardRange, now: number): BoardRow[] {
   const scored = view.people.map((person) => {
     const totals = boardTotals(person.days, range, now);
-    const parts: BoardParts = { ...pointsOf(totals), prs: prPointsOf(person.days, range, now), tokens: tokenPointsOf(person.tokens, range, now) };
+    const parts: BoardParts = { ...pointsOf(totals), tokens: tokenPointsOf(person.tokens, range, now) };
     return { person, totals, waiting: !person.days, parts, points: parts.chars + parts.prs + parts.agentMs + parts.tokens };
   });
   return placed(scored);
