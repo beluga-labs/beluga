@@ -80,6 +80,8 @@ export interface WorkspaceRecord {
   readonly agent?: AgentRef;
   /** Switched quietly from this agent (its name, BLG-592): the recent conversation goes with your next message, then this clears. */
   readonly carryFrom?: string;
+  /** Which of your subscriptions of its agent's provider it runs on (a stateKey, shared/subscriptions.ts; unset: the default). */
+  readonly subscription?: string;
   /** Set on forks until their first run, so Claude branches the parent's conversation. */
   readonly forkFromSession?: string;
   readonly forkedFrom?: string;
@@ -113,6 +115,8 @@ export interface WorkspaceRecord {
   readonly continuedFrom?: string;
   /** Another agent started this chat through the thread tools (core/threads). Its harness stays in `agent`. */
   readonly thread?: ThreadRecord;
+  /** Archived because this chat (its id) was: restoring that chat restores it too. Unset: archived on its own. */
+  readonly archivedWith?: string;
   /** A conversation started for one job: 'sync_main' is Claude bringing the main folder up to date. */
   readonly purpose?: 'sync_main';
   /** You carried on after this PR merged (Continue After Merge): it and older ones are done, so the branch can have a new one. */
@@ -183,11 +187,21 @@ export interface DeletePlan {
   readonly subjects: readonly string[];
 }
 
+/** The work that goes for good with a worktree, read now: an archived one's is in its archive. */
+export interface DeleteLoss {
+  /** Uncommitted files. */
+  readonly files: number;
+  /** Commits that are on no other branch, not in its base and on no remote. */
+  readonly unpushed: number;
+}
+
 /** A workspace as shown in the UI: record + live git status. */
 export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
+  /** Its folder is inside this chat's own folder (~/.beluga/chats/<id>): an agent ran `git worktree add` there. It belongs to that chat. Only with Agent threads on. */
+  readonly inChat?: string;
   readonly status?: Status;
   /**
    * A project's main folder (its main checkout, or a chat there): questions only. Claude can read

@@ -19,7 +19,7 @@ import { type DialAttempt, type LinkPath, RelayRecord, relayUrlFor } from './pro
  *    on the DHT, which a network that blocks peer connections usually still answers.
  * The path that worked last time on this network starts first; the others follow after a moment.
  *
- * Beside them, at once: `lan` (1.64), a TCP socket to each private address the Mac's record names,
+ * Beside them, at once: `lan` (1.68), a TCP socket to each private address the Mac's record names,
  * with the same Noise inside. hyperdht tries the Mac's LAN address only when both share a public
  * IP; on an iPhone's Personal Hotspot they don't (the Mac is behind the phone's tether NAT), so
  * without this the phone can't reach a Mac one hop away.

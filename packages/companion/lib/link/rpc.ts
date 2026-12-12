@@ -37,7 +37,7 @@ export interface LinkHints {
 
 /** One dial attempt, and why nothing got through (src/companion/dial.ts DialReport). */
 export interface Attempt {
-  /** `lan` (1.64): the Mac's private addresses over TCP, tried beside hyperdht. */
+  /** `lan` (1.68): the Mac's private addresses over TCP, tried beside hyperdht. */
   readonly way: Way | 'lan';
   readonly outcome: 'ok' | 'timeout' | 'refused' | 'unreachable' | 'not-found' | 'failed' | 'skipped' | 'lost';
   readonly code?: string;

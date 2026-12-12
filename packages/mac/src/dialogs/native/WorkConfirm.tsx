@@ -6,7 +6,7 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { Alert } from '../../components/Alert.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
-import { useApi, useApp } from '../../lib/beluga.js';
+import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import type { AskedWork } from '../../lib/work-confirm.js';
 import { MergeReview } from './MergeReview.js';
 import s from './work-confirm.module.css';
@@ -68,6 +68,18 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
         confirm: 'Merge',
         icon: 'merge',
       };
+    case 'merge_push':
+      // Shown by MergeReview, its own sheet; these words only stand in.
+      return {
+        title: `Merge into ${project?.name ?? 'the project'}’s main folder and push?`,
+        message: (
+          <p>
+            Merges {plural(ahead, 'commit')} from <strong>{branch}</strong> into main in the main folder, then pushes main to {project?.sync?.upstream ?? 'its remote'}.
+          </p>
+        ),
+        confirm: 'Merge and Push',
+        icon: 'merge',
+      };
     case 'merge_claude': {
       const files = state.conflicts[ws.id]?.length ?? 0;
       return {
@@ -107,6 +119,20 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
         icon: 'merge',
       };
     }
+    case 'investigate_deploy': {
+      const pr = state.prs[ws.id];
+      return {
+        title: 'Ask your agent to investigate the deploy?',
+        message: (
+          <>
+            <p>The deploy after {pr ? `pull request #${pr.number}` : 'the merge'} failed. Your agent reads the failed logs, works out whether the code or a setting caused it, and fixes the code on <strong>{branch}</strong> with a new pull request.</p>
+            <p className={s.quiet}>It never pushes to the main branch. If a secret, a setting or the hosting service is at fault, it says what to change instead.</p>
+          </>
+        ),
+        confirm: 'Investigate',
+        icon: 'wand',
+      };
+    }
     case 'continue_after_merge': {
       const pr = state.prs[ws.id];
       return {
@@ -125,7 +151,7 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
 }
 
 /** Do it (the confirmation was the asking). */
-export function startWork(api: ReturnType<typeof useApi>, wsId: string, action: AskedWork): void {
+export function startWork(api: ReturnType<typeof useApi>, client: ReturnType<typeof useBeluga>['client'], wsId: string, action: AskedWork): void {
   const w = api.workspaces;
   switch (action) {
     case 'review_claude':
@@ -134,6 +160,8 @@ export function startWork(api: ReturnType<typeof useApi>, wsId: string, action: 
       return void w.commit(wsId);
     case 'merge':
       return void w.merge(wsId);
+    case 'merge_push':
+      return void w.merge(wsId, { push: true });
     case 'merge_claude':
       return void w.askClaudeToMerge(wsId);
     case 'compact':
@@ -144,6 +172,11 @@ export function startWork(api: ReturnType<typeof useApi>, wsId: string, action: 
       return void api.workbench.resolvePrConflicts(wsId);
     case 'continue_after_merge':
       return void api.workbench.continueAfterMerge(wsId);
+    case 'investigate_deploy':
+      return void api.ci.investigateDeploy(wsId).then(
+        (r) => !r.ok && toast(client, r.message, 'warn'),
+        (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'),
+      );
   }
 }
 
@@ -158,16 +191,17 @@ function toolbarButton(wsId: string, action: AskedWork): HTMLElement | null {
 
 export function WorkConfirm({ wsId, action, close }: { wsId: string; action: AskedWork; close: () => void }) {
   const api = useApi();
+  const { client } = useBeluga();
   const state = useApp((st) => st);
   const ws = findWorkspace(state.projects, wsId);
   const start = useRef<HTMLButtonElement>(null);
   if (!ws) return null;
   // Merging gets a closer look: where it goes, what comes along, and what would stop it.
-  if (action === 'merge') return <MergeReview ws={ws} anchor={toolbarButton(ws.id, action)} close={close} />;
+  if (action === 'merge' || action === 'merge_push') return <MergeReview ws={ws} anchor={toolbarButton(ws.id, action)} close={close} push={action === 'merge_push'} />;
   const words = wordsFor(state, ws, action);
   const go = (): void => {
     close();
-    startWork(api, ws.id, action);
+    startWork(api, client, ws.id, action);
   };
   const anchor = toolbarButton(ws.id, action);
   if (!anchor) return <Alert icon={words.icon} tone="info" title={words.title} message={words.message} confirm={{ label: words.confirm, onClick: go }} onCancel={close} />;

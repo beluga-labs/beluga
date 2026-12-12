@@ -16,7 +16,7 @@ import { THIS_COMPUTER } from '../shared/assistant.js';
  * dialed (the companion key, or an open pairing's), so Cloudflare carries only ciphertext and
  * both keys stay pinned. What comes out goes to the same handlers, behind the same firewall.
  *
- * The LAN way (1.64) answers here too: a TCP port on every interface, where a phone on the same
+ * The LAN way (1.68) answers here too: a TCP port on every interface, where a phone on the same
  * network sends the key it dials, then runs the same Noise handshake. Same routes, same firewall.
  */
 

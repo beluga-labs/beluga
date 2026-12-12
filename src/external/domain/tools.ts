@@ -1019,6 +1019,8 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   continue_in_worktree: 'chat_only',
   end_dialogue: 'chat_only',
   show: 'chat_only',
+  // A live preview checked before the chat shows it (preview/check.ts): it draws in this Mac's window, for this Mac's chat.
+  check_preview: 'chat_only',
   show_block: 'chat_only',
   task_define: 'chat_only',
   // Starting a task from your own agent's conversation: an external agent starts one through board.start, under its grant.
@@ -1038,9 +1040,15 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   read_chat: 'chat_only',
   send_to_chat: 'chat_only',
   wait_for_chat: 'chat_only',
+  settle_chat: 'chat_only',
   // Your own MCP servers, and a sign-in to one opened in your browser (BLG-353): for your own agent's runs only.
   mcp_servers: 'chat_only',
   mcp_sign_in: 'chat_only',
+  // A chat opens and closes its own plan (the chatPlans pref): an external agent has no chat of its own.
+  plan_open: 'chat_only',
+  plan_close: 'chat_only',
+  // A new project on this computer, for a plan's work: beyond any grant.
+  plan_new_project: 'chat_only',
   // A milestone's checker records its verdict. An outside agent never passes its own work.
   plan_gate: 'checker_only',
   // A draft's reviewer records what it found (BLG-772): a fresh agent, not the one that wrote it.

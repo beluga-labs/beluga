@@ -422,7 +422,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
           return reject(new Error(`Reached something that isn’t ${this.your}`));
         }
         this.heard = Date.now();
-        // No `lan` attempt in the hello: a Mac before 1.64 refuses a hello with a way it doesn't know.
+        // No `lan` attempt in the hello: a Mac before 1.68 refuses a hello with a way it doesn't know.
         this.send({ t: 'hello', v: { ...COMPANION_PROTO }, app: this.opts.app.slice(0, 40), platform: this.opts.platform, topics: this.topics, via: { path: dialed.path, tried: dialed.tried.filter((t) => t.way !== 'lan').slice(-8) } });
         this.beatEvery(this.opts.keepAliveMs ?? KEEPALIVE_MS);
       }

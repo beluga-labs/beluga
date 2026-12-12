@@ -69,8 +69,10 @@ export type UiAction =
   | { readonly type: 'shell_open'; readonly id: string; readonly rel: string; readonly dir: boolean }
   | { readonly type: 'shell_run'; readonly id: string; readonly cmd: string }
   | { readonly type: 'shared_menu'; readonly owner: string; readonly id: string }
-  /** Answer a question card: pick an option, skip, approve or revise a plan, or finish a multi-select. */
-  | { readonly type: 'answer'; readonly qid: string; readonly pick: 'option' | 'skip' | 'approve' | 'revise' | 'done'; readonly label?: string; readonly question?: string }
+  /** Answer a question card: pick an option, finish a multi-select, skip one question or all of them, send the group, approve or revise a plan. */
+  | { readonly type: 'answer'; readonly qid: string; readonly pick: 'option' | 'skip' | 'skip_one' | 'send' | 'approve' | 'revise' | 'done'; readonly label?: string; readonly question?: string }
+  /** Go to a question of a group: back to one you answered or skipped, or on again (no `at`: where the group stands). */
+  | { readonly type: 'question_at'; readonly qid: string; readonly at?: number }
   | { readonly type: 'inbox' }
   | { readonly type: 'model_menu'; readonly channel: string }
   | { readonly type: 'template'; readonly id: string }
@@ -408,7 +410,7 @@ export function overviewNews(state: AppState): { count: number; urgent: boolean 
   for (const p of state.projects) {
     for (const w of p.workspaces) {
       if (w.archived) continue;
-      const needs = Boolean(state.conflicts[w.id]?.length) || activityOf(state.log, `ws:${w.id}`).awaiting;
+      const needs = Boolean(state.conflicts[w.id]?.length) || state.approvals.some((a) => a.channel === `ws:${w.id}`);
       if (needs) urgent = true;
       if (needs || state.unread[`ws:${w.id}`]) count++;
     }
@@ -525,7 +527,7 @@ export function overviewModel(state: AppState, frame: number, width: number, now
     .filter((g) => g.list.length);
   const all = groups.flatMap((g) => g.list);
   const working = all.filter((w) => activityOf(state.log, `ws:${w.id}`).running).length;
-  const needsYou = all.filter((w) => state.conflicts[w.id]?.length || activityOf(state.log, `ws:${w.id}`).awaiting).length;
+  const needsYou = all.filter((w) => state.conflicts[w.id]?.length || state.approvals.some((a) => a.channel === `ws:${w.id}`)).length;
   lines.push([
     { text: `${all.length} in progress`, color: theme.text, bold: true },
     ...(working ? [{ text: '  ·  ', color: theme.border }, { text: `${SPINNER[frame % SPINNER.length]} ${working} working`, color: theme.claude }] : []),
@@ -558,7 +560,7 @@ export function overviewModel(state: AppState, frame: number, width: number, now
         ...pad(truncate([{ text: w.name, color: theme.text }], nameW - 1), nameW),
         { text: `${st.icon} `, color: st.color },
         { text: st.label, color: st.color === theme.ok ? theme.muted : st.color },
-        ...(pr ? [{ text: `  ·  ${describePr(pr)}`, color: pr.checks === 'failing' ? theme.error : theme.muted }] : []),
+        ...(pr ? [{ text: `  ·  ${describePr(pr)}`, color: pr.state === 'OPEN' && pr.checks === 'failing' ? theme.error : theme.muted }] : []),
       ];
       const rw = lineWidth(right);
       zones.push({ x0: 0, x1: Math.max(0, width - rw - 2), y, action: { type: 'open_ws', id: w.id }, hint: `Open ${w.name}: ${st.label}` });
@@ -633,7 +635,7 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
           ? ([
               { label: 'Commit', action: 'commit', hint: changed ? `Commit ${changed} changed file(s)` : 'Nothing to commit', disabled: !changed },
               pr
-                ? { label: `PR #${pr.number}${pr.checks === 'passing' ? ' ✓' : pr.checks === 'failing' ? ' ✗' : pr.checks === 'pending' ? ' …' : ''}`, action: 'pr', hint: `${describePr(pr)}: open it, fix checks, or update it`, tone: pr.checks === 'failing' ? 'error' : pr.state === 'MERGED' ? 'ok' : 'info' }
+                ? { label: `PR #${pr.number}${pr.state !== 'OPEN' ? '' : pr.checks === 'passing' ? ' ✓' : pr.checks === 'failing' ? ' ✗' : pr.checks === 'pending' ? ' …' : ''}`, action: 'pr', hint: `${describePr(pr)}: open it, fix checks, or update it`, tone: pr.state === 'MERGED' ? 'ok' : pr.state === 'OPEN' && pr.checks === 'failing' ? 'error' : 'info' }
                 : { label: 'PR', action: 'pr', hint: ahead || changed ? 'Your agent pushes and opens a pull request with a short description' : 'Nothing to put in a pull request yet', disabled: !ahead && !changed },
               conflict
                 ? { label: 'Solve conflict', action: 'merge_claude', hint: 'Ask your agent to resolve the merge conflict and finish the merge', tone: 'error' }

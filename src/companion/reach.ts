@@ -11,7 +11,7 @@ import { RelayServer } from './relay.js';
  * record on the DHT naming the tunnel's current URL (it changes whenever cloudflared restarts).
  * Runs only while the companion host does (a phone paired, or a pairing open).
  *
- * The record also names this Mac's private IPv4 addresses and its LAN port (1.64), so a phone on
+ * The record also names this Mac's private IPv4 addresses and its LAN port (1.68), so a phone on
  * the same network dials them directly (dial.ts, the LAN way). The Mac changes networks often:
  * the addresses are checked every few seconds and the record is put again when they change.
  */

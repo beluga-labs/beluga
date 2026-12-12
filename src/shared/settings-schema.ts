@@ -5,13 +5,19 @@ import { HEAVY_WORK_DEFAULT, HeavyWork } from './heavy-work.js';
 import { PARALLEL_RUNS_DEFAULT, PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from './run-slots.js';
 import { CHAT_LIMIT_DEFAULT, CHAT_LIMIT_MAX } from './chat-limit.js';
 import { AUTO_CONTINUE_OFF_MAX } from './auto-continue.js';
+import { SubscriptionSettings, readPicks } from './subscriptions.js';
 import { MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH } from './agent-args.js';
 import { THREAD_LIMITS_DEFAULT, THREAD_LIMITS_MAX } from './threads.js';
 import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from './background-fetch.js';
 import { AUTOPILOT_WAIT_DEFAULT, autopilotWaitMinutes } from './autopilot-wait.js';
 import { BRANCH_PREFIX_DEFAULT, BRANCH_PREFIX_RE } from './branch-prefix.js';
 import { NamingRules, PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from './naming.js';
+import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
+/** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
+export const UNCOUNTED_CHECK_MAX = 300;
+export const UNCOUNTED_CHECKS_MAX = 50;
+
 import { coercePerKind, coerceSound, DEFAULT_SOUND, DEFAULT_VOLUME, PerKindSounds, SoundChoice } from './notify-sound.js';
 
 // Settings as data (no file access), so the reducer and the clients can use them anywhere.
@@ -148,8 +154,12 @@ export const Settings = z.object({
   prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).optional().catch(undefined),
   /** How a new worktree is named from its first message, in your words (its branch follows; BLG-1230). */
   worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).optional().catch(undefined),
+  /** A small model titles a new chat from its first message. Off until you turn it on. */
+  generateChatTitles: z.boolean().catch(false),
   /** A project's own naming rules (by project name), over the two above; a bad one is dropped. */
   projectNaming: z.record(z.string().min(1).max(80), NamingRules.catch({})).optional().catch(undefined),
+  /** Checks after a merge you said not to count (by project name): their failure doesn't fail the deploy. */
+  uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
   autoSetup: z.boolean().default(true),
   /** Show how full each conversation's context is. */
@@ -168,6 +178,12 @@ export const Settings = z.object({
   autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX).catch([]).default([]),
   /** "Not this session": limit resumes due at or before this time (epoch ms) aren't sent; 0: none. */
   autoContinueSkip: z.number().int().min(0).catch(0).default(0),
+  /** Your subscriptions per agent provider, beyond the sign-in it already has (shared/subscriptions.ts). */
+  subscriptions: SubscriptionSettings.catch({}).default({}),
+  /** Which one each chat without a record of its own runs on (a worktree's is on its record). */
+  subscriptionPicks: z.unknown().transform(readPicks).default({}),
+  /** When Fable's own limit stops a run, Opus goes on until it resets (shared/fable-limit.ts). Off until you turn it on. */
+  opusAtFableLimit: z.boolean().default(false),
   /** How many conversations your Claude works in at once; a message past it waits for one to finish (and says so). */
   parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX).catch(PARALLEL_RUNS_DEFAULT),
   /** How your agents' tests, builds and type checks take turns on this computer (shared/heavy-work.ts, BLG-1212). */
@@ -176,10 +192,14 @@ export const Settings = z.object({
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
   /** Your agents may start child threads (core/threads). Off until you turn it on. */
   agentThreads: z.boolean().default(false),
+  /** With threads off: ask how to make a change in a main folder (core/thread-offer.ts), or move the chat as before. */
+  threadOffer: z.enum(['ask', 'move']).catch('ask'),
   /** How far those threads go (shared/threads.ts). */
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   chatCategories: z.boolean().catch(false),
+  /** Where a chat that newly comes to the Inbox goes, with the categories on (inbox-order.ts). */
+  inboxNewChats: z.enum(INBOX_NEW_CHATS).catch(INBOX_NEW_CHATS_DEFAULT),
   /** A merged PR settles its chat. */
   settleOnMerge: z.boolean().catch(true),
   /** Days without activity before a chat settles; 0: never. */
@@ -194,10 +214,16 @@ export const Settings = z.object({
   autoUpdateMain: z.boolean().catch(false),
   /** A worktree's task moving to In Review has its agent open a draft pull request there (BLG-927). */
   prOnReview: z.boolean().catch(false),
+  /** Your pinned main button per state of a branch (core/branch-state.ts BranchPins): state → step id. */
+  branchPins: z.record(z.string().max(40), z.string().max(40)).catch({}),
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   autopilotWait: z.number().transform(autopilotWaitMinutes).catch(AUTOPILOT_WAIT_DEFAULT),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
+  /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines. This computer's own. */
+  panelWrap: z.boolean().catch(true).default(true),
+  /** A project chat's agent can open and close plans of the chat's own (plan_open, plan_close). Off until you turn it on. */
+  chatPlans: z.boolean().default(false),
   /** How your agents write their prose (shared/writing-style.ts, BLG-1083): Plain English until you pick another. */
   writingStyle: z.enum(WRITING_STYLES).catch(WRITING_STYLE_DEFAULT),
   /** How much of Claude's sub-agent work the chat shows. */

@@ -126,7 +126,7 @@ export interface CompanionHostOptions {
   readonly dht?: { readonly bootstrap?: readonly BootstrapNode[]; readonly host?: string; /** Tests: turn away every direct connection (as a network with client isolation does). */ readonly refuseDirect?: boolean };
   /** The relay's tunnel (reach.ts): 'cloudflared' (the daemon's), a function (tests), or 'off' (the default). */
   readonly relay?: RelayTunnel;
-  /** The LAN way (reach.ts, 1.64): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
+  /** The LAN way (reach.ts, 1.68): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
   readonly lan?: boolean | (() => readonly string[]);
   /** Keeps the Mac awake while a phone is paired and Settings says so (awake.ts); tests pass their own. */
   readonly awake?: Awake;
@@ -762,7 +762,7 @@ export class CompanionHost {
     let channel: string;
     if ('project' in a.target) {
       const title = chatTitleFrom(a.text, 'From my phone');
-      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title]);
+      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title, null, { titleFrom: a.text }]);
       if (typeof id !== 'string') throw new Error('Couldn’t start a chat in that project');
       channel = `ws:${id}`;
     } else {

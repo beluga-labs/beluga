@@ -20,6 +20,7 @@ import { assistantOf } from '../core/assistant/registry.js';
 import { devDriveBrief, devDriveLine } from '../core/assistant/dev-drive-brief.js';
 import { runningIn } from '../workspaces/dev-drive.js';
 import { busyChannels } from '../core/store.js';
+import { refuseKeeping } from '../core/threads/family.js';
 import { closePreviews } from '../preview/off.js';
 import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout } from '../workspaces/discovery.js';
@@ -35,6 +36,8 @@ import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
 import { CHROME_ACCESS_HANDLERS } from './chrome-access-handlers.js';
+import { MAIN_SUBSCRIPTION, hasSubscriptions } from '../shared/subscriptions.js';
+import { SUBSCRIPTIONS_HANDLERS } from './subscriptions-handlers.js';
 import { ACP_HANDLERS } from './acp-handlers.js';
 import { TRACES_HANDLERS } from './traces-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
@@ -241,14 +244,14 @@ export const HANDLERS = {
   'workspaces.load': (s, id) => void ctl(s)?.ensureLoaded(id),
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
   'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
-  'workspaces.newChat': async (s, projectId, title, dir) => (await ctl(s)?.newChat(projectId, title, dir))?.id,
+  'workspaces.newChat': async (s, projectId, title, dir, opts) => (await ctl(s)?.newChat(projectId, title, dir ?? undefined, opts?.titleFrom ? { titleFrom: opts.titleFrom } : {}))?.id,
   'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...ownPick(opts) }))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];
     const preset = vars.length > 0 && Boolean(opts?.id) && s.env.presetWorktree(opts!.id!, vars);
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule) => s.nameTask(prompt, rule), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...ownPick(opts), nameLater: true })))?.id;
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);
       // Made under another id (or not at all): the preset goes.
@@ -264,7 +267,7 @@ export const HANDLERS = {
   'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
-    (await ctl(s)?.continueInWorktree(id, (prompt, rule) => s.nameTask(prompt, rule), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
+    (await ctl(s)?.continueInWorktree(id, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
   'workspaces.moveCheck': (s, id) => moverIn(s).check(id),
   'workspaces.movePack': (s, id, opts) => moverIn(s).packOut(id, opts),
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
@@ -272,18 +275,19 @@ export const HANDLERS = {
   'workspaces.moveLand': (s, token, projectId, from) => moverIn(s).landIn(token, projectId, from),
   'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
-  'workspaces.archive': (s, id, force, opts) => ctl(s)?.archive(id, force, opts),
+  'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
+  'workspaces.deleteLoss': (s, id) => ctl(s)?.deleteLoss(id),
   'workspaces.leavePreview': (s, id) => ctl(s)?.leavePreview(id),
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
   'workspaces.fillIn': (s, id) => ctl(s)?.fillIn(id),
   'workspaces.takeTurn': (s, id) => ctl(s)?.takeTurn(id),
   'workspaces.giveTurnBack': (s, id) => ctl(s)?.giveTurnBack(id),
-  'workspaces.remove': (s, id, opts) => ctl(s)?.remove(id, opts),
+  'workspaces.remove': (s, id, opts) => (refuseKeeping(opts?.children), ctl(s)?.remove(id, { quiet: opts?.quiet, ...(opts?.told ? { told: opts.told } : {}) })),
   'workspaces.commit': (s, id, message) => ctl(s)?.commit(id, message),
-  'workspaces.merge': (s, id) => ctl(s)?.merge(id),
+  'workspaces.merge': (s, id, opts) => ctl(s)?.merge(id, opts),
   'workspaces.land': (s, id) => ctl(s)?.land(id),
   'workspaces.setLandOnBase': (s, id, on) => ctl(s)?.setLandOnBase(id, on),
   'workspaces.prepareRemoval': (s, id) => ctl(s)?.prepareRemoval(id),
@@ -362,7 +366,11 @@ export const HANDLERS = {
   'workbench.resetPrPrompt': (s) => bench(s)?.resetPrPrompt(),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
-  'workbench.agentSignIn': (s, runtime) => bench(s)?.agentSignIn(runtime) ?? false,
+  // The default subscription's, whose status its rows show.
+  'workbench.agentSignIn': (s, runtime) => {
+    const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
+    return hasSubscriptions(runtime) && id !== MAIN_SUBSCRIPTION ? s.subscriptions.signIn(runtime, id) : (bench(s)?.agentSignIn(runtime) ?? false);
+  },
   'workbench.search': (s, query) => bench(s)?.search(query),
   'workbench.openHit': (s, index) => bench(s)?.openHit(index),
   'workbench.saveTemplate': (s, text, plan) => bench(s)?.saveTemplate(text, plan),
@@ -426,12 +434,11 @@ export const HANDLERS = {
   },
   'attachments.expand': (s, text, channel, only, shown) => {
     if (!text.includes('[image ') || text.startsWith('/')) return text;
-    const state = s.store.getState();
-    const friends = state.peers.filter((p) => p.peerId !== s.selfId).map((p) => p.peerId);
-    const toRoom = channel === 'room' && friends.length > 0;
-    // Sent to the room with friends there, a copy goes where they (and only they) can fetch it.
-    const out = expandChips(text, s.selfId, toRoom ? (a) => publishForRoom(a) : (a) => path.basename(a.path), only, shown);
-    if (toRoom && out.attachments.length) s.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), friends);
+    const friends = channel === 'room' ? s.store.getState().peers.map((p) => p.peerId).filter((p) => p !== s.selfId) : s.sharing.recipients(channel);
+    const shared = friends.length > 0;
+    // Sent where friends read it (the room, or a worktree shared with them), a copy goes where they (and only they) can fetch it.
+    const out = expandChips(text, s.selfId, shared ? (a) => publishForRoom(a) : (a) => path.basename(a.path), only, shown);
+    if (shared && out.attachments.length) s.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), friends);
     return out.text;
   },
 
@@ -589,6 +596,7 @@ export const HANDLERS = {
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,
   ...CHROME_ACCESS_HANDLERS,
+  ...SUBSCRIPTIONS_HANDLERS,
   ...ACP_HANDLERS,
   ...TRACES_HANDLERS,
   ...STATS_HANDLERS,

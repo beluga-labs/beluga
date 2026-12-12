@@ -319,7 +319,8 @@ export async function unpushedCommits(repo: string, branch: string, base: string
   const tip = `refs/heads/${branch}`;
   if (!branch || branch.startsWith('-') || !(await tryGit(repo, ['rev-parse', '--verify', '--quiet', `${tip}^{commit}`]))) return { count: 0, subjects: [] };
   const heads = await shippedHeads(repo, shipped);
-  const count = await countUnpushed(repo, tip, base, heads);
+  // Asked for a delete: a git that cannot answer throws, as a 0 would say that nothing is lost.
+  const count = Number((await git(repo, ['rev-list', '--count', tip, '--not', base, ...ON_A_REMOTE, ...heads])).trim());
   if (!count || (await hasLanded(repo, base, tip))) return { count: 0, subjects: [] };
   const log = await tryGit(repo, ['log', '--format=%s', '-n', '5', tip, '--not', base, ...ON_A_REMOTE, ...heads]);
   return { count, subjects: log?.split('\n').filter(Boolean) ?? [] };

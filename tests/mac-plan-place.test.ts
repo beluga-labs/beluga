@@ -1,23 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Plan, PlansState } from '../src/core/plans/model.js';
-import { placeOf, placeOfView, readPlaces, withPlace } from '../packages/mac/src/plans/plan-place.js';
+import { placeOf, readPlaces, withPlace } from '../packages/mac/src/plans/plan-place.js';
 
-const plans = (...list: Array<Pick<Plan, 'id' | 'home'>>): PlansState => ({ enabled: true, style: '', plans: list as unknown as Plan[] });
-
-describe('where a plan was left (its page or its whole conversation)', () => {
-  const state = plans({ id: 'p1', home: 'ws:home1' });
-
-  it('reads the plan page as the page, and the plan’s own worktree as its whole conversation', () => {
-    expect(placeOfView(state, { kind: 'plan', id: 'p1' })).toEqual({ planId: 'p1', place: 'plan' });
-    expect(placeOfView(state, { kind: 'workspace', id: 'home1' })).toEqual({ planId: 'p1', place: 'chat' });
-  });
-
-  it('ignores other worktrees and views', () => {
-    expect(placeOfView(state, { kind: 'workspace', id: 'other' })).toBeUndefined();
-    expect(placeOfView(state, { kind: 'tasks' })).toBeUndefined();
-  });
-
-  it('opens on the page by default, and in the conversation once left there, and back', () => {
+describe('how a plan was last chosen to be seen (its page or its whole conversation)', () => {
+  it('opens on the page by default, in the conversation once chosen, and back', () => {
     expect(placeOf([], 'p1')).toBe('plan');
     const left = withPlace([], 'p1', 'chat');
     expect(placeOf(left, 'p1')).toBe('chat');

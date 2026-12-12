@@ -87,6 +87,7 @@ for (const c of cases) {
       section.getByRole('combobox', { name: 'Then' }),
       section.getByRole('button', { name: 'Speak instead of typing' }),
       section.getByRole('button', { name: /^Create Worktree/ }),
+      section.getByRole('button', { name: 'Create with another agent' }),
     ];
     const boxes: Box[] = [];
     for (const c of controls) {
