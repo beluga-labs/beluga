@@ -102,15 +102,16 @@ function Preview({ viewer, wsId, local, changed }: { viewer: ViewerState; wsId: 
         {markdown ? (
           <Segmented size="small"
             label="Show as"
+            iconOnly
             value={mode}
             onChange={setMode}
             options={[
-              { value: 'rendered', label: 'Preview' },
-              { value: 'source', label: 'Source' },
+              { value: 'rendered', label: 'Preview', icon: 'eye' },
+              { value: 'source', label: 'Source', icon: 'fileText' },
             ]}
           />
         ) : null}
-        {component && !editing ? <PreviewToggle previewing={previewing} onChange={setPreviewing} /> : null}
+        {component && !editing ? <PreviewToggle previewing={previewing} onChange={setPreviewing} iconOnly /> : null}
         {asLines ? <WrapToggle wrap={wrap} /> : null}
         {changed ? <IconButton size="small" icon="diff" label="Show Changes" onClick={() => showChange(client.store.getState(), viewer.path)} /> : null}
         {local ? <IconButton size="small" icon="external" label={isPdfFile(viewer.path) ? 'Open in Preview' : 'Open in Editor'} onClick={() => void openWithDefaultApp(client, local)} /> : null}
