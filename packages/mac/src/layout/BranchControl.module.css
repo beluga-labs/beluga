@@ -81,17 +81,24 @@
     transition: none;
   }
 }
+/* No full-height line where the halves meet. Each half clips its bezel's thin ring off the side it shares.
+   The ▾ is 1px wider and slides 1px under the main half, then clips that 1px off: at a half-pixel x, WebKit
+   leaks the ring a device pixel inside a clip edge, and two soft edges let the toolbar show through.
+   The short line in .more::before is the only divider. */
 .mainSplit {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
+  clip-path: inset(-8px 0 -8px -8px);
 }
 /* The ▾ keeps its variant's bezel, so both halves are one height; a line inside parts them. */
 .more {
   position: relative;
+  margin-left: -1px;
+  clip-path: inset(-8px -8px -8px 1px);
   justify-content: center;
-  width: var(--control-h-large);
+  width: calc(var(--control-h-large) + 1px);
   height: var(--control-h-large);
-  padding: 0;
+  padding: 0 0 0 1px;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
@@ -105,9 +112,12 @@
   position: absolute;
   top: 6px;
   bottom: 6px;
-  left: 0;
-  width: 1px;
-  background: color-mix(in srgb, var(--on-accent) 35%, transparent);
+  left: 1px;
+  /* A touch bolder than a hairline, its sides fading and its ends rounded so it reads soft. */
+  --divider: color-mix(in srgb, var(--on-accent) 38%, transparent);
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--on-accent) 14%, transparent), var(--divider) 35%, var(--divider) 65%, color-mix(in srgb, var(--on-accent) 14%, transparent));
 }
 /* A tone is the button's own accent, so its every state (hover, pressed, its edge) takes it. Set as the
    background alone, a pressed ▾ fell back to the accent blue: its Mac menu opens on the press, so the
