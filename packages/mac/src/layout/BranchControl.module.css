@@ -81,8 +81,9 @@
     transition: none;
   }
 }
-/* No full-height line where the halves meet: each clips its bezel's thin ring off the side it shares, and
-   the ▾ overlaps the main half by 1px (at a half-pixel x, both soft edges let the toolbar show through).
+/* No full-height line where the halves meet. Each half clips its bezel's thin ring off the side it shares.
+   The ▾ is 1px wider and slides 1px under the main half, then clips that 1px off: at a half-pixel x, WebKit
+   leaks the ring a device pixel inside a clip edge, and two soft edges let the toolbar show through.
    The short line in .more::before is the only divider. */
 .mainSplit {
   border-top-right-radius: 0;
@@ -93,11 +94,11 @@
 .more {
   position: relative;
   margin-left: -1px;
-  clip-path: inset(-8px -8px -8px 0);
+  clip-path: inset(-8px -8px -8px 1px);
   justify-content: center;
-  width: var(--control-h-large);
+  width: calc(var(--control-h-large) + 1px);
   height: var(--control-h-large);
-  padding: 0;
+  padding: 0 0 0 1px;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
@@ -111,7 +112,7 @@
   position: absolute;
   top: 6px;
   bottom: 6px;
-  left: 0;
+  left: 1px;
   width: 1px;
   background: color-mix(in srgb, var(--on-accent) 35%, transparent);
 }
