@@ -103,6 +103,12 @@ describe('picture or live, and how it sits', () => {
     expect(used.text).toContain('show the block, so it’s live');
   });
 
+  it('with nowhere to keep its picture, it never offers an empty picture line', async () => {
+    const out = await checkPreview('src/Card.tsx', { open: async () => built, draw: async () => ({ drawn: true, height: 120, png: PNG, controls: 0 }) });
+    expect(out.text).toContain('its picture couldn’t be kept: show the block');
+    expect(out.text).not.toContain('![');
+  });
+
   it('a Retina picture gets an @2x copy for the answer, shown at its own size', async () => {
     const out = await checkPreview('src/Card.tsx', deps({ draw: async () => ({ drawn: true, height: 120, png: PNG, controls: 0, scale: 2 }) }));
     const copy = path.join(dir, 'src_Card.tsx@2x.png');

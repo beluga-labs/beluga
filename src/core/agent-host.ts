@@ -60,8 +60,11 @@ import type { DrawRequest } from '../preview/check.js';
 function previewToolsFor(root: string, pictures: string | undefined, draw: ((frame: DrawRequest) => Promise<unknown>) | undefined): PreviewTools {
   return {
     check: async (block) => {
-      const [{ checkPreview }, { previews }] = await Promise.all([import('../preview/check.js'), import('../preview/manager.js')]);
-      return checkPreview(block, { open: (spec) => previews().open(root, spec), ...(draw ? { draw } : {}), ...(pictures ? { pictures } : {}) });
+      const [{ checkPreview }, { previews }, { ensureScratch }] = await Promise.all([import('../preview/check.js'), import('../preview/manager.js'), import('../workspaces/scratch.js')]);
+      // A main folder's chat has no scratch folder of its own run: the project's, as the chat's own
+      // preview pictures use (ipc/preview-handlers.ts), so its picture is there to show.
+      const dir = pictures ?? (await ensureScratch(root).then((s) => (s ? path.join(s, 'previews') : undefined)));
+      return checkPreview(block, { open: (spec) => previews().open(root, spec), ...(draw ? { draw } : {}), ...(dir ? { pictures: dir } : {}) });
     },
   };
 }
@@ -1684,7 +1687,10 @@ export class AgentHost {
       const openPage = this.deps.openPage;
       const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
-      const previewBrief = from === this.selfId && place && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
+      // Only in a project's conversations (a worktree, its main folder, its chats): the chat draws
+      // previews there; "Your Mac", the Sentinel chat and a friend's worktree aren't a project's.
+      const inProject = Boolean(place && !mac && !sentinelChat && !guest && !root);
+      const previewBrief = from === this.selfId && inProject && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // And check one before they show it: built here, drawn off screen in the Mac window (preview/check.ts, loaded when used).
       const previewTools = previewBrief && place ? previewToolsFor(place.cwd, scratch ? path.join(place.cwd, scratch, 'previews') : undefined, this.deps.drawPreview) : undefined;
       // A plan's home conversation (a main folder's chat, often): the plan's tools.

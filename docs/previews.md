@@ -71,6 +71,12 @@ export default function Scene() {
 
 ## A picture, or live: the agent's choice, never yours
 
+**Where:** in a project's conversations, all the same: its worktrees, its main folder's chat and
+its other chats (each a workspace). Not in "Your Mac", the Sentinel chat, a friend's worktree or
+your conversations with friends: the chat doesn't draw previews there, so your agent isn't told
+about them there either. A main folder's chat keeps its pictures in the project's own
+`.beluga/scratch/previews`, as its preview pictures always have.
+
 There are no modes to pick. Your agent shows UI only when its look matters (UI it built or changed
 visibly, or UI you ask to see), at most two an answer, never for a copy edit or an invisible change,
 and the cheapest way that does the job. It checks first (`mcp__beluga_preview__check_preview`): the

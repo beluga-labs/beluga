@@ -107,7 +107,9 @@ export async function checkPreview(block: string, deps: CheckDeps): Promise<{ re
   const how =
     controls === 0 && forChat
       ? `Nothing in it is to click or type in: show its picture instead of the block, as a Markdown image on its own line: ![${name}](${forChat}). It costs nothing to show.`
-      : `It has ${controls} thing${controls === 1 ? '' : 's'} to use (buttons, fields, tabs…): show the block, so it’s live. If only its look matters here, its picture will do: ![${name}](${forChat ?? picture ?? ''}).`;
+      : controls === 0
+        ? 'Nothing in it is to click or type in, but its picture couldn’t be kept: show the block.'
+        : `It has ${controls} thing${controls === 1 ? '' : 's'} to use (buttons, fields, tabs…): show the block, so it’s live.${forChat ? ` If only its look matters here, its picture will do: ![${name}](${forChat}).` : ''}`;
   const notes = [
     empty ? `It drew nothing visible (height ${frame.height}): with these props it may show nothing. Give it props or a scene that show something.` : `It draws (${frame.height ?? '?'} px tall).`,
     ...(picture ? [`Its picture is ${forChat ?? picture}; Read it only if you need to see that it looks right.`] : []),
