@@ -116,6 +116,8 @@ export interface AgentHostDeps {
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
   readonly threads?: (channel: string) => import('../agent/types.js').ThreadTools | undefined;
+  /** Settle a chat when the run that asks ends (core/triage); throws why it can't. */
+  readonly settleAfterRun?: (channel: string, by: { readonly run: string; readonly turn: string }) => void;
   /** What you picked on the thread offer (core/thread-offer.ts): a thread turns Agent threads on, Move is remembered. */
   readonly threadChoice?: (way: 'thread' | 'move') => void;
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
@@ -239,6 +241,8 @@ interface Lane {
   held?: boolean;
   /** The chain of the current run, or of the last one (see RunChain). */
   chain?: RunChain;
+  /** The request the open run answers now: its own, or a later message's with a turn of its own in it. */
+  turn?: { id: string };
   /** The slot wait its first message's card shows now ("requestId running/limit"), so it's said once (see pump). */
   slotNoted?: string;
   /** Where what you send the current run goes (see withSentFiles): your own run with a scratch folder only. */
@@ -1308,6 +1312,7 @@ export class AgentHost {
         const next = this.links.chainOf(body);
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
       }
+      if (lane.turn) lane.turn.id = body.requestId;
       emit('started');
     }
     return sent;
@@ -1340,6 +1345,7 @@ export class AgentHost {
       onStart: () => {
         read = true;
         settled();
+        if (lane.turn) lane.turn.id = body.requestId;
         emit('started');
       },
       // Read: the message's card says so (it was "sent, not read yet" till now: see steerIn).
@@ -1601,6 +1607,8 @@ export class AgentHost {
     lane.runFrom = from;
     const chain = this.links.chainOf(body);
     lane.chain = chain;
+    const turn = { id: body.requestId };
+    lane.turn = turn;
     const external = this.agentOf(from, body);
     lane.runAgent = external;
     const requesterName = this.requesterOf(from, body);
@@ -1680,7 +1688,8 @@ export class AgentHost {
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
       // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
       const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look');
-      const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends });
+      const { settleAfterRun } = this.deps;
+      const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends, ...(settleAfterRun ? { settle: () => settleAfterRun(body.channel, { run: body.requestId, turn: turn.id }) } : {}) });
       const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
       const noBoard = place?.syncMain;
       // A friend's run gets its repo's board too, as their trust allows (BLG-701; see boardAccess).

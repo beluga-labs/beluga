@@ -1038,6 +1038,7 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   read_chat: 'chat_only',
   send_to_chat: 'chat_only',
   wait_for_chat: 'chat_only',
+  settle_chat: 'chat_only',
   // Your own MCP servers, and a sign-in to one opened in your browser (BLG-353): for your own agent's runs only.
   mcp_servers: 'chat_only',
   mcp_sign_in: 'chat_only',

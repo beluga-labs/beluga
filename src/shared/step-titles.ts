@@ -128,6 +128,8 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       return str(input.ref) ? both(`Sent a message to chat:${refWord(str(input.ref))}`, `Sending a message to chat:${refWord(str(input.ref))}`) : both('Sent a message to another chat', 'Sending a message to another chat');
     case 'wait_for_chat':
       return both('Waited for another chat', 'Waiting for another chat');
+    case 'settle_chat':
+      return same('Asked to settle this chat when the turn ends');
     default:
       return undefined;
   }

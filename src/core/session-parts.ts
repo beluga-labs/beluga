@@ -9,6 +9,7 @@ import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
+import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { Notifier } from './notify.js';
@@ -283,6 +284,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
       threads: (channel) => threadsOf(session)?.forRun(channel),
+      settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       threadChoice: (way) => session.setPrefs(way === 'thread' ? { agentThreads: true } : { threadOffer: 'move' }),
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
