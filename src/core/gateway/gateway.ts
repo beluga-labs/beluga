@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import type { AgentBackend } from '../../agent/types.js';
 import { type NoticeEvent, presenceQuiet } from '../notify.js';
 import { type Action, type Store, peerName } from '../store.js';
-import { type TrustLevel, defaultTrust, isExternalRequester, trustOf } from '../trust.js';
+import { type TrustLevel, defaultTrust, isExternalRequester, theirTrustIn, trustOf } from '../trust.js';
 import { type Capabilities, Decision, type DecisionInput, type Rule, offersFor, sharesUsageWith } from './access.js';
 import { type Outgoing, TaskBook } from './book.js';
 import type { SystemPort } from './device.js';
@@ -651,7 +651,7 @@ export class Gateway {
       const room = inRoom.find((p) => p.peerId === id);
       const card = state.gateway.cards[id];
       const yours = this.trustFor(id);
-      const theirs = card?.trust ?? state.granted[id]?.level;
+      const theirs = theirTrustIn(state, id);
       const offers = card?.offers ?? (room?.agent ? ['project', 'shell', 'files'] : []);
       const said = friend ? [friend.presence.emoji, friend.presence.note].filter(Boolean).join(' ') : '';
       const status = friend ? `${friend.presence.state}${said ? ` · ${said}` : ''}` : undefined;
