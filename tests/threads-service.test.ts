@@ -37,6 +37,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   const chats = new Map<string, Workspace>();
   let n = 0;
   const made: string[] = [];
+  const titledFrom: string[] = [];
   const asks: Array<{ prompt: string; channel: string; id: string; urgent: boolean; shown: string }> = [];
   const stops: string[] = [];
   const add = (id: string, fields: Partial<Workspace> = {}): Workspace => {
@@ -58,7 +59,12 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
     },
     newChat: async (projectId, title, o) => {
       made.push(`chat:${projectId}:${o.dir ?? ''}`);
+      if (o.titleFrom) titledFrom.push(o.titleFrom);
       return add(`t${++n}`, { name: title, kind: 'chat', path: o.dir ?? PROJECT.root, thread: o.thread, askOnly: true });
+    },
+    followPick: (id, parent) => {
+      const subscription = chats.get(parent.slice(3))?.subscription;
+      if (subscription) chats.set(id, { ...chats.get(id)!, subscription });
     },
     setAgent: (id, agent) => void chats.set(id, { ...chats.get(id)!, agent, ...(agent?.model ? { model: agent.model } : {}) }),
     setEffort: (id, effort) => void chats.set(id, { ...chats.get(id)!, ...(effort ? { effort } : {}) }),
@@ -75,7 +81,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   const finish = (channel: string, requestId: string, event: 'done' | 'error' = 'done', text = 'All green.') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event, text, ts: Date.now(), channel });
   const event = (channel: string, requestId: string, kind: 'started' | 'queued' | 'awaiting_approval') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event: kind, text: '', ts: Date.now(), channel });
   const tools = (channel = 'ws:root') => service.forRun(channel)!;
-  return { store, service, chats, made, asks, stops, tools, add, finish, event };
+  return { store, service, chats, made, titledFrom, asks, stops, tools, add, finish, event };
 }
 
 const idOf = (answer: string): string => /thread "([^"]+)"/.exec(answer)![1]!;
@@ -100,6 +106,14 @@ describe('thread_start', () => {
     expect(child.thread!.by).toBe(t.asks[0]!.id);
   });
 
+  it('a thread runs on the subscription picked in its parent chat, before its first message', async () => {
+    const t = setup();
+    t.add('root', { subscription: 'claude:sub-aaaaaaaa' });
+    const worktree = idOf(await t.tools().start({ task: 'one' }));
+    const read = idOf(await t.tools().start({ task: 'two', where: 'read' }));
+    expect([worktree, read].map((id) => t.chats.get(id)!.subscription)).toEqual(['claude:sub-aaaaaaaa', 'claude:sub-aaaaaaaa']);
+  });
+
   it('a grandchild goes one deeper and keeps the root', async () => {
     const t = setup();
     const child = idOf(await t.tools().start({ task: 'one' }));
@@ -112,6 +126,9 @@ describe('thread_start', () => {
     const id = idOf(await t.tools().start({ task: 'Read the code', where: 'read' }));
     expect(t.made).toEqual(['chat:p1:/code/app/root']);
     expect(t.chats.get(id)!.thread!.readOnly).toBe(true);
+    // Titled from its task, unless the agent gave it a title.
+    await t.tools().start({ task: 'Read the tests', title: 'Test reader', where: 'read' });
+    expect(t.titledFrom).toEqual(['Read the code']);
   });
 
   it('BLG-221: a read-only thread cannot start a worktree thread, and where=read still works', async () => {
@@ -148,6 +165,18 @@ describe('thread_start', () => {
     await expect(t.tools().start({ task: 'x', agent: { runtime: 'claude', model: 'mistral' } })).rejects.toThrow(/"mistral".*opus/);
     expect(t.made).toEqual([]);
     expect(t.asks).toEqual([]);
+  });
+
+  it('a thread takes the models of the subscription its parent runs on, and lists those', async () => {
+    const t = setup();
+    const ID = 'sub-aaaaaaaa';
+    t.store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: ID, name: 'Second' }] } } } });
+    t.store.dispatch({ type: 'projects', projects: [{ ...PROJECT, workspaces: [t.add('root', { subscription: `codex:${ID}` })] }] as Project[] });
+    t.store.dispatch({ type: 'subscription_state', states: { [`codex:${ID}`]: { models: [{ value: 'gpt-luna', label: 'GPT-Luna', description: '' }] } } });
+    await expect(t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-5' } })).rejects.toThrow(/"gpt-5".*gpt-luna/);
+    expect(idOf(await t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-luna' } }))).toBeTruthy();
+    const out = JSON.parse(await t.tools().status({})) as { agents: Array<{ runtime: string; models: string[] }> };
+    expect(out.agents.find((a) => a.runtime === 'codex')?.models).toEqual(['gpt-luna']);
   });
 
   it('a failed worktree says so and sends nothing', async () => {

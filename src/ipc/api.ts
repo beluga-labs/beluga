@@ -3,7 +3,7 @@ import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
 import { EmojiSchema } from '../shared/reactions.js';
-import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, START_MODES, THEMES, ThreadLimitsSchema, TRUST_LEVELS } from '../shared/settings-schema.js';
+import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, START_MODES, THEMES, ThreadLimitsSchema, TRUST_LEVELS, UNCOUNTED_CHECK_MAX, UNCOUNTED_CHECKS_MAX } from '../shared/settings-schema.js';
 import { NamingRules, PR_TITLE_RULE_MAX, TaskNameRule, WORKTREE_NAME_RULE_MAX } from '../shared/naming.js';
 import { AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from '../shared/context-usage.js';
 import { PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from '../shared/run-slots.js';
@@ -21,6 +21,7 @@ import { TRIAGE_API } from './triage-api.js';
 import { SUPPORT_API } from './support-api.js';
 import { TELEMETRY_API } from './telemetry-api.js';
 import { CHROME_ACCESS_API } from './chrome-access-api.js';
+import { SUBSCRIPTIONS_API } from './subscriptions-api.js';
 import { ACP_API } from './acp-api.js';
 import { TRACES_API } from './traces-api.js';
 import { STATS_API } from './stats-api.js';
@@ -54,6 +55,7 @@ import { AGENT_TERM_API } from './agent-term-api.js';
 import { HANDOFF_MODES } from '../shared/agent-handoff.js';
 import { FETCH_EVERY_MAX, FETCH_EVERY_MIN } from '../shared/background-fetch.js';
 import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
+import { INBOX_NEW_CHATS } from '../shared/inbox-order.js';
 import { WRITING_STYLES } from '../shared/writing-style.js';
 
 /**
@@ -122,7 +124,10 @@ export const PrefsPatch = z
     // How pull request titles are written (null: no rule), and a project's own rules by project name (BLG-1033).
     prTitleRule: z.string().trim().max(PR_TITLE_RULE_MAX).nullable().optional(),
     worktreeNameRule: z.string().trim().max(WORKTREE_NAME_RULE_MAX).nullable().optional(),
+    generateChatTitles: bool,
     projectNaming: z.record(z.string().min(1).max(80), NamingRules),
+    // Checks after a merge whose failure doesn't fail the deploy, by project name (core/ci/deploy.ts checkKey).
+    uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)),
     contextMeter: bool,
     autoCompact: bool,
     autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX),
@@ -130,13 +135,16 @@ export const PrefsPatch = z
     outsideEdits: z.enum(['ask', 'never']),
     autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX),
     autoContinueSkip: z.number().int().min(0),
+    opusAtFableLimit: bool,
     parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX),
     // How tests and builds take turns on this computer (BLG-1212).
     heavyWork: HeavyWork,
     chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX),
     agentThreads: bool,
+    threadOffer: z.enum(['ask', 'move']),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
+    inboxNewChats: z.enum(INBOX_NEW_CHATS),
     settleOnMerge: bool,
     settleIdleDays: z.number().int().min(0).max(SETTLE_IDLE_DAYS_MAX),
     archiveSettledDays: z.number().int().min(0).max(ARCHIVE_SETTLED_DAYS_MAX),
@@ -144,11 +152,15 @@ export const PrefsPatch = z
     // Minutes between background fetches; 0: never on its own (#479).
     fetchEvery: z.union([z.literal(0), z.number().int().min(FETCH_EVERY_MIN).max(FETCH_EVERY_MAX)]),
     prOnReview: bool,
+    // Pinned main buttons, state → step id (BLG-1260).
+    branchPins: z.record(z.string().max(40), z.string().max(40)).refine((r) => Object.keys(r).length <= 40),
     // Main fast-forwards on its own after a fetch finds new commits.
     autoUpdateMain: bool,
     // Minutes Autopilot waits for your answer; 0: until you answer (BLG-998).
     autopilotWait: z.number().int().min(0).max(AUTOPILOT_WAIT_MAX),
     scratchFolder: bool,
+    panelWrap: bool,
+    chatPlans: bool,
     writingStyle: z.enum(WRITING_STYLES),
     subagents: z.enum(['full', 'compact', 'hidden']),
     hiddenButtons: z.array(z.string().max(40)).max(40),
@@ -343,7 +355,8 @@ export const API = {
   'workspaces.regenerateTitle': args(id),
   // Remind Me Later: a chat or worktree stays quiet (its news, failing checks, conflicts) until then (epoch ms), then you're reminded once. Null or left out: show it again now.
   'workspaces.newWorktree': args(id, z.string().max(200), opt(z.object({ base: opt(z.string().min(1).max(250)), agent: opt(AgentRef), copy: opt(CopyKindArg) }))),
-  'workspaces.newChat': args(id, z.string().max(200), opt(path)),
+  // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
+  'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
   'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), agent: opt(AgentRef), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
@@ -371,6 +384,7 @@ export const API = {
   // Here: the new one runs there, this one is archived (saying where it went). There: a landed one whose move didn't finish, archived again.
   'workspaces.moveDone': args(id, z.string().min(1).max(80)),
   'workspaces.moveUndo': args(id),
+  // `children`: from a screen of before threads followed their chat; "keep" is refused (core/threads/family.ts).
   // `quiet`: no success toast; a batch says it once for all its chats (the sidebar's chat selection).
   'workspaces.archive': args(id, opt(bool), opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
   'workspaces.restore': args(id),
@@ -378,6 +392,8 @@ export const API = {
   'workspaces.archivePlan': args(id),
   // What deleting would lose that archiving keeps → DeletePlan (none: nothing pushed nowhere, or not a worktree of ours).
   'workspaces.deletePlan': args(id),
+  // The work that deleting it drops, read now → DeleteLoss: uncommitted files (an archived one's too) and commits pushed nowhere. It rejects when Beluga cannot tell.
+  'workspaces.deleteLoss': args(id),
   // What deleting or archiving would close → LeavePreview: its servers and ports, processes, Docker containers and terminals (BLG-1173).
   'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
@@ -388,10 +404,12 @@ export const API = {
   'workspaces.takeTurn': args(id),
   /** The task holding the main folder gives it back to you (its work parked for its next turn). → whether it did. */
   'workspaces.giveTurnBack': args(id),
-  // `quiet`: as for archive.
-  'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
+  // `children` and `quiet`: as for archive.
+  // `told`: the threads whose losses the dialog named. Work in a thread that is not in it stops the delete. → whether it went.
+  'workspaces.remove': args(id, opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool), told: opt(z.array(id).max(1000).readonly()) }).strict())),
   'workspaces.commit': args(id, opt(z.string().max(2000))),
-  'workspaces.merge': args(id),
+  // `push`: then the main folder's main goes to its remote (Push main: on top of anything new there, never forced).
+  'workspaces.merge': args(id, opt(z.object({ push: opt(bool) }).strict())),
   // Straight to main: land a worktree's work on its base in the main folder now (rebased, fast-forwarded, nothing pushed) → how it went.
   'workspaces.land': args(id),
   // Straight to main on or off for a worktree: on, each finished turn of its agent lands on its base in the main folder.
@@ -628,6 +646,8 @@ export const API = {
   ...TELEMETRY_API,
   // ---- Claude in Chrome: the projects your agent uses it in without asking, your last answers (chrome-access-api.ts)
   ...CHROME_ACCESS_API,
+  // ---- several subscriptions per agent provider (subscriptions-api.ts)
+  ...SUBSCRIPTIONS_API,
   ...ACP_API,
   // ---- your own traces: the observability tools you connect, apart from usage statistics (traces-api.ts)
   ...TRACES_API,

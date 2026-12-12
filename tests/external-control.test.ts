@@ -563,6 +563,15 @@ describe('approvals stay a person\'s', () => {
     await expect(port.checkPick({ model: 'anything' }, 'local')).resolves.toBeUndefined();
     // A runtime that lists none still gets only what a model id can be.
     await expect(port.checkPick({ model: 'x; rm -rf' }, 'local')).rejects.toMatchObject({ denial: 'invalid_request' });
+    // A chat on another subscription: that one's.
+    store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: 'sub-aaaaaaaa', name: 'Second' }] } } } });
+    store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'p', root: '/p', workspaces: [{ id: 'c', name: 'c', path: '/p/c', kind: 'worktree', createdAt: 0, subscription: 'codex:sub-aaaaaaaa' }] }] as never });
+    store.dispatch({ type: 'subscription_state', states: { 'codex:sub-aaaaaaaa': { models: [{ value: 'gpt-luna', label: 'GPT-Luna', description: '' }] } } });
+    await expect(port.checkPick({ model: 'gpt-5' }, 'codex', { chatId: 'c' })).rejects.toMatchObject({ message: expect.stringContaining('gpt-luna') });
+    await expect(port.checkPick({ model: 'gpt-5' }, 'codex')).resolves.toBeUndefined();
+    // New work in a project whose default that is: the same.
+    store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: 'sub-aaaaaaaa', name: 'Second' }], projects: { p: 'sub-aaaaaaaa' } } } } });
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', runtime: 'codex', model: 'gpt-5' })).rejects.toMatchObject({ message: expect.stringContaining('gpt-luna') });
     await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', effort: 'auto' });
     expect(setEffort).toHaveBeenLastCalledWith('n', null);
     setModel.mockClear();
@@ -688,7 +697,7 @@ describe('a sidebar chat, with no project', () => {
     const call = await connect();
     const elsewhere = path.join(dir, 'elsewhere');
     const out = await call('beluga_chat_launch', { message: 'go', workspaceStrategy: 'root', inDir: elsewhere, cwd: elsewhere, path: elsewhere, dir: elsewhere });
-    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true }]]);
+    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true, titleFrom: 'go' }]]);
     expect(manager.find(out.chatId)!.path).not.toContain('elsewhere');
     const launch = (await clients[0]!.listTools()).tools.find((t) => t.name === 'beluga_chat_launch')!;
     expect(launch.inputSchema.required).toEqual(['message']);

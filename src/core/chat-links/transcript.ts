@@ -27,6 +27,8 @@ export interface ChatToolsDeps {
   readonly history?: (channel: string) => readonly LogItem[] | undefined;
   /** Sending from this run (service.ts): the run's own chat decides who sends. Unset: this run can't send. */
   readonly messages?: Pick<ChatTools, 'send' | 'wait'>;
+  /** Settles the run's own chat when the run ends (core/triage); throws why it can't. */
+  readonly settle?: () => void;
 }
 
 type ChatItem = {
@@ -79,8 +81,14 @@ export const REFUSAL_WORDS: Readonly<Record<ChatRefusal, string>> = {
 export function chatToolsOf(deps: ChatToolsDeps): ChatTools {
   return {
     chain: deps.chain,
+    ...(deps.messages ? {} : { readsOnly: true }),
     send: (ref, text, opts) => deps.messages?.send(ref, text, opts) ?? Promise.reject(new Error(NO_SENDS_HERE)),
     wait: (id, timeoutSec) => deps.messages?.wait(id, timeoutSec) ?? Promise.reject(new Error(NO_SENDS_HERE)),
+    settle: () => {
+      if (!deps.settle) throw new Error('This chat cannot settle here. The user can settle it in the Beluga app.');
+      deps.settle();
+      return 'The chat settles when this turn ends with success. It is not settled yet. A new message in the chat cancels this.';
+    },
     list: (opts) => listChats(deps, opts),
     read: (ref, opts) => readChat(deps, ref, opts),
     search: (query, opts) => searchChats(deps, query, opts),

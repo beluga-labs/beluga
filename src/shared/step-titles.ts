@@ -110,7 +110,7 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
     case 'write_report':
       return both(`Wrote the report${str(input.title) ? ` “${clip(str(input.title), 60)}”` : ''}`, 'Writing a report');
     case 'continue_in_worktree':
-      return both('Moved this to a new worktree', 'Moving this to a new worktree');
+      return both('Took this change to a worktree', 'Taking this change to a worktree');
     // Beluga's, before the agent starts (core/before-run.ts): the worktree you wrote in, being made.
     case 'make_worktree': {
       const named = str(input.name) ? ` ${clip(str(input.name), 60)}` : '';
@@ -130,6 +130,8 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       return str(input.ref) ? both(`Sent a message to chat:${refWord(str(input.ref))}`, `Sending a message to chat:${refWord(str(input.ref))}`) : both('Sent a message to another chat', 'Sending a message to another chat');
     case 'wait_for_chat':
       return both('Waited for another chat', 'Waiting for another chat');
+    case 'settle_chat':
+      return same('Asked to settle this chat when the turn ends');
     default:
       return undefined;
   }

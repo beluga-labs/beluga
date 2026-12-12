@@ -8,9 +8,11 @@ import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWor
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
 import { sentinelOfChannel } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../components/Icon.js';
+import type { TaskRunMark } from '@beluga/shared/task-run-notice.js';
 import { Avatar, Button, Dot, Tip, claudeColor, cx, personColor } from '../components/ui.js';
 import { ActionsContext, ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { openExternal } from '../lib/system.js';
+import { cantRun, subscriptionViews } from '../lib/subscriptions.js';
 import { type SignInHow, signInChoices } from './sign-in-choices.js';
 import { cancelSteer, sendSteerNow, stopClaude } from '../lib/commands.js';
 import { copyText } from '../lib/copy.js';
@@ -22,9 +24,10 @@ import { countRender } from '../lib/render-count.js';
 import { ImageGrid } from './ChatImages.js';
 import { openLightbox } from './images.js';
 import { agentBadge, agentName, useMyAgentName } from '../lib/agent-words.js';
-import type { AgentRef, ChatOrigin } from '@beluga/protocol.js';
+import { type AgentRef, CLAUDE_AGENT, type ChatOrigin } from '@beluga/protocol.js';
 import { InlineCode } from '../components/views/Inline.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
+import { hasSubscriptions, subscriptionIn } from '@beluga/shared/subscriptions.js';
 import { brandText } from '../lib/brand.js';
 import { messageItems } from './message-menu.js';
 import { Markdown } from './Markdown.js';
@@ -32,12 +35,14 @@ import { AgentSteps, StepsFold, StepsToggle } from './steps/AgentSteps.js';
 import { McpApps } from './mcp-app/McpApps.js';
 import { useDisclosure } from './steps/step-memory.js';
 import { useFlightLanding } from './flight.js';
+import { useSteerAbsorb } from './steer-absorb.js';
 import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
 import { useMentionWorld } from './Mention.js';
 import type { TaskView } from '@beluga/core/gateway/model.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
+import { continuedWords, stalledChats } from './stalled-chats.js';
 import { EditPrompt } from './EditPrompt.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { PersonButton } from '../network/PersonProfile.js';
@@ -113,35 +118,52 @@ function Folding({ children }: { children: ReactNode }) {
 }
 
 /**
- * Under a message you steered in that Claude hasn't read yet: sent, not read, and (while it waits
- * for Claude's next step) Send now or Cancel. Once Claude reads it the line goes and the message
- * reads as any other; cancelled, the message goes and its words are back in the box.
+ * Under a message you steered in that Claude hasn't read yet (it waits at the chat's bottom, below
+ * the working line): dots while it waits for Claude's next step (a stop sign while the step is being
+ * stopped for it), then Send now and Take back. Once Claude reads it, the message moves to where it
+ * was read and shows SteerRead; taken back, it goes and its words are back in the box.
  */
 function SteerWaiting({ steer, channel }: { steer: SteeredMessage; channel: string }) {
   const { client, ui } = useBeluga();
   const stopping = steer.waiting === 'stopping';
   const agent = useMyAgentName();
+  const said = stopping ? `${agent} is stopping its step to read this` : `Waiting: ${agent} reads this after its current step`;
   return (
-    <div className={s.steerWaiting} data-steer-waiting={steer.waiting} role="status">
-      <Icon name="clock" size={11} />
-      <span>{stopping ? `Sent · ${agent} is stopping its step to read it` : `Sent · ${agent} reads it after its current step`}</span>
+    <div className={s.steerWaiting} data-steer-waiting={steer.waiting} role="status" aria-label={said}>
+      <Tip label={said}>
+        <span className={cx(s.steerPulse, stopping && s.steerStopping)} aria-hidden="true">
+          {stopping ? <Icon name="stop" size={9} /> : <><i /><i /><i /></>}
+        </span>
+      </Tip>
       {stopping ? null : (
         <>
           <Tip label={`Stop ${agent}’s current step so it reads this now`} keys={shortcutKeys('composer-send-now')}>
-            <button type="button" className={s.steerNow} onClick={() => sendSteerNow(client, steer.request)}>
+            <button type="button" className={cx(s.steerNow, s.steerForce)} onClick={() => sendSteerNow(client, steer.request)}>
               <Icon name="send" size={10} />
               Send now
             </button>
           </Tip>
           <Tip label={`Take it back before ${agent} reads it: its words go back in the box`}>
-            <button type="button" className={s.steerNow} data-steer-cancel onClick={() => cancelSteer({ client, ui }, steer.request, channel)}>
+            <button type="button" className={cx(s.steerNow, s.steerBack)} data-steer-cancel aria-label="Take back" onClick={() => cancelSteer({ client, ui }, steer.request, channel)}>
               <Icon name="x" size={10} />
-              Cancel
             </button>
           </Tip>
         </>
       )}
     </div>
+  );
+}
+
+/** Under a message you steered in once Claude read it mid-turn: a read mark (it sits where Claude read it). */
+function SteerRead() {
+  const agent = useMyAgentName();
+  return (
+    <Tip label={`${agent} read this while it worked`}>
+      <div className={s.steerRead} data-steer-read="" role="img" aria-label={`Read by ${agent}`}>
+        <Icon name="check" size={11} />
+        <Icon name="check" size={11} />
+      </div>
+    </Tip>
   );
 }
 
@@ -164,8 +186,8 @@ function Delivery({ request, channel }: { request: string; channel: string }) {
   );
 }
 
-/** A message from a person (or a Claude speaking in the chat). `continued`: same author, shortly after. `steer`: steered in, not read yet. */
-export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, steer }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; steer?: SteeredMessage | undefined }) {
+/** A message from a person (or a Claude speaking in the chat). `continued`: same author, shortly after. `steer`: steered in, not read yet; `read`: steered in and read mid-turn. */
+export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, steer, read = false }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; steer?: SteeredMessage | undefined; read?: boolean }) {
   countRender(`chat:${item.id}`);
   const prefs = usePrefs();
   // Screenshots and other images sent with the message show as pictures, under its words.
@@ -177,6 +199,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   const row = useRef<HTMLDivElement>(null);
   const own = mine && !item.byAgent;
   useFlightLanding(row, item.channel, 'chat', item.text, own);
+  // Read by the agent while it waited at the bottom: it glides up to where it was read (BLG-1262).
+  useSteerAbsorb(row, Boolean(steer), read);
   // Your own message in one of your conversations can be edited (BLG-385): rewound to, or forked from.
   const wsId = own && item.channel.startsWith('ws:') ? item.channel.slice(3) : undefined;
   const kind = useApp((st) => (wsId ? findWorkspace(st.projects, wsId)?.kind : undefined));
@@ -215,7 +239,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
             ) : null}
             <ImageGrid images={images} />
             {reactions.chips}
-            {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : null}
+            {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : read ? <SteerRead /> : null}
             {item.request && item.channel ? <Delivery request={item.request} channel={item.channel} /> : null}
           </div>
         </div>
@@ -447,9 +471,12 @@ export const AgentCard = memo(function AgentCard({
   part,
   working,
   subs,
+  answering,
 }: {
   item: AgentItem;
   tasks?: readonly TaskView[] | undefined;
+  /** The task-run notice this turn answers (BLG-1258): Beluga asked, not a person. */
+  answering?: TaskRunMark | undefined;
   /** The newest Claude card in its conversation. */
   latest?: boolean;
   /** Drawn in parts, things having been said while it worked or another turn having taken over (see live-tail.ts). */
@@ -468,7 +495,7 @@ export const AgentCard = memo(function AgentCard({
   return (
     <>
       {from}
-      {part?.side === 'head' ? <TurnHead item={item} part={part} mine={item.owner === selfId} /> : <TurnCard item={item} tasks={tasks} latest={latest} part={part} selfId={selfId} working={working} subs={subs} />}
+      {part?.side === 'head' ? <TurnHead item={item} part={part} mine={item.owner === selfId} /> : <TurnCard item={item} tasks={tasks} latest={latest} part={part} selfId={selfId} working={working} subs={subs} answering={answering} />}
     </>
   );
 });
@@ -481,6 +508,7 @@ function TurnCard({
   selfId,
   working,
   subs,
+  answering,
 }: {
   item: AgentItem;
   tasks: readonly TaskView[] | undefined;
@@ -489,6 +517,7 @@ function TurnCard({
   selfId: string;
   working: AgentItem | undefined;
   subs: 'running' | 'settled' | undefined;
+  answering: TaskRunMark | undefined;
 }) {
   // A steered message's card waiting for Claude's next step (or for its step to stop) isn't a turn at work: a note.
   const waitingNote = item.text === READS_AFTER_STEP || item.text === STOPPING_FOR;
@@ -546,7 +575,13 @@ function TurnCard({
               {mine ? agentName(item.agent) : `${item.ownerName}'s ${agentName(item.agent)}`}
             </span>
             <AgentBadge agent={item.agent} />
-            {forSomeoneElse ? <span className={s.time}>for {item.requesterName}</span> : null}
+            {answering ? (
+              <span className={s.time} data-answering={answering.key} title="Beluga told this chat that a task it started changed. You didn’t write it.">
+                replying to Beluga about {answering.key}
+              </span>
+            ) : forSomeoneElse ? (
+              <span className={s.time}>for {item.requesterName}</span>
+            ) : null}
             {!running && item.text && item.status === 'done' && !steeredIn ? (
               <span className={s.hoverActions}>
                 {/* Folded: anyone's steps show again; kept showing, only your own Claude's open further. */}
@@ -616,11 +651,7 @@ function TurnCard({
           ) : limited && failure?.kind === 'usage_limit' ? (
             <LimitResume channel={item.channel} failure={failure} stoppedAt={item.endTs ?? item.lastAt ?? item.ts} agent={item.agent} onContinue={resume} />
           ) : limited ? (
-            <div className={s.limitActions}>
-              <Button size="small" icon="play" onClick={resume} title={`Send “continue”: ${agentName(item.agent)} picks up where it stopped`}>
-                Continue
-              </Button>
-            </div>
+            <ContinueActions channel={item.channel} agent={item.agent} onContinue={resume} />
           ) : null}
           {working ? <WorkingLine item={working} quiet={Boolean(quietWorking)} /> : null}
         </div>
@@ -672,6 +703,7 @@ function LimitResume({ channel, failure, stoppedAt, agent, onContinue }: { chann
             Continue Now
           </Button>
         ) : null}
+        {sentinelRun ? null : <SwitchSubscription channel={channel} agent={agent} now={now} onContinue={onContinue} />}
         <ActionsDropdown items={dontSend} align="start">
           <Button size="small" variant="quiet" title="Keep it from continuing on its own">
             Don’t Send
@@ -697,7 +729,84 @@ function LimitResume({ channel, failure, stoppedAt, agent, onContinue }: { chann
           Send at {when}
         </Button>
       ) : null}
+      {sentinelRun ? null : <SwitchSubscription channel={channel} agent={agent} now={now} onContinue={onContinue} />}
     </div>
+  );
+}
+
+/**
+ * Under a run that lost its connection, failed on the API or crashed: Continue. When other chats
+ * of yours stopped the same way (an outage stops several at once), Continue All sends “continue”
+ * to each of them, and a toast names the chats it went to.
+ */
+function ContinueActions({ channel, agent, onContinue }: { channel: string; agent: AgentRef | undefined; onContinue: () => void }) {
+  const { client } = useBeluga();
+  // A string, so the card redraws only when the set of stopped chats changes.
+  const key = useApp((st) => stalledChats(st).map((c) => `${c.channel}\t${c.title}`).join('\n'));
+  const others = key
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split('\t') as [string, string])
+    .filter(([ch]) => ch !== channel);
+  const name = agentName(agent);
+  const continueAll = (): void => {
+    onContinue();
+    const sent = others.map(([ch, title]) =>
+      client.api.session.submit(CONTINUE_PROMPT, { channel: ch, urgent: true }).then(
+        () => title,
+        () => undefined,
+      ),
+    );
+    void Promise.all(sent).then((titles) => {
+      const went = ['This chat', ...titles.filter((t): t is string => t !== undefined)];
+      const missed = titles.length + 1 - went.length;
+      toast(client, `${continuedWords(went)}${missed ? ` · ${missed} couldn’t be sent` : ''}`, missed ? 'warn' : 'success');
+    });
+  };
+  if (!others.length) {
+    return (
+      <div className={s.limitActions}>
+        <Button size="small" icon="play" onClick={onContinue} title={`Send “continue”: ${name} picks up where it stopped`}>
+          Continue
+        </Button>
+      </div>
+    );
+  }
+  const names = others.map(([, title]) => title).join(', ');
+  return (
+    <div className={cx(s.limitActions, s.limitResume)}>
+      <Button size="small" icon="play" onClick={continueAll} title={`Send “continue” here and in ${names}`}>
+        Continue All {others.length + 1} Chats
+      </Button>
+      <Button size="small" variant="quiet" onClick={onContinue} title={`Send “continue” here only: ${name} picks up where it stopped`}>
+        Continue This Chat
+      </Button>
+      <Tip label={`Also stopped: ${names}`}>
+        <span className={s.limitResumeText}>
+          {others.length === 1 ? '1 other chat' : `${others.length} other chats`} stopped too
+        </span>
+      </Tip>
+    </div>
+  );
+}
+
+/** Go on with another subscription of yours instead of waiting for the reset: your click, this chat only. */
+function SwitchSubscription({ channel, agent, now, onContinue }: { channel: string; agent: AgentRef | undefined; now: number; onContinue: () => void }) {
+  const { client } = useBeluga();
+  const runtime = agent?.runtime ?? CLAUDE_AGENT.runtime;
+  const prefs = useApp((st) => st.prefs);
+  const states = useApp((st) => st.subscriptionState);
+  const current = useApp((st) => subscriptionIn(st, channel, runtime).id);
+  const others = subscriptionViews({ prefs, subscriptionState: states }, runtime).filter((sub) => sub.id !== current && !cantRun(sub, now));
+  if (!others.length || !hasSubscriptions(runtime)) return null;
+  const go = (id: string): void =>
+    void client.api.subscriptions.pick(channel, runtime, id).then(onContinue, (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
+  return (
+    <ActionsDropdown items={others.map((sub) => ({ label: sub.name, icon: 'person' as const, onSelect: () => go(sub.id) }))} align="start">
+      <Button size="small" variant="quiet" icon="person" title={`Continue here now with another ${agentName(agent)} subscription of yours`}>
+        Switch Subscription
+      </Button>
+    </ActionsDropdown>
   );
 }
 

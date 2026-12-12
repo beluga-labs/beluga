@@ -2,13 +2,15 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { writeJson } from '../../workspaces/store.js';
 import { type NoticeEvent, mentionOf, placeName } from '../notify.js';
-import { planById, planTitle } from '../plans/model.js';
+import { planById, planPrs, planTitle } from '../plans/model.js';
 import type { Action, DomainState, LogItem, Store } from '../store.js';
+import { rowHolders } from '../threads/holder.js';
 import type { WorktreeEvent } from '../workspace-controller.js';
 import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
 import { channelsOf, handSourceOf, lastLogAt, triageFacts } from './facts.js';
 import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
+import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
 /**
  * Runs each chat's category in the daemon: saves the records, serves triage.*, reacts to messages
@@ -69,6 +71,8 @@ export class TriageService {
   private readonly carried = new Set<string>();
   /** Workspaces archived by themselves since the daemon started: each is tried once, so a refused archive doesn't repeat each minute. */
   private readonly archiving = new Set<string>();
+  /** Chats whose agent asked to settle them when its run ends, by record. Never saved (see settle-asked.ts). */
+  private readonly asked = new Map<string, AskingRun>();
 
   constructor(private readonly deps: TriageServiceDeps) {
     for (const [key, record] of Object.entries(this.load())) deps.store.dispatch({ type: 'triage_set', channel: key, record });
@@ -95,8 +99,18 @@ export class TriageService {
     this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, channelsOf(state, key));
   }
 
+  /** The chat's own agent asks, in the middle of its run: the chat settles when that run ends well. Throws why it can't. */
+  settleAfterRun(channel: string, by: AskingRun): void {
+    const key = this.keyOf(channel);
+    const refusal = askRefusal(this.state(), key, channel, by);
+    if (refusal) throw new Error(refusal);
+    this.asked.set(key, by);
+  }
+
   unsettle(channel: string): void {
-    this.apply(this.keyOf(channel), { kind: 'unsettle' });
+    const key = this.keyOf(channel);
+    this.asked.delete(key);
+    this.apply(key, { kind: 'unsettle' });
   }
 
   /** Remind Me Later: quiet until then, and a reminder then. With the categories on or off. */
@@ -104,6 +118,7 @@ export class TriageService {
     const key = this.keyOf(channel, 'any');
     const at = this.now();
     if (until <= at) throw new Error('Pick a time in the future.');
+    this.asked.delete(key);
     this.apply(key, { kind: 'snooze', at, until, seen: handSourceOf(this.state(), key).openIds });
     this.arm();
   }
@@ -144,6 +159,7 @@ export class TriageService {
         return this.onChat(action);
       case 'agent_event':
         this.onRun(action, prev);
+        this.settleAsked(action);
         if (FINAL.has(action.event)) this.settleWhatCan();
         return;
       case 'pr':
@@ -185,6 +201,8 @@ export class TriageService {
       this.archiving.delete(event.id);
       this.applyIn(`ws:${event.id}`, { kind: 'unsettle' });
     } else if (event.kind === 'merged') {
+      // A thread's merge is a step of its chat's work: the chat settles on its own.
+      if (rowHolders(this.state()).has(event.id)) return;
       this.applyIn(`ws:${event.id}`, { kind: 'merged_here' });
       this.settleWhatCan();
     } else return;
@@ -221,6 +239,7 @@ export class TriageService {
     const at = action.ts;
     if (action.byAgent) return this.apply(key, { kind: 'agent_text', at });
     if (mine && this.unprompted) return;
+    this.asked.delete(key);
     if (mine) return this.apply(key, { kind: 'own_message', at });
     this.apply(key, { kind: self && mentionOf(self.name).test(action.text) ? 'mention' : 'person_message', at });
   }
@@ -250,6 +269,18 @@ export class TriageService {
     this.handCheck(action.channel, prev);
   }
 
+  /** The settle its agent asked for happens when that run ends. Not marked as read: its final answer is news. */
+  private settleAsked(action: Extract<Action, { type: 'agent_event' }>): void {
+    const state = this.state();
+    const key = action.channel && triageKey(state, action.channel);
+    const by = key ? this.asked.get(key) : undefined;
+    if (!key || !by) return;
+    const then = askedAfter(by, action.requestId, action.event);
+    if (then === 'keep') return;
+    this.asked.delete(key);
+    if (then === 'end' && canSettleNow(state, key)) this.apply(key, { kind: 'settle', at: this.now(), why: 'you' });
+  }
+
   /** A hand went up just now: it ends a snooze or a settle (what was already up doesn't). */
   private handCheck(channel: string | undefined, prev: DomainState): void {
     if (!channel) return;
@@ -276,6 +307,7 @@ export class TriageService {
    */
   private disable(): void {
     this.on = false;
+    this.asked.clear();
     for (const [key, record] of Object.entries(this.state().triage)) {
       if (record.lastAt === undefined) continue;
       const { lastAt: _stale, ...rest } = record;
@@ -442,11 +474,11 @@ export class TriageService {
 }
 
 /** What a reminder says waits in a chat: a merge conflict, failing checks, news; or that you asked. */
-export function waitingWords(state: Pick<DomainState, 'plans' | 'board' | 'prs' | 'conflicts' | 'unread'>, key: string): string {
+export function waitingWords(state: Pick<DomainState, 'projects' | 'prefs' | 'plans' | 'board' | 'prs' | 'conflicts' | 'unread' | 'sentinel'>, key: string): string {
   const channels = channelsOf(state, key);
   const ids = channels.flatMap((c) => (c.startsWith('ws:') ? [c.slice(3)] : []));
   const plan = key.startsWith('plan:') ? planById(state.plans, key.slice(5)) : undefined;
-  const prs = [...ids.map((id) => state.prs[id]), plan?.pr];
+  const prs = [...ids.map((id) => state.prs[id]), ...(plan ? planPrs(plan).map((x) => x.pr) : [])];
   const unread = channels.reduce((n, c) => n + (state.unread[c] ?? 0), 0);
   const waiting = [
     ids.some((id) => state.conflicts[id]?.length) ? 'A merge conflict to resolve' : '',
