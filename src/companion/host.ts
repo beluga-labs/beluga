@@ -126,6 +126,8 @@ export interface CompanionHostOptions {
   readonly dht?: { readonly bootstrap?: readonly BootstrapNode[]; readonly host?: string; /** Tests: turn away every direct connection (as a network with client isolation does). */ readonly refuseDirect?: boolean };
   /** The relay's tunnel (reach.ts): 'cloudflared' (the daemon's), a function (tests), or 'off' (the default). */
   readonly relay?: RelayTunnel;
+  /** The LAN way (reach.ts, 1.68): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
+  readonly lan?: boolean | (() => readonly string[]);
   /** Keeps the Mac awake while a phone is paired and Settings says so (awake.ts); tests pass their own. */
   readonly awake?: Awake;
   readonly coalesceMs?: number;
@@ -534,6 +536,7 @@ export class CompanionHost {
     this.awake = opts.awake ?? new Awake(opts.log ? { log: opts.log } : {});
     this.reach = new Reach({
       tunnel: opts.relay ?? 'off',
+      ...(opts.lan ? { lan: opts.lan } : {}),
       ...(opts.log ? { log: opts.log } : {}),
       // The relay's URL goes in the pairing link (its QR redraws) and in each welcome.
       onChange: () => this.publish(),
