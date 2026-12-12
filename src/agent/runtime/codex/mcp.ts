@@ -1,4 +1,6 @@
 import path from 'node:path';
+import type { CodexServerEntry } from '../../../capabilities/adapters/codex-servers.js';
+import type { ServerSetup } from '../../../capabilities/domain/setup.js';
 import type { McpServerRow, McpSignIn, McpTurned } from '../../../shared/mcp.js';
 import type { CodexConnection } from './app-server.js';
 
@@ -28,6 +30,7 @@ export interface CodexMcpStatus {
   readonly httpOrigin?: string | null;
   readonly tools?: Readonly<Record<string, unknown>>;
   readonly toolsError?: string | null;
+  readonly serverInfo?: { readonly description?: string | null } | null;
   readonly authStatus?: 'unknown' | 'unsupported' | 'notLoggedIn' | 'bearerToken' | 'oAuth';
 }
 
@@ -35,11 +38,20 @@ interface ConfigEntry {
   readonly enabled?: boolean;
   readonly url?: string;
   readonly command?: string;
+  readonly args?: unknown;
+  readonly env?: unknown;
 }
 type Origin = { readonly name?: { readonly type?: string; readonly file?: string; readonly dotCodexFolder?: string } };
+/** One file Codex read, and why it uses nothing of it (a project you don't trust). */
+interface Layer {
+  readonly name?: Origin['name'];
+  readonly config?: ConfigRead['config'];
+  readonly disabledReason?: string | null;
+}
 interface ConfigRead {
   readonly config?: { readonly mcp_servers?: Readonly<Record<string, ConfigEntry>> | null };
   readonly origins?: Readonly<Record<string, Origin | undefined>>;
+  readonly layers?: readonly Layer[] | null;
 }
 
 /** Codex's names for MCP servers are TOML keys: a dotted key path must not break on one. */
@@ -55,6 +67,11 @@ export class CodexMcp {
 
   /** Your Codex servers as seen from `cwd` (yours, its project's, your plugins'), with how each is now. */
   async list(cwd: string): Promise<McpServerRow[]> {
+    return (await this.setups(cwd)).map((s) => s.row);
+  }
+
+  /** The same, with each one's tools (their size with description and schema) and what it connects to (the report on used capabilities). */
+  async setups(cwd: string): Promise<ServerSetup[]> {
     const conn = await this.connect(cwd);
     try {
       const config = await conn.rpc.request<ConfigRead>('config/read', { cwd }, WRITE_MS).catch((): ConfigRead => ({}));
@@ -66,10 +83,40 @@ export class CodexMcp {
         cursor = page.nextCursor;
       } while (cursor);
       const servers = config.config?.mcp_servers ?? {};
-      const rows = statuses.map((st) => toCodexRow(st, servers[st.name], originOf(config, st.name)));
+      const setup = (st: CodexMcpStatus): ServerSetup => {
+        const entry = servers[st.name];
+        const info = st.serverInfo?.description?.length;
+        const origin = originOf(config, st.name);
+        return {
+          row: toCodexRow(st, entry, origin),
+          tools: Object.entries(st.tools ?? {}).map(([name, tool]) => ({ name, chars: toolSize(tool) })),
+          ...(info ? { instructions: info } : {}),
+          ...(entry?.url ? { same: entry.url } : entry?.command ? { same: JSON.stringify([entry.command, entry.args, entry.env]) } : {}),
+          ...(origin.project ? { project: origin.project } : {}),
+        };
+      };
+      const rows = statuses.map(setup);
       // One turned off that Codex left out of its list still shows, to turn back on.
-      for (const [name, entry] of Object.entries(servers)) if (!statuses.some((st) => st.name === name)) rows.push(toCodexRow({ name }, entry, originOf(config, name)));
-      return rows.sort((a, b) => a.label.localeCompare(b.label));
+      for (const name of Object.keys(servers)) if (!statuses.some((st) => st.name === name)) rows.push(setup({ name }));
+      return rows.sort((a, b) => a.row.label.localeCompare(b.row.label));
+    } finally {
+      await conn.proc.kill();
+    }
+  }
+
+  /**
+   * Each server of your config.toml, whole, for Beluga's own connections. It can hold keys: never leaves
+   * the daemon. One that the project of `cwd` sets, or changes in any way, comes without what it runs:
+   * friends may write to that file, as to its .mcp.json (claude/owner-mcp.ts).
+   */
+  async entries(cwd: string): Promise<CodexServerEntry[]> {
+    const conn = await this.connect(cwd);
+    try {
+      const config = await conn.rpc.request<ConfigRead>('config/read', { cwd, includeLayers: true }, WRITE_MS);
+      return Object.entries(config.config?.mcp_servers ?? {}).map(([name, entry]) => {
+        const folder = projectOf(config, name, cwd);
+        return folder === undefined ? { name, config: { ...entry } } : { name, config: {}, project: path.dirname(folder) };
+      });
     } finally {
       await conn.proc.kill();
     }
@@ -161,6 +208,12 @@ export class CodexMcp {
   }
 }
 
+/** Characters of a tool as its server declares it: its description and input schema. */
+function toolSize(tool: unknown): number {
+  const t = (tool ?? {}) as { readonly description?: unknown; readonly inputSchema?: unknown };
+  return (typeof t.description === 'string' ? t.description.length : 0) + (t.inputSchema ? JSON.stringify(t.inputSchema).length : 0);
+}
+
 /** Where a server is set: your config.toml (`file`), a project's `.codex` folder (`project`), or neither (a plugin's). */
 function originOf(config: ConfigRead, name: string): { readonly file?: string; readonly project?: string } {
   const prefix = `mcp_servers.${name}.`;
@@ -169,6 +222,15 @@ function originOf(config: ConfigRead, name: string): { readonly file?: string; r
   if (src?.type === 'project' && src.dotCodexFolder) return { project: src.dotCodexFolder };
   if (src?.type === 'user' && src.file) return { file: src.file };
   return {};
+}
+
+/** The project's `.codex` folder that has any say in a server. Its layers too: an emptied list has no origin. One whose file Codex doesn't name counts as the project's. */
+function projectOf(config: ConfigRead, name: string, cwd: string): string | undefined {
+  const origins = Object.entries(config.origins ?? {}).filter(([key]) => key === `mcp_servers.${name}` || key.startsWith(`mcp_servers.${name}.`));
+  const layers = (config.layers ?? []).filter((l) => !l.disabledReason && l.config?.mcp_servers && Object.hasOwn(l.config.mcp_servers, name));
+  const from = [...origins.map(([, o]) => o?.name), ...layers.map((l) => l.name)].filter((n) => n?.type);
+  const project = from.find((n) => n?.type === 'project');
+  return project || !from.length ? (project?.dotCodexFolder ?? path.join(cwd, '.codex')) : undefined;
 }
 
 /** Codex's error, without its Rust transport types: "MCP startup failed: …, when send initialize request". */

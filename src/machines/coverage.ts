@@ -391,6 +391,14 @@ export const MACHINE: Record<Method, MachineSide> = {
   'stats.leaderboard': 'drive',
   'stats.note': 'drive',
   'stats.saveImage': 'drive',
+  // ---- MCP servers, tools and skills
+  'capabilities.report': 'drive',
+  'capabilities.connections': 'drive',
+  'capabilities.signIn': 'drive',
+  'capabilities.cancelSignIn': 'drive',
+  'capabilities.renameAccount': 'drive',
+  'capabilities.removeAccount': 'drive',
+  'capabilities.removeSignIns': 'drive',
   // ---- diagnostics
   'diagnostics.report': 'drive',
   // The window couldn't load a part of itself (#370): noted in that computer's black box.

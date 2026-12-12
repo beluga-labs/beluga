@@ -96,7 +96,7 @@ export function launchDialogues(host: DialoguesHost): () => void {
       // No place (the room): the speaker's own model rides the run, or a local model wouldn't know its endpoint (BLG-503).
       const model = run.participant.agent.model;
       const on = !place && model ? (Object.assign(Object.create(backend) as AgentBackend, { run: (input: AgentRunInput) => backend.run({ ...input, model }) })) : backend;
-      return session.host.runDialogueTurn(channel, on, run.input, { ...(place ? { place } : {}), defaultModel: runtime === own().runtime });
+      return session.host.runDialogueTurn(channel, on, run.input, { ...(place ? { place } : {}), defaultModel: runtime === own().runtime, runtime });
     },
   });
   attachDialogues(session, dialogues);

@@ -1,0 +1,223 @@
+/* Your tools and skills (CapabilitiesSection.tsx). Card colours come from the Usage page (usage.module.css .page). */
+
+/* With the gap of the chapter around it. */
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px 14px;
+  border-radius: var(--radius-l);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--card-line);
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.search {
+  flex: 0 1 12rem;
+  min-width: 6rem;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 0.5px solid var(--card-line);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  background: var(--bg-hover);
+}
+.search:focus-visible,
+.sort:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------ the table */
+
+.scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  min-width: 38rem;
+  border-collapse: collapse;
+}
+.table th,
+.table td {
+  padding: 7px 8px;
+  text-align: left;
+  font-weight: 400;
+  vertical-align: middle;
+}
+.table tbody tr {
+  border-top: 0.5px solid var(--card-line);
+}
+.table thead th {
+  padding-bottom: 5px;
+  color: var(--text-3);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.table th:first-child {
+  padding-left: 2px;
+}
+.sort {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  background: none;
+}
+.sort:hover,
+.sortOn {
+  color: var(--text);
+}
+.sortOn {
+  font-weight: 600;
+}
+.name {
+  max-width: 22rem;
+}
+.label,
+.detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label {
+  font-weight: 550;
+}
+.idle .label {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.detail {
+  color: var(--text-3);
+  font-size: 0.86rem;
+}
+.part + .part::before {
+  content: ' · ';
+}
+.agentCell {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.number,
+.table th.number,
+.table td.number {
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.table td.failed {
+  color: var(--error);
+}
+.none,
+.note {
+  margin: 0;
+  color: var(--text-3);
+}
+.note {
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+/* ------------------------------------------------------------ what to turn off */
+
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 16px 10px;
+  border-radius: var(--radius-l);
+  background: color-mix(in srgb, var(--accent) 7%, var(--card));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.suggestionsHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.suggestionsIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.suggestionsTitle {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+}
+.suggestionsDetail {
+  margin: 1px 0 0;
+  color: var(--text-2);
+}
+.suggestionsList {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.suggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem 8rem;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 5px 0 5px 2px;
+  border-top: 0.5px solid var(--card-line);
+}
+.suggestionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.suggestionName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-weight: 550;
+}
+.agent {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.reason {
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 0.82rem;
+  font-weight: 400;
+  background: var(--bg-hover);
+  white-space: nowrap;
+}
+.how {
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.act {
+  display: flex;
+  justify-content: flex-end;
+}

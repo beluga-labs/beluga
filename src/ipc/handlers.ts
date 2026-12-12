@@ -40,6 +40,7 @@ import { MAIN_SUBSCRIPTION, hasSubscriptions } from '../shared/subscriptions.js'
 import { SUBSCRIPTIONS_HANDLERS } from './subscriptions-handlers.js';
 import { ACP_HANDLERS } from './acp-handlers.js';
 import { TRACES_HANDLERS } from './traces-handlers.js';
+import { CAPABILITIES_HANDLERS } from './capabilities-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
 import { maybeStatsOf } from '../core/stats/counter.js';
 import { WEB_HANDLERS } from './web-handlers.js';
@@ -601,6 +602,7 @@ export const HANDLERS = {
   ...ACP_HANDLERS,
   ...TRACES_HANDLERS,
   ...STATS_HANDLERS,
+  ...CAPABILITIES_HANDLERS,
   ...WEB_HANDLERS,
   ...DIAGNOSTICS_HANDLERS,
   ...CLAUDE_CODE_HANDLERS,

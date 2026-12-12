@@ -1,9 +1,12 @@
+import os from 'node:os';
 import path from 'node:path';
 import { type McpServerStatus, type Options, query } from '@anthropic-ai/claude-agent-sdk';
 import type { SignInEnv } from '../types.js';
 import type { McpServerRow, McpSignIn } from '../../../shared/mcp.js';
 import type { AppReadResult, AppToolResult } from '../../../shared/mcp-apps.js';
 import { type ControlChannel, sdkMcpCall } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
+import type { Connector } from '../../../capabilities/adapters/connector-link.js';
+import type { ServerSetup } from '../../../capabilities/domain/setup.js';
 import type { CatalogTool } from '../../../mcp-apps/ports/tool-catalog.js';
 import { KeptSessions } from './kept-sessions.js';
 import { type OwnerMcpEntry, ownerMcpEntries } from './owner-mcp.js';
@@ -17,6 +20,8 @@ const SIGN_IN_MS = 5 * 60_000;
 const POLL_MS = 1_500;
 /** How long an app's session stays open after its last use (BLG-391): the next tools/call opens none. */
 const KEEP_MS = 60_000;
+/** An account with no connectors looks like one whose connectors aren't listed yet: wait this long to know. */
+const CONNECTORS_MS = 6_000;
 
 /** The parts of a Claude Code session this uses (a fake one in tests). */
 export interface McpSession {
@@ -85,11 +90,20 @@ export class McpConnect {
 
   /** Your servers for these folders (the first is where Claude Code starts), with how each is now. */
   async list(cwds: readonly string[]): Promise<McpServerRow[]> {
+    return (await this.setups(cwds)).map((s) => s.row);
+  }
+
+  /** The same, with each one's tools and what it connects to (the report on used capabilities). */
+  async setups(cwds: readonly string[]): Promise<ServerSetup[]> {
     const entries = this.entries(cwds);
     const session = this.openFor(cwds, entries);
     try {
       const statuses = await this.settle(session);
-      return statuses.map((st) => toRow(st, entries.find((e) => e.name === st.name)));
+      return statuses.map((st) => {
+        const entry = entries.find((e) => e.name === st.name);
+        // Claude Code gives a tool's description here, not its schema, and loads neither at the start.
+        return { row: toRow(st, entry), tools: (st.tools ?? []).map((t) => ({ name: t.name, chars: t.description?.length ?? 0 })), ...(entry ? { same: JSON.stringify(entry.config) } : {}), ...(entry?.project ? { project: entry.project } : {}) };
+      });
     } finally {
       session.close();
     }
@@ -154,6 +168,36 @@ export class McpConnect {
     return this.withServer(cwds, server, (session) => {
       if (typeof session.request !== 'function') throw new Error('This Claude Code can’t call MCP App tools. Update Claude Code.');
       return sdkMcpCall({ request: (req) => session.request!(req) }, server, tool, args);
+    });
+  }
+
+  /** Your claude.ai connectors with their tools, from a session that starts none of your other servers (src/capabilities). */
+  connectors(): Promise<readonly Connector[]> {
+    return this.withConnectors(undefined, async (_session, statuses) => statuses.map((s) => ({ name: s.name, status: s.status, ...(s.error ? { error: s.error } : {}), tools: (s.tools ?? []) as readonly CatalogTool[] })));
+  }
+
+  /** Call a connector's tool. The caller checks the permission: Claude Code checks none here. */
+  connectorCall(name: string, tool: string, args: Readonly<Record<string, unknown>>): Promise<AppToolResult> {
+    return this.withConnectors(name, async (session, statuses) => {
+      const status = statuses.find((s) => s.name === name)?.status;
+      if (!status) throw new Error(notListed(name));
+      if (status !== 'connected') throw new Error(`${name} isn’t connected (${status}). Check it on claude.ai.`);
+      if (typeof session.request !== 'function') throw new Error('This Claude Code can’t call a connector from Beluga. Update Claude Code.');
+      // Claude Code throws a tool's own error: it is an answer, and the session stays good.
+      return sdkMcpCall({ request: (req) => session.request!(req) }, name, tool, args).catch((err: unknown): AppToolResult => ({ isError: true, content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }] }));
+    });
+  }
+
+  private withConnectors<T>(only: string | undefined, use: (session: McpSession, statuses: McpServerStatus[]) => Promise<T>): Promise<T> {
+    const cwd = this.opts.home ?? os.homedir();
+    return this.kept.use('claude.ai', () => this.openFor([cwd], []), async (session) => {
+      const until = Date.now() + (this.opts.settleMs ?? CONNECTORS_MS);
+      for (;;) {
+        const own = (await session.mcpServerStatus()).filter(isConnector);
+        const wanted = only ? own.filter((s) => s.name === only) : own;
+        if ((wanted.length && !wanted.some((s) => s.status === 'pending')) || Date.now() >= until) return use(session, own);
+        await sleep(Math.min(this.opts.pollMs ?? 300, 300));
+      }
     });
   }
 
@@ -263,8 +307,10 @@ export function notListed(server: string): string {
   return `Claude Code didn’t load ${server}: it isn’t one of your MCP servers here any more, or it took too long to start. Check it in Settings › Claude, then open this chat again.`;
 }
 
+const isConnector = (st: McpServerStatus): boolean => st.scope === 'claudeai' || st.source === 'claudeai' || st.name.startsWith(CLAUDE_AI_PREFIX);
+
 function toRow(st: McpServerStatus, entry: OwnerMcpEntry | undefined): McpServerRow {
-  const claudeAi = !entry && (st.scope === 'claudeai' || st.source === 'claudeai' || st.name.startsWith(CLAUDE_AI_PREFIX));
+  const claudeAi = !entry && isConnector(st);
   const from: McpServerRow['from'] = entry?.from ?? (claudeAi ? 'claude.ai' : 'user');
   const where = entry?.from === 'plugin' ? entry.plugin : entry?.from === 'project' && entry.project ? path.basename(entry.project) : undefined;
   const kind = st.config && 'type' in st.config ? st.config.type : undefined;
