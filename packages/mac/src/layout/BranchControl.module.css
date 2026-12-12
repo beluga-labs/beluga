@@ -81,13 +81,17 @@
     transition: none;
   }
 }
+/* Each half draws its bezel's thin ring all round, so the two met in the middle as a full-height line.
+   Each clips its ring off the side it shares; the short line in .more::before is the only divider. */
 .mainSplit {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
+  clip-path: inset(-8px 0 -8px -8px);
 }
 /* The ▾ keeps its variant's bezel, so both halves are one height; a line inside parts them. */
 .more {
   position: relative;
+  clip-path: inset(-8px -8px -8px 0);
   justify-content: center;
   width: var(--control-h-large);
   height: var(--control-h-large);
