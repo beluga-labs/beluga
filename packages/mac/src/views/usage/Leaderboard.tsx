@@ -6,7 +6,7 @@ import { useApi } from '../../lib/beluga.js';
 import { useClock } from '../../lib/window-active.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { openNet } from '../../network/net-sheets.js';
-import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, RACE_METRICS, type Race, type RaceMetric, STANDINGS_SHOWN, TOKEN_POINTS, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
+import { BOARD_WORDS, type BoardRow, type BoardWords, FIGURES_SHOWN, POINT_RULES, PR_POINTS, RACE_METRICS, type Race, type RaceMetric, STANDINGS_SHOWN, TOKEN_POINTS, boardRows, hasFriends, markKinds, racesOf, shortList, times } from './leaderboard-model.js';
 import { Card, Chapter } from './parts.js';
 import { duration } from './stats-model.js';
 import { usePicked } from './use-stats.js';
@@ -149,7 +149,7 @@ function Legend() {
         </span>
       ))}
       <span className={s.legendNote}>
-        1 point per {POINT_RULES.chars.per} characters or per {POINT_RULES.agentMs.per / 60_000} agent minutes · {POINT_RULES.prs.points} points per pull request · tokens: {TOKEN_POINTS.per10x} points a day for each 10× more
+        1 point per {POINT_RULES.chars.per} characters or per {POINT_RULES.agentMs.per / 60_000} agent minutes · pull requests: {PR_POINTS.first} for the first each day, fewer for each one after · tokens: {TOKEN_POINTS.per10x} points a day for each 10× more
       </span>
     </p>
   );
