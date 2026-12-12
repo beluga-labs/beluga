@@ -46,6 +46,7 @@ import { launchAttachmentSweep } from '../core/attachment-sweep.js';
 import { sweepRunFiles } from '../agent/runtime/claude/run-file.js';
 import { launchTelemetry } from '../telemetry/launch.js';
 import { launchStats } from '../core/stats/counter.js';
+import { launchCapabilities } from '../capabilities/launch.js';
 import { launchLeaderboard } from '../core/leaderboard/launch.js';
 import { claudeHome, launchClaudeCode } from '../core/claude-code/launch.js';
 import { launchCompanion } from '../companion/launch.js';
@@ -417,6 +418,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopAttachmentSweep = (): void => undefined;
   let stopTelemetry = async (): Promise<void> => undefined;
   let stopStats = (): void => undefined;
+  let stopCapabilities = (): void => undefined;
   let stopLeaderboard = (): void => undefined;
   let stopClaudeCode = (): void => undefined;
   let stopGateway = (): void => undefined;
@@ -450,6 +452,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Your stats for the Usage tab: prompts, agent time, worktrees, pull requests, by project and agent.
     // BELUGA_DEMO_STATS=sparse: someone with only Claude, a plan without a 5-hour limit, no GitHub CLI, never dictating.
     if (opts.network) stopStats = launchStats({ session, store, demo: Boolean(demo), sparse: belugaEnv('DEMO_STATS') === 'sparse' });
+    // Which MCP tools, skills and Beluga tools your agents use: kept here, never sent (src/capabilities).
+    if (opts.network) stopCapabilities = launchCapabilities({ session, store, demo: Boolean(demo) });
     // The leaderboard: friends swap three numbers a day (prompt characters, merged PRs, agent time) while the network is on.
     if (opts.network) stopLeaderboard = launchLeaderboard({ session, store, demo: Boolean(demo) });
     // Claude Code sessions running outside Beluga (Conductor, a terminal): the Mac app shows them live, read-only.
@@ -580,6 +584,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     await stopTelemetry();
     stopLeaderboard();
     stopStats();
+    stopCapabilities();
     stopClaudeCode();
     await session.stop();
     terminals.closeAll();

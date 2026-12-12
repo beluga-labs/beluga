@@ -40,6 +40,7 @@
     "b4a": "^1.9.0",
     "chokidar": "^5.0.0",
     "cloudflared": "^0.7.3",
+    "cross-spawn": "^7.1.2",
     "esbuild": "^0.28.2",
     "hyperdht": "^6.34.1",
     "jpeg-js": "^0.4.4",
@@ -54,6 +55,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
     "@types/node": "^26.6.5",
     "@types/omggif": "^1.0.5",
     "@types/pngjs": "^6.0.5",

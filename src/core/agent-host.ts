@@ -23,6 +23,8 @@ import { type Approval, type Store, peerName, viaName, viaRequester } from './st
 import { type ExternalLookup, externalRequester, isExternalRequester, requesterTrust, type RequesterTrust, trustOf, type TrustLevel } from './trust.js';
 import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
+import { isOwnRun } from '../capabilities/domain/own-run.js';
+import type { RunUses, UseRun } from '../capabilities/ports/run-uses.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
 import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
@@ -102,6 +104,8 @@ export interface AgentHostDeps {
   readonly nameTask?: NameTask;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
+  /** Which capabilities each run uses (src/capabilities): unset, none is kept. */
+  readonly capabilityUses?: () => RunUses | undefined;
   /** Guests invited into one project only (not the whole room). */
   readonly isGuest?: (peerId: string) => boolean;
   /** The task board for a run in this conversation (your own runs): its tools and the task's brief. */
@@ -220,6 +224,8 @@ interface Lane {
   stopping?: boolean;
   /** Who started the current run. */
   runFrom?: string;
+  /** The current run, for the record of used capabilities; a message that joins it is part of it. */
+  useRun?: UseRun;
   /** The external agent that asked for the current run, which is yours (see agentOf). */
   runAgent?: string;
   /** The current run has the plan's tools (BLG-773): one started before the conversation had a plan never takes your messages in. */
@@ -334,7 +340,7 @@ export class AgentHost {
   /** Always on an edit outside the shared folders: one requester, one folder (BLG-1244). */
   private readonly outsideGrants = new OutsideGrants();
   /** Requests you sent from a screen yourself (core/by-hand.ts): their runs use Claude in Chrome as usual. */
-  private readonly yourRequests = new Set<string>();
+  private readonly yourRequests = new Map<string, string | undefined>();
   /** Requests Beluga itself sends your agent (a task-run notice, BLG-1258): their prompt names Beluga, not you. */
   private readonly belugaRequests = new Set<string>();
   /** "person:project" pairs you said Always to (this session). */
@@ -1284,6 +1290,7 @@ export class AgentHost {
     const steer = lane.steer;
     if (steer?.status && !steer.status().between) return !body.urgent && this.steerIn(lane, { from, body }, steer);
     const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
+    const { useRun } = lane;
     const sent = lane.followUps({
       prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
@@ -1292,9 +1299,13 @@ export class AgentHost {
       model: this.modelNow(body.channel),
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.keepStep(body.requestId, useRun, record),
+      onStart: () => this.tellWords(useRun, from, body),
       // Sent close behind another, Claude Code may answer both in one turn.
-      onFolded: () => emit('done', STEERED_IN),
+      onFolded: () => {
+        emit('done', STEERED_IN);
+        this.tellWords(useRun, from, body);
+      },
       onDone: (final) => {
         this.steps.flush(runKey(body.requestId));
         emit('done', final || '(done)');
@@ -1313,6 +1324,21 @@ export class AgentHost {
     return sent;
   }
 
+  /** A request's step, kept for the screens and, when it uses a capability, in the record of those. */
+  private keepStep(requestId: string, run: UseRun | undefined, record: StepRecord): void {
+    this.steps.put(runKey(requestId), record);
+    if (run) this.deps.capabilityUses?.()?.step(run, record);
+  }
+
+  /**
+   * A message went into a run: what is used from here on was led by it (src/capabilities). Its words
+   * only when you typed them on a screen: Beluga's own prompts, a task's result and another agent's
+   * message go out under your name too.
+   */
+  private tellWords(run: UseRun | undefined, from: string, body: BodyOf<'agent_request'>): void {
+    if (run) this.deps.capabilityUses?.()?.said(run, this.ownWordsOf(from, body).ownWords === undefined ? undefined : this.yourRequests.get(body.requestId));
+  }
+
   /**
    * A message of yours steered into the run working in this conversation (see rush). Taken in
    * mid-turn, it gets no card of its own (the turn's answer covers it; a card it already had as
@@ -1322,6 +1348,7 @@ export class AgentHost {
   private followUp(lane: Lane, item: Waiting): FollowUp {
     const { from, body } = item;
     const emit = (event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
+    const { useRun } = lane;
     let read = false;
     const settled = (): void => void lane.steered?.delete(body.requestId);
     return {
@@ -1336,17 +1363,19 @@ export class AgentHost {
         read = true;
         emit(kind, text);
       },
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.keepStep(body.requestId, useRun, record),
       onStart: () => {
         read = true;
         settled();
         emit('started');
+        this.tellWords(useRun, from, body);
       },
       // Read: the message's card says so (it was "sent, not read yet" till now: see steerIn).
       onFolded: () => {
         read = true;
         settled();
         emit('done', STEERED_IN);
+        this.tellWords(useRun, from, body);
       },
       onDone: (final) => {
         settled();
@@ -1615,6 +1644,9 @@ export class AgentHost {
     // A friend's worktree, your own agent asked there: it works here and reads theirs from afar.
     const guest = root || mac || sentinelChat ? undefined : this.deps.guestRun?.(body.channel, from);
     const place = root ? { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: body.project ?? '' } } : (mac?.place ?? sentinelChat ?? guest?.place ?? this.deps.workspaces?.place(body.channel));
+    // What the record of used capabilities asks about a run: only those you asked for yourself count.
+    const useRun: UseRun = { own: isOwnRun({ requester: from, self: this.selfId, ...(external ? { external } : {}) }), runtime: (named ?? place?.agent ?? this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT).runtime, id: body.requestId, ...(place ? { cwd: place.cwd } : {}) };
+    lane.useRun = useRun;
     let markFinished: () => void = () => undefined;
     /** Claude Code's process for this run (see gone), and whether the run is over. */
     let proc: RunProcess | undefined;
@@ -1725,6 +1757,7 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats.
       const runPlace = planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
+      this.tellWords(useRun, from, body);
       const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
@@ -1766,8 +1799,9 @@ export class AgentHost {
             this.testRuns.add(worktree);
             if (keepsRunning(record.input?.command)) kept.add(String(record.input?.command).slice(0, 120));
           }
-          this.steps.put(runKey(body.requestId), record);
+          this.keepStep(body.requestId, useRun, record);
         },
+        onSkill: (skill) => this.deps.capabilityUses?.()?.skill(useRun, skill),
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
         onFileTouched: (abs) => this.announceAgentFocus(abs),
@@ -1833,6 +1867,7 @@ export class AgentHost {
       if (lane.current === controller) {
         lane.current = undefined;
         lane.runAgent = undefined;
+        lane.useRun = undefined;
         lane.followUps = undefined;
         lane.steer = undefined;
         lane.runFrom = undefined;
@@ -1921,7 +1956,7 @@ export class AgentHost {
    * end_dialogue tool, talk mode's read-only vetTool), your approvals for the rest. Not in a lane:
    * the chair runs its turns one after another itself. Its answer and the tokens it spent.
    */
-  async runDialogueTurn(channel: string, backend: AgentBackend, input: Pick<AgentRunInput, 'prompt' | 'signal' | 'vetTool' | 'dialogue' | 'env'> & { readonly scope?: AgentRunInput['scope'] }, opts: { readonly place?: AgentPlace; readonly defaultModel?: boolean } = {}): Promise<{ text: string; tokens: number }> {
+  async runDialogueTurn(channel: string, backend: AgentBackend, input: Pick<AgentRunInput, 'prompt' | 'signal' | 'vetTool' | 'dialogue' | 'env'> & { readonly scope?: AgentRunInput['scope'] }, opts: { readonly place?: AgentPlace; readonly defaultModel?: boolean; readonly runtime?: string } = {}): Promise<{ text: string; tokens: number }> {
     const requestId = randomUUID();
     const requesterName = peerName(this.store.getState(), this.selfId);
     this.deps.questions.track(requestId, this.selfId, channel);
@@ -1938,6 +1973,7 @@ export class AgentHost {
       onEvent: (kind, payload) => {
         if (kind === 'usage') tokens += usageTokens(payload);
       },
+      onStep: (record) => this.deps.capabilityUses?.()?.step({ own: true, runtime: opts.runtime ?? CLAUDE_AGENT.runtime, id: requestId, ...(opts.place ? { cwd: opts.place.cwd } : {}) }, record),
       onFileTouched: (abs) => this.announceAgentFocus(abs),
       canUseTool: (toolName, toolInput) => this.authorizeTool(this.selfId, requesterName, toolName, toolInput, channel, opts.place?.cwd),
       askUser: (question) => this.deps.questions.ask(this.selfId, requestId, channel, question),
@@ -1954,10 +1990,10 @@ export class AgentHost {
     if (this.belugaRequests.size > 500) this.belugaRequests.delete(this.belugaRequests.values().next().value!);
   }
 
-  /** A request you sent from a screen yourself (see Session.requestAgent). */
-  markYours(requestId: string): void {
-    this.yourRequests.add(requestId);
-    if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.values().next().value!);
+  /** A request you sent from a screen yourself (see Session.requestAgent), with the words you typed in it. */
+  markYours(requestId: string, typed?: string): void {
+    this.yourRequests.set(requestId, typed);
+    if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.keys().next().value!);
   }
 
   /**
@@ -2060,7 +2096,7 @@ export class AgentHost {
   /**
    * The words you typed yourself, for a run you asked for on this computer: not a friend's, not an
    * agent's, and without what Beluga adds to the prompt (worktree paths, task text, a carried
-   * conversation). Only usage statistics read it, at level On (src/telemetry/observe.ts).
+   * conversation). Usage statistics read it, at level On (src/telemetry/observe.ts).
    */
   private ownWordsOf(from: string, body: BodyOf<'agent_request'>): { ownWords?: string } {
     // A message an agent sent from another chat (BLG-149) isn't yours either.

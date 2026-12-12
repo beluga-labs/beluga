@@ -7,6 +7,7 @@ import { stillLoading } from '../lib/projects-state-model.js';
 import { ProjectsLoading } from '../work/NoProjects.js';
 import { ActivityCard } from './usage/ActivityCard.js';
 import { Breakdown } from './usage/Breakdown.js';
+import { CapabilitiesSection } from './usage/CapabilitiesSection.js';
 import { CleanupCard } from './usage/CleanupCard.js';
 import { EarningsSummaryCard } from './usage/EarningsSummaryCard.js';
 import { PlanCard } from './usage/PlanCard.js';
@@ -70,7 +71,8 @@ function planLimits(state: AppState): PlanLimit[] {
 
 /**
  * Usage: your Claude plan's limits (and friends'), what Claude used this week, what connected
- * projects earned (Stripe), your stats (prompts, agent time, worktrees, PRs, by project or agent), the
+ * projects earned (Stripe), your stats (prompts, agent time, worktrees, PRs, by project or agent), your
+ * MCP servers, tools and skills with what to turn off, the
  * leaderboard with your friends, and the disk your worktrees take, by project; then every project and worktree side by side, with what
  * can be put away to free space.
  */
@@ -118,6 +120,7 @@ export function UsageView() {
           </div>
         </Chapter>
         <StatsSection state={state} got={got} />
+        <CapabilitiesSection />
         <Leaderboard />
         <Chapter title="Your disk" sub="The room your worktrees take, what’s safe to put away, and every project side by side.">
           <StorageCard rows={rows} measuring={measuring} measured={measured} onMeasure={measure} />

@@ -246,6 +246,8 @@ export const Settings = z.object({
   codexArgs: z.array(z.string().max(MAX_AGENT_ARG_LENGTH)).max(MAX_AGENT_ARGS).default([]),
   /** Experimental features you turned on (shared/experiments.ts); ids a newer Beluga knows are kept. */
   experiments: z.array(z.string().max(40)).max(20).catch([]).default([]),
+  /** The local model that puts the best matches of the capability search in order: "<endpoint id>/<model>" (src/capabilities/decision.ts). Unset: none. */
+  decisionModel: z.string().max(64).optional().catch(undefined),
   /** Show every earnings total in this currency (lowercase ISO code; unset: the one most was earned in). */
   earningsCurrency: z.string().regex(/^[a-z]{3}$/).optional(),
   /** Be on the Beluga network (friends, groups, presence) while the Mac app's daemon runs. Off by default for now. */

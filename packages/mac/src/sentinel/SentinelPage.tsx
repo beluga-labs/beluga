@@ -197,7 +197,7 @@ function AskBox({ item }: { item: Sentinel }) {
   const send = (): void => {
     const words = text.trim();
     if (!words) return;
-    void api.session.submit(`About “${item.name}”: ${words}`, { channel: sentinelChatChannel(active) });
+    void api.session.submit(`About “${item.name}”: ${words}`, { channel: sentinelChatChannel(active), written: true });
     actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active, about: item.id } });
     setText('');
   };

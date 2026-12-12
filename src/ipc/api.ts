@@ -24,6 +24,7 @@ import { CHROME_ACCESS_API } from './chrome-access-api.js';
 import { SUBSCRIPTIONS_API } from './subscriptions-api.js';
 import { ACP_API } from './acp-api.js';
 import { TRACES_API } from './traces-api.js';
+import { CAPABILITIES_API } from './capabilities-api.js';
 import { STATS_API } from './stats-api.js';
 import { WEB_API } from './web-api.js';
 import { DIAGNOSTICS_API } from './diagnostics-api.js';
@@ -195,7 +196,7 @@ const TermSize = z.object({ cols: z.number().int().min(1).max(1000), rows: z.num
 export const API = {
   // ---- the room, chat and your preferences
   // `terminal`: the conversation is seen as its agent's terminal and hasn't had a turn yet: that opens on the message (BLG-553).
-  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool) }))),
+  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool), written: opt(bool) }))),
   'session.copyInvite': args(),
   'session.copyLastAnswer': args(),
   'session.copyText': args(str, z.string().max(500)),
@@ -647,6 +648,9 @@ export const API = {
   ...TRACES_API,
   // ---- your stats in the Usage tab: counted by the daemon, pastes and dictation from the Mac (stats-api.ts)
   ...STATS_API,
+
+  // ---- which MCP tools and skills your agents use, and what they cost (capabilities-api.ts)
+  ...CAPABILITIES_API,
   // ---- problem reports: the daemon's black box in one redacted file (diagnostics-api.ts)
   ...DIAGNOSTICS_API,
   ...CLAUDE_CODE_API,

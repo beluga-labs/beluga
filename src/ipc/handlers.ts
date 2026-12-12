@@ -40,6 +40,7 @@ import { MAIN_SUBSCRIPTION, hasSubscriptions } from '../shared/subscriptions.js'
 import { SUBSCRIPTIONS_HANDLERS } from './subscriptions-handlers.js';
 import { ACP_HANDLERS } from './acp-handlers.js';
 import { TRACES_HANDLERS } from './traces-handlers.js';
+import { CAPABILITIES_HANDLERS } from './capabilities-handlers.js';
 import { STATS_HANDLERS } from './stats-handlers.js';
 import { maybeStatsOf } from '../core/stats/counter.js';
 import { WEB_HANDLERS } from './web-handlers.js';
@@ -108,8 +109,8 @@ export const HANDLERS = {
   // Your prompts count for your stats here, where you typed them (core/stats/counter.ts).
   'session.submit': (s, raw, opts) => {
     maybeStatsOf(s)?.prompt(opts?.channel, raw);
-    // What you sent yourself: its run uses Claude in Chrome as usual (core/by-hand.ts).
-    return byYourHand(raw, () => s.submit(raw, opts));
+    // What you sent yourself: its run uses Claude in Chrome as usual (core/by-hand.ts). `written`: the app wrote it, for a button you clicked.
+    return byYourHand(raw, () => s.submit(raw, opts), undefined, !opts?.written);
   },
   'session.copyInvite': (s) => s.copyInvite(),
   'session.copyLastAnswer': (s) => s.copyLastAnswer(),
@@ -601,6 +602,7 @@ export const HANDLERS = {
   ...ACP_HANDLERS,
   ...TRACES_HANDLERS,
   ...STATS_HANDLERS,
+  ...CAPABILITIES_HANDLERS,
   ...WEB_HANDLERS,
   ...DIAGNOSTICS_HANDLERS,
   ...CLAUDE_CODE_HANDLERS,

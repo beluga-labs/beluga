@@ -1,7 +1,7 @@
 import { namingFor } from '../shared/naming.js';
 import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
-import { takeYourHand } from './by-hand.js';
+import { takeYourWords } from './by-hand.js';
 import { type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
 import { closePreviews } from '../preview/off.js';
 import { experimentOn } from '../shared/experiments.js';
@@ -692,7 +692,8 @@ export class Session {
     const plan = this.store.getState().planMode[channel] === true;
     this.questions.track(requestId, target, channel);
     // The message you just sent from a screen (core/by-hand.ts): its run uses Claude in Chrome as usual. Before it's sent: the run may start at once.
-    if (target === this.selfId && !via && !chain && takeYourHand(prompt)) this.host.markYours(requestId);
+    const yours = target === this.selfId && !via && !chain ? takeYourWords(prompt) : undefined;
+    if (yours) this.host.markYours(requestId, yours.typed);
     // "@bob:codex" (BLG-520): the agent rides the ask, in the room only; their Mac runs it or says which one did (see namedAsks).
     const named = agent && channel === 'room' ? { agent: { runtime: agent.runtime, label: agent.label, ...(agent.model ? { model: agent.model } : {}) } } : {};
     if (named.agent) {

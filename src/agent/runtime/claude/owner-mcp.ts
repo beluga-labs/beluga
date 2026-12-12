@@ -48,15 +48,27 @@ export function ownerMcpEntries(cwds: readonly string[], env: NodeJS.ProcessEnv 
   for (const [name, config] of Object.entries(serversIn(global?.mcpServers, env))) everywhere.set(name, { name, config, from: 'user' });
   const out = new Map<string, OwnerMcpEntry>();
   for (const cwd of cwds) {
-    const local = [...new Set([cwd, mainCheckout(cwd)].filter((p): p is string => Boolean(p)).map((p) => path.resolve(p)))]
-      .map((p) => [p, asRecord(projects[p])] as const)
-      .filter((p): p is readonly [string, Record<string, unknown>] => Boolean(p[1]));
-    const offHere = new Set(local.flatMap(([, p]) => (Array.isArray(p.disabledMcpServers) ? p.disabledMcpServers.filter((n): n is string => typeof n === 'string') : [])));
+    const local = projectSettings(projects, cwd);
+    const offHere = new Set(local.flatMap(([, p]) => turnedOff(p)));
     for (const [name, entry] of everywhere) if (!offHere.has(name) && !out.has(name)) out.set(name, entry);
     for (const [project, p] of local) for (const [name, config] of Object.entries(serversIn(p.mcpServers, env))) if (!offHere.has(name)) out.set(name, { name, config, from: 'project', project });
   }
   return [...out.values()];
 }
+
+/** The names of the servers you turned off in this folder, claude.ai connectors too. */
+export function turnedOffServers(cwd: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string[] {
+  return projectSettings(asRecord(readJson(claudeJson(env, home))?.projects) ?? {}, cwd).flatMap(([, p]) => turnedOff(p));
+}
+
+/** What ~/.claude.json holds for a folder and, in a worktree, for its main checkout. */
+function projectSettings(projects: Record<string, unknown>, cwd: string): Array<readonly [string, Record<string, unknown>]> {
+  return [...new Set([cwd, mainCheckout(cwd)].filter((p): p is string => Boolean(p)).map((p) => path.resolve(p)))]
+    .map((p) => [p, asRecord(projects[p])] as const)
+    .filter((p): p is readonly [string, Record<string, unknown>] => Boolean(p[1]));
+}
+
+const turnedOff = (p: Record<string, unknown>): string[] => (Array.isArray(p.disabledMcpServers) ? p.disabledMcpServers.filter((n): n is string => typeof n === 'string') : []);
 
 /** Servers as a .claude.json has them: everywhere, and each folder's own. */
 export interface McpServersFile {
@@ -131,7 +143,8 @@ function serversIn(raw: unknown, vars: NodeJS.ProcessEnv): Record<string, McpSer
   return out;
 }
 
-function expand(value: unknown, vars: NodeJS.ProcessEnv): unknown {
+/** `${VAR}` and `${VAR:-default}` filled in, in every text of a value. */
+export function expand(value: unknown, vars: Readonly<Record<string, string | undefined>>): unknown {
   if (typeof value === 'string') return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (whole, name: string, fallback?: string) => vars[name] ?? fallback ?? whole);
   if (Array.isArray(value)) return value.map((v) => expand(v, vars));
   const record = asRecord(value);
