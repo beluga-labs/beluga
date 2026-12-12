@@ -283,6 +283,10 @@ back, a long-press says who), and long-press on a message opens its sheet with y
 (`ChatView.quick`, the six you use most) on top (`network.messages.react`). The room's and workspaces'
 chats do the same on a person's turn (`TurnView.reactions`, `reactable`, `ConvView.quick`,
 `session.react`). An older Mac sends neither, and long-press stays as it was.
+1.67 brings the Mac's Inbox order to Work. With New chats in the Inbox at Bottom there, `WorkView.inboxNewChats` is `bottom`
+and each chat that waits in the Inbox says since when (`ConvSummary.inboxAt`), so the phone sorts as the Mac does
+(`src/shared/inbox-order.ts`); a project with over 200 chats sends the ones that waited longest, not only the newest. An older
+Mac sends neither, and an older phone drops both: newest first.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
@@ -625,7 +629,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
   ticking over, its sub-agents as dots and a small count of new outputs. Then tasks **for your
   review**.
 - **Work**: Conversations · Plans · Tasks. While Settings on the Mac has chat categories on, Conversations
-  shows the Inbox by project, then Working, Later and Settled, folded. Long-press a chat for Settle, Remind Me
+  shows the Inbox by project, then Working, Later and Settled, folded. Each project's Inbox chats are newest first;
+  with New chats in the Inbox set to Bottom on the Mac, what needs you, then the chat that has waited longest. Long-press a chat for Settle, Remind Me
   Later, Show Again Now or Un-settle. The phone never changes the setting, and a question in a chat put off
   till later stays in Needs you.
   A conversation reads as cards: your message, the agent's

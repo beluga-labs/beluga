@@ -6,9 +6,10 @@ import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
 import { chatsWithThreadsWorking } from '../../../../src/core/threads/model.js';
 import { channelsOf, laterUntil, triageFacts } from '../../../../src/core/triage/facts.js';
-import { type ChatCategory, type ChatTriage, categoryOf, triageKey } from '../../../../src/core/triage/model.js';
+import { type ChatCategory, type ChatTriage, categoryOf, inboxAt, triageKey } from '../../../../src/core/triage/model.js';
 import { hhmm, span } from '../../../../src/shared/clock.js';
 import { dateLocale } from '../i18n/index.js';
+import { inboxOrder } from '../../../../src/shared/inbox-order.js';
 import { remindLabel } from '../../../../src/shared/remind.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
 import type { Project, Workspace } from '../../../../src/workspaces/types.js';
@@ -423,7 +424,7 @@ export type CategoryEntry = UnreadEntry & {
 type CategorySource = ListSource & Pick<AppState, 'triage' | 'selfId' | 'prefs' | 'plans' | 'board'>;
 
 /**
- * Every conversation by category, each list in its order: Inbox by when it came back to you (hand raised first), Working by your last message, Later by soonest reminder, Settled by newest.
+ * Every conversation by category, each list in its order: Inbox by when it came back to you (hand raised first; newest or oldest first, as `inboxNewChats` says), Working by your last message, Later by soonest reminder, Settled by newest.
  */
 export function categoriesOf(state: CategorySource): Readonly<Record<ChatCategory, readonly CategoryEntry[]>> {
   const out: Record<ChatCategory, CategoryEntry[]> = { active: [], working: [], snoozed: [], settled: [] };
@@ -432,7 +433,7 @@ export function categoriesOf(state: CategorySource): Readonly<Record<ChatCategor
     const entry = categoryEntry(state, e);
     out[entry.category].push(entry);
   }
-  out.active.sort((a, b) => Number(b.handRaised) - Number(a.handRaised) || b.sortAt - a.sortAt);
+  out.active.sort(inboxOrder(state.prefs.inboxNewChats));
   out.working.sort((a, b) => b.sortAt - a.sortAt);
   out.snoozed.sort((a, b) => a.sortAt - b.sortAt);
   out.settled.sort((a, b) => b.sortAt - a.sortAt);
@@ -556,7 +557,7 @@ function sortAtOf(category: ChatCategory, record: ChatTriage | undefined, e: Unr
   if (category === 'snoozed') return record?.snoozed?.until ?? 0;
   if (category === 'settled') return record?.settled?.at ?? 0;
   if (category === 'working') return Math.max(0, ...log.map((x) => x.sentAt));
-  return Math.max(record?.backAt ?? 0, record?.lastAt ?? 0, e.ts);
+  return inboxAt(record, e.ts);
 }
 
 function prOf(state: Pick<AppState, 'prs'>, e: UnreadEntry): number | undefined {

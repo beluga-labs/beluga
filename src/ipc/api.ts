@@ -55,6 +55,7 @@ import { AGENT_TERM_API } from './agent-term-api.js';
 import { HANDOFF_MODES } from '../shared/agent-handoff.js';
 import { FETCH_EVERY_MAX, FETCH_EVERY_MIN } from '../shared/background-fetch.js';
 import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
+import { INBOX_NEW_CHATS } from '../shared/inbox-order.js';
 import { WRITING_STYLES } from '../shared/writing-style.js';
 
 /**
@@ -141,6 +142,7 @@ export const PrefsPatch = z
     threadOffer: z.enum(['ask', 'move']),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
+    inboxNewChats: z.enum(INBOX_NEW_CHATS),
     settleOnMerge: bool,
     settleIdleDays: z.number().int().min(0).max(SETTLE_IDLE_DAYS_MAX),
     archiveSettledDays: z.number().int().min(0).max(ARCHIVE_SETTLED_DAYS_MAX),

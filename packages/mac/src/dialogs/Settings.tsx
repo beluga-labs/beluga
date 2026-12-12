@@ -327,6 +327,17 @@ function Appearance() {
         </Row>
         {daemonPrefs.chatCategories ? (
           <>
+            <Row label="New chats in the Inbox" detail="At the bottom, the chat waiting longest is first. What needs you stays on top.">
+              <Select
+                label="New chats in the Inbox"
+                value={daemonPrefs.inboxNewChats}
+                onChange={(v) => void api.session.setPrefs({ inboxNewChats: v })}
+                options={[
+                  { value: 'top', label: 'Top' },
+                  { value: 'bottom', label: 'Bottom' },
+                ]}
+              />
+            </Row>
             <Row label="Settle when a pull request merges" detail="The chat moves to Settled when its pull request merges.">
               <Switch label="Settle when a pull request merges" on={daemonPrefs.settleOnMerge} onChange={(v) => void api.session.setPrefs({ settleOnMerge: v })} />
             </Row>

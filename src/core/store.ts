@@ -42,6 +42,7 @@ import { type ChatTriage, triageKey } from './triage/model.js';
 import type { CompanionSlice } from '../companion/protocol.js';
 import type { AskedMark } from '../shared/question-group.js';
 import type { ReactionEvent } from '../shared/reactions.js';
+import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
@@ -402,6 +403,8 @@ export interface Prefs {
   readonly threadLimits: ThreadLimits;
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   readonly chatCategories: boolean;
+  /** Where a chat that newly comes to the Inbox goes, with the categories on (shared/inbox-order.ts). */
+  readonly inboxNewChats: InboxNewChats;
   /** A merged PR settles its chat. */
   readonly settleOnMerge: boolean;
   /** Days without activity before a chat settles; 0: never. */
@@ -874,6 +877,7 @@ export const DEFAULT_PREFS: Prefs = {
   threadOffer: 'ask',
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
+  inboxNewChats: INBOX_NEW_CHATS_DEFAULT,
   settleOnMerge: true,
   settleIdleDays: SETTLE_IDLE_DAYS_DEFAULT,
   archiveSettledDays: ARCHIVE_SETTLED_DAYS_DEFAULT,

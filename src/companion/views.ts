@@ -34,10 +34,11 @@ import type { Workspace } from '../workspaces/types.js';
 import { type MilestoneView, type PlanView as PlanProgress, type TaskView, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
 import { taskTimes } from '../core/plans/times.js';
 import { planAgentsQuiet, taskAgentSeen } from '../core/plans/task-agent.js';
-import { triageFacts } from '../core/triage/facts.js';
-import { categoryOf, triageKey } from '../core/triage/model.js';
+import { lastLogAt, triageFacts } from '../core/triage/facts.js';
+import { categoryOf, inboxAt, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
 import type { LiveClaude, MessageView, PersonView } from '../net/mesh/views.js';
+import { inInboxOrder } from '../shared/inbox-order.js';
 import { liveStepLine } from '../shared/live-step.js';
 import { type Reaction, quickReactions } from '../shared/reactions.js';
 import { chatReactions, reactableChannel } from '../core/chat-reactions.js';
@@ -280,6 +281,9 @@ const itemsOf = (state: DomainState, channel: string): LogItem[] => state.log.fi
 
 /** Tasks you asked of friends shown as conversations, the newest. */
 const TASKS_SHOWN = 30;
+
+/** Conversations of one project that Work carries (WorkView's limit). */
+const WORK_CHATS = 200;
 
 /** The task a `task:<id>` channel is about. */
 const taskOf = (state: DomainState, channel: string): GwTask | undefined => (channel.startsWith('task:') ? state.gateway.tasks.find((t) => t.id === channel.slice(5)) : undefined);
@@ -718,7 +722,7 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
     if (!s) continue;
     const key = c.projectId ?? (c.channel === 'room' ? 'room' : `shared:${c.project ?? ''}`);
     const entry = byProject.get(key) ?? { id: clip(key, 200), name: clip(c.project ?? c.title, 200), conversations: [], ...(c.projectId ? iconOf(ctx, c.projectId) : {}) };
-    entry.conversations.push({ ...s, ...threadRowOf(state, c.channel), ...triageFields(state, c.channel) });
+    entry.conversations.push({ ...s, ...threadRowOf(state, c.channel), ...triageFields(state, c.channel, s) });
     byProject.set(key, entry);
   }
   // Every project of yours, even one with nothing in it yet (one just added on a server): the Ask
@@ -727,27 +731,41 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
     if (!p.root || byProject.has(p.id)) continue;
     byProject.set(p.id, { id: clip(p.id, 200), name: clip(p.name, 200), conversations: [], ...iconOf(ctx, p.id) });
   }
+  const inboxNewChats = inboxNewChatsOf(state);
   const lastOf = (p: { conversations: ConvSummary[] }): number => Math.max(0, ...p.conversations.map((c) => c.lastAt ?? 0));
   return {
     projects: [...byProject.values()]
-      .map((p) => ({ ...p, conversations: p.conversations.sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)).slice(0, 200) }))
+      .map((p) => ({ ...p, conversations: carried(p.conversations, inboxNewChats) }))
       .sort((a, b) => lastOf(b) - lastOf(a))
       .slice(0, 200),
     ...(state.prefs.chatCategories ? { categories: true as const } : {}),
+    ...(inboxNewChats ? { inboxNewChats } : {}),
   };
 }
 
+/** The conversations of one project that Work carries, newest first. Over the limit, the ones the phone's Inbox lists first stay, however old. */
+function carried(conversations: readonly ConvSummary[], newChats: WorkView['inboxNewChats']): ConvSummary[] {
+  const newest = [...conversations].sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
+  const kept = new Set(inInboxOrder(newest, newChats).slice(0, WORK_CHATS));
+  return newest.filter((c) => kept.has(c));
+}
+
+/** What Work says of the Inbox's order: only that the chat that waited longest is first. */
+const inboxNewChatsOf = (state: DomainState): WorkView['inboxNewChats'] => (state.prefs.chatCategories && state.prefs.inboxNewChats === 'bottom' ? 'bottom' : undefined);
+
 /** A chat's category for Work: nothing while `chatCategories` is off, or for what has no category. */
-function triageFields(state: DomainState, channel: string): Pick<ConvSummary, 'category' | 'snoozedUntil' | 'settledWhy' | 'back'> {
+function triageFields(state: DomainState, channel: string, s: ConvSummary): Pick<ConvSummary, 'category' | 'snoozedUntil' | 'settledWhy' | 'back' | 'inboxAt'> {
   const key = state.prefs.chatCategories ? triageKey(state, channel) : undefined;
-  if (!key) return {};
-  const record = state.triage[key];
-  const category = categoryOf(record, triageFacts(state, key));
+  const record = key ? state.triage[key] : undefined;
+  const category = key ? categoryOf(record, triageFacts(state, key)) : undefined;
+  // What has no category comes to the Inbox with news, a question or a run, as on the Mac.
+  const waits = category ? category === 'active' : Boolean(s.unread || s.needsYou || s.status === 'working');
   return {
-    category,
+    ...(category ? { category } : {}),
     ...(category === 'snoozed' && record?.snoozed ? { snoozedUntil: record.snoozed.until } : {}),
     ...(category === 'settled' && record?.settled ? { settledWhy: record.settled.why } : {}),
     ...(record?.backAt !== undefined ? { back: true as const } : {}),
+    ...(waits && inboxNewChatsOf(state) ? { inboxAt: inboxAt(record, lastLogAt(state.log, channel) ?? 0) } : {}),
   };
 }
 
