@@ -4,7 +4,7 @@ import type { ChatTools } from '../../agent/types.js';
 import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, type ChatOrigin } from '../../protocol.js';
 import { type ChatRef, isAddressableChannel, parseChatRef } from '../../shared/chat-ref.js';
 import { oneLine } from '../gateway/model.js';
-import type { Store } from '../store.js';
+import type { LogItem, Store } from '../store.js';
 import { peerSendAccess } from './access.js';
 import { chatMessageAsker, chatMessagePrompt, withoutSkillMentions } from './message-prompt.js';
 import { type SourceReaders, originSeenBy, originSeenByAll } from './private-title.js';
@@ -45,6 +45,8 @@ export interface HostChatLinksDeps {
   readonly terminalDriving?: (channel: string) => boolean;
   /** Load a chat's saved conversation. */
   readonly load: (channel: string) => void;
+  /** A chat's saved conversation, read without loading it (search_chats). */
+  readonly history?: (channel: string) => readonly LogItem[] | undefined;
   /** How many messages from chats wait at this chat. */
   readonly queuedFromChats: (channel: string) => number;
   /** Put a message from another of your chats in its chat (the host's lanes). */
@@ -119,7 +121,7 @@ export class HostChatLinks {
   toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean; readonly settle?: () => void }): ChatTools | undefined {
     if (!this.readsChats(run.from, run.external, run.channel)) return undefined;
     const chain = (): RunChain => ({ ...run.chain() });
-    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) });
+    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, ...(this.deps.history ? { history: this.deps.history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) });
     // The rule at the run's start holds at each call: a chat shared since then reads and sends nothing.
     const still = (): void => {
       if (!this.readsChats(run.from, run.external, run.channel)) throw new Error(NOT_ANY_MORE);
@@ -133,6 +135,7 @@ export class HostChatLinks {
       settle: tools.settle,
       list: (opts) => (still(), tools.list(opts)),
       read: (ref, opts) => (still(), tools.read(ref, opts)),
+      search: (query, opts) => (still(), tools.search(query, opts)),
     };
   }
 

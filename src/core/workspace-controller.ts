@@ -643,6 +643,11 @@ export class WorkspaceController {
     if (tab === 'review') void this.loadReview(id);
   }
 
+  /** A workspace's saved conversation, read from disk without loading it into the log (a search of every chat). */
+  savedHistory(id: string): LogItem[] {
+    return this.deps.manager.find(id) ? this.deps.manager.loadHistory<LogItem>(id) : [];
+  }
+
   /**
    * Load a workspace's saved conversation (once), keeping anything already said there this
    * session (e.g. "@add-auth …" from the main chat), so it's saved from then on.
