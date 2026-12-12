@@ -38,7 +38,7 @@ const keysOf = (id: string): { keys?: string } => {
   return keys ? { keys } : {};
 };
 
-/** Sent with `{ detail: { question } }` to ask Claude about your chats (the Ask milestone listens). */
+/** Sent with `{ detail: { question } }` to ask your agent about your chats (the Ask milestone listens). */
 export const ASK_CHATS = 'beluga:ask-chats';
 /** How many chats the overlay lists for a query. */
 const MAX_CHATS = 8;
@@ -197,7 +197,7 @@ function Overlay() {
                 <div className={s.none}>
                   <Icon name="search" size={26} />
                   <h3>No chat says “{q}”</h3>
-                  <p>Claude can try other words and read the chats that come close.</p>
+                  <p>Your agent can try other words and read the chats that come close.</p>
                   <button type="button" className={s.ask} onClick={ask}>
                     Ask <kbd>↩</kbd>
                   </button>
