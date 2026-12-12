@@ -3,7 +3,7 @@ import type { Action, AppState } from '../src/core/store.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { conversationEntries } from '../packages/mac/src/layout/attention-model.js';
-import { NO_FILTER, type ChatFilter, entryFacts, filterView, filterCount, filterOptions, passes, workspaceFacts } from '../packages/mac/src/layout/chat-filter.js';
+import { NO_FILTER, type ChatFilter, chipText, entryFacts, filterView, firstGroup, optionCounts, filterCount, filterOptions, passes, workspaceFacts } from '../packages/mac/src/layout/chat-filter.js';
 
 /** The sidebar's chat filter (packages/mac/src/layout/chat-filter.ts): what each row is, and which rows pass. */
 
@@ -103,5 +103,32 @@ describe('what the sidebar shows', () => {
     // Only the open one: nothing else matches.
     expect(filterView(s, { ...NO_FILTER, type: ['plan'] }).matches).toBe(0);
     expect(filterView(s, { ...NO_FILTER, type: ['chat'] }).matches).toBe(1);
+  });
+});
+
+describe('the two-pane menu', () => {
+  const rows = () => {
+    const s = base();
+    return conversationEntries(s).map((e) => entryFacts(s, e));
+  };
+  it('counts the rows each option would show, with the other groups as they are', () => {
+    const counts = optionCounts(rows(), NO_FILTER);
+    expect(counts.type).toEqual({ worktree: 5, question: 1, chat: 1 });
+    expect(counts.agent).toMatchObject({ claude: 6, codex: 1, 'codex:gpt-5.5': 1, 'claude:claude-sonnet-5-5': 1 });
+    // Its own group doesn't narrow it: the other types still count while one is on.
+    const some = optionCounts(rows(), { ...NO_FILTER, type: ['chat'], project: ['api'] });
+    expect(some.type).toEqual({ worktree: 5, question: 1 });
+    expect(some.project).toEqual({ '': 1 });
+  });
+  it('says a group as a sentence', () => {
+    expect(chipText('Type', ['Worktree', 'Plan'])).toBe('Type is Worktree, Plan');
+    expect(chipText('Status', ['Needs you'])).toBe('Status is Needs you');
+  });
+  it('opens on the group you changed last, else the first one on, else Type', () => {
+    expect(firstGroup(NO_FILTER, undefined)).toBe('type');
+    expect(firstGroup({ ...NO_FILTER, status: ['needs'] }, undefined)).toBe('status');
+    expect(firstGroup({ ...NO_FILTER, status: ['needs'], project: ['api'] }, 'project')).toBe('project');
+    // The one changed last has nothing on any more: the first one that has.
+    expect(firstGroup({ ...NO_FILTER, status: ['needs'] }, 'agent')).toBe('status');
   });
 });

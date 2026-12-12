@@ -165,3 +165,35 @@ export function filterView(state: AppState, filter: ChatFilter): { readonly chan
   return { channels, projects, matches };
 }
 
+
+type Group = (typeof FILTER_GROUPS)[number];
+
+/**
+ * How many rows each option would show (the menu's numbers): the rows that pass every other group as
+ * it is, by option of this one. An agent counts both as itself and as its model ("codex", "codex:gpt-5.5").
+ */
+export function optionCounts(rows: readonly RowFacts[], filter: ChatFilter): Readonly<Record<Group, Readonly<Record<string, number>>>> {
+  const out = Object.fromEntries(FILTER_GROUPS.map((g) => [g, {} as Record<string, number>])) as Record<Group, Record<string, number>>;
+  const add = (g: Group, key: string): void => void (out[g][key] = (out[g][key] ?? 0) + 1);
+  for (const g of FILTER_GROUPS) {
+    const others = { ...filter, [g]: [] };
+    for (const r of rows) {
+      if (!passes(others, r)) continue;
+      if (g === 'type') add(g, r.type);
+      else if (g === 'status') for (const st of r.status) add(g, st);
+      else if (g === 'project') add(g, r.project);
+      else if (g === 'agent' && r.agent) (add(g, r.agent.runtime), add(g, `${r.agent.runtime}:${r.agent.model}`));
+      else if (g === 'started' && r.started) add(g, r.started);
+    }
+  }
+  return out;
+}
+
+/** A group's chip: "Type is Worktree, Plan". */
+export const chipText = (title: string, labels: readonly string[]): string => `${title} is ${labels.join(', ')}`;
+
+/** The group the menu opens on: the one you changed last while it has an option on, else the first that has one, else Type. */
+export function firstGroup(filter: ChatFilter, last: Group | undefined): Group {
+  if (last && filter[last].length) return last;
+  return FILTER_GROUPS.find((g) => filter[g].length) ?? 'type';
+}
