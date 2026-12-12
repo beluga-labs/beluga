@@ -7,6 +7,7 @@ import { groupChatOpen } from '../lib/group-chat.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { useActions } from '../lib/actions.js';
+import { useAskChats } from '../lib/ask-chats.js';
 import { asksBeforeWork } from '../lib/work-confirm.js';
 import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
@@ -38,8 +39,6 @@ const keysOf = (id: string): { keys?: string } => {
   return keys ? { keys } : {};
 };
 
-/** Sent with `{ detail: { question } }` to ask your agent about your chats (the Ask milestone listens). */
-export const ASK_CHATS = 'beluga:ask-chats';
 /** How many chats the overlay lists for a query. */
 const MAX_CHATS = 8;
 /** cmdk's fuzzy score under which a command is noise: letters scattered far apart ("tamarind" in "Connect Earnings"). */
@@ -164,9 +163,11 @@ function Overlay() {
   const first = values[0] ?? '';
   // A new query, or chats that came in, select the first row again.
   useEffect(() => setSelected(first), [q, first]);
+  // Ask (BLG-63): a new Ask chat answers the query from your chats; it opens at once.
+  const askChats = useAskChats();
   const ask = (): void => {
     close();
-    document.dispatchEvent(new CustomEvent(ASK_CHATS, { detail: { question: q } }));
+    askChats(q);
   };
   const none = q && !values.length && !chats.looking;
   return (
@@ -185,7 +186,8 @@ function Overlay() {
                 placeholder="Find a chat, or go to, do or start anything…"
                 autoFocus
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && none) {
+                  // Tab with a query asks about it; Enter does too when nothing matches.
+                  if ((e.key === 'Tab' && q && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey) || (e.key === 'Enter' && none)) {
                     e.preventDefault();
                     ask();
                   }
@@ -235,6 +237,11 @@ function Overlay() {
               <span>
                 <b>↩</b>Open
               </span>
+              {q ? (
+                <span>
+                  <b>tab</b>Ask your agent
+                </span>
+              ) : null}
               <span>
                 <b>esc</b>Close
               </span>

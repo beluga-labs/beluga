@@ -62,3 +62,41 @@ test('the Sources tab lists the cited chats in order, with excerpt, project, dat
   await expect(page.locator('[data-jumped="true"]')).toContainText('fake timers');
   await shot(page, '05-opened');
 });
+
+const overlay = (page: Page) => page.getByRole('dialog', { name: 'Find or do anything' });
+const findBox = (page: Page) => overlay(page).getByPlaceholder('Find a chat, or go to, do or start anything…');
+const askTab = (page: Page) => page.getByRole('tablist', { name: 'Your Mac’s chats' }).getByRole('tab', { selected: true });
+
+async function find(page: Page, words: string): Promise<void> {
+  await page.goto('/');
+  await sidebar(page).getByRole('button', { name: 'bob-api' }).first().waitFor();
+  await page.keyboard.press('Meta+K');
+  await findBox(page).fill(words);
+}
+
+test('⌘K: Tab with a query starts an Ask chat with it and closes the overlay (BLG-71)', async ({ page }) => {
+  await find(page, 'how did we fix the flaky tests?');
+  await expect(overlay(page).getByText('Ask your agent')).toBeVisible();
+  await shot(page, '06-overlay-tab');
+  await page.keyboard.press('Tab');
+  await expect(overlay(page)).toBeHidden();
+  await expect(askTab(page)).toContainText('how did we fix');
+  const answer = page.locator('main [data-md]').filter({ hasText: 'about it' }).last();
+  await expect(answer.getByRole('button', { name: /CI keeps going red/ })).toBeVisible({ timeout: 30_000 });
+  await shot(page, '07-overlay-answer');
+});
+
+test('⌘K: nothing found, the Ask button and Enter start an Ask chat (BLG-71)', async ({ page }) => {
+  await find(page, 'zzqxv nobody said this');
+  await overlay(page).getByRole('button', { name: /Ask/ }).click();
+  await expect(overlay(page)).toBeHidden();
+  await expect(askTab(page)).toContainText('zzqxv nobody');
+  await expect(page.locator('main [data-md]').filter({ hasText: 'I found nothing' }).last()).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('Meta+K');
+  await findBox(page).fill('qqzzxwv');
+  await expect(overlay(page).getByText('No chat says “qqzzxwv”')).toBeVisible();
+  await findBox(page).press('Enter');
+  await expect(overlay(page)).toBeHidden();
+  await expect(askTab(page)).toContainText('qqzzxwv');
+});
