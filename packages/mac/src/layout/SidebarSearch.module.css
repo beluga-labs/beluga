@@ -90,7 +90,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.excerpt mark {
+.excerpt mark,
+.detail mark {
   border-radius: 2px;
   background: color-mix(in srgb, var(--accent) 30%, transparent);
   color: inherit;
