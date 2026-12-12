@@ -765,4 +765,6 @@ export interface ChatTools {
   list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
   /** A page of one chat, oldest first. `after` is the `next` position of the page before. */
   read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string;
+  /** The chats this run may read that say what `query` says, best first, with excerpts and positions read can start at. */
+  search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
 }
