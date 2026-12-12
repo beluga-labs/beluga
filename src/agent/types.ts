@@ -198,6 +198,8 @@ export interface AgentRunInput {
   readonly mcpTools?: McpTools;
   /** Your own runs: find and read other chats (core/chat-links); never a friend's or a guest's. */
   readonly chatTools?: ChatTools;
+  /** An Ask chat's run (agent/ask-run.ts): it only reads chats, so only their read tools are mounted. */
+  readonly askChats?: boolean;
   /** Your own runs, when you turned agent threads on: tools to start and follow child threads (core/threads), bound to this run's chat. */
   readonly threadTools?: ThreadTools;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */

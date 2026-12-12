@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
+import { readChatsOnly } from '../agent/ask-run.js';
 import { ALWAYS_ASK_YOU, WRITE_TOOLS, insideFolder, mentionsOnlyDotenv, writesCode } from '../agent/policy.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
 import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
@@ -112,7 +113,7 @@ export interface AgentHostDeps {
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
   /** "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told. */
-  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string } | undefined;
+  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly ask?: true } | undefined;
   /** Your own agent asked in a friend's worktree (your "@claude" there): where it runs here, and what it's told about theirs. */
   readonly guestRun?: (channel: string, from: string) => { readonly place: AgentPlace; readonly brief: string } | undefined;
   /** Open a web page on your screen: an MCP sign-in your own run starts (core/mcp-sign-in.ts). */
@@ -1674,7 +1675,9 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats.
       const runPlace = plans?.tools && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
-      const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run({
+      // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
+      const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
+      const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
         ...(board?.tools ? { board: board.tools, ...(checking ? { boardCheckOnly: true } : {}) } : {}),
@@ -1762,7 +1765,7 @@ export class AgentHost {
         ...(yours ? chatVarsOf(this.store.getState().envKeys.worktrees, body.channel) : {}),
         ...(yours && (this.deps.envFor || phone?.env) ? { env: { ...this.deps.envFor?.(body.channel, place?.cwd), ...(phone?.env ?? {}), ...tag } } : worktree || remote ? { env: tag } : {}),
         ...this.compactor.threshold(),
-      }))]);
+      })))]);
       if (controller.signal.aborted) throw new Error('aborted');
       this.emitAgent(body.requestId, from, 'done', final || '(done)', body.channel);
     } catch (err) {

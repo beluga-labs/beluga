@@ -86,19 +86,22 @@ interface ChatsFile {
  * One chat in chats.json. `auto` (BLG-568): Beluga opened it on its own (a sentinel's run or ask), not
  * you: it never takes the open tab, isn't counted in Open chats, isn't a tab (BLG-566) and only the
  * newest AUTO_CHATS_KEPT stay; a sentinel puts its runs' away as it keeps their chats. `agent`: the
- * agent a sentinel step chose for it (else your default).
+ * agent a sentinel step chose for it (else your default). `ask` (BLG-63): an Ask chat, a question about past
+ * work answered from your chats, read-only (agent/ask-run.ts); it opens now, isn't counted in Open chats and
+ * only the newest ASK_CHATS_KEPT stay.
  */
 interface ChatEntry {
   readonly id: string;
   readonly createdAt: number;
   readonly auto?: true;
+  readonly ask?: true;
   readonly agent?: AgentRef;
 }
 
 /** A chat as chats.json had it, checked (it's our file, but an older Beluga may have written it). */
-function entryOf(raw: { id: string; createdAt?: unknown; auto?: unknown; agent?: unknown }): ChatEntry {
+function entryOf(raw: { id: string; createdAt?: unknown; auto?: unknown; ask?: unknown; agent?: unknown }): ChatEntry {
   const agent = raw.agent === undefined ? undefined : AgentRef.safeParse(raw.agent);
-  return { id: raw.id, createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0, ...(raw.auto === true ? { auto: true as const } : {}), ...(agent?.success ? { agent: agent.data } : {}) };
+  return { id: raw.id, createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0, ...(raw.auto === true ? { auto: true as const } : {}), ...(raw.ask === true ? { ask: true as const } : {}), ...(agent?.success ? { agent: agent.data } : {}) };
 }
 
 /** The most items kept of its history (as a worktree's). */
@@ -106,6 +109,9 @@ const KEEP = 500;
 
 /** The most chats Beluga opened on its own kept at once: past it, the oldest idle ones go (BLG-568). */
 export const AUTO_CHATS_KEPT = 20;
+
+/** The most Ask chats kept at once: past it, the oldest idle ones go (BLG-63). */
+export const ASK_CHATS_KEPT = 20;
 
 /**
  * Your Mac's chats (BLG-102): several conversations at once, tabs on the Mac. Each has its own
@@ -238,7 +244,7 @@ export class MacAssistant {
 
   /** The chats, as the screens see them (the shared state's `assistant`). */
   chats(): AssistantChats {
-    return { chats: this.list.chats.map((c) => ({ id: c.id, channel: assistantChannel(c.id), createdAt: c.createdAt, ...(c.auto ? { auto: true as const } : {}) })), active: this.list.active };
+    return { chats: this.list.chats.map((c) => ({ id: c.id, channel: assistantChannel(c.id), createdAt: c.createdAt, ...(c.auto ? { auto: true as const } : {}), ...(c.ask ? { ask: true as const } : {}) })), active: this.list.active };
   }
 
   private save(list: ChatsFile): void {
@@ -264,27 +270,28 @@ export class MacAssistant {
    * leaves the tab you have open alone, and only the newest AUTO_CHATS_KEPT of them are kept.
    * `agent`: the agent a sentinel step chose for it (BLG-566), else your default.
    */
-  newChat(opts: { readonly auto?: boolean; readonly agent?: AgentRef } = {}): string {
-    if (!opts.auto) {
+  newChat(opts: { readonly auto?: boolean; readonly ask?: boolean; readonly agent?: AgentRef } = {}): string {
+    if (!opts.auto && !opts.ask) {
       const limit = this.deps.store.getState().prefs.chatLimit;
-      const yours = this.list.chats.filter((c) => !c.auto).length;
+      const yours = this.list.chats.filter((c) => !c.auto && !c.ask).length;
       if (!chatFits(yours, limit)) throw new Error(chatLimitMessage(yours, limit, `${ASSISTANT_TITLE} chats`));
     }
     let id = '';
     do id = randomBytes(5).toString('hex');
     while (this.has(id) || id === FIRST_CHAT);
     this.fresh(id);
-    const chat: ChatEntry = { id, createdAt: this.now, ...(opts.auto ? { auto: true as const } : {}), ...(opts.agent ? { agent: opts.agent } : {}) };
+    const chat: ChatEntry = { id, createdAt: this.now, ...(opts.auto ? { auto: true as const } : {}), ...(opts.ask && !opts.auto ? { ask: true as const } : {}), ...(opts.agent ? { agent: opts.agent } : {}) };
     this.save({ chats: [...this.list.chats, chat], active: opts.auto ? this.list.active : id });
     this.saver.loaded(assistantChannel(id));
-    if (opts.auto) void this.dropOldAuto(id).catch(() => undefined);
+    if (opts.auto) void this.dropOld(id, (c) => Boolean(c.auto), AUTO_CHATS_KEPT).catch(() => undefined);
+    else if (opts.ask) void this.dropOld(id, (c) => Boolean(c.ask), ASK_CHATS_KEPT).catch(() => undefined);
     return id;
   }
 
-  /** Past AUTO_CHATS_KEPT of Beluga's own chats, the oldest go: never the one just made, one working now or the one open. */
-  private async dropOldAuto(made: string): Promise<void> {
-    const auto = this.list.chats.filter((c) => c.auto);
-    const extra = auto.length - AUTO_CHATS_KEPT;
+  /** Past `kept` chats of one kind (Beluga's own, or Ask chats), the oldest go: never the one just made, one working now or the one open. */
+  private async dropOld(made: string, kind: (c: ChatEntry) => boolean, kept: number): Promise<void> {
+    const auto = this.list.chats.filter(kind);
+    const extra = auto.length - kept;
     if (extra <= 0) return;
     const busy = busyChannels(this.deps.store.getState().log);
     const idle = auto.filter((c) => c.id !== made && c.id !== this.list.active && !busy.has(assistantChannel(c.id)));
@@ -369,7 +376,7 @@ export class MacAssistant {
    * message to the first chat after it was deleted (an older phone's Ask your Mac) brings it back
    * as the first tab rather than going nowhere.
    */
-  forRun(channel: string, from: string): { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string } | undefined {
+  forRun(channel: string, from: string): { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly ask?: true } | undefined {
     const id = assistantChatOf(channel);
     if (!id || from !== this.deps.selfId()) return undefined;
     if (!this.has(id)) {
@@ -377,7 +384,9 @@ export class MacAssistant {
       this.fresh(id);
       this.save({ ...this.list, chats: [{ id, createdAt: this.now }, ...this.list.chats] });
     }
-    return { place: this.place(channel), tools: this.tools(channel), brief: assistantBrief() };
+    // An Ask chat only reads chats: the host keeps only that of its run (agent/ask-run.ts).
+    const ask = this.list.chats.find((c) => c.id === id)?.ask;
+    return { place: this.place(channel), tools: this.tools(channel), brief: assistantBrief(), ...(ask ? { ask } : {}) };
   }
 
   /**

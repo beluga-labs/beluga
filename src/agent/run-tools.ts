@@ -20,6 +20,8 @@ import { type ViewShelf, createViewTools } from './view-tools.js';
  * here alone, from its input.
  */
 export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: ViewShelf, cwd: string): Record<string, ToolSuite> {
+  // An Ask chat (agent/ask-run.ts): the chat read tools, nothing else.
+  if (input.askChats) return input.chatTools ? { beluga_chats: createChatTools(input.chatTools, { readOnly: true }) } : {};
   const askOnly = input.place?.askOnly;
   // A friend's task brings the tools its owner allowed (the screen, device info) as a server of their own.
   const task = input.taskTools ? createTaskTools(input.taskTools) : undefined;

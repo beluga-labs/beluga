@@ -18,6 +18,12 @@ const mac = (s: Session): MacAssistant => {
 
 export const ASSISTANT_HANDLERS = {
   'assistant.newChat': (s) => mac(s).newChat(),
+  'assistant.ask': (s, question) => {
+    const id = mac(s).newChat({ ask: true });
+    // The question is the chat's first message, so it is its title too.
+    if (s.askOwnClaude(question, assistantChannel(id)) === undefined) throw new Error('Your agent couldn’t be asked there');
+    return id;
+  },
   'assistant.openChat': (s, id) => mac(s).openChat(id),
   'assistant.deleteChat': async (s, id) => {
     const a = mac(s);

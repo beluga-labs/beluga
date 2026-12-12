@@ -553,6 +553,40 @@ async function mockReadChat(input: AgentRunInput, tools: NonNullable<AgentRunInp
   }
 }
 
+/** Words a search does better without. */
+const ASK_STOP = new Set(['how', 'did', 'do', 'does', 'we', 'i', 'you', 'the', 'a', 'an', 'what', 'when', 'why', 'where', 'who', 'was', 'were', 'is', 'are', 'it', 'of', 'to', 'in', 'on', 'for', 'our', 'my']);
+const dataOf = <T>(block: string): T => JSON.parse(block.slice(block.indexOf('{'), block.lastIndexOf('}') + 1)) as T;
+type AskHit = { ref: string; title?: string; excerpts: Array<{ after?: string; text: string }> };
+
+/**
+ * The demo's agent in an Ask chat: it searches with the question's key words (fewer words when that
+ * finds nothing), reads each of the two best chats from the hit on, and answers with what their
+ * agents said, each line with its chat's chip. Nothing found: it says so, and what it searched for.
+ */
+async function mockAskChats(input: AgentRunInput, tools: NonNullable<AgentRunInput['chatTools']>, pace: number): Promise<string> {
+  const words = input.prompt.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w && !ASK_STOP.has(w));
+  const tries = [words.join(' '), words.slice(-1).join(' ')].filter((q, i, all) => q && all.indexOf(q) === i);
+  let hits: AskHit[] = [];
+  for (const query of tries) {
+    await sleep(300 * pace, input.signal);
+    input.onEvent('tool', `search_chats ${query}`);
+    hits = dataOf<{ chats: AskHit[] }>(await tools.search(query, { limit: 5 })).chats;
+    if (hits.length) break;
+  }
+  if (!hits.length) return `I found nothing about that in your chats. I searched for: ${tries.map((q) => `“${q}”`).join(', ') || 'nothing (the question had no key words)'}.`;
+  const lines: string[] = [];
+  for (const hit of hits.slice(0, 2)) {
+    await sleep(300 * pace, input.signal);
+    input.onEvent('tool', `read_chat ${hit.title ?? hit.ref}`);
+    const at = hit.excerpts[0]?.after;
+    const page = dataOf<{ items: Array<{ provenance: string; text: string }> }>(await tools.read(hit.ref, { ...(at ? { after: at } : {}), limit: 4 }));
+    const said = page.items.find((i) => i.provenance === 'agent')?.text ?? hit.excerpts[0]?.text ?? '';
+    const first = said.split(/(?<=\.)\s/).slice(0, 2).join(' ');
+    lines.push(`- **${hit.title ?? 'A chat'}**: ${first} \`chat:${hit.ref}\``);
+  }
+  return [`I found ${lines.length === 1 ? 'one chat' : `${lines.length} chats`} about it:`, '', ...lines].join('\n');
+}
+
 /** Works until it's stopped: holds a chat busy for as long as a test needs (e2e/chat-send.spec.ts). */
 const HOLD_CHAT = /^hold this chat$/i;
 const CHAT_SEND = /^send to (\S+): (.+)$/m;
@@ -962,6 +996,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (input.sentinelTools?.asking) return mockSentinelAsk(input, input.sentinelTools, input.sentinelTools.asking, pace);
     // A plan's conversation: Claude writes, revises and checks the plan with its tools.
     if (input.planTools && !/^\/compact/.test(input.prompt.trim())) return mockPlanning(input, input.planTools, pace);
+    // An Ask chat (BLG-63): it searches your chats, reads around the hits and answers with their chips.
+    if (input.askChats && input.chatTools) return mockAskChats(input, input.chatTools, pace);
     // A message that names another chat (see explainChatMentions): it reads that chat, as real Claude may.
     if (input.chatTools && CHAT_NOTE.test(input.prompt)) return mockReadChat(input, input.chatTools, pace);
     if (HOLD_CHAT.test(input.prompt.trim())) {

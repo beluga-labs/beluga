@@ -711,6 +711,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.alwaysOn.status': 'drive',
   // ---- assistant
   'assistant.newChat': 'drive',
+  'assistant.ask': 'drive',
   'assistant.openChat': 'drive',
   'assistant.deleteChat': 'drive',
   'assistant.scratch': 'drive',

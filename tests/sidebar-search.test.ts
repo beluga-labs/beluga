@@ -92,17 +92,21 @@ describe('sidebarResults', () => {
 
   it('lists the chats, then the chats found by their words (keeping each hit’s index), then a way to all of them', () => {
     const rows = sidebarResults('auth', chats, { query: 'auth', hits: [hit(2), hit(1)] });
-    expect(rows.map((r) => r.type)).toEqual(['chat', 'message', 'message', 'all']);
+    expect(rows.map((r) => r.type)).toEqual(['chat', 'message', 'message', 'all', 'ask']);
     expect(rows.flatMap((r) => (r.type === 'message' ? [r.index] : []))).toEqual([0, 1]);
   });
 
   it('shows no messages from an earlier search', () => {
     const rows = sidebarResults('auth', chats, { query: 'aut', hits: [hit(2)] });
-    expect(rows.map((r) => r.type)).toEqual(['chat', 'all']);
+    expect(rows.map((r) => r.type)).toEqual(['chat', 'all', 'ask']);
   });
 
   it('shows no messages for a query too short to search them, whatever was searched before', () => {
-    expect(sidebarResults('au', [], { query: 'au', hits: [hit(2)] }).map((r) => r.type)).toEqual(['all']);
+    expect(sidebarResults('au', [], { query: 'au', hits: [hit(2)] }).map((r) => r.type)).toEqual(['all', 'ask']);
+  });
+
+  it('ends with a row to ask about the query in a new Ask chat (BLG-63)', () => {
+    expect(sidebarResults('  flaky tests ', [], { query: '', hits: [] }).at(-1)).toEqual({ type: 'ask', key: 'ask', question: 'flaky tests' });
   });
 
   it('caps the messages it shows here', () => {

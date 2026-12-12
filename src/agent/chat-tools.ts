@@ -14,6 +14,9 @@ const limit = z.number().int().min(1).max(200).optional();
 /** An own Codex run asks about each MCP tool that does not say it only reads, and Beluga rejects that question. */
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
+/** The tools that only read chats. */
+const READS = new Set(['list_chats', 'read_chat', 'search_chats']);
+
 async function guarded(fn: () => string | Promise<string>): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
   try {
     return { content: [{ type: 'text', text: await fn() }] };
@@ -22,8 +25,9 @@ async function guarded(fn: () => string | Promise<string>): Promise<{ content: A
   }
 }
 
-export function createChatTools(chats: ChatTools) {
-  return toolSuite({
+/** `readOnly` (an Ask chat, agent/ask-run.ts): only the tools that read, always loaded. */
+export function createChatTools(chats: ChatTools, opts: { readonly readOnly?: boolean } = {}) {
+  const suite = toolSuite({
     name: 'beluga_chats',
     version: '0.1.0',
     tools: [
@@ -81,4 +85,5 @@ export function createChatTools(chats: ChatTools) {
       ),
     ],
   });
+  return opts.readOnly ? { ...suite, alwaysLoad: true, tools: suite.tools.filter((t) => READS.has(t.name)) } : suite;
 }

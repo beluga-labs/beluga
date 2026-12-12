@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon.js';
 import { IconButton, cx } from '../components/ui.js';
 import { Marked, MarkedPlace } from '../components/Marked.js';
 import { useActions } from '../lib/actions.js';
+import { useAskChats } from '../lib/ask-chats.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { sameDeep } from '../lib/stable.js';
@@ -23,6 +24,7 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
   const api = useApi();
   const actions = useActions();
   const { ui } = useBeluga();
+  const askChats = useAskChats();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -69,7 +71,10 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
     if (result.type === 'chat') openChat(result.chat.target);
     else if (result.type === 'message') actions.run({ type: 'search_hit', index: result.index });
     else if (result.type === 'remote') actions.run({ type: 'view', view: onMachine(result.match.machine.id, { kind: 'workspace', id: result.match.id, tab: 'chat' }) });
-    else seeAll();
+    else if (result.type === 'ask') {
+      askChats(result.question);
+      clear();
+    } else seeAll();
   };
 
   return (
@@ -110,7 +115,7 @@ export function SidebarSearch({ children }: { children: React.ReactNode }) {
 function Results({ list, results, selected, looking, open }: { list: React.RefObject<HTMLDivElement | null>; results: readonly SidebarResult[]; selected: number; looking: boolean; open: (result: SidebarResult) => void }) {
   const firstMessage = results.findIndex((r) => r.type === 'message');
   const firstRemoteMessage = results.findIndex((r) => r.type === 'remote' && r.match.hit);
-  const onlyAll = results.length === 1;
+  const onlyAll = results.every((r) => r.type === 'all' || r.type === 'ask');
   return (
     <div ref={list} className={s.results} role="listbox" aria-label="Search results">
       {onlyAll && !looking ? <div className={s.note}>No chats match.</div> : null}
@@ -119,11 +124,20 @@ function Results({ list, results, selected, looking, open }: { list: React.RefOb
           {i === firstMessage || (firstMessage < 0 && i === firstRemoteMessage) ? <div className={s.heading}>Messages</div> : null}
           {r.type === 'all' && looking ? <div className={s.note}>Searching messages…</div> : null}
           <div role="option" aria-selected={i === selected} className={cx(s.result, i === selected && s.resultOn)} onClick={() => open(r)}>
-            {r.type === 'chat' ? <ChatResult label={r.chat.label} detail={r.chat.archived ? `${r.chat.detail} · archived` : r.chat.detail} /> : r.type === 'message' ? <MessageResult result={r} /> : r.type === 'remote' ? <RemoteResult match={r.match} /> : <span className={s.all}>See All in Search</span>}
+            {r.type === 'chat' ? <ChatResult label={r.chat.label} detail={r.chat.archived ? `${r.chat.detail} · archived` : r.chat.detail} /> : r.type === 'message' ? <MessageResult result={r} /> : r.type === 'remote' ? <RemoteResult match={r.match} /> : r.type === 'ask' ? <AskResult question={r.question} /> : <span className={s.all}>See All in Search</span>}
           </div>
         </div>
       ))}
     </div>
+  );
+}
+
+/** The last row: ask about the query in a new Ask chat, answered from your chats. */
+function AskResult({ question }: { question: string }) {
+  return (
+    <span className={s.all}>
+      <Icon name="bulb" size={12} /> Ask about “{question}”
+    </span>
   );
 }
 
