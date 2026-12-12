@@ -75,9 +75,14 @@ export function bm25Term(f: number, wordIdf: number, length: number, average: nu
 /** Scripts written with no spaces between words: a run of them is one token, so a word is found inside it. */
 const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
 
-/** Whether a query word is long enough to look for inside other words: 2 characters of Chinese or Japanese, 3 letters otherwise. */
-export function findsInside(word: string): boolean {
+/** Whether a query word is long enough to search messages for: 2 characters of Chinese or Japanese, 3 letters otherwise. */
+export function isSearchWord(word: string): boolean {
   return word.length >= (NO_SPACES.test(word) ? 2 : 3);
+}
+
+/** Whether a query word is long enough to look for inside other words: 2 characters of Chinese or Japanese, 4 letters otherwise ("fix" is in too many words). */
+export function findsInside(word: string): boolean {
+  return word.length >= (NO_SPACES.test(word) ? 2 : 4);
 }
 
 /** True when `a` and `b` differ by at most one letter added, removed, changed or swapped with its neighbour. */

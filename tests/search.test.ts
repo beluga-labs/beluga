@@ -85,8 +85,9 @@ describe('rankChats', () => {
     expect(hits.map((h) => h.channel)).toEqual(['whole', 'inside']);
   });
 
-  it('does not match two Latin letters inside a word', () => {
+  it('does not match a Latin word of 3 letters or fewer inside a longer word ("fix" in "fixtures")', () => {
     expect(rankChats('ca', [chatOf('a', ['the OAuth callback fails'])], NOW)).toEqual([]);
+    expect(rankChats('fix', [chatOf('a', ['the fixtures load offline'])], NOW)).toEqual([]);
   });
 
   it('finds a chat with only some of the words, below one with more of them', () => {

@@ -2,7 +2,7 @@ import type { AppState } from '../../../../src/core/store.js';
 import { isLivePlan } from '../../../../src/core/plans/owner.js';
 import { planPlaces, planPrs, planTitle } from '../../../../src/core/plans/model.js';
 import type { SearchHit } from '../../../../src/core/work-store.js';
-import { findsInside } from '../../../../src/shared/text-search.js';
+import { isSearchWord } from '../../../../src/shared/text-search.js';
 
 /** Sent to focus the field (⌥⌘F). */
 export const FOCUS_SIDEBAR_SEARCH = 'beluga:sidebar-search';
@@ -75,7 +75,7 @@ export function matchChats(query: string, sources: SidebarSearchSources): ChatMa
 }
 
 /** Whether a query is worth a message search: one of its words has 3 letters or more (2 characters of Chinese or Japanese). */
-export const searchesMessages = (query: string): boolean => wordsOf(query).some(findsInside);
+export const searchesMessages = (query: string): boolean => wordsOf(query).some(isSearchWord);
 
 /**
  * What the sidebar lists for a query: the chats by name, the chats found by what was said in them (ranked)
