@@ -103,6 +103,15 @@ export function renderProblem(name: string, message: string, stack: string): Pre
       `${message}\n${stack}\n\nThe preview draws the component on its own. To give it ${provider}, create ${WRAPPER_FILE} at the app's root (beside its package.json, or in its src/) that default-exports a component wrapping {children} in the providers the app makes itself (its store, auth, theme), with sample values; Beluga wraps every preview of that app in it. Library providers (a router, React Query, Radix's tooltip) are given already. For a part that needs its parent (TooltipContent inside Tooltip), show it in a scene instead: end the block with "scene:" and a module that default-exports the parts put together.`.trim(),
     );
   }
+  // An async component: a server component (a Next page or layout), which a browser can't draw.
+  if (/\[server component\]/.test(stack)) {
+    return problem(
+      'render',
+      `${name} is a server component`,
+      'It runs on the server, so a browser can’t draw it. Your agent can show its parts in a scene.',
+      `${message}\n${stack}\n\n${name} is an async server component (React can't draw async components in a browser). Show it with a scene: end the block with "scene:" and a module that draws the client components it renders, with sample data in place of what it loads.`.trim(),
+    );
+  }
   // It reached a database driver or the like: it's server code (a Next server component, say).
   const server = /\[server packages: ([^\]]+)\]/.exec(stack)?.[1];
   if (server) {

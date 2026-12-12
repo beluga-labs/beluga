@@ -9,6 +9,8 @@ import { nextPlugin } from './next.js';
 import { VITE_DEFINE, vitePlugin } from './vite.js';
 import { type AutoProvider, packageOfInput, providersFor, providersPlugin } from './providers.js';
 import { previewMayRead } from './project.js';
+import { ownProvidersFor } from './own-providers.js';
+import { appDirOf } from './app.js';
 import { svelteKitPlugin } from './sveltekit.js';
 import { REACT_NATIVE_DEFINE, WEB_FIRST_EXTENSIONS, browserPlugin, reactNativePlugin, reactNativeWebOf } from './react-native.js';
 import type { Framework } from '../shared/preview/components.js';
@@ -253,7 +255,8 @@ export async function makeBundler(root: string, file: string, rel: string, entry
       minifyWhitespace: true,
       minifySyntax: true,
       outfile: path.join(os.tmpdir(), 'beluga-preview', 'bundle.js'),
-      loader: { ...loader, '.js': 'jsx' },
+      // A native addon (.node) can't run in a browser: an empty module, and the build says it's server code.
+      loader: { ...loader, '.js': 'jsx', '.node': 'empty' },
       define: { ...VITE_DEFINE, 'process.env.NODE_ENV': '"production"', global: 'globalThis', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false', ...(native ? REACT_NATIVE_DEFINE : {}) },
       ...(native ? { resolveExtensions: WEB_FIRST_EXTENSIONS } : {}),
       // Svelte libraries publish their components under the "svelte" condition.
@@ -272,20 +275,26 @@ export async function makeBundler(root: string, file: string, rel: string, entry
       try {
         const made = await context();
         let out = await made.rebuild();
-        if (entry.framework === 'react') {
-          // Only providers the component's own folder can import (a package a dependency brought
-          // along, hidden by pnpm, can't be): the same copy the component uses.
-          const wanted = providersFor(Object.keys(out.metafile.inputs), root).filter((p) => reachable(path.dirname(file), p.pkg));
-          // Another set of providers than it was built with: once more, with them.
-          if (wanted.map((p) => p.pkg).join() !== auto.map((p) => p.pkg).join()) {
-            const was = auto;
-            auto = wanted;
-            try {
-              out = await made.rebuild();
-            } catch {
-              // With them it doesn't build: as it was, which did.
-              auto = was;
-            }
+        // Providers it needs, known from what the build put together; a provider's own code may
+        // need another, so it settles in a few passes.
+        for (let pass = 0; entry.framework === 'react' && pass < 3; pass++) {
+          const built = Object.keys(out.metafile.inputs);
+          // Libraries': only those the component's own folder can import (a package a dependency
+          // brought along, hidden by pnpm, can't be), the same copy the component uses.
+          const wanted = [
+            ...providersFor(built, root).filter((p) => reachable(path.dirname(file), p.pkg)),
+            // The app's own, with sample values (a hook that throws without its provider names it).
+            ...ownProvidersFor(built, root, appDirOf(root, file)),
+          ];
+          if (wanted.map((p) => p.pkg).join() === auto.map((p) => p.pkg).join()) break;
+          const was = auto;
+          auto = wanted;
+          try {
+            out = await made.rebuild();
+          } catch {
+            // With them it doesn't build: as it was, which did.
+            auto = was;
+            break;
           }
         }
         const js = out.outputFiles.find((f) => f.path.endsWith('.js'))?.text ?? '';
@@ -294,7 +303,10 @@ export async function makeBundler(root: string, file: string, rel: string, entry
           // Files on disk only (not a plugin's own modules: the shell, a scene, a stand-in).
           .filter((p) => !p.includes('node_modules') && !p.startsWith('<') && !/^[\w-]+:/.test(p) && path.basename(p) !== 'beluga-preview.tsx')
           .map((p) => path.resolve(root, p));
-        const server = [...new Set(Object.keys(out.metafile.inputs).map(packageOfInput).filter((p): p is string => Boolean(p) && SERVER_PACKAGES.has(p!)))];
+        const server = [...new Set(Object.keys(out.metafile.inputs).flatMap((p) => {
+          const pkg = packageOfInput(p);
+          return pkg && (SERVER_PACKAGES.has(pkg) || p.endsWith('.node')) ? [pkg] : [];
+        }))];
         return { ok: true, bundle: { js, css: cssOut, inputs, server } };
       } catch (err) {
         const messages = isFailure(err) ? err.errors : [{ text: err instanceof Error ? err.message : String(err), location: null }];

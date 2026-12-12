@@ -7,7 +7,8 @@ import { type Field, type Shape, choicesOf, required } from './shape.js';
  * always gets the same values. Browser-safe.
  *
  * What can't travel as JSON is marked and made real in the preview (preview/runtime.ts): a function
- * is `{ "$beluga": "fn", "name": "onSelect" }`, a date `{ "$beluga": "date", "iso": "…" }`.
+ * is `{ "$beluga": "fn", "name": "onSelect" }`, a date `{ "$beluga": "date", "iso": "…" }`, an
+ * empty Set or Map `{ "$beluga": "set" }` or `{ "$beluga": "map" }`.
  */
 
 export const MARK = '$beluga';
@@ -15,6 +16,9 @@ export type FnMark = { readonly [MARK]: 'fn'; readonly name: string };
 export type DateMark = { readonly [MARK]: 'date'; readonly iso: string };
 
 export const fnMark = (name: string): FnMark => ({ [MARK]: 'fn', name });
+/** An empty Set or Map (`{ "$beluga": "set" }`), made real in the preview. */
+export const setMark = (): { readonly [MARK]: 'set' } => ({ [MARK]: 'set' });
+export const mapMark = (): { readonly [MARK]: 'map' } => ({ [MARK]: 'map' });
 export const dateMark = (iso: string): DateMark => ({ [MARK]: 'date', iso });
 export const isMark = (v: unknown, kind: 'fn' | 'date'): boolean => Boolean(v && typeof v === 'object' && (v as Record<string, unknown>)[MARK] === kind);
 
@@ -99,6 +103,8 @@ function sampleString(name: string, i: number, inList = false): string {
   if (has(name, /\b(colou?r|bg|background|tint|accent|fill|stroke)\b/)) return PASTELS[i % PASTELS.length]!;
   if (has(name, /\b(date|day|at|time|created|updated|due|deadline)\b/)) return new Date(BASE_DAY - i * 86_400_000).toISOString().slice(0, 10);
   if (has(name, /\b(phone|tel)\b/)) return '+1 415 555 0134';
+  if (has(name, /\b(time ?zone|tz|zone)\b/)) return 'Europe/Istanbul';
+  if (has(name, /\b(locale|lang|language)\b/)) return 'en';
   if (has(name, /\b(price|amount|cost|total)\b/)) return `$${[24, 12, 48][i % 3]}`;
   if (has(name, /\b(status|state)\b/)) return ['active', 'pending', 'done'][i % 3]!;
   if (has(name, /\b(placeholder|hint)\b/)) return 'Type here…';
@@ -182,6 +188,9 @@ export function sampleValue(shape: Shape, name: string, i = 0, depth = 0, inList
     case 'record':
       return Object.fromEntries(['first', 'second', 'third'].map((k, n) => [k, sampleValue(s.of, k, n, depth + 1)]));
     case 'unknown':
+      // A Set or Map can't travel as JSON: marked, and made real in the preview (empty, so nothing is assumed).
+      if (s.name && /^(Readonly)?Set$/.test(s.name)) return setMark();
+      if (s.name && /^(Readonly|Weak)?Map$/.test(s.name)) return mapMark();
       return sampleUnknown(name, i, depth, inList);
   }
 }
@@ -206,7 +215,8 @@ function sampleUnknown(name: string, i: number, depth: number, inList: boolean):
 function sampleObject(fields: readonly Field[], i: number, depth: number, inList = false): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
-    const v = f.fallback !== undefined ? f.fallback : sampleValue(f.shape, f.name, i, depth, inList);
+    // An empty default ("" for an email not given yet) reads as nothing: a sample reads as the real thing.
+    const v = f.fallback !== undefined && f.fallback !== '' ? f.fallback : sampleValue(f.shape, f.name, i, depth, inList);
     if (v !== undefined) out[f.name] = v;
   }
   return out;

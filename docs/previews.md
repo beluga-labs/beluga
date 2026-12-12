@@ -84,6 +84,14 @@ keeps the defaults a component destructures and each prop's doc comment (the con
 Options API's), and `defineEmits` (each event a callback prop: `select` is `onSelect`); Svelte 5's
 `$props()` and Svelte 4's `export let`. It turns them into a signature the same reader knows.
 
+A type a Zod schema gives (`z.infer<typeof ProjectSchema>`, `z.input`, `z.output`) is read from
+the schema's declaration, never run (`src/shared/preview/zod.ts`): objects, primitives, enums,
+literals, unions, arrays, records, tuples, `z.lazy`, `z.preprocess`, references to other schemas,
+and `.optional()`, `.nullable()`, `.default(v)`, `.extend()`, `.merge()`, `.pick()`, `.omit()`,
+`.partial()`, `.array()`, `.pipe()`. `keyof typeof STATUS` is the keys of that const object, so
+`STATUS[status]` finds one; `(typeof STATUSES)[number]` is one of that const array's values; a
+`Set` or `Map` is a real, empty one in the frame. Types are followed through up to eight files.
+
 `src/shared/preview/samples.ts` fills them: a `title` gets a title, an `email` an address,
 `members: User[]` three people with faces, `number[][]` a 2×3 grid, a callback a stub that reports
 when it fires. The same component always gets the same values. Sample pictures are short names
@@ -140,6 +148,10 @@ milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `provi
   (data URLs) as `@font-face`; `next/font/google` sets its variable to the family by name (drawn
   when this Mac has it). Server modules a shared file imports (`next/headers`, `next/cache`,
   `next/server`, `server-only`) are quiet stand-ins.
+- **Public env values**: `process.env.NEXT_PUBLIC_*`, `import.meta.env.VITE_*` and their kin
+  (`EXPO_PUBLIC_`, `PUBLIC_`, `REACT_APP_`) in the project's own files are placeholders by name (an
+  address, a key, a word), so a client made from them (Supabase's) is made; it reaches nothing,
+  since the frame connects nowhere. No `.env` file is ever read.
 - **Vite** (`vite.ts`): `import.meta.env` is a production build's (`MODE`, `DEV`, `PROD`,
   `BASE_URL`; never values from `.env` files), `import.meta.glob` finds its files in the worktree
   (eager or not, `import:` and `query:`), `?url` is a data URL, `?raw` and `?inline` text, and
@@ -150,6 +162,13 @@ milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `provi
   Mantine's, an `IntlProvider`, next-intl's, a signed-in next-auth session, Apollo's mocked
   client. Never one the project's own files already render (a component with its own router).
   The project's wrapper sits inside them, so its providers win.
+- **The app's own providers** (`own-providers.ts`): a hook of the app that throws without its
+  provider (`useProject outside ProjectProvider`, `useBuilder must be used within a
+  BuilderProvider`) names one it needs. Beluga finds where it's defined (in what was built, else
+  the app's source), fills its props from its types as a component's are (a `Project` from its
+  Zod schema, say), and wraps the component in it; a provider that uses another's hook sits inside
+  that one. Never one the project's own files render already. It settles in up to three builds
+  (a provider's own code may need another).
 - **React Native** (Expo and the like): when `react-native-web` is installed for the component, it
   is built as the app's web build would be. `react-native` is react-native-web, with do-nothing
   stand-ins for native-only names like `TurboModuleRegistry` and `codegenNativeComponent`. A
@@ -158,13 +177,17 @@ milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `provi
 - **Browser stand-ins, for every preview**: a Node built-in a package imports (`events`, `crypto`)
   is the installed polyfill when there is one, otherwise a small stand-in (`events` is a working
   EventEmitter, `util` has `deprecate`, `inherits`, `format` and `promisify`, `path` is POSIX's,
-  the others are empty). A free `Buffer` is the `buffer` package or a small one, only in a build
+  `fs` and `fs/promises` find nothing, the others are empty). A free `Buffer` is the `buffer` package or a small one, only in a build
   that uses it. A file in a build step's output (`dist/`, `build/`, `out/`, `generated/`) that
   hasn't been made yet is an empty module, and a picture or font a stylesheet names that isn't
   there is left out, so the component draws anyway.
 - **Server code**: a component that reaches a database driver or the like (`pg`, Prisma,
-  `ioredis`…), a Next server component through a shared module, says so ("SetupGuide reaches
-  server code (pg)"), and your agent is told to show it with a scene.
+  `ioredis`, a native `.node` addon), a Next server component through a shared module, says so
+  ("SetupGuide reaches server code (pg)"); an async component (a Next page or layout) says it's
+  a server component. Your agent is told to show either with a scene. A component that waits
+  (`lazy`, `use()`, a suspending query) draws inside `Suspense`; `process` has the parts packages
+  call in a browser (`cwd`, `nextTick`, `platform`), and `fs` finds nothing (never a crash). An
+  async component is known before it's drawn.
 - **Vue and Svelte**: compiled with the project's own `vue/compiler-sfc` and `svelte/compiler`
   (each file's CSS in one `<style>`, replaced by a new build). Svelte 5 components draw inside a
   small host whose props are state, so a new prop changes them in place.

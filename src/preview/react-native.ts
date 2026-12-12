@@ -66,7 +66,15 @@ const p = { sep: '/', delimiter: ':', normalize: norm, join: (...a) => norm(a.fi
 p.posix = p;
 module.exports = p;`;
 
-const STUBS: Readonly<Record<string, string>> = { events: EVENTS, util: UTIL, path: PATH };
+/** Node's fs, as a browser has it: nothing is there (a component that looks finds nothing, never a crash). */
+const FS = `const none = () => { const e = new Error('Not in a browser'); e.code = 'ENOENT'; throw e; };
+const fs = { existsSync: () => false, readdirSync: () => [], readFileSync: none, statSync: none, lstatSync: none, writeFileSync: () => undefined, mkdirSync: () => undefined, createReadStream: none };
+fs.promises = { readFile: async () => none(), readdir: async () => [], stat: async () => none(), access: async () => none(), writeFile: async () => undefined, mkdir: async () => undefined };
+module.exports = fs;`;
+/** fs/promises on its own (the same answers as fs.promises). */
+const FS_PROMISES = FS.replace('module.exports = fs;', 'module.exports = fs.promises;');
+
+const STUBS: Readonly<Record<string, string>> = { events: EVENTS, util: UTIL, path: PATH, fs: FS, 'fs/promises': FS_PROMISES };
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const BUILTINS = builtinModules.filter((m) => !m.startsWith('_'));
@@ -80,7 +88,9 @@ const stub = (name: string): { path: string; namespace: string } => ({ path: nam
 /** What resolving it the usual way finds, or undefined when nothing is there. */
 async function resolveAsUsual(build: PluginBuild, args: OnResolveArgs, spec = args.path): Promise<{ path: string; namespace: string; sideEffects?: boolean } | undefined> {
   const found = await build.resolve(spec, { kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, namespace: args.namespace === STUB ? 'file' : args.namespace, pluginData: { [AGAIN]: true } });
-  return found.errors.length ? undefined : { path: found.path, namespace: found.namespace, ...(found.sideEffects === false ? { sideEffects: false } : {}) };
+  // A file's path must be absolute; a bare name back (a built-in the platform leaves alone) is no answer.
+  if (found.errors.length || ((!found.namespace || found.namespace === 'file') && !path.isAbsolute(found.path))) return undefined;
+  return { path: found.path, namespace: found.namespace, ...(found.sideEffects === false ? { sideEffects: false } : {}) };
 }
 
 const again = (args: OnResolveArgs): boolean => Boolean((args.pluginData as Record<string, unknown> | undefined)?.[AGAIN]);

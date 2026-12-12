@@ -6,7 +6,8 @@ import { previewMayRead } from './project.js';
 
 /**
  * What Vite gives a component that plain esbuild doesn't: `import.meta.env` (the build's mode, no
- * secrets: VITE_ values from .env files are never read), `import.meta.glob` (the files it names,
+ * secrets: VITE_ values from .env files are never read; a public name is a placeholder),
+ * `import.meta.glob` (the files it names,
  * found in the worktree), imports with `?url`, `?raw` and `?inline`, and `new URL('./x.png',
  * import.meta.url)`. Each draws as the app's own build would.
  */
@@ -192,6 +193,27 @@ export function expandAssetUrls(src: string): string | undefined {
   return n ? `${head.join('\n')}\n${out}` : undefined;
 }
 
+/** Env names a browser build is given (public by their prefix): Next, Vite, Expo, SvelteKit and Astro's. */
+const PUBLIC_ENV = /\b(?:process\.env|import\.meta\.env)\.((?:NEXT_PUBLIC|VITE|EXPO_PUBLIC|PUBLIC|REACT_APP)_\w+)\b/g;
+
+/** A stand-in for a public env value, by its name: an address, a key, or a word. Never read from .env. */
+export function envPlaceholder(name: string): string {
+  if (/URL|URI|ENDPOINT|HOST|ORIGIN|DOMAIN/.test(name)) return 'http://localhost/preview';
+  if (/KEY|TOKEN|SECRET|ANON|DSN|ID$/.test(name)) return 'preview-key';
+  if (/ENABLED|DEBUG|FLAG/.test(name)) return 'false';
+  return 'preview';
+}
+
+/**
+ * Public env values (`process.env.NEXT_PUBLIC_SUPABASE_URL`, `import.meta.env.VITE_API_URL`) as
+ * placeholders: a client made from them is made (it reaches nothing: the preview connects nowhere).
+ */
+export function expandPublicEnv(src: string): string | undefined {
+  if (!/(NEXT_PUBLIC|VITE|EXPO_PUBLIC|PUBLIC|REACT_APP)_/.test(src)) return undefined;
+  const out = src.replace(PUBLIC_ENV, (_all, name: string) => JSON.stringify(envPlaceholder(name)));
+  return out === src ? undefined : out;
+}
+
 const LOADER: Readonly<Record<string, 'tsx' | 'ts' | 'jsx' | 'js'>> = { '.tsx': 'tsx', '.ts': 'ts', '.jsx': 'jsx', '.js': 'jsx', '.mjs': 'js', '.mts': 'ts' };
 
 /** `root`: the worktree (globs find files there only). */
@@ -225,9 +247,10 @@ export function vitePlugin(root: string): Plugin {
       build.onLoad({ filter: SOURCE }, (args) => {
         if (args.namespace !== 'file' || args.path.includes(`${path.sep}node_modules${path.sep}`)) return undefined;
         const src = readFileSync(args.path, 'utf8');
-        if (!src.includes('import.meta.')) return undefined;
+        if (!src.includes('import.meta.') && !src.includes('process.env.')) return undefined;
         const globbed = expandGlobs(src, path.dirname(args.path), real) ?? src;
-        const done = expandAssetUrls(globbed) ?? globbed;
+        const urls = expandAssetUrls(globbed) ?? globbed;
+        const done = expandPublicEnv(urls) ?? urls;
         if (done === src) return undefined;
         return { contents: done, loader: LOADER[path.extname(args.path)] ?? 'tsx', resolveDir: path.dirname(args.path) };
       });

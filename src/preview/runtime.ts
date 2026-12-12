@@ -42,7 +42,7 @@ export const RUNTIME_JS = String.raw`(function () {
   var stage = document.getElementById('stage');
   var state = { api: null, root: null, custom: [], props: {}, variants: null, gallery: null, key: 0, failed: false };
   // Libraries that read process.env (NODE_ENV) in a browser.
-  if (typeof window.process === 'undefined') window.process = { env: { NODE_ENV: 'production' } };
+  if (typeof window.process === 'undefined') window.process = { env: { NODE_ENV: 'production' }, browser: true, platform: 'browser', version: '', versions: {}, argv: [], cwd: function () { return '/'; }, nextTick: function (f) { var a = Array.prototype.slice.call(arguments, 1); queueMicrotask(function () { f.apply(null, a); }); }, on: function () {}, off: function () {}, emitWarning: function () {} };
   // Every preview starts clean, and leaves nothing behind for the next: what a component keeps in
   // the browser (storage, databases, cookies) is cleared as the page loads.
   try { localStorage.clear(); sessionStorage.clear(); } catch (e) { /* not allowed here */ }
@@ -89,6 +89,8 @@ export const RUNTIME_JS = String.raw`(function () {
         };
       }
       if (value[MARK] === 'date') return new Date(value.iso);
+      if (value[MARK] === 'set') return new Set();
+      if (value[MARK] === 'map') return new Map();
       var out = {};
       Object.keys(value).forEach(function (k) { out[k] = revive(value[k]); });
       return out;
@@ -125,6 +127,8 @@ export const RUNTIME_JS = String.raw`(function () {
   function fail(error, extra) {
     state.failed = true;
     var server = serverPackages.length ? '\n[server packages: ' + serverPackages.join(', ') + ']' : '';
+    // React's "async Client Component" (#482): a server component, which only a server can draw.
+    if (/#482\b|async Client Component|is an async/.test(String((error && error.message) || error))) server += '\n[server component]';
     post({ beluga: 'error', message: String((error && error.message) || error), stack: String((error && error.stack) || '') + (extra ? '\n' + extra : '') + server });
   }
 
@@ -190,10 +194,13 @@ export const RUNTIME_JS = String.raw`(function () {
     } else {
       var Component = pickComponent(api.Mod, api.pick);
       if (!Component) return fail(new Error('No component to draw'));
+      // An async component (a Next page or layout) is a server component: said at once, never half drawn.
+      if (Component.constructor && Component.constructor.name === 'AsyncFunction') return fail(new Error(String(Component.name || 'It') + ' is an async Client Component'));
       tree = wrapped(React, api, React.createElement(Component, asElements(React, props, api.pick)), props);
     }
     if (!state.root) state.root = api.ReactDOM.createRoot(document.getElementById('root'));
-    state.root.render(React.createElement(Boundary, { key: state.key }, tree));
+    // Inside Suspense: a part that waits (lazy, use(), a suspending query) draws what it can meanwhile.
+    state.root.render(React.createElement(Boundary, { key: state.key }, React.createElement(React.Suspense, { fallback: null }, tree)));
   }
 
   /** Vue and Svelte: the entry's adapter draws each cell into a box of its own. */
@@ -338,6 +345,9 @@ export const RUNTIME_JS = String.raw`(function () {
       state.key++;
       draw();
     },
+    // Sample values made real (a callback that reports when it fires, a date): for the app's own
+    // providers, which take samples too (providers.ts ownProvidersFor).
+    revive: revive,
     // What a framework stand-in did (a link followed, a router push): shown like a callback.
     note: function (what, detail) { post({ beluga: 'event', name: what, detail: detail ? JSON.stringify(String(detail)) : '' }); }
   };

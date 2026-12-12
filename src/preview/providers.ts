@@ -67,6 +67,13 @@ export const AUTO_PROVIDERS: readonly AutoProvider[] = [
     givenBy: /<FormProvider\b|<Form\s+\{\.\.\.form\}/,
   },
   {
+    pkg: 'nuqs',
+    label: 'nuqs’s adapter (the address’s query)',
+    imports: [`import { NuqsAdapter as __Nuqs } from 'nuqs/adapters/react';`],
+    wrap: (inner) => `h(__Nuqs, null, ${inner})`,
+    givenBy: /<NuqsAdapter\b/,
+  },
+  {
     pkg: '@mantine/core',
     label: 'Mantine’s provider',
     imports: [`import { MantineProvider as __Mantine } from '@mantine/core';`],

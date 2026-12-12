@@ -48,6 +48,8 @@ const KEEPALIVE_MS = 25_000;
 const SETTLE_MS = 90;
 const MAX_SOURCE = 2 * 1024 * 1024;
 const PROBE_MS = 2_500;
+/** A preview opened this recently is never the one let go for room (its frame is on its way). */
+const FRESH_MS = 10_000;
 
 /** A path in the worktree, checked: inside it (links too), not a secret, a file. */
 export async function worktreeFile(root: string, rel: string): Promise<{ readonly abs: string; readonly rel: string } | PreviewProblem> {
@@ -396,7 +398,8 @@ export class PreviewManager {
     this.byKey.set(live.key, live);
     this.server.add(live.id, live);
     // Too many: the one looked at longest ago goes (never one a frame shows).
-    const idle = [...this.lives.values()].filter((l) => !l.watched && l !== live).sort((a, b) => a.lastUsed - b.lastUsed);
+    // Never one asked for a moment ago (its frame may not have connected yet).
+    const idle = [...this.lives.values()].filter((l) => !l.watched && l !== live && Date.now() - l.lastUsed > FRESH_MS).sort((a, b) => a.lastUsed - b.lastUsed);
     while (this.lives.size > (this.opts.maxLive ?? MAX_LIVE) && idle.length) void this.drop(idle.shift()!);
     return live;
   }
