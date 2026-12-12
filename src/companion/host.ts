@@ -64,7 +64,7 @@ import { type SystemPort, realSystem } from '../core/gateway/device.js';
 import { chatTopic } from './needs-you.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
-import { THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
+import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -765,8 +765,15 @@ export class CompanionHost {
     } else {
       // An older phone's Your Mac (`conv:mac:assistant`) is the chat open on the Mac once the first is deleted.
       channel = phoneChannel(this.state(), a.target.topic.slice('conv:'.length));
-      const conv = viewOf(this.state(), this.ctx, a.target.topic as Topic) as { canSend?: boolean } | undefined;
-      if (!conv?.canSend) throw new Error('You can’t write in that conversation');
+      if (macChatTarget(this.state(), channel, { newest: true }) === 'new') {
+        // Your chats are in Chats (`yourMacInChats`) and there is none yet: Ask your Mac starts one.
+        const id = await this.must(caller, 'workspaces.newChat', ['chats', chatTitleFrom(a.text, 'From my phone'), null, { titleFrom: a.text }]);
+        if (typeof id !== 'string') throw new Error('Couldn’t start a chat');
+        channel = `ws:${id}`;
+      } else {
+        const conv = viewOf(this.state(), this.ctx, a.target.topic as Topic) as { canSend?: boolean } | undefined;
+        if (!conv?.canSend) throw new Error('You can’t write in that conversation');
+      }
     }
     const text = await this.withFiles(caller, a.text, a.files, channel);
     await this.must(caller, 'session.submit', [text, { channel }]);

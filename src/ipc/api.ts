@@ -144,6 +144,7 @@ export const PrefsPatch = z
     threadOffer: z.enum(['ask', 'move']),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
+    yourMacInChats: bool,
     inboxNewChats: z.enum(INBOX_NEW_CHATS),
     settleOnMerge: bool,
     settleIdleDays: z.number().int().min(0).max(SETTLE_IDLE_DAYS_MAX),

@@ -101,6 +101,7 @@ export function Sidebar() {
   // A chat's row picked up: what's carried, and the chat that would take it.
   const chatDrag = useChatDrag();
   // Only what the sidebar itself shows: drawn again when that changes, not on every streamed event (KLD-48).
+  const macInChats = useApp((state) => state.prefs.yourMacInChats);
   const { tabs, liveChats, chatPlans, view, badges, categories } = useApp((state) => {
     const news = overviewNews(state);
     const fresh = newShares(state);
@@ -143,7 +144,8 @@ export function Sidebar() {
       <SidebarSearch>
       <div className={s.scroll}>
         <section className={s.section}>
-          <AssistantNav />
+          {/* Your Mac's chats are in Chats (the `yourMacInChats` proposal): no row of its own. */}
+          {macInChats ? null : <AssistantNav />}
           <Row
             icon={<Icon name="grid" size={14} />}
             label={overview?.label ?? 'Overview'}

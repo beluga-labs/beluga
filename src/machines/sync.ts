@@ -101,6 +101,8 @@ export const LOCAL_SETTINGS = [
   'parallelRuns',
   // How many threads run at once here is this computer's capacity, like parallelRuns.
   'threadLimits',
+  // A proposal tried on one computer: it moves that computer's Your Mac chats (core/assistant).
+  'yourMacInChats',
   'autoContinueOff',
   'autoContinueSkip',
   // A sign-in is made on one computer and stays there; its name is nobody else's business.

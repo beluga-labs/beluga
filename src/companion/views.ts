@@ -92,7 +92,7 @@ import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
-import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
+import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, macChatTarget, YOUR_COMPUTER } from '../shared/assistant.js';
 import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
@@ -232,6 +232,8 @@ interface Conversation {
  * are more than one; the open one is Home's Ask your Mac.
  */
 function assistantConversations(state: DomainState): Conversation[] {
+  // Your chats are in Chats (`yourMacInChats`): Your Mac is only Ask your Mac, the chat it goes to.
+  if (state.prefs.yourMacInChats) return [];
   const chats = state.assistant.chats;
   if (!chats.length) return [{ channel: ASSISTANT_CHANNEL, title: ASSISTANT_TITLE, mine: true }];
   return chats.map((c) => ({ channel: c.channel, title: chats.length > 1 ? `${ASSISTANT_TITLE} · ${assistantChatTitle(c.channel, state.log)}` : ASSISTANT_TITLE, mine: true }));
@@ -239,6 +241,11 @@ function assistantConversations(state: DomainState): Conversation[] {
 
 /** The open chat of Your Mac: Home's Ask your Mac. */
 const openAssistant = (state: DomainState): Conversation => {
+  if (state.prefs.yourMacInChats) {
+    // The plain chat Ask your Mac goes on in (none yet: an empty one, made when you ask).
+    const channel = phoneChannel(state, ASSISTANT_CHANNEL);
+    return { channel, title: ASSISTANT_TITLE, mine: true };
+  }
   const channel = activeAssistantChannel(state.assistant);
   return assistantConversations(state).find((c) => c.channel === channel) ?? { channel, title: ASSISTANT_TITLE, mine: true };
 };
@@ -250,9 +257,14 @@ function macChatSummaries(state: DomainState, waiting: ReadonlySet<string>, ctx?
 
 /**
  * The conversation a channel the phone names is: an older phone knows only `mac:assistant`, so
- * once that first chat is deleted it means the chat open on the Mac. Anything else as it is.
+ * once that first chat is deleted it means the chat open on the Mac. With `yourMacInChats` on, a
+ * channel of Your Mac's is the plain chat it moved to, else the plain chat you used last (none: it
+ * stays, and asking there starts one). Anything else as it is.
  */
 export function phoneChannel(state: DomainState, channel: string): string {
+  // Your chats moved into Chats (`yourMacInChats`): the plain chat it became, else the one you used last.
+  const target = macChatTarget(state, channel, { newest: true });
+  if (target) return target === 'new' ? channel : target;
   if (channel !== ASSISTANT_CHANNEL || !state.assistant.chats.length || state.assistant.chats.some((c) => c.channel === channel)) return channel;
   return activeAssistantChannel(state.assistant);
 }
@@ -799,7 +811,9 @@ function sentinelChatConversation(state: DomainState, channel: string): Conversa
 
 export function convView(state: DomainState, ctx: ViewContext, topic: Topic): ConvView {
   const channel = phoneChannel(state, channelOf(topic) ?? '');
-  const conv = conversations(state).find((c) => c.channel === channel) ?? sentinelChatConversation(state, channel);
+  // Ask your Mac with your chats in Chats and none yet (`yourMacInChats`): you write, and a chat starts.
+  const askYourMac: Conversation | undefined = state.prefs.yourMacInChats && isAssistant(channel) ? { channel, title: ASSISTANT_TITLE, mine: true } : undefined;
+  const conv = conversations(state).find((c) => c.channel === channel) ?? sentinelChatConversation(state, channel) ?? askYourMac;
   const { turns, more } = convTurns(state, ctx, channel);
   const real = convTopic(channel);
   // The plan it's the home of: its decisions (approve, pass a milestone) are asked here too, as on the Mac.

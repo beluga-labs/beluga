@@ -521,6 +521,27 @@ through the relay (end-to-end encrypted)". Raw codes never reach the surface.
 On the Mac, Settings › Phone › Reaching your Mac says whether phones on other networks get through
 (`companion.relay`: ready, starting, off), and the footer popover says so when it isn't ready.
 
+## Your Mac in Chats (a proposal)
+
+With the Mac's setting **Your Mac in Chats** on (`yourMacInChats`, off by default and never synced),
+every chat with no project can use the Mac's tools (screenshot, device info, list work, start a
+worktree, a task or a plan, archive a worktree), and Your Mac's own chats move into Chats once:
+each becomes a plain chat with its title, history and agent session, working on in
+`~/.beluga/assistant/work/`. Their old files stay where they were. Beluga's own chats (a sentinel's
+run) stay Your Mac's.
+
+The link's frames do not change, so no protocol bump: phones of every version keep working.
+
+- `conv:mac:assistant` and `conv:mac:assistant:<id>` still answer. A chat that moved is the plain
+  chat it became; any other is the plain chat you used last (`phoneChannel`, `macChatTarget`).
+  With no plain chat yet, asking there (`ask` with that topic) starts one, and its topic comes back.
+- Home's `assistant` (Ask your Mac) is that same chat, titled Your Mac. `macChats` is empty.
+- `assistant.newChat` (1.14) makes a plain chat and answers a Your Mac name for it, so an older
+  phone opens it. `assistant.deleteChat` on such a name does nothing: delete the chat on the Mac.
+- Open on your Mac for an old topic opens the plain chat, or a new chat when there is none.
+
+Off again, Your Mac shows the moved chats as before. The plain chats stay in Chats.
+
 ## Keeping your Mac awake
 
 A sleeping Mac can't be reached, and it can't be woken over the internet (Wake-on-LAN needs the same
