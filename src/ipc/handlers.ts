@@ -434,12 +434,11 @@ export const HANDLERS = {
   },
   'attachments.expand': (s, text, channel, only, shown) => {
     if (!text.includes('[image ') || text.startsWith('/')) return text;
-    const state = s.store.getState();
-    const friends = state.peers.filter((p) => p.peerId !== s.selfId).map((p) => p.peerId);
-    const toRoom = channel === 'room' && friends.length > 0;
-    // Sent to the room with friends there, a copy goes where they (and only they) can fetch it.
-    const out = expandChips(text, s.selfId, toRoom ? (a) => publishForRoom(a) : (a) => path.basename(a.path), only, shown);
-    if (toRoom && out.attachments.length) s.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), friends);
+    const friends = channel === 'room' ? s.store.getState().peers.map((p) => p.peerId).filter((p) => p !== s.selfId) : s.sharing.recipients(channel);
+    const shared = friends.length > 0;
+    // Sent where friends read it (the room, or a worktree shared with them), a copy goes where they (and only they) can fetch it.
+    const out = expandChips(text, s.selfId, shared ? (a) => publishForRoom(a) : (a) => path.basename(a.path), only, shown);
+    if (shared && out.attachments.length) s.serveFolder(ATTACHMENT_SHARE, roomAttachmentsDir(), friends);
     return out.text;
   },
 
