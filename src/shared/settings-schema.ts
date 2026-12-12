@@ -198,6 +198,8 @@ export const Settings = z.object({
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   chatCategories: z.boolean().catch(false),
+  /** A proposal (core/assistant): chats with no project use this computer's tools; Your Mac's chats move into Chats. */
+  yourMacInChats: z.boolean().catch(false),
   /** Where a chat that newly comes to the Inbox goes, with the categories on (inbox-order.ts). */
   inboxNewChats: z.enum(INBOX_NEW_CHATS).catch(INBOX_NEW_CHATS_DEFAULT),
   /** A merged PR settles its chat. */

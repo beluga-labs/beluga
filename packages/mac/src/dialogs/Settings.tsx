@@ -1,3 +1,4 @@
+import { ASSISTANT_TITLE, COMPUTER_WORD } from '@beluga/shared/assistant.js';
 import { baseName } from '@beluga/shared/os-path.js';
 import { DONE_BUTTON_CHOICES, SHIP_BUTTON_CHOICES, isDoneButton, isShipButton } from '../lib/ship-button.js';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -321,6 +322,9 @@ function Appearance() {
               { value: 'full', label: 'Full window' },
             ]}
           />
+        </Row>
+        <Row label={`${ASSISTANT_TITLE} in Chats`} detail={`A proposal: every chat with no project can take screenshots, look at this ${COMPUTER_WORD} and start work, and ${ASSISTANT_TITLE}’s chats move into Chats. Off shows them as before.`}>
+          <Switch label={`${ASSISTANT_TITLE} in Chats`} on={daemonPrefs.yourMacInChats} onChange={(on) => void api.session.setPrefs({ yourMacInChats: on })} />
         </Row>
         <Row label="Sidebar categories" detail="Sort chats into Inbox, Working, Later and Settled, in place of Unread and Chats.">
           <Switch label="Sidebar categories" on={daemonPrefs.chatCategories} onChange={turnCategories} />

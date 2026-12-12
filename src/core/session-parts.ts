@@ -290,6 +290,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
       assistant: (channel, from) => assistantOf(session)?.forRun(channel, from) ?? assistantOf(session)?.forChat(channel, from),
+      plainChatMac: (channel, from) => assistantOf(session)?.forPlainChat(channel, from),
       // Your "@claude" in a worktree a friend shared with you: your agent, here, reading theirs (core/shared-guest).
       guestRun: (channel, from) => {
         const ws = from === session.selfId ? sharing.sharedFor(channel) : undefined;

@@ -1,4 +1,4 @@
-import type { AgentBackend, AgentRunInput, FollowUp, RoomBridge, ThreadTools } from './types.js';
+import type { AgentBackend, AgentRunInput, FollowUp, MacTools, RoomBridge, ThreadTools } from './types.js';
 import type { McpServerRow } from '../shared/mcp.js';
 import { demoAnswerFromPrompt } from '../core/chat/demo-answers.js';
 import { cleanPlanTitle, slugify } from './namer.js';
@@ -952,6 +952,23 @@ async function mockStartThreads(input: AgentRunInput, tools: ThreadTools, list: 
   return answers.join('\n');
 }
 
+/** What the demo's agent answers with this computer's tools. */
+const MAC_ASK = /\b(screenshot|what('s| is) running|list (my )?work)\b/i;
+
+async function mockMacAsk(input: AgentRunInput, mac: MacTools, pace: number): Promise<string> {
+  await sleep(500 * pace, input.signal);
+  if (/screenshot/i.test(input.prompt)) {
+    input.onEvent('tool', 'mcp__beluga_mac__screenshot');
+    const shot = await mac.screenshot();
+    await sleep(500 * pace, input.signal);
+    return `Here is your screen. ${shot.text.split(':')[0]}.`;
+  }
+  input.onEvent('tool', 'mcp__beluga_mac__list_work');
+  const work = mac.listWork();
+  await sleep(500 * pace, input.signal);
+  return `Here is what's on this computer:\n\n${work.split('\n').slice(0, 12).join('\n')}`;
+}
+
 export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
   const context = new MockContext();
   let mcp = DEMO_MCP;
@@ -1083,6 +1100,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (input.threadTools && /\bkeep working$/i.test(input.prompt.trim())) await sleep(3_600_000, input.signal);
     // Plan mode, and questions back to you, work in the demo too.
     if (input.plan) return mockPlan(input, pace);
+    // This computer's tools (Your Mac, and a chat with no project with `yourMacInChats` on): a screenshot, what runs.
+    if (input.macTools && MAC_ASK.test(input.prompt)) return mockMacAsk(input, input.macTools, pace);
     // A friend's Claude answered after this conversation's turn ended: carry on with it.
     if (/^\[(?:beluga|klaud)\] /.test(input.prompt)) {
       await sleep(500 * pace, input.signal);
