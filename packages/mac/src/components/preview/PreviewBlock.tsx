@@ -55,7 +55,7 @@ function useAwayLong(): boolean {
  */
 export function PreviewBlock({ code, live, local }: { code: string; live: boolean; local: boolean }) {
   const ref = useMemo(() => parsePreviewRef(code), [code]);
-  const { draws, wsId } = usePreviewHere(local);
+  const { draws, wsId } = usePreviewHere(local, ref);
   if (!ref) return live ? <Waiting text="Getting the preview ready…" /> : <PreviewNotice code={code} local={local} />;
   if (!draws || !wsId) return <PreviewNotice code={code} local={local} />;
   if (live) return <Waiting text={`Getting ${previewTitle(ref)} ready…`} />;

@@ -40,12 +40,14 @@ export interface DrawRequest {
 }
 
 export interface CheckDeps {
-  /** Build a preview (preview/manager.ts open). */
-  readonly open: (spec: { target: PreviewRef['target']; props?: Readonly<Record<string, unknown>>; css?: string; wrap?: string; scene?: string }) => Promise<PreviewResult>;
+  /** Build a preview (preview/manager.ts open), in the worktree `within` names (else this conversation's). */
+  readonly open: (spec: { target: PreviewRef['target']; props?: Readonly<Record<string, unknown>>; css?: string; wrap?: string; scene?: string }, within?: string) => Promise<PreviewResult>;
   /** Draw it in a Beluga window off screen; absent (or rejecting) when no window can. */
   readonly draw?: (frame: DrawRequest) => Promise<unknown>;
   /** Where its picture is kept (the worktree's .beluga/scratch/previews), absolute. */
   readonly pictures?: string;
+  /** Where a named worktree keeps its pictures (`in: …`), when the block names one. */
+  readonly picturesIn?: (within: string) => Promise<string | undefined>;
 }
 
 const PNG = 'data:image/png;base64,';
@@ -80,7 +82,7 @@ export async function checkPreview(block: string, deps: CheckDeps): Promise<{ re
   const ref = parsePreviewRef(block.replace(/^```[\w-]*\n?|\n?```\s*$/g, ''));
   if (!ref) return { ok: false, text: 'That block doesn’t read: its first line must be a component file, an .html file of the worktree, or a page on this computer (http://localhost:…).' };
   const title = previewTitle(ref);
-  const opened = await deps.open({ target: ref.target, ...(ref.props ? { props: ref.props } : {}), ...(ref.css ? { css: ref.css } : {}), ...(ref.wrap ? { wrap: ref.wrap } : {}), ...(ref.scene ? { scene: ref.scene } : {}) });
+  const opened = await deps.open({ target: ref.target, ...(ref.props ? { props: ref.props } : {}), ...(ref.css ? { css: ref.css } : {}), ...(ref.wrap ? { wrap: ref.wrap } : {}), ...(ref.scene ? { scene: ref.scene } : {}) }, ref.in);
   if (!opened.ok) return { ok: false, text: `It can’t draw: ${opened.title}. ${opened.detail}${opened.forClaude ? `\n\n${opened.forClaude}` : ''}\n\nFix it, or show a screenshot instead and say why.` };
   // A page (an .html file, a dev server) answers when it loads: built and served is as far as a check goes.
   if (opened.kind !== 'component') return { ok: true, text: `${title} is served and will load in the chat. Show the block.` };
@@ -96,18 +98,22 @@ export async function checkPreview(block: string, deps: CheckDeps): Promise<{ re
   if (!frame.drawn) return { ok: false, text: `${name} builds but never drew${frame.timedOut ? ' in time' : ''}: it may wait for data that never comes. Give it data in a scene, or show a screenshot instead.` };
   // Kept where the live block's first picture is looked for (it shows at once, then turns live behind it).
   const still = stillName(ref.target, ref.scene);
-  const picture = frame.png && deps.pictures ? await savePicture(deps.pictures, still, frame.png).catch(() => undefined) : undefined;
+  // A named worktree's picture goes in its own scratch folder, where its block's picture is looked for.
+  const pictures = ref.in && deps.picturesIn ? await deps.picturesIn(ref.in).catch(() => undefined) : deps.pictures;
+  const picture = frame.png && pictures ? await savePicture(pictures, still, frame.png).catch(() => undefined) : undefined;
   // And a copy for the answer itself, named by its density (the chat shows an @2x picture at half
   // its pixels, as macOS names Retina pictures), so it's sharp at its own size.
   const scale = frame.scale && frame.scale >= 2 ? 2 : 1;
-  const forChat = picture && scale === 2 && deps.pictures ? await savePicture(deps.pictures, still.replace(/\.png$/, '@2x.png'), frame.png!).catch(() => undefined) : picture;
+  const forChat = picture && scale === 2 && pictures ? await savePicture(pictures, still.replace(/\.png$/, '@2x.png'), frame.png!).catch(() => undefined) : picture;
   const empty = frame.height !== undefined && frame.height < EMPTY_HEIGHT;
   const controls = frame.controls ?? 0;
   // The cheapest way that shows what matters: its picture when there's nothing in it to use, live when there is.
   const how =
     controls === 0 && forChat
       ? `Nothing in it is to click or type in: show its picture instead of the block, as a Markdown image on its own line: ![${name}](${forChat}). It costs nothing to show.`
-      : `It has ${controls} thing${controls === 1 ? '' : 's'} to use (buttons, fields, tabs…): show the block, so it’s live. If only its look matters here, its picture will do: ![${name}](${forChat ?? picture ?? ''}).`;
+      : controls === 0
+        ? 'Nothing in it is to click or type in, but its picture couldn’t be kept: show the block.'
+        : `It has ${controls} thing${controls === 1 ? '' : 's'} to use (buttons, fields, tabs…): show the block, so it’s live.${forChat ? ` If only its look matters here, its picture will do: ![${name}](${forChat}).` : ''}`;
   const notes = [
     empty ? `It drew nothing visible (height ${frame.height}): with these props it may show nothing. Give it props or a scene that show something.` : `It draws (${frame.height ?? '?'} px tall).`,
     ...(picture ? [`Its picture is ${forChat ?? picture}; Read it only if you need to see that it looks right.`] : []),
