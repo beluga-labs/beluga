@@ -46,6 +46,8 @@ wrap: src/test/Providers.tsx
   With no `export:`, the default export is drawn, else the one named like the file (`tooltip.tsx`
   draws `Tooltip`, not `TooltipContent`), else the first.
 - `props:` are the ones that matter; the rest are filled in from the component's types.
+- `in:` names the worktree it's of, when it isn't the conversation's own (a chat's thread, one Your
+  Mac started): its first line is then a path in that worktree.
 - `css:` bundles a stylesheet; `wrap:` names a wrapper other than the project's own (below);
   `size: phone|tablet|desktop` sets the width it's drawn at.
 - `scene:` ends the keys. What follows is a small React module whose default export is drawn in
@@ -71,11 +73,15 @@ export default function Scene() {
 
 ## A picture, or live: the agent's choice, never yours
 
-**Where:** in a project's conversations, all the same: its worktrees, its main folder's chat and
-its other chats (each a workspace). Not in "Your Mac", the Sentinel chat, a friend's worktree or
-your conversations with friends: the chat doesn't draw previews there, so your agent isn't told
-about them there either. A main folder's chat keeps its pictures in the project's own
-`.beluga/scratch/previews`, as its preview pictures always have.
+**Where:** everywhere your own agent works, all the same: a project's worktrees, its main
+folder's chat and its other chats, a chat of yours that isn't tied to a project (which works in
+worktrees through its threads), and Your Mac. A block of a worktree other than the conversation's
+own names it on a line `in: <a thread's id or a worktree's name>` (`shared/preview/where.ts`
+finds it, by id, name or branch, or a project's main folder by the project's name, only among this
+Mac's projects); the window and the check both draw it from there, and its pictures live in that
+worktree's `.beluga/scratch/previews`. One the chat can't find says so in a quiet card. Not the
+Sentinel chat, a friend's worktree, or your conversations with friends. A main folder's chat keeps
+its pictures in the project's own `.beluga/scratch/previews`, as its preview pictures always have.
 
 There are no modes to pick. Your agent shows UI only when its look matters (UI it built or changed
 visibly, or UI you ask to see), at most two an answer, never for a copy edit or an invisible change,

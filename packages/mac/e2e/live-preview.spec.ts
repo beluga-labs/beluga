@@ -329,3 +329,18 @@ test('A small part sits centred at its own size', async ({ page }) => {
   await expect(frame.locator('#stage[data-center]')).toHaveCount(1, { timeout: 20_000 });
   await block.screenshot({ path: shot('29-preview-small-centred.png') });
 });
+
+test('A plain chat (one that works in worktrees through threads) shows a worktree’s component live', async ({ page }) => {
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await turnOn(page);
+  await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  const box = page.getByPlaceholder(/Your first message starts the chat/);
+  await expect(box).toBeVisible();
+  await box.fill('Show me the hero from the chat');
+  await page.keyboard.press('Enter');
+  const block = page.locator('[data-preview="Hero.tsx"]').last();
+  await expect(block.frameLocator('iframe[title="Preview of Hero.tsx"]').getByRole('heading', { name: 'Build together' })).toBeVisible({ timeout: 25_000 });
+  await expect(block).toContainText('Live');
+  await block.screenshot({ path: shot('30-preview-in-chat.png') });
+});

@@ -155,6 +155,12 @@ const SCRIPTS: readonly Script[] = [
     answer: ['Badges.tsx has two small pieces, a Badge and a Stat:', '', '```beluga-preview', 'src/components/Badges.tsx', '```'].join('\n'),
   },
   {
+    // From a plain chat (one that works in worktrees through threads): a preview of a worktree's component, named.
+    match: /\bhero from (the|a) chat\b/i,
+    steps: ['Read src/components/Hero.tsx'],
+    answer: ['The hero in the new-hero worktree, live:', '', '```beluga-preview', 'src/components/Hero.tsx', 'in: new-hero', 'props: {"title": "Build together", "subtitle": "You, your friends, and everyone’s Claude.", "cta": "Start free"}', '```'].join('\n'),
+  },
+  {
     // A scene: the component in use, written in the block (its state, two tones side by side).
     match: /\bscene\b|hero in use/i,
     steps: ['Read src/components/Hero.tsx'],

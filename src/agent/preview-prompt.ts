@@ -27,6 +27,8 @@ export function buildPreviewAppend(): string {
     'Read the picture only when you need to see it to be sure. After a picture of something usable, you may offer it',
     'live in a few words; if they want it, show the block.',
     'Its first line is what to draw, from the project root:',
+    '  in a chat that works in worktrees through threads, or in Your Mac, add a line "in: <the thread\'s id or the',
+    '  worktree\'s name>", and the first line is a path in that worktree (pass the same block to the check);',
     '  a component file ("src/components/PriceCard.tsx"), the default export, or "export: Name" on a line for another;',
     '  an .html file ("site/index.html"), with the files next to it;',
     '  a page on this computer\'s own dev server ("http://localhost:5173/pricing"; only localhost, and only once it runs).',

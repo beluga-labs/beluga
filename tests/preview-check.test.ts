@@ -9,7 +9,8 @@ import { runToolSuites } from '../src/agent/run-tools.js';
 import { ViewShelf } from '../src/agent/view-tools.js';
 import { CAPS, COMPUTER_CAPS } from '../src/ipc/protocol.js';
 import { ClientRegistry } from '../src/daemon/clients.js';
-import { DESKTOP, isSmall, pageLike, stillName } from '../src/shared/preview/ref.js';
+import { DESKTOP, isSmall, pageLike, parsePreviewRef, stillName } from '../src/shared/preview/ref.js';
+import { findWorkspace } from '../src/shared/preview/where.js';
 import { fitOf } from '../packages/mac/src/components/preview/preview-model.js';
 import type { AgentRunInput, RoomBridge } from '../src/agent/types.js';
 
@@ -142,5 +143,43 @@ describe('picture or live, and how it sits', () => {
     expect(stillName(file)).toBe('src_Card.tsx.png');
     expect(stillName(file, 'a')).not.toBe(stillName(file, 'b'));
     expect(stillName(file, 'a')).toMatch(/^src_Card\.tsx\.scene-[0-9a-f]{8}\.png$/);
+  });
+});
+
+describe('a chat that works in worktrees through threads', () => {
+  const projects = [
+    { id: 'chats', name: 'Chats', root: '', workspaces: [{ id: 'chat-1', name: 'plan the launch', path: '/c/chat-1', kind: 'chat' }] },
+    { id: 'p1', name: 'landing', root: '/p/landing', workspaces: [
+      { id: 'main-1', name: 'landing', path: '/p/landing', kind: 'main' },
+      { id: 'wt-old', name: 'new-hero', path: '/w/old', kind: 'worktree', archived: true },
+      { id: 'wt-9', name: 'new-hero', path: '/w/new-hero', kind: 'worktree', branch: 'beluga/new-hero' },
+    ] },
+  ];
+
+  it('names a worktree by its thread id, its name, its branch, or a project by its name', () => {
+    expect(findWorkspace(projects, 'wt-9')?.path).toBe('/w/new-hero');
+    expect(findWorkspace(projects, 'New-Hero')?.id).toBe('wt-9');
+    expect(findWorkspace(projects, 'beluga/new-hero')?.id).toBe('wt-9');
+    expect(findWorkspace(projects, 'landing')?.id).toBe('main-1');
+    expect(findWorkspace(projects, 'nowhere')).toBeUndefined();
+  });
+
+  it('a block says which worktree it is of', () => {
+    expect(parsePreviewRef('src/components/Hero.tsx\nin: wt-9')?.in).toBe('wt-9');
+    expect(parsePreviewRef('src/components/Hero.tsx\nin: ../../etc')?.in).toBe('../../etc');
+    expect(parsePreviewRef('http://localhost:3000/\nin: wt-9')?.in).toBeUndefined();
+  });
+
+  it('the check builds in that worktree and keeps its picture there', async () => {
+    let builtIn: string | undefined;
+    let picturesOf: string | undefined;
+    const out = await checkPreview('src/Card.tsx\nin: wt-9', {
+      open: async (_spec, within) => ((builtIn = within), built),
+      picturesIn: async (within) => ((picturesOf = within), dir),
+      draw: async () => ({ drawn: true, height: 120, png: PNG, controls: 0 }),
+    });
+    expect(builtIn).toBe('wt-9');
+    expect(picturesOf).toBe('wt-9');
+    expect(out.text).toContain('![Card](');
   });
 });
