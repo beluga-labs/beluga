@@ -161,6 +161,16 @@ describe('library providers, without a wrapper', () => {
     expect(mod).toContain('return h(__QCP, { client: __queries }, h(__TipProvider, { delayDuration: 200 }, children));');
     expect(providersModule([])).toBe('export default null;');
   });
+
+  it('give an Expo screen its safe area, measured up front so it draws at once', () => {
+    const picked = providersFor(['node_modules/react-native-safe-area-context/lib/module/index.js'], root);
+    expect(picked.map((p) => p.pkg)).toEqual(['react-native-safe-area-context']);
+    const mod = providersModule(picked);
+    expect(mod).toContain(`import { SafeAreaProvider as __SafeArea } from 'react-native-safe-area-context';`);
+    expect(mod).toContain('h(__SafeArea, { initialMetrics: __safeAreaMetrics }, children)');
+    w('app/_layout.tsx', 'export default () => <SafeAreaProvider><Stack /></SafeAreaProvider>;');
+    expect(providersFor(['app/_layout.tsx', 'node_modules/react-native-safe-area-context/x.js'], root)).toEqual([]);
+  });
 });
 
 describe('samples that don’t trip a component up', () => {

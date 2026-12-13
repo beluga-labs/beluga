@@ -105,6 +105,16 @@ export const AUTO_PROVIDERS: readonly AutoProvider[] = [
     wrap: (inner) => `h(__Apollo, { mocks: [], addTypename: false }, ${inner})`,
     givenBy: /<ApolloProvider\b|<MockedProvider\b/,
   },
+  {
+    // React Native / Expo: useSafeAreaInsets throws without it. Starting metrics draw it at once
+    // (the web provider renders nothing until it has measured), with a phone's notch and home bar.
+    pkg: 'react-native-safe-area-context',
+    label: 'safe area insets (a phone’s notch and home bar)',
+    imports: [`import { SafeAreaProvider as __SafeArea } from 'react-native-safe-area-context';`],
+    setup: `const __safeAreaMetrics = { frame: { x: 0, y: 0, width: typeof window === 'undefined' ? 390 : window.innerWidth, height: typeof window === 'undefined' ? 844 : window.innerHeight }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };`,
+    wrap: (inner) => `h(__SafeArea, { initialMetrics: __safeAreaMetrics }, ${inner})`,
+    givenBy: /<SafeAreaProvider\b/,
+  },
 ];
 
 /** The package an input path is in (`…/node_modules/@scope/name/…` → `@scope/name`). */

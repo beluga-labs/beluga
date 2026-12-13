@@ -218,7 +218,7 @@ milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `provi
   the component needs, and it's built once more inside them: a `MemoryRouter` (react-router),
   a query client (React Query, no retries), Radix's tooltip provider, a form (react-hook-form),
   Mantine's, an `IntlProvider`, next-intl's, a signed-in next-auth session, Apollo's mocked
-  client. Never one the project's own files already render (a component with its own router).
+  client, react-native-safe-area-context's `SafeAreaProvider` (a phone's insets, set at once). Never one the project's own files already render (a component with its own router).
   The project's wrapper sits inside them, so its providers win.
 - **The app's own providers** (`own-providers.ts`): a hook of the app that throws without its
   provider (`useProject outside ProjectProvider`, `useBuilder must be used within a
@@ -232,6 +232,13 @@ milliseconds), through `src/preview/plugins.ts`, `next.ts`, `vite.ts` and `provi
   stand-ins for native-only names like `TurboModuleRegistry` and `codegenNativeComponent`. A
   package's `.web.js` file wins over its `.ios.js` and `.android.js` ones. React Native's own
   internals (`react-native/Libraries/…`, Flow source) are empty modules.
+  `expo-router` is a stand-in (`expo-router.ts`): one screen drawn alone has no route tree, so
+  router moves show as events, the screen's own `[segments]` read `sample`, `useFocusEffect` runs
+  once, and `Stack.Screen` and `Tabs` draw nothing.
+- **Ink** (terminal UIs, `ink.ts`): `ink` is plain elements in a dark terminal frame (`Box` is a
+  flex box in character cells, `Text` coloured), and its hooks do nothing. A CLI project has no
+  react-dom, so Beluga's own is used when it is the project's React's major and minor, with the
+  project's `react`.
 - **Browser stand-ins, for every preview**: a Node built-in a package imports (`events`, `crypto`)
   is the installed polyfill when there is one, otherwise a small stand-in (`events` is a working
   EventEmitter, `util` has `deprecate`, `inherits`, `format` and `promisify`, `path` is POSIX's,
