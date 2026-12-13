@@ -402,6 +402,7 @@ export const PHONE: Record<Method, Side> = {
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',
+  'diagnostics.windowMedia': 'mac',
 
   // ---- browsers on the web port (BLG-650): let in and revoked from the Mac's Settings or `beluga web`
   'web.link': 'mac',

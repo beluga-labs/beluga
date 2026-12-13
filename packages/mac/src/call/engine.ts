@@ -14,8 +14,9 @@ import { type NotePhrase, Scribe, type Words, demoPhrases, scribeModels } from '
 import { type ScribeStatus, bestModel, pickScribe } from '@beluga/shared/scribe-plan.js';
 import type { LanguageCount } from '@beluga/shared/call-language.js';
 import type { VoiceModelId } from '@beluga/shared/voice-models.js';
-import { cameraSettings, microphoneSettings, screenShareProblem } from '../lib/os-words.js';
+import { screenShareProblem } from '../lib/os-words.js';
 import { keyPlatform } from '../lib/shortcuts-model.js';
+import { type MediaFailure, type MediaKind, cameraProblem, mediaFailure, microphoneProblem, retryAnyCamera } from './media-errors.js';
 import { callDevice } from './system-device.js';
 
 /**
@@ -298,7 +299,8 @@ export class CallEngine {
       this.useVoice(filter?.stream ?? raw);
       oldFilter?.stop();
       oldRaw?.getTracks().forEach((t) => t.stop());
-    } catch {
+    } catch (err) {
+      this.reportMedia('microphone', err, Date.now());
       this.patch({ problem: 'Couldn’t switch to that microphone. Check it’s plugged in, then pick it again.' });
     }
   }
@@ -365,7 +367,8 @@ export class CallEngine {
       this.stageSend({ k: 'mode', by: this.me, mode: this.live.mode });
       this.reconcile();
     } catch (err) {
-      const problem = screenShareProblem(err instanceof Error ? err.name : '', Date.now() - asked);
+      const failure = this.reportMedia('screen', err, asked);
+      const problem = screenShareProblem(failure.name, failure.ms);
       if (problem) this.patch({ problem });
     }
   }
@@ -549,15 +552,24 @@ export class CallEngine {
       this.reconcile();
       return;
     }
+    const asked = Date.now();
     try {
-      this.cam = this.view?.demo ? demoCamera('You') : await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' } });
+      this.cam = this.view?.demo ? demoCamera('You') : await openCamera();
       for (const t of this.cam.getVideoTracks()) t.contentHint = 'motion';
       await this.client.api.calls.set(c, { camera: true });
       this.reconcile();
-    } catch {
+    } catch (err) {
+      this.cam?.getTracks().forEach((t) => t.stop());
       this.cam = undefined;
-      this.patch({ problem: `Beluga can’t use your camera. Allow it in ${cameraSettings()}.` });
+      this.patch({ problem: cameraProblem(this.reportMedia('camera', err, asked).name) });
     }
+  }
+
+  /** A camera, microphone or screen didn't open: its error goes to daemon.log (diagnostics.windowMedia), so the next failure is visible. */
+  private reportMedia(kind: MediaKind, err: unknown, asked: number): MediaFailure {
+    const failure = mediaFailure(kind, err, Date.now() - asked);
+    void this.client.api.diagnostics.windowMedia(failure).catch(() => undefined);
+    return failure;
   }
 
   /** Something on the stage everyone in the call sees (ink, the laser, an ask). */
@@ -604,6 +616,7 @@ export class CallEngine {
 
   private openMic(): Promise<MediaStream | undefined> {
     const token = this.micToken;
+    const asked = Date.now();
     this.micAsked ??= navigator.mediaDevices
       .getUserMedia({ audio: micConstraints(this.micIn) })
       .then(async (raw) => {
@@ -625,9 +638,9 @@ export class CallEngine {
         this.resink();
         return s;
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         this.micAsked = undefined;
-        this.patch({ problem: `Beluga can’t hear your microphone. Allow it in ${microphoneSettings()}.` });
+        this.patch({ problem: microphoneProblem(this.reportMedia('microphone', err, asked).name) });
         return undefined;
       });
     return this.micAsked;
@@ -1201,3 +1214,13 @@ export function callEngine(client: SocketClient): CallEngine {
 }
 
 export const existingEngine = (): CallEngine | undefined => engine;
+
+/** Your camera, sharp when it can be; one that can't do that size or rate opens as it can rather than not at all. */
+async function openCamera(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' } });
+  } catch (err) {
+    if (!retryAnyCamera(err instanceof Error ? err.name : '')) throw err;
+    return navigator.mediaDevices.getUserMedia({ video: true });
+  }
+}
