@@ -150,3 +150,18 @@ describe('an option the agent recommends', () => {
     expect(optionMark('(Recommended) later')).toEqual({ label: '(Recommended) later', recommended: false });
   });
 });
+
+describe('when a question was asked', () => {
+  it('each way a question reaches this computer stamps when: yours, a posed one and a friend’s', () => {
+    const store = new Store(initialState('r'));
+    const broker = new QuestionBroker({ store, selfId: () => 'me', send: () => true, timeoutMs: () => 60_000, toast: () => undefined });
+    const before = Date.now();
+    void broker.ask('me', 'r1', 'ws:w', { kind: 'plan', plan: 'Do it' });
+    broker.pose('d1', 'ws:w', { kind: 'plan', plan: 'Decide' }, () => undefined);
+    broker.track('r2', 'bob', 'ws:x');
+    broker.onQuestion('bob', { requestId: 'r2', qid: 'f1', channel: 'ws:x', question: { kind: 'plan', plan: 'Theirs' } } as never);
+    const stamps = store.getState().questions.map((q) => q.askedAt);
+    expect(stamps).toHaveLength(3);
+    for (const at of stamps) expect(at).toBeGreaterThanOrEqual(before);
+  });
+});

@@ -281,6 +281,12 @@ describe('the sidebar categories', () => {
     const pr = { number: 1, url: 'u', state: 'OPEN' as const, title: 't', draft: false, checks: 'failing' as const };
     const checks = categoriesOf(apply(s, run('done', 'ws:kid'), { type: 'pr', id: 'q', pr }, question('q1', 'ws:kid'))).active.find((e) => e.channel === 'ws:q')!;
     expect(statusWords(checks.status, 10)).toBe('Input');
+    // One thread's failing checks don't hide another thread's question.
+    const kid2 = ws({ id: 'kid2', name: 'kid2', kind: 'chat', projectId: 'chats', thread: { parent: 'ws:q', parentTitle: 'How do deploys work?', root: 'ws:q', depth: 1, task: 't', startedAt: 1, owed: [] } });
+    const two = apply(s, run('done', 'ws:kid'), { type: 'projects', projects: [{ ...chats, workspaces: [...chats.workspaces, kid, kid2] }, api, site] }, { type: 'pr', id: 'kid', pr }, question('q2', 'ws:kid2'));
+    const row = categoriesOf(two).active.find((e) => e.channel === 'ws:q')!;
+    expect(statusWords(row.status, 10)).toBe('Input');
+    expect(row.signal.tip).toContain('“kid2” asks a question');
   });
 
   it('a snoozed question stays quiet on its row, and a new one wakes it', () => {

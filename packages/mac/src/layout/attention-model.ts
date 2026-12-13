@@ -137,8 +137,8 @@ function withHeld(state: Source & LaterSource, id: string, own: Signal): Signal 
     const kind = heldNews(state, x.ws);
     return kind ? [`“${x.ws.name}” ${kind === 'failed' ? 'failed' : 'has a new message'}`] : [];
   });
-  const asks = held.find((x) => x.signal.need);
-  // What a thread asks you comes before the chat's own conflict or failing checks, as in needOf.
+  // What a thread asks you comes before a conflict or failing checks (the chat's own, or a thread's), as in needOf.
+  const asks = held.find((x) => x.signal.need && !FIXABLE.has(x.signal.need)) ?? held.find((x) => x.signal.need);
   const theirs = asks && (!own.need || (FIXABLE.has(own.need) && !FIXABLE.has(asks.signal.need!))) ? asks : undefined;
   const need = theirs?.signal.need ?? own.need;
   const unread = own.unread + news.length;

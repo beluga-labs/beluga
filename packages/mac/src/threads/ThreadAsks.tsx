@@ -16,8 +16,9 @@ import a from '../chat/attention.module.css';
 import p from '../plans/plan-ask.module.css';
 import s from './thread-asks.module.css';
 
-/** The age on a card changes by the minute. */
+/** The age on a card changes by the minute; below one it says "now". */
 const AGE_TICK = 30_000;
+const MINUTE = 60_000;
 
 /**
  * In a chat, above its box: what the threads under it wait for you on (core/triage/facts.ts ›
@@ -45,21 +46,29 @@ function ThreadAskCard({ ask }: { ask: ThreadAsk }) {
   return <PlanAsk q={q} lead={lead} className={cx(a.urgent, s.card)} />;
 }
 
-/** The card's first line: a thread needs you, which one, how long it waits, and the way to it. */
+/**
+ * The card's first line: a thread needs you, which one, how long it waits, and the way to it. A
+ * worktree made by hand in the chat's folder is the chat's too (core/threads/holder.ts): it says worktree.
+ */
 function From({ ask }: { ask: ThreadAsk }) {
   const actions = useActions();
-  const title = useApp((st) => st.projects.flatMap((x) => x.workspaces).find((w) => `ws:${w.id}` === ask.channel)?.name ?? 'A thread');
+  const place = useApp((st) => {
+    const ws = st.projects.flatMap((x) => x.workspaces).find((w) => `ws:${w.id}` === ask.channel);
+    return { title: ws?.name ?? 'A thread', thread: Boolean(ws?.thread) || !ws };
+  }, sameDeep);
+  const { title } = place;
   const now = useClock(ask.at !== undefined, AGE_TICK);
+  const age = ask.at === undefined ? undefined : now - ask.at < MINUTE ? 'now' : span(now - ask.at);
   return (
     <div className={s.from}>
       <Icon name="hand" size={12} className={s.hand} />
-      <span className={s.lead}>A thread needs you</span>
+      <span className={s.lead}>{place.thread ? 'A thread needs you' : 'A worktree needs you'}</span>
       <span className={s.title} title={title}>
         {title}
       </span>
-      {ask.at !== undefined ? <span className={s.age}>{span(now - ask.at)}</span> : null}
+      {age ? <span className={s.age}>{age}</span> : null}
       <button type="button" className={s.open} onClick={() => actions.run({ type: 'open_ws', id: ask.channel.slice(3) })}>
-        Open thread
+        {place.thread ? 'Open thread' : 'Open worktree'}
         <Icon name="chevronRight" size={10} />
       </button>
     </div>
