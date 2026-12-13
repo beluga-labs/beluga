@@ -54,6 +54,8 @@ export const PHONE: Record<Method, Side> = {
 
   // ---- your Claude's queue and approvals
   'host.answerApproval': 'phone',
+  // A file's progress and its Cancel live in the Mac's transfers stack; the phone answers the prompt (host.answerApproval).
+  'host.cancelTransfer': 'mac',
   'host.promote': 'phone',
   'host.sendNext': 'phone',
   // Your steered message Claude hasn't read yet, answered now: like Stop, phone-sized.

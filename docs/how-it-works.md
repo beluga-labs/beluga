@@ -53,6 +53,6 @@ Beluga is a core and the Mac app on top of it. The core (rooms, projects, agents
 - **End-to-end encryption.** Every frame is sealed with AES-256-GCM, using keys derived from the invite secret with HKDF. Neither the tunnel nor the relay can read or forge messages. Direct connections are also encrypted underneath with Noise (forward secret), pinned to the host's key from the invite.
 - **Limits.**
   - Up to 16 people per room and 120 messages per second per connection.
-  - Messages up to 1 MB. Files are sent in 256 KB encrypted chunks, up to 200 MB.
+  - Messages up to 1 MB. Files are sent in 256 KB encrypted chunks, at any size: a big one asks you first and resumes after a drop (docs/network.md, Big file transfers).
   - Cloudflare quick tunnels have no uptime guarantee. Use ngrok or your own network if you need one.
 - **Images** are decoded in a background thread and shrunk before they're drawn, so big photos never freeze the screen.
