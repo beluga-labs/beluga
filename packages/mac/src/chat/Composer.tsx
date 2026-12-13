@@ -372,9 +372,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const canScheduleHere = useApp((st) => canSchedule(channel, Boolean(shared), st.assistant.chats));
   const [asideIn, setAsideIn] = useState<string | undefined>(undefined);
   const aside = canBtw && asideIn === channel;
-  // A message that starts with a time: a card offers to schedule it (BLG-1267). Only an ordinary one in a chat.
-  const offerTime = !aside && !pending && !draftProject && state.view.kind !== 'draft' && !buffer.trimStart().startsWith('/');
-  const sched = useScheduleMode({ channel, can: canScheduleHere, offer: offerTime, words: () => ui.get().buffer, clear: () => ui.patch({ buffer: '', cursor: 0 }) });
+  const sched = useScheduleMode({ channel, can: canScheduleHere, words: () => ui.get().buffer, clear: () => ui.patch({ buffer: '', cursor: 0 }) });
   // Who builds a plan made here: only while planning, and only with someone else to pick (BLG-1023).
   const builds = channel.startsWith('ws:') && mode !== 'act' && !sched.on && buildWith.show;
   const btwOpen = useApp((st) => Boolean(st.btw?.[channel]));
@@ -823,8 +821,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       return;
     }
     if (e.key === 'Escape') {
-      if (sched.offering) sched.keepWords();
-      else if (sched.on) sched.leave();
+      // A schedule: esc gives back the time words that are its When, or with none, leaves it.
+      if (sched.on) sched.escape();
       else if (aside) setAsideIn(undefined);
       else if (pending) ui.patch({ pending: undefined, buffer: '' });
       else if (to) ui.patch({ to: undefined });
@@ -880,7 +878,6 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       {canBtw ? <BtwCard channel={channel} /> : null}
       <QueueTray queue={queue} selfName={state.self?.name ?? ''} onEdit={(prompt) => void editQueued(prompt)} />
       {keys.card}
-      {keys.asking ? null : sched.card}
       <div
         ref={boxRef}
         style={effects ? (fireVars(prefs.maxFire) as React.CSSProperties) : undefined}
@@ -969,7 +966,12 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             value={buffer}
             disabled={readOnly}
             placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !homePlan?.body && !homePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
-            onChange={(e) => set(e.target.value)}
+            onChange={(e) => {
+              const before = buffer;
+              set(e.target.value);
+              // In a schedule, the Space typed right after a time at the start makes it the When (BLG-1267).
+              sched.typed(before, e.target.value, e.target.selectionStart);
+            }}
             onKeyDown={onKey}
             onPaste={(e) => {
               keys.onPaste(e);
