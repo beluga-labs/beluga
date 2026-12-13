@@ -668,7 +668,7 @@ test('a plan with no project: its conversation is one of your chats, no folder i
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
   await page.keyboard.press('Meta+K');
-  await page.getByPlaceholder('Go to, do, or start anything…').fill('New Plan');
+  await page.getByPlaceholder('Find a chat, or go to, do or start anything…').fill('New Plan');
   await page.getByRole('option', { name: /^New Plan/ }).first().click();
   await page.getByRole('dialog').getByRole('combobox', { name: 'Project' }).click();
   await page.getByRole('option', { name: 'No project' }).click();
