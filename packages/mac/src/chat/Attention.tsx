@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import { placeName } from '@beluga/core/notify.js';
+import { threadAsksOf } from '@beluga/core/triage/facts.js';
 import { currentQuestion } from '@beluga/ui/collab-actions.js';
 import { chosenOf } from '@beluga/shared/question-group.js';
 import { TRUST_INFO } from '@beluga/core/trust.js';
@@ -43,14 +44,15 @@ export function Attention({ channel, planInChat = false }: { channel?: string; p
 /**
  * Only what this conversation asked (BLG-966): another chat's approval is answered in that chat
  * (Elsewhere below takes you there). `channel`: in a friends' chat (BLG-207), only what holds up
- * your Claude there; a friend's request is answered on its card in the chat instead.
+ * your Claude there; a friend's request is answered on its card in the chat instead. `only`: that
+ * one approval, with `lead` above it (a parent chat's card for its thread's, threads/ThreadAsks.tsx).
  */
-function Approvals({ channel }: { channel?: string }) {
+export function Approvals({ channel, only, lead }: { channel?: string; only?: string; lead?: ReactNode }) {
   const api = useApi();
   const all = useApp((st) => st.approvals);
   const view = useApp((st) => st.view);
   const opens = useOpens();
-  const approvals = useMemo(() => (channel ? all.filter((a) => a.channel === channel && !a.task) : approvalsHere(all, channelOf(view), opens)), [all, channel, view, opens]);
+  const approvals = useMemo(() => (only ? all.filter((a) => a.id === only) : channel ? all.filter((a) => a.channel === channel && !a.task) : approvalsHere(all, channelOf(view), opens)), [all, only, channel, view, opens]);
   const first = approvals[0];
   const now = useNow(Boolean(first?.askedAt));
   const [showAll, setShowAll] = useState(false);
@@ -59,6 +61,7 @@ function Approvals({ channel }: { channel?: string }) {
   const left = first.askedAt && first.timeoutMs ? Math.max(0, first.askedAt + first.timeoutMs - now) : undefined;
   return (
     <div className={`${s.card} ${s.urgent}`} role="alertdialog" aria-label="Approval needed">
+      {lead}
       <div className={s.head}>
         <Dot tone="warn" />
         <span className={s.title}>{brandText(first.title)}</span>
@@ -361,13 +364,15 @@ function useOpens(): (channel: string) => boolean {
 /**
  * Another chat waits for you (an approval, a question, a plan): one line that names it and takes
  * you there, where you answer it. Never its Allow / Deny here, in a conversation it isn't about.
+ * A thread of this chat is not another chat: its card here answers it (threads/ThreadAsks.tsx).
  */
 function Elsewhere() {
   const { client } = useBeluga();
   const actions = useActions();
   const opens = useOpens();
   const { first, place, more } = useApp((st) => {
-    const chats = waitingElsewhere(st.approvals, st.questions, channelOf(st.view), opens);
+    const threads = new Set(st.view.kind === 'workspace' ? threadAsksOf(st, st.view.id).map((x) => x.channel) : []);
+    const chats = waitingElsewhere(st.approvals, st.questions, channelOf(st.view), (c) => opens(c) && !threads.has(c));
     const first = chats[0];
     return { first, place: first ? placeName(st, first) : undefined, more: Math.max(0, chats.length - 1) };
   }, sameFields);
