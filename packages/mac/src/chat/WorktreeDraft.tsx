@@ -41,11 +41,17 @@ export const landTarget = (base: string): string => base.replace(/^origin\//, ''
 
 type Then = 'branch' | 'land';
 
-/** What happens to its work: its own branch (a PR or a merge when you like), or straight to the base. */
+/** The field's name: it picks what happens each time the agent finishes, not something now. */
+export const WHEN_DONE = 'When done';
+
+/**
+ * What happens to its work each time its agent finishes: it stays on its branch (you ship it), or it
+ * goes straight to the base. The same two names as the branch control's land_off / land_on.
+ */
 export function thenOptions(into: string): Array<SelectOption<Then>> {
   return [
-    { value: 'branch', label: 'Its own branch', icon: 'branch', description: 'Open a PR or merge it when you like' },
-    { value: 'land', label: `Straight to ${into}`, icon: 'merge', description: `Commits to ${into} in your main folder each time the agent finishes. No PR; you push when you’re ready` },
+    { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `Nothing reaches ${into} until you open a PR or merge it from the branch button` },
+    { value: 'land', label: `Straight to ${into}`, icon: 'merge', description: `It still works in its own worktree. Each time it finishes, Beluga commits its work to ${into} in your main folder. No PR. You push when you’re ready` },
   ];
 }
 
@@ -108,20 +114,21 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
 }
 
 /**
- * "Then": where a new worktree's work goes, its own branch or Straight to main (BLG-973). The pick
- * is remembered for the project. Both new-worktree boxes have it (this one and the project's home).
+ * "When done": where a new worktree's work goes each time its agent finishes, Stay on its branch or
+ * Straight to main (BLG-973). The pick is remembered for the project, and the branch control changes
+ * it later. Both new-worktree boxes have it (this one and the project's home).
  */
 export function ThenField({ projectId, base, land, onChange }: { projectId: string; base: string; land: boolean | undefined; onChange: (land: boolean) => void }) {
   const into = landTarget(base);
   const then: Then = (land ?? landChoice(projectId)) ? 'land' : 'branch';
   return (
     <label className={s.field}>
-      <span className={s.fieldLabel}>Then</span>
-      <Tip label={`Where its work goes. Straight to ${into}: the agent still works in a worktree of its own, and each time it finishes, its work is committed to ${into} in your main folder (your own changes there are never touched). Push ${into} when you’re ready`}>
+      <span className={s.fieldLabel}>{WHEN_DONE}</span>
+      <Tip label="What happens each time the agent finishes. Either way it works in a worktree of its own, never in your main folder. You can change this later from the branch button">
         <Select
           className={s.select}
           size="small"
-          label="Then"
+          label={WHEN_DONE}
           value={then}
           onChange={(v) => {
             rememberLand(projectId, v === 'land');
