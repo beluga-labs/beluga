@@ -11,7 +11,7 @@ import { sameDeep } from '../lib/stable.js';
 import { ProgressRing } from '../plans/PlansNav.js';
 import { nextWords, planStatus, titleOf } from '../plans/plans-model.js';
 import { usePlanActions, usePlanView } from '../plans/use-plans.js';
-import { planPlace } from '../plans/use-plan-place.js';
+import { rememberPlanPlace, reopenPlan } from '../plans/use-plan-place.js';
 import { planRowSignal } from './attention-model.js';
 import { usePrefs } from '../lib/prefs.js';
 import { taskChatsItem } from './plan-task-chats.js';
@@ -33,8 +33,8 @@ import m from './signal.module.css';
 export function PlanRow({ plan, indent, extras, tall }: { plan: Plan; indent: number; extras?: RowExtras; tall?: boolean }) {
   const view = usePlanView(plan)!;
   const { open, openList, openWorktree } = usePlanActions();
-  // The way you last chose to see it (Open the Whole Plan or Open the Whole Conversation): its page, or its whole conversation.
-  const reopen = (): void => (planPlace(plan.id) === 'chat' && plan.home.startsWith('ws:') ? openWorktree(plan.home.slice(3)) : open(plan.id));
+  // The way you last saw it in the chats: its page, or its whole conversation (its right panel as it was).
+  const reopen = (): void => reopenPlan(plan, { open, openWorktree });
   const uiPrefs = usePrefs();
   // The colour of the project it's listed in, so that project's rows line up as one rail.
   const color = useProjectColor(plan.defaultProject);
@@ -56,7 +56,7 @@ export function PlanRow({ plan, indent, extras, tall }: { plan: Plan; indent: nu
   const { client } = useBeluga();
   // Built when the menu opens, as a workspace row's: a pick with a new onSelect each time never settles (#185).
   const items = (): ActionItem[] => [
-    { label: 'Open Plan', icon: 'chevronRight', onSelect: () => open(plan.id) },
+    { label: 'Open Plan', icon: 'chevronRight', onSelect: () => (rememberPlanPlace(plan.id, 'plan'), open(plan.id)) },
     ...chatLinkItems(client.store.getState(), client, plan.home),
     ...triageItems(client.store.getState(), `plan:${plan.id}`, actions.run, client),
     ...(plan.status === 'active' ? [taskChatsItem(plan.id, uiPrefs)] : []),
