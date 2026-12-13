@@ -157,9 +157,8 @@
   color: inherit;
 }
 /*
- * The time words at the start of a message ("in 10 minutes"), in blue whatever your accent. Offered
- * by the card: a soft dotted underline, the words as they are. Used as when it sends: a chip with
- * a clock (below).
+ * The time words at the start of a schedule's message ("in 10 minutes"), when they're when it sends:
+ * a chip with a clock (below), in blue whatever your accent.
  */
 .highlighter[data-ink] .mark[data-kind='time'] {
   position: relative;
@@ -168,14 +167,6 @@
     background var(--dur-fast) ease,
     box-shadow var(--dur-fast) ease,
     color var(--dur-fast) ease;
-}
-.highlighter[data-ink] .mark[data-time='offer'] {
-  background: none;
-  box-shadow: none;
-  color: inherit;
-  text-decoration: underline dotted color-mix(in srgb, var(--info) 70%, transparent);
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 3px;
 }
 .highlighter[data-ink] .mark[data-time='set'] {
   background: none;
