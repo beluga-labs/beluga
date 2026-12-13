@@ -188,8 +188,8 @@ export function MentionHighlighter({
   entering?: readonly string[];
   /** Commands and skills the / list offers here: one picked at the start shows as a chip (BLG-1187). */
   commands?: readonly string[];
-  /** The time words at the start (schedule-mode.tsx): underlined while the card offers them, a blue pill once they're when it sends. */
-  time?: { readonly start: number; readonly end: number; readonly state: "offer" | "set"; readonly pop?: number } | undefined;
+  /** The time words at the start that are when a schedule sends (schedule-mode.tsx): a blue chip with a clock. */
+  time?: { readonly start: number; readonly end: number; readonly pop?: number } | undefined;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { client } = useBeluga();
@@ -207,8 +207,8 @@ export function MentionHighlighter({
       .flatMap(withImages)
       .flatMap((p) => withWorktrees(p, names));
     return start === undefined || end === undefined ? drawn : markTime(drawn, { start, end });
-    // The time's state too: becoming a chip is a new layout, for the chips to fit again.
-  }, [text, world, known, chatTitles, client, keys, commands, start, end, time?.state, time?.pop]);
+    // Its pop too: a chip grown in again is a new layout, for the chips to fit again.
+  }, [text, world, known, chatTitles, client, keys, commands, start, end, time?.pop]);
   // A chip covers its words and a time is in its own colour: the words are drawn here, not by the box.
   const inked = pieces.some((p) => isChip(p) || ("ref" in p && p.ref.kind === "time"));
   const spans = useMemo(() => chipSpans(pieces), [pieces]);
@@ -261,7 +261,7 @@ export function MentionHighlighter({
             <span className={m.chipRoom}>{p.raw}</span>
             <ImageChip className={isBare(p) ? `${m.chipFace} ${m.chipHug}` : p.ref.kind === "image" ? m.chipFace : `${m.chipFace} ${m.chipSnug}`} label={p.ref.label} icon={p.ref.kind === "worktree" ? "branch" : p.ref.kind === "chat" ? "chat" : "image"} />
           </mark>
-        ) : "ref" in p && p.ref.kind === "time" && time?.state === "set" ? (
+        ) : "ref" in p && p.ref.kind === "time" && time ? (
           // The time it sends at: a chip with a clock over the room its words take (the words stay editable under it).
           <mark key={`t${time.pop ?? 0}`} className={m.imageChip} data-kind="time" data-time="set" data-mention={p.raw}>
             <span className={m.chipRoom}>{p.raw}</span>
@@ -269,10 +269,6 @@ export function MentionHighlighter({
               <Icon name="clock" size={10} />
               <span className={m.timeChipName}>{p.raw}</span>
             </span>
-          </mark>
-        ) : "ref" in p && p.ref.kind === "time" ? (
-          <mark key={i} className={m.mark} data-kind="time" data-time="offer" data-mention={p.raw}>
-            {p.raw}
           </mark>
         ) : "ref" in p ? (
           <mark
