@@ -5,7 +5,7 @@ import type { Workspace } from '../src/workspaces/types.js';
 import type { CcAgent, CcSession } from '../src/core/claude-code/model.js';
 import type { SubAgent } from '../packages/mac/src/claude-code/subagents-model.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
-import { type ThreadFamilyRow, type ThreadFamilySource, agentFamilyRow, rowEnd, harnessOf, mixedHarnesses, threadFamilyRow, threadFamilyView, orderRows, panelRows, startedBy, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
+import { type ThreadFamilyRow, type ThreadFamilySource, agentFamilyRow, awaitedWords, threadsAwaited, rowEnd, harnessOf, mixedHarnesses, threadFamilyRow, threadFamilyView, orderRows, panelRows, startedBy, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
 
 const thread = (parent: string, startedAt = 1, extra: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent, parentTitle: 'parent', root: parent, depth: 1, task: 't', startedAt, owed: [], ...extra });
 const ws = (id: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name: id, kind: 'chat', projectId: 'p', external: false, path: `/${id}`, projectRoot: '/p', createdAt: 1, ...extra }) as Workspace;
@@ -96,6 +96,27 @@ describe('a thread’s mark and state', () => {
     expect(threadStateOf(running, ws('x', { thread: thread('ws:top', 1, { owed: ['r'] }) }))).toBe('running');
     const asking = { log: [{ type: 'agent', channel: 'ws:x', status: 'started', steps: [], subagents: [], text: '' }], approvals: [], questions: [{ channel: 'ws:x' }] } as never;
     expect(threadStateOf(asking, ws('x', { thread: thread('ws:top', 1) }))).toBe('needs_you');
+  });
+});
+
+describe('a chat waiting on its threads', () => {
+  const at = (workspaces: Workspace[], extra: object = {}): ThreadFamilySource => ({ ...source(workspaces), self: {}, ...extra }) as ThreadFamilySource;
+  const running = (id: string) => ({ type: 'agent', channel: `ws:${id}`, status: 'started', steps: [], subagents: [], text: '', ts: 1 });
+  const top = ws('top');
+  const kids = [ws('work', { thread: thread('ws:top', 2) }), ws('ask', { thread: thread('ws:top', 3) }), ws('over', { thread: thread('ws:top', 1, { outcome: done() }) }), ws('queued', { thread: thread('ws:top', 4, { owed: ['r'] }) })];
+
+  it('lists the threads that still work while the chat is idle, the one that needs you first', () => {
+    const rows = threadsAwaited(at([top, ...kids], { log: [running('work'), running('ask')], questions: [{ channel: 'ws:ask' }] }), 'top');
+    expect(rows.map((r) => [r.id, r.state])).toEqual([['ask', 'needs_you'], ['work', 'running'], ['queued', 'queued']]);
+    expect(awaitedWords(rows)).toEqual({ lead: 'Waiting on 3 threads', needs: 1 });
+    expect(awaitedWords(rows.slice(1, 2)).lead).toBe('Waiting on a thread');
+  });
+
+  it('shows nothing while the chat works itself, with threads off, or when all settled', () => {
+    expect(threadsAwaited(at([top, ...kids], { log: [running('top'), running('work')] }), 'top')).toEqual([]);
+    expect(threadsAwaited({ ...at([top, ...kids], { log: [running('work')] }), prefs: { agentThreads: false } } as ThreadFamilySource, 'top')).toEqual([]);
+    expect(threadsAwaited(at([top, kids[2]!]), 'top')).toEqual([]);
+    expect(threadsAwaited(at([{ ...top, archived: true } as Workspace, ...kids], { log: [running('work')] }), 'top')).toEqual([]);
   });
 });
 

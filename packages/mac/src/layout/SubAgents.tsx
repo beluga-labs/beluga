@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { type CSSProperties, useCallback, useMemo } from 'react';
 import type { AgentOrigin, CcSession } from '@beluga/core/claude-code/model.js';
 import type { Project, Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
@@ -174,17 +174,20 @@ function WorkspaceWithFamily({ ws, indent, tall, rows, list, folded, toggle }: {
     if (sub) openSubAgent(client, actions, sub);
     else actions.run({ type: 'open_ws', id: row.id });
   };
+  // You're in one of its threads: the chat and its threads sit on one soft block, so the open thread is seen as this chat's.
+  const inside = rows.some((r) => (r.kind === 'agent' ? selected.agent === r.id : selected.ws === r.id));
   return (
-    <>
+    <div className={cx(s.family, inside && !folded && s.familyOpen)} data-thread-family={ws.id} data-thread-open={inside || undefined}>
       <WorkspaceRow ws={ws} indent={indent} tall={tall} fold={fold} />
       {folded ? null : (
-        <div role="group" aria-label={`Threads of ${ws.name}`}>
+        // A line from the chat's icon down its threads: they are its, not rows of their own.
+        <div role="group" aria-label={`Threads of ${ws.name}`} className={s.familyRows} style={{ '--guide-x': `${16 + indent * 14}px` } as CSSProperties}>
           {shown.map((row) => (
             <FamilyRow key={`${row.kind}:${row.id}`} row={row} indent={indent + 1} selected={row.kind === 'agent' ? selected.agent === row.id : selected.ws === row.id} onOpen={() => open(row)} />
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 }
 
