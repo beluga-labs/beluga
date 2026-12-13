@@ -52,6 +52,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.testNotification': 'drive',
   // ---- host
   'host.answerApproval': 'drive',
+  'host.cancelTransfer': 'drive',
   'host.promote': 'drive',
   'host.sendNext': 'drive',
   'host.steerNow': 'drive',

@@ -168,7 +168,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `session.localLocation` | ✓ |
 | `session.testNotification` | ✓ |
 | `session.retryConnection` | ✓ Retry now in the connection status |
-| `host.answerApproval` | ✓ |
+| `host.answerApproval` | ✓ (a big file's card, BLG-1294: Transmit <size> file · Always from <name> below 2 GB · Decline; over 2 GB the size is typed first) |
+| `host.cancelTransfer` | ✓ Cancel (✕) on a file coming or going, in the transfers stack (bottom right) |
 | `host.promote` | ✓ |
 | `host.sendNext` | ✓ Send Now on a queued message (runs it next, never interrupting) |
 | `host.steerNow` | ✓ Send now on a steered message the agent hasn't read yet · ⇧⌥↩ (stops its step, your message is next) |

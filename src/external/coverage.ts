@@ -73,6 +73,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'session.localLocation': 'gated',
   'session.testNotification': 'ui_only',
   'host.answerApproval': { refused: APPROVALS },
+  // The cancel tool does it for a transfer an agent started (x_… ids).
+  'host.cancelTransfer': 'covered',
   'host.promote': 'covered',
   'host.sendNext': 'covered',
   'host.steerNow': 'covered',
