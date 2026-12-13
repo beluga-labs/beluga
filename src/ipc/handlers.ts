@@ -508,6 +508,13 @@ export const HANDLERS = {
       drive: path.win32.parse(path.win32.resolve(project.root)).root,
       worktrees: project.workspaces.filter((x) => x.kind === 'worktree' && !x.archived).length,
     });
+    // Your chats are in Chats (the `yourMacInChats` proposal): a plain chat, named here so the sheet's link reaches it.
+    if (s.store.getState().prefs.yourMacInChats) {
+      const ws = await c.newChat('chats', `Dev Drive for ${project.name}`.slice(0, 40), undefined, { quiet: true });
+      if (!ws) throw new Error('Couldn’t start the chat');
+      s.askOwnClaude(brief, `ws:${ws.id}`, false, devDriveLine(project.name));
+      return assistant.alias(ws.id);
+    }
     // A chat of its own; you see one line, Your PC gets the whole brief.
     const chat = assistant.newChat();
     s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));

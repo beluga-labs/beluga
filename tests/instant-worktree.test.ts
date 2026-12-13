@@ -58,6 +58,9 @@ beforeEach(async () => {
   // A Python venv runs (and installs into) the folder it was made in: it's made again, never copied.
   write('.venv/pyvenv.cfg', 'home = /usr/bin\n');
   write('.venv/bin/pip', `#!${root}/.venv/bin/python3\n`);
+  // A Claude Code sub-agent's worktree, kept out of git as Claude Code does: another checkout, never copied.
+  write('.claude/worktrees/agent-1/node_modules/big.js', 'x\n');
+  writeFileSync(path.join(root, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
   await new Promise((r) => setTimeout(r, 1100));
   git(root, 'status', '--porcelain');
   const store = new WorkspaceStore(path.join(base, 'home'));
@@ -87,6 +90,7 @@ describe.skipIf(!clones)('instant copies', () => {
     expect(existsSync(path.join(ws.path, 'Logs'))).toBe(false);
     expect(existsSync(path.join(ws.path, 'build'))).toBe(false);
     expect(existsSync(path.join(ws.path, '.venv'))).toBe(false);
+    expect(existsSync(path.join(ws.path, '.claude', 'worktrees'))).toBe(false);
     expect(readFileSync(path.join(ws.path, 'Assets', 'Player.cs'), 'utf8')).toBe('class Player {}\n');
     expect(existsSync(path.join(ws.path, 'Assets', 'Untracked.cs'))).toBe(false);
     expect(git(ws.path, 'status', '--porcelain')).toBe('');

@@ -109,6 +109,13 @@ const isRealFolder = (p: string): boolean => {
 };
 
 /**
+ * Folders where other tools keep whole checkouts of their own, such as Claude Code sub-agents'
+ * worktrees: another task's files, never this one's. Cloned along, each stays shared with its
+ * original only until that one is deleted, and then holds its own gigabytes (node_modules, builds).
+ */
+const OTHER_CHECKOUTS = ['.claude/worktrees'];
+
+/**
  * Drop from the copy what mustn't come along (clone-tree.ts leaveOut: never a folder with tracked
  * files in it, which a fork would then lose), caches in node_modules that name the main folder, and
  * the `.git` files of worktrees nested in it that point outside the copy (git run in one would
@@ -116,7 +123,7 @@ const isRealFolder = (p: string): boolean => {
  */
 async function tidy(source: string, dir: string): Promise<void> {
   const left: string[] = [];
-  for (const rel of leaveOut(source)) if ((await tryGit(source, ['ls-files', '-z', '--', `:(literal)${rel}/`])) === '') left.push(rel);
+  for (const rel of [...leaveOut(source), ...OTHER_CHECKOUTS]) if ((await tryGit(source, ['ls-files', '-z', '--', `:(literal)${rel}/`])) === '') left.push(rel);
   const gone = [...left.map((rel) => path.join(dir, ...rel.split('/'))), ...nodeModules(dir).flatMap((nm) => NODE_CACHES.map((c) => path.join(nm, c))), ...nestedLinks(dir)];
   await Promise.all(gone.map((p) => rm(p, { recursive: true, force: true }).catch(() => undefined)));
 }
