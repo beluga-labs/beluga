@@ -503,6 +503,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'ci.investigateDeploy': 'ui_only',
   'team.answer': 'gated',
   'team.leave': 'gated',
+  'team.remove': 'gated',
   'team.befriend': 'gated',
   'team.ackAssignment': 'gated',
   'team.sharePlan': 'gated',

@@ -586,6 +586,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- team
   'team.answer': 'drive',
   'team.leave': 'drive',
+  'team.remove': 'drive',
   'team.befriend': 'drive',
   'team.ackAssignment': 'drive',
   'team.sharePlan': 'drive',
