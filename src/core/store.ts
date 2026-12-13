@@ -1270,11 +1270,12 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const log = reactOnLog(state.log, action);
       return log === state.log ? state : { ...state, log };
     }
-    case 'system':
-      return {
-        ...state,
-        log: appendLog(state.log, { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) }),
-      };
+    case 'system': {
+      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
+      // A line said again with its id (a connection line that changes, see Session.wire) takes its old place.
+      const at = item.id ? state.log.findIndex((l) => l.id === item.id && l.type === 'system' && l.channel === item.channel) : -1;
+      return { ...state, log: at >= 0 ? state.log.map((l, i) => (i === at ? item : l)) : appendLog(state.log, item) };
+    }
     case 'conflicts': {
       const { [action.id]: _old, ...rest } = state.conflicts;
       return { ...state, conflicts: action.files.length ? { ...rest, [action.id]: action.files } : rest };

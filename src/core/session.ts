@@ -3,6 +3,7 @@ import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { takeYourHand } from './by-hand.js';
 import { type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
+import { ROOM_CHANNEL } from './gateway/model.js';
 import { closePreviews } from '../preview/off.js';
 import { experimentOn } from '../shared/experiments.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -38,7 +39,7 @@ import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
 import { existsSync } from 'node:fs';
 import { gitBashToWindows } from '../shared/os-path.js';
-import { type Attention, type Location, type MyShare, type Prefs, type Store, peerName } from './store.js';
+import { type Attention, type Location, type LogItem, type MyShare, type Prefs, type Store, peerName } from './store.js';
 import { resetDraftMode } from './draft-mode.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { QuestionBroker } from './questions.js';
@@ -179,6 +180,8 @@ export interface RoomControl {
 type AgentWaiter = { peer: string; resolve: (text: string) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; mirror?: string };
 
 const USAGE_REFRESH_MS = 10 * 60_000;
+/** A drop this soon after the last connection line (nothing said since) says itself on that line. */
+const CONNECTION_FOLD_MS = 30 * 60_000;
 /** Reading usage starts a whole Claude Code: never two at once, at most once a minute (BLG-620). */
 const USAGE_MIN_GAP_MS = 60_000;
 /** While saving power (BLG-621): at most every half hour. */
@@ -233,6 +236,8 @@ export class Session {
   private powerSaver?: PowerSaver;
   /** The room welcomed you at least once (a later outage is "lost", not "can’t reach yet"). */
   private everConnected = false;
+  /** The room chat's last connection line, when nothing was said after it: a quick next drop or return says itself there (see wire). */
+  private connectionLine?: { readonly id: string; readonly at: number; readonly folded: boolean };
   readonly questions: QuestionBroker;
   readonly sharing: WorkspaceSharing;
   readonly people: People;
@@ -1369,13 +1374,32 @@ export class Session {
     return true;
   }
 
+  /**
+   * A connection line in the room chat. A flapping link (down, back, down again) doesn't stack up a
+   * pair of lines each time: while the last line there is the previous connection line, and it is
+   * recent, the new one takes its place. The first drop and its return still keep a line each.
+   */
+  private connectionSays(text: string, level: 'info' | 'warn'): void {
+    const now = Date.now();
+    const last = this.connectionLine;
+    const log = this.store.getState().log;
+    let lastInRoom: LogItem | undefined;
+    for (let i = log.length - 1; i >= 0 && !lastInRoom; i--) if (log[i]!.channel === ROOM_CHANNEL) lastInRoom = log[i];
+    const quiet = last !== undefined && lastInRoom?.id === last.id && now - last.at < CONNECTION_FOLD_MS;
+    // A drop takes over the "Back online" before it; a return takes over only a drop that did so.
+    const fold = quiet && (level === 'warn' ? lastInRoom?.type === 'system' && lastInRoom.text === 'Back online' : last.folded);
+    const id = fold ? last.id : randomUUID();
+    this.store.dispatch({ type: 'system', text, level, id, ts: now });
+    this.connectionLine = { id, at: now, folded: fold };
+  }
+
   private wire(): void {
     const { client, store } = this.opts;
     client.on('status', (status) => {
       store.dispatch({ type: 'status', status });
       if (status !== 'connected' || !store.getState().connection) return;
       store.dispatch({ type: 'connection' });
-      this.system('Back online');
+      this.connectionSays('Back online', 'info');
     });
     // Failed dials update one status (see ConnectionTrouble); the chat gets one line per outage.
     // The same goes for what the room says when it turns you away (a version mismatch, "already
@@ -1384,7 +1408,7 @@ export class Session {
       const before = store.getState().connection;
       store.dispatch({ type: 'connection', connection: { state: 'reconnecting', attempt, retryAt, reason, since: before?.since ?? Date.now() } });
       if (before) return;
-      this.system(said ? `${reason}. Retrying in the background` : this.everConnected ? 'Lost connection to the room. Retrying in the background' : 'Can’t reach the room yet. Retrying in the background', 'warn');
+      this.connectionSays(said ? `${reason}. Retrying in the background` : this.everConnected ? 'Lost connection to the room. Retrying in the background' : 'Can’t reach the room yet. Retrying in the background', 'warn');
     });
     client.on('welcome', (self, room) => {
       this.everConnected = true;
