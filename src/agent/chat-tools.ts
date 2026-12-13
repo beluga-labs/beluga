@@ -26,7 +26,8 @@ async function guarded(fn: () => string | Promise<string>): Promise<{ content: A
   }
 }
 
-export function createChatTools(chats: ChatTools) {
+/** `readOnly` (an Ask chat, agent/ask-run.ts): only the tools that read, always loaded. */
+export function createChatTools(chats: ChatTools, opts: { readonly readOnly?: boolean } = {}) {
   const suite = toolSuite({
     name: 'beluga_chats',
     version: '0.1.0',
@@ -92,5 +93,6 @@ export function createChatTools(chats: ChatTools) {
       ),
     ],
   });
-  return chats.readsOnly ? { ...suite, tools: suite.tools.filter((t) => READS.has(t.name)) } : suite;
+  const reads = opts.readOnly || chats.readsOnly;
+  return reads ? { ...suite, ...(opts.readOnly ? { alwaysLoad: true } : {}), tools: suite.tools.filter((t) => READS.has(t.name)) } : suite;
 }

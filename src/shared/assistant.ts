@@ -79,6 +79,8 @@ export interface AssistantChat {
   readonly createdAt: number;
   /** Beluga's own (BLG-568: a sentinel's run or ask): found from its run, not a tab of yours (BLG-566), not counted in Open chats. */
   readonly auto?: true;
+  /** An Ask chat (BLG-63): a question about past work, answered read-only from your chats. */
+  readonly ask?: true;
 }
 
 /** Your own chats, the tabs: Beluga's own are shown only while open (Open Chat on a sentinel's run). */

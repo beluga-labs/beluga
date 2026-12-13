@@ -7,6 +7,7 @@ import { groupChatOpen } from '../lib/group-chat.js';
 import { worktreeOrigin } from '@beluga/workspaces/origin.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { useActions } from '../lib/actions.js';
+import { useAskChats } from '../lib/ask-chats.js';
 import { asksBeforeWork } from '../lib/work-confirm.js';
 import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
@@ -88,7 +89,7 @@ function Overlay() {
   const here: Item[] = ws
     ? [
         // The right panel's tabs (the center stays on the conversation).
-        ...tabsOf(state).map((tab) => ({ id: `panel:${tab}`, label: `Show ${PANEL_LABELS[tab]}`, hint: 'in the panel', ...keysOf(`panel-${tab}`), icon: (tab === 'changes' ? 'diff' : tab === 'files' ? 'folder' : tab === 'terminal' ? 'terminal' : tab === 'history' ? 'clock' : tab === 'scratch' ? 'pulse' : tab === 'background' ? 'play' : tab === 'phone' ? 'phone' : 'inspector') as IconName, run: () => void showPanelTab(state, tab) })),
+        ...tabsOf(state).map((tab) => ({ id: `panel:${tab}`, label: `Show ${PANEL_LABELS[tab]}`, hint: 'in the panel', ...keysOf(`panel-${tab}`), icon: (tab === 'changes' ? 'diff' : tab === 'files' ? 'folder' : tab === 'terminal' ? 'terminal' : tab === 'history' ? 'clock' : tab === 'scratch' ? 'pulse' : tab === 'background' ? 'play' : tab === 'phone' ? 'phone' : tab === 'sources' ? 'link' : 'inspector') as IconName, run: () => void showPanelTab(state, tab) })),
         ...workspaceButtons(state, ws)
           .filter((b) => !b.disabled)
           .map((b) => ({ id: `ws-action:${b.action}`, label: asksBeforeWork(b.action) ? `${b.label}…` : b.label, hint: b.hint, icon: (b.action === 'merge' ? 'merge' : b.action === 'pr' ? 'pr' : b.action === 'run' ? 'play' : b.action === 'archive' ? 'archive' : b.action === 'share' ? 'share' : b.action === 'review_claude' ? 'review' : b.action === 'commit' ? 'commit' : 'claude') as IconName, run: () => actions.run({ type: 'ws', id: ws.id, action: b.action }) })),
@@ -162,6 +163,12 @@ function Overlay() {
   const first = values[0] ?? '';
   // A new query, or chats that came in, select the first row again.
   useEffect(() => setSelected(first), [q, first]);
+  // Ask (BLG-63): a new Ask chat answers the query from your chats; it opens at once.
+  const askChats = useAskChats();
+  const ask = (): void => {
+    close();
+    askChats(q);
+  };
   const none = q && !values.length && !chats.looking;
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
@@ -178,6 +185,13 @@ function Overlay() {
                 onValueChange={setQuery}
                 placeholder="Find a chat, or go to, do or start anything…"
                 autoFocus
+                onKeyDown={(e) => {
+                  // Tab with a query asks about it; Enter does too when nothing matches.
+                  if ((e.key === 'Tab' && q && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey) || (e.key === 'Enter' && none)) {
+                    e.preventDefault();
+                    ask();
+                  }
+                }}
               />
             </div>
             <Command.List className={s.list}>
@@ -185,7 +199,10 @@ function Overlay() {
                 <div className={s.none}>
                   <Icon name="search" size={26} />
                   <h3>No chat says “{q}”</h3>
-                  <p>Try other words, or fewer of them.</p>
+                  <p>Your agent can try other words and read the chats that come close.</p>
+                  <button type="button" className={s.ask} onClick={ask}>
+                    Ask <kbd>↩</kbd>
+                  </button>
                 </div>
               ) : null}
               {chats.rows.length ? (
@@ -220,6 +237,11 @@ function Overlay() {
               <span>
                 <b>↩</b>Open
               </span>
+              {q ? (
+                <span>
+                  <b>tab</b>Ask your agent
+                </span>
+              ) : null}
               <span>
                 <b>esc</b>Close
               </span>
