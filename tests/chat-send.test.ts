@@ -364,7 +364,7 @@ describe('a run that only looks, with nobody there, lists and reads chats and se
   const chatToolNames = (t: ReturnType<typeof setup>) => createChatTools(t.inputs.get(SOURCE)!.chatTools!).tools.map((x) => x.name);
   const readsOnly = async (t: ReturnType<typeof setup>): Promise<void> => {
     const from = await t.working(SOURCE);
-    expect(chatToolNames(t)).toEqual(['list_chats', 'read_chat']);
+    expect(chatToolNames(t)).toEqual(['list_chats', 'read_chat', 'search_chats']);
     expect(runInstructions(t.inputs.get(SOURCE)!, 'kay')).not.toContain('send_to_chat');
     expect(from.list({})).toContain(refOf(TARGET));
     await expect(from.send(refOf(TARGET), 'hi', {})).rejects.toThrow(/^requester_refused:/);
@@ -575,7 +575,7 @@ describe('the tools', () => {
     await t.end('room', 'dm:friend');
   });
 
-  const chats: ChatTools = { chain: () => ({ chainId: 'c', hop: 0 }), list: () => '', read: () => '', send: async (ref, text, opts) => JSON.stringify({ ref, text, opts }), wait: async (id, sec) => JSON.stringify({ id, sec }), settle: () => '' };
+  const chats: ChatTools = { chain: () => ({ chainId: 'c', hop: 0 }), list: () => '', read: () => '', search: () => '', send: async (ref, text, opts) => JSON.stringify({ ref, text, opts }), wait: async (id, sec) => JSON.stringify({ id, sec }), settle: () => '' };
 
   it('have no way to set the chain or the source', () => {
     const suite = createChatTools(chats);

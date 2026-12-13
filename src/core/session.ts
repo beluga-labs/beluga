@@ -9,7 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isTermBusy } from '../shared/terminal-keys.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { KNOWN_RUNTIMES } from '../shared/agent-runtimes.js';
-import { ASSISTANT_TITLE, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
+import { ASSISTANT_TITLE, isAssistant, macChatTarget, THIS_COMPUTER } from '../shared/assistant.js';
 import { assistantOf } from './assistant/registry.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -510,8 +510,16 @@ export class Session {
    * conversation's Claude couldn't go (why is said in a toast), so the box can keep it. `id`: the
    * same for every Retry of one message, so it's said in the chat and asked of Claude once.
    */
-  submit(raw: string, { channel = 'room', urgent = false, id, terminal = false }: { channel?: string; urgent?: boolean; id?: string; terminal?: boolean } = {}): boolean {
+  submit(raw: string, { channel: to = 'room', urgent = false, id, terminal = false }: { channel?: string; urgent?: boolean; id?: string; terminal?: boolean } = {}): boolean {
     const state = this.store.getState();
+    // Your Mac's chats are in Chats (the `yourMacInChats` proposal): a moved one's channel is its plain chat; any other starts one.
+    const moved = macChatTarget(state, to);
+    if (moved === 'new') {
+      if (!this.workspaces) return false;
+      void this.workspaces.startChat('chats', raw);
+      return true;
+    }
+    const channel = moved ?? to;
     // "/run @bob <command>": the command exactly as typed (spacing and quotes kept).
     const peerRun = /^\/run\s+@([\w.-]+)\s+([\s\S]+)$/.exec(raw.trim());
     if (peerRun) {

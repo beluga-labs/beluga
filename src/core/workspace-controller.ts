@@ -643,6 +643,11 @@ export class WorkspaceController {
     if (tab === 'review') void this.loadReview(id);
   }
 
+  /** A workspace's saved conversation, read from disk without loading it into the log (a search of every chat). */
+  savedHistory(id: string): LogItem[] {
+    return this.deps.manager.find(id) ? this.deps.manager.loadHistory<LogItem>(id) : [];
+  }
+
   /**
    * Load a workspace's saved conversation (once), keeping anything already said there this
    * session (e.g. "@add-auth …" from the main chat), so it's saved from then on.
@@ -1055,7 +1060,7 @@ export class WorkspaceController {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
     if (project) {
-      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}), ...(opts.thread ? { thread: opts.thread } : {}) }));
+      this.ahead.making.set(id, pendingWorktree({ id, project, name: slugify(name) || 'worktree', ...(opts.base ? { base: opts.base } : {}), ...(opts.copy ? { copying: opts.copy } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.agent ? { agent: opts.agent } : {}) }));
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
