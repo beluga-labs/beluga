@@ -19,6 +19,7 @@ mod menu;
 mod native_menu;
 mod call_float;
 mod call_overlay;
+mod audio_name;
 mod shared_window;
 mod popup;
 #[cfg(target_os = "macos")]
@@ -342,6 +343,7 @@ pub fn run() {
             call_float::call_float_pointer,
             call_overlay::set_call_overlay,
             call_overlay::call_overlay_state,
+            audio_name::name_audio_sessions,
             system_idle_seconds,
             take_pending_links,
             focus_window,
