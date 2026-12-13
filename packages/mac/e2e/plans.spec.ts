@@ -456,9 +456,9 @@ test('New Plan with no project known (⌘K) asks which project, and the title fo
 test('a new plan: Claude drafts it in its own conversation, nothing is on the board until it’s approved', async ({ page }) => {
   await openPlans(page);
   await page.getByRole('button', { name: 'New Plan', exact: true }).click();
-  // Opened from a project: it's in the title, and there's no picker.
+  // Opened from a project: it's in the title, and picked first.
   const sheet = page.getByRole('dialog', { name: /^Plan in / });
-  await expect(sheet.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
+  await expect(sheet.getByRole('combobox', { name: 'Project' })).toHaveText(/bob-api/);
   // How it runs: three cards you read without hovering; Check-ins to start with.
   const runs = sheet.getByRole('radiogroup', { name: 'How it runs' });
   await expect(runs.getByRole('radio')).toHaveCount(3);
@@ -679,6 +679,23 @@ test('a plan with no project: its conversation is one of your chats, no folder i
   await expect(sidebar(page).getByText('rework-pricing-everywhere')).toHaveCount(0);
   await main(page).getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'List' }).click();
   await expect(main(page).locator('li').filter({ hasText: 'Endpoints' }).getByTitle('Runs in bob-api')).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Pick a project for this task' })).toHaveCount(1);
+});
+
+test('New Plan from a project in Work picks No project too: the plan is made with no project', async ({ page }) => {
+  await openPlans(page);
+  await page.getByRole('button', { name: 'New Plan', exact: true }).click();
+  const picker = page.getByRole('dialog').getByRole('combobox', { name: 'Project' });
+  await expect(picker).toHaveText(/bob-api/);
+  await expect(page.getByRole('dialog', { name: 'Plan in bob-api' })).toBeVisible();
+  await picker.click();
+  await page.getByRole('option', { name: 'No project' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New Plan' });
+  await sheet.getByLabel('Goal').fill('Unify the logging everywhere');
+  await sheet.getByRole('button', { name: 'Plan with Your Agent' }).click();
+  await expect(page.getByRole('button', { name: 'Approve Plan' }).first()).toBeVisible({ timeout: 30_000 });
+  // No project: the agent proposes one per task, and the one it can't place asks you.
+  await main(page).getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'List' }).click();
   await expect(main(page).getByRole('button', { name: 'Pick a project for this task' })).toHaveCount(1);
 });
 
