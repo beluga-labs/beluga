@@ -307,6 +307,17 @@ describe('search_chats', () => {
     expect(hits(tools(stateWith(talk), FRIEND).search('phone', {}))).toEqual([]);
   });
 
+  it('leaves out the run’s own chat: its words are the question, not an answer (BLG-63)', () => {
+    const here = chatToolsOf({ state: () => stateWith(talk), requester: ME, chain: () => ({ chainId: 'c', hop: 0 }), here: 'ws:chat-1' });
+    expect(hits(here.search('phone notifications', {})).map((h) => h.title)).not.toContain('A chat');
+  });
+
+  it('leaves out Ask chats: they only repeat what other chats said (BLG-63)', () => {
+    const ask = 'mac:assistant:ab12';
+    const state = stateWith([...talk, said('k1', ask, 'rob', 'phone notifications again', 6)], { assistant: { chats: [{ id: 'ab12', channel: ask, createdAt: 1, ask: true }], active: 'main' } });
+    expect(hits(tools(state).search('phone notifications', {})).map((h) => h.ref)).not.toContain(`${ME}/${ask}`);
+  });
+
   it('searches your saved chats that are not in memory, without loading them', () => {
     const loaded: string[] = [];
     const saved = (channel: string) => (channel === 'ws:wt-1' ? [said('s1', channel, 'rob', 'the quince ledger', 1)] : undefined);
