@@ -202,8 +202,13 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   const pinOf = (step: BranchStep): ActionItem['pin'] => {
     // Fix Deploy leads only while a deploy failed: nothing to pin.
     if (branch.menu.length < 2 || step.id === 'investigate_deploy' || main?.id === 'investigate_deploy') return undefined;
-    const on = step.id === main?.id;
-    return { on, label: 'Make this the main button', onLabel: pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button', onPin: () => (on ? (pinned ? pinAll(undefined) : undefined) : pinAll(step.id)) };
+    const leads = step.id === main?.id;
+    // Pinned, but another step leads while work is left (Commit before a pinned Merge, Continue After
+    // Merge before a pinned Archive or Delete, core/branch-state.ts): it shows pinned, so pressing it never looks like it did nothing.
+    const waits = !leads && main !== undefined && pins[branch.kind] === step.id;
+    const on = leads || waits;
+    const onLabel = waits && main ? `Pinned · ${labelOf(main).replace(/…$/, '')} leads while work is left · press to unpin` :pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button';
+    return { on, label: 'Make this the main button', onLabel, onPin: () => (waits || (leads && pinned) ? pinAll(undefined) : leads ? undefined : pinAll(step.id)) };
   };
   // Squash, merge commit or rebase: picking one merges that way (and is remembered).
   const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(m.method) })) : [];
@@ -248,9 +253,11 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
       ...(on ? [{ label: 'Don’t Wait', hint: 'Keeps it here after the deploy', icon: 'x' as const, separate: true, onSelect: () => wait(null) }] : []),
     ];
   };
+  // While its agent works the ▾ stays (Archive, Delete, Open PR and the pins are still a pick away),
+  // without the steps that hand your agent more work: those wait for it, as the main button does.
   const items: ActionItem[] = [
     ...methods,
-    ...listed.map((step, i) => {
+    ...listed.filter((step) => !(locked && step.claude)).map((step, i) => {
       const pin = pinOf(step);
       const submenu = afterDeployMenu(step);
       const label = afterDeploy === step.id ? `${labelOf(step).replace(/…$/, '')} After Deploy` : labelOf(step);
@@ -271,13 +278,20 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
     return (
       <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
         <Tip label="Your agent is working here: the next step shows when it’s done · see what it’s doing">
-          <Button ref={button} size="large" aria-label={fold === 'all' ? 'Agent working' : undefined} className={cx(s.main, s.waiting)} data-branch-step={main.id} data-agent-working="" data-tool-ws={wsId} onClick={() => actions.run({ type: 'open_ws', id: wsId })}>
+          <Button ref={button} size="large" aria-label={fold === 'all' ? 'Agent working' : undefined} className={cx(s.main, s.waiting, fold === 'all' && s.waitingIcon, items.length > 0 && s.mainSplit)} data-branch-step={main.id} data-agent-working="" data-tool-ws={wsId} onClick={() => actions.run({ type: 'open_ws', id: wsId })}>
             <span className={s.swap}>
               <DotMatrix size={12} />
               {fold === 'all' ? null : 'Agent working…'}
             </span>
           </Button>
         </Tip>
+        {items.length ? (
+          <ActionsDropdown items={items} align="end">
+            <Button size="large" className={cx(s.more, s.moreWaiting)} aria-label="Other steps for this branch" data-branch-more={wsId}>
+              <Icon name="chevronDown" size={11} />
+            </Button>
+          </ActionsDropdown>
+        ) : null}
       </span>
     );
   }

@@ -143,15 +143,16 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr() }, conflicts: {} }, w, { pins: { unshipped: 'merge_push' } })!.steps[0]?.id).toBe('merge_pr');
   });
 
-  it('the pin for a finished worktree picks Archive, Delete or Continue After Merge; Update main still leads when needed', () => {
+  it('the pin for a finished worktree picks Archive, Delete or Continue After Merge, even while main has work to update or push', () => {
     const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
     const ids = (done: 'archive' | 'delete' | 'continue_after_merge', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { pins: { merged: done } })!.steps.map((x) => x.id);
     expect(ids('archive')).toEqual(['archive', 'continue_after_merge', 'delete']);
     expect(ids('delete')).toEqual(['delete', 'archive', 'continue_after_merge']);
     expect(ids('continue_after_merge')[0]).toBe('continue_after_merge');
-    // Something left to do on main: it leads whatever the pin, so Delete never sits in front of it.
-    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('update_main');
-    expect(ids('archive', sync({ ahead: 1 }))[0]).toBe('push_main');
+    // Main to update or push: the work is in main already, so archiving or deleting loses nothing and your pin leads.
+    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('delete');
+    expect(ids('archive', sync({ ahead: 1 }))[0]).toBe('archive');
+    // No pin: updating or pushing main leads.
     expect(branchState({ projects: [project(w, sync({ behind: 2 }))], gh: true, prs: {}, conflicts: {} }, w)!.steps[0]?.id).toBe('update_main');
   });
 

@@ -264,8 +264,8 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const originalName = project?.fork ? `${project.fork.owner}/${project.fork.repo}` : '';
   const unpushed = st?.unpushed ?? 0;
   // Your pin for this state leads, when its step is here and safe; the menu keeps the usual order. A finished
-  // worktree's pin (Archive, Delete, Continue) waits while something is left: main to push or update
-  // leads, and Delete never leads while it would lose changes or commits pushed nowhere.
+  // worktree's pin (Archive, Delete, Continue) waits only while the worktree has new work: Continue
+  // After Merge leads then, and Delete never leads while it would lose changes or commits pushed nowhere.
   const pinFor = (kind: BranchKind, menu: readonly BranchStep[]): BranchStepId | undefined => {
     const pin = opts.pins?.[kind];
     // A pinned Merge on GitHub would leave uncommitted changes out: Commit leads until they're in.
@@ -273,7 +273,8 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     // Where its work goes is a setting, not a next step: it never becomes the main button.
     if (pin === 'land_on' || pin === 'land_off') return undefined;
     if (pin && !DONE_STEPS.has(pin)) return pin;
-    if (menu.some((s) => s.id === 'push_main' || s.id === 'update_main')) return undefined;
+    // Main to update or push doesn't hold a finished pin back: that work is in main already, so archiving
+    // or deleting loses nothing (without a pin, Update or Push main still leads, as it's first in the menu).
     // New work since the merge (changes, or commits pushed nowhere): it isn't done, so carrying on
     // leads, never Archive or Delete.
     const fresh = changed > 0 || unpushed > 0;
