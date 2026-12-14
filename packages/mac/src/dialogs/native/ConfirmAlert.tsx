@@ -173,12 +173,19 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         <Alert
           icon="alert"
           tone="danger"
-          title={`Delete “${ws.name}” and its unpushed work?`}
+          title={lose.unchecked ? `Delete “${ws.name}”? Beluga could not check its commits` : `Delete “${ws.name}” and its unpushed work?`}
           message={
             <>
-              <p>
-                <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'was' : 'were'} never pushed or merged into <code>{lose.into}</code>. Deleting loses {it}, with the folder and the conversation, and you can’t undo it.
-              </p>
+              {lose.unchecked ? (
+                // The remote couldn't be reached (BLG-1315): they may be pushed or merged already, so it doesn't say "never pushed".
+                <p>
+                  Beluga could not reach the remote to check whether <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'is' : 'are'} pushed or merged into <code>{lose.into}</code>. If not, deleting loses {it}, with the folder and the conversation, and you can’t undo it.
+                </p>
+              ) : (
+                <p>
+                  <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'was' : 'were'} never pushed or merged into <code>{lose.into}</code>. Deleting loses {it}, with the folder and the conversation, and you can’t undo it.
+                </p>
+              )}
               {lose.subjects.length ? (
                 <ul className={s.subjects}>
                   {lose.subjects.map((subject, i) => (

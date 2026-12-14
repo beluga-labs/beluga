@@ -199,6 +199,8 @@ export interface DeletePlan {
   readonly unpushed: number;
   /** The newest of them (subjects, at most 5). */
   readonly subjects: readonly string[];
+  /** The remote could not be reached to check (BLG-1315): they may be pushed or merged, Beluga can't tell. */
+  readonly unchecked?: true;
 }
 
 /** The work that goes for good with a worktree, read now: an archived one's is in its archive. */
@@ -207,6 +209,8 @@ export interface DeleteLoss {
   readonly files: number;
   /** Commits that are on no other branch, not in its base and on no remote. */
   readonly unpushed: number;
+  /** Those commits could not be checked against the remote (BLG-1315). */
+  readonly unchecked?: true;
 }
 
 /** A workspace as shown in the UI: record + live git status. */
