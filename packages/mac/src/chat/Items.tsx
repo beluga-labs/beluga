@@ -339,6 +339,9 @@ export const SystemRow = memo(function SystemRow({ item }: { item: SystemItem })
 /** What a steered message's card says once Claude read it: the turn's answer comes after it (see live-tail.ts). */
 const STEERED_BELOW = 'The agent read this while it worked; the answer below covers it.';
 
+/** Under a turn Beluga stopped in the middle of (a quit, a crash, the Mac asleep). */
+const CUT_OFF_WORDS = 'This turn didn’t finish: Beluga closed while it ran.';
+
 /** The card's header status, when there's one to say (working is said by the working line at the bottom). */
 function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok' | 'error' | 'warn' | 'muted' } {
   switch (item.status) {
@@ -358,8 +361,8 @@ function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok' | 'er
     case 'denied':
       return { label: 'Declined', tone: 'warn' };
     case 'interrupted':
-      // Beluga stopped while it ran (quit, a crash): not a problem to flag, just where it was left.
-      return { label: 'Interrupted', tone: 'muted' };
+      // Beluga stopped while it ran (quit, a crash): unfinished, so it reads as waiting on you, not done.
+      return { label: 'Not finished', tone: 'warn' };
     default:
       return { label: '', tone: 'claude' };
   }
@@ -542,7 +545,9 @@ function TurnCard({
   const group = useApp((st) => st.peers.length > 1);
   // A run that failed on its own (a usage limit, a crash): what happened in words, and Continue.
   const failure = item.status === 'error' ? decodeFailure(item.text) : undefined;
-  const limited = mine && latest && !running && (isLimitNotice(item.text) || Boolean(failure && failure.kind !== 'stopped'));
+  // Beluga quit, crashed or the Mac slept while it ran: the turn never finished, so it says so and offers Continue.
+  const cutOff = item.status === 'interrupted';
+  const limited = mine && latest && !running && (cutOff || isLimitNotice(item.text) || Boolean(failure && failure.kind !== 'stopped'));
   // The same session goes on, ahead of what queued behind the failed turn (that follows, in order).
   const resume = (): void =>
     void client.api.session.submit(`${item.channel === 'room' && group ? '@claude ' : ''}${CONTINUE_PROMPT}`, { channel: item.channel, urgent: true }).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
@@ -622,7 +627,13 @@ function TurnCard({
             <FailureNotice failure={failure} />
           ) : item.text ? (
             <Markdown text={item.text} paths localImages={mine} live={running} tasks={mine} />
-          ) : item.status === 'queued' && item.slotWait ? (
+          ) : null}
+          {cutOff ? (
+            <div className={s.cutOff} data-cut-off="true">
+              {CUT_OFF_WORDS}
+            </div>
+          ) : null}
+          {steeredIn || failure || item.text ? null : item.status === 'queued' && item.slotWait ? (
             // Nothing runs here: your Claude works in as many other conversations as it may at once.
             <SlotWaitNotice wait={item.slotWait} requestId={mine && item.requester === selfId ? item.requestId : undefined} />
           ) : item.status === 'queued' ? (
