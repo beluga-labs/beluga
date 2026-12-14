@@ -20,6 +20,9 @@ export function writeInMs(words: number): number {
   return Math.round(stepMs(words) * Math.max(0, words - 1) + WORD_MS);
 }
 
+/** More words on screen than this write in without the blur: cheaper, and at that pace it can't be seen anyway. */
+export const BLUR_MAX_WORDS = 150;
+
 /** The longest any message takes. */
 export const MAX_MS = SPREAD_MS + WORD_MS;
 

@@ -28,13 +28,31 @@
   content: attr(data-text);
 }
 .word {
+  opacity: 0;
+}
+/* Once the row is in place (two frames in), the words on screen write in; the rest just show. */
+.go .word {
+  opacity: 1;
   animation: ink var(--word-ms, 220ms) cubic-bezier(0.25, 0.6, 0.3, 1) var(--delay, 0ms) both;
+}
+/* Very many words on screen: no blur (cheaper, and too quick to see). */
+.go.plain .word {
+  animation-name: fade;
+}
+.go .word.still {
+  animation: none;
 }
 
 @keyframes settle {
   from {
     opacity: 0;
     transform: translateY(3px) scale(0.99);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
   }
 }
 
