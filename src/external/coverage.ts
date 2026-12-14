@@ -73,6 +73,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'session.localLocation': 'gated',
   'session.testNotification': 'ui_only',
   'host.answerApproval': { refused: APPROVALS },
+  // The cancel tool does it for a transfer an agent started (x_… ids).
+  'host.cancelTransfer': 'covered',
   'host.promote': 'covered',
   'host.sendNext': 'covered',
   'host.steerNow': 'covered',
@@ -613,6 +615,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'diagnostics.report': 'gated',
   'diagnostics.windowProblem': { refused: WINDOW_LOAD },
   'diagnostics.windowCrash': { refused: WINDOW_LOAD },
+  'diagnostics.windowMedia': { refused: WINDOW_LOAD },
   'voice.load': 'gated',
   'calls.start': 'gated',
   'calls.join': 'gated',

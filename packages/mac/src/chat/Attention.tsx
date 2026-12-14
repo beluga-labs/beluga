@@ -20,6 +20,8 @@ import { Markdown } from './Markdown.js';
 import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from './QuestionGroup.js';
 import { useNow } from './Items.js';
 import { approvalsHere, waitingElsewhere } from './waiting-here.js';
+import { TransferAsk } from './TransferAsk.js';
+import { transmitLabel } from '@beluga/shared/transfer-policy.js';
 import s from './attention.module.css';
 
 /**
@@ -74,9 +76,12 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
       {first.why ? <p className={s.why}>{first.why}</p> : null}
-      {first.detail ? <Detail key={first.id} text={first.detail} /> : null}
+      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
-      {first.kind === 'secret' && first.once ? (
+      {first.kind === 'transfer' ? (
+        // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
+        <TransferAsk key={first.id} approval={first} />
+      ) : first.kind === 'secret' && first.once ? (
         // A credential file itself (a key, a cloud login): once or not, every time. Nothing makes it Always.
         <div className={s.actions}>
           <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', first.id)}>
@@ -150,11 +155,14 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
                 {a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
-              <Button size="small" onClick={() => void api.host.answerApproval('yes', a.id)}>
-                {a.kind === 'chain' ? 'Continue' : 'Allow'}
-              </Button>
+              {/* A big file over 2 GB is confirmed on its own card (typed), never from this list. */}
+              {a.transfer && a.transfer.tier !== 'ask' ? null : (
+                <Button size="small" onClick={() => void api.host.answerApproval('yes', a.id)}>
+                  {a.kind === 'chain' ? 'Continue' : a.transfer ? transmitLabel(a.transfer.size, a.transfer.files) : 'Allow'}
+                </Button>
+              )}
               <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-                {a.kind === 'chain' ? 'Stop' : 'Deny'}
+                {a.kind === 'chain' ? 'Stop' : a.transfer ? 'Decline' : 'Deny'}
               </Button>
             </li>
           ))}

@@ -33,13 +33,15 @@ describe('send_file to a friend outside the room', () => {
     const bridge = createRoomBridge(kay.session, () => '/tmp');
     await expect(bridge.sendFile('fati', file)).resolves.toMatch(/^Offered slides\.md/);
     await settle(() => fati.store.getState().approvals.length > 0 || undefined);
-    expect(fati.store.getState().approvals[0]!.title).toMatch(/sends you a file$/);
+    expect(fati.store.getState().approvals[0]!.title).toMatch(/^kay wants to send you slides\.md \(\d+ KB\)\. Allow\?$/);
     fati.session.answerApproval('yes');
 
     const dl = fati.session['opts'].downloadDir as string;
     const saved = await settle(() => {
       if (!existsSync(dl)) return undefined;
-      const files = readdirSync(dl, { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
+      // Wait for the file under its real name: the hidden ".slides.md.<id>.beluga-part" next to it
+      // is the transfer still filling (BLG-1294), and it gets this name only once its hash checks out.
+      const files = readdirSync(dl, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name === 'slides.md');
       return files.length ? path.join(files[0]!.parentPath, files[0]!.name) : undefined;
     });
     expect(readFileSync(saved, 'utf8')).toBe('# Defense slides\n');

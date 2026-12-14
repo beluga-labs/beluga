@@ -168,7 +168,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `session.localLocation` | ✓ |
 | `session.testNotification` | ✓ |
 | `session.retryConnection` | ✓ Retry now in the connection status |
-| `host.answerApproval` | ✓ |
+| `host.answerApproval` | ✓ (a big file's card, BLG-1294: Transmit <size> file · Always from <name> below 2 GB · Decline; over 2 GB the size is typed first) |
+| `host.cancelTransfer` | ✓ Cancel (✕) on a file coming or going, in the transfers stack (bottom right) |
 | `host.promote` | ✓ |
 | `host.sendNext` | ✓ Send Now on a queued message (runs it next, never interrupting) |
 | `host.steerNow` | ✓ Send now on a steered message the agent hasn't read yet · ⇧⌥↩ (stops its step, your message is next) |
@@ -563,6 +564,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `diagnostics.report` | ✓ Settings › About › Report a Problem: makes the report, shows it in Finder and opens a GitHub issue to attach it to |
 | `diagnostics.windowProblem` | ✓ by itself: a part of the window that stalled or failed to load (a view, the file reader) is noted in the black box, so Report a Problem shows which and when |
 | `diagnostics.windowCrash` | ✓ by itself: a part of the window that threw while drawing (the notification centre, the whole window) shows what went wrong in place of a grey window, and its error and stack are noted in the black box (BLG-905) |
+| `diagnostics.windowMedia` | ✓ by itself: a call's camera, microphone or screen share that failed to open says why in the call, and its error name and message go to daemon.log and the black box (BLG-1190) |
 | `support.answer` | ✓ the Star sheet after your third merge (Star Beluga on GitHub / Maybe Later) |
 | `acp.agents` | ✓ Settings › Agent › ACP agents › Added: your ACP agents (Antigravity, other built-in ones, Registry ones, commands of yours), each with where it came from, whether it's ready and its one fix (Sign In, Copy Install Command); Check Again and Remove behind ••• |
 | `acp.catalog` | ✓ Settings › Agent › ACP agents › Add an agent: the built-in ones you haven't added, Add for one whose CLI is here, Copy Install Command for the others; the first four, then Show All |
