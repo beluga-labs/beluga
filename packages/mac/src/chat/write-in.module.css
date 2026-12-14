@@ -1,0 +1,47 @@
+/* A message a button sent for you, written in (see write-in.ts). Only opacity, a blur and a
+   small transform move: the row has its full size from the first frame. */
+
+/* The bubble settles in: a soft fade and the slightest rise. */
+.writing [data-bubble] {
+  position: relative;
+  animation: settle 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: 100% 100%;
+}
+
+/* The real words wait unseen under the copy that writes them. */
+.writing [data-bubble] > :not(.copy) {
+  visibility: hidden;
+}
+
+/* The copy: the bubble's words in the same place, without its background. */
+.copy {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+}
+
+/* Its words, drawn (not text the page has twice). Inline, so they wrap as the real ones do. */
+.word::before,
+.space::before {
+  content: attr(data-text);
+}
+.word {
+  animation: ink var(--word-ms, 220ms) cubic-bezier(0.25, 0.6, 0.3, 1) var(--delay, 0ms) both;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.99);
+  }
+}
+
+/* Each word comes out of a soft blur, as ink settling. */
+@keyframes ink {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
