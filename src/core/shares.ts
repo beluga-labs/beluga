@@ -15,6 +15,8 @@ export interface ShareConfig {
   /** Not advertised to the room; only you and `allowed` peers can open it (e.g. a workspace). */
   readonly private?: boolean;
   readonly allowed?: readonly string[];
+  /** A synced folder (BLG-1313): the people who see it may also add, change and remove its files. */
+  readonly sync?: boolean;
 }
 
 /** Credential stores: never served to peers and never readable by an agent without asking. */
@@ -245,7 +247,7 @@ export class ShareService {
 
   /** Shares advertised to everyone in the room. */
   get infos(): ShareInfo[] {
-    return this.shares.filter((s) => !s.private).map((s) => ({ name: s.name, writable: s.writable }));
+    return this.shares.filter((s) => !s.private).map((s) => ({ name: s.name, writable: s.writable, ...(s.sync ? { sync: true } : {}) }));
   }
 
   /** Add or replace a share at runtime (workspaces come and go). */
@@ -255,6 +257,11 @@ export class ShareService {
 
   remove(name: string): void {
     this.shares = this.shares.filter((s) => s.name !== name);
+  }
+
+  /** May `peerId` write into this share (it's shared to sync with them)? */
+  canSync(name: string, peerId: string, selfId: string): boolean {
+    return this.shares.find((s) => s.name === name)?.sync === true && this.canAccess(name, peerId, selfId);
   }
 
   isPrivate(name: string): boolean {

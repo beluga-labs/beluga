@@ -39,6 +39,9 @@ const TEAM_ENV = 'Sending a project\'s secrets to a teammate, or taking theirs, 
 const SUBSCRIPTIONS = 'Which of your accounts pays for a run, and what they are called, is yours alone.';
 const NO_TOOL = 'No tool reaches it yet: a tool for it comes with its own decision.';
 
+/** The Files page's own: this Mac's whole disk and synced folders are the person's, from their screens (BLG-1313). */
+const LOCAL_FILES = 'Browsing and changing this Mac’s files, and linking synced folders, are the person’s own, in Beluga’s Files page.';
+
 export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'session.submit': 'covered',
   'session.copyInvite': 'ui_only',
@@ -543,6 +546,20 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'files.save': 'covered',
   'files.formatter': 'covered',
   'files.format': 'covered',
+  'files.places': 'ui_only',
+  'files.listLocal': { refused: LOCAL_FILES },
+  'files.setStartFolder': { refused: LOCAL_FILES },
+  'files.newFolder': { refused: LOCAL_FILES },
+  'files.renameLocal': { refused: LOCAL_FILES },
+  'files.trashLocal': { refused: LOCAL_FILES },
+  'files.copyInto': { refused: LOCAL_FILES },
+  'files.putInto': { refused: LOCAL_FILES },
+  'files.newRemoteFolder': { refused: LOCAL_FILES },
+  'files.removeRemote': { refused: LOCAL_FILES },
+  'sync.link': { refused: LOCAL_FILES },
+  'sync.unlink': { refused: LOCAL_FILES },
+  'sync.pause': { refused: LOCAL_FILES },
+  'sync.now': { refused: LOCAL_FILES },
   'companion.pair.start': { refused: PAIRING },
   'companion.pair.approve': { refused: PAIRING },
   'companion.pair.cancel': { refused: PAIRING },
