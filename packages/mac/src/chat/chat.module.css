@@ -341,11 +341,6 @@
 .idle {
   color: var(--text-3);
 }
-/* Under a turn Beluga closed in the middle of: apart from what it had said, Continue below it. */
-.cutOff {
-  margin-top: 6px;
-  color: var(--text-2);
-}
 /* Under Claude Code's limit notice: one quiet way to go on. */
 .limitActions {
   display: flex;

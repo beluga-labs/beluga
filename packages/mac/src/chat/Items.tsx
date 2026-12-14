@@ -340,7 +340,7 @@ export const SystemRow = memo(function SystemRow({ item }: { item: SystemItem })
 const STEERED_BELOW = 'The agent read this while it worked; the answer below covers it.';
 
 /** Under a turn Beluga stopped in the middle of (a quit, a crash, the Mac asleep). */
-const CUT_OFF_WORDS = 'This turn didn’t finish: Beluga closed while it ran.';
+const CUT_OFF_WORDS = 'Stopped when Beluga closed';
 
 /** The card's header status, when there's one to say (working is said by the working line at the bottom). */
 function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok' | 'error' | 'warn' | 'muted' } {
@@ -362,7 +362,7 @@ function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok' | 'er
       return { label: 'Declined', tone: 'warn' };
     case 'interrupted':
       // Beluga stopped while it ran (quit, a crash): unfinished, so it reads as waiting on you, not done.
-      return { label: 'Not finished', tone: 'warn' };
+      return { label: 'Not finished', tone: 'muted' };
     default:
       return { label: '', tone: 'claude' };
   }
@@ -602,7 +602,8 @@ function TurnCard({
                 </Button>
               </span>
             ) : null}
-            {st.label && !(running && quietWorking) ? (
+            {/* A cut-off turn of yours says so in its Continue row: no label up here as well. */}
+            {st.label && !(running && quietWorking) && !(cutOff && limited) ? (
               <span className={cx(s.status, s[`tone_${st.tone}`])}>
                 {running ? <Dot tone="claude" live /> : null}
                 {st.label}
@@ -627,13 +628,7 @@ function TurnCard({
             <FailureNotice failure={failure} />
           ) : item.text ? (
             <Markdown text={item.text} paths localImages={mine} live={running} tasks={mine} />
-          ) : null}
-          {cutOff ? (
-            <div className={s.cutOff} data-cut-off="true">
-              {CUT_OFF_WORDS}
-            </div>
-          ) : null}
-          {steeredIn || failure || item.text ? null : item.status === 'queued' && item.slotWait ? (
+          ) : item.status === 'queued' && item.slotWait ? (
             // Nothing runs here: your Claude works in as many other conversations as it may at once.
             <SlotWaitNotice wait={item.slotWait} requestId={mine && item.requester === selfId ? item.requestId : undefined} />
           ) : item.status === 'queued' ? (
@@ -662,7 +657,7 @@ function TurnCard({
           ) : limited && failure?.kind === 'usage_limit' ? (
             <LimitResume channel={item.channel} failure={failure} stoppedAt={item.endTs ?? item.lastAt ?? item.ts} agent={item.agent} onContinue={resume} />
           ) : limited ? (
-            <ContinueActions channel={item.channel} agent={item.agent} onContinue={resume} />
+            <ContinueActions channel={item.channel} agent={item.agent} onContinue={resume} note={cutOff ? CUT_OFF_WORDS : undefined} />
           ) : null}
           {working ? <WorkingLine item={working} quiet={Boolean(quietWorking)} /> : null}
         </div>
@@ -748,9 +743,10 @@ function LimitResume({ channel, failure, stoppedAt, agent, onContinue }: { chann
 /**
  * Under a run that lost its connection, failed on the API or crashed: Continue. When other chats
  * of yours stopped the same way (an outage stops several at once), Continue All sends “continue”
- * to each of them, and a toast names the chats it went to.
+ * to each of them, and a toast names the chats it went to. `note`: why it stopped, said first in
+ * the same row (a turn Beluga closed in the middle of).
  */
-function ContinueActions({ channel, agent, onContinue }: { channel: string; agent: AgentRef | undefined; onContinue: () => void }) {
+function ContinueActions({ channel, agent, onContinue, note }: { channel: string; agent: AgentRef | undefined; onContinue: () => void; note?: string | undefined }) {
   const { client } = useBeluga();
   // A string, so the card redraws only when the set of stopped chats changes.
   const key = useApp((st) => stalledChats(st).map((c) => `${c.channel}\t${c.title}`).join('\n'));
@@ -774,9 +770,18 @@ function ContinueActions({ channel, agent, onContinue }: { channel: string; agen
       toast(client, `${continuedWords(went)}${missed ? ` · ${missed} couldn’t be sent` : ''}`, missed ? 'warn' : 'success');
     });
   };
+  const said = note ? (
+    <>
+      <Icon name="pause" size={12} />
+      <span className={s.limitResumeText} data-cut-off="true">
+        {note}
+      </span>
+    </>
+  ) : null;
   if (!others.length) {
     return (
-      <div className={s.limitActions}>
+      <div className={cx(s.limitActions, note && s.limitResume)}>
+        {said}
         <Button size="small" icon="play" onClick={onContinue} title={`Send “continue”: ${name} picks up where it stopped`}>
           Continue
         </Button>
@@ -786,6 +791,7 @@ function ContinueActions({ channel, agent, onContinue }: { channel: string; agen
   const names = others.map(([, title]) => title).join(', ');
   return (
     <div className={cx(s.limitActions, s.limitResume)}>
+      {said}
       <Button size="small" icon="play" onClick={continueAll} title={`Send “continue” here and in ${names}`}>
         Continue All {others.length + 1} Chats
       </Button>
