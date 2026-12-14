@@ -5,7 +5,7 @@ import type { Workspace } from '../src/workspaces/types.js';
 import type { CcAgent, CcSession } from '../src/core/claude-code/model.js';
 import type { SubAgent } from '../packages/mac/src/claude-code/subagents-model.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
-import { type ThreadFamilyRow, type ThreadFamilySource, agentFamilyRow, awaitedWords, threadsAwaited, rowEnd, harnessOf, mixedHarnesses, threadFamilyRow, threadFamilyView, orderRows, panelRows, startedBy, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
+import { type ThreadFamilyRow, type ThreadFamilySource, agentFamilyRow, awaitedWords, threadsAwaited, rowEnd, harnessOf, mixedHarnesses, threadFamilyRow, threadFamilyView, orderRows, panelRows, startedBy, subAgentsView, threadSender, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
 
 const thread = (parent: string, startedAt = 1, extra: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent, parentTitle: 'parent', root: parent, depth: 1, task: 't', startedAt, owed: [], ...extra });
 const ws = (id: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name: id, kind: 'chat', projectId: 'p', external: false, path: `/${id}`, projectRoot: '/p', createdAt: 1, ...extra }) as Workspace;
@@ -198,5 +198,20 @@ describe('a child chat', () => {
   it('gives its parent one line for each thread, none with threads off', () => {
     expect(threadStarts(state([top, kid]), 'ws:top')).toEqual([{ id: 'kid', title: 'kid', ts: 7, mark: 'codex', agent: 'Codex' }]);
     expect(threadStarts(state([top, kid], false), 'ws:top')).toEqual([]);
+  });
+});
+
+describe('BLG-1307: the info bar keeps done sub-agents with threads off', () => {
+  it('lists every sub-agent of the chat, the running one first, and nothing to stop', () => {
+    const off = { ...source([ws('top')], false), self: {} } as ThreadFamilySource;
+    const running: SubAgent = { agent: { id: 'live', startedAt: 5, status: 'running' } as CcAgent, session: { id: 's' } as CcSession };
+    const view = subAgentsView(off, ws('top'), [sub('old', 1), running])!;
+    expect(view.rows.map((r) => [r.id, r.state])).toEqual([
+      ['live', 'running'],
+      ['old', 'done'],
+    ]);
+    expect(view.running).toBe(1);
+    expect(view.stoppable).toEqual([]);
+    expect(subAgentsView(off, ws('top'), [])).toBeUndefined();
   });
 });
