@@ -226,7 +226,7 @@ export function Toolbar() {
     const { branch: plainBranch, primary, icons, more } = state.made.tools;
     const deploy = plainBranch && deployed.pr && deployed.projectId ? deployed.deploy : undefined;
     const deployFailed = deploy?.phase === 'failed';
-    // Its width counts Investigate Deploy when it leads.
+    // Its width counts Fix Deploy when it leads.
     const branch = plainBranch && withDeploy(plainBranch, deployFailed);
     // A narrow window: the icons that don't fit move under ⋯ first, then the branch pill (beside the
     // name) keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
