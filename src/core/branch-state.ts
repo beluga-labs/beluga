@@ -123,6 +123,9 @@ export type ShipButton = 'pr' | 'merge' | 'merge_push';
 /** The button after merging setting's choices (a finished worktree). */
 export type DoneButton = 'archive' | 'delete' | 'continue_after_merge';
 
+/** The steps a finished worktree's pin can pick: they wait while work is still left (see branchState). */
+const DONE_STEPS: ReadonlySet<BranchStepId> = new Set<DoneButton>(['archive', 'delete', 'continue_after_merge']);
+
 /** `id` first, when it's there: the rest keep their order. */
 const lead = (steps: readonly BranchStep[], id: BranchStepId | undefined): readonly BranchStep[] => {
   const first = id ? steps.find((s) => s.id === id) : undefined;
@@ -259,8 +262,17 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   // Its PR is on the fork's original (BLG-727): that repository's maintainers merge it.
   const original = prOnOriginal(project?.fork, pr);
   const originalName = project?.fork ? `${project.fork.owner}/${project.fork.repo}` : '';
-  // Your pin for this state leads, when its step is here; the menu keeps the usual order.
-  const ordered = (kind: BranchKind, menu: readonly BranchStep[]) => ({ steps: lead(menu, opts.pins?.[kind]), menu });
+  const unpushed = st?.unpushed ?? 0;
+  // Your pin for this state leads, when its step is here; the menu keeps the usual order. A finished
+  // worktree's pin (Archive, Delete, Continue) waits while something is left: main to push or update
+  // leads, and Delete never leads while it would lose changes or commits pushed nowhere.
+  const pinFor = (kind: BranchKind, menu: readonly BranchStep[]): BranchStepId | undefined => {
+    const pin = opts.pins?.[kind];
+    if (!pin || !DONE_STEPS.has(pin)) return pin;
+    if (menu.some((s) => s.id === 'push_main' || s.id === 'update_main')) return undefined;
+    return pin === 'delete' && (changed > 0 || unpushed > 0) ? undefined : pin;
+  };
+  const ordered = (kind: BranchKind, menu: readonly BranchStep[]) => ({ steps: lead(menu, pinFor(kind, menu)), menu });
   const at = (kind: BranchKind, label: string, tone: BranchTone, detail: string, steps: ReadonlyArray<BranchStep | false | undefined>): BranchState => ({
     kind,
     label,
@@ -276,7 +288,6 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   // Merged is done: putting it away leads; carrying on here (a new PR next) is the other way.
   const archive: BranchStep = { id: 'archive', label: 'Archive Worktree', hint: 'Puts it away. Its branch and chat are kept' };
   // Commits pushed nowhere go with the branch (BLG-617): its hint says so, and the phone's confirm leads with Archive.
-  const unpushed = st?.unpushed ?? 0;
   const remove: BranchStep = {
     id: 'delete',
     label: 'Delete Worktree…',

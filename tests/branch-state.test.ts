@@ -140,9 +140,21 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     expect(ids('archive')).toEqual(['archive', 'continue_after_merge', 'delete']);
     expect(ids('delete')).toEqual(['delete', 'archive', 'continue_after_merge']);
     expect(ids('continue_after_merge')[0]).toBe('continue_after_merge');
-    // Your pin wins over the usual order; with none, Update main leads when main here is behind.
-    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('delete');
+    // Something left to do on main: it leads whatever the pin, so Delete never sits in front of it.
+    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('update_main');
+    expect(ids('archive', sync({ ahead: 1 }))[0]).toBe('push_main');
     expect(branchState({ projects: [project(w, sync({ behind: 2 }))], gh: true, prs: {}, conflicts: {} }, w)!.steps[0]?.id).toBe('update_main');
+  });
+
+  it('a Delete pin never leads while deleting would lose work', () => {
+    const w = ws({ base: 'origin/main', status: { changed: 2, ahead: 0, behind: 0 } });
+    const merged = (status: Workspace['status']) =>
+      branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, { ...w, status }, { pins: { merged: 'delete' } })!.steps[0]?.id;
+    expect(merged({ changed: 2, ahead: 0, behind: 0 })).toBe('archive');
+    expect(merged({ changed: 0, ahead: 1, behind: 0, unpushed: 1 })).toBe('archive');
+    expect(merged({ changed: 0, ahead: 0, behind: 0 })).toBe('delete');
+    // Another pin is kept: Continue After Merge carries the changes on.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, w, { pins: { merged: 'continue_after_merge' } })!.steps[0]?.id).toBe('continue_after_merge');
   });
 
   it('any state can pin any of its steps; the menu keeps the usual order', () => {
