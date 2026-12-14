@@ -12,6 +12,9 @@ import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { showGitTrouble } from '../lib/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { useMorphButton } from '../lib/morph-button.js';
+import { activityOf } from '@beluga/ui/workspace-models.js';
+import { DotMatrix } from '../components/DotMatrix.js';
+import { holdsToRun, useHoldToConfirm } from '../lib/hold-confirm.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
 import s from './BranchControl.module.css';
 
@@ -94,9 +97,18 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
   const busy = useWsBusy(wsId);
   const [main] = branch.steps;
+  // Its agent is working (a step it was asked for, or anything else): the main button waits for it,
+  // so a second click never starts the same work again. Open PR stays: it only looks.
+  const agentWorking = useApp((st) => activityOf(st.log, `ws:${wsId}`).running);
+  const locked = agentWorking && main !== undefined && main.id !== 'open_pr';
   // A new main step (one just pinned): the button becomes it in one motion (lib/morph-button.ts).
   const button = useRef<HTMLButtonElement>(null);
   useMorphButton(button, main?.id, wsId);
+  // A step that can't be taken back runs only when held (lib/hold-confirm.ts): a quick click does nothing.
+  const held = holdsToRun(main?.id) && !busy && !locked;
+  const hold = useHoldToConfirm(held, () => {
+    if (main) run(main);
+  });
 
   const merge = (how: MergeMethod, mode?: 'auto' | 'admin'): void => {
     setMethod(how);
@@ -204,14 +216,28 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   // A step that can't be undone (Delete Worktree, pinned as the main button) is red, as in its menu.
   const red = branch.tone === 'error' || Boolean(main.danger) || main.id === 'investigate_deploy';
   const variant = main.id === 'merge_pr' || main.id === 'merge' || main.id === 'merge_push' ? 'merge' : 'primary';
+  const words = busy ? (fold === 'all' ? '…' : 'Working…') : hold.nudged ? (fold === 'all' ? 'Hold' : `Hold to ${shortLabel(main)}`) : fold === 'all' ? shortLabel(main) : labelOf(main);
+
+  if (locked) {
+    return (
+      <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
+        <Tip label="Your agent is working here: the next step shows when it’s done · see what it’s doing">
+          <Button ref={button} size="large" aria-label={fold === 'all' ? 'Agent working' : undefined} className={cx(s.main, s.waiting)} data-branch-step={main.id} data-agent-working="" data-tool-ws={wsId} onClick={() => actions.run({ type: 'open_ws', id: wsId })}>
+            <span className={s.swap}>
+              <DotMatrix size={12} />
+              {fold === 'all' ? null : 'Agent working…'}
+            </span>
+          </Button>
+        </Tip>
+      </span>
+    );
+  }
 
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
-      <Tip label={`${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
-        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} onClick={() => run(main)}>
-          <span className={s.swap}>
-            {busy ? (fold === 'all' ? '…' : 'Working…') : fold === 'all' ? shortLabel(main) : labelOf(main)}
-          </span>
+      <Tip label={`${held ? 'Press and hold · ' : ''}${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
+        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
+          <span className={s.swap}>{words}</span>
         </Button>
       </Tip>
       {items.length ? (

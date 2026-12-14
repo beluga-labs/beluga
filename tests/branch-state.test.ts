@@ -41,6 +41,15 @@ describe('branchState', () => {
     expect(b.steps[0]?.claude).toBeUndefined();
   });
 
+  it('Ready to merge with uncommitted changes: Commit leads, so a green Merge never leaves them out', () => {
+    const b = at(ws({ status: { changed: 2, ahead: 1, behind: 0 } }), pr())!;
+    expect([b.kind, b.steps[0]?.id, b.steps[1]?.id]).toEqual(['ready', 'commit', 'merge_pr']);
+    // Pinned Merge too: it leads again once nothing is left out.
+    const pinned = (changed: number) => branchState({ projects: [], gh: true, prs: { w1: pr() }, conflicts: {} }, ws({ status: { changed, ahead: 1, behind: 0 } }), { pins: { ready: 'merge_pr' } })!.steps[0]?.id;
+    expect(pinned(2)).toBe('commit');
+    expect(pinned(0)).toBe('merge_pr');
+  });
+
   it('conflicts lead with Claude resolving them', () => {
     const b = at(ws(), pr({ conflicts: true }))!;
     expect([b.kind, b.tone, b.steps[0]?.id, b.steps[0]?.claude]).toEqual(['conflicts', 'error', 'resolve_pr', true]);

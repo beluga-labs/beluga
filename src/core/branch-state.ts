@@ -263,11 +263,13 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   const original = prOnOriginal(project?.fork, pr);
   const originalName = project?.fork ? `${project.fork.owner}/${project.fork.repo}` : '';
   const unpushed = st?.unpushed ?? 0;
-  // Your pin for this state leads, when its step is here; the menu keeps the usual order. A finished
+  // Your pin for this state leads, when its step is here and safe; the menu keeps the usual order. A finished
   // worktree's pin (Archive, Delete, Continue) waits while something is left: main to push or update
   // leads, and Delete never leads while it would lose changes or commits pushed nowhere.
   const pinFor = (kind: BranchKind, menu: readonly BranchStep[]): BranchStepId | undefined => {
     const pin = opts.pins?.[kind];
+    // A pinned Merge on GitHub would leave uncommitted changes out: Commit leads until they're in.
+    if (pin === 'merge_pr' && changed > 0) return undefined;
     if (!pin || !DONE_STEPS.has(pin)) return pin;
     if (menu.some((s) => s.id === 'push_main' || s.id === 'update_main')) return undefined;
     return pin === 'delete' && (changed > 0 || unpushed > 0) ? undefined : pin;
@@ -438,10 +440,11 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     // green Squash and Merge that turns into Resolve Conflicts a moment later.
     if (pr.mergeState === 'checking') return at('checking', 'Checking', 'wait', `GitHub is checking whether ${n} merges cleanly into ${into}`, [auto, openPr, commit]);
     if (pr.mergeState === 'blocked') return at('blocked', 'Blocked', 'warn', `${into}’s rules don’t let ${n} merge yet`, [auto, admin, openPr, commit]);
+    const mergePr: BranchStep = { id: 'merge_pr', label: 'Squash and Merge', hint: `One commit on ${into}, on GitHub` };
+    // Uncommitted changes aren't in the PR: a green Merge would leave them out, so Commit leads.
     return at('ready', 'Ready to merge', 'ok', `${n} can merge into ${into}${changed ? ` · ${plural(changed, 'uncommitted change')} aren’t in it` : ''}`, [
-      { id: 'merge_pr', label: 'Squash and Merge', hint: `One commit on ${into}, on GitHub` },
+      ...(commit ? [commit, mergePr] : [mergePr]),
       openPr,
-      commit,
       { id: 'review_claude', label: 'Ask Your Agent to Review…', hint: 'Your agent reviews the branch before you merge', claude: true },
     ]);
   }
