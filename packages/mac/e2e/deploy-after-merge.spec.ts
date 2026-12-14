@@ -90,7 +90,7 @@ test('the deploy after a merge: live, deployed, failed with Fix Deploy', async (
   await page.screenshot({ path: path.join(SHOTS, '03-deployed.png') });
   await page.keyboard.press('Escape');
 
-  // Failed: the pill says so, and Fix Deploy leads as the usual blue step (it asks first): red is only for what can't be undone.
+  // Failed: the pill says so, and Fix Deploy leads in red, as GitHub draws a failure (it asks first).
   await showPr(page, 'MERGED', 'fd12cd34ef56ab12cd34ef56ab12cd34ef56ab12');
   await expect(deployPill(page)).toHaveAttribute('data-deploy-phase', 'failed', { timeout: 20_000 });
   await expect(deployPill(page)).toContainText('Deploy failed');
