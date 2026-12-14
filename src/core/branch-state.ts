@@ -323,9 +323,10 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     const ahead = st?.ahead ?? 0;
     const off: BranchStep = { id: 'land_off', label: 'Stay on Its Branch', hint: `From now on its work stays on ${ws.branch} until you open a PR or merge it. What’s on ${into} already stays` };
     const push = pushMainStep(project?.sync, into);
+    // All of it is on main already: Delete loses nothing, so it sits beside Archive, as it does once merged.
     if (!changed && !ahead) {
-      if (push) return at('not_pushed', `${plural(push.count, 'commit')} not pushed`, 'info', `Everything here is on ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet`, [push.step, archive, off]);
-      return at('clean', `On ${into}`, 'ok', `Everything here is on ${into} in the main folder: what your agent does next lands there too`, [archive, off]);
+      if (push) return at('not_pushed', `${plural(push.count, 'commit')} not pushed`, 'info', `Everything here is on ${into} in the main folder, and ${plural(push.count, 'commit')} on ${into} ${push.count === 1 ? 'isn’t' : 'aren’t'} on ${push.upstream} yet`, [push.step, archive, off, remove]);
+      return at('clean', `On ${into}`, 'ok', `Everything here is on ${into} in the main folder: what your agent does next lands there too`, [archive, off, remove]);
     }
     const what = [changed && plural(changed, 'change'), ahead && plural(ahead, 'commit')].filter(Boolean).join(' and ');
     return at('unshipped', `Lands on ${into}`, 'info', `${what} land${changed + ahead === 1 ? 's' : ''} on ${into} in the main folder when your agent finishes`, [
