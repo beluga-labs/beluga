@@ -136,6 +136,11 @@ export interface WorkspaceRecord {
    */
   readonly mergeWhenReady?: MergeWait;
   /**
+   * After its PR merged: archive or delete it once the deploy on merge commit `sha` passes (core/ci/after-deploy.ts).
+   * A failed deploy keeps it, and says so in its chat.
+   */
+  readonly afterDeploy?: AfterDeploy;
+  /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.
    */
@@ -174,6 +179,15 @@ export interface MergeWait {
   readonly deleteBranch?: boolean;
   /** The commit it pushed before waiting (BLG-840): until GitHub's PR has it, what GitHub says is about an older one. */
   readonly head?: string;
+}
+
+/** What to do with a merged worktree once its deploy passes (Archive or Delete ▸ When the Deploy Succeeds). */
+export interface AfterDeploy {
+  readonly then: 'archive' | 'delete';
+  /** The merge commit the deploy runs on. */
+  readonly sha: string;
+  /** When you asked: a deploy that never shows up stops the wait after a while. */
+  readonly since: number;
 }
 
 /** What deleting a worktree would throw away that archiving keeps (BLG-617): commits only its branch has. */

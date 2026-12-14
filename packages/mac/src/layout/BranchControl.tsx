@@ -45,6 +45,10 @@ interface BranchProps {
   fold?: BranchFold;
   /** The deploy after its merge failed: Fix Deploy leads, the branch's steps move to its menu. */
   deployFailed?: boolean;
+  /** The deploy after its merge still runs: Archive and Delete can wait for it (When the Deploy Succeeds). */
+  deployLive?: boolean;
+  /** What it waits to do once the deploy passes (the worktree's afterDeploy). */
+  afterDeploy?: 'archive' | 'delete';
 }
 
 /** After a failed deploy: your agent finds out why (see core/ci/deploy.ts's prompt). */
@@ -88,7 +92,7 @@ export function BranchPill({ wsId, branch, fold = 'none' }: BranchProps) {
  * toolbar it folds: `all` keeps the step's icon and one short word ("PR", "Merge"), the full words
  * moving to its tip. Where the branch stands is the BranchPill beside the worktree's name.
  */
-export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed }: BranchProps) {
+export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed, deployLive, afterDeploy }: BranchProps) {
   const branch = withDeploy(plain, deployFailed);
   const api = useApi();
   const { client } = useBeluga();
@@ -223,11 +227,34 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
         },
       ]
     : [];
+  // While the deploy after its merge runs, Archive and Delete can wait for it: each is a submenu,
+  // Now or When the Deploy Succeeds (core/ci/after-deploy.ts). A failed deploy keeps the worktree.
+  const wait = (then: 'archive' | 'delete' | null): void => void api.ci.afterDeploy(wsId, then).then((r) => (r.ok ? undefined : toast(client, r.message, 'warn')));
+  const afterDeployMenu = (step: BranchStep): ActionItem[] | undefined => {
+    if (step.id !== 'archive' && step.id !== 'delete') return undefined;
+    const then = step.id;
+    const on = afterDeploy === then;
+    if (!deployLive && !on) return undefined;
+    const pin = pinOf(step);
+    return [
+      { label: then === 'archive' ? 'Archive Now' : 'Delete Now…', hint: step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin ? { pin } : {}), onSelect: () => requestAnimationFrame(() => run(step)) },
+      {
+        label: 'When the Deploy Succeeds',
+        hint: `Beluga waits for the deploy, then ${then === 'archive' ? 'archives it' : 'deletes it (work that would be lost makes it archive instead)'}. If the deploy fails, it stays here and its chat says what failed`,
+        icon: 'clock',
+        checked: on,
+        onSelect: () => (on ? undefined : wait(then)),
+      },
+      ...(on ? [{ label: 'Don’t Wait', hint: 'Keeps it here after the deploy', icon: 'x' as const, separate: true, onSelect: () => wait(null) }] : []),
+    ];
+  };
   const items: ActionItem[] = [
     ...methods,
     ...listed.map((step, i) => {
       const pin = pinOf(step);
-      return { label: labelOf(step), hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin ? { pin } : {}), separate: i === 0 && methods.length > 0, onSelect: () => requestAnimationFrame(() => run(step)) };
+      const submenu = afterDeployMenu(step);
+      const label = afterDeploy === step.id ? `${labelOf(step).replace(/…$/, '')} After Deploy` : labelOf(step);
+      return { label, hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin && !submenu ? { pin } : {}), ...(submenu ? { submenu } : {}), separate: i === 0 && methods.length > 0, onSelect: () => (submenu ? undefined : requestAnimationFrame(() => run(step))) };
     }),
     ...whenDone,
   ];

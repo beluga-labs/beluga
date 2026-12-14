@@ -104,7 +104,7 @@ export type LogItem =
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
-  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
+  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly deployed?: DeployedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
   | {
       readonly id: string;
       readonly type: 'agent';
@@ -188,6 +188,39 @@ export interface MergedMark {
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
 export const mergedText = (m: MergedMark): string => `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+
+/**
+ * How the deploy after a worktree's merge ended, said in its chat (core/ci/after-deploy.ts): drawn as
+ * a card on the Mac (what failed, Fix Deploy), its text elsewhere.
+ */
+export interface DeployedMark {
+  readonly number: number;
+  readonly url?: string;
+  readonly into: string;
+  readonly phase: 'deployed' | 'failed' | 'cancelled' | 'missing';
+  /** Something in it deploys; else it's the checks on `into`. */
+  readonly deploys: boolean;
+  /** What failed (counted stages only), by name. */
+  readonly failed?: readonly string[];
+  /** Where to see it: the first failed stage, or the live site once deployed. */
+  readonly link?: string;
+  /** What you asked for once it passed. */
+  readonly then?: 'archive' | 'delete';
+  /** Delete was asked, but it was archived instead: what deleting it would have lost. */
+  readonly kept?: string;
+}
+
+/** A deploy line's words, where it's drawn as plain text (the phone, a log). */
+export function deployedText(m: DeployedMark): string {
+  const what = m.deploys ? 'The deploy' : `The checks on ${m.into}`;
+  const after = `after PR #${m.number}`;
+  const then = m.then === 'delete' ? 'deleted' : 'archived';
+  if (m.phase === 'deployed') return `${what} ${after} passed${m.then ? `, so this worktree is ${then}` : ''}${m.kept ? ` instead of deleted: ${m.kept}` : ''}.`;
+  const kept = m.then ? ` This worktree stays, so it isn’t ${then}.` : '';
+  if (m.phase === 'missing') return `Nothing ran on ${m.into} ${after}, so there was no deploy to wait for.${kept}`;
+  if (m.phase === 'cancelled') return `${what} ${after} was cancelled.${kept}`;
+  return `${what} ${after} failed${m.failed?.length ? `: ${m.failed.join(', ')}` : ''}.${kept}`;
+}
 
 /**
  * An agent's plan, as it was answered (core/questions.ts): kept in the chat so you can read back
@@ -788,7 +821,7 @@ export type Action =
   | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
-  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
+  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
   | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string } }
@@ -1300,7 +1333,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return log === state.log ? state : { ...state, log };
     }
     case 'system': {
-      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
+      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.deployed ? { deployed: action.deployed } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
       // A line said again with its id (a connection line that changes, see Session.wire) takes its old place.
       const at = item.id ? state.log.findIndex((l) => l.id === item.id && l.type === 'system' && l.channel === item.channel) : -1;
       return { ...state, log: at >= 0 ? state.log.map((l, i) => (i === at ? item : l)) : appendLog(state.log, item) };

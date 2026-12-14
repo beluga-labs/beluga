@@ -568,6 +568,7 @@ export const PHONE: Record<Method, Side> = {
   'ci.cancel': 'mac',
   'ci.deploy': 'mac',
   'ci.investigateDeploy': 'mac',
+  'ci.afterDeploy': 'mac',
   // Each chat's category: reading and sorting your own list, as the Mac does.
   'triage.settle': 'phone',
   'triage.unsettle': 'phone',

@@ -30,7 +30,7 @@ import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sess
 import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
-import type { DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
+import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { ArrangeError, type Item, type Layout, MAX_GROUP_NAME, arrangedOrder, groupKey, groupOfKey, isGroupKey, keyOf, move, settle } from './arrange.js';
@@ -1550,6 +1550,12 @@ export class WorkspaceManager {
   setMergeWait(id: string, wait: MergeWait | undefined): void {
     this.require(id);
     this.patchRecord(id, { mergeWhenReady: wait });
+  }
+
+  /** Archive or delete it once its deploy passes (undefined: not anymore). See core/ci/after-deploy.ts. */
+  setAfterDeploy(id: string, wish: AfterDeploy | undefined): void {
+    this.require(id);
+    this.patchRecord(id, { afterDeploy: wish });
   }
 
   /** An old Remind Me Later (before BLG-770): undefined clears it, once it's carried into triage.json. */
