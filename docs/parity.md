@@ -152,7 +152,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `session.setClaudeSharing` | ✓ |
 | `session.rename` | ✓ |
 | `session.zoom` | ✓ |
-| `session.shareFolder` | ✓ |
+| `session.shareFolder` | ✓ · `sync`: Share a Folder's They can › Add, change and remove (a synced folder) |
 | `session.unshareFolder` | ✓ |
 | `session.follow` | ✓ |
 | `session.clearChat` | ✓ |
@@ -236,6 +236,20 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `files.save` | ✓ Edit in a file's header (files open read-only), then Save or ⌘S; asks before overwriting a change made since |
 | `files.formatter` | ✓ whether a file's Format button is on (the project's Prettier), and why not in its tooltip |
 | `files.format` | ✓ Format (the wand) in a file's header: the project's Prettier lays out the text you're editing (Save writes it) |
+| `files.places` | ✓ Files' left column: Places (Desktop, Documents, Downloads, iCloud Drive, home, Applications), the star on the one Files opens at |
+| `files.listLocal` | ✓ Files: any folder of this Mac, with Name, Date Modified and Size, read again every few seconds; ••• › Show Hidden Files |
+| `files.setStartFolder` | ✓ Files' folder ••• › Open Here When Files Starts (Desktop until you pick one) |
+| `files.newFolder` | ✓ Files' New Folder (+) button: made, then named in place |
+| `files.renameLocal` | ✓ a row's right-click › Rename: the name edited in place |
+| `files.trashLocal` | ✓ a row's right-click › Move to Trash, or ⌘⌫ |
+| `files.copyInto` | ✓ Files' Copy Files Here… button, and files dropped from Finder onto the list |
+| `files.putInto` | ✓ a friend's synced folder in Files: Add Files…, or files dropped from Finder onto it |
+| `files.newRemoteFolder` | ✓ a friend's synced folder in Files: New Folder (+) |
+| `files.removeRemote` | ✓ a friend's synced folder in Files: a row's right-click › Move to Trash (to their Trash) |
+| `sync.link` | ✓ a friend's synced folder in Files: Sync to This Mac… (the folder picked, or a folder of its name in it) |
+| `sync.unlink` | ✓ the sync card's ••• › Stop Syncing (the files here stay) |
+| `sync.pause` | ✓ the sync card's ••• › Pause Syncing / Resume Syncing |
+| `sync.now` | ✓ the sync card's Sync Now button |
 | `companion.pair.start` | ✓ the sidebar footer's phone mark › Pair a Phone…: a one-time pairing (QR and code, 10 minutes, one phone) |
 | `companion.pair.approve` | ✓ the Phone popover's “Pair Kayra's Pixel 9?” with the four-picture fingerprint › Pair |
 | `companion.pair.cancel` | ✓ the Phone popover's Cancel while a pairing is open (a waiting phone hears no) |

@@ -26,6 +26,7 @@ import { type TelemetryAction, type TelemetrySlice, initialTelemetry } from './t
 import { type ClaudeCodeAction, type ClaudeCodeSlice, initialClaudeCode, reduceClaudeCode } from './claude-code/model.js';
 import { type GatewayAction, type GatewaySlice, initialGateway, reduceGateway } from './gateway/model.js';
 import { type FriendShareAction, type FriendShareSlice, initialFriendShare, reduceFriendShare } from './friend-share-store.js';
+import { type SyncAction, type SyncSlice, initialSync, reduceSync } from './sync/sync-store.js';
 import { type BoardAction, type BoardSlice, initialBoard, reduceBoard } from './board/model.js';
 import { FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
 import { type PlansAction, type PlansSlice, initialPlans, isPlanHome, reducePlans } from './plans/model.js';
@@ -685,13 +686,15 @@ export interface MyShare {
   readonly allowed?: readonly string[];
   /** Your Claude may edit files there (when friends ask it). */
   readonly writable?: boolean;
+  /** A synced folder: the people who see it may add, change and remove files (BLG-1313). */
+  readonly sync?: boolean;
 }
 
 /**
  * Everything Beluga knows that isn't about a screen: the room, people, projects, conversations,
  * approvals… The core (the daemon) owns it and every client sees the same.
  */
-export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice {
+export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice, SyncSlice {
   readonly room: string;
   readonly projects: readonly Project[];
   /** The first scan of the projects is done: a workspace that isn't in `projects` now is really gone. */
@@ -889,6 +892,7 @@ export type Action =
   | ClaudeCodeAction
   | GatewayAction
   | FriendShareAction
+  | SyncAction
   | BoardAction
   | SentinelAction
   | PlansAction
@@ -1029,6 +1033,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     ...initialClaudeCode,
     ...initialGateway,
     ...initialFriendShare,
+    ...initialSync,
     ...initialBoard,
     ...initialSentinel,
     ...initialPlans,
@@ -1585,6 +1590,10 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const next = { ...state, ...reduceFriendShare(state, action) };
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
+    case 'sync_links':
+    case 'sync_events':
+    case 'sync_peer_seen':
+      return { ...state, ...reduceSync(state, action) };
     case 'fshare_projects':
     case 'fshare_grants':
     case 'fshare_delivery':
