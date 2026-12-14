@@ -247,7 +247,9 @@ describe('deleting a worktree with commits pushed nowhere (BLG-617)', () => {
     expect(del({ changed: 0, ahead: 3, behind: 0 })?.hint).toBe('Remove the folder and its branch for good');
     expect(del({ changed: 0, ahead: 3, behind: 0, unpushed: 2 })?.hint).toBe('2 commits on beluga/merged were never pushed or merged into main: deleting loses them and the conversation. Archive keeps both.');
     expect(del({ changed: 0, ahead: 3, behind: 0, unpushed: 1 })?.hint).toMatch(/^1 commit on beluga\/merged was never pushed .* loses it and/);
-    // Archive is offered beside it, first: the phone's confirm leads with it.
-    expect(branchState(state, at({ changed: 0, ahead: 3, behind: 0, unpushed: 2 }))?.steps[0]?.id).toBe('archive');
+    // New commits since the merge: not done, so Continue After Merge leads; Archive still comes before Delete.
+    const ids = branchState(state, at({ changed: 0, ahead: 3, behind: 0, unpushed: 2 }))!.steps.map((s) => s.id);
+    expect(ids[0]).toBe('continue_after_merge');
+    expect(ids.indexOf('archive')).toBeLessThan(ids.indexOf('delete'));
   });
 });

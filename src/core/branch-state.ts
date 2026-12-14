@@ -123,6 +123,9 @@ export type ShipButton = 'pr' | 'merge' | 'merge_push';
 /** The button after merging setting's choices (a finished worktree). */
 export type DoneButton = 'archive' | 'delete' | 'continue_after_merge';
 
+/** The steps a finished worktree's pin can pick: they wait while work is still left (see branchState). */
+const DONE_STEPS: ReadonlySet<BranchStepId> = new Set<DoneButton>(['archive', 'delete', 'continue_after_merge']);
+
 /** `id` first, when it's there: the rest keep their order. */
 const lead = (steps: readonly BranchStep[], id: BranchStepId | undefined): readonly BranchStep[] => {
   const first = id ? steps.find((s) => s.id === id) : undefined;
@@ -259,8 +262,25 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   // Its PR is on the fork's original (BLG-727): that repository's maintainers merge it.
   const original = prOnOriginal(project?.fork, pr);
   const originalName = project?.fork ? `${project.fork.owner}/${project.fork.repo}` : '';
-  // Your pin for this state leads, when its step is here; the menu keeps the usual order.
-  const ordered = (kind: BranchKind, menu: readonly BranchStep[]) => ({ steps: lead(menu, opts.pins?.[kind]), menu });
+  const unpushed = st?.unpushed ?? 0;
+  // Your pin for this state leads, when its step is here and safe; the menu keeps the usual order. A finished
+  // worktree's pin (Archive, Delete, Continue) waits while something is left: main to push or update
+  // leads, and Delete never leads while it would lose changes or commits pushed nowhere.
+  const pinFor = (kind: BranchKind, menu: readonly BranchStep[]): BranchStepId | undefined => {
+    const pin = opts.pins?.[kind];
+    // A pinned Merge on GitHub would leave uncommitted changes out: Commit leads until they're in.
+    if (pin === 'merge_pr' && changed > 0) return undefined;
+    // Where its work goes is a setting, not a next step: it never becomes the main button.
+    if (pin === 'land_on' || pin === 'land_off') return undefined;
+    if (pin && !DONE_STEPS.has(pin)) return pin;
+    if (menu.some((s) => s.id === 'push_main' || s.id === 'update_main')) return undefined;
+    // New work since the merge (changes, or commits pushed nowhere): it isn't done, so carrying on
+    // leads, never Archive or Delete.
+    const fresh = changed > 0 || unpushed > 0;
+    if (fresh && menu.some((s) => s.id === 'continue_after_merge')) return 'continue_after_merge';
+    return pin === 'delete' && fresh ? undefined : pin;
+  };
+  const ordered = (kind: BranchKind, menu: readonly BranchStep[]) => ({ steps: lead(menu, pinFor(kind, menu)), menu });
   const at = (kind: BranchKind, label: string, tone: BranchTone, detail: string, steps: ReadonlyArray<BranchStep | false | undefined>): BranchState => ({
     kind,
     label,
@@ -276,7 +296,6 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   // Merged is done: putting it away leads; carrying on here (a new PR next) is the other way.
   const archive: BranchStep = { id: 'archive', label: 'Archive Worktree', hint: 'Puts it away. Its branch and chat are kept' };
   // Commits pushed nowhere go with the branch (BLG-617): its hint says so, and the phone's confirm leads with Archive.
-  const unpushed = st?.unpushed ?? 0;
   const remove: BranchStep = {
     id: 'delete',
     label: 'Delete Worktree…',
@@ -428,10 +447,11 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     // green Squash and Merge that turns into Resolve Conflicts a moment later.
     if (pr.mergeState === 'checking') return at('checking', 'Checking', 'wait', `GitHub is checking whether ${n} merges cleanly into ${into}`, [auto, openPr, commit]);
     if (pr.mergeState === 'blocked') return at('blocked', 'Blocked', 'warn', `${into}’s rules don’t let ${n} merge yet`, [auto, admin, openPr, commit]);
+    const mergePr: BranchStep = { id: 'merge_pr', label: 'Squash and Merge', hint: `One commit on ${into}, on GitHub` };
+    // Uncommitted changes aren't in the PR: a green Merge would leave them out, so Commit leads.
     return at('ready', 'Ready to merge', 'ok', `${n} can merge into ${into}${changed ? ` · ${plural(changed, 'uncommitted change')} aren’t in it` : ''}`, [
-      { id: 'merge_pr', label: 'Squash and Merge', hint: `One commit on ${into}, on GitHub` },
+      ...(commit ? [commit, mergePr] : [mergePr]),
       openPr,
-      commit,
       { id: 'review_claude', label: 'Ask Your Agent to Review…', hint: 'Your agent reviews the branch before you merge', claude: true },
     ]);
   }
@@ -456,7 +476,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
         ]
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
-  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `From now on, each time your agent finishes, its work is committed to ${into} on ${THIS_COMPUTER}. No PR. You push later` };
+  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into} on ${THIS_COMPUTER}`, hint: `From now on, each time your agent finishes, its work is committed to ${into} on ${THIS_COMPUTER}. No PR. You push later` };
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
   if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, ...mergePush, landOn]);
