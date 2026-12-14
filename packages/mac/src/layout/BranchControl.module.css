@@ -123,6 +123,7 @@
    background alone, a pressed ▾ fell back to the accent blue: its Mac menu opens on the press, so the
    web view never sees the release and the ▾ stays pressed while (and after) the menu shows. */
 .mainError,
+.mainWarn,
 .mainMerged {
   --control-accent: var(--tone);
   --control-accent-hover: color-mix(in srgb, var(--tone) 88%, black);
@@ -135,9 +136,17 @@
 .mainMerged {
   --tone: var(--merged);
 }
+/* Something broke that your agent can fix: amber, so red stays for what can't be undone. */
+.mainWarn {
+  --tone: var(--warn);
+}
 /* Dark mode's --merged is a light lavender: white words on it are hard to read, so the fill goes deeper. */
 :global(:root[data-theme='dark']) .mainMerged {
   --tone: color-mix(in srgb, var(--merged) 70%, black);
+}
+/* Dark mode's --warn is a light amber too: deeper, so white words stay readable. */
+:global(:root[data-theme='dark']) .mainWarn {
+  --tone: color-mix(in srgb, var(--warn) 68%, black);
 }
 /* The main step's words: one line, so the button's width is theirs (lib/morph-button.ts moves it). */
 .swap {

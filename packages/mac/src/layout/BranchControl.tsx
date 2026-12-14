@@ -25,7 +25,7 @@ export type BranchFold = 'none' | 'pill' | 'all';
 
 const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', merge_push: 'up', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
 
-const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Stay', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', investigate_deploy: 'Investigate', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
+const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Stay', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', investigate_deploy: 'Fix Deploy', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
 
 /**
  * A step in a word or two, for the folded toolbar: the icon alone didn't say enough ("PR" alone didn't
@@ -43,14 +43,14 @@ interface BranchProps {
   wsId: string;
   branch: BranchState;
   fold?: BranchFold;
-  /** The deploy after its merge failed: Investigate Deploy leads, the branch's steps move to its menu. */
+  /** The deploy after its merge failed: Fix Deploy leads, the branch's steps move to its menu. */
   deployFailed?: boolean;
 }
 
 /** After a failed deploy: your agent finds out why (see core/ci/deploy.ts's prompt). */
-const INVESTIGATE: BranchStep = { id: 'investigate_deploy', label: 'Investigate Deploy…', hint: 'The deploy after this merge failed: your agent reads the failed logs, finds the cause and fixes it with a new pull request', claude: true };
+const INVESTIGATE: BranchStep = { id: 'investigate_deploy', label: 'Fix Deploy…', hint: 'The deploy after this merge failed: your agent reads the failed logs, finds the cause and fixes it with a new pull request (or says which setting to change)', claude: true };
 
-/** The branch with Investigate Deploy leading, when the deploy failed. */
+/** The branch with Fix Deploy leading, when the deploy failed. */
 export const withDeploy = (branch: BranchState, failed: boolean | undefined): BranchState => (failed ? { ...branch, steps: [INVESTIGATE, ...branch.steps], menu: [INVESTIGATE, ...branch.menu] } : branch);
 
 /**
@@ -196,7 +196,7 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
     void api.session.setPrefs({ branchPins: next });
   };
   const pinOf = (step: BranchStep): ActionItem['pin'] => {
-    // Investigate Deploy leads only while a deploy failed: nothing to pin.
+    // Fix Deploy leads only while a deploy failed: nothing to pin.
     if (branch.menu.length < 2 || step.id === 'investigate_deploy' || main?.id === 'investigate_deploy') return undefined;
     const on = step.id === main?.id;
     return { on, label: 'Make this the main button', onLabel: pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button', onPin: () => (on ? (pinned ? pinAll(undefined) : undefined) : pinAll(step.id)) };
@@ -233,8 +233,11 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   ];
   if (!main) return null;
   const hidePill = pillHidden(branch, fold);
-  // A step that can't be undone (Delete Worktree, pinned as the main button) is red, as in its menu.
-  const red = branch.tone === 'error' || Boolean(main.danger) || main.id === 'investigate_deploy';
+  // One colour, one meaning, for people who click without reading. Red is only a step that can't be
+  // undone (Delete Worktree, Merge Now skipping checks), as in its menu. Something broke that your agent
+  // can fix (Resolve Conflicts, Fix Checks, Fix Deploy) is amber: it needs you, but it's safe to press.
+  const red = Boolean(main.danger);
+  const amber = !red && (branch.tone === 'error' || main.id === 'investigate_deploy');
   const variant = main.id === 'merge_pr' || main.id === 'merge' || main.id === 'merge_push' ? 'merge' : 'primary';
   const words = busy ? (fold === 'all' ? '…' : 'Working…') : hold.nudged ? (fold === 'all' ? 'Hold' : `Hold to ${shortLabel(main)}`) : fold === 'all' ? shortLabel(main) : labelOf(main);
 
@@ -256,13 +259,13 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
       <Tip label={`${held ? 'Press and hold · ' : ''}${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
-        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
+        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, amber && s.mainWarn, !red && !amber && branch.tone === 'merged' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
           <span className={s.swap}>{words}</span>
         </Button>
       </Tip>
       {items.length ? (
         <ActionsDropdown items={items} align="end">
-          <Button size="large" variant={variant} className={cx(s.more, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
+          <Button size="large" variant={variant} className={cx(s.more, red && s.mainError, amber && s.mainWarn, !red && !amber && branch.tone === 'merged' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
             <Icon name="chevronDown" size={11} />
           </Button>
         </ActionsDropdown>
