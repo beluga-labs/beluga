@@ -35,6 +35,7 @@ import { AgentSteps, StepsFold, StepsToggle } from './steps/AgentSteps.js';
 import { McpApps } from './mcp-app/McpApps.js';
 import { useDisclosure } from './steps/step-memory.js';
 import { useFlightLanding } from './flight.js';
+import { useWriteIn } from './write-in.js';
 import { useSteerAbsorb } from './steer-absorb.js';
 import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
@@ -199,6 +200,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   const row = useRef<HTMLDivElement>(null);
   const own = mine && !item.byAgent;
   useFlightLanding(row, item.channel, 'chat', item.text, own);
+  // Sent by a button (no flight from the box): written in instead of popping up (see write-in.ts).
+  useWriteIn(row, item.id, item.ts, own && !steer);
   // Read by the agent while it waited at the bottom: it glides up to where it was read (BLG-1262).
   useSteerAbsorb(row, Boolean(steer), read);
   // Your own message in one of your conversations can be edited (BLG-385): rewound to, or forked from.
@@ -230,7 +233,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                     </Tip>
                   </span>
                 ) : null}
-                <div className={s.bubble} title={time(item.ts)}>
+                <div className={s.bubble} title={time(item.ts)} data-bubble="">
                   <Folding>
                     <Markdown text={text} paths localImages mentions={mentions} tasks typed />
                   </Folding>
