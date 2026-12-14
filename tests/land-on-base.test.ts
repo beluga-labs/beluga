@@ -194,7 +194,7 @@ describe('where it stands', () => {
   it('everything landed: On main, and archive or stay on its branch', () => {
     const b = at(ws({ landOnBase: true }));
     expect([b.label, b.tone]).toEqual(['On main', 'ok']);
-    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);
+    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
   });
 
   describe('main with commits origin doesn’t have', () => {
@@ -207,7 +207,7 @@ describe('where it stands', () => {
     it('everything landed: Push main to origin leads, with how many', () => {
       const b = pushing(ws({ landOnBase: true }), sync());
       expect([b.label, b.tone]).toEqual(['3 commits not pushed', 'info']);
-      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off']);
+      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off', 'delete']);
       expect(b.steps[0]?.label).toBe('Push main to origin');
       expect(b.detail).toContain('aren’t on origin/main yet');
     });
