@@ -556,7 +556,7 @@ export class Workbench {
       return;
     }
     const project = this.manager.list.find((p) => p.id === ws.projectId);
-    const titleRule = this.titleRuleOf(ws);
+    const titleRule = namingFor(this.deps.store.getState().prefs, project).prTitle?.value;
     const prompt = buildPrPrompt({ branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', projectPrompt: project?.scripts?.prPrompt, extra, ...(titleRule ? { titleRule } : {}) });
     if (!this.deps.store.getState().prs[ws.id]) this.prAsked.add(ws.id);
     if (!opts.auto) this.deps.controller.open(ws.id);
@@ -567,18 +567,12 @@ export class Workbench {
     this.deps.toast(opts.auto ? `${ws.name} is ready for review: ${this.agent()} is opening a draft pull request…` : `${this.agent()} is preparing the pull request…`);
   }
 
-  /** The pull request title rule in force for a worktree (its project's, else Settings'; BLG-1033). */
-  private titleRuleOf(ws: { readonly projectId: string }): string | undefined {
-    return namingFor(this.deps.store.getState().prefs, this.manager.list.find((p) => p.id === ws.projectId)).prTitle?.value;
-  }
-
   /**
    * Create PR, straight away and without Claude: commits anything left (as the branch's name),
    * pushes, and opens a pull request titled from the commits (`gh pr create`).
-   * A project with a pull request title rule (BLG-1291) gets its agent instead: a title from the
-   * commits or the branch can't follow a rule written in words. `instant` keeps it without Claude.
+   * Never the agent, even with a title rule: Create PR with Your Agent is the way that follows it (BLG-1297).
    */
-  async quickPr(id: string, opts: { readonly draft?: boolean; readonly https?: boolean; readonly original?: boolean; readonly own?: boolean; readonly instant?: boolean } = {}): Promise<GitHubOutcome> {
+  async quickPr(id: string, opts: { readonly draft?: boolean; readonly https?: boolean; readonly original?: boolean; readonly own?: boolean } = {}): Promise<GitHubOutcome> {
     const fail = (message: string): { ok: false; message: string } => {
       this.deps.toast(message, 'error');
       return { ok: false, message };
@@ -591,10 +585,6 @@ export class Workbench {
       const state = this.deps.hasGh ? ((await this.deps.hasGh()) ? 'ok' : 'logged_out') : await ghState();
       if (state !== 'ok') return this.troubleOr(ws, new Error(state === 'missing' ? 'The GitHub CLI (gh) isn’t installed' : 'The GitHub CLI isn’t logged in: gh auth login'), 'GitHub didn’t open the pull request');
       this.deps.store.dispatch({ type: 'gh', ok: true });
-    }
-    if (!opts.instant && !opts.original && !opts.own && !this.onCnb(ws) && this.titleRuleOf(ws)) {
-      this.createPr(id, opts.draft ? 'Open it as a draft (gh pr create --draft).' : '');
-      return { ok: true, message: `${this.agent()} is opening the pull request, titled by the project’s rule` };
     }
     // Create PR on the original (BLG-727): into the repository the project's origin was forked from.
     const fork = opts.original ? this.manager.list.find((p) => p.id === ws.projectId)?.fork : undefined;
