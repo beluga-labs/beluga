@@ -8,6 +8,7 @@ import { Button, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { updateWords } from '@beluga/shared/update-words.js';
+import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
 import { showGitTrouble } from '../lib/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
@@ -202,14 +203,33 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   };
   // Squash, merge commit or rebase: picking one merges that way (and is remembered).
   const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(m.method) })) : [];
+  // Where its work goes when the agent finishes is a setting, not a step: its own submenu, with the
+  // choice checked, never a row that reads like "send it to main now".
+  const landSteps = branch.menu.filter((x) => x.id === 'land_on' || x.id === 'land_off');
+  const landing = landSteps.some((x) => x.id === 'land_off');
   // With the ways to merge listed (Squash, merge commit, rebase), they stand for the main step.
-  const listed = methods.length ? branch.menu.filter((x) => x.id !== main?.id) : branch.menu;
+  const listed = (methods.length ? branch.menu.filter((x) => x.id !== main?.id) : branch.menu).filter((x) => !landSteps.includes(x));
+  const whenDone: ActionItem[] = landSteps.length
+    ? [
+        {
+          label: 'When Your Agent Finishes',
+          icon: 'branch',
+          separate: true,
+          onSelect: () => undefined,
+          submenu: [
+            { label: 'Stay on Its Branch', hint: `Nothing reaches ${branch.into} until you open a PR or merge it`, checked: !landing, onSelect: () => (landing ? requestAnimationFrame(() => run(landSteps[0]!)) : undefined) },
+            { label: `Straight to ${branch.into} on ${THIS_COMPUTER}`, hint: `Each time it finishes, its work is committed to ${branch.into} in your main folder. Nothing is pushed`, checked: landing, onSelect: () => (landing ? undefined : requestAnimationFrame(() => run(landSteps[0]!))) },
+          ],
+        },
+      ]
+    : [];
   const items: ActionItem[] = [
     ...methods,
     ...listed.map((step, i) => {
       const pin = pinOf(step);
       return { label: labelOf(step), hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin ? { pin } : {}), separate: i === 0 && methods.length > 0, onSelect: () => requestAnimationFrame(() => run(step)) };
     }),
+    ...whenDone,
   ];
   if (!main) return null;
   const hidePill = pillHidden(branch, fold);

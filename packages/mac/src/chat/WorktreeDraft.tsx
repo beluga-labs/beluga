@@ -1,3 +1,4 @@
+import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import type { Effort } from '@beluga/shared/settings-schema.js';
 import { useEffect, useState } from 'react';
@@ -51,7 +52,7 @@ export const WHEN_DONE = 'When done';
 export function thenOptions(into: string): Array<SelectOption<Then>> {
   return [
     { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `Nothing reaches ${into} until you open a PR or merge it from the branch button` },
-    { value: 'land', label: `Straight to ${into}`, icon: 'merge', description: `It still works in its own worktree. Each time it finishes, Beluga commits its work to ${into} in your main folder. No PR. You push when you’re ready` },
+    { value: 'land', label: `Straight to ${into} on ${THIS_COMPUTER}`, icon: 'merge', description: `It still works in its own worktree. Each time it finishes, Beluga commits its work to ${into} in your main folder. No PR. You push when you’re ready` },
   ];
 }
 

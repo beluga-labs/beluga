@@ -159,9 +159,12 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     const w = ws({ base: 'origin/main', status: { changed: 2, ahead: 0, behind: 0 } });
     const merged = (status: Workspace['status']) =>
       branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, { ...w, status }, { pins: { merged: 'delete' } })!.steps[0]?.id;
-    expect(merged({ changed: 2, ahead: 0, behind: 0 })).toBe('archive');
-    expect(merged({ changed: 0, ahead: 1, behind: 0, unpushed: 1 })).toBe('archive');
+    // New work since the merge: it isn't done, so Continue After Merge leads, not Archive or Delete.
+    expect(merged({ changed: 2, ahead: 0, behind: 0 })).toBe('continue_after_merge');
+    expect(merged({ changed: 0, ahead: 1, behind: 0, unpushed: 1 })).toBe('continue_after_merge');
     expect(merged({ changed: 0, ahead: 0, behind: 0 })).toBe('delete');
+    // No pin: the same.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, w)!.steps[0]?.id).toBe('continue_after_merge');
     // Another pin is kept: Continue After Merge carries the changes on.
     expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, w, { pins: { merged: 'continue_after_merge' } })!.steps[0]?.id).toBe('continue_after_merge');
   });

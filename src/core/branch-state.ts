@@ -270,9 +270,15 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     const pin = opts.pins?.[kind];
     // A pinned Merge on GitHub would leave uncommitted changes out: Commit leads until they're in.
     if (pin === 'merge_pr' && changed > 0) return undefined;
-    if (!pin || !DONE_STEPS.has(pin)) return pin;
+    // Where its work goes is a setting, not a next step: it never becomes the main button.
+    if (pin === 'land_on' || pin === 'land_off') return undefined;
+    if (pin && !DONE_STEPS.has(pin)) return pin;
     if (menu.some((s) => s.id === 'push_main' || s.id === 'update_main')) return undefined;
-    return pin === 'delete' && (changed > 0 || unpushed > 0) ? undefined : pin;
+    // New work since the merge (changes, or commits pushed nowhere): it isn't done, so carrying on
+    // leads, never Archive or Delete.
+    const fresh = changed > 0 || unpushed > 0;
+    if (fresh && menu.some((s) => s.id === 'continue_after_merge')) return 'continue_after_merge';
+    return pin === 'delete' && fresh ? undefined : pin;
   };
   const ordered = (kind: BranchKind, menu: readonly BranchStep[]) => ({ steps: lead(menu, pinFor(kind, menu)), menu });
   const at = (kind: BranchKind, label: string, tone: BranchTone, detail: string, steps: ReadonlyArray<BranchStep | false | undefined>): BranchState => ({
@@ -470,7 +476,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
         ]
       : [];
   // The small-change path (core/land-on-base.ts), last in the menu: on from now, and what's here lands at once.
-  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into}`, hint: `From now on, each time your agent finishes, its work is committed to ${into} on ${THIS_COMPUTER}. No PR. You push later` };
+  const landOn: BranchStep | false = !planned && { id: 'land_on', label: `Straight to ${into} on ${THIS_COMPUTER}`, hint: `From now on, each time your agent finishes, its work is committed to ${into} on ${THIS_COMPUTER}. No PR. You push later` };
   if (pr?.state === 'CLOSED' && !changed && !ahead) return at('closed', 'PR closed', 'muted', `PR #${pr.number} was closed without merging`, planned ? [] : [archive, remove]);
   // Work in progress, not a problem: a quiet grey pill, never a warning (Kayra: a small thing stays small).
   if (changed) return at('uncommitted', plural(changed, 'change'), 'muted', `${plural(changed, 'uncommitted change')}${ahead ? ` and ${plural(ahead, 'commit')}` : ''} not in ${into} yet`, github ? [ship, ...prWays, commit, landOn] : [commit, ship, ...mergePush, landOn]);
