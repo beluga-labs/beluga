@@ -30,6 +30,7 @@ import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
 import { BtwDesk } from './btw.js';
 import { SCRATCH_DIR, ensureScratch } from '../workspaces/scratch.js';
+import { fixImagePaths } from './answer-images.js';
 import { withSentFiles } from './sent-files.js';
 import { pastesNamedIn } from './attachments.js';
 import { sentFolder } from '../shared/scratch-dir.js';
@@ -399,6 +400,8 @@ export class AgentHost {
   private readonly seenRequests: string[] = [];
   /** Requests your app made from another computer, driving this one (BLG-803): their runs are told so. */
   private readonly remoteRequests = new Set<string>();
+  /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
+  private readonly runFolders = new Map<string, string>();
   /** Requests already given to Claude under their own id (a retry gets a fresh one: ids are unique in its transcript). */
   private readonly promptIds = new Set<string>();
   /** Tool approvals waiting → the conversation whose run asked for them. */
@@ -1070,6 +1073,10 @@ export class AgentHost {
     const asked = `${requester}:${requestId}`;
     const via = this.requestVia.get(asked) ?? this.viaOf(requester);
     if (final) this.requestVia.delete(asked);
+    // A picture named by a slightly wrong path (a folder mistyped): pointed at the file in its run's folder.
+    const folder = this.runFolders.get(requestId);
+    if (final) this.runFolders.delete(requestId);
+    if (event === 'done' && folder) text = fixImagePaths(text, [folder, path.join(folder, SCRATCH_DIR)]).text;
     // Pictures it shows by their path here: the others reading it get a copy they can fetch.
     if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
     const agent = named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
@@ -1710,6 +1717,7 @@ export class AgentHost {
     /** What this run kept running on purpose (see keepsRunning), noted in the conversation when it ends. */
     const kept = new Set<string>();
     this.currentChannel = body.channel;
+    if (place) this.runFolders.set(body.requestId, place.cwd);
     this.emitAgent(body.requestId, from, 'started', '', body.channel);
     try {
       // A workspace (not a main folder, where nothing may change) gets its scratch folder.
