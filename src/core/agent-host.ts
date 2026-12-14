@@ -285,6 +285,11 @@ interface Lane {
   chain?: RunChain;
   /** The request the open run answers now: its own, or a later message's with a turn of its own in it. */
   turn?: { id: string };
+  /**
+   * Later messages with a turn of their own in the open run, started and not answered yet: how
+   * each card ends. When the run ends first (Stop, a crash), they end with it (see runAgent).
+   */
+  openTurns?: Map<string, (reason: string) => void>;
   /** The slot wait its first message's card shows now ("requestId running/limit"), so it's said once (see pump). */
   slotNoted?: string;
   /** Where what you send the current run goes (see withSentFiles): your own run with a scratch folder only. */
@@ -320,6 +325,8 @@ export const TERMINAL_DRIVING = 'The terminal is driving this conversation: type
 const STOPPED_FOR_YOU = 'Your agent didn’t stop when asked, so its run was stopped for your message';
 /** Said when an agent that can't read a message mid-turn (OpenCode) had its turn stopped to read yours. */
 const STOPPED_TO_READ = 'Stopped to read your message';
+/** A later message's turn still open when its run ended with an answer: it gets no answer of its own. */
+export const RUN_ENDED_FIRST = 'The agent’s run ended before it answered this message';
 
 
 /**
@@ -1342,7 +1349,11 @@ export class AgentHost {
     // message goes into the turn it's on, read at its next step, like a steer (urgent: see rush).
     const steer = lane.steer;
     if (steer?.status && !steer.status().between) return !body.urgent && this.steerIn(lane, { from, body }, steer);
-    const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
+    const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => {
+      if (event === 'done' || event === 'error') openTurns?.delete(body.requestId);
+      this.emitAgent(body.requestId, from, event, text, body.channel);
+    };
+    const openTurns = lane.openTurns;
     const sent = lane.followUps({
       prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
@@ -1368,6 +1379,7 @@ export class AgentHost {
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
       }
       if (lane.turn) lane.turn.id = body.requestId;
+      openTurns?.set(body.requestId, (reason) => emit('error', reason));
       emit('started');
     }
     return sent;
@@ -1383,7 +1395,11 @@ export class AgentHost {
     const { from, body } = item;
     const emit = (event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
     let read = false;
-    const settled = (): void => void lane.steered?.delete(body.requestId);
+    const openTurns = lane.openTurns;
+    const settled = (): void => {
+      lane.steered?.delete(body.requestId);
+      openTurns?.delete(body.requestId);
+    };
     return {
       prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
@@ -1401,6 +1417,10 @@ export class AgentHost {
         read = true;
         settled();
         if (lane.turn) lane.turn.id = body.requestId;
+        openTurns?.set(body.requestId, (reason) => {
+          settled();
+          emit('error', reason);
+        });
         emit('started');
       },
       // Read: the message's card says so (it was "sent, not read yet" till now: see steerIn).
@@ -1673,6 +1693,10 @@ export class AgentHost {
     lane.chain = chain;
     const turn = { id: body.requestId };
     lane.turn = turn;
+    const openTurns = new Map<string, (reason: string) => void>();
+    lane.openTurns = openTurns;
+    /** Why the run ended, when it didn't answer: a later message's turn still open in it ends the same way. */
+    let endedWith: string | undefined;
     const external = this.agentOf(from, body);
     lane.runAgent = external;
     const requesterName = this.requesterOf(from, body);
@@ -1914,9 +1938,15 @@ export class AgentHost {
       const failure = decodeFailure(reason);
       if (failure && failure.kind !== 'stopped' && lane.waiting.some((w) => !w.compact)) lane.held = true;
       this.emitAgent(body.requestId, from, 'error', reason, body.channel);
+      endedWith = reason;
     } finally {
       ended = true;
       this.remoteRequests.delete(body.requestId);
+      // A later message's turn the run started and never answered (Stop during it, a crash): its card ends with the run, not "working" for ever.
+      const left = [...openTurns.values()];
+      openTurns.clear();
+      for (const end of left) end(endedWith ?? RUN_ENDED_FIRST);
+      if (lane.openTurns === openTurns) lane.openTurns = undefined;
       if (lane.current === controller) {
         lane.current = undefined;
         lane.runAgent = undefined;
