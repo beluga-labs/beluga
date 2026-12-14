@@ -235,9 +235,9 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   const hidePill = pillHidden(branch, fold);
   // One colour, one meaning, for people who click without reading. Red is only a step that can't be
   // undone (Delete Worktree, Merge Now skipping checks), as in its menu. Something broke that your agent
-  // can fix (Resolve Conflicts, Fix Checks, Fix Deploy) is amber: it needs you, but it's safe to press.
+  // can fix (Resolve Conflicts, Fix Checks, Fix Deploy) is the usual blue next step: safe to press, and
+  // the red pill beside the name already says what broke.
   const red = Boolean(main.danger);
-  const amber = !red && (branch.tone === 'error' || main.id === 'investigate_deploy');
   const variant = main.id === 'merge_pr' || main.id === 'merge' || main.id === 'merge_push' ? 'merge' : 'primary';
   const words = busy ? (fold === 'all' ? '…' : 'Working…') : hold.nudged ? (fold === 'all' ? 'Hold' : `Hold to ${shortLabel(main)}`) : fold === 'all' ? shortLabel(main) : labelOf(main);
 
@@ -259,13 +259,13 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
       <Tip label={`${held ? 'Press and hold · ' : ''}${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
-        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, amber && s.mainWarn, !red && !amber && branch.tone === 'merged' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
+        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && main.id !== 'investigate_deploy' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
           <span className={s.swap}>{words}</span>
         </Button>
       </Tip>
       {items.length ? (
         <ActionsDropdown items={items} align="end">
-          <Button size="large" variant={variant} className={cx(s.more, red && s.mainError, amber && s.mainWarn, !red && !amber && branch.tone === 'merged' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
+          <Button size="large" variant={variant} className={cx(s.more, red && s.mainError, !red && branch.tone === 'merged' && main.id !== 'investigate_deploy' && s.mainMerged)} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
             <Icon name="chevronDown" size={11} />
           </Button>
         </ActionsDropdown>
