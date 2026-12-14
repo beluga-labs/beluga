@@ -32,3 +32,39 @@ export function shouldWriteIn(input: { id: string; ts: number; now: number; clai
   const age = input.now - input.ts;
   return age >= -1000 && age < FRESH_MS;
 }
+
+/** One line of the words that write in, in the bubble's own coordinates (px from its top left). */
+export interface WrittenLine {
+  /** Right edge of the line's first word, and its bottom. */
+  readonly firstRight: number;
+  readonly bottom: number;
+  /** When the line's last word has started (ms). */
+  readonly lastAt: number;
+}
+
+/** A step of the bubble's shape: how much is cut off its right and bottom, at `offset` (0..1). */
+export interface ShapeStep {
+  readonly offset: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * The bubble grows with its words: as wide as the first word at first, out to its full width along
+ * the first line, then a line taller each time a line is written. `pad`: its padding on the right
+ * and bottom. Ends whole.
+ */
+export function bubbleGrowth(size: { width: number; height: number }, pad: { right: number; bottom: number }, lines: readonly WrittenLine[], totalMs: number): ShapeStep[] {
+  const first = lines[0];
+  if (!first || totalMs <= 0) return [{ offset: 0, right: 0, bottom: 0 }, { offset: 1, right: 0, bottom: 0 }];
+  const cut = (n: number): number => Math.max(0, Math.round(n));
+  const at = (ms: number, after: number): number => Math.min(1, Math.max(after, (ms + WORD_MS / 2) / totalMs));
+  const steps: ShapeStep[] = [{ offset: 0, right: cut(size.width - first.firstRight - pad.right), bottom: cut(size.height - first.bottom - pad.bottom) }];
+  for (const line of lines) {
+    const prev = steps[steps.length - 1]!;
+    steps.push({ offset: at(line.lastAt, prev.offset), right: 0, bottom: cut(size.height - line.bottom - pad.bottom) });
+  }
+  const last = steps[steps.length - 1]!;
+  if (last.offset < 1 || last.bottom > 0) steps.push({ offset: 1, right: 0, bottom: 0 });
+  return steps;
+}

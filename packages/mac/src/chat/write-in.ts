@@ -2,13 +2,14 @@ import { useLayoutEffect } from 'react';
 import w from './write-in.module.css';
 import { reducedMotion } from '../lib/reduced-motion.js';
 import { flownIn } from './flight.js';
-import { BLUR_MAX_WORDS, MAX_MS, shouldWriteIn, stepMs, WORD_MS, writeInMs } from './write-in-model.js';
+import { BLUR_MAX_WORDS, bubbleGrowth, MAX_MS, shouldWriteIn, stepMs, WORD_MS, writeInMs, type WrittenLine } from './write-in-model.js';
 
 /**
  * A message a button sent for you (a suggestion, a quick action, "Ask Claude"), written in
- * instead of popping up: its bubble settles in and its words come one after another, from the
- * first to the last, as if written quickly. Nothing moves the layout: the row has its full size
- * from the first frame. A message you typed flies from the box instead (flight.ts); this is for
+ * instead of popping up: its words come one after another, from the first to the last, as if
+ * written quickly, and the bubble grows with them (as wide as the first word, out along the first
+ * line, then a line taller at a time). Nothing moves the layout: the row has its full size from
+ * the first frame, and the bubble's growing shape is a clip. A message you typed flies from the box instead (flight.ts); this is for
  * the ones no flight claimed.
  *
  * The words are drawn by a copy of the bubble laid over it (words in CSS ::before, so the page
@@ -60,11 +61,31 @@ function copyOf(bubble: HTMLElement): { copy: HTMLElement; words: HTMLElement[] 
   return { copy, words };
 }
 
-/** Whether a word shows inside `area` (the chat's visible part). */
-const inView = (word: HTMLElement, area: DOMRect): boolean => {
-  const r = word.getBoundingClientRect();
-  return r.bottom > area.top && r.top < area.bottom;
-};
+/** The seen words' lines, in the bubble's coordinates, with when each line's last word starts. */
+function linesOf(seen: ReadonlyArray<{ rect: DOMRect; at: number }>, box: DOMRect): WrittenLine[] {
+  const lines: WrittenLine[] = [];
+  let top = -Infinity;
+  for (const { rect, at } of seen) {
+    const last = lines[lines.length - 1];
+    if (!last || rect.top > top + rect.height / 2) {
+      top = rect.top;
+      lines.push({ firstRight: rect.right - box.left, bottom: rect.bottom - box.top, lastAt: at });
+    } else lines[lines.length - 1] = { ...last, bottom: Math.max(last.bottom, rect.bottom - box.top), lastAt: at };
+  }
+  return lines;
+}
+
+/** The bubble's shape grows with its words (a clip: its room in the chat never changes). */
+function grow(bubble: HTMLElement, lines: readonly WrittenLine[], totalMs: number): Animation | undefined {
+  const box = bubble.getBoundingClientRect();
+  const css = getComputedStyle(bubble);
+  const round = css.borderRadius && css.borderRadius !== '0px' ? ` round ${css.borderRadius}` : '';
+  const steps = bubbleGrowth(box, { right: parseFloat(css.paddingRight) || 0, bottom: parseFloat(css.paddingBottom) || 0 }, lines, totalMs);
+  return bubble.animate?.(
+    steps.map((st) => ({ offset: st.offset, clipPath: `inset(0px ${st.right}px ${st.bottom}px 0px${round})` })),
+    { duration: totalMs, easing: 'linear' },
+  );
+}
 
 function writeIn(row: HTMLElement): void {
   const bubble = row.querySelector<HTMLElement>('[data-bubble]');
@@ -78,22 +99,29 @@ function writeIn(row: HTMLElement): void {
   row.classList.add(WRITING);
   bubble.appendChild(copy);
   let over = false;
+  let growth: Animation | undefined;
   const finish = (): void => {
     if (over) return;
     over = true;
+    growth?.cancel();
     copy.remove();
-    row.classList.remove(WRITING);
+    row.classList.remove(WRITING, GO);
   };
   // Two frames later the list has placed the row and scrolled to it (see flight.ts's land): then
   // only the words you can see write in, from the first of them (a long prompt shows its end).
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (over) return;
     const area = (row.closest<HTMLElement>('[data-flight-layer]') ?? document.documentElement).getBoundingClientRect();
-    const seen = words.filter((word) => inView(word, area));
-    for (const word of words) if (!seen.includes(word)) word.classList.add(STILL);
-    const step = stepMs(seen.length);
-    seen.forEach((word, i) => word.style.setProperty('--delay', `${Math.round(i * step)}ms`));
+    const rects = words.map((word) => ({ word, rect: word.getBoundingClientRect() }));
+    const inView = rects.filter(({ rect }) => rect.bottom > area.top && rect.top < area.bottom);
+    for (const { word } of rects) if (!inView.some((v) => v.word === word)) word.classList.add(STILL);
+    const step = stepMs(inView.length);
+    const seen = inView.map(({ word, rect }, i) => ({ word, rect, at: Math.round(i * step) }));
+    for (const { word, at } of seen) word.style.setProperty('--delay', `${at}ms`);
     if (seen.length > BLUR_MAX_WORDS) copy.classList.add(PLAIN);
+    const total = writeInMs(seen.length);
+    growth = grow(bubble, linesOf(seen, bubble.getBoundingClientRect()), total);
+    row.classList.add(GO);
     copy.classList.add(GO);
     setTimeout(finish, writeInMs(seen.length) + 60);
   }));
