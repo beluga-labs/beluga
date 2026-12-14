@@ -2086,12 +2086,14 @@ export class WorkspaceController {
       const push = Boolean(opts.push && upstream);
       const remote = push ? ` Pushing it to ${upstream}…` : upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       this.deps.toast(`Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
-      // A line across its chat: what's above it is in the main folder now.
-      this.ensureLoaded(id);
-      const mark = { into: 'the main folder' };
-      this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
       this.emit({ kind: 'merged', id });
-      if (push) await this.mainSync.push(ws.projectId);
+      const pushed = push ? await this.mainSync.push(ws.projectId) : undefined;
+      // A line across its chat: where what's above it is now. On the remote once the push went
+      // (or had nothing left to send); otherwise only in the main folder, not pushed.
+      const went = pushed?.kind === 'pushed' || pushed?.kind === 'nothing' ? pushed.upstream : undefined;
+      this.ensureLoaded(id);
+      const mark = { into: went ?? 'the main folder' };
+      this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
       return result;
     }
     if (result.reason === 'wrong_branch') {
