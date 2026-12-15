@@ -522,6 +522,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.icon` | ✓ project icons in the sidebar |
 | `projects.iconAt` | ✓ icons of suggested folders |
 | `projects.setIcon` | ✓ right-click a project › Change Icon… |
+| `account.status` | – Settings › Account and the signed-out screen come with BLG-1346; `beluga account list` (BLG-1348) |
+| `account.save` | – Settings › Account › Save My Account… (BLG-1346); `beluga account save` (BLG-1348) |
+| `account.signOut` | – Settings › Account › ••• › Sign Out… (BLG-1346); `beluga account sign-out` (BLG-1348) |
+| `account.signIn` | – the signed-out screen and first run (BLG-1346); `beluga account sign-in` (BLG-1348) |
+| `account.switch` | – Settings › Account › Switch (BLG-1346); `beluga account switch` (BLG-1348) |
+| `account.forget` | – Settings › Account › ••• › Forget This Account… (BLG-1346) |
 | `network.setEnabled` | ✓ the Friends card’s Turn On, Settings › People & access › Talk with friends directly (starts and stops live) |
 | `network.status` | ✓ the network is on (the Friends card, Settings › People & access) |
 | `network.friends.list` | ✓ sidebar Friends, the one people list (presence dots, notes, unread, relayed link; a friend in your room also shows their agent on and Following there) |

@@ -322,6 +322,12 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- network
   'network.status': 'drive',
   'network.setEnabled': 'drive',
+  'account.status': 'refuse',
+  'account.save': 'refuse',
+  'account.signOut': 'refuse',
+  'account.signIn': 'refuse',
+  'account.switch': 'refuse',
+  'account.forget': 'refuse',
   'network.friends.list': 'drive',
   'network.friends.invite': 'drive',
   'network.friends.accept': 'drive',

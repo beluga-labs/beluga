@@ -304,6 +304,12 @@ export const PHONE: Record<Method, Side> = {
   // ---- the Beluga network: reading and writing your chats, yes; managing friends and groups, no
   'network.status': 'phone',
   'network.setEnabled': 'mac',
+  'account.status': 'mac',
+  'account.save': 'mac',
+  'account.signOut': 'mac',
+  'account.signIn': 'mac',
+  'account.switch': 'mac',
+  'account.forget': 'mac',
   'network.friends.list': 'phone',
   'network.friends.invite': 'mac',
   'network.friends.accept': 'mac',

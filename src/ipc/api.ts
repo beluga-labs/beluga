@@ -15,6 +15,7 @@ import { MAX_RANGE } from '../shared/text-range.js';
 import { CarryPicks } from '../shared/fork-carry.js';
 import { type ArgsRuntime, MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH, agentArgsProblem } from '../shared/agent-args.js';
 import { NETWORK_API } from './network-api.js';
+import { ACCOUNT_API } from './account-api.js';
 import { STRIPE_API } from './stripe-api.js';
 import { REVENUECAT_API } from './revenuecat-api.js';
 import { TRIAGE_API } from './triage-api.js';
@@ -641,6 +642,9 @@ export const API = {
 
   // ---- the Beluga network: friends, direct messages, groups, your status (network-api.ts)
   ...NETWORK_API,
+
+  // ---- your account on this device: save, sign out, sign in, switch (account-api.ts)
+  ...ACCOUNT_API,
 
   // ---- earnings from Stripe, per project (stripe-api.ts)
   ...STRIPE_API,

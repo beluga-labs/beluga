@@ -265,7 +265,7 @@ function normalPassphrase(passphrase: string | undefined): string | undefined {
 /** The contents' bytes: the meta's length (u32 BE), the meta as JSON, then each file's bytes in order. */
 export function packBody(contents: AccountContents): Buffer {
   checkFiles(contents.files.map((f) => ({ path: f.path, size: f.data.byteLength })));
-  const meta = { savedAt: contents.savedAt, settings: checked(CarriedSettings, contents.settings), ...(contents.roster ? { roster: checked(DeviceRoster, contents.roster) } : {}), files: contents.files.map((f) => ({ path: f.path, size: f.data.byteLength })) };
+  const meta = { savedAt: contents.savedAt, settings: validSettings(contents.settings), ...(contents.roster ? { roster: checked(DeviceRoster, contents.roster) } : {}), files: contents.files.map((f) => ({ path: f.path, size: f.data.byteLength })) };
   const metaBytes = Buffer.from(JSON.stringify(meta), 'utf8');
   if (metaBytes.length > MAX_META_BYTES) throw new AccountFileError('too-big');
   return Buffer.concat([u32(metaBytes.length), metaBytes, ...contents.files.map((f) => Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength))]);
@@ -335,6 +335,12 @@ function identityIn(files: readonly AccountFileEntry[], problem: AccountFileProb
   } catch {
     throw new AccountFileError(problem, 'identity.json is not a key');
   }
+}
+
+/** The carried settings that hold, each exactly as given: one that doesn't (an old or broken value) is left out, not the whole save. */
+function validSettings(settings: CarriedSettings): CarriedSettings {
+  const shape = CarriedSettings.shape as Record<string, z.ZodTypeAny>;
+  return Object.fromEntries(Object.entries(settings).filter(([k, v]) => shape[k] !== undefined && v !== undefined && shape[k].safeParse(v).success)) as CarriedSettings;
 }
 
 /** `value` itself when the schema accepts it (defaults left out), so it is saved exactly as given. */

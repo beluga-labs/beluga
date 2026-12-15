@@ -24,6 +24,8 @@ const Remembered = z.object({
   /** A file under accounts/avatars/, when the account had a picture. */
   avatar: z.string().max(100).optional(),
   lastUsed: z.number(),
+  /** When an account file of it was last saved (Sign Out asks to save one first when never). */
+  saved: z.number().optional(),
 });
 export type RememberedAccount = z.infer<typeof Remembered>;
 const List = z.object({ v: z.literal(1), active: z.string().nullable(), accounts: z.array(Remembered).max(100) });
@@ -70,7 +72,7 @@ export function rememberAccount(home: string, info: AccountInfo, now = Date.now(
     mkdirSync(avatarsDir(home), { recursive: true, mode: 0o700 });
     writeFileSync(path.join(avatarsDir(home), avatar), info.avatar.data, { mode: 0o600 });
   }
-  const entry: RememberedAccount = { peerId: info.peerId, name: info.name, ...(avatar ? { avatar } : {}), lastUsed: now };
+  const entry: RememberedAccount = { peerId: info.peerId, name: info.name, ...(avatar ? { avatar } : {}), lastUsed: now, ...(old?.saved ? { saved: old.saved } : {}) };
   const next: AccountList = { ...list, accounts: [entry, ...list.accounts.filter((a) => a.peerId !== info.peerId)] };
   saveList(home, next);
   return next;
@@ -78,6 +80,12 @@ export function rememberAccount(home: string, info: AccountInfo, now = Date.now(
 
 export function setActiveAccount(home: string, peerId: string | null): void {
   saveList(home, { ...listAccounts(home), active: peerId === null ? null : checkPeerId(peerId) });
+}
+
+/** Note that an account file of `peerId` was just saved. */
+export function markSaved(home: string, peerId: string, now = Date.now()): void {
+  const list = listAccounts(home);
+  saveList(home, { ...list, accounts: list.accounts.map((a) => (a.peerId === peerId ? { ...a, saved: now } : a)) });
 }
 
 /** Whether `peerId` has a parked copy here to sign back in with. */
@@ -188,6 +196,42 @@ function finishRestore(home: string, peerId: string, crash: Crash): void {
   const known = list.accounts.find((a) => a.peerId === peerId);
   saveList(home, { ...list, active: peerId, accounts: known ? [{ ...known, lastUsed: Date.now() }, ...list.accounts.filter((a) => a !== known)] : list.accounts });
   rmSync(journalFile(home), { force: true });
+}
+
+export interface ImportedAccount {
+  readonly info: AccountInfo;
+  /** Relative to ~/.beluga with `/`: identity.json and the network's files. */
+  readonly files: ReadonlyArray<{ path: string; data: Uint8Array }>;
+  /** Extra account files made from what the account file carried (device-set.json). */
+  readonly extra?: ReadonlyArray<{ path: string; data: Uint8Array }>;
+  readonly carried: Record<string, unknown>;
+}
+
+/**
+ * Keep an account that came in a file as a parked account here, ready to restore (written aside,
+ * then renamed in, so it is there whole or not at all). Refused when this account is kept here already.
+ */
+export function importParked(home: string, account: ImportedAccount): void {
+  recoverAccountMove(home);
+  const { peerId } = account.info;
+  if (isParked(home, peerId)) throw new Error('This account is kept on this device already.');
+  const staging = parkStaging(home);
+  rmSync(staging, { recursive: true, force: true });
+  secureMkdir(staging);
+  const all = [...account.files, ...(account.extra ?? [])];
+  for (const f of all) {
+    const top = f.path.split('/')[0] ?? '';
+    if (!ACCOUNT_ENTRIES.includes(f.path) && !ACCOUNT_ENTRIES.includes(top)) throw new Error(`"${f.path}" is not part of an account.`);
+    const to = entryPath(staging, f.path);
+    secureMkdir(path.dirname(to));
+    writeFileSync(to, f.data, { mode: 0o600 });
+  }
+  writeJson(path.join(staging, CARRIED_FILE), pick(account.carried, CARRIED_SETTINGS));
+  const entries = ACCOUNT_ENTRIES.filter((rel) => exists(entryPath(staging, rel)));
+  writeJson(path.join(staging, MANIFEST_FILE), { v: 1, peerId, entries, files: hashes(staging, entries) } satisfies Manifest);
+  rmSync(parkedDir(home, peerId), { recursive: true, force: true });
+  renameSync(staging, parkedDir(home, peerId));
+  rememberAccount(home, account.info);
 }
 
 /**
