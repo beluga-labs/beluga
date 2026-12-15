@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import type { AppState } from '@beluga/core/store.js';
 import { newShares } from '@beluga/core/store.js';
 import { overviewNews } from '@beluga/ui/workspace-models.js';
@@ -7,35 +7,81 @@ import { Badge, Dot, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { macTabs } from '../lib/go.js';
+import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { sameDeep } from '../lib/stable.js';
-import { isSentinelView } from '../sentinel/sentinel-model.js';
 import { useWorkPlace } from '../work/WorkNav.js';
-import { type PlaceMark, sentinelPlace } from './places-model.js';
+import { type PlaceMark, type SidebarMode, modeOfView, sentinelPlace } from './places-model.js';
+import { Row } from './sidebar-parts.js';
 import s from './PlacesBar.module.css';
 
 /**
- * The places of the sidebar, in its bottom card: Overview, Work (tasks, GitHub's issues and plans,
- * BLG-197), Sentinel and Files (folders friends and the room share, BLG-205). The lists above are for
- * conversations alone. What has news says so on its icon, in its hint and in its name for a screen reader.
+ * The places of the sidebar, in its bottom card: Chats, Work (plans and boards, BLG-197), Sentinel and
+ * Files (BLG-205). A tile picks what the sidebar lists (its mode, kept across restarts) and opens the
+ * place's page. What has news says so on its icon, in its hint and in its name for a screen reader.
  */
 export function PlacesBar() {
   const actions = useActions();
   const work = useWorkPlace();
+  const mode = useSidebarMode();
   const { overview, files, sentinel } = useApp(placesNow, sameDeep);
+  const pick = (next: SidebarMode, open: () => void) => () => {
+    setPrefs({ sidebarMode: next });
+    open();
+  };
   const go = (kind: 'overview' | 'sentinel' | 'files') => () => actions.run({ type: 'view', view: { kind } });
+  // Out of Chats, the Overview's row is out of sight: its count shows on the Chats tile.
+  const news = mode === 'chats' ? 0 : overview.count;
   return (
     <div className={s.bar} role="group" aria-label="Places">
-      <Place icon="grid" label={overview.label} hint={overview.hint} selected={overview.selected} said={overview.count ? `${overview.count} new` : undefined} onClick={go('overview')}>
-        <Badge count={overview.count} urgent={overview.urgent} />
+      <Place icon="chat" label="Chats" hint="Chats, worktrees and channels" selected={mode === 'chats'} said={news ? `${news} new` : undefined} onClick={pick('chats', go('overview'))}>
+        <Badge count={news} urgent={overview.urgent} />
       </Place>
-      {work ? <Place icon="task" label="Work" hint={work.hint} selected={work.selected} onClick={work.open} /> : null}
-      <Place icon="sentinel" label="Sentinel" hint={sentinel.tip} selected={sentinel.selected} said={sentinel.mark && MARK_WORDS[sentinel.mark]} mark={sentinel.mark} onClick={go('sentinel')}>
+      {work ? <Place icon="task" label="Work" hint={work.hint} selected={mode === 'work'} onClick={pick('work', work.open)} /> : null}
+      <Place icon="sentinel" label="Sentinel" hint={sentinel.tip} selected={mode === 'sentinel'} said={sentinel.mark && MARK_WORDS[sentinel.mark]} mark={sentinel.mark} onClick={pick('sentinel', go('sentinel'))}>
         {sentinel.mark ? <Mark mark={sentinel.mark} /> : null}
       </Place>
-      <Place icon="folder" label="Files" hint={files.hint} selected={files.selected} said={files.count ? `${files.count} new` : undefined} onClick={go('files')}>
+      <Place icon="folder" label="Files" hint={files.hint} selected={mode === 'files'} said={files.count ? `${files.count} new` : undefined} onClick={pick('files', go('files'))}>
         <Badge count={files.count} />
       </Place>
     </div>
+  );
+}
+
+/**
+ * The sidebar's mode: the tile you picked, or the one whose page is open (a plan opened from ⌘K puts
+ * Work in the sidebar). Work off (no tasks, no plans): Chats.
+ */
+export function useSidebarMode(): SidebarMode {
+  const picked = usePrefs().sidebarMode;
+  const workOn = useApp((st) => st.board.enabled || st.plans.enabled);
+  return picked === 'work' && !workOn ? 'chats' : picked;
+}
+
+/** Puts the mode of the page you open in the sidebar (places-model.ts, modeOfView). */
+export function useModeFollowsPage(): void {
+  const view = useApp((st) => st.view);
+  useEffect(() => {
+    const now = getPrefs().sidebarMode;
+    const next = modeOfView(view, now);
+    if (next !== now) setPrefs({ sidebarMode: next });
+  }, [view]);
+}
+
+/** The Overview, as a row under Channels in Chats mode: its name and its count of news. */
+export function OverviewRow() {
+  const actions = useActions();
+  const { overview } = useApp(placesNow, sameDeep);
+  return (
+    <Row
+      icon={<Icon name="grid" size={14} />}
+      label={overview.label}
+      detail={overview.hint}
+      selected={overview.selected}
+      aria-label={overview.count ? `${overview.label}, ${overview.count} new` : overview.label}
+      aria-current={overview.selected ? 'page' : undefined}
+      onClick={() => actions.run({ type: 'view', view: { kind: 'overview' } })}
+      trailing={<Badge count={overview.count} urgent={overview.urgent} />}
+    />
   );
 }
 
@@ -50,8 +96,8 @@ function placesNow(state: AppState) {
   const inOverview = state.view.kind === 'overview';
   return {
     overview: { label: overview?.label ?? 'Overview', hint: overview?.hint ?? 'Overview', selected: inOverview, count: inOverview ? 0 : news.count, urgent: news.urgent },
-    files: { hint: files?.hint ?? 'Your files and shared folders', selected: state.view.kind === 'files', count: newShares(state) },
-    sentinel: { ...sentinelPlace(state), selected: isSentinelView(state.view.kind) },
+    files: { hint: files?.hint ?? 'Your files and shared folders', count: newShares(state) },
+    sentinel: sentinelPlace(state),
   };
 }
 

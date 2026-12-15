@@ -44,12 +44,15 @@ describe('the Sentinel place says what the rows under it said', () => {
 
 describe('the sidebar shows what the picked tile is for', () => {
   it('follows a place’s pages, and stays put for a chat or the Overview', () => {
-    expect(modeOfView({ kind: 'plan', id: 'p' })).toBe('work');
-    expect(modeOfView({ kind: 'tasks', projectId: 'p1' })).toBe('work');
-    expect(modeOfView({ kind: 'sentinel_run', runId: 'r' })).toBe('sentinel');
-    expect(modeOfView({ kind: 'files' })).toBe('files');
-    expect(modeOfView({ kind: 'workspace', id: 'w' })).toBeUndefined();
-    expect(modeOfView({ kind: 'overview' })).toBeUndefined();
+    expect(modeOfView({ kind: 'tasks', projectId: 'p1' }, 'chats')).toBe('work');
+    expect(modeOfView({ kind: 'sentinel_run', runId: 'r' }, 'work')).toBe('sentinel');
+    expect(modeOfView({ kind: 'files' }, 'chats')).toBe('files');
+    expect(modeOfView({ kind: 'workspace', id: 'w' }, 'sentinel')).toBe('sentinel');
+    expect(modeOfView({ kind: 'overview' }, 'files')).toBe('files');
+  });
+  it('keeps Chats for a plan opened from its row there', () => {
+    expect(modeOfView({ kind: 'plan', id: 'p' }, 'chats')).toBe('chats');
+    expect(modeOfView({ kind: 'plan', id: 'p' }, 'sentinel')).toBe('work');
   });
   it('reads a saved mode back, and falls back to Chats for anything else', () => {
     expect(sidebarModeOf('sentinel')).toBe('sentinel');
