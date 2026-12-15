@@ -1829,7 +1829,11 @@ export type MachinePair = z.infer<typeof MachinePair>;
 export const parseMachinePair = (raw: string): MachinePair | undefined => parse(MachinePair, raw);
 
 /** What devices of yours tell each other to stay one set (BLG-774; carried by the links of BLG-775). */
-export const DeviceSetSync = z.object({ t: z.literal('devset'), roster: DeviceRoster.optional(), forgotten: z.array(Forget).max(MAX_FORGOTTEN) });
+/** Where a peer of yours is dialed (BLG-1335): its companion address and relays, so the device it syncs with can list it, and its device key (said when it introduces itself). */
+export const DeviceReach = z.object({ address: hex64, relays: z.array(RelayUrl).max(4).default([]), device: hex64.optional() });
+export type DeviceReach = z.infer<typeof DeviceReach>;
+/** `reach` (additive, BLG-1335): said by a peer; an older install drops it, and one this side can't read is left out. */
+export const DeviceSetSync = z.object({ t: z.literal('devset'), roster: DeviceRoster.optional(), forgotten: z.array(Forget).max(MAX_FORGOTTEN), reach: DeviceReach.optional().catch(undefined) });
 export type DeviceSetSync = z.infer<typeof DeviceSetSync>;
 
 /**

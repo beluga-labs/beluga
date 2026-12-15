@@ -23,7 +23,8 @@ export const TAKEOVER_MS = 10 * 60_000;
 export const RENEW_MS = 60_000;
 const READ_MS = 8_000;
 
-export const Lease = z.object({ v: z.literal(1), holder: z.string().regex(/^[0-9a-f]{16}$/), name: z.string().min(1).max(64), at: z.number().int().min(0) });
+/** `address` (additive, BLG-1335): where the holder is dialed, so an install that has only your identity finds it. */
+export const Lease = z.object({ v: z.literal(1), holder: z.string().regex(/^[0-9a-f]{16}$/), name: z.string().min(1).max(64), at: z.number().int().min(0), address: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined) });
 export type Lease = z.infer<typeof Lease> & { readonly seq: number };
 
 /** Where the lease is kept: the DHT, or memory in tests. */
@@ -83,7 +84,7 @@ export interface LeaseOptions {
   readonly host: LeaseHost;
   readonly board: LeaseBoard;
   /** This install, as the lease names it. */
-  readonly self: () => { id: string; name: string };
+  readonly self: () => { id: string; name: string; address?: string };
   /** When your Always On last answered this install over the link (ms), if it has since it started. */
   readonly heard: (id: string) => number | undefined;
   /** Whether it answers right now (asked when standing in). */
@@ -176,9 +177,10 @@ export class LeaseKeeper {
     await this.renew(identity, self);
   }
 
-  private async renew(identity: Identity, self: { id: string; name: string }): Promise<void> {
+  private async renew(identity: Identity, self: { id: string; name: string; address?: string }): Promise<void> {
     this.seq += 1;
-    await this.opts.board.write(identity, { v: 1, holder: self.id, name: self.name.slice(0, 64), at: this.now() }, this.seq).catch((err: unknown) => this.opts.log?.(`lease: couldn't renew: ${err instanceof Error ? err.message : String(err)}`));
+    const address = self.address && /^[0-9a-f]{64}$/.test(self.address) ? { address: self.address } : {};
+    await this.opts.board.write(identity, { v: 1, holder: self.id, name: self.name.slice(0, 64), at: this.now(), ...address }, this.seq).catch((err: unknown) => this.opts.log?.(`lease: couldn't renew: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   private fresh(lease: Lease): boolean {

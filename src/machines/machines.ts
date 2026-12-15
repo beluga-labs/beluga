@@ -6,7 +6,7 @@ import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
 import { type OpenRelay, dialMac } from '../companion/dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
-import type { DeviceCert, PhoneComputer } from '../companion/protocol.js';
+import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
 import type { RelayRoute } from '../companion/relay.js';
 import type { Identity } from '../net/crypto.js';
 import { type MessageSocket, fromStream } from '../net/transport.js';
@@ -29,6 +29,7 @@ import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
 import type { SettingsSync, SettingsSyncView } from './sync.js';
 import type { RunOnDevice } from './run-on.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
+import { introKeyPair, standbyIdentity } from './identity-load.js';
 
 /**
  * Your devices in the daemon (BLG-774): this install's device key, your device set, the computers
@@ -236,6 +237,7 @@ export class Machines {
     this.offs.push(
       this.opts.devices.onChange(() => this.phonesChanged()),
       this.set.onChange(() => {
+        this.followCerts();
         this.changed();
         this.syncAll();
       }),
@@ -269,9 +271,12 @@ export class Machines {
 
   // ---- what the companion host asks (its firewall, its node)
 
-  /** A device of yours that may come in on the companion address: an app or a peer (to drive or to sync), or a computer (to sync). */
+  /**
+   * A device of yours that may come in on the companion address: an app or a peer (to drive or to
+   * sync), a computer (to sync), or a new device of yours introducing itself (BLG-1335).
+   */
   admit(linkHex: string): DeviceCert | undefined {
-    return this.set.admit(linkHex, ['app', 'peer', 'computer']);
+    return this.set.admit(linkHex, ['app', 'peer', 'computer']) ?? this.introCert(linkHex);
   }
 
   /**
@@ -348,6 +353,10 @@ export class Machines {
     socket.once('close', () => clearTimeout(timer));
     socket.once('message', async (text) => {
       const frame = parseSync(text);
+      if (this.intros.has(cert)) {
+        clearTimeout(timer);
+        return this.introduced(socket, frame);
+      }
       if (!frame && isAlwaysOnHello(text)) {
         clearTimeout(timer);
         if (!this.opts.alwaysOn) return socket.close(4001, 'No Always On here');
@@ -368,6 +377,7 @@ export class Machines {
       this.merged(this.set.merge(frame));
       // It may have been forgotten by what it just said (or before): it hears so and goes.
       if (!this.admit(cert.link)) return socket.close(4010, 'This device was forgotten');
+      this.learn(cert, frame.reach);
       this.takeSettings(cert, frame);
       // An app of yours asking what this computer has free hears it too (BLG-778).
       const wantsInfo = frame.want?.includes('info') && roleOf(cert) === 'app' && this.opts.info;
@@ -381,7 +391,7 @@ export class Machines {
       if (!socket.isOpen) return;
       // Your app showing the network this computer runs as your Always On (BLG-796).
       const net = frame.want?.includes('net') && roleOf(cert) === 'app' ? this.opts.alwaysOn?.net() : undefined;
-      const answer: MachineSync = { ...this.set.syncFrame(), ...this.settingsFor(cert), ...(fresh ? { info: fresh } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
+      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...(fresh ? { info: fresh } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
       socket.send(JSON.stringify(answer));
       socket.close(1000);
     });
@@ -437,13 +447,13 @@ export class Machines {
     return Boolean(self && roleOf(self) === 'app' && this.set.holds(self) && self.owner === this.set.owner().peerId);
   }
 
-  /** A fresh end-to-end link to a device of yours (direct, LAN or relay, whichever opens first). */
-  async openLink(r: MachineRecord): Promise<MessageSocket> {
+  /** A fresh end-to-end link to a device of yours (direct, LAN or relay, whichever opens first); `keyPair`: another than this install's link key. */
+  async openLink(r: MachineRecord, keyPair: KeyPair = this.keys.link as KeyPair): Promise<MessageSocket> {
     const node = this.opts.refuseDirect ? undefined : await this.opts.node();
     const dialed = await dialMac({
       ...(node ? { node } : {}),
       target: Buffer.from(r.address, 'hex'),
-      keyPair: this.keys.link,
+      keyPair,
       relays: r.relays,
       openRelay: this.opts.openRelay ?? nodeOpenRelay,
       timeoutMs: SYNC_TIMEOUT_MS,
@@ -776,10 +786,12 @@ export class Machines {
 
   /** Dial one device of yours, swap device sets, merge its answer; `info`: ask a computer what it has free too. */
   async syncWith(r: MachineRecord, info = false): Promise<boolean> {
-    const socket = await this.openLink(r);
+    // It doesn't know this install yet: the first sync introduces it, with your identity's key.
+    const intro = r.introduce ? this.intro() : undefined;
+    const socket = await this.openLink(r, intro?.pair);
     // Your Always On also says how your network is, for this app to show (BLG-796).
     const net = info && this.opts.alwaysOn?.at() === deviceId(r.cert);
-    const ask: MachineSync = { ...this.set.syncFrame(), ...this.settingsFor(r.cert), ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
+    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(r.cert), ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
     const sent = Date.now();
     const answer = await exchange(socket, JSON.stringify(ask));
     if (!answer) return false;
@@ -789,8 +801,89 @@ export class Machines {
     this.keepLook(deviceId(r.cert), answer.info);
     this.book.update(deviceId(r.cert), { lastSeen: Date.now() });
     this.merged(this.set.merge(answer));
+    if (r.introduce && this.book.get(deviceId(r.cert))) this.book.update(deviceId(r.cert), { introduce: undefined });
+    this.learn(r.cert, answer.reach);
     if (this.set.holds(r.cert)) this.takeSettings(r.cert, answer);
     return true;
+  }
+
+  // ---- peers finding each other (BLG-1335)
+
+  /** What a peer says of where it's dialed, on every sync (a computer or a plain app says nothing). */
+  private reachFrame(): { reach?: DeviceReach } {
+    if (!this.set.isPeer) return {};
+    let address: string;
+    try {
+      address = this.opts.address();
+    } catch {
+      return {};
+    }
+    const relay = this.opts.relayUrl();
+    return { reach: { address, relays: relay ? [relay] : [], device: this.set.self()!.device } };
+  }
+
+  /** Links that came in on the introduction key (their stand-in certificates). */
+  private readonly intros = new WeakSet<DeviceCert>();
+  private introKeys?: { readonly peerId: string; readonly pair: KeyPair; readonly hex: string; readonly cert: DeviceCert };
+
+  /** Your identity's introduction key, while this install has your identity (held, or its standby copy). */
+  private intro(): { readonly pair: KeyPair; readonly hex: string; readonly cert: DeviceCert } | undefined {
+    const owner = this.set.owner();
+    const you = this.set.holdsIdentity ? this.opts.identity : standbyIdentity(this.opts.dir, owner.peerId);
+    if (!you) return undefined;
+    if (this.introKeys?.peerId !== you.peerId) {
+      const pair = introKeyPair(you) as KeyPair;
+      const h = pair.publicKey.toString('hex');
+      // What accept() is handed for such a link: nobody's certificate, only a marker.
+      const cert: DeviceCert = { v: 1, owner: owner.peerId, ownerKey: owner.key, device: h, link: h, box: h, name: 'A new device of yours', platform: 'macos', role: 'app', issuedAt: 0, sig: '' };
+      this.intros.add(cert);
+      this.introKeys = { peerId: you.peerId, pair, hex: h, cert };
+    }
+    return this.introKeys;
+  }
+
+  private introCert(linkHex: string): DeviceCert | undefined {
+    const intro = this.intro();
+    return intro && intro.hex === linkHex ? intro.cert : undefined;
+  }
+
+  /**
+   * A new device of yours introduced itself: the set it signed (your identity's), and which device it
+   * is and where it's dialed. It's kept and answered; from now on it dials with its own key.
+   */
+  private introduced(socket: MessageSocket, frame: MachineSync | undefined): void {
+    const device = frame?.reach?.device;
+    if (!frame || !device) return socket.close(4001, 'Expected the device set');
+    this.merged(this.set.merge(frame));
+    const them = this.set.devices().find((c) => c.device === device && kindOf(c) === 'peer');
+    if (!them) return socket.close(4010, 'That device isn’t one of yours');
+    this.learn(them, frame.reach);
+    this.book.update(deviceId(them), { lastSeen: Date.now() });
+    socket.send(JSON.stringify({ ...this.set.syncFrame(), ...this.reachFrame() } satisfies MachineSync));
+    socket.close(1000);
+  }
+
+  /** A peer of yours said where it's dialed: it's kept (or its address brought up to date), so it's listed and driven. */
+  private learn(from: DeviceCert, reach: DeviceReach | undefined): void {
+    if (!reach) return;
+    const cert = this.set.devices().find((c) => c.device === from.device);
+    if (!cert || kindOf(cert) !== 'peer' || cert.device === this.set.self()?.device) return;
+    const id = deviceId(cert);
+    const known = this.book.get(id);
+    if (!known) {
+      this.book.add({ cert, address: reach.address, relays: reach.relays, name: cert.name, pairedAt: Date.now(), lastSeen: Date.now() });
+      this.opts.log?.(`machines: ${cert.name} is a device of yours with the app; listed`);
+      return;
+    }
+    if (known.address !== reach.address || known.relays.join() !== reach.relays.join()) this.book.update(id, { address: reach.address, relays: reach.relays });
+  }
+
+  /** A device was signed again (an app became a peer): the book keeps its newest certificate. */
+  private followCerts(): void {
+    for (const r of this.book.all()) {
+      const cert = this.set.devices().find((c) => c.device === r.cert.device && c.issuedAt > r.cert.issuedAt);
+      if (cert) this.book.add({ ...r, cert });
+    }
   }
 
   // ---- your settings on every device (BLG-805)
