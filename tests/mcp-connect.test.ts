@@ -383,3 +383,73 @@ describe('McpConnect: one kept session per server for app calls (BLG-391)', () =
     expect(c.closed()).toBe(1);
   });
 });
+
+/** BLG-1322: listing your servers opened Claude Code each time (2–3 s); screens asked again and again. */
+describe('McpConnect list cache', () => {
+  const connected = [http('figma', 'connected')];
+  const setup = (statuses: McpServerStatus[][] = [connected]) => {
+    const h = home();
+    const f = fake(statuses);
+    let now = 1_000;
+    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home, listTtlMs: 60_000, now: () => now });
+    return { h, f, mcp, tick: (ms: number) => void (now += ms) };
+  };
+
+  it('reuses a list for a minute, and shares one call while it is on its way', async () => {
+    const { f, mcp, tick } = setup();
+    const [a, b] = [mcp.list(['/room']), mcp.list(['/room'])];
+    expect(b).toBe(a);
+    expect(await a).toEqual([{ name: 'figma', label: 'figma', from: 'user', status: 'connected', canSignIn: false }]);
+    tick(59_000);
+    await mcp.list(['/room']);
+    expect(f.opened).toHaveLength(1);
+    tick(2_000);
+    await mcp.list(['/room']);
+    expect(f.opened).toHaveLength(2);
+  });
+
+  it('lists anew at once when your servers’ settings change, or for other folders', async () => {
+    const { h, f, mcp } = setup();
+    await mcp.list(['/room']);
+    await mcp.list(['/room', h.project]);
+    expect(f.opened).toHaveLength(2);
+    writeFileSync(path.join(h.home, '.claude.json'), JSON.stringify({ mcpServers: { figma: { type: 'http', url: 'https://f2' } } }));
+    await mcp.list(['/room']);
+    expect(f.opened).toHaveLength(3);
+    await mcp.list(['/room']);
+    expect(f.opened).toHaveLength(3);
+  });
+
+  it('lists anew after a sign-in, or when told to forget', async () => {
+    const h = home();
+    const f = fake([[http('figma', 'connected')]]);
+    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
+    await mcp.list(['/room']);
+    expect(await mcp.signIn(['/room'], 'figma')).toEqual({ connected: true });
+    await mcp.list(['/room']);
+    expect(f.opened.filter((o) => o.cwd === '/room')).toHaveLength(3);
+    mcp.forgetLists();
+    await mcp.list(['/room']);
+    expect(f.opened).toHaveLength(4);
+  });
+
+  it('keeps no list that failed or still had a server starting', async () => {
+    const { f, mcp } = setup([[http('figma', 'pending')]]);
+    expect((await mcp.list(['/room']))[0]?.status).toBe('pending');
+    await mcp.list(['/room']);
+    expect(f.opened).toHaveLength(2);
+
+    const h = home();
+    let fail = true;
+    const opened: string[] = [];
+    const flaky: OpenMcpSession = (cwd) => {
+      opened.push(cwd);
+      return { mcpServerStatus: async () => (fail ? Promise.reject(new Error('gone')) : connected), close: () => undefined };
+    };
+    const again = new McpConnect(flaky, { ...quick, env: {}, home: h.home });
+    await expect(again.list(['/room'])).rejects.toThrow('gone');
+    fail = false;
+    expect(await again.list(['/room'])).toHaveLength(1);
+    expect(opened).toHaveLength(2);
+  });
+});

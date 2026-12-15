@@ -537,7 +537,7 @@ export class WorkspaceController {
         for (const w of worktrees) {
           try {
             const changes = await this.deps.manager.envChangesAsync(w.id, await filesOf(w));
-            const added = this.deps.manager.applyNewEnvKeys(w.id, changes).flatMap((f) => f.keys);
+            const added = (await this.deps.manager.applyNewEnvKeys(w.id, changes)).flatMap((f) => f.keys);
             if (added.length) this.deps.toast(`${w.name} added ${added.join(', ')}: put in the main folder’s .env too, so the next worktree has ${added.length === 1 ? 'it' : 'them'}`, 'success');
           } catch {
             // gone meanwhile
@@ -584,12 +584,12 @@ export class WorkspaceController {
    * Save a worktree's env changes in Beluga (the project's own variables), so every worktree and
    * run gets them; the main folder's file is left as it is, and this worktree isn't asked again.
    */
-  saveEnvInBeluga(id: string): void {
+  async saveEnvInBeluga(id: string): Promise<void> {
     const ws = this.deps.manager.find(id);
     if (!ws || !this.deps.env) return;
     try {
-      const n = this.deps.env.merge(ws.projectId, this.deps.manager.envValues(id));
-      this.deps.manager.keepEnvHere(id);
+      const n = this.deps.env.merge(ws.projectId, await this.deps.manager.envValues(id));
+      await this.deps.manager.keepEnvHere(id);
       this.deps.toast(n ? `Saved ${n} variable${n === 1 ? '' : 's'} in Beluga: every worktree of this project gets ${n === 1 ? 'it' : 'them'}` : 'Nothing to save: those files aren’t KEY=value', n ? 'success' : 'info');
     } catch (err) {
       this.deps.toast(`Couldn't save them: ${errorText(err)}`, 'error');
@@ -598,9 +598,9 @@ export class WorkspaceController {
   }
 
   /** Keep a worktree's env changes there only (not asked again until they change). */
-  keepEnvHere(id: string): void {
+  async keepEnvHere(id: string): Promise<void> {
     try {
-      this.deps.manager.keepEnvHere(id);
+      await this.deps.manager.keepEnvHere(id);
     } catch (err) {
       this.deps.toast(`Couldn't keep them: ${errorText(err)}`, 'error');
     }
@@ -1797,10 +1797,10 @@ export class WorkspaceController {
   }
 
   /** Look for env changes before archiving/deleting, so the confirm dialog can offer to keep them. */
-  prepareRemoval(id: string): void {
-    let changes: ReturnType<WorkspaceManager['envChanges']> = [];
+  async prepareRemoval(id: string): Promise<void> {
+    let changes: readonly EnvChange[] = [];
     try {
-      changes = this.deps.manager.envChanges(id, true);
+      changes = await this.deps.manager.envChanges(id, true);
     } catch {
       changes = [];
     }
@@ -1808,9 +1808,9 @@ export class WorkspaceController {
   }
 
   /** `removed`: keys taken out in the worktree go from the main folder's file too (you ticked it). */
-  applyEnvBack(id: string, removed = false): void {
+  async applyEnvBack(id: string, removed = false): Promise<void> {
     try {
-      const n = this.deps.manager.applyEnvBack(id, { removed });
+      const n = await this.deps.manager.applyEnvBack(id, { removed });
       this.deps.toast(n ? `Copied env changes from ${n} file(s) into the main folder` : 'No env changes to copy', 'success');
     } catch (err) {
       this.deps.toast(`Couldn't copy env changes: ${errorText(err)}`, 'error');
