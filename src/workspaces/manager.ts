@@ -31,6 +31,7 @@ import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sess
 import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
+import type { AskedBy } from '../shared/asked-by.js';
 import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import { type ForkOf, ghHosts, originRepo } from './github.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -911,7 +912,8 @@ export class WorkspaceManager {
   /** `opts.agent`: the agent it runs (unset: your default). */
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase). */
   /** `opts.copy`: make this one a full or an instant copy (unset: as the project's setting says, see copyChoice). */
-  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly copy?: CopyKind } = {}): Promise<Workspace> {
+  /** `opts.askedBy`: another of your devices asked for it (BLG-1340). */
+  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
     if (!project) throw new WorkspaceError('Project not found');
     if (base !== undefined && !(await g.isCommit(project.root, base))) throw new WorkspaceError(`There's no branch called ${base}`);
@@ -924,7 +926,7 @@ export class WorkspaceManager {
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
     this.saveRecord(record);
     const status = await g.status(dir, from).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
@@ -1135,23 +1137,23 @@ export class WorkspaceManager {
   }
 
   /** `opts`: a thread's chat (core/threads): its record, and the folder it reads (a project chat's own: the main folder). */
-  async createChat(projectIdOrRoot: string, title: string, inDir?: string, opts: { readonly dir?: string; readonly thread?: ThreadRecord } = {}): Promise<Workspace> {
-    if (projectIdOrRoot === CHATS_PROJECT) return this.createStandaloneChat(title, opts.dir ?? inDir, opts.thread);
+  async createChat(projectIdOrRoot: string, title: string, inDir?: string, opts: { readonly dir?: string; readonly thread?: ThreadRecord; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
+    if (projectIdOrRoot === CHATS_PROJECT) return this.createStandaloneChat(title, opts.dir ?? inDir, opts.thread, opts.askedBy);
     const project = this.projects.find((p) => p.id === projectIdOrRoot || (p.root !== '' && p.root === projectIdOrRoot));
     if (!project) throw new WorkspaceError('Project not found');
-    const record: WorkspaceRecord = { id: `chat-${randomUUID().slice(0, 8)}`, projectRoot: project.root, name: title.trim().slice(0, 40) || 'chat', path: opts.dir ?? project.root, kind: 'chat', createdAt: Date.now(), ...(opts.thread ? { thread: opts.thread } : {}) };
+    const record: WorkspaceRecord = { id: `chat-${randomUUID().slice(0, 8)}`, projectRoot: project.root, name: title.trim().slice(0, 40) || 'chat', path: opts.dir ?? project.root, kind: 'chat', createdAt: Date.now(), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
     this.saveRecord(record);
     // Questions only, like every chat in a project's main folder (see loadProject).
     return this.adopt(project, { ...record, projectId: project.id, external: false, askOnly: true });
   }
 
   /** A Claude chat with no project: its own scratch folder for anything Claude makes. */
-  async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord): Promise<Workspace> {
+  async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy): Promise<Workspace> {
     const id = `chat-${randomUUID().slice(0, 8)}`;
     // Runs in the folder you give it (e.g. where you started Beluga), or its own scratch folder.
     const dir = inDir || path.join(this.chatsDir, id);
     mkdirSync(dir, { recursive: true });
-    const record: WorkspaceRecord = { id, projectRoot: '', name: title.trim().slice(0, 40) || 'chat', path: real(dir), kind: 'chat', createdAt: Date.now(), ...(thread ? { thread } : {}) };
+    const record: WorkspaceRecord = { id, projectRoot: '', name: title.trim().slice(0, 40) || 'chat', path: real(dir), kind: 'chat', createdAt: Date.now(), ...(thread ? { thread } : {}), ...(askedBy ? { askedBy } : {}) };
     this.saveRecord(record);
     const chats = this.projects.find((p) => p.id === CHATS_PROJECT);
     if (!chats) {
@@ -1230,6 +1232,8 @@ export class WorkspaceManager {
       base: made.base,
       createdAt: Date.now(),
       forkedFrom: source.id,
+      // A fork of work another device asked for is that device's too (BLG-1340).
+      ...(source.askedBy ? { askedBy: source.askedBy } : {}),
       ...(made.copy ? { copy: made.copy, ...(made.copiedAt ? { copiedAt: made.copiedAt } : {}), ...(made.leftOut ? { leftOut: made.leftOut } : {}) } : {}),
       ...forkSessionOf(source, opts.session),
       envSnapshot: await envSnapshot(dir),
@@ -1647,6 +1651,12 @@ export class WorkspaceManager {
   setAskedFrom(id: string, from: AskedFrom): void {
     this.require(id);
     this.patchRecord(id, { askedFrom: from });
+  }
+
+  /** Take Over Here (BLG-1340): work another device asked for becomes this computer's own. */
+  clearAskedBy(id: string): void {
+    this.require(id);
+    this.patchRecord(id, { askedBy: undefined });
   }
 
   /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */

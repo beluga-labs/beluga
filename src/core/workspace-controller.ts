@@ -2,6 +2,8 @@ import { CHAT_TITLE_MAX, chatTitleFrom, imageLinksAsWords, withoutImageLinks } f
 import { namingFor } from '../shared/naming.js';
 import { hasWords } from '../shared/words.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
+import type { AskedBy } from '../shared/asked-by.js';
+import { currentAsker } from './client-context.js';
 import { existsSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
 import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
@@ -613,6 +615,25 @@ export class WorkspaceController {
     void this.checkEnv(this.deps.manager.find(id)?.projectId);
   }
 
+  /**
+   * Who asked for work made now (BLG-1340): the device whose link this request came over (set by
+   * the door from its certificate, never by the caller), else a thread's parent's asker, so a
+   * thread of another device's work is that device's too.
+   */
+  private askedFor(thread?: ThreadRecord): AskedBy | undefined {
+    const asker = currentAsker();
+    if (asker) return asker;
+    if (!thread?.parent.startsWith(WS_PREFIX)) return undefined;
+    return this.deps.manager.find(thread.parent.slice(WS_PREFIX.length))?.askedBy;
+  }
+
+  /** Take Over Here (BLG-1340): work another device asked for becomes this computer's own. */
+  takeOver(id: string): void {
+    if (!this.deps.manager.find(id)?.askedBy) return;
+    this.deps.manager.clearAskedBy(id);
+    this.publish();
+  }
+
   /** A chat's thread record (core/threads): saved at once, and on every screen at once. */
   setThread(id: string, thread: ThreadRecord): void {
     this.deps.manager.setThread(id, thread);
@@ -1070,7 +1091,7 @@ export class WorkspaceController {
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
+    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
@@ -1178,7 +1199,7 @@ export class WorkspaceController {
    * title takes its place when it comes (Generate chat titles). Left out, `title` was given for itself and stays.
    */
   async newChat(projectId: string, title: string, inDir?: string, opts: { readonly quiet?: boolean; readonly dir?: string; readonly thread?: ThreadRecord; readonly titleFrom?: string } = {}): Promise<Workspace | undefined> {
-    const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}) }), undefined, { later: true });
+    const ws = await this.act("Couldn't start the chat", () => this.deps.manager.createChat(projectId, title, inDir, { ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true });
     if (ws && !opts.quiet) this.open(ws.id);
     if (ws && opts.titleFrom) void this.titleFromMessage(ws, opts.titleFrom);
     return ws;
@@ -2605,3 +2626,6 @@ function recentChatContent(log: readonly LogItem[], channel: string): string {
   }
   return parts.join('\n\n');
 }
+
+/** The askedBy field for a record, when someone asked (BLG-1340). */
+const withAsker = (askedBy: AskedBy | undefined): { readonly askedBy?: AskedBy } => (askedBy ? { askedBy } : {});

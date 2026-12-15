@@ -13,6 +13,7 @@ const KNOWN = {
   approval_add: true,
   approval_remove: true,
   archiving: true,
+  askers: true,
   assistant_chats: true,
   attention: true,
   autopilot: true,

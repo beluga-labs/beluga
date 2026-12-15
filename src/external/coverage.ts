@@ -20,6 +20,7 @@ const GRANTS = 'An agent never reads or changes a grant, its own or another agen
 const SECRET_VALUES = 'It holds or returns a secret value.';
 const ENV_LIST = 'It replaces the whole list of variables, and an agent cannot read the values it would have to keep.';
 const PAIRING = 'A person pairs a phone, with the phone in hand.';
+const ACCOUNT = 'Your account is managed by you on this device: an agent never saves, signs out of or signs in to it.';
 const SIGN_IN = 'A sign-in is a person\'s, in a browser.';
 const PHONE_LINK = 'The phone\'s own link: an agent uses the chat, file and board tools for the same work.';
 const YOUR_MAC = 'The owner gave agents the sidebar\'s chats, not the computer’s own assistant chats (BLG-243).';
@@ -140,6 +141,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.startWorktree': 'covered',
   'workspaces.branches': 'covered',
   'workspaces.fork': 'covered',
+  'workspaces.takeOver': { refused: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.' },
   'workspaces.editPrompt': 'covered',
   'workspaces.continueInWorktree': 'covered',
   'workspaces.archive': 'covered',
@@ -266,6 +268,13 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'local.statFiles': 'gated',
   'network.status': 'covered',
   'network.setEnabled': 'gated',
+  'account.status': { refused: ACCOUNT },
+  'account.save': { refused: ACCOUNT },
+  'account.signOut': { refused: ACCOUNT },
+  'account.signIn': { refused: ACCOUNT },
+  'account.switch': { refused: ACCOUNT },
+  'account.forget': { refused: ACCOUNT },
+  'account.startNew': { refused: ACCOUNT },
   'network.friends.list': 'covered',
   'network.friends.invite': 'covered',
   'network.friends.accept': 'covered',
@@ -682,6 +691,14 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'files.readRange': { refused: NO_TOOL },
   'machines.alwaysOn': { refused: COMPUTERS },
   'machines.alwaysOn.status': { refused: COMPUTERS },
+  'machines.outbox': { refused: COMPUTERS },
+  'machines.outbox.cancel': { refused: COMPUTERS },
+  'machines.copy': { refused: COMPUTERS },
+  'machines.copy.keepHere': { refused: COMPUTERS },
+  'machines.copy.makeMine': { refused: COMPUTERS },
+  'machines.copy.startFresh': { refused: COMPUTERS },
+  'machines.keepRunning': { refused: COMPUTERS },
+  'machines.keepRunning.set': { refused: COMPUTERS },
   'machines.devices': { refused: COMPUTERS },
   'machines.download.fetch': { refused: COMPUTERS },
   'machines.download.piece': { refused: COMPUTERS },

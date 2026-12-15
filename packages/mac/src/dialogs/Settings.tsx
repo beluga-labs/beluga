@@ -63,6 +63,7 @@ import { NetworkSettings } from '../network/NetworkSettings.js';
 import { befriend, openFriendCard } from '../network/use-net.js';
 import { PhoneSettings } from '../phone/Phone.js';
 import { MachinesSettings } from './MachinesSettings.js';
+import { AccountSettings } from './AccountSettings.js';
 import { AccessSettings } from '../gateway/AccessSettings.js';
 import { UpdateAboutRow, UpdateSettingsGroup } from './UpdateSettings.js';
 import { TelemetrySettingsGroup } from './TelemetrySettings.js';
@@ -873,6 +874,7 @@ function About() {
 
 const BODY: Record<SettingsPane, () => ReactNode> = {
   general: General,
+  account: AccountSettings,
   appearance: Appearance,
   claude: AgentPane,
   traces: TracesSettings,

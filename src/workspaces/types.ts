@@ -2,6 +2,7 @@ import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import type { AskedFrom } from '../shared/chat-work.js';
+import type { AskedBy } from '../shared/asked-by.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
@@ -109,6 +110,8 @@ export interface WorkspaceRecord {
   readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it; Take Over Here clears it. */
+  readonly askedBy?: AskedBy;
   /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
   readonly startedInChat?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */

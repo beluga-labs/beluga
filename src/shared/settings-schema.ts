@@ -135,6 +135,8 @@ export const Settings = z.object({
   tunnel: z.enum(['auto', 'p2p', 'cloudflared', 'ngrok', 'none']).default('auto'),
   /** Keep the Mac from sleeping while a phone is paired, so it stays reachable (companion/awake.ts): never, on power only, or always. */
   keepAwake: z.enum(KEEP_AWAKE).default('off'),
+  /** Let My Other Devices Run Work Here (BLG-1338): your other Macs and PCs may start work on this one. This device's own, never synced. */
+  othersRunHere: z.boolean().default(true),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
   /** Whether your own Claude asks before shell commands and other risky actions. */

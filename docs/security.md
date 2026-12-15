@@ -270,11 +270,14 @@ kept as tightly as who may open a terminal on it.
   device and quitting Beluga there stay with the computer itself (its own app or terminal) or with
   your app's own Settings › Your Computers. Every API method is decided one way or the other
   (`src/machines/coverage.ts`), and a refused one answers in plain words.
-- **One direction.** Your app drives your computers; a computer never drives your app, nor another
-  computer. Computers only swap the device set and your settings with each other. Work goes to a
-  computer only from your app: on a computer, Run New Work On always means that computer. The app's
-  UI is always its own build: nothing is served from the computer, only the app's actions and their
-  answers cross the link.
+- **Who drives whom.** Your apps drive your computers. Each Mac or PC of yours that runs the app
+  (a peer) also drives your other peers, and they drive it. A peer lets another device in to drive
+  it only when the newest device set your identity signed lists that device as a peer, with its own
+  peer signature, and only while **Let My Other Devices Run Work Here** is on there. A headless
+  computer never drives an app, a peer or another computer: its door closes on it before any call.
+  Computers only swap the device set and your settings with each other. On a computer, Run New Work
+  On always means that computer. The app's UI is always its own build: nothing is served from the
+  other device, only the app's actions and their answers cross the link.
 - **What a computer may ask of your app.** Only to show a notification, copy text, come to the
   front, read an image you pasted, or open an http(s) page in your browser. Anything else (a
   `file:` link, another scheme) is answered no at the app's door, before it reaches the window.
@@ -286,10 +289,11 @@ kept as tightly as who may open a terminal on it.
   it, and everywhere else as the set reaches them; forgets only add up, so an older set can't undo
   one. A device paired again later gets a new certificate. What your Mac kept of a forgotten
   computer (its last state and the files you read) is cleared.
-- **Your identity leaves this Mac once, when you ask.** Make Always On… moves your identity and
-  your friends network to one computer, after a confirmation that says so, over your own
-  end-to-end link. Each file is checked (SHA-256) before the hand-over commits, so there's never two
-  of you and never none. Your Mac keeps a stand-by copy that never leaves it again.
+- **Your identity moves only over your own link.** Make Always On… moves your identity and your
+  friends network to one computer, after a confirmation that says so, over your own end-to-end link.
+  Between your peers it moves by itself the same way, when the one that runs your network quits.
+  Each file is checked (SHA-256) before the hand-over commits, so there's never two of you and never
+  none.
 - **The lease keeps exactly one of you online.** Whichever install is you renews a lease every
   minute: a record on the DHT under a key only your identity derives. Your Mac stands in only after
   your Always On hasn't answered for 10 minutes and its lease is 10 minutes stale, and hands back by
@@ -345,3 +349,37 @@ kept as tightly as who may open a terminal on it.
 - **What stays on your Mac.** A computer's last state and the pieces of files you read are cached
   under `~/.beluga/cache` (capped, never beside your keys), so an offline computer stays readable.
   `.env` files and keys are never cached.
+
+## Your account and your devices
+
+One you on every device: your Macs and PCs with the app, your computers and your phone, and your
+account as a file (see [Your computers](machines.md) and the [accounts guide](guide/accounts.md)).
+
+- **Where your identity is kept.** One install runs your friends network at a time: the one that
+  holds the lease. Every peer of yours keeps a standby copy of your identity in
+  `~/.beluga/identity-standby.json`, readable only by you, so that it can take over. A standby copy
+  is never sent anywhere, except to the next holder in a handover over your end-to-end link. A
+  headless computer holds your identity only after you made it your Always On.
+- **Never two of you.** Before a copied `~/.beluga` goes online, Beluga compares a hash of this
+  computer's hardware id with the one kept in `device-hardware.json`. A copy stays offline (no
+  friends network, no phone link) until you choose: Make It One of My Devices gives it its own device
+  key and address, and your network stays where it runs. Signing in with an account file where your
+  account already runs makes this device one more peer, never a second holder. An install that finds
+  a fresher lease than its own stops being you at once.
+- **Asked work says who asked, and nobody can fake it.** When a device of yours starts work on
+  another, the host notes the asker from the link's certificate. A call can't name another asker.
+  That work's questions and approvals go to the asker while it is around.
+- **The account file.** It holds your identity, your friends network's files, the settings that
+  are you to friends, and your device set. Its contents are sealed with AES-256-GCM and signed by
+  your account's own key, and a SHA-256 checksum tells a damaged file from a wrong passphrase.
+  - **With a passphrase**, the key comes from the passphrase with scrypt (N = 2^17, r = 8, p = 1).
+    Without the passphrase, the file can't be opened.
+  - **Without a passphrase**, the key is a constant built into Beluga. The file is sealed, not
+    secret: anyone with Beluga can open it, and anyone who has it can be you. Treat it as a key.
+  - Beluga writes it whole, readable only by you, where you chose. It never sends it anywhere: not to
+    your phone, your other devices or your friends. The phone sees only the account's name and
+    whether this Mac is signed in.
+- **A parked account stays on the device.** Signing out parks the account in
+  `~/.beluga/accounts/<peer id>/` on this device. Nothing of it is deleted or sent, and signing in
+  brings it back as it was. While signed out, Beluga runs on a one-off key that is never saved, and
+  starts nothing of the account. **Forget This Account…** deletes a parked account from this device.

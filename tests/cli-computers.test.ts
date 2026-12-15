@@ -99,6 +99,9 @@ function computers(devices: SetDeviceView[], joins: { offer?: Error; approve?: E
     },
     joinCancel: async () => void (link.cancelled += 1),
     sshPair: async (host: string) => ({ name: host, platform: 'linux' as const, version: '0.9.0', fingerprint: FP, sshChecked: true }),
+    copy: async () => ({ copied: false }),
+    makeMine: async () => ({ copied: false }),
+    startFresh: async () => ({ copied: false }),
   };
   return link;
 }
