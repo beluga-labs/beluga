@@ -43,9 +43,18 @@ describe('estimates', () => {
     expect(withRun(first, 3_000, now)).toBeUndefined();
   });
 
+  it('drops old runs only when two new ones agree the command changed', () => {
+    const old = [{ at: 0, ms: 2 * MIN }, { at: 1, ms: 2 * MIN }];
+    const odd = withRun(old, 8 * MIN, now)!;
+    expect(odd).toHaveLength(3);
+    const changed = withRun(odd, 7 * MIN, now)!;
+    expect(changed.map((x) => x.ms)).toEqual([8 * MIN, 7 * MIN]);
+  });
+
   it('gives the median of recent runs, and nothing for old, quick or unsteady ones', () => {
     expect(estimateOf([{ at: now, ms: 3 * MIN }, { at: now, ms: 2 * MIN }, { at: now, ms: 5 * MIN }], now)?.ms).toBe(3 * MIN);
-    expect(estimateOf([{ at: now - 30 * 24 * 3_600_000, ms: 3 * MIN }], now)).toBeUndefined();
+    expect(estimateOf([{ at: now - 30 * 24 * 3_600_000, ms: 3 * MIN }], now)?.ms).toBe(3 * MIN);
+    expect(estimateOf([{ at: now - 200 * 24 * 3_600_000, ms: 3 * MIN }], now)).toBeUndefined();
     expect(estimateOf([{ at: now, ms: 40_000 }], now)).toBeUndefined();
     expect(estimateOf([{ at: now, ms: MIN }, { at: now, ms: MIN }, { at: now, ms: 9 * MIN }], now)).toBeUndefined();
   });

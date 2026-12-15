@@ -25,8 +25,16 @@ export const SHOW_MIN_MS = 60_000;
 export const MAX_SAMPLES = 8;
 /** Runs used for the estimate (the newest). */
 const ESTIMATE_SAMPLES = 5;
-/** Runs older than this don't count. */
-export const MAX_AGE_MS = 21 * 24 * 60 * 60 * 1000;
+/**
+ * A command not run for this long is forgotten. Runs don't expire by age otherwise: a command run
+ * once a month keeps its history, and old runs go only when the command changed (DRIFT).
+ */
+export const FORGET_AFTER_MS = 180 * 24 * 60 * 60 * 1000;
+/**
+ * Two newest runs that agree with each other and are this far (either way) from an older run say
+ * the command changed: that older run goes. One odd run alone (a cold cache) changes nothing.
+ */
+const DRIFT = 2;
 /** Commands kept per project (the least recently run go). */
 const MAX_COMMANDS = 150;
 /** Projects kept (the least recently used go). */
@@ -178,8 +186,9 @@ export function projectOf(cwd: string): string {
 
 /** What the recent runs say this command takes, or undefined when they don't say enough. */
 export function estimateOf(samples: readonly Sample[], now: number): CommandEstimate | undefined {
-  const recent = samples.filter((x) => now - x.at <= MAX_AGE_MS).slice(-ESTIMATE_SAMPLES);
-  if (!recent.length) return undefined;
+  const last = samples.at(-1);
+  if (!last || now - last.at > FORGET_AFTER_MS) return undefined;
+  const recent = samples.slice(-ESTIMATE_SAMPLES);
   const times = recent.map((x) => x.ms).sort((a, b) => a - b);
   const mid = times.length >> 1;
   const ms = Math.round(times.length % 2 ? times[mid]! : (times[mid - 1]! + times[mid]!) / 2);
@@ -194,7 +203,20 @@ export function estimateOf(samples: readonly Sample[], now: number): CommandEsti
 export function withRun(samples: readonly Sample[], ms: number, at: number): readonly Sample[] | undefined {
   const known = samples.length > 0;
   if (ms < (known ? SAMPLE_MIN_MS : TRACK_MIN_MS)) return undefined;
-  return [...samples.filter((x) => at - x.at <= MAX_AGE_MS), { at, ms: Math.round(ms) }].slice(-MAX_SAMPLES);
+  const last = samples.at(-1);
+  const kept = last && at - last.at > FORGET_AFTER_MS ? [] : samples;
+  return withoutDrift([...kept, { at, ms: Math.round(ms) }]).slice(-MAX_SAMPLES);
+}
+
+/** The runs without the older ones the two newest (when they agree) show to be from before a change. */
+function withoutDrift(samples: readonly Sample[]): readonly Sample[] {
+  if (samples.length < 3) return samples;
+  const a = samples.at(-1)!.ms;
+  const b = samples.at(-2)!.ms;
+  if (Math.max(a, b) > Math.min(a, b) * DRIFT) return samples;
+  const mid = (a + b) / 2;
+  const far = (x: Sample): boolean => x.ms > mid * DRIFT || x.ms * DRIFT < mid;
+  return [...samples.slice(0, -2).filter((x) => !far(x)), ...samples.slice(-2)];
 }
 
 /** A finished Bash step whose time says how long the command takes (not stopped, not timed out, not in the background). */
@@ -284,7 +306,8 @@ export class CommandTimes {
       if (samples) updates[key] = { samples };
     }
     if (!Object.keys(updates).length) return;
-    const commands = lastN({ ...old?.commands, ...updates }, MAX_COMMANDS, (e) => e.samples.at(-1)?.at ?? 0);
+    const live = Object.fromEntries(Object.entries({ ...old?.commands, ...updates }).filter(([, e]) => now - (e.samples.at(-1)?.at ?? 0) <= FORGET_AFTER_MS));
+    const commands = lastN(live, MAX_COMMANDS, (e) => e.samples.at(-1)?.at ?? 0);
     this.book = lastN({ ...this.book, [project]: { usedAt: now, commands } }, MAX_PROJECTS, (p) => p.usedAt);
     this.saveSoon();
   }
