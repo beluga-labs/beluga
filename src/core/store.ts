@@ -384,6 +384,8 @@ export interface Prefs {
   readonly tunnel: Settings['tunnel'];
   /** Keep the Mac awake while a phone is paired (companion/awake.ts). */
   readonly keepAwake: Settings['keepAwake'];
+  /** Let My Other Devices Run Work Here (BLG-1338): this device's own say, never synced. */
+  readonly othersRunHere: boolean;
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -922,6 +924,7 @@ export const DEFAULT_PREFS: Prefs = {
   mouse: true,
   tunnel: 'auto',
   keepAwake: 'off',
+  othersRunHere: true,
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',

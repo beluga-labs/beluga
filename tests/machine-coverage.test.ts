@@ -45,6 +45,8 @@ describe('the table of what your app may do on a computer', () => {
         // A copy held offline chooses on itself what it becomes (BLG-1328).
         'machines.copy',
         'machines.copy.keepHere',
+        'machines.copy.makeMine',
+        'machines.copy.startFresh',
         'machines.keepRunning.set',
         // The .env asks and Always for This Project are your app's own (BLG-800).
         'machines.forwards',

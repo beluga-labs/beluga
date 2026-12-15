@@ -6,7 +6,10 @@ import { machinesOf, needMachines } from '../machines/registry.js';
 import { needAlwaysOn } from '../machines/always-on.js';
 import { keepRunningDeps, keepRunningStatus, setKeepRunning } from '../machines/keep-running.js';
 import { serviceEnv } from '../cli/service.js';
-import { copyViewOf, keepHere } from '../machines/copy-check.js';
+import { copyViewOf, hardwareMarkHere, keepHere } from '../machines/copy-check.js';
+import { makeItMine, startFresh } from '../machines/copy-choice.js';
+import { platformHere } from '../machines/machines.js';
+import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
 import { readyingOf } from '../machines/ready.js';
 import { runOnHere } from '../machines/run-on.js';
@@ -94,6 +97,8 @@ export const MACHINE_HANDLERS = {
   'machines.outbox.cancel': (s, id) => needMachines(s).outbox.cancel(id),
   'machines.copy': (s) => copyViewOf(s),
   'machines.copy.keepHere': (s) => keepHere(s, belugaHome()),
+  'machines.copy.makeMine': (s) => makeItMine(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
+  'machines.copy.startFresh': (s) => startFresh(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
   'machines.keepRunning': (s) => keepRunningStatus(keepRunningDeps(s, belugaHome(), serviceEnv)),
   'machines.keepRunning.set': (s, choice) => setKeepRunning(keepRunningDeps(s, belugaHome(), serviceEnv), choice),
 } satisfies MachineHandlers;

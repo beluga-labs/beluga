@@ -1752,8 +1752,15 @@ export const DeviceCert = z.object({
   /** Additive (BLG-774): left out on a phone's, so the certificates phones hold still verify. */
   role: z.enum(DEVICE_ROLES).optional(),
   issuedAt: ts,
-  /** Your identity's signature over the canonical JSON of the rest ('beluga-device-v1'). */
+  /** Your identity's signature over the canonical JSON of the rest ('beluga-device-v1'), never over `peer` or `peerSig`. */
   sig: z.string().max(200),
+  /**
+   * Additive (BLG-1334): a peer is an app that may also be driven by your other apps and peers. Its
+   * base role is `app`, and its own signature (`peerSig`, 'beluga-peer-v1' over `sig`) sits beside
+   * the certificate's, so an older install drops both and reads a plain app that still verifies.
+   */
+  peer: z.literal(true).optional(),
+  peerSig: z.string().max(200).optional(),
 });
 export type DeviceCert = z.infer<typeof DeviceCert>;
 
@@ -1793,6 +1800,9 @@ export type DeviceRoster = z.infer<typeof DeviceRoster>;
  *   (you click Join on the app)
  *   app      → mp_ok {cert (role computer), roster}
  *   computer → mp_done                                                              or mp_refused either way
+ * An install with a screen (the app, BLG-1336) says `screen` in mp_keys: it's signed in as a peer
+ * (role app, `peer`), and mp_ok also carries your identity as its standby copy (`standby`, PEM),
+ * covered by the pairing's proof. A headless one is added as a computer, as before.
  */
 export const MachinePair = z.discriminatedUnion('t', [
   /** `address` and `relay`: where the computer reaches the app back (to tell it what it forgot). */
@@ -1813,8 +1823,10 @@ export const MachinePair = z.discriminatedUnion('t', [
     /** The handshake hash signed with its device key and with its link key. */
     deviceSig: z.string().max(200),
     linkSig: z.string().max(200),
+    /** Additive (BLG-1336): this install runs the app (a Mac or PC you sit at), so it joins as a peer. */
+    screen: z.literal(true).optional(),
   }),
-  z.object({ t: z.literal('mp_ok'), mac: z.string().max(100), cert: DeviceCert, roster: DeviceRoster }),
+  z.object({ t: z.literal('mp_ok'), mac: z.string().max(100), cert: DeviceCert, roster: DeviceRoster, standby: z.string().max(4000).optional() }),
   z.object({ t: z.literal('mp_done') }),
   z.object({ t: z.literal('mp_refused'), reason: z.string().max(200), why: z.enum(['expired', 'cancelled', 'unverified', 'tries', 'busy', 'owned', 'version', 'declined']).optional() }),
 ]);
@@ -1822,7 +1834,19 @@ export type MachinePair = z.infer<typeof MachinePair>;
 export const parseMachinePair = (raw: string): MachinePair | undefined => parse(MachinePair, raw);
 
 /** What devices of yours tell each other to stay one set (BLG-774; carried by the links of BLG-775). */
-export const DeviceSetSync = z.object({ t: z.literal('devset'), roster: DeviceRoster.optional(), forgotten: z.array(Forget).max(MAX_FORGOTTEN) });
+/** Where a peer of yours is dialed (BLG-1335): its companion address and relays, so the device it syncs with can list it, and its device key (said when it introduces itself). */
+export const DeviceReach = z.object({
+  address: hex64,
+  relays: z.array(RelayUrl).max(4).default([]),
+  device: hex64.optional(),
+  /** It doesn't run work from your other devices now (Let My Other Devices Run Work Here is off, BLG-1338). */
+  closed: z.literal(true).optional(),
+  /** It runs your friends network now (BLG-1337): the others show it through this one. */
+  holds: z.literal(true).optional(),
+});
+export type DeviceReach = z.infer<typeof DeviceReach>;
+/** `reach` (additive, BLG-1335): said by a peer; an older install drops it, and one this side can't read is left out. */
+export const DeviceSetSync = z.object({ t: z.literal('devset'), roster: DeviceRoster.optional(), forgotten: z.array(Forget).max(MAX_FORGOTTEN), reach: DeviceReach.optional().catch(undefined) });
 export type DeviceSetSync = z.infer<typeof DeviceSetSync>;
 
 /**

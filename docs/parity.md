@@ -276,6 +276,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.outbox.cancel` | ✓ a waiting message's Cancel |
 | `machines.copy` | ✓ Settings › Your Computers › Copied From Another Computer: this Beluga is a copy, held offline as you |
 | `machines.copy.keepHere` | ✓ Settings › Your Computers › Copied From Another Computer › This Mac Is Me |
+| `machines.copy.makeMine` | ✓ the copy's sheet over the window › Make It One of My Devices (and Settings › Your Computers › Copied From Another Computer); `beluga computers make-mine` |
+| `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh` |
 | `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
 | `machines.alwaysOn.status` | ✓ Settings › Your Computers › You on the Network: this Mac or your Always On, and a move under way; the Always On tag on its computer |

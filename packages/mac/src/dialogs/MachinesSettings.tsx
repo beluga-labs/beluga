@@ -36,10 +36,15 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
  *
  * You on the Network (BLG-796): this Mac, or the computer you made your Always On (•••, after one
  * plain confirmation of what moves), and Make This Mac Always On to bring it back.
+ *
+ * Your other Macs and PCs with the app (peers, BLG-1338) are listed as what they are, with the same
+ * row as a computer less Update It (an app updates itself). On a device with peers, one switch says
+ * whether they may run work here: this device's own, never synced, on unless you turn it off.
  */
 export function MachinesSettings() {
   const { client } = useBeluga();
   const runOn = useApp((st) => st.prefs.runOn);
+  const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
@@ -69,10 +74,15 @@ export function MachinesSettings() {
         <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and sentinels you start from now on.'}>
           <Select label="Run New Work On" value={runOn} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
         </Row>
+        {machines?.some((m) => m.peer) ? (
+          <Row label="Let My Other Devices Run Work Here" detail={othersRunHere ? `Your other Macs and PCs can start worktrees, runs and chats on ${here}.` : `Your other devices can’t start work on ${here}; their Runs on says why.`}>
+            <Switch on={othersRunHere} onChange={(on) => void client.api.session.setPrefs({ othersRunHere: on })} label="Let My Other Devices Run Work Here" />
+          </Row>
+        ) : null}
       </Group>
       <CopiedHere here={here} />
       <WhenYouQuit here={here} />
-      {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} /> : null}
+      {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
         <AddComputer onAdded={refresh} />
         {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} moving={Boolean(you?.busy)} onChange={refresh} />)}
@@ -195,7 +205,7 @@ function YourSettings({ sync, onClear }: { sync: SettingsSyncView | undefined; o
 }
 
 /** Where you are on the network (BLG-796): this Mac, or your Always On, with Make This Mac Always On to bring it back. */
-function YouOnTheNetwork({ you, here, onChange }: { you: AlwaysOnView | undefined; here: string; onChange: () => void }) {
+function YouOnTheNetwork({ you, here, onChange, runsIt }: { you: AlwaysOnView | undefined; here: string; onChange: () => void; runsIt?: MachineView }) {
   const { client } = useBeluga();
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState<string | undefined>();
@@ -217,6 +227,8 @@ function YouOnTheNetwork({ you, here, onChange }: { you: AlwaysOnView | undefine
       ? `${you.standIn.name}, your Always On, hasn’t answered for a while, so ${here} stands in for it: friends reach you here. It goes back to ${you.standIn.name} by itself, with what came meanwhile, as soon as it answers.`
       : you.here
       ? `${here} is you to your friends: their messages and requests come here. Make a computer that never sleeps your Always On (its •••), and you stay reachable while ${here} is closed.`
+      : runsIt?.peer
+      ? `${you.name} runs your friends network now: friends reach you there, and ${here} shows everything through your link. If ${you.name} goes away, another of your devices takes over.`
       : `${you.name} is your Always On: it receives your friends’ messages and requests, runs them, and ${here} shows everything through your link.${you.pending ? ` Finishing the move as soon as ${you.name} answers.` : ''}`;
   return (
     <Group title="You on the network">
@@ -454,6 +466,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
             </span>
           )}
           <span className={c.kind}>{kindLine(machine)}</span>
+          {machine.closed ? <span className={c.kind}>Doesn’t run your other devices’ work</span> : null}
           {machine.alwaysOn ? (
             <span className={c.kind} data-testid="always-on-tag">
               <Icon name="power" size={11} /> Always On
@@ -496,7 +509,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
         ))}
       </div>
       <div className={c.side}>
-        {machine.update === 'computer' ? (
+        {machine.update === 'computer' && !machine.peer ? (
           <Button size="small" onClick={() => update('ask')}>
             Update It
           </Button>

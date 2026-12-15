@@ -54,14 +54,23 @@ export function hardwareMarkHere(r: HardwareReaders = realHardwareReaders): stri
 }
 
 /** A copy held offline in a running daemon, and what brings it online once you chose. */
-interface Held {
+export interface Held {
   readonly view: CopyView;
   readonly online: () => void;
+  /** Read your identity again from disk (a choice changed identity.json, BLG-1339). */
+  readonly reload?: () => void;
 }
 const held = new WeakMap<object, Held>();
 
 /** Hold this session offline as a copy; `online` starts what was held back. */
-export const holdCopy = (session: object, view: CopyView, online: () => void): void => void held.set(session, { view, online });
+export const holdCopy = (session: object, view: CopyView, online: () => void, reload?: () => void): void => void held.set(session, { view, online, ...(reload ? { reload } : {}) });
+
+/** The held copy, taken: the one who chose brings it online (copy-choice.ts). */
+export function takeHeld(session: object): Held | undefined {
+  const h = held.get(session);
+  held.delete(session);
+  return h;
+}
 
 export interface CopyStart {
   readonly session: object;
@@ -77,6 +86,8 @@ export interface CopyStart {
   readonly online: () => void;
   /** Say it in the app. */
   readonly say: (words: string) => void;
+  /** Read your identity again from disk, after a choice changed it (BLG-1339). */
+  readonly reload?: () => void;
 }
 
 /**
@@ -91,10 +102,15 @@ export function startUnlessCopied(o: CopyStart): CopyCheck {
   }
   const words = copyWords(o.from);
   o.gate(words);
-  holdCopy(o.session, { copied: true, since: copy.since, ...(o.from ? { from: o.from } : {}) }, () => {
-    o.gate(undefined);
-    o.online();
-  });
+  holdCopy(
+    o.session,
+    { copied: true, since: copy.since, ...(o.from ? { from: o.from } : {}) },
+    () => {
+      o.gate(undefined);
+      o.online();
+    },
+    o.reload,
+  );
   o.say(words);
   return copy;
 }
