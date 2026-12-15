@@ -39,6 +39,8 @@ import {
   taskSize,
   taskWidth,
   withFold,
+  panLimits,
+  zoomStep,
 } from '../packages/mac/src/plans/plan-layout.js';
 
 describe('the plan graph’s geometry', () => {
@@ -416,5 +418,33 @@ describe('a plan’s own conversation', () => {
     // ws:b becomes a plan's home: off too.
     store.dispatch({ type: 'plan_put', plan: { id: 'p2', home: 'ws:b', status: 'draft' } as unknown as Plan });
     expect(store.getState().planMode).toEqual({});
+  });
+});
+
+describe('panLimits', () => {
+  const boxes = [
+    { x: 0, y: 0, width: 400, height: 200 },
+    { x: 500, y: 300, width: 300, height: 100 },
+  ];
+  it('lets the plan edge reach the middle of the view, and no further', () => {
+    expect(panLimits({ width: 1000, height: 600 }, boxes, 1)).toEqual([
+      [-500, -300],
+      [1300, 700],
+    ]);
+  });
+  it('gives the same screen room at any zoom', () => {
+    expect(panLimits({ width: 1000, height: 600 }, boxes, 2)).toEqual([
+      [-250, -150],
+      [1050, 550],
+    ]);
+  });
+  it('has no limit before the plan or the view has a size', () => {
+    expect(panLimits({ width: 1000, height: 600 }, [], 1)).toBeUndefined();
+    expect(panLimits({ width: 0, height: 0 }, boxes, 1)).toBeUndefined();
+  });
+  it('rounds the zoom to steps', () => {
+    expect(zoomStep(1)).toBe(1);
+    expect(zoomStep(1.02)).toBe(1);
+    expect(zoomStep(1.1)).toBe(1.1);
   });
 });

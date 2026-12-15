@@ -77,6 +77,9 @@ export function pullName(pull: { readonly number: number; readonly title?: strin
   return name;
 }
 
+/** How many folders made by hand a conversation's record remembers (the newest). */
+const MADE_WORKTREES_KEPT = 20;
+
 /**
  * Canonical path: resolves symlinks (macOS /var → /private/var) and, via the native call,
  * the on-disk letter case, so ~/projects and ~/Projects on a case-insensitive disk are one folder.
@@ -712,7 +715,7 @@ export class WorkspaceManager {
     const hidden = path.join(this.basesDir, `${slug(project.name)}-${project.id.slice(0, 4)}`, slug(branch));
     const out = (await g.listWorktrees(project.root)).find((w) => w.branch === branch && real(w.path) !== real(hidden));
     if (out) {
-      const dirty = (await g.git(out.path, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
+      const dirty = (await g.git(out.path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
       const merging = await g.tryGit(out.path, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']);
       if (dirty.length && !merging) throw new WorkspaceError(`${branch} is checked out in ${out.path} with uncommitted changes: commit them, and the merge goes on`);
       return g.combineBranches(project.root, out.path, branch, branches, { keep: true });
@@ -1085,6 +1088,11 @@ export class WorkspaceManager {
   setOwnsHandmade(on: boolean): void {
     if (on === this.ownsHandmade) return;
     this.ownsHandmade = on;
+    this.reownHandmade();
+  }
+
+  /** Each worktree's chat worked out again (the list says so at once). */
+  private reownHandmade(): void {
     const again = (w: Workspace): Workspace => {
       const { inChat: _was, ...rest } = w;
       return { ...rest, ...this.chatFolderOf(w.path) };
@@ -1092,11 +1100,31 @@ export class WorkspaceManager {
     this.projects = this.projects.map((p) => (p.root ? { ...p, workspaces: p.workspaces.map((w) => (w.kind === 'worktree' ? again(w) : w)) } : p));
   }
 
-  /** The chat whose own folder a worktree is in, by its real path (an agent ran `git worktree add` there). */
+  /**
+   * A conversation's agent ran `git worktree add` for these folders (BLG-1377): those worktrees are its
+   * own, wherever they are, so they have no row of their own and go when it goes. → whether anything new was noted.
+   */
+  noteMadeWorktrees(id: string, dirs: readonly string[]): boolean {
+    const rec = this.records.find((r) => r.id === id);
+    if (!rec || rec.kind === 'main' || !dirs.length) return false;
+    const had = rec.madeWorktrees ?? [];
+    const added = [...new Set(dirs.map((d) => path.resolve(d)))].filter((d) => !had.includes(d) && path.resolve(d) !== path.resolve(rec.path));
+    if (!added.length) return false;
+    this.saveRecord({ ...rec, madeWorktrees: [...had, ...added].slice(-MADE_WORKTREES_KEPT) });
+    this.reownHandmade();
+    return true;
+  }
+
+  /**
+   * The chat a worktree Beluga didn't make belongs to: the one whose agent made it (seen running
+   * `git worktree add`), or the one whose own folder it is in (Agent threads on).
+   */
   private chatFolderOf(dir: string): Pick<Workspace, 'inChat'> {
+    const at = real(dir);
+    const maker = this.records.find((r) => r.madeWorktrees?.some((d) => d === at || real(d) === at));
+    if (maker) return { inChat: maker.id };
     if (!this.ownsHandmade) return {};
     const base = real(this.chatsDir) + path.sep;
-    const at = real(dir);
     const id = at.startsWith(base) ? at.slice(base.length).split(path.sep)[0] : undefined;
     return id && this.records.some((r) => r.id === id && r.kind === 'chat') ? { inChat: id } : {};
   }
@@ -1343,7 +1371,7 @@ export class WorkspaceManager {
     if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.store.archivesDir, id) : 0, unpushed, ...unchecked };
     // Another tool's, or a folder that is gone: git refuses to drop changes in the first, and has none in the second.
     if (ws.external || !this.inOwnFolder(ws.path) || !existsSync(ws.path)) return { files: 0, unpushed, ...unchecked };
-    const files = (await g.git(ws.path, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
+    const files = (await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
     // Off every branch: those commits have nothing else that keeps them.
     const loose = (await g.tryGit(ws.path, ['symbolic-ref', '--quiet', 'HEAD'])) ? 0 : Number((await g.git(ws.path, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).trim());
     return { files, unpushed: unpushed + loose, ...unchecked };

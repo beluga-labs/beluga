@@ -113,7 +113,7 @@ export async function submodulesIn(dir: string): Promise<string[]> {
  * with it): changes, a stash, a branch or commits no remote has. Fails closed: git can't tell → refuse.
  */
 export async function submoduleOnlyHere(at: string): Promise<string | undefined> {
-  if ((await git(at, ['status', '--porcelain'])).trim()) return 'uncommitted changes';
+  if ((await git(at, ['--no-optional-locks', 'status', '--porcelain'])).trim()) return 'uncommitted changes';
   if ((await git(at, ['stash', 'list'])).trim()) return 'a stash';
   const branches = (await git(at, ['for-each-ref', '--format=%(refname)', 'refs/heads'])).split('\n').filter(Boolean);
   for (const ref of ['HEAD', ...branches]) if ((await git(at, ['rev-list', '-n', '1', ref, '--not', '--remotes'])).trim()) return ref === 'HEAD' ? 'commits that aren’t pushed' : `the branch ${ref.replace('refs/heads/', '')}, which no remote has`;

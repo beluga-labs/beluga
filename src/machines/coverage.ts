@@ -621,6 +621,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'team.envFetch': 'drive',
   'team.envUse': 'drive',
   'team.envSkip': 'drive',
+  'team.envOfferAsk': 'drive',
+  'team.envOfferSkip': 'drive',
   'team.envRefresh': 'drive',
   // ---- triage
   'triage.settle': 'drive',

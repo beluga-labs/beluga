@@ -8,7 +8,6 @@ import {
   AUTONOMIES,
   AUTONOMY_INFO,
   type Autonomy,
-  DEFAULT_AUTONOMY,
   type Plan,
 } from "@beluga/core/plans/model.js";
 import { EarningsPill } from "../components/EarningsPill.js";
@@ -74,6 +73,7 @@ import { outsideOf } from "../layout/outside-model.js";
 import { openSheet } from "../lib/sheets.js";
 import { TonePill } from "../plans/marks.js";
 import { planStatus, plansOf, titleOf } from "../plans/plans-model.js";
+import { usePlanDefaults, useRememberPlanDefaults } from "../plans/use-plan-defaults.js";
 import { usePlanActions, usePlanView, usePlans } from "../plans/use-plans.js";
 import c from "../chat/composer.module.css";
 import d from "../chat/draft.module.css";
@@ -265,7 +265,10 @@ function HomeComposer({ project }: { project: Project }) {
   const [land, setLand] = useState<boolean>();
   const [copy, setCopy] = useState<CopyKind>();
   const [busy, setBusy] = useState(false);
-  const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
+  // How you plan (BLG-1366): a plan from here starts as your last one did, and what you pick is how the next starts.
+  const planDefaults = usePlanDefaults();
+  const rememberPlan = useRememberPlanDefaults();
+  const [autonomy, setAutonomy] = useState<Autonomy>(planDefaults.autonomy);
   const plans = usePlanActions();
   const plansOn = usePlans().enabled;
   const branches = useBranches(project.id);
@@ -292,7 +295,7 @@ function HomeComposer({ project }: { project: Project }) {
     setLand(undefined);
     setCopy(undefined);
     setMode("worktree");
-    setAutonomy(DEFAULT_AUTONOMY);
+    setAutonomy(planDefaults.autonomy);
     ref.current?.focus();
   }, [project.id]);
   useLayoutEffect(() => {
@@ -382,6 +385,7 @@ function HomeComposer({ project }: { project: Project }) {
     const sent = sendToComputer(startDeps, project.id, agent?.runtime, there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
     if (sent === "held") return putBack();
+    if (plan) rememberPlan({ autonomy });
     if (sent === "sent") {
       setText("");
       setName("");

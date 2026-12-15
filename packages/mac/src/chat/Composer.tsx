@@ -808,6 +808,12 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const modKey = e.metaKey || e.ctrlKey;
     if (sug.onKeyDown(e)) return;
     if (att.onRefKey(e)) return;
+    // A message that starts with a time: Tab makes it a schedule, esc hides the offer (BLG-1376).
+    if (e.key === 'Tab' && !e.shiftKey && !modKey && !aside && !pending && sched.take()) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && !aside && !pending && sched.decline()) return;
     // Backspace in an empty side question: back to an ordinary message.
     if (aside && e.key === 'Backspace' && !buffer) {
       e.preventDefault();
@@ -932,6 +938,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               </span>
             )}
           </div>
+        ) : !pending && !aside ? (
+          sched.offer
         ) : null}
         {draftProject ? <WorktreeDraft projectId={draftProject} choice={worktree} onChange={setWorktree} /> : null}
         {to ? (

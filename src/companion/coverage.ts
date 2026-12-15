@@ -596,6 +596,8 @@ export const PHONE: Record<Method, Side> = {
   // A teammate's share (its card): Use Them / Not Now are the phone's too; sharing and fetching keys start in the Mac's Environment settings.
   'team.envUse': 'phone',
   'team.envSkip': 'phone',
+  'team.envOfferAsk': 'phone',
+  'team.envOfferSkip': 'phone',
   'team.envShare': 'mac',
   'team.envFetch': 'mac',
   'team.envRefresh': 'mac',

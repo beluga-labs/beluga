@@ -488,7 +488,10 @@ export const KEEP_PLAN_ACTIVITY = 200;
 /** A line in the plan's feed (`Plans.note`), at most: what's longer is cut. */
 export const NOTE_MAX = 300;
 export const DEFAULT_PARALLEL = 3;
-export const MAX_PARALLEL = 8;
+/** The most milestones (or tasks) a plan may run at once (BLG-1366). Above PARALLEL_WARN_ABOVE, every picker warns. */
+export const MAX_PARALLEL = 32;
+/** More than this at once and the pickers say it may slow or freeze the computer (shared/plan-defaults.ts parallelWarning). */
+export const PARALLEL_WARN_ABOVE = 8;
 
 export const NO_PLANS: PlansState = { enabled: false, plans: [], style: '' };
 export const initialPlans: PlansSlice = { plans: NO_PLANS };

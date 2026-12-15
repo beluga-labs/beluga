@@ -415,6 +415,12 @@ export class WorkspaceController {
     this.publish();
   }
 
+  /** A conversation's agent ran `git worktree add` (BLG-1377): those worktrees are its own, so they leave the sidebar and go with it. */
+  noteMadeWorktrees(channel: string, dirs: readonly string[]): void {
+    if (!channel.startsWith(WS_PREFIX) || !dirs.length) return;
+    if (this.deps.manager.noteMadeWorktrees(channel.slice(WS_PREFIX.length), dirs)) this.publish();
+  }
+
   get manager(): WorkspaceManager {
     return this.deps.manager;
   }

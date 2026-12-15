@@ -464,6 +464,8 @@ export interface Prefs {
   readonly branchPins: BranchPins;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
+  /** How you plan (BLG-1366): what every new plan starts from (shared/plan-defaults.ts planDefaultsOf). Unset: the built-in defaults. */
+  readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */
@@ -1671,6 +1673,9 @@ export class Store {
   private state: DomainState;
   private readonly listeners = new Set<() => void>();
   private readonly actionListeners = new Set<(action: Action) => void>();
+  /** Inside batch(): how deep, and whether the state changed (its listeners are told once, at the end). */
+  private batching = 0;
+  private changedInBatch = false;
 
   constructor(initial: DomainState) {
     this.state = initial;
@@ -1684,8 +1689,32 @@ export class Store {
     if (next === this.state) return;
     this.state = next;
     for (const l of this.actionListeners) l(action);
-    for (const l of this.listeners) l();
+    if (this.batching) this.changedInBatch = true;
+    else this.tell();
   };
+
+  /**
+   * Run `fn`, a burst of changes (a plan's tasks going on the board), and tell `subscribe`'s
+   * listeners once at the end rather than after each change (BLG-1362): each of them looks over the
+   * whole state, and a burst of a hundred changes made them freeze the daemon for seconds. Every
+   * action still goes to `onAction` as it happens (screens replay each one).
+   */
+  batch = <T>(fn: () => T): T => {
+    this.batching++;
+    try {
+      return fn();
+    } finally {
+      this.batching--;
+      if (!this.batching && this.changedInBatch) {
+        this.changedInBatch = false;
+        this.tell();
+      }
+    }
+  };
+
+  private tell(): void {
+    for (const l of this.listeners) l();
+  }
 
   /** Every action that changed the state, stamped, in order (the daemon streams these to clients). */
   onAction = (listener: (action: Action) => void): (() => void) => {

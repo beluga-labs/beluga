@@ -78,7 +78,7 @@ describe('the control tokens', () => {
     const iconButtons = (file: string): string[] => [...read(...file.split('/')).matchAll(/<IconButton\b[^>]*/g)].map((m) => m[0]);
     for (const file of ['layout/Toolbar.tsx']) for (const tag of iconButtons(file)) expect(tag, file).toContain('size="large"');
     for (const file of ['layout/panel/ChangesTab.tsx', 'layout/panel/FilesTab.tsx', 'layout/panel/ScratchTab.tsx', 'layout/panel/TerminalPane.tsx']) for (const tag of iconButtons(file)) expect(tag, file).toContain('size="small"');
-    // Every button the branch control draws (its step, its ▾, Agent working…) is Large.
+    // Every button the branch control draws (its step, its ▾, the dimmed step while the agent works) is Large.
     const branchButtons = [...read('layout', 'BranchControl.tsx').matchAll(/<Button\b[^>]*/g)].map((m) => m[0]);
     expect(branchButtons.length).toBeGreaterThanOrEqual(2);
     for (const tag of branchButtons) expect(tag).toContain('size="large"');

@@ -525,6 +525,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'team.envFetch': { refused: TEAM_ENV },
   'team.envUse': { refused: TEAM_ENV },
   'team.envSkip': { refused: TEAM_ENV },
+  'team.envOfferAsk': { refused: TEAM_ENV },
+  'team.envOfferSkip': { refused: TEAM_ENV },
   'team.envRefresh': 'ui_only',
   'git.fetch': 'covered',
   'git.fetchIfStale': 'covered',

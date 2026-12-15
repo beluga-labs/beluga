@@ -86,6 +86,7 @@ const KNOWN = {
   sync_events: true,
   sync_links: true,
   sync_peer_seen: true,
+  sync_peer_has: true,
   needs_dismissed: true,
   net_call_notes: true,
   net_calls: true,
