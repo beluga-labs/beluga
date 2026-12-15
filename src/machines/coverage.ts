@@ -11,7 +11,7 @@ import type { Method } from '../ipc/api.js';
  * `refuse`: managing who gets in. Browsers' links and their revokes, pairing phones or joining
  * apps and computers, forgetting a device, and quitting that computer's Beluga stay with the
  * computer itself (its own Mac app or terminal), or with your app's own Settings for your devices.
- * Installing or removing the service has no API method: it's `beluga service` on the computer.
+ * Installing or removing the service is `beluga service` or that computer's own Settings (machines.keepRunning, refused here).
  */
 export type MachineSide = 'drive' | 'refuse';
 
@@ -742,6 +742,9 @@ export const MACHINE: Record<Method, MachineSide> = {
   // Your identity moves only from your app's own Settings (BLG-796), never from a screen driving a computer.
   'machines.alwaysOn': 'refuse',
   'machines.alwaysOn.status': 'drive',
+  // Whether that computer keeps running when its app quits is said and changed on it, in its own app (BLG-1329).
+  'machines.keepRunning': 'refuse',
+  'machines.keepRunning.set': 'refuse',
   // ---- assistant
   'assistant.newChat': 'drive',
   'assistant.ask': 'drive',

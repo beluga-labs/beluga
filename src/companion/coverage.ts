@@ -702,6 +702,8 @@ export const PHONE: Record<Method, Side> = {
   'machines.secrets': 'mac',
   'machines.settingsSync': 'mac',
   'machines.settingsSync.clear': 'mac',
+  'machines.keepRunning': 'mac',
+  'machines.keepRunning.set': 'mac',
   'machines.alwaysOn': 'mac',
   'machines.alwaysOn.status': 'mac',
   'companion.older': 'phone',

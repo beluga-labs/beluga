@@ -37,6 +37,9 @@ describe('the table of what your app may do on a computer', () => {
         'machines.update',
         'machines.leftBehind',
         'machines.look',
+        // Whether a computer keeps running when its app quits is that computer's own Settings (BLG-1329).
+        'machines.keepRunning',
+        'machines.keepRunning.set',
         // The .env asks and Always for This Project are your app's own (BLG-800).
         'machines.forwards',
         'machines.share',

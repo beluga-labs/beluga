@@ -101,4 +101,8 @@ export const MACHINE_API = {
   'machines.alwaysOn': { args: z.tuple([z.union([deviceId, z.literal('here')])]) },
   // Where you are on the network: this install, or your Always On (its id and name), and a handover under way.
   'machines.alwaysOn.status': { args: z.tuple([]) },
+  // Keep running when the app quits (BLG-1329): on for a computer of yours, off for your app Mac unless you say → on, why, your choice.
+  'machines.keepRunning': { args: z.tuple([]) },
+  // Settings › Your Computers › Keep Running When You Quit: on, off (stops fully when you quit), or as Beluga decides → the same.
+  'machines.keepRunning.set': { args: z.tuple([z.enum(['on', 'off', 'default'])]) },
 } as const;
