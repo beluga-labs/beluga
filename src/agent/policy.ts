@@ -71,6 +71,9 @@ const ALWAYS_OK = new Set([
   ...['phone_status', 'phone_screenshot', 'phone_screen', 'phone_apps', 'phone_info', 'phone_pull', 'phone_notifications', 'phone_macro_list'].map((n) => `mcp__beluga_phone__${n}`),
   // Your MCP servers: only your own runs have these. A sign-in only opens its page in your browser: you finish it there.
   ...['mcp_servers', 'mcp_sign_in'].map((n) => `mcp__beluga_mcp__${n}`),
+  // Your shared folders: share_list only reads. share_folder and share_stop aren't here: they follow your
+  // approvals, and a run someone else asked for asks you before each change (core/share-tools.ts).
+  'mcp__beluga_shares__share_list',
   // A preview checked before it's shown: it builds and draws what the agent would show anyway, inside the previews' fence.
   'mcp__beluga_preview__check_preview',
 ]);

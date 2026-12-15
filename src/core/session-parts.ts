@@ -283,6 +283,15 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
       sentinel: (channel, from) => sentinelOf(session)?.forRun(channel, from),
+      shareFolders: () => ({
+        myShares: () => session.myShares,
+        shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),
+        unshareFolder: (name) => session.unshareFolder(name),
+        people: () => {
+          const st = opts.store.getState();
+          return [...st.peers, ...st.network.friends].filter((p) => p.peerId !== session.selfId).map((p) => ({ peerId: p.peerId, name: p.name }));
+        },
+      }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
