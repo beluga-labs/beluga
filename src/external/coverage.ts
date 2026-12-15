@@ -273,6 +273,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'account.signIn': { refused: ACCOUNT },
   'account.switch': { refused: ACCOUNT },
   'account.forget': { refused: ACCOUNT },
+  'account.startNew': { refused: ACCOUNT },
   'network.friends.list': 'covered',
   'network.friends.invite': 'covered',
   'network.friends.accept': 'covered',

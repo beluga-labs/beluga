@@ -178,4 +178,17 @@ describe('sign out, sign in and switch while Beluga runs (BLG-1345)', () => {
     await expect(engine.switchTo(a.peerId)).rejects.toThrow(/not kept/);
     expect(you.current().peerId).toBe(b.peerId);
   });
+
+  it('at first run, a file replaces the new install’s own untouched account', async () => {
+    const me = generateIdentity();
+    const file = engineFor(homeWith(me, 'friend-a'), me).engine.save();
+    const fresh = generateIdentity();
+    const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-eng-'));
+    homes.push(home);
+    writeFileSync(path.join(home, 'identity.json'), `${JSON.stringify({ privateKey: identityPem(fresh) })}\n`);
+    const { engine, you } = engineFor(home, fresh);
+    await expect(engine.signIn({ file })).resolves.toMatchObject({ signedIn: true, peerId: me.peerId, from: 'file' });
+    expect(you.current().peerId).toBe(me.peerId);
+    expect(engine.status().accounts.map((a) => a.peerId)).toEqual([me.peerId]);
+  });
 });

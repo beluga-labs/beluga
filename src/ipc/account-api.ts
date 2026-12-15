@@ -23,6 +23,8 @@ export const ACCOUNT_API = {
   'account.signIn': { args: z.tuple([z.union([z.object({ peerId }), z.object({ path: filePath, passphrase: passphrase.optional() })])]) },
   // Sign out of this account and into another kept here: → AccountStatus with `from`.
   'account.switch': { args: z.tuple([peerId]) },
+  // Signed out: start a new account on this device (a new identity, nobody's friends yet): → AccountStatus.
+  'account.startNew': { args: z.tuple([]) },
   // Remove an account kept on this device (not the one signed in): → AccountStatus.
   'account.forget': { args: z.tuple([peerId]) },
 } as const;

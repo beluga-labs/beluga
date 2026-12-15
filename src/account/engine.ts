@@ -1,9 +1,11 @@
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type { SwappableIdentity } from '../core/identity.js';
 import { DeviceRoster } from '../companion/protocol.js';
 import { CARRIED_SETTINGS, IDENTITY_FILE, NETWORK_DIRS, NETWORK_FILES } from '../machines/always-on-bundle.js';
-import { generateIdentity, type Identity, identityFromPem } from '../net/crypto.js';
+import { generateIdentity, type Identity, identityFromPem, saveIdentity } from '../net/crypto.js';
 import { readJson } from '../net/mesh/files.js';
+import type { AccountStatus, SignedIn } from './views.js';
 import { type AccountContents, type AccountFileEntry, readAccountFile, writeAccountFile } from './file.js';
 import { entryPath, listFile, settingsFile } from './paths.js';
 import { accountInPlace, forgetAccount, importParked, isParked, listAccounts, markSaved, parkAccount, recoverAccountMove, rememberAccount, restoreAccount, setActiveAccount } from './store.js';
@@ -36,36 +38,62 @@ export interface AccountHooks {
   readonly scrypt?: { N: number; r: number; p: number };
 }
 
-export interface AccountView {
-  readonly peerId: string;
-  readonly name: string;
-  readonly lastUsed: number;
-  readonly saved?: number;
-  readonly active: boolean;
-}
-
-export interface AccountStatus {
-  readonly signedIn: boolean;
-  /** Who you are, signed in. */
-  readonly peerId?: string;
-  readonly name?: string;
-  /** When an account file of you was last saved; none: never (Sign Out asks to save one first). */
-  readonly saved?: number;
-  /** The accounts kept on this device, most recent first. */
-  readonly accounts: readonly AccountView[];
-}
+export type { AccountStatus, AccountView, SignedIn } from './views.js';
 
 export type SignIn = { readonly peerId: string } | { readonly file: Uint8Array; readonly passphrase?: string };
+/** As the screens and the terminal ask: a kept account, or a file by its full path. */
+export type SignInFrom = { readonly peerId: string } | { readonly path: string; readonly passphrase?: string };
 
-export interface SignedIn extends AccountStatus {
-  /** Where the account came from: kept on this device, or the file (a copy kept here was used instead of the file). */
-  readonly from: 'kept' | 'file' | 'already';
+/** What the API's account.* methods reach: the daemon's engine, or the demo's stand-in. */
+export interface AccountService {
+  status(): AccountStatus;
+  saveTo(file: string, passphrase?: string): { path: string; status: AccountStatus };
+  signOut(): Promise<AccountStatus>;
+  signInFrom(from: SignInFrom): Promise<SignedIn>;
+  switchTo(peerId: string): Promise<SignedIn>;
+  forget(peerId: string): AccountStatus;
+  startNew(): Promise<AccountStatus>;
 }
+
+/** An account file is a few MB in practice; the file's own caps stop the rest. */
+const MAX_READ_BYTES = 2 * 1024 * 1024 * 1024 + 64 * 1024 * 1024;
+
+function absolute(file: string): string {
+  if (!path.isAbsolute(file)) throw new Error('Choose where the account file is with its full path.');
+  return path.normalize(file);
+}
+
+/** Written whole or not at all, readable only by you. */
+function writeWhole(file: string, bytes: Buffer): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, bytes, { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+function readAccountBytes(file: string): Buffer {
+  const st = statSync(file, { throwIfNoEntry: false });
+  if (!st?.isFile()) throw new Error('There is no account file there.');
+  if (st.size > MAX_READ_BYTES) throw new Error('That file is too big to be an account file.');
+  return readFileSync(file);
+}
+
 
 /** Signed out at start: an account list here, and no account in place. A fresh install is not signed out. */
 export function signedOutAtStart(home: string): boolean {
   recoverAccountMove(home);
   return !accountInPlace(home) && existsSync(listFile(home));
+}
+
+/** An account in place that was never used: no friends, chats, groups, devices or computers, and not in the list. */
+function untouched(home: string): boolean {
+  const used = [...NETWORK_FILES, ...NETWORK_DIRS, 'device-set.json', 'devices.json', 'machines.json', 'always-on.json'].some((rel) => existsSync(entryPath(home, rel)));
+  const me = identityInPlace(home).peerId;
+  return !used && !listAccounts(home).accounts.some((a) => a.peerId === me);
 }
 
 /** The identity in place, read (never made). */
@@ -101,7 +129,7 @@ export function accountContentsHere(home: string, now = Date.now()): AccountCont
   return { files, settings, ...(roster.success ? { roster: roster.data } : {}), savedAt: now };
 }
 
-export class AccountEngine {
+export class AccountEngine implements AccountService {
   private turn: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly hooks: AccountHooks) {}
@@ -137,6 +165,34 @@ export class AccountEngine {
     markSaved(home, me.peerId);
     this.hooks.onChange?.();
     return bytes;
+  }
+
+  /** Save an account file at `file` (a full path, as chosen): written whole, 0600. */
+  saveTo(file: string, passphrase?: string): { path: string; status: AccountStatus } {
+    const where = absolute(file);
+    writeWhole(where, this.save(passphrase));
+    return { path: where, status: this.status() };
+  }
+
+  signInFrom(from: SignInFrom): Promise<SignedIn> {
+    if ('peerId' in from) return this.signIn({ peerId: from.peerId });
+    return this.signIn({ file: readAccountBytes(absolute(from.path)), ...(from.passphrase ? { passphrase: from.passphrase } : {}) });
+  }
+
+  /** A new account on this device, signed out: a new identity, nothing else of anyone's. */
+  startNew(): Promise<AccountStatus> {
+    return this.queue(async () => {
+      const { home, you } = this.hooks;
+      if (accountInPlace(home)) throw new Error('An account is signed in here. Sign out first.');
+      const fresh = generateIdentity();
+      saveIdentity(entryPath(home, IDENTITY_FILE), fresh);
+      rememberAccount(home, { peerId: fresh.peerId, name: this.name() ?? 'New account' });
+      setActiveAccount(home, fresh.peerId);
+      you.swap(fresh);
+      await this.hooks.startAccount().catch((err: unknown) => this.hooks.log?.(`account: started, but the network didn't: ${words(err)}`));
+      this.hooks.onChange?.();
+      return this.status();
+    });
   }
 
   signOut(): Promise<AccountStatus> {
@@ -202,7 +258,13 @@ export class AccountEngine {
       const opened = readAccountFile(from.file, from.passphrase);
       peerId = opened.identity.peerId;
       if (accountInPlace(home) && you.current().peerId === peerId) return { ...this.status(), from: 'already' };
-      if (accountInPlace(home)) throw new Error('Another account is signed in here. Sign out first, or switch.');
+      // A new install's own account, never used (first run): set aside for the file's, never kept.
+      const fresh = accountInPlace(home) && untouched(home) ? you.current().peerId : undefined;
+      if (accountInPlace(home) && !fresh) throw new Error('Another account is signed in here. Sign out first, or switch.');
+      if (fresh) {
+        await this.doSignOut();
+        forgetAccount(home, fresh);
+      }
       if (!isParked(home, peerId)) {
         importParked(home, {
           info: { peerId, name: opened.summary.name },
@@ -243,9 +305,9 @@ const words = (err: unknown): string => (err instanceof Error ? err.message : St
 
 // ---- the daemon's one engine, for the handlers
 
-const engines = new WeakMap<object, AccountEngine>();
+const engines = new WeakMap<object, AccountService>();
 
-export function attachAccount(session: object, engine: AccountEngine): void {
+export function attachAccount(session: object, engine: AccountService): void {
   engines.set(session, engine);
 }
 
@@ -255,7 +317,7 @@ export function signedOutNow(session: object): boolean {
   return engine !== undefined && !engine.status().signedIn;
 }
 
-export function accountOf(session: object): AccountEngine {
+export function accountOf(session: object): AccountService {
   const engine = engines.get(session);
   if (!engine) throw new Error('Only the Beluga app (its daemon) keeps accounts.');
   return engine;

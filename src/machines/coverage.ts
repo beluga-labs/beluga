@@ -328,6 +328,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'account.signIn': 'refuse',
   'account.switch': 'refuse',
   'account.forget': 'refuse',
+  'account.startNew': 'refuse',
   'network.friends.list': 'drive',
   'network.friends.invite': 'drive',
   'network.friends.accept': 'drive',

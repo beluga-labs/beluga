@@ -25,6 +25,7 @@ describe('the table of what your app may do on a computer', () => {
         'account.signIn',
         'account.switch',
         'account.forget',
+        'account.startNew',
         'companion.pair.start',
         'companion.pair.approve',
         'companion.pair.cancel',

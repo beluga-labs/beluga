@@ -27,6 +27,7 @@ import { chosenAgent, loadSettings, publishedAgents, saveSettings } from '../cor
 import { ShareService } from '../core/shares.js';
 import { leaveNetwork, networkEnabled, networkSwitch, networkSwitchOf } from '../core/network.js';
 import { AccountEngine, attachAccount, signedOutAtStart } from '../account/engine.js';
+import { DemoAccounts } from '../account/demo.js';
 import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
@@ -502,6 +503,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     };
     if (opts.network && !signedOut) startCompanion();
     // Sign out, sign in and switch while Beluga runs (BLG-1345): the parts that are you stop and start around the swap.
+    if (opts.network && demo) attachAccount(session, new DemoAccounts());
     if (opts.network && !demo) {
       attachAccount(
         session,
