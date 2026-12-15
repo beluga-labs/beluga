@@ -20,14 +20,15 @@ const MODES: ReadonlySet<string> = new Set<SidebarMode>(['chats', 'work', 'senti
 const WORK_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['tasks', 'task', 'issues', 'gh_issue', 'pulls', 'actions', 'gh_run', 'plans', 'plan', 'team_plan']);
 
 /**
- * The mode a page belongs to: Work's lists and pages, Sentinel's, Files. Any other page (a chat, the
- * Overview) belongs to none, so the sidebar stays as it is: a run's chat opened from Sentinel's
- * sidebar keeps Sentinel's list beside it.
+ * The sidebar's mode once a page opens: Work for Work's lists and pages, Sentinel for Sentinel's, Files
+ * for Files. Any other page (a chat, the Overview) keeps the mode, so a run's chat opened from
+ * Sentinel's sidebar keeps Sentinel's list beside it. A plan keeps Chats too: it has a row there.
  */
-export function modeOfView(view: View): SidebarMode | undefined {
+export function modeOfView(view: View, current: SidebarMode): SidebarMode {
+  if (view.kind === 'plan' && current === 'chats') return current;
   if (WORK_VIEWS.has(view.kind)) return 'work';
   if (isSentinelView(view.kind)) return 'sentinel';
-  return view.kind === 'files' ? 'files' : undefined;
+  return view.kind === 'files' ? 'files' : current;
 }
 
 /** A saved mode (UI prefs), or Chats for anything else. */
@@ -38,6 +39,12 @@ export function sentinelRunGroups(state: Pick<SentinelState, 'items' | 'runs'>):
   return [...state.items]
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((sentinel) => ({ sentinel, runs: state.runs.filter((r) => r.sentinelId === sentinel.id).sort((a, b) => b.startedAt - a.startedAt) }));
+}
+
+/** Work's sidebar: the plans not closed nor moved to another computer, running ones first, then drafts, then done; latest first in each. */
+export function sidebarPlans(plans: readonly Plan[]): Plan[] {
+  const rank = (p: Plan): number => (p.status === 'active' ? 0 : p.status === 'draft' ? 1 : 2);
+  return plans.filter((p) => !p.closedAt && !p.movedTo).sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
 }
 
 /** How full a plan's bar is: its tasks done of all (none yet: empty). */
