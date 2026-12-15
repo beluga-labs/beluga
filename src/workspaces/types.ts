@@ -72,6 +72,8 @@ export interface WorkspaceRecord {
   readonly archive?: { readonly freedBytes: number; readonly keptBytes: number; readonly remake: readonly string[]; readonly at: number };
   /** Its own Docker Compose projects whose containers archiving removed: their volumes, networks and images go when it's deleted (BLG-1173). */
   readonly dockerProjects?: readonly string[];
+  /** Folders its agent made with `git worktree add` by hand (a milestone checker's temporary one): those worktrees are its own (`inChat`), wherever they are (BLG-1377). */
+  readonly madeWorktrees?: readonly string[];
   /** The conversation to resume in this workspace (its runtime's own id: see sessionRuntime). */
   readonly sessionId?: string;
   /** The runtime sessionId and forkFromSession belong to (unset: 'claude'); another runtime never resumes them. */
@@ -218,7 +220,11 @@ export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
-  /** Its folder is inside this chat's own folder (~/.beluga/chats/<id>): an agent ran `git worktree add` there. It belongs to that chat. Only with Agent threads on. */
+  /**
+   * The chat it belongs to: an agent ran `git worktree add` for it. Either its folder is inside that
+   * chat's own folder (~/.beluga/chats/<id>; only with Agent threads on), or that chat's agent made it
+   * anywhere else and Beluga saw the command (its record's madeWorktrees).
+   */
   readonly inChat?: string;
   readonly status?: Status;
   /**

@@ -93,6 +93,7 @@ function previewToolsFor(root: string, pictures: string | undefined, draw: ((fra
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
+import { worktreeAddTargets } from '../agent/worktree-add.js';
 
 /** How an external agent's message goes in, and what happened to it. */
 export type ExternalSendMode = 'auto' | 'queue' | 'steer' | 'restart';
@@ -1886,6 +1887,10 @@ export class AgentHost {
           if (worktree && record.tool === 'Bash' && mayLeaveProcesses(record.input?.command, record.input?.run_in_background)) {
             this.testRuns.add(worktree);
             if (keepsRunning(record.input?.command)) kept.add(String(record.input?.command).slice(0, 120));
+          }
+          // A worktree it makes by hand (a milestone check's temporary one) is this conversation's own (BLG-1377).
+          if (record.tool === 'Bash' && typeof record.input?.command === 'string' && record.input.command.includes('worktree add')) {
+            this.deps.workspaces?.noteMadeWorktrees(body.channel, worktreeAddTargets(record.input.command, place?.cwd ?? ''));
           }
           this.steps.put(runKey(body.requestId), record);
         },

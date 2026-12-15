@@ -166,6 +166,18 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect([existsSync(detached), existsSync(busy)]).toEqual([true, true]);
   });
 
+  it('one with no branch whose only own commit merges branches goes: a check’s combined worktree (BLG-1377)', async () => {
+    const c = await plainChat();
+    const task = hand(c, 'task');
+    commitIn(task, 'task.txt');
+    const combined = hand(c, 'combined');
+    git(combined, 'checkout', '-q', '--detach');
+    git(combined, '-c', 'user.email=t@t', '-c', 'user.name=T', 'merge', '-q', '--no-ff', '--no-edit', 'task');
+    const list = [combined].map((dir) => ({ id: dir, name: path.basename(dir), path: dir, projectRoot: repo }) as Workspace);
+    expect(await removeChatWorktrees(list, () => false, (_repo, job) => job())).toEqual({ removed: 1, kept: [] });
+    expect(existsSync(combined)).toBe(false);
+  });
+
   it.skipIf(process.platform === 'win32')('no answer about who works in a folder reads as “somebody does”', async () => {
     const dir = path.join(base, 'used');
     mkdirSync(dir);

@@ -241,6 +241,21 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect(existsSync(outside)).toBe(true);
   });
 
+  it('one its agent made anywhere else (a checker’s temporary worktree) is the chat’s too, threads off as well, and goes with it (BLG-1377)', async () => {
+    store.dispatch({ type: 'prefs', prefs: { agentThreads: false } });
+    const elsewhere = path.join(path.dirname(repo), '..', 'chk-whole');
+    sh(repo, 'worktree', 'add', '--detach', elsewhere);
+    await ctl.refresh();
+    expect(listed(realpathSync(elsewhere))!.inChat).toBeUndefined();
+    // What its Bash call ran, as the agent host sees it (relative to where it ran).
+    ctl.noteMadeWorktrees(`ws:${plain.id}`, [path.join(repo, '..', '..', 'chk-whole')]);
+    expect(listed(realpathSync(elsewhere))).toMatchObject({ external: true, inChat: plain.id });
+    await ctl.refresh();
+    expect(listed(realpathSync(elsewhere))!.inChat).toBe(plain.id);
+    expect(await ctl.archive(plain.id, false, { quiet: true })).toBe(true);
+    expect(existsSync(elsewhere)).toBe(false);
+  });
+
   it('go with it, branch kept; one with uncommitted changes stays, with a word about it', async () => {
     const clean = make('clean');
     const dirty = make('dirty');

@@ -618,6 +618,9 @@ export class PlansWork {
     const plan = this.plans.get(id);
     if (plan?.epics) dropEpics(plan, this.deps.board.board, { kind: 'beluga' });
     this.plans.remove(id);
+    // Its checkers' and its reviewer's conversations go with it, and the worktrees they made by hand with them (BLG-1377).
+    const helpers = plan ? [...Object.values(plan.runs ?? {}).map((r) => r?.checker), plan.review?.chat] : [];
+    for (const chat of helpers) if (chat) void this.deps.controller?.retire(chat).catch(() => undefined);
   }
 
   /**
