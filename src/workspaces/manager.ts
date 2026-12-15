@@ -712,7 +712,7 @@ export class WorkspaceManager {
     const hidden = path.join(this.basesDir, `${slug(project.name)}-${project.id.slice(0, 4)}`, slug(branch));
     const out = (await g.listWorktrees(project.root)).find((w) => w.branch === branch && real(w.path) !== real(hidden));
     if (out) {
-      const dirty = (await g.git(out.path, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
+      const dirty = (await g.git(out.path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
       const merging = await g.tryGit(out.path, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']);
       if (dirty.length && !merging) throw new WorkspaceError(`${branch} is checked out in ${out.path} with uncommitted changes: commit them, and the merge goes on`);
       return g.combineBranches(project.root, out.path, branch, branches, { keep: true });
@@ -1343,7 +1343,7 @@ export class WorkspaceManager {
     if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.store.archivesDir, id) : 0, unpushed, ...unchecked };
     // Another tool's, or a folder that is gone: git refuses to drop changes in the first, and has none in the second.
     if (ws.external || !this.inOwnFolder(ws.path) || !existsSync(ws.path)) return { files: 0, unpushed, ...unchecked };
-    const files = (await g.git(ws.path, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
+    const files = (await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
     // Off every branch: those commits have nothing else that keeps them.
     const loose = (await g.tryGit(ws.path, ['symbolic-ref', '--quiet', 'HEAD'])) ? 0 : Number((await g.git(ws.path, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).trim());
     return { files, unpushed: unpushed + loose, ...unchecked };
