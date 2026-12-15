@@ -59,7 +59,7 @@ import { identitiesAtStart } from '../machines/identity-load.js';
 import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
-import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
+import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoOneYou, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateIdentity, generateSecret } from '../net/crypto.js';
 import { type GuestAccess, type GuestGate, type Hub, startHub } from '../net/hub.js';
 import { P2P_SCHEME, decodeInvite, encodeInvite, findInvite, isDirect, toWsUrl } from '../net/invite.js';
@@ -578,6 +578,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.system('Demo mode: bob, mia and every Claude are simulated. Nothing leaves your computer.');
     seedDemoContext(store);
     seedDemoTeamPlan(store);
+    seedDemoOneYou(session, store);
     setTimeout(() => {
       if (belugaEnv('DEMO_STATS') === 'sparse') return void session.updateUsage({ plan: 'pro', week: { pct: 38 } });
       session.updateUsage({ plan: 'max', fiveHour: { pct: 12 }, week: { pct: 38 } });

@@ -1,3 +1,4 @@
+import { oneYouNow } from '../machines/demo-scene.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
 import { mkdtempSync } from 'node:fs';
@@ -238,7 +239,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       else socket.close(1013, 'Beluga is starting');
     },
     // The demo's Mac mini and build-box (BLG-779), for the e2e tests and GIFs.
-    ...(opts.demo ? { demo: () => demoMachines(opts.store.getState()) } : {}),
+    ...(opts.demo ? { demo: () => demoMachines(opts.store.getState(), Date.now(), oneYouNow()) } : {}),
     // An app of yours forwarding this computer's dev servers to itself, or sharing its own ports here (BLG-802/804).
     tunnels: (socket) => void serveTunnels(socket, { name: macName, ...(opts.log ? { log: opts.log } : {}) }),
     alwaysOn: {
