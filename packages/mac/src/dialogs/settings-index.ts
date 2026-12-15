@@ -9,7 +9,8 @@ import { TRACE_PROVIDERS } from '../../../../src/shared/trace-destinations.js';
 
 /** Settings' panes, in sidebar order, with other words people use for them. */
 export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; keywords?: string }> = [
-  { id: 'general', label: 'General', icon: 'gear', keywords: 'profile account' },
+  { id: 'general', label: 'General', icon: 'gear', keywords: 'profile' },
+  { id: 'account', label: 'Account', icon: 'person', keywords: 'account file sign out sign in switch log out save backup passphrase identity' },
   { id: 'appearance', label: 'Appearance', icon: 'eye', keywords: 'look themes colors colours display' },
   { id: 'claude', label: 'Agent', icon: 'spark', keywords: 'claude codex model ai' },
   { id: 'traces', label: 'Traces', icon: 'pulse', keywords: 'observability opentelemetry otel otlp telemetry export monitoring tracing' },
@@ -74,6 +75,10 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   ...rows('general', 'Earnings', [['Show earnings in', 'Every total from Stripe and RevenueCat, in the sidebar and the Usage view.', 'currency money stripe revenuecat usd eur dollars']]),
 
+  // Account (BLG-1346)
+  group('account', 'Your account', 'Save My Account…, Sign Out… and Forget This Account….', 'account file save backup sign out log out passphrase identity key'),
+  group('account', 'Accounts on this computer', 'The other accounts kept here, each with Switch.', 'switch accounts sign in another account'),
+  ...rows('account', 'Accounts on this computer', [['No other accounts', 'Sign out, then sign in with another account file.', 'switch']]),
   // Appearance
   ...rows('appearance', undefined, [
     ['Appearance', 'Match the system, light or dark.', 'dark mode light mode night theme system'],

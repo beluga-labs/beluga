@@ -531,6 +531,13 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.icon` | ✓ project icons in the sidebar |
 | `projects.iconAt` | ✓ icons of suggested folders |
 | `projects.setIcon` | ✓ right-click a project › Change Icon… |
+| `account.status` | ✓ Settings › Account (who you are, the accounts on this computer) and the signed-out screen |
+| `account.save` | ✓ Settings › Account › Save My Account… (the no-password words, an optional passphrase with its strength, then the Save panel); Sign Out… › Save My Account First… |
+| `account.signOut` | ✓ Settings › Account › ••• › Sign Out… (what leaves the window, what stays on this computer, Save My Account First… when no file was ever saved) |
+| `account.signIn` | ✓ the signed-out screen: an account’s Sign In, Sign In with a File… (the passphrase asked for when the file is locked); first run: I Have an Account File |
+| `account.switch` | ✓ Settings › Account › Accounts on this computer › Switch |
+| `account.forget` | ✓ Settings › Account › ••• › Forget This Account…, and each other account’s ••• |
+| `account.startNew` | ✓ the signed-out screen › Start a New Account |
 | `network.setEnabled` | ✓ the Friends card’s Turn On, Settings › People & access › Talk with friends directly (starts and stops live) |
 | `network.status` | ✓ the network is on (the Friends card, Settings › People & access) |
 | `network.friends.list` | ✓ sidebar Friends, the one people list (presence dots, notes, unread, relayed link; a friend in your room also shows their agent on and Following there) |
