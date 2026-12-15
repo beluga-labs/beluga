@@ -91,6 +91,8 @@ export const LOCAL_SETTINGS = [
   // How heavy work takes turns: sized to this computer's memory and cores (BLG-1212).
   'heavyWork',
   'keepAwake',
+  // Whether your other devices may run work here is this device's own say (BLG-1338).
+  'othersRunHere',
   'lowPower',
   // Whether a background fetch is welcome depends on this computer's git keys (#479: a vault that asks each time).
   'fetchEvery',
@@ -338,6 +340,11 @@ export class SettingsSync {
     // What changed while Beluga was off here.
     this.noteLocal(true);
     this.noteSecrets();
+  }
+
+  /** This device's settings now (its own and synced alike). */
+  current(): Readonly<Record<string, unknown>> {
+    return this.deps.prefs() as Readonly<Record<string, unknown>>;
   }
 
   stop(): void {

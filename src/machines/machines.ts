@@ -78,6 +78,8 @@ export interface MachineView {
   readonly alwaysOn?: boolean;
   /** It's another Mac or PC of yours with the app (a peer, BLG-1334), not a computer you only drive. */
   readonly peer?: true;
+  /** It said it doesn't run work from your other devices now (Let My Other Devices Run Work Here is off, BLG-1338). */
+  readonly closed?: true;
   /** Its app protocol against this app's (BLG-777): another one is listed read-only, said in words, with which side to update. */
   readonly skew: Skew;
   readonly readOnly?: boolean;
@@ -416,6 +418,11 @@ export class Machines {
   private drive(socket: MessageSocket, text: string, cert: DeviceCert): void {
     const hello = parseClientFrame(text);
     if (hello?.t !== 'hello' || !this.mayDrive(cert)) return socket.close(4001, 'Expected the device set or a hello');
+    // You said your other devices don't run work here (BLG-1338): said in words, and nothing more.
+    if (!this.othersRunHere()) {
+      socket.send(encodeFrame({ t: 'bye', reason: `${this.opts.name()} doesn’t run work from your other devices: turn on Let My Other Devices Run Work Here in its Settings.` }));
+      return socket.close(4003, 'Not running work from other devices');
+    }
     if (hello.ipc !== IPC_VERSION) {
       const name = this.opts.name();
       const older = hello.ipc > IPC_VERSION;
@@ -823,6 +830,11 @@ export class Machines {
 
   // ---- peers finding each other (BLG-1335)
 
+  /** Let My Other Devices Run Work Here (BLG-1338): this device's own setting, on unless you turned it off. */
+  othersRunHere(): boolean {
+    return this.opts.settings?.current().othersRunHere !== false;
+  }
+
   /** What a peer says of where it's dialed, on every sync (a computer or a plain app says nothing). */
   private reachFrame(): { reach?: DeviceReach } {
     if (!this.set.isPeer) return {};
@@ -833,8 +845,11 @@ export class Machines {
       return {};
     }
     const relay = this.opts.relayUrl();
-    return { reach: { address, relays: relay ? [relay] : [], device: this.set.self()!.device } };
+    return { reach: { address, relays: relay ? [relay] : [], device: this.set.self()!.device, ...(this.othersRunHere() ? {} : { closed: true as const }) } };
   }
+
+  /** Peers that said they don't run your other devices' work now (BLG-1338). */
+  private readonly closed = new Set<string>();
 
   /** Links that came in on the introduction key (their stand-in certificates). */
   private readonly intros = new WeakSet<DeviceCert>();
@@ -883,6 +898,8 @@ export class Machines {
     const cert = this.set.devices().find((c) => c.device === from.device);
     if (!cert || kindOf(cert) !== 'peer' || cert.device === this.set.self()?.device) return;
     const id = deviceId(cert);
+    if (reach.closed) this.closed.add(id);
+    else this.closed.delete(id);
     const known = this.book.get(id);
     if (!known) {
       this.book.add({ cert, address: reach.address, relays: reach.relays, name: cert.name, pairedAt: Date.now(), lastSeen: Date.now() });
@@ -946,6 +963,7 @@ export class Machines {
       ...((live?.info?.icon ?? r.icon) ? { icon: (live?.info?.icon ?? r.icon) as MachineIcon } : {}),
       platform: r.cert.platform,
       ...(kindOf(r.cert) === 'peer' ? { peer: true as const } : {}),
+      ...(this.closed.has(deviceId(r.cert)) ? { closed: true as const } : {}),
       ...(r.version ? { version: r.version } : {}),
       pairedAt: r.pairedAt,
       ...(r.lastSeen !== undefined ? { lastSeen: r.lastSeen } : {}),
