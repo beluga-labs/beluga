@@ -29,7 +29,7 @@ import { gateNetwork, leaveNetwork, networkEnabled, networkSwitch, networkSwitch
 import { AccountEngine, attachAccount, signedOutAtStart } from '../account/engine.js';
 import { DemoAccounts } from '../account/demo.js';
 import { placeSignedIn } from '../account/second-device.js';
-import { readLeaseOnce, thisComputerName, thisDeviceKey } from '../account/lease-read.js';
+import { enrolHere, readLeaseOnce, thisComputerName, thisDeviceKey } from '../account/lease-read.js';
 import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
@@ -59,7 +59,7 @@ import { identitiesAtStart } from '../machines/identity-load.js';
 import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
-import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
+import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoOneYou, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateIdentity, generateSecret } from '../net/crypto.js';
 import { type GuestAccess, type GuestGate, type Hub, startHub } from '../net/hub.js';
 import { P2P_SCHEME, decodeInvite, encodeInvite, findInvite, isDirect, toWsUrl } from '../net/invite.js';
@@ -552,9 +552,9 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
           },
           log: (line) => console.warn(line),
           here: thisComputerName(),
-          // Live elsewhere, a file makes this one more device of yours (BLG-1347). Enrolling as a peer comes with
-          // machines/enrol-self.ts (BLG-1335): until it is here, such a sign-in is refused rather than a second you.
-          placeFromFile: (identity, roster) => placeSignedIn({ readLease: readLeaseOnce, selfDevice: () => thisDeviceKey(belugaHome()) }, identity, roster),
+          // Live elsewhere, a file makes this one more device of yours (BLG-1347): it enrols itself as a peer
+          // (machines/enrol-self.ts, BLG-1335) and shows your network through the holder, never a second you.
+          placeFromFile: (identity, roster) => placeSignedIn({ readLease: readLeaseOnce, enrol: enrolHere(belugaHome()), selfDevice: () => thisDeviceKey(belugaHome()) }, identity, roster),
         }),
       );
     }
@@ -578,6 +578,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.system('Demo mode: bob, mia and every Claude are simulated. Nothing leaves your computer.');
     seedDemoContext(store);
     seedDemoTeamPlan(store);
+    seedDemoOneYou(session, store);
     setTimeout(() => {
       if (belugaEnv('DEMO_STATS') === 'sparse') return void session.updateUsage({ plan: 'pro', week: { pct: 38 } });
       session.updateUsage({ plan: 'max', fiveHour: { pct: 12 }, week: { pct: 38 } });

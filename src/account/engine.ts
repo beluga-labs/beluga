@@ -110,11 +110,20 @@ function identityInPlace(home: string, file: string = IDENTITY_FILE): Identity {
 }
 
 /**
+ * Whose devices these are, as the device set here says (its signed roster's owner): the account on a
+ * device that never signed in through this engine, a peer whose identity.json is its own key.
+ */
+function ownerInSet(home: string): string | undefined {
+  const set = readJson(entryPath(home, 'device-set.json')) as { roster?: { owner?: unknown } } | undefined;
+  return typeof set?.roster?.owner === 'string' ? set.roster.owner : undefined;
+}
+
+/**
  * Which file holds the account's own identity: identity.json, or (one more device of yours, with
  * your network on another, BLG-1347) the standby copy, while identity.json holds this device's key.
  */
 function accountIdentityFile(home: string): string {
-  const active = listAccounts(home).active;
+  const active = listAccounts(home).active ?? ownerInSet(home);
   if (!active || !existsSync(entryPath(home, STANDBY_IDENTITY))) return IDENTITY_FILE;
   try {
     return identityInPlace(home).peerId !== active && identityInPlace(home, STANDBY_IDENTITY).peerId === active ? STANDBY_IDENTITY : IDENTITY_FILE;
@@ -328,9 +337,9 @@ export class AccountEngine implements AccountService {
     return { ...this.status(), from: source, ...(placed ? { placed, said: placementWords(placed, this.hooks.here ?? 'This device') } : {}) };
   }
 
-  /** The account signed in here: the list's active one, else the identity in place. */
+  /** The account signed in here: the list's active one, else the device set's owner, else the identity in place. */
   private accountId(): string {
-    return listAccounts(this.hooks.home).active ?? this.hooks.you.current().peerId;
+    return listAccounts(this.hooks.home).active ?? ownerInSet(this.hooks.home) ?? this.hooks.you.current().peerId;
   }
 
   private name(): string | undefined {

@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 68 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 69 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -184,7 +184,7 @@ export const COMPANION_PROTO = { major: 1, minor: 68 } as const;
  * same Noise inside. An older phone ignores the field; a hello never names the `lan` way, since an
  * older Mac refuses a hello with a way it doesn't know.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -594,8 +594,33 @@ export const ConvSummary = z.object({
   parent: Topic.optional(),
   /** 1.55 (BLG-940): a worktree of yours shared with this many people (friends, or your room), the Mac row's green dot. */
   shared: z.number().int().min(1).max(1000).optional(),
+  /**
+   * 1.69 (BLG-1352): another device of yours asked for this work (its name). It's watch-only here:
+   * its questions and approvals go to that device, until Take Over Here (`workspaces.takeOver`).
+   */
+  askedBy: z.string().max(64).optional(),
 });
 export type ConvSummary = z.infer<typeof ConvSummary>;
+
+/** 1.69 (BLG-1352): a message you sent one of your computers while it was offline: it sends itself when it's back, or Cancel (`machines.outbox.cancel`). */
+export const WaitingView = z.object({
+  id: z.string().max(64),
+  /** The computer it waits for, by name. */
+  computer: z.string().max(64),
+  text: z.string().max(300),
+  at: ts,
+});
+export type WaitingView = z.infer<typeof WaitingView>;
+
+/** 1.69 (BLG-1352): your account on this Mac, in words only: never the account file, its passphrase or a path. */
+export const PhoneAccount = z.object({
+  signedIn: z.boolean(),
+  /** The account signed in, by name. */
+  name: z.string().max(200).optional(),
+  /** How many accounts this Mac keeps. */
+  kept: z.number().int().min(0).max(100),
+});
+export type PhoneAccount = z.infer<typeof PhoneAccount>;
 
 // ---- views, one per topic
 
@@ -620,6 +645,10 @@ export const HomeView = z.object({
   macChats: z.array(ConvSummary).max(40).optional(),
   /** 1.3: tasks waiting for your review (Home links to them). */
   review: z.object({ count: z.number().int().min(0), first: z.object({ topic: Topic, key: z.string().max(40), title: z.string().max(300) }).optional() }).optional(),
+  /** 1.69 (BLG-1352): your account on this Mac; signed out, the phone says so. Left out by an older Mac. */
+  account: PhoneAccount.optional(),
+  /** 1.69: messages waiting for your offline computers, oldest first. */
+  waiting: z.array(WaitingView).max(50).optional(),
 });
 export type HomeView = z.infer<typeof HomeView>;
 
@@ -759,6 +788,8 @@ export const ConvView = z.object({
   /** 1.51: the Mac has chat links (always on a Mac newer than 3.3.0): each "@Title (chat: …)" of yours is a chip. Without it, the phone shows "@Title". */
   chatLinks: z.literal(true).optional(),
   needsYou: z.array(NeedsYou).max(20),
+  /** 1.69 (BLG-1352): another device of yours asked for this work (its name): watch it here, or Take Over Here (`workspaces.takeOver`); `canSend` is false until then. */
+  askedBy: z.string().max(64).optional(),
   /** You may write here (it's yours, or shared with you to work in). */
   canSend: z.boolean(),
   working: z.boolean(),
@@ -1590,6 +1621,8 @@ export const PhoneComputer = z.object({
   lastSeen: ts.optional(),
   /** It's your Always On (BLG-796). */
   alwaysOn: z.boolean().optional(),
+  /** 1.69 (BLG-1352): another Mac or PC of yours with the app (a peer): it drives your other devices and is driven by them. */
+  peer: z.literal(true).optional(),
   /** As the Mac's Runs on menu says it (src/machines/words.ts): what it has free, and why it can't take new work now. */
   line: z.string().max(200).optional(),
   why: z.string().max(200).optional(),
