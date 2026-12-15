@@ -3,7 +3,7 @@ import { type DomainState, type LogItem, type Store, isRunning } from './store.j
 import { dndActive } from '../shared/quiet.js';
 import { isSentinelChat } from './sentinel/model.js';
 import { loudestKind, type SoundChoice, type SoundPrefs, soundFor, volumeOf } from '../shared/notify-sound.js';
-import { type Issue, issueForWorkspace } from './board/model.js';
+import { type Issue, issueById, issueForWorkspace } from './board/model.js';
 import { type Plan, checkerOf, planById, planForHome, planTitle } from './plans/model.js';
 import { type MilestoneView, planView } from './plans/progress.js';
 import { isDecisionQid } from './plans/decisions.js';
@@ -343,10 +343,9 @@ function taskMentions(prev: DomainState, next: DomainState, now: number): Notice
   // "@Kayra Uckilinc" as typed, or "@KayraUckilinc" as the "@" list puts it.
   const handles = [...new Set([name, name.replace(/[^\p{L}\p{N}_.-]+/gu, '')])].filter((h) => h.length > 1).map(escapeRe);
   const mention = new RegExp(`(^|[^\\w@])@(${handles.join('|')})(?![\\w-])`, 'iu');
-  const before = new Map(prev.board.issues.map((i) => [i.id, i]));
   const out: NoticeEvent[] = [];
   for (const issue of next.board.issues) {
-    const was = before.get(issue.id);
+    const was = issueById(prev.board, issue.id);
     // A task you hadn't got yet is history (the board loading, a teammate's board arriving).
     if (!was || was === issue || was.activity === issue.activity) continue;
     const seen = new Set(was.activity.map((e) => e.id));

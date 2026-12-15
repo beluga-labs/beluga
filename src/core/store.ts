@@ -1671,6 +1671,9 @@ export class Store {
   private state: DomainState;
   private readonly listeners = new Set<() => void>();
   private readonly actionListeners = new Set<(action: Action) => void>();
+  /** Inside batch(): how deep, and whether the state changed (its listeners are told once, at the end). */
+  private batching = 0;
+  private changedInBatch = false;
 
   constructor(initial: DomainState) {
     this.state = initial;
@@ -1684,8 +1687,32 @@ export class Store {
     if (next === this.state) return;
     this.state = next;
     for (const l of this.actionListeners) l(action);
-    for (const l of this.listeners) l();
+    if (this.batching) this.changedInBatch = true;
+    else this.tell();
   };
+
+  /**
+   * Run `fn`, a burst of changes (a plan's tasks going on the board), and tell `subscribe`'s
+   * listeners once at the end rather than after each change (BLG-1362): each of them looks over the
+   * whole state, and a burst of a hundred changes made them freeze the daemon for seconds. Every
+   * action still goes to `onAction` as it happens (screens replay each one).
+   */
+  batch = <T>(fn: () => T): T => {
+    this.batching++;
+    try {
+      return fn();
+    } finally {
+      this.batching--;
+      if (!this.batching && this.changedInBatch) {
+        this.changedInBatch = false;
+        this.tell();
+      }
+    }
+  };
+
+  private tell(): void {
+    for (const l of this.listeners) l();
+  }
 
   /** Every action that changed the state, stamped, in order (the daemon streams these to clients). */
   onAction = (listener: (action: Action) => void): (() => void) => {

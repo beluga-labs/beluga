@@ -330,6 +330,11 @@ export class PlansWork {
 
   /** Approve the draft: its tasks go on the board, and the plan runs (or carries on with the changes). */
   approve(id: string, by: Actor = this.me()): Plan {
+    // Its tasks go on the board in one burst: what watches the state looks once, at the end (BLG-1362).
+    return this.deps.store.batch(() => this.approveNow(id, by));
+  }
+
+  private approveNow(id: string, by: Actor): Plan {
     // Closed: refused before anything reaches the board.
     const plan = this.plans.open(id);
     // Before a board is picked (or made) for it: each task has its repo.
