@@ -464,6 +464,8 @@ export interface Prefs {
   readonly branchPins: BranchPins;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
+  /** How you plan (BLG-1366): what every new plan starts from (shared/plan-defaults.ts planDefaultsOf). Unset: the built-in defaults. */
+  readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */

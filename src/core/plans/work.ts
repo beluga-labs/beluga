@@ -1,3 +1,4 @@
+import { type PlanChoices, type PlanDefaults, planStartWith } from '../../shared/plan-defaults.js';
 import type { ChatChain, PlanTools } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
 import { agentName } from '../../shared/agent-label.js';
@@ -105,6 +106,8 @@ export interface PlanStart {
   readonly goal: string;
   readonly autonomy?: Autonomy;
   readonly testsAt?: TestsAt;
+  /** Milestones (or tasks) at work at once. */
+  readonly maxParallel?: number;
   readonly agent?: AgentRef;
   readonly planner?: AgentRef;
   readonly checker?: AgentRef;
@@ -250,7 +253,7 @@ export class PlansWork {
     if (!chat) throw new Error('Couldn’t start the plan’s conversation');
     const home = `${WS}${chat.id}`;
     const { goal: _g, projectId: _p, newProject: _n, ...rest } = input;
-    const plan = this.plans.create({ ...(projectId ? { projectId } : {}), home, goal, ...rest }, this.me());
+    const plan = this.plans.create(this.withDefaults({ ...(projectId ? { projectId } : {}), home, goal, ...rest }), this.me());
     // Its conversation plans on the planner picked, else the agent picked for its work (a new conversation: nothing to hand off).
     // One this Mac can't run would fail the first turn, so your default plans it and the plan keeps the pick.
     const planner = roleAgent(plan, 'planner');
@@ -284,7 +287,7 @@ export class PlansWork {
     const chat = await this.deps.controller?.newChat(projectId, UNTITLED, undefined, { quiet: true });
     if (!chat) throw new Error('Couldn’t start the plan’s conversation');
     this.deps.controller?.manager.setStartedBy(chat.id, agent);
-    return this.plans.create({ projectId, home: `${WS}${chat.id}`, goal: goal.trim() }, this.deps.board.agentActor(agent));
+    return this.plans.create(this.withDefaults({ projectId, home: `${WS}${chat.id}`, goal: goal.trim() }), this.deps.board.agentActor(agent));
   }
 
   /** A plan's own conversation goes by the plan's name (in the sidebar too), unless you renamed it. */
@@ -325,7 +328,12 @@ export class PlansWork {
     const builder = this.deps.store.getState().buildWith[channel];
     if (builder) this.deps.store.dispatch({ type: 'build_with', channel });
     const planner = builder ? this.deps.board.myClaude(channel).agent : undefined;
-    return this.plans.create({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }, this.me());
+    return this.plans.create(this.withDefaults({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }), this.me());
+  }
+
+  /** A new plan's settings: what it was given, else how you plan (Settings › Plans, BLG-1366), so a plan made anywhere starts the same way. */
+  private withDefaults<T extends object>(input: T & PlanChoices): T & PlanDefaults {
+    return planStartWith(input, this.deps.store.getState().prefs.planDefaults);
   }
 
   /** Approve the draft: its tasks go on the board, and the plan runs (or carries on with the changes). */
