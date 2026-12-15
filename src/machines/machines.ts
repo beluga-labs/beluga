@@ -24,7 +24,10 @@ import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
-import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo } from './join.js';
+import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen } from './join.js';
+import { saveIdentity } from '../net/crypto.js';
+import { writeAlwaysOn } from './always-on-state.js';
+import { STANDBY_IDENTITY } from './identity-load.js';
 import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
 import type { SettingsSync, SettingsSyncView } from './sync.js';
 import type { RunOnDevice } from './run-on.js';
@@ -129,6 +132,8 @@ export interface MachinesOptions {
   readonly pollMs?: number;
   /** The demo's computers, listed after any real ones (demo.ts, BLG-779). */
   readonly demo?: () => readonly MachineView[];
+  /** This install runs the app (a Mac or PC you sit at): a pairing adds it as a peer (BLG-1336). Default: join.ts hasScreen. */
+  readonly screen?: () => boolean;
   /** On a computer: an app of yours driving it, its hello read (the daemon server's adoptMachine, BLG-775). */
   readonly adopt?: (socket: MessageSocket, hello: string) => void;
   /** Waits between tries when a link to a computer drops. */
@@ -224,6 +229,13 @@ export class Machines {
       onJoined: (hello) => {
         if (hello.address) this.book.add({ cert: hello.app, address: hello.address, relays: hello.relay ? [hello.relay] : [], name: hello.name, pairedAt: Date.now(), lastSeen: Date.now() });
         this.opts.log?.(`machines: joined ${hello.name}'s devices`);
+      },
+      screen: opts.screen ?? (() => hasScreen()),
+      // Joined as a peer: your identity is kept as the standby copy, and your network stays on the app that added it.
+      onPeer: (standby, adder) => {
+        saveIdentity(path.join(opts.dir, STANDBY_IDENTITY), standby);
+        writeAlwaysOn(opts.dir, { v: 1, at: { id: deviceId(adder), name: adder.name }, since: Date.now() });
+        this.opts.log?.(`machines: joined as one of your devices with the app; your network stays on ${adder.name}`);
       },
       ...(opts.ttlMs ? { ttlMs: opts.ttlMs } : {}),
       ...(opts.relay ? { relay: opts.relay } : {}),
@@ -517,6 +529,8 @@ export class Machines {
         set: this.set,
         keys: this.keys,
         app,
+        you: this.opts.identity,
+        becomePeer: () => this.set.appCert(this.opts.name(), this.platform, { peer: true }),
         ...(address ? { address } : {}),
         ...(relay ? { relay } : {}),
         decide: (o) => (offered(o), decision),

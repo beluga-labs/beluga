@@ -1800,6 +1800,9 @@ export type DeviceRoster = z.infer<typeof DeviceRoster>;
  *   (you click Join on the app)
  *   app      → mp_ok {cert (role computer), roster}
  *   computer → mp_done                                                              or mp_refused either way
+ * An install with a screen (the app, BLG-1336) says `screen` in mp_keys: it's signed in as a peer
+ * (role app, `peer`), and mp_ok also carries your identity as its standby copy (`standby`, PEM),
+ * covered by the pairing's proof. A headless one is added as a computer, as before.
  */
 export const MachinePair = z.discriminatedUnion('t', [
   /** `address` and `relay`: where the computer reaches the app back (to tell it what it forgot). */
@@ -1820,8 +1823,10 @@ export const MachinePair = z.discriminatedUnion('t', [
     /** The handshake hash signed with its device key and with its link key. */
     deviceSig: z.string().max(200),
     linkSig: z.string().max(200),
+    /** Additive (BLG-1336): this install runs the app (a Mac or PC you sit at), so it joins as a peer. */
+    screen: z.literal(true).optional(),
   }),
-  z.object({ t: z.literal('mp_ok'), mac: z.string().max(100), cert: DeviceCert, roster: DeviceRoster }),
+  z.object({ t: z.literal('mp_ok'), mac: z.string().max(100), cert: DeviceCert, roster: DeviceRoster, standby: z.string().max(4000).optional() }),
   z.object({ t: z.literal('mp_done') }),
   z.object({ t: z.literal('mp_refused'), reason: z.string().max(200), why: z.enum(['expired', 'cancelled', 'unverified', 'tries', 'busy', 'owned', 'version', 'declined']).optional() }),
 ]);
