@@ -182,6 +182,13 @@ export class DaemonServer {
     if (client) void this.capOn(client, 'notify', args).catch(() => undefined);
   }
 
+  /** Show a desktop notification on the screen of one of your devices driving this computer (BLG-1341); false: none is linked. */
+  notifyDevice(device: string, args: readonly unknown[]): boolean {
+    const client = this.clients.list().find((c) => c.kind === 'machine' && c.device?.id === device && c.caps.includes('notify'));
+    if (client) void this.capOn(client, 'notify', args).catch(() => undefined);
+    return client !== undefined;
+  }
+
   private capOn(client: ConnectedClient, cap: Cap, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {

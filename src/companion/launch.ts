@@ -1,6 +1,5 @@
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +7,7 @@ import { claudeCodeOf } from '../core/claude-code/launch.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { loadSettings, saveSettings } from '../core/settings.js';
+import { computerName, forgetComputerName } from '../core/computer-name.js';
 import type { Session } from '../core/session.js';
 import type { Store } from '../core/store.js';
 import { installedVersion } from '../core/version.js';
@@ -16,7 +16,7 @@ import type { Identity } from '../net/crypto.js';
 import { listScratch } from '../workspaces/scratch.js';
 import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
-import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
+import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
 import { DeviceBook } from './devices.js';
 import { CompanionHost } from './host.js';
 import { idleWhenWatched } from './push.js';
@@ -158,20 +158,8 @@ export interface CompanionLaunch {
   readonly terminals?: import('../terminal/pty-host.js').TerminalManager;
 }
 
-/** The Mac's name as people know it ("Kayra’s MacBook Pro"): the one set in `beluga setup`, its Sharing name, else its host name. */
-let named: string | undefined;
-function macName(): string {
-  if (named) return named;
-  named = loadSettings().computerName;
-  if (named) return named;
-  try {
-    if (process.platform === 'darwin') named = execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2_000 }).trim() || undefined;
-  } catch {
-    // no scutil: the host name will do
-  }
-  named ??= os.hostname().replace(/\.local$/, '').replace(/-/g, ' ') || upFirst(YOUR_COMPUTER);
-  return named;
-}
+/** The Mac's name as people know it (core/computer-name.ts). */
+const macName = computerName;
 
 /**
  * BELUGA_DHT_BOOTSTRAP="127.0.0.1:49737,…": the phones' network is a local testnet (tests that run
@@ -239,7 +227,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // Renamed or a new icon from your app: this computer's own settings, so every device agrees.
     setLook: (look) => {
       saveSettings({ ...(look.name ? { computerName: look.name } : {}), ...(look.icon ? { computerIcon: look.icon } : {}) });
-      if (look.name) named = undefined;
+      if (look.name) forgetComputerName();
     },
     // Add Over SSH (BLG-781): your own ssh, keys and agent.
     ssh: belugaEnv('SSH') ?? 'ssh',

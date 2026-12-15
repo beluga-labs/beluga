@@ -179,7 +179,11 @@ describe('driving a computer from the app', () => {
     const workspaces = { startChat: async (_p: string, _t: string, _d: unknown, opts: unknown) => void seen.push({ asker: currentAsker(), opts }) };
     const app = await install('MacBook');
     const mini = await install('mini', { workspaces });
-    const screen = await screenOn(app, await join(app, mini));
+    const id = await join(app, mini);
+    // A screen that shows notices, as the Mac app's does.
+    const shownNotes: unknown[] = [];
+    const screen = await SocketClient.connect({ url: `ws://127.0.0.1:${app.port}/machine/${id}`, token: TOKEN, kind: 'test', version: '0.9.0', caps: { notify: async (n: unknown) => void shownNotes.push(n) } as never, connect: (url) => new WebSocket(url) as never, timeoutMs: 20_000 });
+    cleanup.push(() => screen.close());
     const appDevice = app.machines.set.self()!;
     // The client the computer sees carries the app's device, from the link's certificate.
     const [client] = mini.server.clients.list();
@@ -193,6 +197,10 @@ describe('driving a computer from the app', () => {
     cleanup.push(() => own.close());
     await own.call('workspaces.startChat', 'p', 'hi');
     expect(seen[1]?.asker).toBeUndefined();
+    // A notice for that device goes to its screen (BLG-1341); one for a device not linked goes nowhere.
+    expect(mini.server.notifyDevice(appDevice.device.slice(0, 16), [{ title: 'Allow?', body: 'npm test', sound: false }])).toBe(true);
+    expect(mini.server.notifyDevice('ffffffffffffffff', [{ title: 'Allow?', body: 'npm test', sound: false }])).toBe(false);
+    await waitFor(() => shownNotes.length === 1, 10_000);
     // Take Over Here is the computer's own: refused from the device that asked.
     await expect(screen.call('workspaces.takeOver', 'ws-1')).rejects.toThrow();
   }, 120_000);

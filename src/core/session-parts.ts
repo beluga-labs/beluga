@@ -48,6 +48,7 @@ import { ATTACHMENT_SHARE, roomAttachmentsDir } from './attachments.js';
 import path from 'node:path';
 import { peerName } from './store.js';
 import { autopilotWaitMs } from './autopilot/wait.js';
+import { computerName } from './computer-name.js';
 
 /** Everything a session is made of, wired to each other and to the session. */
 export interface SessionParts {
@@ -114,7 +115,13 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
   });
   // Database views find the project's connection string (its variables, its .env).
   useViewEnv({ database: (dir) => env.viewEnv(dir), commands: (dir) => env.envFor({ dir }) });
-    const notifier = new Notifier({ store: opts.store, desktop: (n) => opts.desktopNotify?.(n), toast: (text, level) => session.toast(text, level) });
+    const notifier = new Notifier({
+      store: opts.store,
+      desktop: (n) => opts.desktopNotify?.(n),
+      toast: (text, level) => session.toast(text, level),
+      // Work another device asked for rings there (BLG-1341), and its notices say where it runs.
+      ...(opts.deviceNotify ? { toDevice: opts.deviceNotify, hereName: computerName } : {}),
+    });
     if (opts.workspaces) {
       workspaces = new WorkspaceController({
         manager: opts.workspaces,
