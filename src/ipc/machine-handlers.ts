@@ -2,6 +2,7 @@ import { experimentOn } from '../shared/experiments.js';
 import type { Session } from '../core/session.js';
 import os from 'node:os';
 import { placeNewWork } from '../machines/placement.js';
+import { chosenAgent } from '../core/settings.js';
 import { machinesOf, needMachines } from '../machines/registry.js';
 import { needAlwaysOn } from '../machines/always-on.js';
 import { readyingOf } from '../machines/ready.js';
@@ -59,8 +60,14 @@ export const MACHINE_HANDLERS = {
   'machines.leftBehind': (s, ipc) => needMachines(s).leftBehind(ipc),
   'machines.look': (s, id, look) => needMachines(s).look(id, look),
   // Run New Work On as this device reads it: here on a computer, or when it names this device or one it doesn't know (BLG-836).
-  'machines.placement': (s) => placeNewWork(runOnHere(s.store.getState().prefs.runOn, needMachines(s).runOnDevice()), needMachines(s).list(), { name: needMachines(s).hereName(), loadPerCore: hereLoad() }),
+  // Judged for your own agent (BLG-1325): a computer with only Codex signed in is ready when Codex is yours.
+  'machines.placement': (s) => placeNewWork(runOnHere(s.store.getState().prefs.runOn, needMachines(s).runOnDevice()), needMachines(s).list(), { name: needMachines(s).hereName(), loadPerCore: hereLoad() }, { runtime: chosenAgent(s.store.getState().prefs).runtime }),
   'machines.list': (s) => needMachines(s).list(),
+  'machines.reach': async (s, id) => {
+    const machines = needMachines(s);
+    await machines.reach(id);
+    return machines.list().find((m) => m.id === id) ?? null;
+  },
   'machines.devices': (s) => needMachines(s).devicesInSet(),
   'machines.forget': (s, id) => needMachines(s).forget(id),
   'machines.ready.start': (s, origin, name) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name),

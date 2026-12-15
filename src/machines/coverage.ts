@@ -707,6 +707,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.look': 'refuse',
   'machines.placement': 'drive',
   'machines.list': 'drive',
+  'machines.reach': 'drive',
   'machines.devices': 'drive',
   'machines.forget': 'refuse',
   // Your app getting this computer ready for a project (BLG-787): what driving it is for.

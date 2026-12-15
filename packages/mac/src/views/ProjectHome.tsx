@@ -22,7 +22,6 @@ import { makeAhead } from "../lib/make-ahead.js";
 import { useMyAgentName } from "../lib/agent-words.js";
 import { RunsOnPicker } from "../chat/RunsOn.js";
 import { type WorkToStart, sendToComputer, useStartDeps } from "../machines/start-there.js";
-import { myRuntime } from "../chat/ModelPicker.js";
 import { useStartWith } from "../components/agent-options.js";
 import { SplitButton } from "../components/SplitButton.js";
 import type { AgentRef } from "@beluga/protocol.js";
@@ -380,7 +379,7 @@ function HomeComposer({ project }: { project: Project }) {
       : worktree
         ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...straight, ...(copy ? { copy } : {}) } }
         : { kind: "chat", text: message };
-    const sent = sendToComputer(startDeps, project.id, agent?.runtime ?? myRuntime(client.store.getState().prefs), there);
+    const sent = sendToComputer(startDeps, project.id, agent?.runtime, there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
     if (sent === "held") return putBack();
     if (sent === "sent") {

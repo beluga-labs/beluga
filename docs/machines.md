@@ -83,7 +83,9 @@ sentinels you start from now on go:
   work stays here. Its line says which computer it would pick now, and why.
 
 The setting says where new work goes now, and why: when the computer you chose is offline, on
-another version or has Claude signed out, new work runs on this Mac for now, and it says so.
+another version or doesn't have your agent signed in, new work runs on this Mac for now, and it
+says so. A computer is judged for the agent the work runs on: with Codex as your agent (or as the
+project's), a computer with Codex signed in takes the work, Claude or not.
 
 ### Runs on, per task
 
@@ -91,11 +93,16 @@ Once you have a computer, a **Runs on** chip sits beside the mode and model wher
 the chat's box, a project's home, New Plan and New Sentinel. It starts from Run New Work On and
 remembers your last pick per project.
 
-Its menu lists **This Mac**, each computer with its line, and **Best Available**. A computer that
-can't take the work is greyed, with why: **Offline since 14:02**, **Claude isn't signed in there**,
-**Claude's limit resets at 16:00**, **On another version: update it in Settings**. If the computer you
-picked can't take it when you send, nothing starts: you're told why, and you pick another or wait.
-Work is never quietly made somewhere you didn't choose.
+Its menu lists **This Mac**, each computer with its line, and **Best Available**. The agent it
+checks for is the work's own: the one picked for it, else the project's, else yours. A computer that
+can't run that agent is greyed, with why: **Codex isn't signed in there**, **Claude's limit resets
+at 16:00**, **On another version: update it in Settings**.
+
+A computer that doesn't answer now (**Offline since 14:02 · reached when you send**) can still be
+picked: it may only be asleep. When you send, the work's page says **Reaching …** while your app
+tries it again; once it answers, the work starts there as usual. If it still doesn't answer, the
+page says so in plain words, with **Try Again**, and nothing is lost. Work is never quietly made
+somewhere you didn't choose.
 
 Without a computer paired, there's no chip and nothing changes.
 
@@ -238,6 +245,10 @@ its conversations open over its own link, and read-only from the phone's copy wh
 lists its projects and starts the work there.
 
 ## Offline computers
+
+A computer of yours stays awake by itself while it's on power, so it doesn't drop off while it's
+idle (a Mac mini, a desktop). A laptop on battery still sleeps, and closing its lid still sleeps it:
+macOS doesn't let an app stop that.
 
 A computer that's offline stays in your list, greyed, with when it was last seen. Its worktrees
 stay in your sidebar and open from what this Mac last saw, read-only, files you looked at included.

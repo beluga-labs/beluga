@@ -9,7 +9,6 @@ import { useProjectsState } from '../lib/projects-state.js';
 import { stillLoading } from '../lib/projects-state-model.js';
 import { LOADING_PROJECTS } from '../work/NoProjects.js';
 import { RunsOnRow } from '../chat/RunsOn.js';
-import { myRuntime } from '../chat/ModelPicker.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { AgentRoles, ONE_AGENT, type RoleChoice, rolesInput } from './AgentRoles.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
@@ -36,7 +35,6 @@ export function NewPlanSheet(props: { projectId?: string; close: () => void }) {
 
 function NewPlanForm({ projectId, close }: { projectId?: string; close: () => void }) {
   const startDeps = useStartDeps();
-  const prefsNow = () => startDeps.home.store.getState().prefs;
   const prefs = useTasksPrefs();
   const all = useApp((s) => s.projects);
   const projects = useMemo(() => all.filter((p) => p.root && !p.error), [all]);
@@ -66,7 +64,7 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
         const agents = rolesInput(roles, runtimes, mine);
         const input = { goal: goal.trim(), autonomy, testsAt, ...agents, ...(autonomy === 'autopilot' && full ? { fullAuto: true } : {}), ...(project === NEW_PROJECT ? { newProject: true } : {}) };
         // Runs on one of your computers (BLG-788): the plan is made there and opens at once; held, the sheet stays.
-        const sent = sendToComputer(startDeps, real ? project : undefined, (agents.planner ?? agents.agent)?.runtime ?? myRuntime(prefsNow()), { kind: 'plan', input });
+        const sent = sendToComputer(startDeps, real ? project : undefined, (agents.planner ?? agents.agent)?.runtime, { kind: 'plan', input });
         if (sent === 'held') return;
         close();
         if (sent === 'sent') return;

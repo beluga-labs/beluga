@@ -678,6 +678,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.look': 'mac',
   'machines.placement': 'mac',
   'machines.list': 'mac',
+  'machines.reach': 'mac',
   'machines.devices': 'mac',
   'machines.forget': 'mac',
   'machines.ready.start': 'mac',

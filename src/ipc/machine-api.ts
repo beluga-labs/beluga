@@ -39,6 +39,8 @@ export const MACHINE_API = {
   'machines.placement': { args: z.tuple([]) },
   // The computers this app drives.
   'machines.list': { args: z.tuple([]) },
+  // Try to reach a computer of yours now (BLG-1325: before work starts there, when it looked asleep or offline) → it as listed after, or null.
+  'machines.reach': { args: z.tuple([deviceId]) },
   // Every device of your set this install knows: phones, apps and computers, with their roles.
   'machines.devices': { args: z.tuple([]) },
   // Forget a device of yours (by id): cut off here at once, and on every other device of yours as they hear.

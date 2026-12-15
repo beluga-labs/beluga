@@ -267,6 +267,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.look` | ✓ Settings › Your Computers › a computer › its name (rename in place) and its icon |
 | `machines.placement` | ✓ Settings › Your Computers › Run New Work On: where new work goes now, and why |
 | `machines.list` | ✓ Settings › Your Computers: each computer's icon, name, kind and region, online or offline, its load and health with fixes (also `beluga computers`) |
+| `machines.reach` | ✓ Runs on: sending to a computer that looked asleep or offline reaches it first ("Reaching …" on the starting page), and Try Again there |
 | `machines.devices` | – `beluga computers` on a computer: the apps and phones that may drive it (docs/machines.md) |
 | `machines.secrets` | ✓ Settings › Your Computers › a computer › ••• › Keep My Secrets in Sync With… (asked once for it) / Stop Syncing My Secrets |
 | `machines.settingsSync` | ✓ Settings › Your Computers › Your Settings: they follow you to every computer, and a conflict is said |

@@ -696,6 +696,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.join.start': { refused: COMPUTERS },
   'machines.leftBehind': { refused: COMPUTERS },
   'machines.list': { refused: COMPUTERS },
+  'machines.reach': { refused: COMPUTERS },
   'machines.look': { refused: COMPUTERS },
   'machines.pair.cancel': { refused: COMPUTERS },
   'machines.pair.start': { refused: COMPUTERS },
