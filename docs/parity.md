@@ -273,11 +273,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.settingsSync.clear` | ✓ Settings › Your Computers › Your Settings › a conflict's Got It |
 | `machines.alwaysOn` | ✓ Settings › Your Computers › a computer › ••• › Make Always On… (one confirmation, and Run New Work On There Too), and Make This Mac Always On under You on the Network |
 | `machines.outbox` | ✓ a conversation on a computer that's offline: each message you sent shows as Waiting for <computer> above the box |
-| `machines.outbox.cancel` | ✓ a waiting message's Cancel |
+| `machines.outbox.cancel` | ✓ a waiting message's Cancel; on the phone, Home › Waiting to Send › Cancel (1.69) |
 | `machines.copy` | ✓ Settings › Your Computers › Copied From Another Computer: this Beluga is a copy, held offline as you |
 | `machines.copy.keepHere` | ✓ Settings › Your Computers › Copied From Another Computer › This Mac Is Me |
-| `machines.copy.makeMine` | ✓ the copy's sheet over the window › Make It One of My Devices (and Settings › Your Computers › Copied From Another Computer); `beluga computers make-mine` |
-| `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh` |
+| `machines.copy.makeMine` | ✓ the copy's sheet over the window › Make It One of My Devices (and Settings › Your Computers › Copied From Another Computer); `beluga computers make-mine`; on the phone, its Needs You item where the phone reaches it (1.69) |
+| `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh`; on the phone, its Needs You item (1.69) |
 | `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
 | `machines.alwaysOn.status` | ✓ Settings › Your Computers › You on the Network: this Mac or your Always On, and a move under way; the Always On tag on its computer |
@@ -373,7 +373,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.startChat` | ✓ New chat composer: starts on the first message with the selected Act/Plan mode; its title is the message's first 40 characters |
 | `workspaces.startWorktree` | ✓ (→ the new worktree's id; `plan`: its agent plans first; `tasks`: Advanced Planning, its conversation is a draft plan's home (the home composer's new worktree mode menu); `quiet`: the window stays put; `agent`: who works it, from the home composer's Create Worktree ▾ › Start with ▸ (BLG-506); `land`: Straight to main, both new-worktree boxes' When done (BLG-973); `copy`: a full copy, an instant copy or one with caches, both new-worktree boxes' Copy, shown where an instant copy can be made (BLG-1051, BLG-1066). The phone's Ask › a project › Worktree, with Plan first, since 1.5, and its agent chip (1.35); Your Mac's `start_worktree`) |
 | `workspaces.branches` | New worktree › Based on popup |
-| `workspaces.takeOver` | work another device of yours asked for (BLG-1340), on the computer that runs it: its conversation's Take Over Here (BLG-1342) makes it this computer's own |
+| `workspaces.takeOver` | work another device of yours asked for (BLG-1340), on the computer that runs it: its conversation's Take Over Here (BLG-1342) makes it this computer's own; on the phone, the conversation's Take Over Here (1.69) |
 | `workspaces.fork` | ✓ (`copy`: an instant or a full copy, else the project's New worktrees setting; an instant fork keeps everything, BLG-1051) |
 | `workspaces.editPrompt` | Edit on your own message (hover, or right-click › Edit Message) › the message opens in place: Rewind Here or New Fork, then ↩ |
 | `workspaces.continueInWorktree` | Continue in New Worktree… (toolbar and the ask banner) › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name (the chat becomes the worktree) |
