@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CommandTimes, commandKey, estimateOf, projectOf, withRun } from '../src/core/command-times.js';
+import { CommandTimes, commandKey, commandShape, estimateOf, projectOf, withRun } from '../src/core/command-times.js';
 import { commandEta } from '../src/shared/command-eta.js';
 import type { StepRecord } from '../src/shared/steps.js';
 
@@ -21,6 +21,16 @@ describe('commandKey', () => {
     expect(commandKey('npx vitest run tests/a.test.ts')).not.toBe(commandKey('npx vitest run'));
     expect(commandKey('npm run build')).not.toBe(commandKey('npm test'));
     expect(commandKey('   ')).toBeUndefined();
+  });
+
+  it('counts an inline script by its text, and finds the slow part among quick steps', () => {
+    const edit = (words: string): string => `python3 - <<'EOF'\nopen('a.md','w').write("${words}")\nEOF\ncd .. && git diff --stat | tail -3; lsof -ti :3210 | xargs kill 2>/dev/null; sleep 2; VERIFY_OUT=$PWD/.beluga/scratch/v .claude/skills/verify/verify.sh 2>&1 | tail -3`;
+    expect(commandKey(edit('one'), '/w')).toBe(commandKey(edit('one'), '/w'));
+    expect(commandKey(edit('one'), '/w')).not.toBe(commandKey(edit('two'), '/w'));
+    expect(commandKey(edit('one'), '/w')).not.toContain('write');
+    expect(commandShape(edit('one'), '/w')?.slowPart).toBe('.claude/skills/verify/verify.sh');
+    expect(commandShape('npm run build && npm test')?.slowPart).toBeUndefined();
+    expect(commandKey(`python3 -c "${'x'.repeat(200)}"`)).not.toBe(commandKey(`python3 -c "${'y'.repeat(200)}"`));
   });
 });
 
@@ -62,6 +72,14 @@ describe('CommandTimes', () => {
     times.observe(step({ id: 't2', status: 'error', isError: true, durationMs: 5_000, output: 'Stopped before it finished' }), wt);
     times.flush();
     expect(new CommandTimes({ file, now: () => 5 * MIN }).estimate(wt, 'npm test')?.runs).toBe(1);
+  });
+
+  it('shares one history between a slow command alone and behind quick steps', () => {
+    const times = new CommandTimes({ now: () => 5 * MIN });
+    times.record('/w', `python3 - <<'EOF'\nprint(1)\nEOF\ngit diff --stat; sleep 2; ./verify.sh 2>&1 | tail -3`, 2 * MIN);
+    expect(times.estimate('/w', './verify.sh')?.ms).toBe(2 * MIN);
+    times.record('/w', './verify.sh', 3 * MIN);
+    expect(times.estimate('/w', `python3 - <<'EOF'\nprint(2)\nEOF\nrm -rf out; ./verify.sh`)?.runs).toBe(2);
   });
 });
 

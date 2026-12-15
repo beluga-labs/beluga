@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,9 @@ import type { CommandEstimate, StepRecord } from '../shared/steps.js';
  * that fills as it goes (BLG-1378). Only what was slow is remembered: a command starts being
  * kept the first time it takes a minute or more, and only its recent runs count. Commands are
  * compared by a normalized form (commandKey), so running it from another worktree, into another
- * temp file or through a different `| tail` is still the same command. Kept on this computer
+ * temp file or through a different `| tail` is still the same command. A script given inline (a
+ * heredoc, a long `-c "…"`) counts by a hash of its text, and a slow command chained after quick
+ * steps (`<edit script>; git diff; verify.sh`) is also kept under its own key. Kept on this computer
  * only (`~/.beluga/command-times.json`); nothing here is sent anywhere.
  */
 
@@ -56,47 +59,99 @@ type Book = Readonly<Record<string, Project>>;
 const FILTERS = /^(tail|head|grep|egrep|rg|sort|uniq|wc|tee|cat|less|more|cut|awk|sed|jq|tr|column|nl|fold|xargs\s+echo)\b/;
 
 /**
+ * Steps that take a moment, around the one that is slow (`git diff --stat; kill …; sleep 2;
+ * verify.sh`): a compound command is also remembered under the one part that isn't one of these.
+ */
+const QUICK = /^(?:cd|pushd|popd|export|unset|set|source|true|false|echo|printf|sleep|kill|pkill|killall|lsof|ps|pgrep|rm|rmdir|mkdir|cp|mv|ln|touch|chmod|ls|pwd|which|date|test|wait|git (?:diff|status|log|show|add|rm|mv|restore|checkout|switch|stash|branch|rev-parse|commit|tag|fetch|config|remote|worktree list))\b|^[.[](?=\s)/;
+/** A quoted string longer than this (an inline `python -c "…"` script) is kept as a hash of its text. */
+const LONG_QUOTE = 120;
+
+/** A short hash of a script's text, in letters only (numbers in keys are folded to `#`). */
+function textHash(text: string): string {
+  return createHash('sha256')
+    .update(text)
+    .digest('hex')
+    .slice(0, 12)
+    .replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
+}
+
+/**
+ * Heredoc bodies (`python3 - <<'EOF' … EOF`) as a hash of their text: the same script run again
+ * is the same command, and one-off scripts (an edit with its own words) don't fill the key.
+ */
+function hashHeredocs(raw: string): string {
+  return raw.replace(/<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2([^\n]*)\n([\s\S]*?)(?:\n[ \t]*\3[ \t]*(?=\n|$)|$)/g, (_m, _dash: string, _q: string, _tag: string, rest: string, body: string) => `<<script:${textHash(body)}${rest}`);
+}
+
+/** The shape of a command: its key, and the key of its one slow part when it chains quick steps around it. */
+export interface CommandShape {
+  readonly key: string;
+  readonly slowPart?: string;
+  /** The keys of its parts that aren't quick steps (for an estimate when the whole was never seen). */
+  readonly parts: readonly string[];
+}
+
+/**
  * The command in the form runs of "the same command" share, or undefined when it isn't one to
  * time. Drops what changes from run to run but not what runs: `cd <dir> &&`, env assignments,
  * output redirection and filter pipes (`| tail -5`, `| grep …`), the worktree's and home's paths,
- * temp folders and numbers.
+ * temp folders and numbers. Heredoc bodies and long quoted scripts become a hash of their text.
  */
 export function commandKey(command: unknown, cwd?: string): string | undefined {
+  return commandShape(command, cwd)?.key;
+}
+
+export function commandShape(command: unknown, cwd?: string): CommandShape | undefined {
   const raw = Array.isArray(command) ? command.join(' ') : typeof command === 'string' ? command : '';
   if (!raw.trim()) return undefined;
   // Quoted strings are set aside first: their `|`, `;` and `>` aren't the shell's.
   const quoted: string[] = [];
-  let text = raw
+  let text = hashHeredocs(raw)
     .replace(/\\\r?\n/g, ' ')
-    .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q) => `\u0000${quoted.push(q) - 1}\u0000`);
+    .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q) => `\u0000${quoted.push(q.length > LONG_QUOTE ? `'script:${textHash(q)}'` : q) - 1}\u0000`);
   if (cwd) text = text.split(cwd).join('.');
   text = text
-    .replace(/(^|[;&|]\s*)cd\s+\S+\s*(&&|;)\s*/g, '$1')
-    .replace(/(^|[;&|]\s*)((?:[A-Z_][A-Z0-9_]*=\S*\s+)+)/g, '$1')
-    .replace(/(^|[;&|]\s*)timeout\s+\d+[smh]?\s+/g, '$1')
+    .replace(/(^|[;&|\n]\s*)cd\s+\S+\s*(&&|;)\s*/g, '$1')
+    .replace(/(^|[;&|\n]\s*)((?:[A-Z_][A-Z0-9_]*=\S*\s+)+)/g, '$1')
+    .replace(/(^|[;&|\n]\s*)timeout\s+\d+[smh]?\s+/g, '$1')
     .replace(/\d*>>?&?\s*(?:\/dev\/null|&?\d|\S+)/g, '')
     .replace(/<\s*\/dev\/null/g, '');
   // Filter pipes, from the end: what they keep of the output doesn't change how long it runs.
-  text = text
-    .split(/(;|&&|\|\|)/)
-    .map((part) => {
-      const pipes = part.split(/\|(?!\|)/);
-      while (pipes.length > 1 && FILTERS.test(pipes[pipes.length - 1]!.trim())) pipes.pop();
-      return pipes.join('|');
-    })
-    .join('');
-  text = text.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)] ?? '');
-  const home = homedir();
-  if (home && home.length > 1) text = text.split(home).join('~');
-  if (cwd) text = text.split(cwd).join('.');
-  text = text
-    .replace(/(?:\/private)?\/(?:tmp|var\/folders)\/[^\s"';|&]*/g, '<tmp>')
-    .replace(/\.beluga\/scratch\/[^\s"';|&]*/g, '<scratch>')
-    .replace(/\d+(?:\.\d+)?/g, '#')
-    .replace(/\s+/g, ' ')
-    .replace(/\s*(;|&&|\|\|)\s*$/g, '')
-    .trim();
-  return text && text.length <= MAX_KEY ? text : text ? text.slice(0, MAX_KEY) : undefined;
+  const split = text.split(/(;|&&|\|\||\n)/).map((part) => {
+    if (/^(;|&&|\|\||\n)$/.test(part)) return part;
+    const pipes = part.split(/\|(?!\|)/);
+    while (pipes.length > 1 && FILTERS.test(pipes[pipes.length - 1]!.trim())) pipes.pop();
+    return pipes.join('|');
+  });
+  const finish = (t: string): string => {
+    let out = t.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)] ?? '');
+    const home = homedir();
+    if (home && home.length > 1) out = out.split(home).join('~');
+    if (cwd) out = out.split(cwd).join('.');
+    out = out
+      .replace(/(?:\/private)?\/(?:tmp|var\/folders)\/[^\s"';|&]*/g, '<tmp>')
+      .replace(/\.beluga\/scratch\/[^\s"';|&]*/g, '<scratch>')
+      .replace(/\d+(?:\.\d+)?/g, '#')
+      .replace(/\s+/g, ' ')
+      .replace(/\s*(;|&&|\|\|)\s*$/g, '')
+      .replace(/^\s*(;|&&|\|\|)\s*/g, '')
+      .trim();
+    return out.length <= MAX_KEY ? out : out.slice(0, MAX_KEY);
+  };
+  const key = finish(split.join(''));
+  if (!key) return undefined;
+  // The parts that do the work: not quick steps, and not inline scripts (an edit script around a
+  // slow command is quick; when the script is the whole command, the whole key covers it).
+  const parts = [
+    ...new Set(
+      split
+        .filter((p) => !/^(;|&&|\|\||\n)$/.test(p))
+        .map(finish)
+        .filter((p) => p && !QUICK.test(p) && !/<<script:|'script:/.test(p) && !/^(?:do|done|then|fi|else|esac)\b/.test(p)),
+    ),
+  ];
+  const slowPart = parts.length === 1 && parts[0] !== key ? parts[0] : undefined;
+  return { key, parts: parts.filter((p) => p !== key), ...(slowPart ? { slowPart } : {}) };
 }
 
 /** The project a folder belongs to: a worktree's main checkout, else the git root, else the folder. */
@@ -194,21 +249,42 @@ export class CommandTimes {
     return estimate ? { ...record, estimate } : record;
   }
 
+  /**
+   * The usual time of this command; when it was never seen whole, the longest usual time among
+   * its parts (`<edit script>; verify.sh` takes at least what `verify.sh` takes).
+   */
   estimate(cwd: string, command: unknown): CommandEstimate | undefined {
-    const key = commandKey(command, cwd);
-    const entry = key ? this.book[this.projectFor(cwd)]?.commands[key] : undefined;
-    return entry ? estimateOf(entry.samples, this.now()) : undefined;
+    const shape = commandShape(command, cwd);
+    if (!shape) return undefined;
+    const commands = this.book[this.projectFor(cwd)]?.commands;
+    if (!commands) return undefined;
+    const now = this.now();
+    const of = (key: string): CommandEstimate | undefined => {
+      const entry = commands[key];
+      return entry ? estimateOf(entry.samples, now) : undefined;
+    };
+    const whole = of(shape.key);
+    if (whole) return whole;
+    return shape.parts
+      .map(of)
+      .filter((e): e is CommandEstimate => !!e)
+      .reduce<CommandEstimate | undefined>((best, e) => (!best || e.ms > best.ms ? e : best), undefined);
   }
 
+  /** One run: kept under the command, and under its one slow part when quick steps were around it. */
   record(cwd: string, command: unknown, ms: number): void {
-    const key = commandKey(command, cwd);
-    if (!key) return;
+    const shape = commandShape(command, cwd);
+    if (!shape) return;
     const project = this.projectFor(cwd);
     const now = this.now();
     const old = this.book[project];
-    const samples = withRun(old?.commands[key]?.samples ?? [], ms, now);
-    if (!samples) return;
-    const commands = lastN({ ...old?.commands, [key]: { samples } }, MAX_COMMANDS, (e) => e.samples.at(-1)?.at ?? 0);
+    const updates: Record<string, Entry> = {};
+    for (const key of shape.slowPart ? [shape.key, shape.slowPart] : [shape.key]) {
+      const samples = withRun(old?.commands[key]?.samples ?? [], ms, now);
+      if (samples) updates[key] = { samples };
+    }
+    if (!Object.keys(updates).length) return;
+    const commands = lastN({ ...old?.commands, ...updates }, MAX_COMMANDS, (e) => e.samples.at(-1)?.at ?? 0);
     this.book = lastN({ ...this.book, [project]: { usedAt: now, commands } }, MAX_PROJECTS, (p) => p.usedAt);
     this.saveSoon();
   }
