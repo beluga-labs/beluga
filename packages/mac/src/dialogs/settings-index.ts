@@ -331,7 +331,10 @@ export const SETTINGS: readonly Entry[] = [
 
   // Phone
   group('computers', 'Where new work runs', 'This computer, one of yours, or the least busy.', 'run new work machine best available'),
-  ...rows('computers', 'Where new work runs', [['Run New Work On', 'Worktrees, runs, plans and sentinels you start.', 'here best available machine computer']]),
+  ...rows('computers', 'Where new work runs', [
+    ['Run New Work On', 'Worktrees, runs, plans and sentinels you start.', 'here best available machine computer'],
+    ['Let My Other Devices Run Work Here', 'Your other Macs and PCs can start work on this one.', 'peers other macs pcs devices drive remote allow work here'],
+  ]),
   group('computers', 'Copied from another computer', 'A copy of Beluga stays offline as you until you choose.', 'copy copied migration assistant time machine restore backup this mac is me offline'),
   group('computers', 'When you quit Beluga', 'Keep running for your other devices and your phone, or stop fully.', 'keep running quit close background login service launchd reachable stay up'),
   ...rows('computers', 'When you quit Beluga', [['Keep Running', 'On for a computer of yours; off stops Beluga fully when you quit.', 'quit background login service stop fully']]),
