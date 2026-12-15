@@ -62,6 +62,8 @@ describe('the table of what your app may do on a computer', () => {
         'machines.secrets',
         // Your identity moves only from your app's own Settings (BLG-796).
         'machines.alwaysOn',
+        // Take Over Here is the computer's own: the device that asked keeps it as it is (BLG-1340).
+        'workspaces.takeOver',
         // An external agent is let in from the computer itself.
         'external.pairingCode',
         'external.localToken',

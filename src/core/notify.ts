@@ -13,6 +13,7 @@ import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { laterUntil } from './triage/facts.js';
+import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
 
 /** The groups you can switch on or off in Settings → Notifications. */
 export type NoticeKind = 'done' | 'needsYou' | 'problems' | 'people' | 'pr' | 'mentions' | 'background';
@@ -479,6 +480,13 @@ export interface NotifierDeps {
   /** Coalesce bursts: at most one desktop notification per this many ms (default 1500). */
   readonly burstMs?: number;
   readonly now?: () => number;
+  /**
+   * Ring one of your devices instead of here (BLG-1341): a notice about work it asked for, while
+   * it's linked (the daemon's door shows it on that device's screen). False: it couldn't.
+   */
+  readonly toDevice?: (device: string, note: DesktopNote) => boolean;
+  /** This computer's name, said on a notice about work another device asked for (where it runs). */
+  readonly hereName?: () => string;
 }
 
 /** Whether a notice that made the inbox also goes to the desktop right now (Settings → Notifications). */
@@ -584,8 +592,17 @@ export class Notifier {
       // A plan's task speaking quietly: it's in the inbox under the plan, already read.
       const hushed = remindLaterNotice(state, e, this.now());
       const read = Boolean(e.quiet && plan) || hushed;
-      this.deps.store.dispatch({ type: 'notice_add', notice: { kind, ...(tag ? { tag } : {}), ...(ref ? { ref } : {}), title, body, channel, ...(plan ? { plan } : {}), ...(planTask ? { planTask } : {}), ...(need ? { need } : {}), ...(key ? { key } : {}) }, ...(read ? { read } : {}) });
+      // Work another device asked for says who asked and where it runs (BLG-1341).
+      const askedBy = askedByOfChannel(state, channel);
+      const asked = askedBy ? { askedBy, ...(this.deps.hereName ? { runsOn: this.deps.hereName() } : {}) } : {};
+      this.deps.store.dispatch({ type: 'notice_add', notice: { kind, ...(tag ? { tag } : {}), ...(ref ? { ref } : {}), title, body, channel, ...(plan ? { plan } : {}), ...(planTask ? { planTask } : {}), ...(need ? { need } : {}), ...(key ? { key } : {}), ...asked }, ...(read ? { read } : {}) });
       if (hushed) continue;
+      // Its asker is around: it rings there (once, linked now), and here it waits in the inbox without a sound.
+      const elsewhere = ringsElsewhere(state, channel);
+      if (elsewhere) {
+        if (state.askers[elsewhere.id] && !e.quiet) this.deps.toDevice?.(elsewhere.id, combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false));
+        continue;
+      }
       // You're in Beluga, looking at another conversation: a friend's message shows in the window.
       if (state.attention.front && isNetworkMessage(e) && !e.quiet && !dndActive(prefs, this.now())) this.banners.push(e);
       else if (desktop && !e.quiet) this.queue.push(e);

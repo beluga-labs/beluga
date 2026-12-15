@@ -152,6 +152,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.startWorktree': 'drive',
   'workspaces.branches': 'drive',
   'workspaces.fork': 'drive',
+  // Take Over Here is the host's own: the device that asked keeps driving it as it is (BLG-1340).
+  'workspaces.takeOver': 'refuse',
   'workspaces.editPrompt': 'drive',
   'workspaces.continueInWorktree': 'drive',
   'workspaces.archive': 'drive',

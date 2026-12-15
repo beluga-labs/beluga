@@ -22,6 +22,7 @@ import { stopWhenInputEnds } from './stop-on-input.js';
 import { DaemonServer } from './server.js';
 import { attachScreenDoor, machinesOf } from '../machines/registry.js';
 import { isDemoMachine } from '../machines/demo.js';
+import { AskerPresence } from '../machines/asker-presence.js';
 import { demoLinkMs, withLatency } from '../machines/latency.js';
 import { type WebArgs, sshWords } from './web.js';
 import { WebAccess, attachWebAccess, readWebConfig } from './web-access.js';
@@ -99,6 +100,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   let server!: DaemonServer;
   let stopping: Promise<void> | undefined;
   let web: WebAccess | undefined;
+  let askers: AskerPresence | undefined;
   let resolveDone!: () => void;
   let stopLag = (): void => undefined;
   const done = new Promise<void>((r) => (resolveDone = r));
@@ -110,6 +112,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
       stopLag();
       clearDaemonInfo();
       await web?.close().catch(() => undefined);
+      askers?.stop();
       await server.close(reason).catch(() => undefined);
       await core.stop().catch((err: unknown) => log(`stop failed: ${errorText(err)}`));
       resolveDone();
@@ -124,6 +127,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
       await server.callCap('copyText', [text], currentClient());
     },
     desktopNotify: (n) => server.notify([n]),
+    deviceNotify: (device, n) => server.notifyDevice(device, [n]),
     zoom: async (dir) => (await server.callCap('zoom', [dir], currentClient())) as { ok: boolean; message: string },
     // The Mac app's window to the front (Open on your Mac, from the phone): the window that can.
     raise: () => server.callCap('raise', []),
@@ -177,6 +181,9 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
       if (!seen) void stop('Nobody attached');
     }, opts.firstClientMs ?? FIRST_CLIENT_MS);
   }
+  // Your devices linked to this one: work they asked for rings on them while they're around (BLG-1341).
+  askers = new AskerPresence({ store: core.session.store });
+  server.clients.onChange(() => askers?.linkedNow(server.clients.list().flatMap((c) => (c.kind === 'machine' && c.device ? [c.device.id] : []))));
   server.clients.onChange((count) => {
     log(`${count} screen${count === 1 ? '' : 's'} attached`);
     if (count > 0) {
