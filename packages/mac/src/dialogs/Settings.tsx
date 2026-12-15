@@ -342,6 +342,17 @@ function Appearance() {
                 ]}
               />
             </Row>
+            <Row label="Chat rows" detail="One line each, or two lines with what happened last.">
+              <Select
+                label="Chat rows"
+                value={prefs.categoryRows}
+                onChange={(v) => setPrefs({ categoryRows: v })}
+                options={[
+                  { value: 'one', label: 'One line' },
+                  { value: 'two', label: 'Two lines' },
+                ]}
+              />
+            </Row>
             <Row label="Settle when a pull request merges" detail="The chat moves to Settled when its pull request merges.">
               <Switch label="Settle when a pull request merges" on={daemonPrefs.settleOnMerge} onChange={(v) => void api.session.setPrefs({ settleOnMerge: v })} />
             </Row>
