@@ -39,6 +39,7 @@ import { sentFolder } from '../shared/scratch-dir.js';
 import { isImportedItem } from '../agent/transcript.js';
 import { PHONE_LOOK_TOOLS } from '../agent/phone-tools.js';
 import type { StepPage, StepRecord } from '../shared/steps.js';
+import type { CommandTimes } from './command-times.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../shared/claude-notices.js';
 import { span } from '../shared/clock.js';
 import { TERM_BUSY } from '../shared/terminal-keys.js';
@@ -140,6 +141,8 @@ export interface AgentHostDeps {
   readonly nameTask?: NameTask;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
+  /** How long slow commands took per project, so a rerun shows a filling bar (BLG-1378). */
+  readonly commandTimes?: CommandTimes;
   /** Guests invited into one project only (not the whole room). */
   readonly isGuest?: (peerId: string) => boolean;
   /** The task board for a run in this conversation (your own runs): its tools and the task's brief. */
@@ -269,6 +272,8 @@ interface Lane {
   stopping?: boolean;
   /** Who started the current run. */
   runFrom?: string;
+  /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
+  runCwd?: string;
   /** The external agent that asked for the current run, which is yours (see agentOf). */
   runAgent?: string;
   /** The current run has the plan's tools (BLG-773): one started before the conversation had a plan never takes your messages in. */
@@ -559,6 +564,11 @@ export class AgentHost {
   stepFor(channel: string, itemId: string, stepId: string): StepRecord | undefined {
     const key = this.stepKey(channel, itemId);
     return key ? this.steps.get(key, stepId) : undefined;
+  }
+
+  /** A step of a run, kept: a slow command's usual time goes with it, and its time is remembered (BLG-1378). */
+  private putStep(requestId: string, record: StepRecord, cwd: string | undefined): void {
+    this.steps.put(runKey(requestId), this.deps.commandTimes ? this.deps.commandTimes.observe(record, cwd) : record);
   }
 
   /** Keep the steps of turns imported from a Claude Code transcript (by session, then chat item). */
@@ -1367,7 +1377,7 @@ export class AgentHost {
       model: this.modelNow(body.channel),
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
       // Sent close behind another, Claude Code may answer both in one turn.
       onFolded: () => emit('done', STEERED_IN),
       onDone: (final) => {
@@ -1417,7 +1427,7 @@ export class AgentHost {
         read = true;
         emit(kind, text);
       },
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
       onStart: () => {
         read = true;
         settled();
@@ -1718,6 +1728,7 @@ export class AgentHost {
     // A friend's worktree, your own agent asked there: it works here and reads theirs from afar.
     const guest = root || mac || sentinelChat ? undefined : this.deps.guestRun?.(body.channel, from);
     const place = root ? { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: body.project ?? '' } } : (mac?.place ?? sentinelChat ?? guest?.place ?? this.deps.workspaces?.place(body.channel));
+    lane.runCwd = place?.cwd;
     let markFinished: () => void = () => undefined;
     /** Claude Code's process for this run (see gone), and whether the run is over. */
     let proc: RunProcess | undefined;
@@ -1892,7 +1903,7 @@ export class AgentHost {
           if (record.tool === 'Bash' && typeof record.input?.command === 'string' && record.input.command.includes('worktree add')) {
             this.deps.workspaces?.noteMadeWorktrees(body.channel, worktreeAddTargets(record.input.command, place?.cwd ?? ''));
           }
-          this.steps.put(runKey(body.requestId), record);
+          this.putStep(body.requestId, record, place?.cwd);
         },
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
