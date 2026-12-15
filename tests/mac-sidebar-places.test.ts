@@ -47,7 +47,7 @@ describe('the sidebar shows what the picked tile is for', () => {
     expect(modeOfView({ kind: 'tasks', projectId: 'p1' }, 'chats')).toBe('work');
     expect(modeOfView({ kind: 'sentinel_run', runId: 'r' }, 'work')).toBe('sentinel');
     expect(modeOfView({ kind: 'files' }, 'chats')).toBe('files');
-    expect(modeOfView({ kind: 'workspace', id: 'w' }, 'sentinel')).toBe('sentinel');
+    expect(modeOfView({ kind: 'workspace', id: 'w', tab: 'chat' }, 'sentinel')).toBe('sentinel');
     expect(modeOfView({ kind: 'overview' }, 'files')).toBe('files');
   });
   it('keeps Chats for a plan opened from its row there', () => {
