@@ -103,6 +103,9 @@ export const PhoneCalls = {
   // A teammate's share (its card): Use Them, or Not Now.
   'team.envUse': entry('team.envUse', done),
   'team.envSkip': entry('team.envSkip', done),
+  // A teammate has keys this Mac lacks (its card): Ask for them, or Not Now.
+  'team.envOfferAsk': entry('team.envOfferAsk', done),
+  'team.envOfferSkip': entry('team.envOfferSkip', done),
   'network.dm.send': entry('network.dm.send', done),
   'network.dm.history': entry('network.dm.history', done),
   'network.groups.list': entry('network.groups.list', done),

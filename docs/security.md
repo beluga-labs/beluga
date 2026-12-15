@@ -298,8 +298,9 @@ kept as tightly as who may open a terminal on it.
   dropped on a chat there is checked the same way.
 - **Teammates' env is asked for by name, key by key** (BLG-1071, `src/core/team/env-share.ts`).
   On a teamed project, each Mac tells its teammates which env files it has and their keys, never
-  a value. A Mac that lacks keys the team has asks one teammate for exactly those; the teammate
-  sees the names (on the Mac and the phone) and says Send Once, Don't Send or Always for This Team
+  a value. A Mac that lacks keys the team has offers to ask one teammate for those, and asks only
+  once its owner says Ask, for the keys they tick (BLG-1363); the teammate sees the names (on the
+  Mac and the phone), ticks the ones that go, and says Send, Don't Send or Always for This Team
   (the project page takes it back). Only those values go, only over a live end-to-end link: never
   through the team outbox on disk, never through a mailbox; one said yes to while their Mac is
   away waits in memory and is read fresh when it's back. They're added 0600 to the project
