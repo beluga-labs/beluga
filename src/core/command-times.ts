@@ -21,10 +21,8 @@ export const TRACK_MIN_MS = 60_000;
 export const SAMPLE_MIN_MS = 15_000;
 /** An estimate is shown only when the usual time is this long. */
 export const SHOW_MIN_MS = 60_000;
-/** Runs kept per command. */
-export const MAX_SAMPLES = 8;
-/** Runs used for the estimate (the newest). */
-const ESTIMATE_SAMPLES = 5;
+/** Runs kept per command, all of them used for the estimate. */
+export const MAX_SAMPLES = 5;
 /**
  * A command not run for this long is forgotten. Runs don't expire by age otherwise: a command run
  * once a month keeps its history, and old runs go only when the command changed (DRIFT).
@@ -188,7 +186,7 @@ export function projectOf(cwd: string): string {
 export function estimateOf(samples: readonly Sample[], now: number): CommandEstimate | undefined {
   const last = samples.at(-1);
   if (!last || now - last.at > FORGET_AFTER_MS) return undefined;
-  const recent = samples.slice(-ESTIMATE_SAMPLES);
+  const recent = samples.slice(-MAX_SAMPLES);
   const times = recent.map((x) => x.ms).sort((a, b) => a - b);
   const mid = times.length >> 1;
   const ms = Math.round(times.length % 2 ? times[mid]! : (times[mid - 1]! + times[mid]!) / 2);
