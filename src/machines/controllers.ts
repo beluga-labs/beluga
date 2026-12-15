@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CERT_LABEL, type DeviceKeys, FORGET_LABEL, ROSTER_LABEL, canonical, forgetText, hex, roleOf, signWith, verifyCert, verifyForget, verifyRoster } from '../companion/device-crypto.js';
+import { CERT_LABEL, type DeviceKeys, type DeviceKind, FORGET_LABEL, PEER_LABEL, ROSTER_LABEL, canonical, forgetText, hex, isDriven, kindOf, roleOf, rosterBody, signWith, verifyCert, verifyForget, verifyRoster } from '../companion/device-crypto.js';
 import { deviceId } from '../companion/devices.js';
 import { DeviceCert, type DeviceRole, DeviceRoster, type DeviceSetSync, Forget, MAX_FORGOTTEN, MAX_SET_DEVICES } from '../companion/protocol.js';
 import type { Identity } from '../net/crypto.js';
@@ -40,6 +40,8 @@ export interface SetDeviceView {
   readonly id: string;
   readonly name: string;
   readonly role: DeviceRole;
+  /** An app your other devices may drive too (BLG-1334). */
+  readonly peer?: true;
   readonly platform: DeviceCert['platform'];
   readonly issuedAt: number;
   /** This install itself. */
@@ -102,17 +104,24 @@ export class DeviceSet {
   }
 
   /**
-   * Who a Noise key belongs to, if it may come in with one of `roles` (the firewall's question).
-   * Only certificates in the owner's set, never forgotten, never this install's own.
+   * Who a Noise key belongs to, if it may come in as one of `kinds` (the firewall's question): a
+   * role, or `peer` for an app your other devices drive too (BLG-1334). Only certificates in the
+   * owner's set, never forgotten, never this install's own.
    */
-  admit(linkHex: string, roles: readonly DeviceRole[]): DeviceCert | undefined {
+  admit(linkHex: string, kinds: readonly DeviceKind[]): DeviceCert | undefined {
     const self = this.state.self;
-    return this.devices().find((c) => c.link === linkHex && roles.includes(roleOf(c)) && c.device !== self?.device);
+    return this.devices().find((c) => c.link === linkHex && kinds.includes(kindOf(c)) && c.device !== self?.device);
+  }
+
+  /** This install is a peer of your set (BLG-1334): its own certificate, still held, says so. */
+  get isPeer(): boolean {
+    const self = this.state.self;
+    return Boolean(self && kindOf(self) === 'peer' && this.holds(self) && self.owner === this.owner().peerId);
   }
 
   views(): SetDeviceView[] {
     const self = this.state.self?.device;
-    return this.devices().map((c) => ({ id: deviceId(c), name: c.name, role: roleOf(c), platform: c.platform, issuedAt: c.issuedAt, self: c.device === self }));
+    return this.devices().map((c) => ({ id: deviceId(c), name: c.name, role: roleOf(c), ...(kindOf(c) === 'peer' ? { peer: true as const } : {}), platform: c.platform, issuedAt: c.issuedAt, self: c.device === self }));
   }
 
   onChange(listener: () => void): () => void {
@@ -122,21 +131,30 @@ export class DeviceSet {
 
   // ---- the holder of your identity
 
-  /** Sign a certificate for a device (the holder only). */
-  issue(unsigned: Omit<DeviceCert, 'sig' | 'owner' | 'ownerKey' | 'issuedAt' | 'v'>): DeviceCert {
+  /**
+   * Sign a certificate for a device (the holder only). `peer`: an app your other devices may drive
+   * too (BLG-1334), flagged with its own signature beside the certificate's.
+   */
+  issue(unsigned: Omit<DeviceCert, 'sig' | 'owner' | 'ownerKey' | 'issuedAt' | 'v' | 'peer' | 'peerSig'>, opts: { readonly peer?: boolean } = {}): DeviceCert {
     const identity = this.mustHold();
+    if (opts.peer && unsigned.role !== 'app') throw new Error('Only an app can be a peer');
     const body: Omit<DeviceCert, 'sig'> = { v: 1, owner: identity.peerId, ownerKey: identity.publicKey, ...unsigned, issuedAt: this.now() };
-    const cert: DeviceCert = { ...body, sig: signText(identity, CERT_LABEL, canonical(body)) };
+    const base: DeviceCert = { ...body, sig: signText(identity, CERT_LABEL, canonical(body)) };
+    const cert: DeviceCert = opts.peer ? { ...base, peer: true, peerSig: signText(identity, PEER_LABEL, base.sig) } : base;
     if (!verifyCert(cert)) throw new Error('That device’s role doesn’t fit its platform');
     return cert;
   }
 
-  /** This install's own certificate as an app of your set, made the first time it drives a computer. */
-  appCert(name: string, platform: 'macos' | 'linux' | 'windows'): DeviceCert {
+  /**
+   * This install's own certificate as an app of your set, made the first time it drives a computer.
+   * `peer` (BLG-1334): one your other devices may drive too; a peer stays a peer once it is one.
+   */
+  appCert(name: string, platform: 'macos' | 'linux' | 'windows', opts: { readonly peer?: boolean } = {}): DeviceCert {
     const current = this.state.self;
-    if (current && roleOf(current) === 'app' && current.owner === this.owner().peerId && this.holds(current) && current.name === name.slice(0, 64)) return current;
+    const peer = Boolean(opts.peer) || (current !== undefined && kindOf(current) === 'peer' && this.holds(current));
+    if (current && roleOf(current) === 'app' && (kindOf(current) === 'peer') === peer && current.owner === this.owner().peerId && this.holds(current) && current.name === name.slice(0, 64)) return current;
     const { keys } = this.opts;
-    const cert = this.issue({ device: hex(keys.device.publicKey), link: hex(keys.link.publicKey), box: hex(keys.box.publicKey), name: name.slice(0, 64), platform, role: 'app' });
+    const cert = this.issue({ device: hex(keys.device.publicKey), link: hex(keys.link.publicKey), box: hex(keys.box.publicKey), name: name.slice(0, 64), platform, role: 'app' }, { peer });
     this.state = { ...this.state, self: cert };
     this.resign([...this.others(cert), cert]);
     return cert;
@@ -246,11 +264,11 @@ export class DeviceSet {
   }
 
   /**
-   * A computer joined a set (pairing, join.ts): its owner, its own certificate and the set, which
-   * must hold that certificate. Phones this install paired itself are its own business.
+   * A computer or a peer (BLG-1334) joined a set (pairing, join.ts): its owner, its own certificate
+   * and the set, which must hold that certificate. Phones this install paired itself are its own business.
    */
   joined(cert: DeviceCert, roster: DeviceRoster): void {
-    if (!verifyRoster(roster) || !verifyCert(cert) || roleOf(cert) !== 'computer') throw new Error('That device set doesn’t check out');
+    if (!verifyRoster(roster) || !verifyCert(cert) || !isDriven(cert)) throw new Error('That device set doesn’t check out');
     if (cert.owner !== roster.owner || !roster.devices.some((c) => c.device === cert.device && c.sig === cert.sig)) throw new Error('That device set doesn’t name this computer');
     const { keys } = this.opts;
     if (cert.device !== hex(keys.device.publicKey) || cert.link !== hex(keys.link.publicKey)) throw new Error('That certificate is for another computer');
@@ -295,7 +313,7 @@ export class DeviceSet {
       devices: devices.filter((c) => this.holds(c)).slice(-MAX_SET_DEVICES),
       forgotten: this.state.forgotten,
     };
-    const roster: DeviceRoster = { ...body, sig: signText(identity, ROSTER_LABEL, canonical(body)) };
+    const roster: DeviceRoster = { ...body, sig: signText(identity, ROSTER_LABEL, rosterBody(body)) };
     this.state = { ...this.state, roster };
     this.save();
     return roster;

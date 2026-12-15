@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
-import { type DeviceKeys, hex, roleOf } from '../companion/device-crypto.js';
+import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
 import { type OpenRelay, dialMac } from '../companion/dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, PhoneComputer } from '../companion/protocol.js';
@@ -72,6 +72,8 @@ export interface MachineView {
   readonly info?: MachineInfo;
   /** It's your Always On: you on the network while this Mac sleeps (BLG-796). */
   readonly alwaysOn?: boolean;
+  /** It's another Mac or PC of yours with the app (a peer, BLG-1334), not a computer you only drive. */
+  readonly peer?: true;
   /** Its app protocol against this app's (BLG-777): another one is listed read-only, said in words, with which side to update. */
   readonly skew: Skew;
   readonly readOnly?: boolean;
@@ -267,9 +269,20 @@ export class Machines {
 
   // ---- what the companion host asks (its firewall, its node)
 
-  /** A device of yours that may come in on the companion address: an app (to drive or to sync) or a computer (to sync). */
+  /** A device of yours that may come in on the companion address: an app or a peer (to drive or to sync), or a computer (to sync). */
   admit(linkHex: string): DeviceCert | undefined {
-    return this.set.admit(linkHex, ['app', 'computer']);
+    return this.set.admit(linkHex, ['app', 'peer', 'computer']);
+  }
+
+  /**
+   * Whether `cert`'s device may drive this install (BLG-1334): this install does work for your
+   * devices (a computer, or a peer), and the other one is an app or a peer of your set. A computer
+   * never drives.
+   */
+  mayDrive(cert: DeviceCert): boolean {
+    const self = this.set.self();
+    const servesHere = Boolean(self && isDriven(self) && this.set.holds(self));
+    return servesHere && roleOf(cert) === 'app' && this.set.holds(cert) && cert.device !== self?.device;
   }
 
   /** A phone of your set coming in on the companion address (BLG-809): it gets the phone's door and limits, never an app's. */
@@ -380,7 +393,7 @@ export class Machines {
    */
   private drive(socket: MessageSocket, text: string, cert: DeviceCert): void {
     const hello = parseClientFrame(text);
-    if (hello?.t !== 'hello' || roleOf(cert) !== 'app') return socket.close(4001, 'Expected the device set or a hello');
+    if (hello?.t !== 'hello' || !this.mayDrive(cert)) return socket.close(4001, 'Expected the device set or a hello');
     if (hello.ipc !== IPC_VERSION) {
       const name = this.opts.name();
       const older = hello.ipc > IPC_VERSION;
@@ -412,9 +425,9 @@ export class Machines {
     }
   }
 
-  /** A computer this app may drive: one of yours, signed in and not forgotten. */
+  /** A device this app may drive: a computer or a peer of yours (BLG-1334), signed in, not forgotten, not this install. */
   drives(r: MachineRecord): boolean {
-    return roleOf(r.cert) === 'computer' && this.set.holds(r.cert) && this.isApp();
+    return isDriven(r.cert) && this.set.holds(r.cert) && r.cert.device !== this.set.self()?.device && this.isApp();
   }
 
   /** This install is an app of yours: it holds your identity, or it did and handed it to your Always On (BLG-796). */
@@ -594,7 +607,7 @@ export class Machines {
     return this.opts.name();
   }
 
-  /** The computers this app drives. */
+  /** The computers and peers this app drives (on a peer: every other peer and computer of yours it knows an address for). */
   list(): MachineView[] {
     const at = this.opts.alwaysOn?.at();
     // The demo's Always On is wherever Make Always On last put it.
@@ -603,7 +616,8 @@ export class Machines {
   }
 
   private computers(): MachineRecord[] {
-    return this.book.all().filter((r) => roleOf(r.cert) === 'computer' && this.set.holds(r.cert));
+    const self = this.set.self()?.device;
+    return this.book.all().filter((r) => isDriven(r.cert) && this.set.holds(r.cert) && r.cert.device !== self);
   }
 
   /** Ask every computer what it has free (and swap sets on the way); one that doesn't answer is offline. */
@@ -824,6 +838,7 @@ export class Machines {
       name: live?.info?.name ?? r.name,
       ...((live?.info?.icon ?? r.icon) ? { icon: (live?.info?.icon ?? r.icon) as MachineIcon } : {}),
       platform: r.cert.platform,
+      ...(kindOf(r.cert) === 'peer' ? { peer: true as const } : {}),
       ...(r.version ? { version: r.version } : {}),
       pairedAt: r.pairedAt,
       ...(r.lastSeen !== undefined ? { lastSeen: r.lastSeen } : {}),

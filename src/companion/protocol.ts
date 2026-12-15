@@ -1752,8 +1752,15 @@ export const DeviceCert = z.object({
   /** Additive (BLG-774): left out on a phone's, so the certificates phones hold still verify. */
   role: z.enum(DEVICE_ROLES).optional(),
   issuedAt: ts,
-  /** Your identity's signature over the canonical JSON of the rest ('beluga-device-v1'). */
+  /** Your identity's signature over the canonical JSON of the rest ('beluga-device-v1'), never over `peer` or `peerSig`. */
   sig: z.string().max(200),
+  /**
+   * Additive (BLG-1334): a peer is an app that may also be driven by your other apps and peers. Its
+   * base role is `app`, and its own signature (`peerSig`, 'beluga-peer-v1' over `sig`) sits beside
+   * the certificate's, so an older install drops both and reads a plain app that still verifies.
+   */
+  peer: z.literal(true).optional(),
+  peerSig: z.string().max(200).optional(),
 });
 export type DeviceCert = z.infer<typeof DeviceCert>;
 

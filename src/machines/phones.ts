@@ -1,4 +1,4 @@
-import { roleOf } from '../companion/device-crypto.js';
+import { isDriven, roleOf } from '../companion/device-crypto.js';
 import { DeviceRecord, deviceId, isPhoneCert } from '../companion/devices.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { type DeviceCert, MAX_PHONE_COMPUTERS, type PhoneComputer } from '../companion/protocol.js';
@@ -82,7 +82,7 @@ export function phoneComputers(
   opts: { readonly alwaysOn?: string; readonly look?: (id: string) => { readonly name?: string; readonly icon?: string; readonly kind?: string; readonly distro?: string } | undefined; readonly words?: (id: string) => { readonly line: string; readonly why?: string } | undefined } = {},
 ): PhoneComputer[] {
   return records
-    .filter((r) => roleOf(r.cert) === 'computer')
+    .filter((r) => isDriven(r.cert))
     .slice(0, MAX_PHONE_COMPUTERS)
     .map((r) => {
       const id = deviceId(r.cert);
