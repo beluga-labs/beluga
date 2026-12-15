@@ -117,6 +117,8 @@ export interface CompanionHostOptions {
   readonly appSteps?: (channel: string, itemId: string) => ReadonlySet<string>;
   /** Your stats' days, for an ACP agent's week on its usage card (views.ts). */
   readonly statsDays?: ViewContext['statsDays'];
+  /** One you on every device on Home (BLG-1352): copy state, account and waiting messages. */
+  readonly oneYou?: ViewContext['oneYou'];
   /** A phone looks at these conversations: keep their outputs fresh. */
   readonly watching?: (channels: readonly string[], linked: boolean) => void;
   readonly pusher?: Pusher;
@@ -550,7 +552,7 @@ export class CompanionHost {
     this.voice = opts.voice ?? sharedVoice();
     this.files = new FileServer({ refs: this.refs, thumbsDir: opts.thumbsDir, ...(opts.thumbnail ? { thumbnail: opts.thumbnail } : {}), ...(opts.documents ? { documents: opts.documents } : {}) });
     this.icons = opts.icons ?? new ProjectIcons({ dir: path.join(path.dirname(opts.thumbsDir), 'icons'), root: (id) => this.state().projects.find((p) => p.id === id)?.root, changed: () => this.refreshViews() });
-    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
+    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), ...(opts.oneYou ? { oneYou: opts.oneYou } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
     this.control = new PhoneControl({
       sys: opts.system ?? realSystem,
       devices: opts.devices,

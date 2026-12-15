@@ -1,4 +1,4 @@
-import { isDriven, roleOf } from '../companion/device-crypto.js';
+import { isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
 import { DeviceRecord, deviceId, isPhoneCert } from '../companion/devices.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { type DeviceCert, MAX_PHONE_COMPUTERS, type PhoneComputer } from '../companion/protocol.js';
@@ -99,6 +99,8 @@ export function phoneComputers(
         relays: r.relays.slice(0, 4),
         ...(r.lastSeen !== undefined ? { lastSeen: r.lastSeen } : {}),
         ...(opts.alwaysOn === id ? { alwaysOn: true } : {}),
+        // 1.69: a Mac or PC of yours with the app (BLG-1352).
+        ...(kindOf(r.cert) === 'peer' ? { peer: true as const } : {}),
         ...runsOn(opts.words?.(id)),
       };
     });

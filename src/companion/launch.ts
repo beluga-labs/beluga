@@ -1,4 +1,5 @@
 import { oneYouNow } from '../machines/demo-scene.js';
+import { oneYouHere } from '../machines/one-you-phone.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
 import { mkdtempSync } from 'node:fs';
@@ -301,6 +302,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     outputs: outputs.get,
     // Your stats' days, for an ACP agent's week on its usage card (none where the daemon keeps no stats).
     statsDays: () => maybeStatsOf(opts.session)?.snapshot().days,
+    // One you on every device on Home (BLG-1352): never the account file, its passphrase or a path.
+    oneYou: () => oneYouHere(opts.session, machines),
     // MCP Apps: a step whose tool has an app says so on the phone (the step book is read only for turns with MCP steps: views.ts).
     appSteps: (channel, itemId) => new Set(opts.session.host.stepsFor(channel, itemId).steps.filter((x) => x.hasApp).map((x) => x.title)),
     // A kept table's documents and storage objects, streamed to the phone from memory (BLG-386).
