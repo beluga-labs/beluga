@@ -459,6 +459,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
           if (held) (startNetwork(), startCompanion());
         },
         say: (words) => session.system(words, 'warn'),
+        // Make It One of My Devices or Start Fresh (BLG-1339) change identity.json: this run follows.
+        reload: () => you.swap(identitiesAtStart(belugaHome(), (m) => session.system(m, 'warn')).local),
       }).copied;
     }
     // The Beluga network (friends, groups, presence): only the daemon runs it, and only when it's turned on.

@@ -751,6 +751,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   // A copy is held offline: nothing drives it, and who it is is chosen on it (BLG-1328).
   'machines.copy': 'refuse',
   'machines.copy.keepHere': 'refuse',
+  'machines.copy.makeMine': 'refuse',
+  'machines.copy.startFresh': 'refuse',
   'machines.keepRunning': 'refuse',
   'machines.keepRunning.set': 'refuse',
   // ---- assistant

@@ -37,6 +37,7 @@ import { MessageBanner } from './network/MessageBanner.js';
 import { RequestSheet } from './gateway/RequestSheet.js';
 import { useRequestNative } from './gateway/request-native.js';
 import { EarningsSheet } from './dialogs/EarningsSheet.js';
+import { CopySheet } from './machines/CopySheet.js';
 import { SupportSheets } from './dialogs/SupportSheets.js';
 import { TelemetrySheets } from './dialogs/TelemetrySheets.js';
 import { useIdleAway, useTrayPresence } from './network/net-native.js';
@@ -253,6 +254,8 @@ export function App() {
       <Palette />
       <Settings />
       <NetworkSheets />
+      {/* A copied Beluga asks once, over everything, until you choose (BLG-1339). */}
+      <CopySheet />
       <RequestSheet />
       <EarningsSheet />
       {welcome.open ? null : <SupportSheets />}

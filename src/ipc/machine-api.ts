@@ -108,6 +108,10 @@ export const MACHINE_API = {
   'machines.copy': { args: z.tuple([]) },
   // The copy is you (Move My Account Here, a new logic board): this hardware is written down and it goes online → the same.
   'machines.copy.keepHere': { args: z.tuple([]) },
+  // Make It One of My Devices (BLG-1339): the copy signs itself in as a new device of yours, and goes online → { copied: false, device, network }.
+  'machines.copy.makeMine': { args: z.tuple([]) },
+  // Start Fresh (BLG-1339): the copied account kept aside in ~/.beluga, a new one here → { copied: false, keptIn }.
+  'machines.copy.startFresh': { args: z.tuple([]) },
   // Messages waiting for a computer that's offline (BLG-1333), in a conversation there when given → [{ id, channel, text, at }], oldest first.
   'machines.outbox': { args: z.tuple([deviceId, z.string().min(1).max(300).optional()]) },
   // Cancel a waiting message: it won't be sent → whether it was waiting.

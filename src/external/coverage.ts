@@ -685,6 +685,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.outbox.cancel': { refused: COMPUTERS },
   'machines.copy': { refused: COMPUTERS },
   'machines.copy.keepHere': { refused: COMPUTERS },
+  'machines.copy.makeMine': { refused: COMPUTERS },
+  'machines.copy.startFresh': { refused: COMPUTERS },
   'machines.keepRunning': { refused: COMPUTERS },
   'machines.keepRunning.set': { refused: COMPUTERS },
   'machines.devices': { refused: COMPUTERS },

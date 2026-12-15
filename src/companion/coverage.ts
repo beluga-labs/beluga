@@ -707,6 +707,8 @@ export const PHONE: Record<Method, Side> = {
   'machines.outbox.cancel': 'mac',
   'machines.copy': 'mac',
   'machines.copy.keepHere': 'mac',
+  'machines.copy.makeMine': 'mac',
+  'machines.copy.startFresh': 'mac',
   'machines.keepRunning': 'mac',
   'machines.keepRunning.set': 'mac',
   'machines.alwaysOn': 'mac',

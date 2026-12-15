@@ -67,11 +67,12 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       return cmd.flags.computer === true ? pairComputerHere(io, cmd.flags.json === true) : pairHere(io);
     case 'computers': {
       const [sub = 'list', ...rest] = cmd.positionals;
-      const { addComputer, computersLinkOf, forgetDevice, listComputers } = await import('./computers.js');
+      const { addComputer, chooseCopy, computersLinkOf, forgetDevice, listComputers } = await import('./computers.js');
       if (sub === 'list') return attached(io, (client) => listComputers(computersLinkOf(client), io));
+      if (sub === 'make-mine' || sub === 'start-fresh') return attached(io, (client) => chooseCopy(computersLinkOf(client), sub, io));
       if (sub === 'forget') return attached(io, (client) => forgetDevice(computersLinkOf(client), rest.join(' ') || undefined, io));
       if (sub === 'add') return withCtrlC((ctrlC) => attached(io, (client) => addComputer(computersLinkOf(client), rest.join(' ') || undefined, io, { ask: asker(ctrlC), signal: ctrlC.signal })));
-      throw new UsageError(`\`beluga computers\` lists them, adds one or forgets one; there's no \`${sub}\`.`, 'computers');
+      throw new UsageError(`\`beluga computers\` lists them, adds one or forgets one (a copy: make-mine or start-fresh); there's no \`${sub}\`.`, 'computers');
     }
     case 'phones': {
       const [sub, ...rest] = cmd.positionals;
