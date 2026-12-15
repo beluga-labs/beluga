@@ -1,8 +1,8 @@
+import { useMemo } from 'react';
 import type { Plan } from '@beluga/core/plans/model.js';
 import { Icon } from '../components/Icon.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
-import { sameDeep } from '../lib/stable.js';
 import { planShare, sidebarPlans } from '../layout/places-model.js';
 import { Row, Section } from '../layout/sidebar-parts.js';
 import { titleOf } from '../plans/plans-model.js';
@@ -18,8 +18,12 @@ export function WorkSidebar() {
   const actions = useActions();
   const plansOn = useApp((s) => s.plans.enabled);
   const boardOn = useApp((s) => s.board.enabled);
-  const plans = useApp((s) => (s.plans.enabled ? sidebarPlans(s.plans.plans) : []), sameDeep);
-  const boards = useApp((s) => (s.board.enabled ? boardChoices(s.board, s.projects.filter((p) => p.root && !p.error)) : []), sameDeep);
+  // The lists themselves (the same until they change), not a deep look at every plan on each event (KLD-48).
+  const allPlans = useApp((s) => s.plans.plans);
+  const board = useApp((s) => s.board);
+  const projects = useApp((s) => s.projects);
+  const plans = useMemo(() => (plansOn ? sidebarPlans(allPlans) : []), [plansOn, allPlans]);
+  const boards = useMemo(() => (boardOn ? boardChoices(board, projects.filter((p) => p.root && !p.error)) : []), [boardOn, board, projects]);
   const boardShown = useApp((s) => (s.view.kind === 'tasks' ? s.view.projectId : undefined));
   return (
     <>
@@ -28,7 +32,7 @@ export function WorkSidebar() {
           {plans.map((plan) => (
             <PlanLine key={plan.id} plan={plan} />
           ))}
-          {plans.length ? null : <Row className={w.none} label="No plans yet" />}
+          {plans.length ? null : <div className={w.none}>No plans yet</div>}
         </Section>
       ) : null}
       {boardOn ? (
@@ -36,7 +40,7 @@ export function WorkSidebar() {
           {boards.map((b) => (
             <Row key={b.id} icon={<Icon name="columns" size={13} />} label={b.name} selected={boardShown === b.id} onClick={() => actions.run({ type: 'view', view: { kind: 'tasks', projectId: b.id } })} />
           ))}
-          {boards.length ? null : <Row className={w.none} label="No boards yet" />}
+          {boards.length ? null : <div className={w.none}>No boards yet</div>}
         </Section>
       ) : null}
     </>
