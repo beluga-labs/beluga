@@ -23,6 +23,7 @@ import { isAlwaysOnHello } from './always-on-bundle.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
+import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
 import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo } from './join.js';
 import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
@@ -124,6 +125,10 @@ export interface MachinesOptions {
   readonly info?: () => Promise<MachineInfo>;
   /** How often the app asks its computers (30 s). */
   readonly pollMs?: number;
+  /** Wake a sleeping computer from the same network (wake.ts wakeOnLan; tests pass their own). */
+  readonly wake?: (nics: readonly WakeNic[]) => Promise<boolean>;
+  /** The waits between asks after a wake (WAKE_RETRY_MS). */
+  readonly wakeRetryMs?: readonly number[];
   /** The demo's computers, listed after any real ones (demo.ts, BLG-779). */
   readonly demo?: () => readonly MachineView[];
   /** On a computer: an app of yours driving it, its hello read (the daemon server's adoptMachine, BLG-775). */
@@ -639,6 +644,8 @@ export class Machines {
     const r = this.book.get(id);
     if (!r || !info) return;
     if ((info.name && info.name !== r.name) || (info.icon && info.icon !== r.icon)) this.book.update(id, { ...(info.name ? { name: info.name } : {}), ...(info.icon ? { icon: info.icon } : {}) });
+    // How to wake it (BLG-1332), kept for when it sleeps; an older computer says nothing and keeps what was.
+    if (info.nics?.length && JSON.stringify(info.nics) !== JSON.stringify(r.wake)) this.book.update(id, { wake: info.nics });
   }
 
   async update(id: string, mode: UpdateMode): Promise<UpdateAnswer> {
@@ -675,7 +682,17 @@ export class Machines {
   async reach(id: string): Promise<boolean> {
     const r = this.book.get(id);
     if (!r || !this.drives(r)) return false;
-    return this.syncWith(r, true).catch(() => false);
+    if (await this.syncWith(r, true).catch(() => false)) return true;
+    // Asleep (BLG-1332): on the same network it's woken with a magic packet, then asked again while it comes up.
+    const wake = this.opts.wake ?? wakeOnLan;
+    if (!r.wake?.length || !(await wake(r.wake).catch(() => false))) return false;
+    this.opts.log?.(`machines: woke ${r.name} on this network; asking it again`);
+    for (const ms of this.opts.wakeRetryMs ?? WAKE_RETRY_MS) {
+      await new Promise((done) => setTimeout(done, ms));
+      if (this.stopped) return false;
+      if (await this.syncWith(r, true).catch(() => false)) return true;
+    }
+    return false;
   }
 
   /** Every device of your set this install knows (`beluga computers`: who may drive it). */
