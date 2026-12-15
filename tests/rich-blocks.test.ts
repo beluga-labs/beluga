@@ -86,6 +86,13 @@ describe('math (BLG-91)', () => {
     expect(splitInlineMath('`$HOME` and $a$')).toEqual([{ text: '`$HOME` and ' }, { tex: 'a' }]);
   });
 
+  it('keeps shell outside code as words', () => {
+    const sh = `DBP=$(cat db-port); cd web && X=1 DBP=$(cat db-port); S=$(openssl rand -hex 24); printf '%s' "$S" > f`;
+    expect(splitInlineMath(sh)).toEqual([{ text: sh }]);
+    expect(splitInlineMath('x=$a$ and ${HOME} or $f$(x)')).toEqual([{ text: 'x=$a$ and ${HOME} or $f$(x)' }]);
+    expect(splitInlineMath('so $a+b$, then ($c$)')).toEqual([{ text: 'so ' }, { tex: 'a+b' }, { text: ', then (' }, { tex: 'c' }, { text: ')' }]);
+  });
+
   it('readies Markdown for remark-math', () => {
     expect(prepareMath('costs $5 and $10, \\(a+b\\) and $c$')).toBe('costs \\$5 and \\$10, $a+b$ and $c$');
     expect(prepareMath('$$E=mc^2$$')).toBe('$$\nE=mc^2\n$$');
