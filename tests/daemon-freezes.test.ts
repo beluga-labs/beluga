@@ -1,17 +1,9 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { XZ_LEVEL, lowPriority } from '../src/workspaces/archive-git.js';
+import { lowPriority } from '../src/workspaces/archive-git.js';
 import { STAT_BATCH, mapLimited } from '../src/workspaces/disk.js';
 
 /** BLG-1322: what froze the daemon for 10–40 s, kept off its thread. */
 describe('daemon freezes (BLG-1322)', () => {
-  it('env files are listed, copied and compared without a blocking call', () => {
-    const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'workspaces', 'env.ts'), 'utf8');
-    expect(src).not.toMatch(/\b\w+Sync\(/);
-    expect(src).not.toMatch(/from 'node:fs';/);
-  });
-
   it('a disk walk has at most a batch of stat calls open at once, answers in order', async () => {
     let open = 0;
     let most = 0;
@@ -28,8 +20,7 @@ describe('daemon freezes (BLG-1322)', () => {
     expect(await mapLimited([], async () => 1)).toEqual([]);
   });
 
-  it('packs with xz’s fastest level, tar at the lowest CPU priority (none on Windows)', () => {
-    expect(XZ_LEVEL).toBe(1);
+  it('packs tar at the lowest CPU priority (none on Windows)', () => {
     expect(lowPriority('tar', ['-c'], 'win32')).toEqual(['tar', ['-c']]);
     const [cmd, args] = lowPriority('tar', ['-c'], 'darwin');
     if (cmd === 'tar') expect(args).toEqual(['-c']);

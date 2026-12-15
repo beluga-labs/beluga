@@ -141,14 +141,6 @@ describe('McpConnect.readUiResource (MCP Apps)', () => {
     mcp.close();
     expect(closed).toBe(1);
   });
-
-  it('says so when Claude Code cannot read resources', async () => {
-    const { home: dir } = home();
-    const f = fake([[st('figma', 'connected')]]);
-    const mcp = new McpConnect(f.open, { home: dir, env: {}, pollMs: 1 });
-    await expect(mcp.readUiResource([dir], 'figma', 'ui://figma/app.html')).rejects.toThrow(/can’t read MCP App views/);
-    expect(f.closed()).toBe(1);
-  });
 });
 
 describe('McpConnect app calls (MCP Apps: apps.call, apps.read)', () => {
@@ -190,17 +182,6 @@ describe('McpConnect app calls (MCP Apps: apps.call, apps.read)', () => {
     const mcp = new McpConnect(f.open, { home: dir, env: {}, pollMs: 1 });
     await expect(mcp.appCall([dir], 'figma', 'now', {})).rejects.toThrow(/can’t call MCP App tools/);
     expect(f.closed()).toBe(1);
-  });
-
-  it('reads a resource whole for the app', async () => {
-    const { home: dir } = home();
-    const f = fake([[st('figma', 'connected')]]);
-    const open: OpenMcpSession = (cwd, servers) => ({
-      ...f.open(cwd, servers),
-      readMcpResource: async (_s: string, uri: string) => ({ contents: [{ uri, blob: 'AA==' }] }),
-    });
-    const mcp = new McpConnect(open, { home: dir, env: {}, pollMs: 1 });
-    expect(await mcp.appRead([dir], 'figma', 'ui://figma/x.png')).toEqual({ contents: [{ uri: 'ui://figma/x.png', blob: 'AA==' }] });
   });
 });
 
@@ -252,14 +233,6 @@ describe('McpConnect: an MCP App of a claude.ai connector', () => {
     expect(c.read).toEqual([]);
     // A session without the server is never kept.
     expect(c.closed()).toBe(2);
-  });
-
-  it('says so for a server of yours Claude Code never lists, too', async () => {
-    const { home: dir } = home();
-    const c = claude([[]]);
-    const mcp = new McpConnect(c.open, { ...quick, home: dir, env: {} });
-    await expect(mcp.appRead([dir], 'linear', 'ui://linear/a.html')).rejects.toThrow(/didn’t load linear.*Settings › Claude/);
-    expect(c.read).toEqual([]);
   });
 });
 

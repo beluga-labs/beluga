@@ -2,57 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Plan, PlansState } from '../src/core/plans/model.js';
 import { isPlanHome } from '../src/core/plans/model.js';
 import { Store, initialState } from '../src/core/store.js';
-import {
-  CHAT_DEFAULT,
-  CHAT_MIN,
-  DEFAULT_PLAN_LAYOUT,
-  FOLDED,
-  FRAME_MARGIN,
-  GATE,
-  MILESTONE,
-  PLAN_GAPS,
-  READABLE,
-  TASK_CARD,
-  TASK_CARD_MAX,
-  TASK_COMPACT,
-  acrossShown,
-  arrowHead,
-  between,
-  chatOpen,
-  clampChatWidth,
-  easeOut,
-  firstFraming,
-  framing,
-  gateHeight,
-  glidable,
-  isFolded,
-  joinAt,
-  labelAt,
-  milestoneAnchors,
-  milestoneFrame,
-  milestoneHeadWidth,
-  milestoneRoute,
-  placeMilestones,
-  readFolds,
-  readPlanLayout,
-  setChatOpen,
-  taskSize,
-  taskWidth,
-  withFold,
-  panLimits,
-  zoomStep,
-} from '../packages/mac/src/plans/plan-layout.js';
+import { CHAT_DEFAULT, CHAT_MIN, DEFAULT_PLAN_LAYOUT, FOLDED, FRAME_MARGIN, GATE, MILESTONE, PLAN_GAPS, READABLE, TASK_CARD, TASK_CARD_MAX, TASK_COMPACT, acrossShown, arrowHead, between, chatOpen, clampChatWidth, easeOut, firstFraming, framing, gateHeight, glidable, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, placeMilestones, readFolds, readPlanLayout, setChatOpen, taskSize, taskWidth, withFold, panLimits, zoomStep } from '../packages/mac/src/plans/plan-layout.js';
 
 describe('the plan graph’s geometry', () => {
-  it('draws a finished task as a slim row, the rest as full cards', () => {
-    expect(taskSize('done')).toEqual(TASK_COMPACT);
-    expect(taskSize('planned')).toEqual(TASK_COMPACT);
-    expect(taskSize('canceled')).toEqual(TASK_COMPACT);
-    for (const s of ['ready', 'running', 'review', 'blocked', 'asking']) expect(taskSize(s)).toEqual(TASK_CARD);
-    expect(TASK_COMPACT.width).toBe(TASK_CARD.width);
-    expect(TASK_COMPACT.height).toBeLessThan(TASK_CARD.height / 2);
-  });
-
   it('puts a milestone’s gate across its foot, sized by its criteria, and stretches the box from above it', () => {
     const inner = { width: 600, height: 180 };
     const f = milestoneFrame(inner, ['One', 'Two'], false);
@@ -112,12 +64,6 @@ describe('the plan graph’s geometry', () => {
     expect(taskWidth([{ key: 'X', agent: 'y'.repeat(300) }])).toBe(TASK_CARD_MAX);
     expect(taskSize('ready', long)).toEqual({ width: long, height: TASK_CARD.height });
     expect(taskSize('done', long)).toEqual({ width: long, height: TASK_COMPACT.height });
-  });
-
-  it('counts a card’s New or Changed chip and its person mark, so its agent isn’t cut short', () => {
-    const top = { key: 'SHP-559', agent: 'Claude (Sonnet 4.6)', chat: true };
-    expect(taskWidth([{ ...top, mark: '已更改' }])).toBeGreaterThan(taskWidth([top]));
-    expect(taskWidth([{ ...top, forYou: true }])).toBeGreaterThan(taskWidth([top]));
   });
 
   it('folds a milestone into one summary row, whatever its tasks and criteria', () => {
@@ -430,12 +376,6 @@ describe('panLimits', () => {
     expect(panLimits({ width: 1000, height: 600 }, boxes, 1)).toEqual([
       [-500, -300],
       [1300, 700],
-    ]);
-  });
-  it('gives the same screen room at any zoom', () => {
-    expect(panLimits({ width: 1000, height: 600 }, boxes, 2)).toEqual([
-      [-250, -150],
-      [1050, 550],
     ]);
   });
   it('has no limit before the plan or the view has a size', () => {

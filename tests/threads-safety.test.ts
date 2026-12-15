@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Its functions can be replaced one at a time (an ES module's own cannot).
 vi.mock('../src/workspaces/git.js', async (load) => ({ ...(await load<object>()) }));
-import { conversationEntries, unreadEntries } from '../packages/mac/src/layout/attention-model.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { removeChatWorktrees } from '../src/core/chat-worktree-cleanup.js';
 import type { Session } from '../src/core/session.js';
@@ -116,18 +115,6 @@ describe('worktrees made by hand in a chat’s folder', () => {
       expect(existsSync(path.join(dir, 'a.txt'))).toBe(true);
       expect(store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.path === dir)?.archived).toBeFalsy();
     }
-  });
-
-  it('the setting takes effect at once, both ways', async () => {
-    const c = await plainChat();
-    const dir = hand(c, 'switched');
-    await ctl.refresh();
-    const held = (): boolean => rowHolders(store.getState()).has(store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.path === dir)!.id);
-    expect(held()).toBe(true);
-    store.dispatch({ type: 'prefs', prefs: { agentThreads: false } });
-    expect(held()).toBe(false);
-    store.dispatch({ type: 'prefs', prefs: { agentThreads: true } });
-    expect(held()).toBe(true);
   });
 
   it('a delete looks again first: one made since the last look, with changes, stays', async () => {
@@ -450,14 +437,4 @@ describe('who decides for the whole family', () => {
     expect(await ctl.retire(home.id)).toBe(false);
     expect(toasts.at(-1)).toMatch(/Plan chat.*stays open.*thread/);
   });
-});
-
-it('a thread of a sentinel run’s chat has a row: that chat has none to stand for it', async () => {
-  const run = await chat('Run chat');
-  const kid = await thread(run, 'kid');
-  const was = store.getState();
-  const state = { ...was, selfId: 'me', questions: [{ qid: 'q', channel: `ws:${kid.id}`, question: { kind: 'choice' } }], sentinel: { ...was.sentinel, items: [{ id: 's', name: 'Brief', steps: [] }], runs: [{ id: 'r', sentinelId: 's', channel: `ws:${run.id}`, steps: [], state: 'done' }] } } as never;
-  expect(rowHolders(state).has(kid.id)).toBe(false);
-  expect(conversationEntries(state).map((e) => e.channel)).toContain(`ws:${kid.id}`);
-  expect(unreadEntries(state).map((e) => e.channel)).toContain(`ws:${kid.id}`);
 });

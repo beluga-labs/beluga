@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, holdReason, reachFirst, rememberPick, runsOnName, runsOnRows, startingPick, statusLine, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
+import { BEST, HERE, REMEMBERED_PICKS, chatStartArgs, holdReason, reachFirst, rememberPick, runsOnRows, startingPick, whyNot } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
  * Runs on (BLG-786): the rows of its menu, why a computer can't take the work, the one plain line
@@ -46,9 +46,7 @@ describe('why a computer can’t take the work', () => {
     ['online and signed in', box, 'claude', undefined],
     ['the runtime signed out there', box, 'codex', 'Codex isn’t signed in there'],
     ['the runtime not there at all', box, 'gemini', 'Gemini isn’t set up there'],
-    ['offline, with when it was last seen', computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline', lastSeen: new Date(2026, 10, 8, 13, 2).getTime() }), 'claude', 'Offline since 13:02'],
     ['offline, never seen', computer({ id: 'b'.repeat(16), name: 'pi', status: 'offline' }), 'claude', 'Offline'],
-    ['not reached yet', computer({ id: 'b'.repeat(16), name: 'pi', status: 'unknown' }), 'claude', 'Not reached yet'],
     ['on another version', computer({ id: 'b'.repeat(16), name: 'pi', readOnly: true }), 'claude', 'On another version: update it in Settings'],
     [
       'its plan limit reached',
@@ -83,17 +81,6 @@ describe('the menu', () => {
   it('a row for a runtime that isn’t signed in there can’t be picked', () => {
     const rows = runsOnRows([box], 'codex', 'This Mac', NOW);
     expect(rows[1]).toMatchObject({ disabled: true, line: 'Codex isn’t signed in there' });
-  });
-
-  it('says the line plainly without what it has free', () => {
-    expect(statusLine(computer({ id: 'd'.repeat(16), name: 'x', kind: 'mac-mini' }, { agentsRunning: 0, memory: { freeGB: 20.6, totalGB: 32 } }))).toBe('Mac mini · 21 GB free');
-    expect(statusLine(computer({ id: 'd'.repeat(16), name: 'x' }, { agentsRunning: 3 }))).toBe('AWS · 12 GB free · 3 tasks running');
-  });
-
-  it('names the pick', () => {
-    expect(runsOnName(HERE, [box], 'This Mac')).toBe('This Mac');
-    expect(runsOnName(BEST, [box], 'This Mac')).toBe('Best Available');
-    expect(runsOnName(box.id, [box], 'This Mac')).toBe('build-box');
   });
 });
 

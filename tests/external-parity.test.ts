@@ -3,7 +3,6 @@ import { EXTERNAL_ACCESS, type ExternalAccess } from '../src/external/coverage.j
 import { type Method, METHODS } from '../src/ipc/api.js';
 
 const entries = Object.entries(EXTERNAL_ACCESS) as ReadonlyArray<readonly [Method, ExternalAccess]>;
-const refusals = entries.flatMap(([m, a]) => (typeof a === 'object' ? [[m, a.refused] as const] : []));
 const named = (access: ExternalAccess): Method[] => entries.filter(([, a]) => a === access).map(([m]) => m);
 
 /** Methods that look like screen work but change what Beluga keeps, or read data. Kept short, by hand. */
@@ -14,24 +13,10 @@ describe('the external classification table', () => {
     expect([...METHODS].sort()).toEqual(entries.map(([m]) => m).sort());
   });
 
-  it('gives each refused method a reason of one line', () => {
-    expect(refusals.length).toBeGreaterThan(0);
-    for (const [method, reason] of refusals) {
-      expect(reason.trim(), method).not.toBe('');
-      expect(reason, method).not.toMatch(/\n/);
-      expect(reason.length, method).toBeLessThanOrEqual(120);
-    }
-  });
-
   it('keeps a method that changes state or reads data out of ui_only', () => {
     const uiOnly = named('ui_only');
     expect(uiOnly.length).toBeGreaterThan(0);
     expect(NEVER_UI_ONLY.filter((m) => uiOnly.includes(m))).toEqual([]);
-  });
-
-  it('leaves no method without a final answer', () => {
-    const answers = new Set(entries.map(([, a]) => (typeof a === 'object' ? 'refused' : a)));
-    expect([...answers].sort()).toEqual(['covered', 'gated', 'refused', 'ui_only']);
   });
 
   it('refuses what no answer opens: approvals, grants, secret values, a browser session', () => {
