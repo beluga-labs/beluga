@@ -1179,6 +1179,7 @@ button.chatName:hover {
 
 /* The sidebar in Sentinel mode (SentinelSidebar.tsx): an empty list's line, and when a run started. */
 .sideNone {
+  padding: 4px 8px;
   color: var(--text-3);
 }
 .sideWhen {
@@ -1186,4 +1187,7 @@ button.chatName:hover {
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.sideMore {
+  color: var(--text-3);
 }

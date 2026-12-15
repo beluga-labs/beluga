@@ -2,7 +2,7 @@ import type { AppState, View } from '@beluga/core/store.js';
 import type { Plan } from '@beluga/core/plans/model.js';
 import type { RunSummary, Sentinel, SentinelState } from '@beluga/core/sentinel/model.js';
 import { planShelf } from '../../../../src/core/plans/owner.js';
-import { anyRunning, isSentinelView, sidebarLine, sidebarSentinels } from '../sentinel/sentinel-model.js';
+import { anyRunning, chatPlaceOf, isSentinelView, sidebarLine, sidebarSentinels } from '../sentinel/sentinel-model.js';
 import { type UnreadEntry, sentinelEntries } from './attention-model.js';
 
 /**
@@ -39,6 +39,13 @@ export function sentinelRunGroups(state: Pick<SentinelState, 'items' | 'runs'>):
   return [...state.items]
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((sentinel) => ({ sentinel, runs: state.runs.filter((r) => r.sentinelId === sentinel.id).sort((a, b) => b.startedAt - a.startedAt) }));
+}
+
+/** The chat a run opens to from Sentinel's sidebar: none once it was put away or deleted (its page says so). */
+export function runChatOf(run: Pick<RunSummary, 'channel' | 'steps' | 'putAway' | 'chatDeleted'>): string | undefined {
+  if (run.putAway || run.chatDeleted) return undefined;
+  const channel = run.channel ?? run.steps.find((x) => x.channel)?.channel;
+  return channel && chatPlaceOf(channel) ? channel : undefined;
 }
 
 /** Work's sidebar: the plans not closed nor moved to another computer, running ones first, then drafts, then done; latest first in each. */

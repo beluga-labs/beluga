@@ -4,7 +4,7 @@ import { NO_SENTINEL, type RunSummary, type Sentinel } from '../src/core/sentine
 import type { Plan } from '../src/core/plans/model.js';
 import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { modeOfView, planShare, plansWithoutRow, sentinelPlace, sentinelRunGroups, sidebarModeOf } from '../packages/mac/src/layout/places-model.js';
+import { modeOfView, planShare, plansWithoutRow, runChatOf, sentinelPlace, sentinelRunGroups, sidebarModeOf } from '../packages/mac/src/layout/places-model.js';
 import { secondLine } from '../packages/mac/src/layout/second-line.js';
 
 /** The sidebar's bar of places and its rows' second line (packages/mac/src/layout/places-model.ts, second-line.ts). */
@@ -65,6 +65,10 @@ describe('Sentinel’s sidebar: its runs under each sentinel', () => {
   it('lists every sentinel by name, its runs newest first, and drops runs of a sentinel that is gone', () => {
     const groups = sentinelRunGroups({ items: [item('b', 'Update deps'), item('a', 'Morning brief')], runs: [run('r1', 'a', 'done', 1), run('r2', 'a', 'done', 5), run('x', 'gone', 'done', 3)] });
     expect(groups.map((g) => [g.sentinel.name, g.runs.map((r) => r.id)])).toEqual([['Morning brief', ['r2', 'r1']], ['Update deps', []]]);
+  });
+  it('opens a run’s chat, but not one that was put away', () => {
+    expect(runChatOf(run('r', 'a', 'done', 1, { channel: 'ws:brief' }))).toBe('ws:brief');
+    expect(runChatOf(run('r', 'a', 'done', 1, { channel: 'ws:brief', putAway: true }))).toBeUndefined();
   });
 });
 
