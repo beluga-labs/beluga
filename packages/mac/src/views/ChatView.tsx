@@ -1,4 +1,5 @@
 import { channelOf } from '@beluga/core/store.js';
+import { useAskedPage } from '../machines/AskedBy.js';
 import { planForHome } from '@beluga/core/plans/model.js';
 import { Attention } from '../chat/Attention.js';
 import { ChatLog } from '../chat/ChatLog.js';
@@ -115,6 +116,8 @@ export function ChatView() {
   const projectName = useApp((st) => st.projects.find((p) => p.root && (view.kind === 'draft' ? p.id === view.projectId : p.workspaces.some((w) => w.id === ws?.id)))?.name);
   const change = useChangeWords();
   const macInChats = useApp((st) => st.prefs.yourMacInChats);
+  // Another device's work, watch-only here (BLG-1342): no starters to send.
+  const asked = useAskedPage();
   const empty =
     view.kind === 'draft' ? (
       projectName ? (
@@ -122,6 +125,8 @@ export function ChatView() {
       ) : (
         <Empty icon="chat" title="A new chat with your agent" detail="Nothing is created until you send your first message." />
       )
+    ) : asked ? (
+      <Empty icon="laptop" title={`Work for ${asked.by.name}`} detail="It runs on this computer. Watch it here, or take it over below." />
     ) : ws?.askOnly ? (
       <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers; it won’t change anything here. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
