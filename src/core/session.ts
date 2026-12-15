@@ -216,6 +216,7 @@ const GUARDED = new Set([
   'fs_tree',
   'fs_put',
   'fs_op',
+  'fs_chunks',
   'ws_invite',
   'ws_leave',
   'ws_roster',
@@ -1590,6 +1591,7 @@ export class Session {
       case 'fs_tree':
       case 'fs_put':
       case 'fs_op':
+      case 'fs_chunks':
         // The host checks who may list, write and remove (a folder shared to sync with them).
         return this.sync.serve(from, body);
       case 'fs_list_result':
@@ -1598,7 +1600,12 @@ export class Session {
       case 'fs_tree_result':
       case 'fs_put_result':
       case 'fs_op_result':
+      case 'fs_chunks_result':
         this.files.settle(from, body.reqId, body);
+        return;
+      case 'fs_synced':
+        // A friend's copy of one of your synced folders caught up (BLG-1375): the host tells whether it's your latest.
+        if (from !== this.selfId) this.sync.host.peerHas(from, body.share, body.digest);
         return;
       case 'fs_changed': {
         // Previews of it (Changes, Files, Scratch) read it again: a rewritten picture shows the new one.

@@ -46,7 +46,16 @@ remove its files, and link it to a folder on their own Mac (`src/core/sync/`).
   file is written, and no write goes through a link that leads out of the linked folder.
 - Linking refuses the whole disk, your home folder, Beluga's own files, and a folder another link
   or one of your synced folders already has.
-- `fs_tree`, `fs_put` and `fs_op` are replay-guarded like `fs_fetch`. External agents can't call
+- Sync moves only what changed (BLG-1373). Each file has a content id (the first 128 bits of
+  its SHA-256), cached by size and time in `~/.beluga/sync/hash/`. A rename or copy becomes an
+  `fs_op` copy inside the folder. A big edited file sends only its changed chunks (`fs_chunks`,
+  plus `fs_put` pieces that name a range of the file already there). Every reused range is checked
+  against the sender's SHA-256 before it is used. The finished file is checked against its content
+  id before it goes in place. A copy or chunk list obeys the same `canSync` and path rules as a write.
+  These abilities are announced in `fs_tree_result.caps`, so an older Mac never receives them.
+- `fs_synced` (BLG-1375) carries only a folder digest. It goes from a friend to the owner, only for
+  a folder shared with them by name, so the owner can see who has the latest version.
+- `fs_tree`, `fs_put`, `fs_op` and `fs_chunks` are replay-guarded like `fs_fetch`. External agents can't call
   the Files page's methods (`files.listLocal`, `sync.*`); they are your own screens' only.
 
 ## Codex runs
