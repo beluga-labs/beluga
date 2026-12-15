@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { isOwnImageFile, isProofImageFile, realPaste } from '../core/attachments.js';
+import { isChatFile, isOwnImageFile, isProofImageFile, realPaste } from '../core/attachments.js';
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
@@ -686,6 +686,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     if (toolName === 'Read' && ctx.yourRun && isOwnImageFile(target)) return 'allow';
     // A task's proof screenshot, as Beluga keeps it (~/.beluga/proof): your own runs (a plan checking a task) read it.
     if (toolName === 'Read' && ctx.yourRun && isProofImageFile(target)) return 'allow';
+    // A file sent in one of your chats (a friend's screenshot, a log): your own run reads it, unless its name is a key's.
+    if (toolName === 'Read' && ctx.yourRun && isChatFile(target) && !isSecretPath(path.basename(realOf(target)))) return 'allow';
     // A long paste Beluga kept and named in a message of this run (BLG-1248): your own run reads it.
     if (toolName === 'Read' && ctx.yourRun && namedPaste(target, ctx)) return 'allow';
     // A secret a friend approved sending you (BLG-209) is your user's file now: your own Claude may read it, once you say so.
@@ -821,7 +823,7 @@ export const OUTSIDE_DECLINED =
 /** A read of Beluga's own folder that holds no credential (Ratel B1): say where it is, not "credential files". */
 export const BELUGA_FOLDER_REASON =
   "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), outside the shared folders this request may read. " +
-  "Don't try another way to read it. A task's proof images there can be read by your own runs; for anything else, ask the machine owner in chat.";
+  "Don't try another way to read it. A task's proof images and files sent in chats there can be read by your own runs; for anything else, ask the machine owner in chat.";
 
 /** Someone else's edit outside the shared folders (scope 'folder'): the file, where it is meant to go. */
 export function outsideEditOf(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'roots' | 'scope'>): string | undefined {
