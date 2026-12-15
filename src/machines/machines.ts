@@ -18,6 +18,7 @@ import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
 import { MachineDoor } from './door.js';
+import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
 import { isAlwaysOnHello } from './always-on-bundle.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
@@ -180,6 +181,8 @@ export class Machines {
   readonly pairing: ComputerPairing;
   /** Screens of this app on your computers (/machine/<id>, BLG-775). */
   readonly door: MachineDoor;
+  /** Messages waiting for a computer that's offline (BLG-1333). */
+  readonly outbox: MachineOutbox;
   /** The computers' files your screens read, kept on this Mac (files.ts, BLG-791): cleared for a computer forgotten. */
   readonly files: FileCache;
   /** Each computer's last state on this Mac (cache.ts, BLG-792): cleared for a computer forgotten. */
@@ -211,7 +214,8 @@ export class Machines {
     this.platform = opts.platform ?? platformHere();
     this.files = new FileCache({ dir: path.join(opts.dir, 'cache', 'computer-files'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
-    this.door = new MachineDoor(this, { files: this.files, states: this.states, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
+    this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
+    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
     this.pairing = new ComputerPairing({
       node: opts.node,
       identity: opts.identity,
@@ -707,6 +711,7 @@ export class Machines {
     this.set.forget(cert.device);
     this.merged([cert]);
     this.opts.settings?.forget(id);
+    this.outbox.drop(id);
     return { forgotten: cert.name };
   }
 

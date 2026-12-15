@@ -680,6 +680,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'files.readRange': { refused: NO_TOOL },
   'machines.alwaysOn': { refused: COMPUTERS },
   'machines.alwaysOn.status': { refused: COMPUTERS },
+  'machines.outbox': { refused: COMPUTERS },
+  'machines.outbox.cancel': { refused: COMPUTERS },
   'machines.copy': { refused: COMPUTERS },
   'machines.copy.keepHere': { refused: COMPUTERS },
   'machines.keepRunning': { refused: COMPUTERS },

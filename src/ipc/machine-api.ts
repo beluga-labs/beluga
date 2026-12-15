@@ -108,5 +108,9 @@ export const MACHINE_API = {
   'machines.copy': { args: z.tuple([]) },
   // The copy is you (Move My Account Here, a new logic board): this hardware is written down and it goes online → the same.
   'machines.copy.keepHere': { args: z.tuple([]) },
+  // Messages waiting for a computer that's offline (BLG-1333), in a conversation there when given → [{ id, channel, text, at }], oldest first.
+  'machines.outbox': { args: z.tuple([deviceId, z.string().min(1).max(300).optional()]) },
+  // Cancel a waiting message: it won't be sent → whether it was waiting.
+  'machines.outbox.cancel': { args: z.tuple([z.string().uuid()]) },
   'machines.keepRunning.set': { args: z.tuple([z.enum(['on', 'off', 'default'])]) },
 } as const;

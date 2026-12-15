@@ -39,6 +39,9 @@ describe('the table of what your app may do on a computer', () => {
         'machines.look',
         // Whether a computer keeps running when its app quits is that computer's own Settings (BLG-1329).
         'machines.keepRunning',
+        // What waits for a computer is kept on your app (BLG-1333).
+        'machines.outbox',
+        'machines.outbox.cancel',
         // A copy held offline chooses on itself what it becomes (BLG-1328).
         'machines.copy',
         'machines.copy.keepHere',
