@@ -143,6 +143,10 @@ export class FriendShares implements FriendSharing {
   private folders: Record<string, FolderGrant> = {};
   private received: Record<string, Received> = {};
   private friendFolders: Record<string, FriendFolder> = {};
+  /** When each friend's folder message we applied was said (owner/name → its `at`), kept after it's unshared too (BLG-1367). */
+  private folderAt: Record<string, number> = {};
+  /** The last `at` this Mac put on a folder message: each one is later than the one before. */
+  private lastFolderAt = 0;
   /** Requests that came over the network (`from:reqId`): their answers go back the same way. */
   private readonly inbound = new Set<string>();
   private readonly offs: Array<() => void> = [];
@@ -185,7 +189,10 @@ export class FriendShares implements FriendSharing {
     this.load();
     const { mesh, session, store } = this.opts;
     const onShare = (from: string, payload: unknown): void => this.onFrame(from, payload);
-    const onLink = (peerId: string): void => this.courier.flush(peerId, true);
+    const onLink = (peerId: string): void => {
+      this.resendFolders(peerId);
+      this.courier.flush(peerId, true);
+    };
     mesh.on('share', onShare);
     mesh.on('link', onLink);
     this.offs.push(() => {
@@ -268,14 +275,27 @@ export class FriendShares implements FriendSharing {
       if (peers.length) next[share.name] = { label: share.root.split(/[\\/]/).filter(Boolean).pop() ?? share.name, writable: Boolean(share.writable), ...(share.sync ? { sync: true } : {}), peers };
     }
     if (JSON.stringify(next) === JSON.stringify(this.folders)) return;
-    const msg = (name: string, g: FolderGrant, active: boolean): ShareMsg => ({ k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, ...(g.sync ? { sync: true } : {}), active });
     for (const [name, g] of Object.entries(next)) {
       const had = this.folders[name];
-      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable || Boolean(had.sync) !== Boolean(g.sync)) this.courier.send(p, msg(name, g, true), { reliable: true, key: `folder:${name}` });
+      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable || Boolean(had.sync) !== Boolean(g.sync)) this.sendFolder(p, name, g, true);
     }
-    for (const [name, g] of Object.entries(this.folders)) for (const p of g.peers.filter((x) => !next[name]?.peers.includes(x))) this.courier.send(p, msg(name, g, false), { reliable: true, key: `folder:${name}` });
+    for (const [name, g] of Object.entries(this.folders)) for (const p of g.peers.filter((x) => !next[name]?.peers.includes(x))) this.sendFolder(p, name, g, false);
     this.folders = next;
     this.saveOwn();
+  }
+
+  /**
+   * A friend linked again: tell them how each folder you share with them stands now. A message that
+   * got lost or arrived out of order is put right this way, without waiting for a change (BLG-1367).
+   */
+  private resendFolders(peerId: string): void {
+    for (const [name, g] of Object.entries(this.folders)) if (g.peers.includes(peerId)) this.sendFolder(peerId, name, g, true);
+  }
+
+  private sendFolder(to: string, name: string, g: FolderGrant, active: boolean): void {
+    this.lastFolderAt = Math.max(Date.now(), this.lastFolderAt + 1);
+    const m: ShareMsg = { k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, ...(g.sync ? { sync: true } : {}), active, at: this.lastFolderAt };
+    this.courier.send(to, m, { reliable: true, key: `folder:${name}` });
   }
 
   /** The friends a project of yours is shared with. */
@@ -1128,6 +1148,11 @@ export class FriendShares implements FriendSharing {
 
   private onFolder(from: string, m: Extract<ShareMsg, { k: 'folder' }>): void {
     const key = keyOf(from, m.name);
+    // Said before the one already applied (a late copy from their mailbox, a resend): it's out of date.
+    if (m.at !== undefined) {
+      if (m.at <= (this.folderAt[key] ?? 0)) return;
+      this.folderAt = { ...this.folderAt, [key]: m.at };
+    }
     if (m.active) {
       const isNew = !this.friendFolders[key];
       this.friendFolders = { ...this.friendFolders, [key]: { owner: from, ownerName: this.opts.mesh.nameFor(from), name: m.name, label: clean(m.label) || m.name, writable: m.writable, ...(m.sync ? { sync: true } : {}), since: this.friendFolders[key]?.since ?? Date.now() } };
@@ -1187,12 +1212,14 @@ export class FriendShares implements FriendSharing {
       this.sent = (own.sent && typeof own.sent === 'object' ? own.sent : {}) as typeof this.sent;
       this.folders = (own.folders && typeof own.folders === 'object' ? own.folders : {}) as typeof this.folders;
     }
-    const theirs = readJson(path.join(this.opts.dir, 'shared-projects.json')) as { projects?: unknown; folders?: unknown } | undefined;
+    const theirs = readJson(path.join(this.opts.dir, 'shared-projects.json')) as { projects?: unknown; folders?: unknown; folderAt?: unknown } | undefined;
     if (theirs && typeof theirs === 'object') {
       const projects = Array.isArray(theirs.projects) ? (theirs.projects as Received[]).filter((p) => p && typeof p.owner === 'string' && typeof p.id === 'string' && Array.isArray(p.worktrees)) : [];
       this.received = Object.fromEntries(projects.map((p) => [keyOf(p.owner, p.id), { ...p, members: p.members ?? [], history: p.history ?? {} }]));
       const folders = Array.isArray(theirs.folders) ? (theirs.folders as FriendFolder[]).filter((f) => f && typeof f.owner === 'string' && typeof f.name === 'string') : [];
       this.friendFolders = Object.fromEntries(folders.map((f) => [keyOf(f.owner, f.name), f]));
+      const at = theirs.folderAt && typeof theirs.folderAt === 'object' ? Object.entries(theirs.folderAt as Record<string, unknown>) : [];
+      this.folderAt = Object.fromEntries(at.filter((e): e is [string, number] => typeof e[1] === 'number'));
     }
   }
 
@@ -1214,7 +1241,7 @@ export class FriendShares implements FriendSharing {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     try {
-      writeJson(path.join(this.opts.dir, 'shared-projects.json'), { projects: Object.values(this.received), folders: Object.values(this.friendFolders) });
+      writeJson(path.join(this.opts.dir, 'shared-projects.json'), { projects: Object.values(this.received), folders: Object.values(this.friendFolders), folderAt: this.folderAt });
     } catch {
       // Best effort.
     }
