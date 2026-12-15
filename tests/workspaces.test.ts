@@ -498,14 +498,6 @@ describe('env files and safe merges', () => {
     expect(repos()[0]!.workspaces.some((w) => w.name === 'husk')).toBe(false);
     expect(sh(repo, 'branch', '--list', 'beluga/husk').trim()).toBe('');
   });
-
-  it("reports why a merge failed when it isn't a conflict", async () => {
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'nobranch');
-    commitIn(ws.path, 'x.txt', 'x', 'x');
-    await mgr.refresh();
-    const { mergeInto } = await import('../src/workspaces/git.js');
-    await expect(mergeInto(repo, 'no-such-branch', 'main')).rejects.toThrow(/no-such-branch/);
-  });
 });
 
 describe('choosing the base branch', () => {

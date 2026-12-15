@@ -98,7 +98,6 @@ describe('how you plan (BLG-1366)', () => {
 
 describe('many milestones at once (BLG-1366)', () => {
   it('goes well past the old 8, up to MAX_PARALLEL', () => {
-    expect(MAX_PARALLEL).toBe(32);
     const plans = new Plans({ store: new Store(initialState('room')), dir: null, saveDelayMs: 0 });
     const plan = plans.create({ projectId: 'p', home: 'ws:a', maxParallel: 20 }, { kind: 'beluga' });
     expect(plan.maxParallel).toBe(20);

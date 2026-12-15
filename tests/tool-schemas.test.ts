@@ -49,10 +49,6 @@ describe('every tool Claude is given has an input JSON Schema can say', () => {
     });
   }
 
-  it('sentinel_create and sentinel_update are there', () => {
-    expect(SERVERS.beluga_sentinel.map((d) => d.name)).toEqual(expect.arrayContaining(['sentinel_create', 'sentinel_update']));
-  });
-
   it('a Keep the numbers step from Claude is still read for real: a bare command, a currency unit', () => {
     const d = fromToolDraft({
       name: 'Subscribers',

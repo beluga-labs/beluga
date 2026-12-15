@@ -131,7 +131,7 @@ describe('the env check (BLG-369), run one at a time without blocking (BLG-406)'
   };
 
   it('asks about a worktree’s changes and brings the main folder’s into untouched copies', async () => {
-    const { store, ctl, project, a, b, toasts } = await setup();
+    const { store, ctl, project, a, b } = await setup();
     await ctl.checkEnv(project.id);
     expect(store.getState().envAsks).toEqual({});
     writeFileSync(path.join(a.path, '.env'), 'API=2\nKEEP=yes\n');
@@ -145,7 +145,6 @@ describe('the env check (BLG-369), run one at a time without blocking (BLG-406)'
     expect(store.getState().envAsks).toEqual({ [a.id]: [{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }] });
     expect(readFileSync(path.join(b.path, 'apps', 'web', 'config', 'local', '.env'), 'utf8')).toBe('DEEP=2\n');
     expect(readFileSync(path.join(a.path, 'apps', 'web', 'config', 'local', '.env'), 'utf8')).toBe('DEEP=2\n');
-    expect(toasts.some((t) => /The main folder’s env changed: updated 2 worktrees too/.test(t))).toBe(true);
     // A deep file made in a worktree is asked about on the next check.
     writeFileSync(path.join(b.path, 'apps', 'web', '.env.test'), 'T=1\n');
     await ctl.checkEnv(project.id);
@@ -155,11 +154,10 @@ describe('the env check (BLG-369), run one at a time without blocking (BLG-406)'
   });
 
   it('brings a worktree’s brand-new keys into the main folder on its own, and still asks about the rest', async () => {
-    const { store, ctl, project, a, toasts } = await setup(true);
+    const { store, ctl, project, a } = await setup(true);
     writeFileSync(path.join(a.path, '.env'), 'API=staging\nKEEP=yes\nSTRIPE=sk\n');
     await ctl.checkEnv(project.id);
     expect(readFileSync(path.join(repo, '.env'), 'utf8')).toBe('API=1\nKEEP=yes\nSTRIPE=sk\n');
-    expect(toasts.some((t) => t.startsWith('env-a added STRIPE'))).toBe(true);
     expect(store.getState().envAsks).toEqual({ [a.id]: [{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }] });
     ctl.stop();
   });

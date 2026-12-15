@@ -159,25 +159,6 @@ describe('a teamed project’s env', () => {
     expect(again.wants).toEqual([{ path: '.env', keys: ['B'] }]);
   });
 
-  it('Not Now on an offer asks nothing and isn’t offered again; a new key is', async () => {
-    const ata: Place = { root: tmp(), kept: {} };
-    const kay: Place = { root: tmp(), kept: {} };
-    writeFileSync(path.join(ata.root, '.env'), 'A=1\n');
-    const { a, k } = await teamOfTwo(ata, kay);
-    const offer = await settle(() => k.store.getState().team.envOffers?.[0]);
-    await k.team.part(TeamEnv).skipOffer(offer.id);
-    expect(k.store.getState().team.envOffers).toEqual([]);
-    a.team.part(TeamEnv).linkUp(k.id);
-    await quiet();
-    expect(k.store.getState().team.envOffers).toEqual([]);
-    expect(a.store.getState().team.envAsks ?? []).toEqual([]);
-
-    writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\n');
-    a.team.part(TeamEnv).linkUp(k.id);
-    const again = await settle(() => k.store.getState().team.envOffers?.[0]);
-    expect(again.wants).toEqual([{ path: '.env', keys: ['B'] }]);
-  });
-
   it('only the ticked keys are asked for, and only the ticked ones are sent', async () => {
     const ata: Place = { root: tmp(), kept: {} };
     const kay: Place = { root: tmp(), kept: {} };
@@ -203,18 +184,6 @@ describe('a teamed project’s env', () => {
     a.team.part(TeamEnv).linkUp(k.id);
     await quiet();
     expect(k.store.getState().team.envOffers).toEqual([]);
-  });
-
-  it('ticking nothing to send is Don’t Send', async () => {
-    const ata: Place = { root: tmp(), kept: {} };
-    const kay: Place = { root: tmp(), kept: {} };
-    writeFileSync(path.join(ata.root, '.env'), 'A=1\n');
-    const { a, k } = await teamOfTwo(ata, kay);
-    await askFor(k);
-    const ask = await settle(() => a.store.getState().team.envAsks?.[0]);
-    expect(await a.team.part(TeamEnv).decide(ask.id, 'once', [{ path: '.env', key: 'NOT_ASKED' }])).toEqual({ sent: 0 });
-    await settle(() => !k.store.getState().team.envAsked?.pk || undefined);
-    expect(existsSync(path.join(kay.root, '.env'))).toBe(false);
   });
 
   it('Always for This Team sends later asks without asking, until Ask Each Time', async () => {

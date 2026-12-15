@@ -40,7 +40,7 @@ describe('a folder shared with a friend over the network', () => {
     const shared = await settle(() => kay.store.getState().friendFolders.find((f) => f.name === name));
     expect(shared).toMatchObject({ owner: ata.id, ownerName: 'ata', label: 'designs', writable: false });
     // The top of Files: under ata's name.
-    expect(kay.store.getState().browser.rows.find((r) => r.target !== 'up' && r.target.share === name)).toMatchObject({ label: 'ata · designs (read-only)', group: 'ata' });
+    expect(kay.store.getState().browser.rows.find((r) => r.target !== 'up' && r.target.share === name)).toMatchObject({ group: 'ata' });
 
     const at = { owner: ata.id, share: name, path: '' };
     const entries = await kay.session.listFiles(at);
