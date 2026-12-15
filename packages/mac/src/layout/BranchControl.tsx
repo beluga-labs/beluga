@@ -14,7 +14,6 @@ import { showGitTrouble } from '../lib/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { useMorphButton } from '../lib/morph-button.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
-import { DotMatrix } from '../components/DotMatrix.js';
 import { holdsToRun, useHoldToConfirm } from '../lib/hold-confirm.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
 import s from './BranchControl.module.css';
@@ -277,12 +276,10 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   if (locked) {
     return (
       <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
-        <Tip label="Your agent is working here: the next step shows when it’s done · see what it’s doing">
-          <Button ref={button} size="large" aria-label={fold === 'all' ? 'Agent working' : undefined} className={cx(s.main, s.waiting, fold === 'all' && s.waitingIcon, items.length > 0 && s.mainSplit)} data-branch-step={main.id} data-agent-working="" data-tool-ws={wsId} onClick={() => actions.run({ type: 'open_ws', id: wsId })}>
-            <span className={s.swap}>
-              <DotMatrix size={12} />
-              {fold === 'all' ? null : 'Agent working…'}
-            </span>
+        {/* The next step, dimmed and still: the tab and the sidebar row already move while it works. */}
+        <Tip label={`${labelOf(main)} is ready when your agent is done · see what it’s doing`}>
+          <Button ref={button} size="large" icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} aria-disabled="true" className={cx(s.main, s.waiting, items.length > 0 && s.mainSplit)} data-branch-step={main.id} data-agent-working="" data-tool-ws={wsId} onClick={() => actions.run({ type: 'open_ws', id: wsId })}>
+            <span className={s.swap}>{fold === 'all' ? shortLabel(main) : labelOf(main)}</span>
           </Button>
         </Tip>
         {items.length ? (
