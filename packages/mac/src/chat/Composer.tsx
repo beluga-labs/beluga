@@ -16,6 +16,7 @@ import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
+import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
@@ -188,7 +189,13 @@ function sameComposer<T extends { readonly compose: object }>(a: T, b: T): boole
   return sameFields(ra, rb) && sameDeep(ca, cb);
 }
 
+/** Work another device asked for is watch-only here: its strip takes the box's place (machines/AskedBy.tsx, BLG-1342). */
 export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
+  const asked = useAskedPage();
+  return asked ? <div className={s.wrap}><AskedStrip id={asked.id} by={asked.by} /></div> : <ComposerBox autoFocus={autoFocus} />;
+}
+
+function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const { ui, client } = useBeluga();
   const api = useApi();
   const actions = useActions();

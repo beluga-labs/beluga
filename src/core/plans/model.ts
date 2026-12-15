@@ -1,6 +1,7 @@
 import type { AgentRef } from '../../protocol.js';
 import type { Actor, IssuePr, Priority } from '../board/model.js';
 import { knownOr } from '../../shared/known-or.js';
+import type { AskedBy } from '../../shared/asked-by.js';
 
 /**
  * Plans: a goal cut into milestones, each with tasks and the criteria that say it's passed.
@@ -380,6 +381,8 @@ export interface Plan {
    * project is given. A suggestion only: the plan's repos are the repos of its tasks (planProjects).
    */
   readonly defaultProject?: string;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
+  readonly askedBy?: AskedBy;
   /** Kept the way this Beluga keeps it, each repo's state in `along` (see legacy.ts for how older ones did). */
   readonly perRepo?: true;
   /** The board its tasks and epics are on, chosen when it's first approved: they stay together there when it gains a repo. */

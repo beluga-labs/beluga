@@ -373,6 +373,8 @@ export const API = {
   'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), copy: opt(CopyKindArg), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
+  /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */
+  'workspaces.takeOver': args(id),
   'workspaces.fork': args(id, z.string().max(200), opt(z.object({ copy: opt(CopyKindArg) }))),
   // Edit a message you sent (workspace, message id, its new words, how): 'here' rewinds this conversation to it (files too), 'fork' goes on in a new worktree or chat → the conversation it went on in.
   'workspaces.editPrompt': args(id, id, str, z.enum(['here', 'fork'])),

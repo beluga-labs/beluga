@@ -1512,6 +1512,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
     case 'notice_add':
+    case 'askers':
     case 'notice_read':
     case 'notice_unread':
     case 'notice_clear':

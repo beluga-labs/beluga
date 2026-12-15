@@ -18,11 +18,13 @@ import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
 import { MachineDoor } from './door.js';
+import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
 import { isAlwaysOnHello } from './always-on-bundle.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
+import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
 import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen } from './join.js';
 import { saveIdentity } from '../net/crypto.js';
@@ -33,6 +35,7 @@ import type { SettingsSync, SettingsSyncView } from './sync.js';
 import type { RunOnDevice } from './run-on.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 import { introKeyPair, standbyIdentity } from './identity-load.js';
+import type { AskedBy } from '../shared/asked-by.js';
 
 /**
  * Your devices in the daemon (BLG-774): this install's device key, your device set, the computers
@@ -132,12 +135,17 @@ export interface MachinesOptions {
   readonly info?: () => Promise<MachineInfo>;
   /** How often the app asks its computers (30 s). */
   readonly pollMs?: number;
+  /** Wake a sleeping computer from the same network (wake.ts wakeOnLan; tests pass their own). */
+  readonly wake?: (nics: readonly WakeNic[]) => Promise<boolean>;
+  /** The waits between asks after a wake (WAKE_RETRY_MS). */
+  readonly wakeRetryMs?: readonly number[];
   /** The demo's computers, listed after any real ones (demo.ts, BLG-779). */
   readonly demo?: () => readonly MachineView[];
   /** This install runs the app (a Mac or PC you sit at): a pairing adds it as a peer (BLG-1336). Default: join.ts hasScreen. */
   readonly screen?: () => boolean;
   /** On a computer: an app of yours driving it, its hello read (the daemon server's adoptMachine, BLG-775). */
-  readonly adopt?: (socket: MessageSocket, hello: string) => void;
+  /** `device`: who drives it, from the link's certificate: what it starts remembers who asked (BLG-1340). */
+  readonly adopt?: (socket: MessageSocket, hello: string, device: AskedBy) => void;
   /** Waits between tries when a link to a computer drops. */
   readonly backoffMs?: readonly number[];
   /** The ssh program for Add Over SSH (BLG-781), and the home folder whose ssh config lists hosts. */
@@ -185,6 +193,8 @@ export class Machines {
   readonly pairing: ComputerPairing;
   /** Screens of this app on your computers (/machine/<id>, BLG-775). */
   readonly door: MachineDoor;
+  /** Messages waiting for a computer that's offline (BLG-1333). */
+  readonly outbox: MachineOutbox;
   /** The computers' files your screens read, kept on this Mac (files.ts, BLG-791): cleared for a computer forgotten. */
   readonly files: FileCache;
   /** Each computer's last state on this Mac (cache.ts, BLG-792): cleared for a computer forgotten. */
@@ -216,7 +226,8 @@ export class Machines {
     this.platform = opts.platform ?? platformHere();
     this.files = new FileCache({ dir: path.join(opts.dir, 'cache', 'computer-files'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
-    this.door = new MachineDoor(this, { files: this.files, states: this.states, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
+    this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
+    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
     this.pairing = new ComputerPairing({
       node: opts.node,
       identity: opts.identity,
@@ -432,7 +443,7 @@ export class Machines {
     }
     if (!this.opts.adopt) return socket.close(1013, 'Beluga is starting');
     this.track(cert.device, socket);
-    this.opts.adopt(socket, text);
+    this.opts.adopt(socket, text, { kind: 'device', id: deviceId(cert), name: cert.name });
   }
 
   /** Keep a link under its device key while it's open (a forget closes it at once). */
@@ -684,6 +695,8 @@ export class Machines {
     const r = this.book.get(id);
     if (!r || !info) return;
     if ((info.name && info.name !== r.name) || (info.icon && info.icon !== r.icon)) this.book.update(id, { ...(info.name ? { name: info.name } : {}), ...(info.icon ? { icon: info.icon } : {}) });
+    // How to wake it (BLG-1332), kept for when it sleeps; an older computer says nothing and keeps what was.
+    if (info.nics?.length && JSON.stringify(info.nics) !== JSON.stringify(r.wake)) this.book.update(id, { wake: info.nics });
   }
 
   async update(id: string, mode: UpdateMode): Promise<UpdateAnswer> {
@@ -720,7 +733,17 @@ export class Machines {
   async reach(id: string): Promise<boolean> {
     const r = this.book.get(id);
     if (!r || !this.drives(r)) return false;
-    return this.syncWith(r, true).catch(() => false);
+    if (await this.syncWith(r, true).catch(() => false)) return true;
+    // Asleep (BLG-1332): on the same network it's woken with a magic packet, then asked again while it comes up.
+    const wake = this.opts.wake ?? wakeOnLan;
+    if (!r.wake?.length || !(await wake(r.wake).catch(() => false))) return false;
+    this.opts.log?.(`machines: woke ${r.name} on this network; asking it again`);
+    for (const ms of this.opts.wakeRetryMs ?? WAKE_RETRY_MS) {
+      await new Promise((done) => setTimeout(done, ms));
+      if (this.stopped) return false;
+      if (await this.syncWith(r, true).catch(() => false)) return true;
+    }
+    return false;
   }
 
   /** Every device of your set this install knows (`beluga computers`: who may drive it). */
@@ -735,6 +758,7 @@ export class Machines {
     this.set.forget(cert.device);
     this.merged([cert]);
     this.opts.settings?.forget(id);
+    this.outbox.drop(id);
     return { forgotten: cert.name };
   }
 

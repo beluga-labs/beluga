@@ -325,6 +325,13 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
         line('demo-via-2', 'self', 'you', 'Find why the rate limit test fails on CI and fix it.', Date.now() - 60_000),
       ]);
     }
+    // BELUGA_DEMO_SCENE=asked (BLG-1342): a worktree your MacBook asked for, run here to watch.
+    if (belugaEnv('DEMO_SCENE') === 'asked') {
+      const asked = await mgr.createWorktree(api.id, 'fix-login-redirect', undefined, { askedBy: { kind: 'device', id: '0123456789abcdef', name: 'MacBook Air' } });
+      store.saveHistory(asked.id, [
+        { id: 'demo-asked-1', type: 'chat', channel: `ws:${asked.id}`, from: 'self', name: 'you', text: 'After login, send people back to the page they came from.', ts: Date.now() - 90_000, byAgent: false },
+      ]);
+    }
     // Worktrees Claude Code sub-agents leave behind (listed after the project's own worktrees).
     for (const id of ['a3f9c1e07b2d', 'a8b24d6e91c0']) gitIn(api.root, 'worktree', 'add', '-q', '-b', `agent-${id}`, path.join(api.root, '.claude', 'worktrees', `agent-${id}`));
   }
