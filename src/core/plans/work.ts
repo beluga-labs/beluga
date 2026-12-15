@@ -226,9 +226,23 @@ export class PlansWork {
     deps.board.setRunBrief((channel) => this.milestoneBrief(channel));
     // A milestone across projects (BLG-1184): its one agent edits its worktrees there too.
     deps.board.setAlsoIn((id) => this.alongOf(id));
+    // A done plan whose chat was deleted (not archived) has nowhere to be closed from: it closes (BLG-1383).
+    this.offWorktree = deps.controller?.onWorktree?.((e) => {
+      if (e.kind === 'removed') this.homeGone(`${WS}${e.id}`);
+    });
+  }
+
+  private readonly offWorktree: (() => void) | undefined;
+
+  private homeGone(home: string): void {
+    for (const plan of this.plans.list()) {
+      if (plan.home !== home || plan.status !== 'done' || plan.closedAt) continue;
+      this.plans.close(plan.id, { kind: 'beluga' });
+    }
   }
 
   stop(): void {
+    this.offWorktree?.();
     this.pilot.stop();
     this.reviewer.stop();
     this.plans.flush();
