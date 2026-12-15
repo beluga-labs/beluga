@@ -22,6 +22,7 @@ import { People } from './people.js';
 import { RoomFiles } from './room-files.js';
 import { AgentHost } from './agent-host.js';
 import { StepBook } from './step-book.js';
+import { CommandTimes } from './command-times.js';
 import { RemoteWork } from './remote-work.js';
 import { PeerRun } from './peer-run.js';
 import { ProjectInvites } from './project-invites.js';
@@ -280,6 +281,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       stopTests: (dir) => stopTestProcesses(dir),
       nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       steps: new StepBook(opts.stepsDir),
+      commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
       sentinel: (channel, from) => sentinelOf(session)?.forRun(channel, from),

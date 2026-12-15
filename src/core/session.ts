@@ -160,6 +160,8 @@ export interface SessionOptions {
   readonly replayFile?: string;
   /** Where the details of Claude's steps are kept across restarts (omit in tests: memory only). */
   readonly stepsDir?: string;
+  /** Where slow commands' times are kept per project (BLG-1378; omit in tests: memory only). */
+  readonly commandTimesFile?: string;
   /** Read Claude Code conversations from other tools (omitted in tests and the demo). */
   readonly findConversation?: (dir: string, self: { id: string; name: string }, opts?: { sessionId?: string; prefer?: string }) => Promise<Conversation | undefined>;
   /** Read Conductor's and Claude Code's data about worktrees Beluga didn't make (omitted in tests and the demo). */
