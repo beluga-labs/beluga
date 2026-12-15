@@ -7,6 +7,7 @@ import { windowsFileName } from '../shared/os-path.js';
 import { MAX_RANGE, type TextRange, textEnd } from '../shared/text-range.js';
 import { belugaEnv } from './beluga-env.js';
 import type { SecretKind } from './gateway/model.js';
+import { SENTINEL_CHAT_WORK_DIR } from './sentinel/chat-folder.js';
 
 export interface ShareConfig {
   readonly name: string;
@@ -76,9 +77,10 @@ function belugaHomes(): string[] {
  * Inside Beluga's home, what stays usable: worktrees, chat folders, files put in the outbox, and
  * friends' tasks (the scratch folders they run in, and the files their results brought), and the
  * folder "Your Mac"'s Claude works in (core/assistant: its screenshots and the files it sends you;
- * its session and history beside it stay secret).
+ * its session and history beside it stay secret), and the one the Sentinel chat's agent works in
+ * (its drafts; the sentinels, their runs and the chat's history beside it stay secret).
  */
-const OPEN_IN_HOME = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work']];
+const OPEN_IN_HOME: ReadonlyArray<readonly string[]> = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], SENTINEL_CHAT_WORK_DIR];
 
 /**
  * Through a link of another subscription's folder (agent/runtime/subscription-home.ts) to what's
