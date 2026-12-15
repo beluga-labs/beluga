@@ -743,6 +743,9 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.alwaysOn': 'refuse',
   'machines.alwaysOn.status': 'drive',
   // Whether that computer keeps running when its app quits is said and changed on it, in its own app (BLG-1329).
+  // A copy is held offline: nothing drives it, and who it is is chosen on it (BLG-1328).
+  'machines.copy': 'refuse',
+  'machines.copy.keepHere': 'refuse',
   'machines.keepRunning': 'refuse',
   'machines.keepRunning.set': 'refuse',
   // ---- assistant

@@ -6,6 +6,7 @@ import type { Placement } from '@beluga/machines/placement.js';
 import type { SettingsSyncView } from '@beluga/machines/sync.js';
 import type { UpdateAnswer } from '@beluga/machines/versions.js';
 import type { KeepRunningView } from '@beluga/machines/keep-running.js';
+import { type CopyView, copyWords } from '@beluga/machines/copy-words.js';
 import type { MachineIcon } from '@beluga/shared/settings-schema.js';
 import type { EnvSendAlways } from '@beluga/shared/env-send.js';
 import { Icon, type IconName } from '../components/Icon.js';
@@ -69,6 +70,7 @@ export function MachinesSettings() {
           <Select label="Run New Work On" value={runOn} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
         </Row>
       </Group>
+      <CopiedHere here={here} />
       <WhenYouQuit here={here} />
       {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} /> : null}
       <Group title="Your computers">
@@ -78,6 +80,39 @@ export function MachinesSettings() {
       <EnvSentAlways />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
     </>
+  );
+}
+
+/**
+ * A copied Beluga held offline (BLG-1328): what happened, and This Mac Is Me for when the computer
+ * it came from no longer runs Beluga as you. Making it one of your devices is BLG-1339's sheet.
+ */
+function CopiedHere({ here }: { here: string }) {
+  const { client } = useBeluga();
+  const [copy, setCopy] = useState<CopyView | undefined>();
+  const [said, setSaid] = useState<string | undefined>();
+  useEffect(() => {
+    void client.call('machines.copy').then((v) => setCopy(v as CopyView), () => undefined);
+  }, [client]);
+  if (!copy?.copied) return said ? <div className={s.note}>{said}</div> : null;
+  const keep = (): void => {
+    void client.call('machines.copy.keepHere').then(
+      (v) => {
+        setCopy(v as CopyView);
+        setSaid(`${here} is you on the network now.`);
+      },
+      (err: unknown) => setSaid(err instanceof Error ? err.message : String(err)),
+    );
+  };
+  return (
+    <Group title="Copied from another computer">
+      <Row label={copy.from ? `Copied from ${copy.from}` : 'A copy'} detail={`${copyWords(copy.from)} Choose This Mac Is Me only when the computer it came from no longer runs Beluga as you.`}>
+        <Button size="small" onClick={keep}>
+          This Mac Is Me
+        </Button>
+      </Row>
+      {said ? <div className={s.note}>{said}</div> : null}
+    </Group>
   );
 }
 

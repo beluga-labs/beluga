@@ -39,6 +39,9 @@ describe('the table of what your app may do on a computer', () => {
         'machines.look',
         // Whether a computer keeps running when its app quits is that computer's own Settings (BLG-1329).
         'machines.keepRunning',
+        // A copy held offline chooses on itself what it becomes (BLG-1328).
+        'machines.copy',
+        'machines.copy.keepHere',
         'machines.keepRunning.set',
         // The .env asks and Always for This Project are your app's own (BLG-800).
         'machines.forwards',
