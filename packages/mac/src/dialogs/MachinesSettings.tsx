@@ -5,6 +5,8 @@ import type { MachineView } from '@beluga/machines/machines.js';
 import type { Placement } from '@beluga/machines/placement.js';
 import type { SettingsSyncView } from '@beluga/machines/sync.js';
 import type { UpdateAnswer } from '@beluga/machines/versions.js';
+import type { KeepRunningView } from '@beluga/machines/keep-running.js';
+import { type CopyView, copyWords } from '@beluga/machines/copy-words.js';
 import type { MachineIcon } from '@beluga/shared/settings-schema.js';
 import type { EnvSendAlways } from '@beluga/shared/env-send.js';
 import { Icon, type IconName } from '../components/Icon.js';
@@ -68,6 +70,8 @@ export function MachinesSettings() {
           <Select label="Run New Work On" value={runOn} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
         </Row>
       </Group>
+      <CopiedHere here={here} />
+      <WhenYouQuit here={here} />
       {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} /> : null}
       <Group title="Your computers">
         <AddComputer onAdded={refresh} />
@@ -76,6 +80,67 @@ export function MachinesSettings() {
       <EnvSentAlways />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
     </>
+  );
+}
+
+/**
+ * A copied Beluga held offline (BLG-1328): what happened, and This Mac Is Me for when the computer
+ * it came from no longer runs Beluga as you. Making it one of your devices is BLG-1339's sheet.
+ */
+function CopiedHere({ here }: { here: string }) {
+  const { client } = useBeluga();
+  const [copy, setCopy] = useState<CopyView | undefined>();
+  const [said, setSaid] = useState<string | undefined>();
+  useEffect(() => {
+    void client.call('machines.copy').then((v) => setCopy(v as CopyView), () => undefined);
+  }, [client]);
+  if (!copy?.copied) return said ? <div className={s.note}>{said}</div> : null;
+  const keep = (): void => {
+    void client.call('machines.copy.keepHere').then(
+      (v) => {
+        setCopy(v as CopyView);
+        setSaid(`${here} is you on the network now.`);
+      },
+      (err: unknown) => setSaid(err instanceof Error ? err.message : String(err)),
+    );
+  };
+  return (
+    <Group title="Copied from another computer">
+      <Row label={copy.from ? `Copied from ${copy.from}` : 'A copy'} detail={`${copyWords(copy.from)} Choose This Mac Is Me only when the computer it came from no longer runs Beluga as you.`}>
+        <Button size="small" onClick={keep}>
+          This Mac Is Me
+        </Button>
+      </Row>
+      {said ? <div className={s.note}>{said}</div> : null}
+    </Group>
+  );
+}
+
+/** What Settings says about quitting, by what's in place (BLG-1329). */
+export function keepRunningWords(v: KeepRunningView, here: string): string {
+  if (v.problem) return `Beluga couldn’t set this up: ${v.problem}`;
+  if (!v.on) return `Quitting the app stops Beluga on ${here}. Turn this on to keep ${here} reachable from your other devices and your phone while the app is closed.`;
+  const lead = v.why === 'computer' ? `${here} is one of your computers, so Beluga keeps running when you quit the app` : 'Beluga keeps running when you quit the app';
+  return `${lead}, and starts when you log in: your other devices and your phone still reach ${here}, and the app shows what happened when you open it again. Turn this off to stop Beluga fully when you quit.`;
+}
+
+/** When You Quit Beluga (BLG-1329): keep running for your other devices, or stop fully. */
+function WhenYouQuit({ here }: { here: string }) {
+  const { client } = useBeluga();
+  const [view, setView] = useState<KeepRunningView | undefined>();
+  useEffect(() => {
+    void client.call('machines.keepRunning').then((v) => setView(v as KeepRunningView), () => undefined);
+  }, [client]);
+  if (!view?.supported) return null;
+  const set = (on: boolean): void => {
+    void client.call('machines.keepRunning.set', on ? 'on' : 'off').then((v) => setView(v as KeepRunningView), () => undefined);
+  };
+  return (
+    <Group title="When you quit Beluga">
+      <Row label="Keep Running" detail={keepRunningWords(view, here)}>
+        <Switch on={view.on} onChange={set} label="Keep running when you quit Beluga" />
+      </Row>
+    </Group>
   );
 }
 

@@ -101,4 +101,16 @@ export const MACHINE_API = {
   'machines.alwaysOn': { args: z.tuple([z.union([deviceId, z.literal('here')])]) },
   // Where you are on the network: this install, or your Always On (its id and name), and a handover under way.
   'machines.alwaysOn.status': { args: z.tuple([]) },
+  // Keep running when the app quits (BLG-1329): on for a computer of yours, off for your app Mac unless you say → on, why, your choice.
+  'machines.keepRunning': { args: z.tuple([]) },
+  // Settings › Your Computers › Keep Running When You Quit: on, off (stops fully when you quit), or as Beluga decides → the same.
+  // A copied ~/.beluga (BLG-1328): whether this install is a copy held offline, and from where → { copied, since?, from? }.
+  'machines.copy': { args: z.tuple([]) },
+  // The copy is you (Move My Account Here, a new logic board): this hardware is written down and it goes online → the same.
+  'machines.copy.keepHere': { args: z.tuple([]) },
+  // Messages waiting for a computer that's offline (BLG-1333), in a conversation there when given → [{ id, channel, text, at }], oldest first.
+  'machines.outbox': { args: z.tuple([deviceId, z.string().min(1).max(300).optional()]) },
+  // Cancel a waiting message: it won't be sent → whether it was waiting.
+  'machines.outbox.cancel': { args: z.tuple([z.string().uuid()]) },
+  'machines.keepRunning.set': { args: z.tuple([z.enum(['on', 'off', 'default'])]) },
 } as const;

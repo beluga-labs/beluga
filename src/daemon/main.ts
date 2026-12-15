@@ -5,6 +5,9 @@ import type { Config } from '../config.js';
 import { copyNative } from '../core/clipboard.js';
 import { currentClient } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
+import { belugaEnv } from '../core/beluga-env.js';
+import { keepRunningDeps, watchKeepRunning } from '../machines/keep-running.js';
+import { serviceEnv } from '../cli/service.js';
 import { openWithSystem } from '../core/local.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
 import { type Core, buildCore } from './core.js';
@@ -163,7 +166,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     if (remembered?.public && webAt) void web.goPublic().catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
     if (remembered?.tailscale && webAt) void web.goTailscale().catch((err: unknown) => log(`web: tailscale: ${errorText(err)}`));
   }
-  writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, workspaces: core.workspacesHome });
+  writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, ...(belugaEnv('SERVICE') === '1' ? { service: true } : {}), workspaces: core.workspacesHome });
   log(`listening on 127.0.0.1:${port} for ${core.room}${opts.keepAlive ? ' (kept alive)' : ''}`);
 
   let linger: NodeJS.Timeout | undefined;
@@ -277,6 +280,9 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
     clearDaemonInfo();
     box.saveNow(`exit ${code}`);
   });
+  // One of your computers keeps running when its app quits (BLG-1329): its login service in place.
+  const stopKeepRunning = config.mode === 'host' && opts.keepAlive ? watchKeepRunning(keepRunningDeps(daemon.core.session, belugaHome(), serviceEnv), log) : () => undefined;
   await daemon.done;
+  stopKeepRunning();
   process.exit(0);
 }

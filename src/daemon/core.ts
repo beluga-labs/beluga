@@ -25,7 +25,7 @@ import { DEFAULT_LINK } from '../core/project-invites.js';
 import { type SessionOptions, Session } from '../core/session.js';
 import { chosenAgent, loadSettings, publishedAgents, saveSettings } from '../core/settings.js';
 import { ShareService } from '../core/shares.js';
-import { leaveNetwork, networkSwitch } from '../core/network.js';
+import { gateNetwork, leaveNetwork, networkSwitch } from '../core/network.js';
 import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
@@ -52,6 +52,7 @@ import { launchCompanion } from '../companion/launch.js';
 import { launchExternal } from '../external/launch.js';
 import { swappableIdentity } from '../core/identity.js';
 import { identitiesAtStart } from '../machines/identity-load.js';
+import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
 import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
@@ -438,9 +439,31 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopExternal = async (): Promise<void> => undefined;
   const start = (): void => {
     session.start();
+    const startNetwork = (): void => {
+      stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, saved).stop;
+    };
+    const startCompanion = (): void => {
+      stopCompanion = launchCompanion({ session, store, identity: you.identity, you, terminals, demo: Boolean(demo), log: (line) => console.warn(line) });
+    };
+    // A copied ~/.beluga (BLG-1328): found before anything goes online, and held offline as you until you choose.
+    // Not a copy: online() is a no-op here and both start in their places below. A copy: online() starts them once you chose.
+    let held = false;
+    if (opts.network && !demo) {
+      held = startUnlessCopied({
+        session,
+        dir: belugaHome(),
+        mark: hardwareMarkHere(),
+        ...(saved.computerName ? { from: saved.computerName } : {}),
+        gate: (why) => gateNetwork(session, async () => why),
+        online: () => {
+          if (held) (startNetwork(), startCompanion());
+        },
+        say: (words) => session.system(words, 'warn'),
+      }).copied;
+    }
     // The Beluga network (friends, groups, presence): only the daemon runs it, and only when it's turned on.
     // It can be turned on and off later too (`network.setEnabled`).
-    if (opts.network) stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, saved).stop;
+    if (opts.network && !held) startNetwork();
     // Earnings from Stripe per project (the Mac app shows them): the daemon counts them in the background.
     if (opts.network) stopEarnings = launchEarnings({ session, store, demo: Boolean(demo) });
     // Earnings from RevenueCat per project, added to Stripe's (its exchange rates come from launchEarnings).
@@ -493,7 +516,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (opts.network) stopThreads = launchThreads(session);
     if (opts.network) stopClaudeCode = launchClaudeCode({ session, store, demo: Boolean(demo), notify: (e) => session.notifier.notify(e) });
     // Your phone (docs/companion.md): pairing it, and its link. Its DHT node runs only while a phone is paired or a pairing is open.
-    if (opts.network) stopCompanion = launchCompanion({ session, store, identity: you.identity, you, terminals, demo: Boolean(demo), log: (line) => console.warn(line) });
+    if (opts.network && !held) startCompanion();
     // External agents (GrokBot, a Claude Code in your terminal): their own port, off until you turn it on.
     if (opts.network) stopExternal = launchExternal({ session, log: (line) => console.warn(line) });
     sweepRunFiles();
