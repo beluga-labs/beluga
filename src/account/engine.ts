@@ -180,7 +180,7 @@ export class AccountEngine implements AccountService {
     const { home } = this.hooks;
     if (!accountInPlace(home)) throw new Error('Sign in first: there is no account here to save.');
     const me = identityInPlace(home, accountIdentityFile(home));
-    const name = this.name() ?? 'Beluga';
+    const name = this.name() ?? 'Your account';
     const bytes = writeAccountFile(accountContentsHere(home), { name, ...(passphrase ? { passphrase } : {}), ...(this.hooks.scrypt ? { scrypt: this.hooks.scrypt } : {}) });
     // Remembered here, so the list knows a file was saved (and, existing now, a restart signed out stays signed out).
     if (!listAccounts(home).accounts.some((a) => a.peerId === me.peerId)) {
@@ -258,7 +258,7 @@ export class AccountEngine implements AccountService {
     const { home, you } = this.hooks;
     if (!accountInPlace(home)) return this.status();
     const me = this.accountId();
-    const name = this.name() ?? listAccounts(home).accounts.find((a) => a.peerId === me)?.name ?? 'Beluga';
+    const name = this.name() ?? listAccounts(home).accounts.find((a) => a.peerId === me)?.name ?? 'Your account';
     await this.hooks.stopAccount();
     try {
       parkAccount(home, { peerId: me, name });
@@ -315,7 +315,7 @@ export class AccountEngine implements AccountService {
         placed = await this.hooks.placeFromFile(identityInPlace(home), roster);
       } catch (err) {
         // Back to signed out, with nothing of that account kept: never a second you.
-        parkAccount(home, { peerId, name: listAccounts(home).accounts.find((a) => a.peerId === peerId)?.name ?? 'Beluga' });
+        parkAccount(home, { peerId, name: listAccounts(home).accounts.find((a) => a.peerId === peerId)?.name ?? 'Your account' });
         forgetAccount(home, peerId);
         throw err;
       }
