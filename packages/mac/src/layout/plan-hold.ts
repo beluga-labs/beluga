@@ -1,5 +1,5 @@
 import type { BranchStepId } from '@beluga/core/branch-state.js';
-import { type PlansState, planForHome, planTitle } from '@beluga/core/plans/model.js';
+import { type Plan, type PlansState, planForHome, planTitle } from '@beluga/core/plans/model.js';
 
 /**
  * Steps that ship a worktree's branch (merge it, land it on main, open its pull request). While the
@@ -15,4 +15,14 @@ export function unfinishedPlanOf(plans: PlansState, wsId: string): string | unde
   const plan = planForHome(plans, `ws:${wsId}`);
   if (!plan || plan.status === 'done' || plan.shipped) return undefined;
   return planTitle(plan);
+}
+
+/**
+ * The worktree's plan once every milestone passed but before its branch (plan/<slug>) reached main.
+ * Then the worktree's Merge ships the plan: its own branch has only the planning conversation's few
+ * changes, and merging that instead looks like the plan's work went missing.
+ */
+export function planToShipOf(plans: PlansState, wsId: string): Plan | undefined {
+  const plan = planForHome(plans, `ws:${wsId}`);
+  return plan && plan.status === 'done' && plan.branch && !plan.shipped && !plan.draft ? plan : undefined;
 }

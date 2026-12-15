@@ -16,7 +16,8 @@ import { useMorphButton } from '../lib/morph-button.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
 import { holdsToRun, useHoldToConfirm } from '../lib/hold-confirm.js';
 import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
-import { shipsBranch, unfinishedPlanOf } from './plan-hold.js';
+import { planToShipOf, shipsBranch, unfinishedPlanOf } from './plan-hold.js';
+import { usePlanShip } from '../plans/use-plan-ship.js';
 import s from './BranchControl.module.css';
 
 const PILL_ICON: Record<BranchTone, IconName> = { merged: 'merge', ok: 'check', error: 'alert', warn: 'alert', wait: 'clock', info: 'branch', muted: 'branch' };
@@ -110,11 +111,16 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   const planWait = useApp((st) => unfinishedPlanOf(st.plans, wsId));
   const planHolds = planWait !== undefined && main !== undefined && shipsBranch(main.id);
   const locked = (agentWorking && main !== undefined && main.id !== 'open_pr') || planHolds;
+  // Its plan is done but not in main yet: Merge ships the plan's branch (every milestone's work),
+  // never this worktree's own branch, which has only the planning conversation's few changes.
+  const shipPlan = usePlanShip(useApp((st) => planToShipOf(st.plans, wsId)), wsId);
+  const planShips = shipPlan !== undefined && main !== undefined && shipsBranch(main.id);
+  const holdsShip = planWait !== undefined || shipPlan !== undefined;
   // A new main step (one just pinned): the button becomes it in one motion (lib/morph-button.ts).
   const button = useRef<HTMLButtonElement>(null);
   useMorphButton(button, main?.id, wsId);
   // A step that can't be taken back runs only when held (lib/hold-confirm.ts): a quick click does nothing.
-  const held = holdsToRun(main?.id) && !busy && !locked;
+  const held = holdsToRun(main?.id) && !busy && !locked && !planShips;
   const hold = useHoldToConfirm(held, () => {
     if (main) run(main);
   });
@@ -260,8 +266,8 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   // While its agent works the ▾ stays (Archive, Delete, Open PR and the pins are still a pick away),
   // without the steps that hand your agent more work: those wait for it, as the main button does.
   const items: ActionItem[] = [
-    ...(planWait === undefined ? methods : []),
-    ...listed.filter((step) => !(locked && step.claude) && !(planWait !== undefined && shipsBranch(step.id))).map((step, i) => {
+    ...(holdsShip ? [] : methods),
+    ...listed.filter((step) => !(locked && step.claude) && !(holdsShip && shipsBranch(step.id))).map((step, i) => {
       const pin = pinOf(step);
       const submenu = afterDeployMenu(step);
       const label = afterDeploy === step.id ? `${labelOf(step).replace(/…$/, '')} After Deploy` : labelOf(step);
@@ -290,6 +296,26 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
         {items.length ? (
           <ActionsDropdown items={items} align="end">
             <Button size="large" className={cx(s.more, s.moreWaiting)} aria-label="Other steps for this branch" data-branch-more={wsId}>
+              <Icon name="chevronDown" size={11} />
+            </Button>
+          </ActionsDropdown>
+        ) : null}
+      </span>
+    );
+  }
+
+  if (planShips) {
+    const plan = shipPlan!;
+    return (
+      <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
+        <Tip label={plan.hint}>
+          <Button ref={button} size="large" variant={plan.icon === 'merge' ? 'merge' : 'primary'} icon={plan.icon} aria-label={fold === 'all' ? plan.label : undefined} className={cx(s.main, items.length > 0 && s.mainSplit)} disabled={busy} data-branch-step={main.id} data-plan-ship="" data-tool-ws={wsId} onClick={plan.run}>
+            <span className={s.swap}>{busy ? (fold === 'all' ? '…' : 'Working…') : plan.label}</span>
+          </Button>
+        </Tip>
+        {items.length ? (
+          <ActionsDropdown items={items} align="end">
+            <Button size="large" variant={plan.icon === 'merge' ? 'merge' : 'primary'} className={s.more} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
               <Icon name="chevronDown" size={11} />
             </Button>
           </ActionsDropdown>
