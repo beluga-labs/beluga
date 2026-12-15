@@ -370,10 +370,21 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     attachFriendsLink(opts.session, friends);
     // Never two of you, never none (BLG-799): the lease on the DHT, renewed by whichever install is you.
     const ao = alwaysOn;
+    const addressHere = (): string | undefined => {
+      try {
+        return host?.address();
+      } catch {
+        return undefined;
+      }
+    };
     lease = new LeaseKeeper({
       host: ao,
       board: dhtLeaseBoard(() => host!.dhtNode()),
-      self: () => ({ id: machines.runOnDevice().id, name: macName() }),
+      // Where it's dialed too (BLG-1335): an install with only your identity finds the holder from the lease.
+      self: () => {
+        const address = addressHere();
+        return { id: machines.runOnDevice().id, name: macName(), ...(address ? { address } : {}) };
+      },
       heard: (id) => machines.lastHeard(id),
       reachable: (id) => machines.reach(id),
       ...(opts.log ? { log: opts.log } : {}),
@@ -395,6 +406,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // A phone on this Mac's USB: set up by itself, or what to switch on said in Settings › Phone (BLG-190).
   if (!opts.demo) host.watchCable();
   return async () => {
+    // A peer of yours that runs your network hands it to another peer before it goes (BLG-1337): seconds, not the 10-minute wait.
+    await alwaysOn?.release().catch(() => undefined);
     outputs.stop();
     forwarder.stop();
     detachCompanion(opts.session);
