@@ -78,6 +78,19 @@ export interface LeaseHost {
   standDown(holder: { id: string; name: string }): Promise<void>;
   handBack(): Promise<void>;
   refreshStandby(): Promise<boolean>;
+  /** The lease names another install than the one this install shows your network through: follow it (BLG-1337). */
+  follow?(holder: { id: string; name: string }): void;
+  /** How much longer than the wait this install waits before standing in (peers take turns, so only one does, BLG-1337). */
+  takeoverDelayMs?(): number;
+  /** The keeper, so the host can ask for a round at once (it just became you), or name who it hands you to. */
+  attach?(keeper: LeaseHandle): void;
+}
+
+/** What the host may ask of the keeper (always-on.ts). */
+export interface LeaseHandle {
+  tick(): Promise<void>;
+  /** This install hands you to another (a handover, before it lets go): the lease names that one now, so it never finds this one's lease and stands down. */
+  handOver(to: { id: string; name: string }): Promise<void>;
 }
 
 export interface LeaseOptions {
@@ -97,7 +110,7 @@ export interface LeaseOptions {
   readonly log?: (line: string) => void;
 }
 
-export class LeaseKeeper {
+export class LeaseKeeper implements LeaseHandle {
   private timer?: NodeJS.Timeout;
   private readonly startedAt: number;
   private seq = 0;
@@ -106,6 +119,7 @@ export class LeaseKeeper {
 
   constructor(private readonly opts: LeaseOptions) {
     this.startedAt = this.now();
+    opts.host.attach?.(this);
   }
 
   start(): void {
@@ -130,6 +144,14 @@ export class LeaseKeeper {
     if (!lease || lease.holder === this.opts.self().id || !this.fresh(lease)) return undefined;
     await host.standDown({ id: lease.holder, name: lease.name });
     return `${lease.name} is you on the network right now: this one waits until it's handed back.`;
+  }
+
+  async handOver(to: { id: string; name: string }): Promise<void> {
+    const identity = this.opts.host.involved() ? this.opts.host.leaseIdentity() : undefined;
+    if (!identity) return;
+    const lease = await this.opts.board.read(identity).catch(() => undefined);
+    if (lease) this.seq = Math.max(this.seq, lease.seq);
+    await this.renew(identity, { id: to.id, name: to.name });
   }
 
   /** One round (every minute): renew, stand down, stand in or hand back, whichever is due. */
@@ -158,6 +180,8 @@ export class LeaseKeeper {
     }
     const at = host.at();
     if (!at) return;
+    // Another install of yours is you now (a peer took over, BLG-1337): show your network through that one.
+    if (lease && this.fresh(lease) && lease.holder !== at && lease.holder !== self.id && host.follow) return host.follow({ id: lease.holder, name: lease.name });
     const heard = this.opts.heard(at);
     // While it answers: keep the replica fresh, and nothing else.
     if (heard !== undefined && this.now() - heard < this.takeoverMs()) {
@@ -165,10 +189,12 @@ export class LeaseKeeper {
       return;
     }
     if (!host.canStandIn()) return;
+    // Peers take turns: the first waits the usual 10 minutes, the next a little longer (it finds the first's lease by then).
+    const wait = this.takeoverMs() + Math.max(0, host.takeoverDelayMs?.() ?? 0);
     // Still renewed lately: it's up, wherever it is.
-    if (lease && this.fresh(lease)) return;
+    if (lease && this.now() - lease.at < wait) return;
     // Down for long: not heard for 10 minutes (counting from this install's start), or its lease 10 minutes stale.
-    const silent = this.now() - Math.max(heard ?? 0, this.startedAt) >= this.takeoverMs();
+    const silent = this.now() - Math.max(heard ?? 0, this.startedAt) >= wait;
     if (!silent && !lease) return;
     // One last try over the link before becoming you.
     if (await this.opts.reachable(at).catch(() => false)) return;

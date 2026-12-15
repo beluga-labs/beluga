@@ -1841,6 +1841,8 @@ export const DeviceReach = z.object({
   device: hex64.optional(),
   /** It doesn't run work from your other devices now (Let My Other Devices Run Work Here is off, BLG-1338). */
   closed: z.literal(true).optional(),
+  /** It runs your friends network now (BLG-1337): the others show it through this one. */
+  holds: z.literal(true).optional(),
 });
 export type DeviceReach = z.infer<typeof DeviceReach>;
 /** `reach` (additive, BLG-1335): said by a peer; an older install drops it, and one this side can't read is left out. */

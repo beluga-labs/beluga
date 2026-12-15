@@ -845,8 +845,14 @@ export class Machines {
       return {};
     }
     const relay = this.opts.relayUrl();
-    return { reach: { address, relays: relay ? [relay] : [], device: this.set.self()!.device, ...(this.othersRunHere() ? {} : { closed: true as const }) } };
+    return { reach: { address, relays: relay ? [relay] : [], device: this.set.self()!.device, ...(this.othersRunHere() ? {} : { closed: true as const }), ...(this.network?.holds() ? { holds: true as const } : {}) } };
   }
+
+  /**
+   * Where your network runs, as Always On keeps it (always-on.ts sets this, BLG-1337): a peer that
+   * runs it says so on every sync, and one that hears it from another peer follows it there.
+   */
+  network?: { holds(): boolean; heard(holder: { id: string; name: string }): void };
 
   /** Peers that said they don't run your other devices' work now (BLG-1338). */
   private readonly closed = new Set<string>();
@@ -900,6 +906,7 @@ export class Machines {
     const id = deviceId(cert);
     if (reach.closed) this.closed.add(id);
     else this.closed.delete(id);
+    if (reach.holds) this.network?.heard({ id, name: cert.name });
     const known = this.book.get(id);
     if (!known) {
       this.book.add({ cert, address: reach.address, relays: reach.relays, name: cert.name, pairedAt: Date.now(), lastSeen: Date.now() });
