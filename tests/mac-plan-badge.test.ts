@@ -63,6 +63,12 @@ describe('the plan row’s badge', () => {
     expect(planSignal(s, done)).toMatchObject({ level: 'idle', working: false, unread: 0 });
     expect(planRowSignal(s, done)).toMatchObject({ level: 'idle', working: false, inside: false, unread: 0 });
     expect(planRowSignal(apply(s, said('ws:home')), done)).toMatchObject({ level: 'unread', working: false, inside: false, unread: 1 });
+    // Its merge step is still ahead: a conflict in its own chat needs you; a question there shows nothing.
+    const homeAsks = apply(s, { type: 'question_add', question: { qid: 'q2', requestId: 'r10', owner: 'me', channel: 'ws:home', picked: {}, question: { kind: 'question', questions: [{ question: 'Which?', header: '', options: [], multiSelect: false }] } } });
+    expect(planRowSignal(homeAsks, done)).toMatchObject({ level: 'idle', working: false });
+    const conflict = { ...homeAsks, conflicts: { home: ['src/a.ts'] } };
+    expect(planSignal(conflict, done)).toMatchObject({ level: 'needs', need: 'conflict', working: false, at: { ws: 'home' } });
+    expect(planRowSignal(conflict, done)).toMatchObject({ level: 'needs', need: 'conflict', working: false });
   });
 });
 

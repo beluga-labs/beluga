@@ -240,12 +240,16 @@ function stuckOf(state: Source, plan: Plan): { readonly tip: string; readonly ta
 const isFinishedPlan = (plan: Plan): boolean => plan.status === 'done' || plan.closedAt !== undefined;
 
 /**
- * A finished plan's signal: a late answer in its own conversation is a quiet count, so it isn't lost;
- * its tasks' worktrees (merged, maybe with a stale run or unread lines) and working or needs never show.
+ * A finished plan's signal: a late answer in its own conversation is a quiet count, so it isn't lost,
+ * and a merge conflict in its own conversation (its merge step) still needs you. Its other conversations
+ * (checkers, review), working, and any other need never show. (Stuck is only an active plan's: stuckOf.)
  */
-function finishedPlanSignal(state: Source, plan: Plan): Signal {
+function finishedPlanSignal(state: Source, plan: Plan): Signal & { readonly at?: PlanNeed } {
   const unread = state.unread[plan.home] ?? 0;
-  return unread ? { level: 'unread', unread, working: false, tip: plural(unread, 'message') } : IDLE_SIGNAL;
+  const news = unread ? plural(unread, 'message') : '';
+  const home = plan.home.startsWith('ws:') ? plan.home.slice(3) : undefined;
+  if (home && state.conflicts[home]?.length) return { level: 'needs', unread, need: 'conflict', working: false, tip: [`Your agent ${NEED_WORDS.conflict}`, news].filter(Boolean).join(' · '), at: { ws: home } };
+  return unread ? { level: 'unread', unread, working: false, tip: news } : IDLE_SIGNAL;
 }
 
 /**
