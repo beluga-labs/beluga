@@ -29,7 +29,7 @@ import { gateNetwork, leaveNetwork, networkEnabled, networkSwitch, networkSwitch
 import { AccountEngine, attachAccount, signedOutAtStart } from '../account/engine.js';
 import { DemoAccounts } from '../account/demo.js';
 import { placeSignedIn } from '../account/second-device.js';
-import { readLeaseOnce, thisComputerName, thisDeviceKey } from '../account/lease-read.js';
+import { enrolHere, readLeaseOnce, thisComputerName, thisDeviceKey } from '../account/lease-read.js';
 import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
@@ -552,9 +552,9 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
           },
           log: (line) => console.warn(line),
           here: thisComputerName(),
-          // Live elsewhere, a file makes this one more device of yours (BLG-1347). Enrolling as a peer comes with
-          // machines/enrol-self.ts (BLG-1335): until it is here, such a sign-in is refused rather than a second you.
-          placeFromFile: (identity, roster) => placeSignedIn({ readLease: readLeaseOnce, selfDevice: () => thisDeviceKey(belugaHome()) }, identity, roster),
+          // Live elsewhere, a file makes this one more device of yours (BLG-1347): it enrols itself as a peer
+          // (machines/enrol-self.ts, BLG-1335) and shows your network through the holder, never a second you.
+          placeFromFile: (identity, roster) => placeSignedIn({ readLease: readLeaseOnce, enrol: enrolHere(belugaHome()), selfDevice: () => thisDeviceKey(belugaHome()) }, identity, roster),
         }),
       );
     }

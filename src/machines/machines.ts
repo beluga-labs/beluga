@@ -267,6 +267,9 @@ export class Machines {
         this.syncAll();
       }),
     );
+    // One of your devices from its first start (BLG-1349): an app that holds your identity is signed in its own
+    // set, so a copy of this folder (Migration Assistant) knows the device it came from after Make It One of My Devices.
+    if (this.appHere() && !this.set.self()) this.set.appCert(this.opts.name(), this.platform);
     this.phonesChanged();
     // A setting changed here (or taken from one device, for the others): every device of yours hears now.
     this.opts.settings?.start({ self: () => ({ id: hex(this.keys.device.publicKey).slice(0, 16), name: this.opts.name() }), push: () => this.syncAll() });
@@ -357,9 +360,18 @@ export class Machines {
     return () => offs.forEach((off) => off());
   }
 
-  /** The node must run: a pairing is open, a join is under way, or there are devices to keep in step. */
+  /**
+   * The node must run: a pairing is open, a join is under way, there are devices to keep in step, or
+   * this is a Mac or PC with the app that holds your identity (a copy of it, made one of your devices,
+   * dials it there first: BLG-1349).
+   */
   wanted(): boolean {
-    return this.pairing.isOpen || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device);
+    return this.pairing.isOpen || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device) || this.appHere();
+  }
+
+  /** An app with a screen that holds your identity, not the demo. */
+  private appHere(): boolean {
+    return !this.opts.demo && this.set.holdsIdentity && (this.opts.screen ?? hasScreen)();
   }
 
   keyPairs(): readonly KeyPair[] {
