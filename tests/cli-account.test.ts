@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import path from 'node:path';
 import type { AccountStatus, SignedIn } from '../src/account/views.js';
 import { type AccountLink, listAccounts, saveAccount, signIn, signOut, switchAccount } from '../src/cli/account.js';
 import type { Io } from '../src/cli/io.js';
@@ -80,8 +81,9 @@ describe('beluga account (BLG-1348)', () => {
     const code = await saveAccount(link, 'backups/k.beluga-account', { passphrase: true, cwd: '/home/kayra', secret: async (q) => (asked.push(q), SECRET) }, t.io);
     expect(code).toBe(0);
     expect(asked).toHaveLength(2);
-    expect(calls).toEqual([['save', '/home/kayra/backups/k.beluga-account', SECRET]]);
-    expect(t.all()).toMatch(/Saved your account to \/home\/kayra\/backups\/k\.beluga-account, locked with your passphrase\./);
+    const saved = path.resolve('/home/kayra', 'backups/k.beluga-account');
+    expect(calls).toEqual([['save', saved, SECRET]]);
+    expect(t.all()).toContain(`Saved your account to ${saved}, locked with your passphrase.`);
     expect(t.all()).toMatch(/anyone who has it is you/);
     expect(t.all()).not.toContain(SECRET);
   });
@@ -118,7 +120,7 @@ describe('beluga account (BLG-1348)', () => {
     const asked: string[] = [];
     expect(await signIn(link, { file: 'locked.beluga-account' }, { cwd: '/srv', secret: async (q) => (asked.push(q), SECRET) }, f.io)).toBe(0);
     expect(asked).toEqual(['Passphrase: ']);
-    expect(calls.at(-1)).toEqual(['signIn', { path: '/srv/locked.beluga-account', passphrase: SECRET }]);
+    expect(calls.at(-1)).toEqual(['signIn', { path: path.resolve('/srv', 'locked.beluga-account'), passphrase: SECRET }]);
     expect(f.all()).toMatch(/Signed in as Kayra with the account file\. This computer is one more device of yours/);
     expect(f.all()).not.toContain(SECRET);
   });

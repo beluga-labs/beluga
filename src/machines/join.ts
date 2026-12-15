@@ -34,7 +34,7 @@ import type { DeviceSet } from './controllers.js';
 export function hasScreen(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (file: string) => boolean = existsSync, home: string = os.homedir()): boolean {
   if (env.BELUGA_SCREEN === '1') return true;
   if (env.BELUGA_SCREEN === '0') return false;
-  if (platform === 'darwin') return ['/Applications/Beluga.app', path.join(home, 'Applications', 'Beluga.app')].some(exists);
+  if (platform === 'darwin') return ['/Applications/Beluga.app', path.posix.join(home, 'Applications', 'Beluga.app')].some(exists);
   if (platform === 'win32') return Boolean(env.LOCALAPPDATA) && ['Beluga', path.join('Programs', 'Beluga')].some((d) => exists(path.join(env.LOCALAPPDATA!, d, 'Beluga.exe')));
   return false;
 }
