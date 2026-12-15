@@ -23,6 +23,7 @@ import { type PlanGit, planGitOf } from './plan-git.js';
 import { type Plans, UNTITLED } from './plans.js';
 import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { currentAsker } from '../client-context.js';
 import { NO_PROJECT, folderNameFor, isProjectless } from './own-folder.js';
 
 /**
@@ -250,7 +251,9 @@ export class PlansWork {
     if (!chat) throw new Error('Couldn’t start the plan’s conversation');
     const home = `${WS}${chat.id}`;
     const { goal: _g, projectId: _p, newProject: _n, ...rest } = input;
-    const plan = this.plans.create({ ...(projectId ? { projectId } : {}), home, goal, ...rest }, this.me());
+    // Asked over a device link: the plan is that device's, as its conversation is (BLG-1340).
+    const askedBy = currentAsker();
+    const plan = this.plans.create({ ...(projectId ? { projectId } : {}), home, goal, ...rest, ...(askedBy ? { askedBy } : {}) }, this.me());
     // Its conversation plans on the planner picked, else the agent picked for its work (a new conversation: nothing to hand off).
     // One this Mac can't run would fail the first turn, so your default plans it and the plan keeps the pick.
     const planner = roleAgent(plan, 'planner');

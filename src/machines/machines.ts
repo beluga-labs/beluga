@@ -29,6 +29,7 @@ import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
 import type { SettingsSync, SettingsSyncView } from './sync.js';
 import type { RunOnDevice } from './run-on.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
+import type { AskedBy } from '../shared/asked-by.js';
 
 /**
  * Your devices in the daemon (BLG-774): this install's device key, your device set, the computers
@@ -127,7 +128,8 @@ export interface MachinesOptions {
   /** The demo's computers, listed after any real ones (demo.ts, BLG-779). */
   readonly demo?: () => readonly MachineView[];
   /** On a computer: an app of yours driving it, its hello read (the daemon server's adoptMachine, BLG-775). */
-  readonly adopt?: (socket: MessageSocket, hello: string) => void;
+  /** `device`: who drives it, from the link's certificate: what it starts remembers who asked (BLG-1340). */
+  readonly adopt?: (socket: MessageSocket, hello: string, device: AskedBy) => void;
   /** Waits between tries when a link to a computer drops. */
   readonly backoffMs?: readonly number[];
   /** The ssh program for Add Over SSH (BLG-781), and the home folder whose ssh config lists hosts. */
@@ -390,7 +392,7 @@ export class Machines {
     }
     if (!this.opts.adopt) return socket.close(1013, 'Beluga is starting');
     this.track(cert.device, socket);
-    this.opts.adopt(socket, text);
+    this.opts.adopt(socket, text, { kind: 'device', id: deviceId(cert), name: cert.name });
   }
 
   /** Keep a link under its device key while it's open (a forget closes it at once). */

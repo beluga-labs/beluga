@@ -140,6 +140,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.startWorktree': 'covered',
   'workspaces.branches': 'covered',
   'workspaces.fork': 'covered',
+  'workspaces.takeOver': { refused: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.' },
   'workspaces.editPrompt': 'covered',
   'workspaces.continueInWorktree': 'covered',
   'workspaces.archive': 'covered',

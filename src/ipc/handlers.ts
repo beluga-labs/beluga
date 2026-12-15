@@ -265,6 +265,7 @@ export const HANDLERS = {
     }
   },
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
+  'workspaces.takeOver': (s, id) => ctl(s)?.takeOver(id),
   'workspaces.fork': async (s, id, name, opts) => (await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
   'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>

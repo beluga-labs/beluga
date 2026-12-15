@@ -244,9 +244,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // Add Over SSH (BLG-781): your own ssh, keys and agent.
     ssh: belugaEnv('SSH') ?? 'ssh',
     // An app of yours driving this computer: a screen of the daemon's, of kind machine (BLG-775).
-    adopt: (socket, hello) => {
+    adopt: (socket, hello, device) => {
       const door = screenDoorOf(opts.session);
-      if (door) door.adoptMachine(socket, hello);
+      if (door) door.adoptMachine(socket, hello, device);
       else socket.close(1013, 'Beluga is starting');
     },
     // The demo's Mac mini and build-box (BLG-779), for the e2e tests and GIFs.
