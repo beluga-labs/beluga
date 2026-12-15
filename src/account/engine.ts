@@ -8,6 +8,8 @@ import { readJson } from '../net/mesh/files.js';
 import type { AccountStatus, SignedIn } from './views.js';
 import { type AccountContents, type AccountFileEntry, readAccountFile, writeAccountFile } from './file.js';
 import { entryPath, listFile, settingsFile } from './paths.js';
+import { type Placement, placementWords } from './second-device.js';
+import { STANDBY_IDENTITY } from '../machines/identity-load.js';
 import { accountInPlace, forgetAccount, importParked, isParked, listAccounts, markSaved, parkAccount, recoverAccountMove, rememberAccount, restoreAccount, setActiveAccount } from './store.js';
 
 /**
@@ -36,6 +38,10 @@ export interface AccountHooks {
   readonly log?: (line: string) => void;
   /** Lower only in tests. */
   readonly scrypt?: { N: number; r: number; p: number };
+  /** Signing in from a file: where the account lives decides holder or one more peer (second-device.ts). */
+  readonly placeFromFile?: (identity: Identity, roster: DeviceRoster | undefined) => Promise<Placement>;
+  /** This device's name in plain words ("This Mac"). */
+  readonly here?: string;
 }
 
 export type { AccountStatus, AccountView, SignedIn } from './views.js';
@@ -97,10 +103,24 @@ function untouched(home: string): boolean {
 }
 
 /** The identity in place, read (never made). */
-function identityInPlace(home: string): Identity {
-  const raw = readJson(entryPath(home, IDENTITY_FILE)) as { privateKey?: unknown } | undefined;
+function identityInPlace(home: string, file: string = IDENTITY_FILE): Identity {
+  const raw = readJson(entryPath(home, file)) as { privateKey?: unknown } | undefined;
   if (typeof raw?.privateKey !== 'string') throw new Error('The account here has no readable identity.');
   return identityFromPem(raw.privateKey);
+}
+
+/**
+ * Which file holds the account's own identity: identity.json, or (one more device of yours, with
+ * your network on another, BLG-1347) the standby copy, while identity.json holds this device's key.
+ */
+function accountIdentityFile(home: string): string {
+  const active = listAccounts(home).active;
+  if (!active || !existsSync(entryPath(home, STANDBY_IDENTITY))) return IDENTITY_FILE;
+  try {
+    return identityInPlace(home).peerId !== active && identityInPlace(home, STANDBY_IDENTITY).peerId === active ? STANDBY_IDENTITY : IDENTITY_FILE;
+  } catch {
+    return IDENTITY_FILE;
+  }
 }
 
 function settingsHere(home: string): Record<string, unknown> {
@@ -111,7 +131,12 @@ function settingsHere(home: string): Record<string, unknown> {
 /** What an account file of the account in place holds: identity, network files, carried settings, roster. */
 export function accountContentsHere(home: string, now = Date.now()): AccountContents {
   const files: AccountFileEntry[] = [];
+  const own = accountIdentityFile(home);
   const add = (rel: string): void => {
+    if (rel === IDENTITY_FILE && own !== IDENTITY_FILE) {
+      files.push({ path: IDENTITY_FILE, data: new Uint8Array(readFileSync(entryPath(home, own))) });
+      return;
+    }
     const abs = entryPath(home, rel);
     let st;
     try {
@@ -138,7 +163,7 @@ export class AccountEngine implements AccountService {
     const { home } = this.hooks;
     const list = listAccounts(home);
     const signedIn = accountInPlace(home);
-    const me = signedIn ? this.hooks.you.current().peerId : undefined;
+    const me = signedIn ? this.accountId() : undefined;
     const mine = list.accounts.find((a) => a.peerId === me);
     const name = signedIn ? (this.name() ?? mine?.name) : undefined;
     return {
@@ -154,7 +179,7 @@ export class AccountEngine implements AccountService {
   save(passphrase?: string): Buffer {
     const { home } = this.hooks;
     if (!accountInPlace(home)) throw new Error('Sign in first: there is no account here to save.');
-    const me = identityInPlace(home);
+    const me = identityInPlace(home, accountIdentityFile(home));
     const name = this.name() ?? 'Beluga';
     const bytes = writeAccountFile(accountContentsHere(home), { name, ...(passphrase ? { passphrase } : {}), ...(this.hooks.scrypt ? { scrypt: this.hooks.scrypt } : {}) });
     // Remembered here, so the list knows a file was saved (and, existing now, a restart signed out stays signed out).
@@ -206,7 +231,7 @@ export class AccountEngine implements AccountService {
   /** Sign out of the account here and into `peerId`; if that fails, back into the one before. */
   switchTo(peerId: string): Promise<SignedIn> {
     return this.queue(async () => {
-      const before = accountInPlace(this.hooks.home) ? this.hooks.you.current().peerId : undefined;
+      const before = accountInPlace(this.hooks.home) ? this.accountId() : undefined;
       if (before === peerId) return { ...this.status(), from: 'already' as const };
       if (!isParked(this.hooks.home, peerId)) throw new Error('That account is not kept on this device.');
       await this.doSignOut();
@@ -221,7 +246,7 @@ export class AccountEngine implements AccountService {
 
   /** Forget an account kept on this device (not the one signed in). */
   forget(peerId: string): AccountStatus {
-    if (accountInPlace(this.hooks.home) && this.hooks.you.current().peerId === peerId) throw new Error('Sign out of this account before forgetting it.');
+    if (accountInPlace(this.hooks.home) && this.accountId() === peerId) throw new Error('Sign out of this account before forgetting it.');
     forgetAccount(this.hooks.home, peerId);
     this.hooks.onChange?.();
     return this.status();
@@ -232,11 +257,11 @@ export class AccountEngine implements AccountService {
   private async doSignOut(): Promise<AccountStatus> {
     const { home, you } = this.hooks;
     if (!accountInPlace(home)) return this.status();
-    const me = you.current();
-    const name = this.name() ?? listAccounts(home).accounts.find((a) => a.peerId === me.peerId)?.name ?? 'Beluga';
+    const me = this.accountId();
+    const name = this.name() ?? listAccounts(home).accounts.find((a) => a.peerId === me)?.name ?? 'Beluga';
     await this.hooks.stopAccount();
     try {
-      parkAccount(home, { peerId: me.peerId, name });
+      parkAccount(home, { peerId: me, name });
     } catch (err) {
       // Still you: everything back on as it was.
       await this.hooks.startAccount().catch((e: unknown) => this.hooks.log?.(`account: didn't start again: ${words(e)}`));
@@ -253,13 +278,15 @@ export class AccountEngine implements AccountService {
     const { home, you } = this.hooks;
     let peerId: string;
     let source: SignedIn['from'] = 'kept';
+    let roster: DeviceRoster | undefined;
     if ('file' in from) {
       // Read and checked whole before anything here changes: a changed file is refused here.
       const opened = readAccountFile(from.file, from.passphrase);
       peerId = opened.identity.peerId;
-      if (accountInPlace(home) && you.current().peerId === peerId) return { ...this.status(), from: 'already' };
+      roster = opened.roster;
+      if (accountInPlace(home) && this.accountId() === peerId) return { ...this.status(), from: 'already' };
       // A new install's own account, never used (first run): set aside for the file's, never kept.
-      const fresh = accountInPlace(home) && untouched(home) ? you.current().peerId : undefined;
+      const fresh = accountInPlace(home) && untouched(home) ? this.accountId() : undefined;
       if (accountInPlace(home) && !fresh) throw new Error('Another account is signed in here. Sign out first, or switch.');
       if (fresh) {
         await this.doSignOut();
@@ -276,17 +303,34 @@ export class AccountEngine implements AccountService {
       }
     } else {
       peerId = from.peerId;
-      if (accountInPlace(home) && you.current().peerId === peerId) return { ...this.status(), from: 'already' };
+      if (accountInPlace(home) && this.accountId() === peerId) return { ...this.status(), from: 'already' };
       if (accountInPlace(home)) throw new Error('Another account is signed in here. Sign out first, or switch.');
     }
     restoreAccount(home, peerId);
-    const identity = identityInPlace(home);
-    you.swap(identity);
-    setActiveAccount(home, identity.peerId);
+    setActiveAccount(home, peerId);
+    let placed: Placement | undefined;
+    if (source === 'file' && this.hooks.placeFromFile) {
+      try {
+        // Before anything of it starts: live elsewhere, this device joins as one more peer (BLG-1347).
+        placed = await this.hooks.placeFromFile(identityInPlace(home), roster);
+      } catch (err) {
+        // Back to signed out, with nothing of that account kept: never a second you.
+        parkAccount(home, { peerId, name: listAccounts(home).accounts.find((a) => a.peerId === peerId)?.name ?? 'Beluga' });
+        forgetAccount(home, peerId);
+        throw err;
+      }
+    }
+    // Enrolled as a peer, identity.json is this device's own key and yours stays the standby copy.
+    you.swap(identityInPlace(home));
     await this.hooks.startAccount().catch((err: unknown) => this.hooks.log?.(`account: signed in, but the network didn't start: ${words(err)}`));
     this.hooks.log?.('account: signed in');
     this.hooks.onChange?.();
-    return { ...this.status(), from: source };
+    return { ...this.status(), from: source, ...(placed ? { placed, said: placementWords(placed, this.hooks.here ?? 'This device') } : {}) };
+  }
+
+  /** The account signed in here: the list's active one, else the identity in place. */
+  private accountId(): string {
+    return listAccounts(this.hooks.home).active ?? this.hooks.you.current().peerId;
   }
 
   private name(): string | undefined {

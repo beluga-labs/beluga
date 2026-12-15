@@ -1,5 +1,5 @@
 import { type ReactElement, useState } from 'react';
-import { type AccountStatus, type AccountView, passphraseStrength } from '@beluga/account/views.js';
+import { type AccountStatus, type AccountView, type SignedIn, passphraseStrength } from '@beluga/account/views.js';
 import { Field, FormSheet, TextInput } from '../components/FormSheet.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Avatar, Button, IconButton } from '../components/ui.js';
@@ -172,8 +172,8 @@ export function useSignInWithFile(onSignedIn?: () => void): { readonly start: ()
   const [locked, setLocked] = useState<{ path: string; error?: string }>();
   const finish = (done: unknown): void => {
     takeAccount(done);
-    const name = (done as AccountStatus).name;
-    toast(client, name ? `Signed in as ${name}.` : 'Signed in.', 'success');
+    const { name, said } = done as SignedIn;
+    toast(client, `${name ? `Signed in as ${name}.` : 'Signed in.'}${said ? ` ${said}` : ''}`, 'success');
     onSignedIn?.();
   };
   const start = async (): Promise<void> => {

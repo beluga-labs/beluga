@@ -25,6 +25,10 @@ export interface AccountStatus {
 export interface SignedIn extends AccountStatus {
   /** Where the account came from: kept on this device, the file, or it was signed in already. */
   readonly from: 'kept' | 'file' | 'already';
+  /** From a file (BLG-1347): this device runs your account, or it is one more device of yours. */
+  readonly placed?: { readonly kind: 'holder' } | { readonly kind: 'peer'; readonly holder: { readonly id: string; readonly name: string } };
+  /** What signing in did, in plain words. */
+  readonly said?: string;
 }
 
 export type PassphraseStrength = 'none' | 'weak' | 'fair' | 'strong';

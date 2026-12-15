@@ -95,7 +95,7 @@ const Meta = z.object({
   savedAt: z.number().int().min(0),
   // Checked as is, never with defaults filled in: what was saved comes back exactly.
   settings: z.unknown().refine((v) => CarriedSettings.safeParse(v).success),
-  roster: z.unknown().refine((v) => v === undefined || DeviceRoster.safeParse(v).success),
+  roster: z.unknown().optional().refine((v) => v === undefined || DeviceRoster.safeParse(v).success),
   files: z.array(z.object({ path: z.string().max(400), size: z.number().int().min(0) })).max(MAX_FILES),
 });
 

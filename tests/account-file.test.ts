@@ -68,6 +68,12 @@ describe('the .beluga-account file (BLG-1343)', () => {
     expectSame(readAccountFile(again), contents);
   });
 
+  it('round-trips an account with no device set and no settings', () => {
+    const contents = { ...contentsFor(me), roster: undefined, settings: {} };
+    const { roster: _r, ...bare } = contents;
+    expectSame(readAccountFile(writeAccountFile(bare, { name: 'K' })), bare);
+  });
+
   it('reads the header without the passphrase', () => {
     const file = writeAccountFile(contentsFor(me), { name: 'Kayra Ü', passphrase: 'secret words', scrypt: FAST });
     expect(readAccountHeader(file)).toMatchObject({ name: 'Kayra Ü', peerId: me.peerId, needsPassphrase: true, version: 1 });
