@@ -28,6 +28,14 @@ export const MACHINE_API = {
   'machines.pair.status': { args: z.tuple([]) },
   // Close the pairing (a waiting app hears no).
   'machines.pair.cancel': { args: z.tuple([]) },
+  // In the app: show a code the new device types (BLG-1404) → { code, expiresAt, ready }.
+  'machines.invite.start': { args: z.tuple([]) },
+  // In the app: the code now, and the device that typed it (with its offer once it answers, as machines.join.start; then machines.join.approve).
+  'machines.invite.status': { args: z.tuple([]) },
+  // In the app: close the code.
+  'machines.invite.cancel': { args: z.tuple([]) },
+  // On the new device, with I Already Use Beluga open: type your app's code; this device's pairing goes to it.
+  'machines.invite.use': { args: z.tuple([z.string().trim().min(12).max(40)]) },
   // In the app: dial a computer's pairing link or code → { name, platform, version, fingerprint } once it answers.
   'machines.join.start': { args: z.tuple([z.string().trim().min(12).max(400)]) },
   // The pictures match: sign the computer in with your identity → the computer.
@@ -84,6 +92,8 @@ export const MACHINE_API = {
   'machines.upload.check': { args: z.tuple([z.array(z.string().min(1).max(4096)).min(1).max(64)]) },
   // Open in Finder and editors, for a computer (BLG-794). On the computer: the piece of a file (its whole path) at `off`, for your app to download → { b64, total, eof }; never a secret.
   'machines.download.piece': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(0)]) },
+  // On a device of yours: one command your agent on another device of yours asked for (BLG-1414, its run_on), run as you → { ok, exitCode, output, truncated, timedOut, cwd, ms, error }; never one touching secrets.
+  'machines.exec': { args: z.tuple([z.string().min(1).max(8000), z.object({ cwd: z.string().max(4096).optional(), timeoutSec: z.number().int().min(1).max(600).optional() }).strict().optional()]) },
   // In the app: download a file of computer `id` (its whole path there) into ~/Downloads/Beluga → where it's saved.
   'machines.download.fetch': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.

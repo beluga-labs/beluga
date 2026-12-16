@@ -30,11 +30,12 @@ test('Your Computers lists the demo’s Mac mini and build-box, with Run New Wor
   await expect(aws.getByText('codex login')).toBeVisible();
   await pane.screenshot({ path: path.join(SHOTS, 'blg-780-your-computers.png') });
 
-  // Add a Computer: over SSH or with a link or code.
+  // Add a Computer (BLG-1404): plain steps and the code box; Show a Code Here Instead; SSH behind •••.
   await pane.getByRole('button', { name: 'Add a Computer…' }).click();
-  await expect(pane.getByRole('radio', { name: 'Over SSH' })).toHaveAttribute('aria-checked', 'true');
-  await expect(pane.getByRole('radio', { name: 'Link or Code' })).toBeVisible();
-  await expect(pane.getByRole('textbox', { name: 'user@host' })).toBeVisible();
+  await expect(pane.getByText('Add your other Mac or PC', { exact: true })).toBeVisible();
+  await expect(pane.getByRole('textbox', { name: 'The code your other device shows' })).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'Show a Code Here Instead' })).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'More ways to add a computer' })).toBeVisible();
   await pane.screenshot({ path: path.join(SHOTS, 'blg-780-add-a-computer.png') });
 });
 

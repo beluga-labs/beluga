@@ -5,6 +5,7 @@ import type { NearbyView } from '@beluga/machines/nearby.js';
 import { FormSheet } from '../components/FormSheet.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { everyWhileShown } from '../lib/window-active.js';
+import { addingHere } from './adding-here.js';
 import { refreshMachines } from './use-machines.js';
 import c from './machines.module.css';
 
@@ -36,8 +37,10 @@ export function NearbyOffer() {
     () =>
       everyWhileShown(() => {
         if (busy.current) return;
+        // Add a Computer lists them itself while it's open (BLG-1404).
+        if (addingHere.active()) return setFound(undefined);
         void client.call('machines.nearby.list').then((list) => {
-          if (busy.current) return;
+          if (busy.current || addingHere.active()) return;
           const now = Date.now();
           const next = now < quietUntil.current ? undefined : (list as NearbyView[]).find((n) => (snoozed.current.get(n.id) ?? 0) < now);
           setFound((was) => (was?.id === next?.id ? was : next));

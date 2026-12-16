@@ -26,6 +26,7 @@ describe('the table of what your app may do on a computer', () => {
         'account.switch',
         'account.forget',
         'account.startNew',
+        'account.startToJoin',
         'companion.pair.start',
         'companion.pair.approve',
         'companion.pair.cancel',
@@ -61,6 +62,10 @@ describe('the table of what your app may do on a computer', () => {
         'machines.keepRunning.set',
         // The .env asks and Always for This Project are your app's own (BLG-800).
         'machines.forwards',
+        'machines.invite.cancel',
+        'machines.invite.start',
+        'machines.invite.status',
+        'machines.invite.use',
         'machines.share',
         'machines.unshare',
         'machines.env.decide',

@@ -9282,7 +9282,7 @@
  "Your comment": "你的评论",
  "Your computer": "你的电脑",
  "Your computers": "你的电脑",
- "Your computers need the Beluga daemon running.": "你的电脑需要 Beluga 守护进程在运行。",
+ "Your computers aren't running here yet. If Beluga on this computer says Signed out, sign in first (Settings › Account), then try again.": "你的电脑功能在这里还没有运行。如果这台电脑上的 Beluga 显示“已退出登录”，请先登录（设置 › 账户），然后再试一次。",
  "Your computers open in the Beluga app": "你的电脑会在 Beluga 应用中打开",
  "Your conversation with your agent": "你与你的智能体的对话",
  "Your conversations stay in the sidebar: open one to carry on.": "你的对话留在侧边栏中：打开一个即可继续。",

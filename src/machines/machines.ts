@@ -27,6 +27,7 @@ import { type MachineInfo, MachineSync } from './info.js';
 import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
 import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen, standbyOf } from './join.js';
+import { type InviteArrival, InviteHost, type InviteInfo, useInvite } from './invite.js';
 import { Nearby, type NearbyOptions, type NearbyView, newNearbyId, pictureChoices } from './nearby.js';
 import { identityPem, saveIdentity } from '../net/crypto.js';
 import { writeAlwaysOn } from './always-on-state.js';
@@ -210,6 +211,9 @@ export class Machines {
   /** Links open per device key, both ways (an app driving this computer, this app driving one): cut at once when it's forgotten. */
   private readonly links = new Map<string, Set<MessageSocket>>();
   private joining?: Joining;
+  private readonly invite: InviteHost;
+  /** The device that typed this app's invite code (BLG-1404), and how adding it goes. */
+  private arrival?: { readonly name: string; readonly platform: MachinePlatform; offer?: ComputerOffer; problem?: string };
   /** A pairing opened over SSH, while it waits for your Join (BLG-781). */
   private ssh?: SshPairing;
   /** The host of the pairing opened over SSH, kept on the computer once it's added. */
@@ -235,6 +239,15 @@ export class Machines {
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
     this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
     this.nearby = new Nearby({ ...(opts.log ? { log: opts.log } : {}), ...opts.nearby });
+    this.invite = new InviteHost({
+      node: opts.node,
+      ...(opts.relay ? { relay: opts.relay } : {}),
+      ...(opts.refuseDirect ? { refuseDirect: true } : {}),
+      ...(opts.ttlMs ? { ttlMs: opts.ttlMs } : {}),
+      onChange: () => this.changed(),
+      onArrival: (a) => this.arrived(a),
+      ...(opts.log ? { log: opts.log } : {}),
+    });
     this.pairing = new ComputerPairing({
       node: opts.node,
       identity: opts.identity,
@@ -291,6 +304,7 @@ export class Machines {
   async stop(): Promise<void> {
     this.stopped = true;
     this.nearby.stop();
+    void this.invite.cancel();
     for (const off of this.offs.splice(0)) off();
     this.opts.settings?.stop();
     clearTimeout(this.retry);
@@ -374,7 +388,7 @@ export class Machines {
    * dials it there first: BLG-1349).
    */
   wanted(): boolean {
-    return this.pairing.isOpen || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device) || this.appHere();
+    return this.pairing.isOpen || this.invite.info() !== undefined || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device) || this.appHere();
   }
 
   /** An app with a screen that holds your identity, not the demo. */
@@ -569,6 +583,61 @@ export class Machines {
   }
 
   /**
+   * In the app: show a code for the new device to type (BLG-1404), the other way round from typing its
+   * code here. When it is typed there, the new device's pairing is dialed as with its own code.
+   */
+  async inviteStart(): Promise<InviteInfo> {
+    if (!this.set.holdsIdentity) throw new Error('This computer belongs to another of your Beluga apps: add devices from there');
+    this.arrival = undefined;
+    return this.invite.start();
+  }
+
+  inviteStatus(): { open?: InviteInfo; arrived?: { name: string; platform: MachinePlatform; offer?: ComputerOffer; problem?: string } } {
+    const open = this.invite.info();
+    const a = this.arrival;
+    return { ...(open ? { open } : {}), ...(a ? { arrived: { name: a.name, platform: a.platform, ...(a.offer ? { offer: a.offer } : {}), ...(a.problem ? { problem: a.problem } : {}) } } : {}) };
+  }
+
+  async inviteCancel(): Promise<void> {
+    this.arrival = undefined;
+    await this.invite.cancel();
+  }
+
+  private arrived(a: InviteArrival): void {
+    const arrival: { name: string; platform: MachinePlatform; offer?: ComputerOffer; problem?: string } = { name: a.name, platform: a.platform };
+    this.arrival = arrival;
+    this.changed();
+    void this.joinStart(a.link).then(
+      (offer) => {
+        if (this.arrival === arrival) arrival.offer = offer;
+        this.changed();
+      },
+      (err: unknown) => {
+        if (this.arrival === arrival) arrival.problem = err instanceof Error ? err.message : String(err);
+        this.changed();
+      },
+    );
+  }
+
+  /** On the new device: type your app's code; this device's open pairing (I Already Use Beluga) goes to it. */
+  async inviteUse(typed: string): Promise<void> {
+    const open = this.pairing.info();
+    if (!open?.confirm) throw new Error('Click I Already Use Beluga first, then type the code.');
+    const node = this.opts.refuseDirect ? undefined : await this.opts.node();
+    await useInvite({
+      ...(node ? { node } : {}),
+      typed,
+      link: open.link,
+      name: this.opts.name(),
+      platform: this.platform,
+      keyPair: this.keys.link,
+      openRelay: this.opts.openRelay ?? nodeOpenRelay,
+      ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
+      ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
+    });
+  }
+
+  /**
    * In the app: dial a computer's pairing (its link or code) and resolve with what it says about
    * itself and the four pictures, once it answers. Then joinApprove or joinCancel.
    */
@@ -636,6 +705,7 @@ export class Machines {
     if (!j?.decide) throw new Error('No computer is waiting to be added');
     await j.offer;
     j.decide(true);
+    this.arrival = undefined;
     const record = await j.done;
     const host = this.sshHost;
     this.sshHost = undefined;
@@ -645,6 +715,7 @@ export class Machines {
   }
 
   async joinCancel(): Promise<void> {
+    this.arrival = undefined;
     const j = this.joining;
     if (j) {
       j.decide?.(false);

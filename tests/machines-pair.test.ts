@@ -216,6 +216,37 @@ describe('a new device nearby (BLG-1398)', () => {
   }, 90_000);
 });
 
+describe('a code your app shows, typed on the new device (BLG-1404)', () => {
+  it('hands over the new device’s pairing: the same pictures, Allow there and Join here', async () => {
+    const app = await install('MacBook');
+    const pc = await install('PC');
+    const invite = await app.machines.inviteStart();
+    await waitFor(() => app.machines.inviteStatus().open?.ready, 20_000);
+    await pc.machines.pairStart({ nearby: true });
+    await pc.machines.inviteUse(invite.code.toLowerCase());
+    // One device per code: it closes, and the app dials the new device's own pairing.
+    await waitFor(() => app.machines.inviteStatus().arrived?.offer, 20_000);
+    const { arrived, open } = app.machines.inviteStatus();
+    expect(open).toBeUndefined();
+    expect(arrived).toMatchObject({ name: 'PC', platform: 'linux' });
+    expect(pc.machines.pairStatus().open?.waiting?.fingerprint).toBe(arrived!.offer!.fingerprint);
+    const added = app.machines.joinApprove();
+    await waitFor(() => pc.machines.pairStatus().open?.asked, 10_000);
+    pc.machines.pairAllow();
+    expect((await added).name).toBe('PC');
+    expect(pc.machines.set.owner().peerId).toBe(app.identity.peerId);
+  }, 90_000);
+
+  it('a wrong code is refused, and typing needs I Already Use Beluga open', async () => {
+    const app = await install('MacBook');
+    const pc = await install('PC');
+    await expect(pc.machines.inviteUse('K7QM-4XPA-R2TD')).rejects.toThrow(/I Already Use Beluga/);
+    await app.machines.inviteStart();
+    await pc.machines.pairStart({ nearby: true });
+    await expect(pc.machines.inviteUse('not a code')).rejects.toThrow(/12 letters/);
+  }, 90_000);
+});
+
 describe('forgetting a device anywhere', () => {
   it('a phone forgotten on one computer is cut off on the app and the other computer', async () => {
     const app = await install('MacBook');
