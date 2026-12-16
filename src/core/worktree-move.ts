@@ -3,6 +3,7 @@ import type { AgentRef } from '../protocol.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
 import type { Workspace } from '../workspaces/types.js';
 import { MoveTransfers } from './move-transfer.js';
+import { ScratchFiles, type ScratchFile, applyWip, landScratch, packScratch, packWip } from './worktree-carry.js';
 import { type PlanBranches } from './plans/move.js';
 import { dropBranches, sendBranches, takeBranches } from './plans/move-git.js';
 import { liveFrom } from './plans/progress.js';
@@ -29,20 +30,29 @@ export interface WorktreeCheck {
 }
 
 export interface WorktreePackage {
-  readonly version: 1;
+  /** 2: it carries changes not committed or scratch files (an older Beluga there refuses it rather than drop them). */
+  readonly version: 1 | 2;
   readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string };
   readonly history: readonly LogItem[];
   readonly git: PlanBranches;
   readonly project: { readonly name: string; readonly origin?: string };
+  /** Its changes not committed: a binary patch on its branch, base64 (BLG-1413). */
+  readonly wip?: string;
+  /** Its .beluga/scratch files, newest first; `scratchLeft` stayed in its archive (too many or too big). */
+  readonly scratch?: readonly ScratchFile[];
+  readonly scratchLeft?: number;
 }
 
 const Package = z
   .object({
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2)]),
     ws: z.object({ name: z.string().min(1).max(200), branch: z.string().regex(/^[\w./-]+$/).max(250), agent: z.unknown().optional(), model: z.string().max(100).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(z.string().regex(/^[\w./-]+$/)).max(1), via: z.literal('origin') }), z.object({ branches: z.array(z.string().regex(/^[\w./-]+$/)).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),
+    wip: z.string().optional(),
+    scratch: ScratchFiles.optional(),
+    scratchLeft: z.number().int().min(0).optional(),
   })
   .passthrough();
 
@@ -76,22 +86,30 @@ export class WorktreeMover {
     return { name: ws.name, branch: ws.branch!, dirty: dirty.slice(0, DIRTY_SHOWN).concat(dirty.length > DIRTY_SHOWN ? [`${dirty.length - DIRTY_SHOWN} more`] : []), busy: this.busy(id), project: await this.project(ws) };
   }
 
-  /** Packed to go: its branch sent where the other side can fetch it, its conversation. Changes not committed are committed only with `commit`. */
+  /**
+   * Packed to go: its branch sent where the other side can fetch it, its conversation, its scratch
+   * folder. Changes not committed go along as they are (BLG-1413), or are committed first with `commit`.
+   */
   async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string }): Promise<{ readonly token: string; readonly chunks: number }> {
     const ws = this.need(id);
     if (this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     const c = await this.check(id);
-    if (c.dirty.length && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
-    if (c.dirty.length) await commitAll(ws.path, `Work in progress, before continuing on ${opts.to}`, { orAsBeluga: true });
+    if (c.dirty.length && opts.commit) await commitAll(ws.path, `Work in progress, before continuing on ${opts.to}`, { orAsBeluga: true });
+    const wip = c.dirty.length && !opts.commit ? await packWip(ws.path) : undefined;
+    const scratch = packScratch(ws.path);
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === id))?.root ?? ws.projectRoot;
     const git = await sendBranches(root, [ws.branch!]);
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
+    const carries = Boolean(wip || scratch.files.length);
     const pkg: WorktreePackage = {
-      version: 1,
+      version: carries ? 2 : 1,
       ws: { name: ws.name, branch: ws.branch!, ...(ws.agent ? { agent: ws.agent } : {}), ...(ws.model ? { model: ws.model } : {}) },
       history: this.history(id),
       git,
       project: c.project,
+      ...(wip ? { wip } : {}),
+      ...(scratch.files.length ? { scratch: scratch.files } : {}),
+      ...(scratch.left ? { scratchLeft: scratch.left } : {}),
     };
     return this.transfers.send(pkg, 'This worktree');
   }
@@ -113,11 +131,20 @@ export class WorktreeMover {
     const made = await takeBranches(project.root, pkg.git);
     try {
       const ws = await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) });
+      try {
+        if (pkg.wip) await applyWip(ws.path, pkg.wip);
+        if (pkg.scratch?.length) landScratch(ws.path, pkg.scratch);
+      } catch (err) {
+        await this.deps.controller.archive(ws.id, true, { quiet: true }).catch(() => undefined);
+        throw err;
+      }
+      const carried = [pkg.wip ? 'its changes not committed' : '', pkg.scratch?.length ? 'its scratch folder' : ''].filter(Boolean).join(' and ');
+      const left = pkg.scratchLeft ? ` ${pkg.scratchLeft} scratch file${pkg.scratchLeft === 1 ? '' : 's'} too big to bring stay in its archive on ${from}.` : '';
       const channel = `${WS}${ws.id}`;
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [
         ...pkg.history.map((l) => ({ ...l, channel }) as LogItem),
-        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} on ${pkg.ws.branch}. Its agent here starts fresh: your next message takes this conversation along.`, ts: at, level: 'info' } as LogItem,
+        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} on ${pkg.ws.branch}${carried ? `, with ${carried}` : ''}. Its agent here starts fresh: your next message takes this conversation along.${left}`, ts: at, level: 'info' } as LogItem,
       ]);
       await this.deps.controller.refresh();
       return ws.id;
