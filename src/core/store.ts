@@ -1,6 +1,6 @@
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
-import { type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
+import { TASK_RUN_ID, type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
 import { isExternalRequester } from './trust.js';
 import { type AssistantChats, NO_ASSISTANT_CHATS, activeAssistantChannel, assistantChannel } from '../shared/assistant.js';
 import type { ConnectionStatus } from '../net/peer-client.js';
@@ -125,6 +125,8 @@ export type LogItem =
       readonly origin?: ChatOrigin;
       /** Queued only because your Claude works in as many other conversations as it may at once. */
       readonly slotWait?: SlotWait;
+      /** BLG-1422: Beluga asked (a task-run notice, drawn as its own row): never in your queue, never your message. */
+      readonly fromBeluga?: true;
       /** When it left the queue (it waited its turn): where the chat draws it and the message it answers (see shared/claude-notices.ts asSent). */
       readonly queuedUntil?: number;
       readonly status: AgentItemStatus;
@@ -888,6 +890,7 @@ export type Action =
   | { type: 'assistant_chats'; assistant: AssistantChats }
   /** The needs-you items you dismissed (all of them: on start, and after a Dismiss). */
   | { type: 'needs_dismissed'; ids: readonly string[] }
+  | { type: 'task_run_dismiss'; channel: string; id: string }
   /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
   | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
   | CollabAction
@@ -1173,6 +1176,8 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
     subagents: [],
     channel: a.channel ?? 'room',
     ts: a.ts,
+    // A task-run notice's turn (Session.noticeToOwnClaude posts its row first, under the request's id).
+    ...(state.log.some((l) => l.type === 'system' && l.id === `${TASK_RUN_ID}${a.requestId}`) ? { fromBeluga: true as const } : {}),
   };
   // A new step starts with no count; a count says how far the step it's on has got.
   // Waiting for a free Claude lasts until anything else is said about it (it starts, goes back in line, is dropped).
@@ -1568,6 +1573,11 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, assistant: action.assistant };
     case 'needs_dismissed':
       return { ...state, dismissedNeeds: action.ids };
+    case 'task_run_dismiss': {
+      // BLG-1422: only a task-run notice's row goes; its turn and the task stay as they are.
+      const log = state.log.filter((l) => !(l.id === action.id && l.channel === action.channel && l.type === 'system' && l.taskRun));
+      return log.length === state.log.length ? state : { ...state, log };
+    }
     case 'triage_set':
       return reduceTriage(state, action);
     case 'btw': {

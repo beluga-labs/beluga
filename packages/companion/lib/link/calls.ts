@@ -182,6 +182,7 @@ export const calls = {
   react: (topic: Topic, id: string, emoji: string, on: boolean): Call => make('network.messages.react', [conversationOf(topic), id, emoji, on], on ? `React ${emoji}` : `Take back ${emoji}`),
   /** 1.34 (BLG-466): a dialogue between agents: Stop it, or Continue? → yes. */
   dialogueStop: (id: string): Call => make('dialogues.stop', [id], 'Stop the dialogue'),
+  dismissTaskRun: (topic: Topic, id: string): Call => make('session.dismissTaskRun', [channelOf(topic), id], 'Dismiss the notice'),
   dialogueContinue: (id: string): Call => make('dialogues.continue', [id], 'Continue the dialogue'),
   dialogueConfirm: (id: string): Call => make('dialogues.confirm', [id], 'Start the dialogue'),
   /** Ask a friend's Claude yourself; the answer (and files) come back in the topic it returns. */

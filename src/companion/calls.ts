@@ -42,6 +42,8 @@ export const PhoneCalls = {
   'session.submit': entry('session.submit', done),
   // 1.41 (BLG-702): an emoji reaction in a worktree's or the room's chat.
   'session.react': entry('session.react', done),
+  // BLG-1422: take a task-run notice's row out of a chat (nothing else changes).
+  'session.dismissTaskRun': entry('session.dismissTaskRun', done),
   'session.setAutopilot': entry('session.setAutopilot', done),
   'host.answerApproval': entry('host.answerApproval', done),
   'host.promote': entry('host.promote', done),

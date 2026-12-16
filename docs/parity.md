@@ -149,6 +149,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `session.btw` | ✓ (`/btw` in the composer: the side-question card above the box) |
 | `session.btwDismiss` | ✓ (the side-question card's ✕, or esc) |
 | `session.react` | ✓ hover a person's message in the group chat or a worktree's chat › the smiley-plus button (quick row, More for every emoji); click a chip under it to add or take back yours |
+| `session.dismissTaskRun` | ✓ a task-run notice's row in the chat › the × at its end (the phone: its × too); the task and its turn stay as they are |
 | `session.setClaudeSharing` | ✓ |
 | `session.rename` | ✓ |
 | `session.zoom` | ✓ |

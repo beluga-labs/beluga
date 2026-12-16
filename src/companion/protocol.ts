@@ -560,6 +560,22 @@ export const TurnView = z.object({
       canContinue: z.boolean(),
     })
     .optional(),
+  /**
+   * 1.x (BLG-1422): a task this chat started ended its run or asks something: Beluga's row, never
+   * your message. The task (its key, and title when the board has it), what happened, its tone,
+   * what its agent said (the row shows the first line, a tap shows the rest) and its worktree's
+   * conversation. Dismiss: session.dismissTaskRun with the conversation's channel and this turn's id.
+   */
+  taskRun: z
+    .object({
+      key: z.string().max(80),
+      title: z.string().max(200).optional(),
+      what: z.string().max(80),
+      tone: z.enum(['ok', 'warn', 'error', 'muted']),
+      said: z.string().max(2000).optional(),
+      open: Topic.optional(),
+    })
+    .optional(),
 });
 export type TurnView = z.infer<typeof TurnView>;
 
