@@ -55,6 +55,42 @@ function demoPeer(now: number): MachineView {
     kind: 'macbook',
   };
 }
+/**
+ * The demo's Windows PC in the one-you scene (BLG-1426): your other developer computer, a peer like
+ * the MacBook Air, so the walkthrough shows a Mac and a Windows PC side by side.
+ */
+export const DEMO_PC = 'de30a1c0ffee0004';
+function demoPc(now: number): MachineView {
+  return {
+    id: DEMO_PC,
+    name: 'Kayra’s PC',
+    platform: 'windows',
+    version: '0.6.2',
+    pairedAt: now - 24 * HOUR,
+    lastSeen: now - 2_000,
+    status: 'online',
+    skew: 'same',
+    rttMs: Math.round(wave(now, 4, 9, 70_000, 2)),
+    peer: true,
+    kind: 'windows',
+    info: {
+      at: now - 2_000,
+      version: '0.6.2',
+      ipc: 1,
+      kind: 'windows',
+      cpus: 24,
+      loadPerCore: wave(now, 0.12, 0.3, 100_000, 1.5),
+      memory: { freeGB: wave(now, 30, 38, 240_000), totalGB: 64 },
+      disk: { freeGB: 702.4, totalGB: 2000 },
+      agentsRunning: 0,
+      runtimes: [{ id: 'claude', state: 'ready', usage: usage(now, 18, 41) }],
+      gh: 'signed_in',
+      mcp: [{ name: 'github', from: 'user' }],
+      projects: [{ name: 'bob-api', origin: 'git@github.com:kayraucklnc/bob-api.git' }],
+      work: [],
+    },
+  };
+}
 export const isDemoMachine = (id: string): boolean => DEMO_IDS.has(id);
 
 export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.now(), scene?: OneYouScene): MachineView[] {
@@ -127,7 +163,8 @@ export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.no
           { id: 'claude', state: 'ready', usage: usage(now, 63, 72) },
           { id: 'codex', state: 'signed_out' },
         ],
-        gh: 'signed_in',
+        // No gh there yet: its row offers Set Up (BLG-1408).
+        gh: 'missing',
         mcp: [{ name: 'github', from: 'user' }],
         projects: [{ name: 'bob-api', origin: origin('bob-api') }],
         work,
@@ -136,5 +173,5 @@ export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.no
   ];
   if (!scene) return all;
   // The build-box went offline: what you send it waits here (machines/outbox.ts).
-  return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now)];
+  return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now), demoPc(now)];
 }

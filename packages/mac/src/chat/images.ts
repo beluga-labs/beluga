@@ -160,17 +160,36 @@ function load(api: Api, image: Loadable, size: ImageSize, key: string, at?: Loca
   return e;
 }
 
+/**
+ * A picture a chat on another computer names by its path there is read from this Mac
+ * (machines/copies.ts): in a message, from a small preview that computer makes (BLG-1424), so the
+ * whole file does not move; in the lightbox, from a copy of the whole file (BLG-1417). Both are kept
+ * here, so they show at once the next time and when the computer is offline. One that can't be
+ * made here (an older computer, a format it can't shrink) is read there as before.
+ */
+async function here<T extends Loadable>(api: Api, image: T, size: ImageSize): Promise<{ api: Api; image: T }> {
+  if (!image.local) return { api, image };
+  const { machineOfApi } = await import('../machines/pane-clients.js');
+  const on = machineOfApi(api);
+  if (!on) return { api, image };
+  try {
+    const kept = size === 'thumb' ? await on.home.call('machines.download.preview', on.id, image.local) : await on.home.call('machines.download.copy', on.id, image.local);
+    return { api: on.home.api, image: { ...image, local: kept.path } };
+  } catch {
+    return { api, image };
+  }
+}
+
 /** The image as a URL this window can show (fetched on first use, then kept a while): `thumb` for a message, `full` for the lightbox. */
 export function loadImage(api: Api, image: Loadable, size: ImageSize = 'full'): Promise<string> {
-  return keyOf(api, image).then(({ key, at }) => load(api, image, size, key, at).url);
+  return here(api, image, size).then(({ api: from, image: what }) => keyOf(from, what).then(({ key, at }) => load(from, what, size, key, at).url));
 }
 
 /** The image, kept until `release` (while it's on screen). */
 export function holdImage(api: Api, image: Loadable, size: ImageSize): { url: Promise<string>; release: () => void } {
   let held: Entry | undefined;
   let released = false;
-  const url = keyOf(api, image).then(({ key, at }) => {
-    const e = load(api, image, size, key, at);
+  const url = here(api, image, size).then(({ api: from, image: what }) => keyOf(from, what).then(({ key, at }) => load(from, what, size, key, at))).then((e) => {
     if (!released) {
       e.users++;
       held = e;
