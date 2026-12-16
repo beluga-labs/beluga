@@ -16,7 +16,9 @@ vi.mock('../packages/mac/src/machines/use-machines.js', () => ({ currentMachines
 vi.mock('../packages/mac/src/chat/RunsOn.js', () => ({ runsOnFor: () => undefined }));
 vi.mock('../packages/mac/src/chat/my-agent.js', () => ({ runtimeIn: () => 'claude' }));
 
-const { startThere } = await import('../packages/mac/src/machines/start-there.js');
+// Its React-side imports stay out of the core's typecheck (CSS modules): typed here by what's used.
+type StartThere = (d: { home: never; windowUi: never; go: (v: unknown) => void }, m: MachineView, p: undefined, what: { kind: 'worktree'; text: string; opts: object }, how: { runtime: string }) => Promise<boolean>;
+const { startThere } = (await import('../packages/mac/src/machines/start-there.js' as string)) as { startThere: StartThere };
 const { hideStart, queueOnStart, resetStarts, startsNow } = await import('../packages/mac/src/machines/starts.js');
 
 const box = { id: 'm1', name: 'build-box', platform: 'linux', status: 'online', skew: 'same', info: { at: Date.now(), runtimes: [{ id: 'claude', state: 'ready' }] } } as unknown as MachineView;
