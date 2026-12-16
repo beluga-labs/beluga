@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { resetWords } from '../../../../src/shared/run-failure';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2 } from 'lucide-react-native';
+import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
 import { AgentList, Breathe, LivePanel, StepList, StepsFold, ToolBadge, TypingDots } from '../../components/Live';
 import { ThreadsSheet, threadsSummary } from '../../components/ThreadsSheet';
 import { SchedulesSheet } from '../../components/ChatSchedules';
@@ -16,7 +16,7 @@ import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Composer, QueueTray } from '../../components/Composer';
-import { AgentChips, Prose, StepTicker } from '../../components/Conv';
+import { AgentChips, Prose, StepTicker, convHref } from '../../components/Conv';
 import { answer, NeedButtons, NeedFace } from '../../components/Needs';
 import { Options } from '../../components/Options';
 import { QuickReactions, ReactionChips } from '../../components/Reactions';
@@ -258,6 +258,8 @@ function Conversation() {
               <Animated.View key={t.id} entering={i > turns.length - 3 ? FadeIn.duration(180) : undefined}>
                 {t.dialogue ? (
                   <DialogueTurn d={t.dialogue} />
+                ) : t.taskRun ? (
+                  <TaskRunTurn id={t.id} r={t.taskRun} topic={topic} />
                 ) : t.who === 'you' ? (
                   <YourTurn t={t} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} onLongPress={t.steer?.waiting === 'next_step' ? () => setUnread(t) : t.edit && canEdit ? () => setEditing(t) : reactPress(t)} />
                 ) : t.who === 'friend' && reactPress(t) ? (
@@ -492,6 +494,52 @@ function PendingTurn({ s }: { s: Pending }) {
 }
 
 /** 1.34 (BLG-466): where a dialogue between agents begins: what it's about, how far it is, and Stop / Continue. */
+const TASK_RUN_TONE: Readonly<Record<NonNullable<TurnView['taskRun']>['tone'], Tone>> = { ok: 'mint', warn: 'butter', error: 'rose', muted: 'plain' };
+const TASK_RUN_ICON = { ok: CircleCheck, warn: Clock, error: CircleX, muted: Square } as const;
+
+/**
+ * A task this chat started ended its run or asks something (BLG-1422): Beluga's compact row, as on
+ * the Mac, never your message. The task, what happened and the first line of what its agent said
+ * (tap for the rest). Its worktree opens from the row; the × only takes the row out of the chat.
+ */
+function TaskRunTurn({ id, r, topic }: { id: string; r: NonNullable<TurnView['taskRun']>; topic: Topic }) {
+  const [open, setOpen] = useState(false);
+  const said = r.said?.trim() ?? '';
+  const first = said.split('\n').find((l) => l.trim())?.trim() ?? '';
+  const more = said.length > first.length;
+  const dismiss = (): void => void store.call(calls.dismissTaskRun(topic, id)).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingHorizontal: 4 }} accessibilityLabel={`Beluga: ${r.key} ${r.what}`}>
+      <IconBadge Icon={TASK_RUN_ICON[r.tone]} tone={TASK_RUN_TONE[r.tone]} size={24} />
+      <Press haptics={false} scaleTo={1} onPress={more ? () => setOpen((v) => !v) : r.open ? () => router.push(convHref(r.open!) as never) : undefined} style={{ flex: 1, gap: 2 }}>
+        <T v="callout" c={color.text2}>
+          <T v="callout" c={color.text} style={{ fontWeight: '600' }}>
+            {r.key}
+          </T>
+          {r.title ? ` ${r.title}` : ''} {r.what}
+        </T>
+        {first ? (
+          <T v="caption" c={color.text2} numberOfLines={open ? undefined : 1}>
+            {open ? said : first}
+          </T>
+        ) : null}
+        <T v="caption">{more ? (open ? 'Less · ' : 'More · ') : ''}A task this chat started · sent by Beluga</T>
+        {r.open && more ? (
+          <Press onPress={() => router.push(convHref(r.open!) as never)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingTop: 4 }}>
+            <T v="caption" c={color.text2} style={{ fontWeight: '600' }}>
+              Open Worktree
+            </T>
+            <ChevronRight color={color.text3} size={14} />
+          </Press>
+        ) : null}
+      </Press>
+      <Press onPress={dismiss} accessibilityLabel={`Dismiss this notice about ${r.key}`} hitSlop={10} style={{ padding: 4 }}>
+        <X color={color.text3} size={16} />
+      </Press>
+    </View>
+  );
+}
+
 function DialogueTurn({ d }: { d: NonNullable<TurnView['dialogue']> }) {
   const act = (call: ReturnType<typeof calls.dialogueStop>): void => void store.call(call).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
   return (
