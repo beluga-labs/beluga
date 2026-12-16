@@ -51,6 +51,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'session.setPrefs': 'gated',
   // What this computer's tests and builds get, for Settings' line: no meaning without a screen.
   'session.heavyWork': 'ui_only',
+  // Run now on a waiting test or build: the person at the screen decides that, not another agent.
+  'session.heavyRunNow': 'ui_only',
   'session.setPlanMode': 'covered',
   'session.setAutopilot': { refused: AUTOPILOT },
   'session.setBuildWith': { refused: 'Who builds what a chat plans is the person’s pick in its mode menu; plan_set_role_agent changes a plan’s builder.' },
