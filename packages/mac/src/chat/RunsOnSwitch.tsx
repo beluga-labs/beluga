@@ -54,7 +54,7 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
   const moving = c.pending?.phase === 'moving' || c.pending?.phase === 'waiting';
   const rows = [
     { value: '', label: c.fromName, line: 'Where it runs now', machine: here, here: !here },
-    ...c.targets.map((t) => ({ value: t.machine?.id ?? SWITCH_HERE, label: t.place.name, line: 'Continues there with your next message: branch, changes and conversation', machine: t.machine, here: !t.machine })),
+    ...c.targets.map((t) => ({ value: t.machine?.id ?? SWITCH_HERE, label: t.place.name, line: 'Moves there with your next message: branch, changes and conversation', machine: t.machine, here: !t.machine })),
   ];
   const checked = (value: string): boolean => (pickedTo ?? '') === value;
   const nativeRows = (): NativeRow[] =>
@@ -75,7 +75,8 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
       <Dropdown.Root modal={false}>
         <Dropdown.Trigger asChild disabled={moving} {...nativeDropdown(nativeRows)}>
           <button type="button" className={cx(s.chip, r.chip, words.warn && r.held)} aria-label={`${words.lead} ${words.name}${words.tail ? ` ${words.tail}` : ''}`} title={words.warn ? words.tail : undefined} data-runs-on={pickedTo ?? 'now'} data-runs-on-phase={c.pending?.phase ?? 'none'}>
-            <span className={r.words} data-runs-on-words>{words.lead}</span>
+            {/* In the box only another place is worth words (BLG-1421): a move or a failed one says so; where it runs is its mark and name. */}
+            {words.lead === 'Runs on' ? null : <span className={r.words} data-runs-on-words>{words.lead}</span>}
             {words.warn ? null : mark}
             <span className={s.chipLabel}>{words.name}</span>
             {words.tail ? <span className={cx(r.tail, words.warn && r.why)}>{words.tail}</span> : null}
