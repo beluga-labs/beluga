@@ -31,7 +31,7 @@ export interface ScratchFile {
 /** The repo's exclude file (a worktree shares its main checkout's), or undefined outside git. */
 async function excludeFile(dir: string): Promise<string | undefined> {
   try {
-    const { stdout } = await run('git', ['rev-parse', '--git-common-dir'], { cwd: dir, timeout: 5000 });
+    const { stdout } = await run('git', ['rev-parse', '--git-common-dir'], { cwd: dir, timeout: 5000, windowsHide: true });
     return path.join(path.resolve(dir, stdout.trim()), 'info', 'exclude');
   } catch {
     return undefined;

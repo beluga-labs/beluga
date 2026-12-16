@@ -11,6 +11,7 @@ import { git } from '../../workspaces/git.js';
 import { isDenied } from '../shares.js';
 import { CarryNote, type CarryPicks, FORK_NOTE, type ForkNote, NO_PICKS, plainLine } from '../../shared/fork-carry.js';
 import { packCarry, placeCarry } from './carry.js';
+import { tarCommand } from '../../shared/tar.js';
 
 /**
  * Forking a friend's worktree to your own Mac (BLG-312): a worktree of yours that starts where
@@ -66,7 +67,7 @@ export const ForkHistory = z.array(z.object({ from: z.string().max(120), text: z
 export type ForkHistory = z.infer<typeof ForkHistory>;
 
 const run = (cmd: string, args: readonly string[], cwd: string): Promise<void> =>
-  new Promise((resolve, reject) => execFile(cmd, [...args], { cwd, timeout: PACK_MS, maxBuffer: 8 * 1024 * 1024 }, (err, _out, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve())));
+  new Promise((resolve, reject) => execFile(cmd, [...args], { windowsHide: true, cwd, timeout: PACK_MS, maxBuffer: 8 * 1024 * 1024 }, (err, _out, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve())));
 
 /** How many bytes the files under `dir` take (no links followed). */
 async function sizeOf(dir: string): Promise<number> {
@@ -202,7 +203,7 @@ export async function packFork(input: PackInput): Promise<{ file: string; size: 
   await fs.writeFile(path.join(stage, 'history.json'), JSON.stringify(input.history));
   await fs.writeFile(path.join(stage, 'meta.json'), JSON.stringify(meta));
   const file = path.join(out, 'fork.tgz');
-  await run('tar', ['-czf', file, '-C', stage, '.'], out);
+  await run(tarCommand(), ['-czf', file, '-C', stage, '.'], out);
   await fs.rm(stage, { recursive: true, force: true });
   const size = (await fs.stat(file)).size;
   if (size > MAX_DOWNLOAD_BYTES) throw new Error('the worktree is too large to send this way');
@@ -228,7 +229,7 @@ export async function unpackFork(bytes: Buffer, tmp: string): Promise<Unpacked> 
   const file = path.join(tmp, 'fork.tgz');
   await fs.writeFile(file, bytes, { mode: 0o600 });
   // tar keeps every name inside `dir` (no absolute paths, no ".."); links in it are never followed below.
-  await run('tar', ['-xzf', file, '-C', dir], tmp);
+  await run(tarCommand(), ['-xzf', file, '-C', dir], tmp);
   const meta = ForkMeta.parse(JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8')));
   const history = ForkHistory.parse(JSON.parse(await fs.readFile(path.join(dir, 'history.json'), 'utf8').catch(() => '[]')));
   return { dir, meta, history };

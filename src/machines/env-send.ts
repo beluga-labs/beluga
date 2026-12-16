@@ -148,7 +148,7 @@ export function sameRepoKey(url: string): string {
 /** A project's origin URL (none: no git, or no origin). */
 export function originOf(root: string): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const child = execFile('git', ['config', '--get', 'remote.origin.url'], { cwd: root, timeout: 5_000, encoding: 'utf8' }, (err, out) => resolve(err ? undefined : out.trim() || undefined));
+    const child = execFile('git', ['config', '--get', 'remote.origin.url'], { windowsHide: true, cwd: root, timeout: 5_000, encoding: 'utf8' }, (err, out) => resolve(err ? undefined : out.trim() || undefined));
     child.stdin?.end();
   });
 }

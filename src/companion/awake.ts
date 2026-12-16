@@ -39,7 +39,7 @@ export function awakeFor(mode: KeepAwake, here: { readonly phones: boolean; read
   return { mode, wanted: here.phones };
 }
 
-const defaultSpawn: Spawn = (cmd, args) => spawn(cmd, [...args], { stdio: 'ignore' });
+const defaultSpawn: Spawn = (cmd, args) => spawn(cmd, [...args], { windowsHide: true, stdio: 'ignore' });
 
 export class Awake {
   private child?: Pick<ChildProcess, 'kill' | 'once'>;

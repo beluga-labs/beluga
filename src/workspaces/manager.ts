@@ -19,9 +19,9 @@ import { migrateMainConversations, repairChatTitles } from './main-migration.js'
 import { within } from './bounded-run.js';
 import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
-import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, sweepPartialArchives } from './archive.js';
+import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, samePath, sweepArchivedLeftovers, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
-import { deleteFolderInBackground, removeWorktreeKeepingBranch, sweepSetAside } from './others.js';
+import { deleteFolderInBackground, removeWorktreeKeepingBranch, sweepSetAside, trackLeftovers } from './others.js';
 import { moveToTrash } from './trash.js';
 import { dropFolderSessions, dropSession, pathVariants, sessionFoldersUnder } from '../agent/runtime/claude/claude-sessions.js';
 import { dropCodexSessions } from '../agent/runtime/codex/codex-sessions.js';
@@ -519,6 +519,10 @@ export class WorkspaceManager {
         if (!this.archivesSwept) {
           this.archivesSwept = true;
           void sweepSetAside([this.store.archivesDir]).then(() => sweepPartialArchives(this.store.archivesDir));
+          // Folders an archive or delete couldn't remove yet (held on Windows): tried again now, and until they go.
+          void trackLeftovers(path.join(this.store.home, 'leftover-folders.json'))
+            .then(() => sweepArchivedLeftovers(this.store.archivesDir, (dir) => this.records.some((r) => !r.archived && samePath(r.path, dir))))
+            .catch((err: unknown) => console.warn('[workspaces] cleaning up leftover folders failed:', err));
         }
         if (!this.sessionsSwept) {
           this.sessionsSwept = true;
@@ -1797,7 +1801,7 @@ export class WorkspaceManager {
   /** Make the Dev Drive: Windows asks for an administrator’s approval once; declined, nothing is changed. */
   async makeDevDrive(projectId: string): Promise<DevDriveMade> {
     const plan = await this.devDrivePlan(projectId);
-    if (plan.kind === 'use') return { ok: true, drive: plan.drive };
+    if (plan.kind === 'use' || plan.kind === 'on') return { ok: true, drive: plan.drive };
     return plan.kind === 'cant' ? { ok: false, why: plan.why } : this.devDrive.make(plan);
   }
 
@@ -1806,6 +1810,7 @@ export class WorkspaceManager {
     const project = this.projects.find((p) => p.id === projectId);
     if (!project?.root) throw new WorkspaceError('Project not found');
     const plan = await this.devDrivePlan(projectId);
+    if (plan.kind === 'on') throw new WorkspaceError(`${project.name} is on the Dev Drive ${plan.drive.slice(0, 2)} already.`);
     if (plan.kind !== 'use') throw new WorkspaceError(plan.kind === 'cant' ? plan.why : 'Make the Dev Drive first.');
     return this.devDrive.move(project.root, plan.drive);
   }

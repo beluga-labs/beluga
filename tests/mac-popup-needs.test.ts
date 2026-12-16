@@ -9,7 +9,7 @@ import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { combine } from '../src/core/notify.js';
-import { isNeed, isNeedId, isPreviewId, popupNeeds, popupRequests, previewItems } from '../packages/mac/src/gateway/popup-model.js';
+import { isNeed, isNeedId, isPreviewId, popupNeeds, popupRequests, previewItems, unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
 import { planAskOf } from '../packages/mac/src/plans/plan-ask-model.js';
 
 /** BLG-9: the request pop-up also says when your own Claude, or a plan, needs you. */
@@ -84,6 +84,23 @@ describe('what your Claude needs, on the pop-up', () => {
     expect(popupNeeds({ ...st, prefs: { ...st.prefs, notify: { ...st.prefs.notify, needsYou: false } } }, { quiet: false })).toEqual([]);
     expect(popupNeeds(st, { quiet: false, showing: (c) => c === 'ws:w9' })).toEqual([]);
     expect(popupNeeds(st, { quiet: false, showing: (c) => c === 'ws:other' })).toHaveLength(1);
+  });
+
+  it('a need you saw in its chat stays off the card when the window stops being in front (B2-64)', () => {
+    const t = setup();
+    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'p-me', channel: 'ws:w9', question: question('Go?'), picked: {} } });
+    const seen = new Set<string>();
+    const away = { quiet: false, showing: () => false };
+    const inItsChat = { quiet: false, showing: (c: string | undefined) => c === 'ws:w9' };
+    expect(unseenNeeds(t.store.getState(), away, seen)).toHaveLength(1);
+    // You open the chat: the card goes. The focus then moving away and back never brings it again.
+    for (const opts of [inItsChat, away, inItsChat, away]) expect(unseenNeeds(t.store.getState(), opts, seen)).toEqual([]);
+    // Something new in the same chat while you're away still gets its card; answered ones are forgotten.
+    t.store.dispatch({ type: 'question_add', question: { qid: 'q2', requestId: 'r2', owner: 'p-me', channel: 'ws:w9', question: question('And this?'), picked: {} } });
+    expect(unseenNeeds(t.store.getState(), away, seen).map((n) => n.approval)).toEqual(['need:q:q2']);
+    t.store.dispatch({ type: 'question_remove', qid: 'q1' });
+    unseenNeeds(t.store.getState(), away, seen);
+    expect(seen.size).toBe(0);
   });
 
   it('a decision of yours in a plan reads as your call; a milestone waiting for you opens the plan', async () => {

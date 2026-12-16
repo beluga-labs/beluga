@@ -24,7 +24,7 @@ const listedFiles = (out: string): string[] => out.split('\0').filter((f) => f &
 /** Untracked files git lists in a checkout (none when it isn't one, or git can't say), without holding up the daemon. */
 function untrackedAsync(root: string, args: readonly string[]): Promise<string[]> {
   return new Promise((resolve) => {
-    const child = execFile('git', lsArgs(args), { ...LS_OPTS, cwd: root }, (err, out) => resolve(err ? [] : listedFiles(out)));
+    const child = execFile('git', lsArgs(args), { windowsHide: true, ...LS_OPTS, cwd: root }, (err, out) => resolve(err ? [] : listedFiles(out)));
     child.stdin?.end();
   });
 }

@@ -181,7 +181,7 @@ export function syncProbes(cwd: string, target: { branch: string; upstream: stri
     conflicted: (absPath) => {
       try {
         // -z: a name git would quote (non-ASCII, core.quotepath) comes as it is.
-        const out = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', '-z', '--diff-filter=U'], { cwd, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const out = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', '-z', '--diff-filter=U'], { windowsHide: true, cwd, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
         return out
           .split('\0')
           .filter(Boolean)

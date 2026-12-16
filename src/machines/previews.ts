@@ -39,7 +39,7 @@ export type Preview =
 export type Shrinker = (src: string, dest: string, px: number) => Promise<void>;
 
 const run = (cmd: string, args: readonly string[]): Promise<string> =>
-  new Promise((resolve, reject) => execFile(cmd, args, { timeout: 20_000 }, (err, out) => (err ? reject(err) : resolve(String(out)))));
+  new Promise((resolve, reject) => execFile(cmd, args, { timeout: 20_000, windowsHide: true }, (err, out) => (err ? reject(err) : resolve(String(out)))));
 
 /** The Mac's own sips: never made bigger than it is. */
 const sipsShrinker: Shrinker = async (src, dest, px) => {
