@@ -77,6 +77,20 @@ export const EFFORT_INFO: Record<Effort, { label: string; detail: string }> = kn
   max: { label: 'Max', detail: 'As much thinking as it can; slowest' },
 }, (v) => ({ label: v, detail: '' }));
 
+/** The chip's model words: "Default" (the agent's own choice) is dropped, alone or after the agent's name. */
+export const modelWords = (label: string): string => (label === 'Default' ? '' : label.replace(/ · Default$/, ''));
+
+/** How hard it thinks, as rising bars: one lit per level, Low to Max. */
+function EffortBars({ level }: { level: number }) {
+  return (
+    <svg className={s.effortBars} width="13" height="11" viewBox="0 0 13 11" aria-hidden="true">
+      {EFFORTS.map((e, i) => (
+        <rect key={e} x={i * 2.6} y={8 - i * 2} width="1.6" height={3 + i * 2} rx="0.8" opacity={i <= level ? 1 : 0.28} />
+      ))}
+    </svg>
+  );
+}
+
 export const samePicker = (a: AgentPicker, b: AgentPicker): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -185,22 +199,16 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
   };
   // The agent whose models show: the one at work here, until you look at another.
   const shown = groups.find((g) => g.runtime === seen) ?? groups.find((g) => g.current) ?? home ?? groups[0];
-  // Narrow (a side panel): the effort alone, the whole of it in the tooltip; never two lines.
-  const words = effort ? (
-    <>
-      <span className={s.chipModel}>{label} · </span>
-      {EFFORT_INFO[effort].label}
-    </>
-  ) : (
-    label
-  );
+  // The model alone ("Default" says nothing: the agent's mark is enough); effort as its bars. The whole of it is in the tooltip.
+  const words = modelWords(label);
   const level = effort ? EFFORTS.indexOf(effort) : -1;
   return (
     <Popover.Root onOpenChange={(open) => !open && (setMove(undefined), setSeen(undefined))}>
       <Popover.Trigger asChild>
         <button type="button" className={s.chip} aria-label="Agent, model and effort" title={chip} data-shrink="">
           <Icon name={runtimeMark(picker.runtime)} size={12} />
-          <span className={s.chipText}>{words}</span>
+          {words ? <span className={s.chipText}>{words}</span> : null}
+          {effort ? <EffortBars level={level} /> : null}
           <Icon name="chevronDown" size={9} />
         </button>
       </Popover.Trigger>
