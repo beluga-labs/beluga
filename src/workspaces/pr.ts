@@ -664,7 +664,7 @@ export interface MergeOptions {
 }
 
 /** Why GitHub said no to a merge. */
-export type MergeProblem = 'conflicts' | 'reviews' | 'checks' | 'blocked' | 'auto_off' | 'method' | 'draft' | 'closed' | 'permission' | 'other';
+export type MergeProblem = 'conflicts' | 'rebase' | 'reviews' | 'checks' | 'blocked' | 'auto_off' | 'method' | 'draft' | 'closed' | 'permission' | 'other';
 
 const METHOD_NAME: Record<MergeMethod, string> = { squash: 'Squash merging', merge: 'Merge commits', rebase: 'Rebase merging' };
 
@@ -677,6 +677,9 @@ export function explainMergeError(error: string, method: MergeMethod = 'squash')
   // --match-head-commit (BLG-840): the PR's head moved since Beluga looked, so GitHub merged nothing.
   if (/head branch was modified|head (commit|sha|ref).*(match|changed|modified)/i.test(text)) return say('other', 'The pull request changed on GitHub since Beluga looked (a new push), so nothing merged. Look at it again, then merge.');
   if (/conflict|cannot be cleanly created|mergeable state is dirty/i.test(text)) return say('conflicts', 'This branch conflicts with the base branch. Solve the conflict (or ask Claude to), push, then merge.');
+  // Rebase merging replays each commit on the base: a branch with merge commits in it (main merged in), or one whose
+  // commits clash one by one, can't be. Squash merging takes it as one commit, so it goes through.
+  if (/can(?:not|.?t) be rebased|not rebaseable|rebase (is )?not possible/i.test(text)) return say('rebase', 'GitHub can’t rebase this branch onto its base: it has merge commits in it, or a commit clashes along the way. Squash and merge takes it as one commit instead.');
   if (/auto.?merge.*(not allowed|disabled|not enabled|isn.t enabled)|enablePullRequestAutoMerge|auto merge is not allowed/i.test(text)) return say('auto_off', "Auto-merge is off for this repository. Turn on “Allow auto-merge” in its GitHub settings, or merge once the checks pass.");
   if (/draft/i.test(text)) return say('draft', 'This pull request is still a draft. Mark it ready for review on GitHub first.');
   if (/approv|review(s)? (is |are )?required|changes requested|review_required/i.test(text)) return say('reviews', 'GitHub needs an approving review before this can merge. Ask for one, or use “Merge When Checks Pass” to merge once it’s approved.');
