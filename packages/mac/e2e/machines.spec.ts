@@ -148,7 +148,9 @@ test('Runs on picks where new work goes, remembers it for the project, and label
   const moveMenu = page.getByRole('menu', { name: 'Runs on' });
   await expect(moveMenu.getByRole('menuitem', { name: /^This Mac: Where it runs now/ })).toBeVisible();
   await moveMenu.getByRole('menuitem', { name: /^build-box/ }).click();
-  await expect(page.getByRole('button', { name: 'Continues on build-box with your next message' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();
+  await expect(page.getByText('with your next message', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Continues on/)).toHaveCount(0);
   await page.screenshot({ path: path.join(SHOTS, 'blg-1413-runs-on-picked.png') });
   await page.getByRole('button', { name: 'Stay on This Mac' }).click();
   await expect(here).toBeVisible();

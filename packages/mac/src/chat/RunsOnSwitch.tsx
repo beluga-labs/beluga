@@ -13,10 +13,10 @@ import r from './runs-on.module.css';
 
 /**
  * Runs on, in a worktree that has started (BLG-1413): a picker of where it is and your other
- * computers. A pick moves nothing yet: the chip says "Continues on build-box with your next
- * message" and can be undone (its ✕, or picking where it is); Send moves it there and its agent
- * there answers. While it moves, the chip says each step; if its agent is at work, that it waits
- * for the turn.
+ * computers. A pick moves nothing yet: the chip shows the computer picked, as it shows where the
+ * worktree runs, with only a short hint beside it ("with your next message", or "after its turn"
+ * while its agent works) and its ✕ to undo (BLG-1423). Send moves it there and its agent there
+ * answers. While it moves, the chip says each step; if its agent is at work, that it waits for the turn.
  */
 
 interface Props {
@@ -25,14 +25,24 @@ interface Props {
   readonly busy: boolean;
 }
 
-function chipWords(c: SwitchControl, busy: boolean): { readonly lead: string; readonly name: string; readonly tail?: string; readonly warn?: boolean } {
+interface ChipWords {
+  readonly lead: string;
+  readonly name: string;
+  /** Inside the chip: a move's step, or why it stayed. */
+  readonly tail?: string;
+  /** Beside the chip, before its ✕: a pick waiting for Send. */
+  readonly hint?: string;
+  readonly warn?: boolean;
+}
+
+function chipWords(c: SwitchControl, busy: boolean): ChipWords {
   const there = c.target?.place.name;
   const p = c.pending;
   if (!p || !there) return { lead: 'Runs on', name: c.fromName };
   if (p.phase === 'failed') return { lead: 'Stays on', name: c.fromName, tail: p.words ?? 'the move didn’t finish', warn: true };
-  if (p.phase === 'waiting') return { lead: 'Continues on', name: there, tail: 'once its turn ends' };
+  if (p.phase === 'waiting') return { lead: 'Moving to', name: there, tail: 'after its turn' };
   if (p.phase === 'moving') return { lead: 'Moving to', name: there, ...(p.words ? { tail: p.words } : {}) };
-  return { lead: 'Continues on', name: there, tail: busy ? 'with your next message, once its turn ends' : 'with your next message' };
+  return { lead: 'Runs on', name: there, hint: busy ? 'after its turn' : 'with your next message' };
 }
 
 export function RunsOnSwitch({ control: c, busy }: Props) {
@@ -88,6 +98,7 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
           </FitContent>
         </Dropdown.Portal>
       </Dropdown.Root>
+      {words.hint ? <span className={r.tail} data-runs-on-hint>{words.hint}</span> : null}
       {c.pending && !moving ? (
         <button type="button" className={r.undo} onClick={c.undo} aria-label={c.pending.phase === 'failed' ? 'Dismiss' : `Stay on ${c.fromName}`} title={c.pending.phase === 'failed' ? 'Dismiss' : `Stay on ${c.fromName}`}>
           <Icon name="x" size={9} />
