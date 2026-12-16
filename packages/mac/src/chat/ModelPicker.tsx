@@ -127,11 +127,11 @@ interface Move {
  * isn't set up), the shown agent's models on the right, one line each with what they're good at,
  * scrolling inside a popover that never outgrows the window (a long list searchable, under its
  * providers, drawn a page at a time: ModelList, BLG-945); effort below, Auto then Low to Max
- * on one track, what the level means above it. `scope`: what the heading says it picks for. `draft`: a new chat's or worktree's pick (it has no
+ * on one track, what the level means above it. `scope`: what the heading says it picks for; `compact`: the agent's mark alone, the words in its tooltip. `draft`: a new chat's or worktree's pick (it has no
  * conversation yet), kept by its box: there, picking changes that one alone, never Settings (`agents`:
  * another runtime can be picked too; `project`: where it'll be).
  */
-export function ModelPicker({ channel, draft, onDraft, agents = false, project, scope }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string; scope?: string }) {
+export function ModelPicker({ channel, draft, onDraft, agents = false, project, scope, compact = false }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string; scope?: string; compact?: boolean }) {
   const api = useApi();
   // Only what the picker shows (not the whole state): not drawn again on every streamed event (KLD-48).
   const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
@@ -200,7 +200,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
       <Popover.Trigger asChild>
         <button type="button" className={s.chip} aria-label="Agent, model and effort" title={chip} data-shrink="">
           <Icon name={runtimeMark(picker.runtime)} size={12} />
-          <span className={s.chipText}>{words}</span>
+          {compact ? null : <span className={s.chipText}>{words}</span>}
           <Icon name="chevronDown" size={9} />
         </button>
       </Popover.Trigger>

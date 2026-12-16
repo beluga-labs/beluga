@@ -622,22 +622,16 @@ function HomeComposer({ project }: { project: Project }) {
           />
         </div>
         <div className={s.bar}>
-          {worktree ? null : plan ? (
+          {plan ? (
             <span className={s.note}>
               <Icon name="flag" size={12} />
               Nothing reaches the board until you approve the plan.
             </span>
-          ) : (
-            <span className={s.note}>
-              <Icon name="eye" size={12} />
-              Questions only: your agent reads the main folder and won’t change
-              anything.
-            </span>
-          )}
+          ) : null}
           {/* Where it runs (BLG-786): a worktree, a question or a plan alike. Only with a computer paired. */}
           <RunsOnPicker project={project.id} />
           {/* Who works it, and how hard it thinks (a plan is drafted by your default agent). */}
-          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope={worktree ? "for this worktree" : "for this question"} />}
+          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope={worktree ? "for this worktree" : "for this question"} compact />}
           <span className={s.flex} />
           {/* The actions keep together, on the right, when the bar takes two rows (#527). */}
           <div className={s.actions}>
