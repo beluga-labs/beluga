@@ -750,6 +750,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.upload.check': 'refuse',
   // A file there for your app's Download (BLG-794).
   'machines.download.piece': 'drive',
+  // A command your agent on another device of yours runs here, as you (BLG-1414).
+  'machines.exec': 'drive',
   // Refused: your app on this computer downloads into its own folders, and picks its own editor.
   'machines.download.fetch': 'refuse',
   'machines.editor': 'refuse',

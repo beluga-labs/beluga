@@ -145,9 +145,17 @@ export async function readPieceHere(file: string, off: number): Promise<DownPiec
 export async function downloadThere(call: (method: string, args: readonly unknown[]) => Promise<unknown>, file: string, dir: string): Promise<string> {
   await mkdir(dir, { recursive: true });
   const to = await uniquePath(dir, safeFileName(path.posix.basename(file.replace(/\\/g, '/'))));
+  await pullTo(call, file, to);
+  return to;
+}
+
+/** A file on one of your devices, copied a piece at a time to `to` here → its size. A half-done one is removed; `signal` stops it. */
+export async function pullTo(call: (method: string, args: readonly unknown[]) => Promise<unknown>, file: string, to: string, signal?: AbortSignal): Promise<number> {
   const tmp = `${to}.part`;
   try {
-    for (let off = 0; ; ) {
+    let off = 0;
+    for (;;) {
+      if (signal?.aborted) throw new Error('Cancelled');
       const piece = (await call('machines.download.piece', [file, off])) as DownPiece;
       const bytes = Buffer.from(piece.b64, 'base64');
       await appendFile(tmp, bytes, { mode: 0o600 });
@@ -156,7 +164,7 @@ export async function downloadThere(call: (method: string, args: readonly unknow
       if (!bytes.length) throw new Error('The download stopped moving; try again');
     }
     await rename(tmp, to);
-    return to;
+    return off;
   } catch (err) {
     await rm(tmp, { force: true });
     throw err;

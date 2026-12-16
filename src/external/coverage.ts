@@ -703,6 +703,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.devices': { refused: COMPUTERS },
   'machines.download.fetch': { refused: COMPUTERS },
   'machines.download.piece': { refused: COMPUTERS },
+  'machines.exec': { refused: COMPUTERS },
   'machines.editor': { refused: COMPUTERS },
   'machines.env.always': { refused: COMPUTERS },
   'machines.env.decide': { refused: COMPUTERS },
