@@ -307,6 +307,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.upload.check` | ✓ (no surface of its own) files dropped on a chat on a computer, checked first: an env file asks (Send Once or Don't Send, its name only), a key or a credential folder's file is refused with why (BLG-854) |
 | `machines.download.piece` | – asked by your app over a computer's link (BLG-794): a piece of a file there for Download |
 | `machines.exec` | – asked by your agent on another device of yours over its link (BLG-1414): one command run there for its run_on |
+| `machines.ask` | – asked by your agent on another device of yours over its link (BLG-1420): a chat of its own there takes its ask_person |
+| `machines.ask.wait` | – asked by your agent on another device of yours over its link (BLG-1420): that chat's answer, once it's in |
+| `machines.ask.stop` | – asked by your agent on another device of yours over its link (BLG-1420): that chat stops, because its asker cancelled |
 | `machines.download.fetch` | – a file of a computer into ~/Downloads/Beluga (BLG-794); Show in Finder now shows its copy here instead (`machines.download.copy`, BLG-1417) |
 | `machines.download.copy` | ✓ (no surface of its own) a file of a chat on another computer, copied to this one when you click it, Copy Path or Open it, and pictures the chat posts on their own; offline with nothing kept says so (BLG-1417) |
 | `machines.editor` | ✓ (no surface of its own) which editor Open in Editor uses for a computer's folder over Remote-SSH: VS Code or Cursor (BLG-794) |

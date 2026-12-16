@@ -10,12 +10,13 @@ import { type Capabilities, Decision, type DecisionInput, type Rule, offersFor, 
 import { type Outgoing, TaskBook } from './book.js';
 import type { SystemPort } from './device.js';
 import { type GatewayState, type PeerCard, ROOM_CHANNEL, type TaskFile, type TaskView, inRoom, isFinal } from './model.js';
-import { type DialogueEnvelope, type Expects, type GatewayMsg, MAX_QUESTIONS, MAX_REQUEST_SUMMARY, type Need, type PeerCardMsg, type TaskKind, type TaskQuestion, type TaskResult, type TaskUpdate } from './protocol.js';
+import { type DialogueEnvelope, type Expects, type GatewayMsg, MAX_QUESTIONS, MAX_REQUEST_SUMMARY, MAX_SUMMARY, type Need, type PeerCardMsg, type TaskKind, type TaskQuestion, type TaskResult, type TaskUpdate } from './protocol.js';
 import { describeForClaude, oneLine, questionPrompt, resumePrompt } from './result.js';
 import { RuleBook, type RuleInput } from './rule-book.js';
 import { validate } from './schema.js';
 import { type ApproveOpts, type Pending, type ServeContext, type ServeShell, type ShellReply, TaskServer, codeBlock, defaultScratch } from './serve.js';
-import { DEVICE_PREFIX, type DevicePort, type OwnDevice, isDevicePeer } from './devices.js';
+import { DEVICE_PREFIX, type DeviceJob, type DevicePort, type OwnDevice, isDevicePeer } from './devices.js';
+import { resolveChat } from '../chat-links/resolve.js';
 import { isSecretPath } from '../shares.js';
 import { type Fetched, type Wanted, PieceAsker, mergeFiles, wantedFiles } from './transfer.js';
 import path from 'node:path';
@@ -90,6 +91,8 @@ export interface GatewayDeps {
   readonly now?: () => number;
   /** Your own devices (BLG-1414): run_on and get_file reach them by name, as you. */
   readonly devices?: () => DevicePort | undefined;
+  /** This computer's name, as your other devices show it (a job there says where it came from). */
+  readonly deviceName?: () => string;
 }
 
 /** What your Claude (or you) asks for. */
@@ -510,17 +513,20 @@ export class Gateway {
   }
 
   /**
-   * A command or a file on one of your own devices (BLG-1414): you own it, so nobody is asked; it
-   * goes over your devices' link at once, and its result comes back like a friend's.
+   * A command, a file (BLG-1414) or a job for its agent (BLG-1420) on one of your own devices: you
+   * own it, so nobody is asked; it goes over your devices' link at once, and its result comes back
+   * like a friend's. A job starts a chat of its own there, which you can follow on that device.
    */
   private askDevice(peer: { peerId: string; name: string }, input: AskInput): TaskView {
     const kind = input.kind ?? 'ask';
     const device = this.ownDevices().find((d) => DEVICE_PREFIX + d.id === peer.peerId);
     if (!device) throw new Error(`${peer.name} isn't one of your devices here any more`);
-    if (kind === 'ask' || input.dialogue) throw new Error(`${device.name} is one of your own devices, not a person: run_on runs a command there and get_file gets a file from it. Asking its agent with ask_person isn't possible yet.`);
+    if (input.dialogue) throw new Error(`${device.name} is one of your own devices, not a person: it takes no part in a dialogue`);
+    if (kind === 'ask' && input.expects) throw new Error(`The agent on ${device.name} answers in words: ask without expects (to get a file from it, use get_file)`);
+    if (kind === 'ask' && input.project && !device.projects.some((p) => p.toLowerCase() === input.project!.trim().toLowerCase())) throw new Error(`${device.name} has no project called "${input.project}". Its projects: ${device.projects.join(', ') || 'none'}.`);
     if (kind === 'run' && !input.command?.trim()) throw new Error('Say which command to run');
     if (kind === 'file' && !input.path?.trim()) throw new Error(`Say which file (its full path on ${device.name})`);
-    if (input.via && !input.viaFull) throw new Error(`Only your own agent, or an agent you gave full access, may run commands or get files on your devices`);
+    if (input.via && !input.viaFull) throw new Error(`Only your own agent, or an agent you gave full access, may use your devices`);
     if (kind === 'file' && isSecretPath(input.path!.trim())) throw new Error(`That file holds secrets: Beluga doesn't copy secrets between your devices this way`);
     if (device.cannot) throw new Error(device.cannot);
     const now = this.now();
@@ -533,7 +539,8 @@ export class Gateway {
       kind,
       ask,
       ...(input.summary?.trim() ? { summary: oneLine(input.summary, MAX_REQUEST_SUMMARY) } : {}),
-      needs: kind === 'run' ? ['shell'] : ['files'],
+      needs: kind === 'run' ? ['shell'] : kind === 'file' ? ['files'] : ['project'],
+      ...(kind === 'ask' && input.project ? { project: input.project.trim() } : {}),
       by: input.by,
       ...(input.via ? { via: input.via.name, viaId: input.via.id } : {}),
       state: 'working',
@@ -553,6 +560,26 @@ export class Gateway {
     return task;
   }
 
+  /** A job for the agent on one of your devices: the ask, and this device and chat it comes from. */
+  private jobOf(task: TaskView): DeviceJob {
+    const self = this.deps.selfId();
+    const state = this.deps.store.getState();
+    const title = task.conversation ? resolveChat(state, { owner: self, channel: task.conversation }).title : undefined;
+    return {
+      id: task.id,
+      ask: task.ask,
+      ...(task.summary ? { summary: task.summary } : {}),
+      ...(task.project ? { project: task.project } : {}),
+      from: { device: self, name: this.deps.deviceName?.() ?? 'your other device', ...(task.conversation ? { chat: `${self}/${task.conversation}` } : {}), ...(title ? { title: title.slice(0, 200) } : {}) },
+    };
+  }
+
+  /** A step on a task of yours (what came of it so far). */
+  private step(id: string, text: string): void {
+    const t = this.book.get(id);
+    if (t && !isFinal(t.state)) this.put({ ...t, steps: [...t.steps, text], updatedAt: this.now() });
+  }
+
   private async onDevice(task: TaskView, device: OwnDevice): Promise<void> {
     const port = this.deps.devices?.();
     const stop = new AbortController();
@@ -562,7 +589,10 @@ export class Gateway {
     let files: TaskFile[] = [];
     try {
       if (!port) throw new Error(`Your devices aren't running here yet`);
-      if (task.kind === 'run') {
+      if (task.kind === 'ask') {
+        const job = await port.ask(device.id, this.jobOf(task), (title) => this.step(task.id, `${device.name} took it, in its chat “${title}”`), stop.signal);
+        msg = { t: 'task_result', id: task.id, status: job.status, summary: job.answer.slice(0, MAX_SUMMARY), files: [], log: [], ts: this.now() };
+      } else if (task.kind === 'run') {
         const reply = await port.run(device.id, { command: task.command ?? '', timeoutSec: task.timeoutSec ?? 120, ...(task.cwd ? { cwd: task.cwd } : {}) });
         msg = deviceRunResult(task.id, device.name, reply, ts);
       } else {
@@ -1402,7 +1432,7 @@ const viaOf = (task: TaskView): { readonly id: string; readonly name: string } |
 
 /** One of your devices as who_can lists it (BLG-1414): you own it, so nothing asks first. */
 function deviceCandidate(d: OwnDevice, need?: Need): Candidate {
-  const offers: Need[] = ['shell', 'files'];
+  const offers: Need[] = ['project', 'shell', 'files'];
   return {
     name: d.name,
     peerId: DEVICE_PREFIX + d.id,
@@ -1412,7 +1442,7 @@ function deviceCandidate(d: OwnDevice, need?: Need): Candidate {
     status: d.status,
     your_trust: 'full',
     asks_you_first: false,
-    claude: false,
+    claude: true,
     offers,
     projects: d.projects,
     ...(d.cannot ? { cannot: d.cannot } : {}),

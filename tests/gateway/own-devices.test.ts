@@ -28,6 +28,7 @@ function gateway(devices: readonly OwnDevice[], port: Partial<DevicePort>): { gw
     list: () => devices,
     run: async () => ({ ok: false, error: 'no run' }),
     fetch: async () => 0,
+    ask: async () => ({ status: 'failed', answer: 'no ask' }),
     ...port,
   };
   const gw = new Gateway({
@@ -92,6 +93,26 @@ describe('your own devices in the gateway', () => {
     gw.stop();
   });
 
+  it('ask_person hands a job to the agent there, and its answer comes back into the asking conversation', async () => {
+    let job: unknown;
+    const { gw, resumes } = gateway([pc], {
+      ask: async (id, j, started) => {
+        job = { device: id, ...j };
+        started('Why the window buttons fail');
+        return { status: 'done', answer: 'The buttons fail because of the frameless window.' };
+      },
+    });
+    expect(gw.whoCan('project').find((c) => c.name === pc.name)).toMatchObject({ yours: true, fits: true, claude: true });
+    const t = gw.ask({ person: pc.name, ask: 'Find why the window buttons fail', summary: 'debug window buttons', project: 'Beluga', by: 'agent', conversation: 'room' });
+    expect(t.kind).toBe('ask');
+    await vi.waitFor(() => expect(gw.get(t.id)?.state).toBe('done'));
+    expect(job).toMatchObject({ device: 'pc1', ask: 'Find why the window buttons fail', summary: 'debug window buttons', project: 'Beluga', from: { device: 'me', chat: 'me/room' } });
+    expect(gw.get(t.id)?.steps.at(-1)).toContain('in its chat “Why the window buttons fail”');
+    expect(gw.get(t.id)?.result?.summary).toBe('The buttons fail because of the frameless window.');
+    expect(resumes[0]).toContain('frameless window');
+    gw.stop();
+  });
+
   it('a device that can’t take it says so in words, never "Nobody called"', async () => {
     const { gw } = gateway([{ ...pc, cannot: 'DESKTOP-JJENJP1 doesn’t run work from your other devices' }, { ...pc, id: 'mac2', name: 'Studio', online: false, status: 'offline' }], {
       run: async () => {
@@ -99,7 +120,7 @@ describe('your own devices in the gateway', () => {
       },
     });
     expect(() => gw.ask({ person: pc.name, kind: 'run', command: 'ls', ask: 'ls', by: 'agent' })).toThrow(/doesn’t run work/);
-    expect(() => gw.ask({ person: 'Studio', ask: 'fix it', by: 'agent' })).toThrow(/run_on runs a command there/);
+    expect(() => gw.ask({ person: 'Studio', ask: 'fix it', project: 'nope', by: 'agent' })).toThrow(/Studio has no project called "nope"/);
     const t = gw.ask({ person: 'studio', kind: 'run', command: 'ls', ask: 'ls', by: 'agent' });
     const done = await gw.wait(t.id, 2_000);
     expect(done.state).toBe('failed');
@@ -130,6 +151,38 @@ function pretendLink(answer: (frame: { t: string; id?: string; method?: string }
   socket.ping = () => undefined;
   return socket as unknown as MessageSocket;
 }
+
+describe('a job on your device, over its link', () => {
+  const record = { name: 'PC', cert: {} } as unknown as MachineRecord;
+  const view = { id: 'pc1', name: 'PC', status: 'online', platform: 'windows', pairedAt: 0, skew: 'same' } as unknown as MachineView;
+  const job = { id: 't_1', ask: 'fix it', from: { device: 'me', name: 'MacBook' } };
+
+  it('starts a chat there, waits through a dropped link, and brings its answer back', async () => {
+    let waits = 0;
+    const answer = (f: { id?: string; method?: string }) => {
+      if (f.method === 'machines.ask') return encodeFrame({ t: 'result', id: f.id!, ok: true, value: { message: 'm1', chat: 'ws:1', title: 'Fix it' } });
+      waits += 1;
+      return encodeFrame({ t: 'result', id: f.id!, ok: true, value: waits === 1 ? { state: 'working' } : { state: 'answered', answer: 'Fixed.' } });
+    };
+    let opens = 0;
+    const open = async () => (++opens === 2 ? Promise.reject(new Error('dial failed')) : pretendLink(answer));
+    const port = ownDevicesPort({ book: { get: () => record }, drives: () => true, openLink: open, list: () => [view] }, { version: '1', ask: { retryMs: 1, waitSec: 1 } });
+    const titles: string[] = [];
+    await expect(port.ask('pc1', job, (t) => titles.push(t), new AbortController().signal)).resolves.toEqual({ status: 'done', answer: 'Fixed.' });
+    expect(titles).toEqual(['Fix it']);
+    expect(opens).toBe(4);
+  });
+
+  it('an offline device says so, and one gone too long while it works ends the job in words', async () => {
+    const offline = ownDevicesPort({ book: { get: () => record }, drives: () => true, openLink: () => Promise.reject(new Error('dial failed')), list: () => [{ ...view, status: 'offline' }] }, { version: '1' });
+    await expect(offline.ask('pc1', job, () => undefined, new AbortController().signal)).rejects.toThrow(/PC is offline/);
+    let opens = 0;
+    let clock = 0;
+    const started = (f: { id?: string }) => encodeFrame({ t: 'result', id: f.id!, ok: true, value: { message: 'm1', chat: 'ws:1', title: 'Fix it' } });
+    const gone = ownDevicesPort({ book: { get: () => record }, drives: () => true, openLink: async () => (++opens === 1 ? pretendLink(started) : Promise.reject(new Error('dial failed'))), list: () => [view] }, { version: '1', ask: { retryMs: 1, giveUpMs: 60_000, now: () => (clock += 30_000) } });
+    await expect(gone.ask('pc1', job, () => undefined, new AbortController().signal)).rejects.toThrow(/PC went offline while its agent worked on this.*chat “Fix it” there keeps/);
+  });
+});
 
 describe('the link to your device', () => {
   const record = { name: 'PC', cert: {} } as unknown as MachineRecord;

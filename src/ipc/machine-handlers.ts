@@ -19,6 +19,7 @@ import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
 import { editorHere } from '../machines/open.js';
 import { execHere } from '../machines/exec.js';
+import { type AskHereDeps, askHere, askOutcome, askStop } from '../machines/ask-here.js';
 import { DEFAULT_DOWNLOAD_DIR } from '../core/downloads.js';
 import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
@@ -55,6 +56,21 @@ import type { Args, Method } from './api.js';
 
 type MachineMethod = Extract<Method, `machines.${string}`>;
 type MachineHandlers = { readonly [M in MachineMethod]: (s: Session, ...args: Args<M>) => unknown };
+
+/** A job from your agent on another device of yours (BLG-1420): a quiet chat of its own here, and its answer. */
+function askDeps(s: Session): AskHereDeps {
+  return {
+    projects: () => s.store.getState().projects.map((p) => ({ id: p.id, name: p.name })),
+    newChat: async (projectId, title) => {
+      if (!s.workspaces) throw new Error("This device has no projects running yet, so it can't start a chat");
+      const ws = await s.workspaces.newChat(projectId, title, undefined, { quiet: true });
+      return ws ? `ws:${ws.id}` : undefined;
+    },
+    deliver: (delivery) => s.host.chatSends.deliverFromDevice(delivery),
+    outcome: (message, ms, signal) => s.host.chatSends.outcome(message, ms, signal),
+    end: (channel, why) => s.host.endIn(channel, why),
+  };
+}
 
 export const MACHINE_HANDLERS = {
   'machines.pair.start': (s, how) => needMachines(s).pairStart(how ?? {}),
@@ -103,6 +119,9 @@ export const MACHINE_HANDLERS = {
   'machines.upload.check': (_s, files) => Promise.all(files.map((f) => checkDrop(f))),
   'machines.download.piece': (_s, file, off) => readPieceHere(file, off),
   'machines.exec': (s, command, opts) => execHere({ command, ...(opts?.cwd ? { cwd: opts.cwd } : {}), ...(opts?.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }, { store: s.store }),
+  'machines.ask': (s, ask) => askHere(ask, askDeps(s)),
+  'machines.ask.wait': (s, message, waitSec) => askOutcome(message, waitSec, askDeps(s)),
+  'machines.ask.stop': (s, message) => askStop(message, askDeps(s)),
   'machines.download.fetch': (s, id, file) => downloadThere((method, args) => needMachines(s).door.call(id, method, args), file, DEFAULT_DOWNLOAD_DIR),
   'machines.download.copy': (s, id, file, opts) => {
     const machines = needMachines(s);

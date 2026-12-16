@@ -13,7 +13,9 @@ import type { CommandEstimate, StepRecord } from '../shared/steps.js';
  * heredoc, a long `-c "…"`) counts by a hash of its code without comments, spacing or long strings,
  * and a slow command chained after quick steps (`<edit script>; git diff; verify.sh`) is also kept
  * under its own key. A command never seen gets the time of a very similar one (most words shared,
- * same program), or the sum of its parts' times. Kept on this computer
+ * same program), or the sum of its parts' times. A plain `sleep N` in a chain is a known wait: it is
+ * taken out of the time kept and added back exactly to the estimate. A wait loop (`until …; do sleep`)
+ * ends when something else is done, so it is neither kept nor estimated. Kept on this computer
  * only (`~/.beluga/command-times.json`); nothing here is sent anywhere.
  */
 
@@ -75,6 +77,18 @@ const FILTERS = /^(tail|head|grep|egrep|rg|sort|uniq|wc|tee|cat|less|more|cut|aw
 const QUICK = /^(?:cd|pushd|popd|export|unset|set|source|true|false|echo|printf|sleep|kill|pkill|killall|lsof|ps|pgrep|rm|rmdir|mkdir|cp|mv|ln|touch|chmod|ls|pwd|which|date|test|wait|git (?:diff|status|log|show|add|rm|mv|restore|checkout|switch|stash|branch|rev-parse|commit|tag|fetch|config|remote|worktree list))\b|^[.[](?=\s)/;
 /** A quoted string longer than this (an inline `python -c "…"` script) is kept as a hash of its text. */
 const LONG_QUOTE = 120;
+
+/** A loop that waits for something else (`until …`, `while …; do sleep`): its time says nothing about the next run. */
+const WAIT_LOOP = /(?:^|[;&|\n(]\s*)until\s|(?:^|[;&|\n(]\s*)(?:while|for)\s[\s\S]*?\bdo\b[\s\S]*?\bsleep\b/;
+/** A step that only sleeps: `sleep 30`, `sleep 1.5m`. */
+const SLEEP = /^\s*sleep\s+(\d+(?:\.\d+)?)([smhd]?)\s*$/;
+const SLEEP_UNIT: Readonly<Record<string, number>> = { '': 1_000, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+
+/** How long a step that only sleeps waits, else 0. */
+function sleepOf(part: string): number {
+  const m = SLEEP.exec(part);
+  return m ? Math.round(Number(m[1]) * SLEEP_UNIT[m[2] ?? '']!) : 0;
+}
 
 /** A string in a script longer than this is text (an edit's words), not an argument: it doesn't count. */
 const SCRIPT_TEXT = 40;
@@ -189,6 +203,10 @@ export interface CommandShape {
   readonly parts: readonly string[];
   /** The words of the key and of each part, for finding similar commands. */
   readonly words: Readonly<Record<string, readonly string[]>>;
+  /** A loop that waits for something else: not timed. */
+  readonly waits: boolean;
+  /** What its plain `sleep N` steps wait in all (0: none). */
+  readonly sleepMs: number;
 }
 
 /**
@@ -251,9 +269,12 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
         .filter((p) => p && !QUICK.test(p) && !/<<script:|'script:/.test(p) && !/^(?:do|done|then|fi|else|esac)\b/.test(p)),
     ),
   ];
+  const steps = split.filter((p) => !/^(;|&&|\|\||\n)$/.test(p));
+  const waits = WAIT_LOOP.test(split.join(''));
+  const sleepMs = waits ? 0 : steps.reduce((sum, p) => sum + sleepOf(p), 0);
   const slowPart = parts.length === 1 && parts[0] !== key ? parts[0] : undefined;
   const words = Object.fromEntries([key, ...parts].map((k) => [k, keyWords(k, scripts)]));
-  return { key, parts: parts.filter((p) => p !== key), words, ...(slowPart ? { slowPart } : {}) };
+  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}) };
 }
 
 /** The project a folder belongs to: a worktree's main checkout, else the git root, else the folder. */
@@ -371,23 +392,22 @@ export class CommandTimes {
    */
   estimate(cwd: string, command: unknown): CommandEstimate | undefined {
     const shape = commandShape(command, cwd);
-    if (!shape) return undefined;
-    const commands = this.book[this.projectFor(cwd)]?.commands;
-    if (!commands) return undefined;
+    if (!shape || shape.waits) return undefined;
+    const commands = this.book[this.projectFor(cwd)]?.commands ?? {};
     const now = this.now();
     const of = (key: string): CommandEstimate | undefined => exactOrSimilar(commands, key, shape.words[key] ?? [], now);
-    const whole = of(shape.key);
-    if (whole) return whole;
-    return sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e));
+    return withSleep(of(shape.key) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)), shape.sleepMs);
   }
 
   /**
    * One run: kept under the command, and under its one slow part when quick steps were around it.
    * In a chain where every part but one has a usual time, what's left is that part's time.
    */
-  record(cwd: string, command: unknown, ms: number): void {
+  record(cwd: string, command: unknown, totalMs: number): void {
     const shape = commandShape(command, cwd);
-    if (!shape) return;
+    if (!shape || shape.waits) return;
+    // What the command did besides sleeping: the sleep is added back, exactly, to the next estimate.
+    const ms = Math.max(0, totalMs - shape.sleepMs);
     const project = this.projectFor(cwd);
     const now = this.now();
     const old = this.book[project];
@@ -482,6 +502,13 @@ function exactOrSimilar(commands: Readonly<Record<string, Entry>>, key: string, 
   return best?.estimate;
 }
 
+/** An estimate with a known sleep added; a sleep alone is an estimate once it is long enough to show. */
+function withSleep(rest: CommandEstimate | undefined, sleepMs: number): CommandEstimate | undefined {
+  if (!sleepMs) return rest;
+  if (rest) return { ms: rest.ms + sleepMs, runs: rest.runs, lowMs: rest.lowMs + sleepMs, highMs: rest.highMs + sleepMs, sleepMs };
+  return sleepMs >= SHOW_MIN_MS ? { ms: sleepMs, runs: 0, lowMs: sleepMs, highMs: sleepMs, sleepMs } : undefined;
+}
+
 /** Parts run one after another: their times add up. */
 function sumOf(parts: readonly CommandEstimate[]): CommandEstimate | undefined {
   if (!parts.length) return undefined;
@@ -508,6 +535,8 @@ function cleanBook(raw: Readonly<Record<string, unknown>>): Book {
     if (!v || typeof v.usedAt !== 'number' || !v.commands || typeof v.commands !== 'object') continue;
     const commands: Record<string, Entry> = {};
     for (const [key, e] of Object.entries(v.commands as Record<string, unknown>)) {
+      // Kept before sleeps were taken out (and wait loops left out): their times include the waits.
+      if (/\bsleep\b|(?:^|[;&|(]\s*)until\s/.test(key)) continue;
       const samples = (e as { samples?: unknown })?.samples;
       if (!Array.isArray(samples)) continue;
       const ok = samples.filter((x): x is Sample => typeof x?.at === 'number' && typeof x?.ms === 'number' && x.ms >= 0).slice(-MAX_SAMPLES);
