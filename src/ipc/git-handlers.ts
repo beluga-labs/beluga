@@ -20,10 +20,7 @@ export const GIT_HANDLERS = {
     const c = ctl(s);
     return c.mainSync.update(c.manager.find(id)?.projectId ?? id);
   },
-  'git.pushMain': (s, id) => {
-    const c = ctl(s);
-    return c.mainSync.push(c.manager.find(id)?.projectId ?? id);
-  },
+  'git.pushMain': (s, id) => ctl(s).pushMain(id),
   'git.stashAndUpdate': (s, projectId) => ctl(s).mainSync.stashAndUpdate(projectId),
   'git.moveAndUpdate': async (s, projectId, name) => {
     const out = await ctl(s).mainSync.moveAndUpdate(projectId, name || undefined);

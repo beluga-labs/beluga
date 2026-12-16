@@ -173,6 +173,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.ports': 'mac',
   'workspaces.askClaudeToReview': 'mac',
   'workspaces.askClaudeToMerge': 'mac',
+  'workspaces.fixFailedStep': 'mac',
   'workspaces.compact': 'mac',
   'workspaces.openInFinder': 'mac',
   'workspaces.setGroup': 'mac',

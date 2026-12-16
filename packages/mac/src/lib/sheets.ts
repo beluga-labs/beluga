@@ -79,7 +79,9 @@ export type NativeSheet =
   | { readonly kind: 'plan_mode'; readonly planId: string }
   | { readonly kind: 'plan_settings'; readonly planId: string }
   /** A GitHub step couldn't reach GitHub: why, in plain words, and its fixes (see git-trouble.ts). */
-  | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry };
+  | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry }
+  /** A branch step didn't go (BLG-1428): what it said, and Fix with Your Agent (see lib/step-attempt.ts). */
+  | { readonly kind: 'step_failed'; readonly wsId: string; readonly step: string; readonly label: string; readonly error: string };
 
 type Listener = () => void;
 

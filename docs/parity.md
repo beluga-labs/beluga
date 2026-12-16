@@ -417,6 +417,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
 | `workspaces.askClaudeToReview` | ✓ |
 | `workspaces.askClaudeToMerge` | ✓ |
+| `workspaces.fixFailedStep` | ✓ A branch step that didn't go (BLG-1428): the alert says what it said, and Fix with Your Agent asks the worktree's agent in its chat (Push main and Update main go to a sync chat, `git.askClaude`). Mac only: the phone's branch steps answer in words |
 | `workspaces.compact` | ✓ |
 | `workspaces.openInFinder` | ✓ |
 | `workspaces.setGroup` | ✓ |
