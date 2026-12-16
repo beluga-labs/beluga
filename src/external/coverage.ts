@@ -731,7 +731,6 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.list': { refused: COMPUTERS },
   'machines.reach': { refused: COMPUTERS },
   'machines.look': { refused: COMPUTERS },
-  'machines.here': { refused: COMPUTERS },
   'machines.pair.cancel': { refused: COMPUTERS },
   'machines.pair.allow': { refused: COMPUTERS },
   'machines.pair.decline': { refused: COMPUTERS },

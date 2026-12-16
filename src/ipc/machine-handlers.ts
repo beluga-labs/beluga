@@ -108,13 +108,13 @@ export const MACHINE_HANDLERS = {
   'machines.appUpdate.report': (s, report) => needMachines(s).appUpdateReport(report),
   'machines.leftBehind': (s, ipc) => needMachines(s).leftBehind(ipc),
   'machines.look': (s, id, look) => needMachines(s).look(id, look),
-  'machines.here': (s) => needMachines(s).here(),
   // Run New Work On as this device reads it: here on a computer, or when it names this device or one it doesn't know (BLG-836).
   // Judged for your own agent (BLG-1325): a computer with only Codex signed in is ready when Codex is yours.
   'machines.placement': (s) => placeNewWork(runOnHere(s.store.getState().prefs.runOn, needMachines(s).runOnDevice()), needMachines(s).list(), { name: needMachines(s).hereName(), loadPerCore: hereLoad() }, { runtime: chosenAgent(s.store.getState().prefs).runtime }),
-  'machines.here': async () => {
+  // This computer: its kind for where work runs (BLG-1441), and its own row in Your Computers (BLG-1442) when it has any.
+  'machines.here': async (s) => {
     const k = await kindHere();
-    return { platform: platformHere(), kind: k.kind, ...(k.distro ? { distro: k.distro } : {}) };
+    return { platform: platformHere(), kind: k.kind, ...(k.distro ? { distro: k.distro } : {}), ...(machinesOf(s)?.here() ?? {}) };
   },
   'machines.list': (s) => needMachines(s).list(),
   'machines.reach': async (s, id) => {

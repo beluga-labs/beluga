@@ -728,7 +728,6 @@ export const PHONE: Record<Method, Side> = {
   'machines.ask.stop': 'mac',
   'machines.download.fetch': 'mac',
   'machines.editor': 'mac',
-  'machines.here': 'mac',
   'machines.download.copy': 'mac',
   'machines.download.preview': 'mac',
   'machines.download.thumb': 'mac',

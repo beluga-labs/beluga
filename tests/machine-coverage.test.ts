@@ -79,7 +79,6 @@ describe('the table of what your app may do on a computer', () => {
         'machines.download.preview',
         'machines.download.fetch',
         'machines.editor',
-        'machines.here',
         'machines.env.always',
         'machines.env.forget',
         // Who gets your secrets is said from your app's own Settings (BLG-805).
