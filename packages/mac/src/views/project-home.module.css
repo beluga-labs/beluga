@@ -7,7 +7,7 @@
   container-type: inline-size;
 }
 .column {
-  max-width: 60rem;
+  max-width: 66rem;
   margin: 0 auto;
   padding: 32px 28px 40px;
   display: flex;
@@ -190,11 +190,49 @@ button.stat:disabled {
 .flex {
   flex: 1;
 }
-/* Narrower than the draft's: the box's button stays on the same line. */
+/* A new worktree's fields, on top of the box (as in a chat's box): lined up with the words under them. */
+/* One compact line: the fields keep to their words, and the labels go before anything wraps. */
+.draft {
+  flex-wrap: nowrap;
+  gap: 6px 12px;
+  padding: 8px 10px 8px 14px;
+  margin-bottom: 0;
+}
+.draft > label {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.draft > label > span:first-child {
+  font-size: 0.86rem;
+}
+/* As wide as "from the task", a little more while you type. */
 .nameInput {
-  width: 130px;
-  min-width: 88px;
-  flex: 0 1 130px;
+  width: 104px;
+  transition: width var(--dur-fast) var(--ease-out, ease);
+}
+.nameInput:focus {
+  width: 150px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nameInput {
+    transition: none;
+  }
+}
+@container (max-width: 700px) {
+  .draft > label > span:first-child {
+    display: none;
+  }
+}
+/* Narrower still: an empty Name field goes (the least needed, as in a chat's box), so the rest keeps one line. */
+@container (max-width: 560px) {
+  .draft > label:has(.nameInput:placeholder-shown:not(:focus)) {
+    display: none;
+  }
+}
+@container (max-width: 380px) {
+  .draft {
+    flex-wrap: wrap;
+  }
 }
 .bar > label,
 .bar > span,
@@ -202,19 +240,6 @@ button.stat:disabled {
 .bar button {
   flex-shrink: 0;
   white-space: nowrap;
-}
-/* Only the name (it's optional) gives way, down to a short box; the branch, the chips and the button keep their shape. */
-.bar > label:has(.nameInput) {
-  flex-shrink: 1;
-  min-width: 88px;
-}
-/* A long branch ("feat/live-topic-graph") gives way too, after the name, to the width of a short one, its name cut with an ellipsis. */
-.bar > label:first-child:has([role='combobox']) {
-  flex-shrink: 0.25;
-  min-width: 7.5rem;
-}
-.bar > label:first-child [role='combobox'] {
-  flex-shrink: 1;
 }
 /* Just Ask's and New Plan's line of words: it takes two lines before it pushes anything off. */
 .bar > .note {
@@ -239,22 +264,18 @@ button.stat:disabled {
   gap: 6px 12px;
 }
 /*
- * A narrow box: the fields' words step aside (each says what it is in its tooltip and placeholder).
- * With Then (BLG-973) and Runs on, the new worktree's line needs about 32rem + 530px to keep them
- * (the selects and the name are sized in px, the words in rem), so in the column's 60rem they step aside.
+ * A narrow box: the bar's words step aside (each says what it is in its tooltip). A new worktree's
+ * fields are on top of the box, so the bar only holds Runs on (a plan's Runs) and the actions.
  */
-@container home-box (width < calc(32rem + 590px)) {
+@container home-box (width < 36rem) {
   .bar > label > span:first-child,
   .actions > label > span:first-child,
   .bar [data-runs-on-words] {
     display: none;
   }
 }
-/*
- * Too narrow for one line even without them (about 21.5rem + 430px, the name and the branch at their
- * shortest): two rows, the fields on top and the actions (the mic, the button) under them on the right (#527).
- */
-@container home-box (width < calc(21.5rem + 440px)) {
+/* Too narrow for one line even without them: two rows, the actions (the mic, the button) under the rest on the right (#527). */
+@container home-box (width < 26rem) {
   .bar {
     flex-wrap: wrap;
   }

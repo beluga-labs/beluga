@@ -478,6 +478,7 @@ export const GATED_TOOLS = [
   'plans_verify',
   'team_answer',
   'team_leave',
+  'team_remove',
   'team_befriend',
   'team_ack_assignment',
   'team_share_plan',
@@ -965,6 +966,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   plans_verify: 'gated',
   team_answer: 'gated',
   team_leave: 'gated',
+  team_remove: 'gated',
   team_befriend: 'gated',
   team_ack_assignment: 'gated',
   team_share_plan: 'gated',
@@ -1050,6 +1052,11 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   plan_close: 'chat_only',
   // A new project on this computer, for a plan's work: beyond any grant.
   plan_new_project: 'chat_only',
+  // Your shared folders from your own agent's chat (core/share-tools.ts): an external agent has
+  // session_share_folder and session_unshare_folder, gated, under its grant.
+  share_list: 'chat_only',
+  share_folder: 'chat_only',
+  share_stop: 'chat_only',
   // A milestone's checker records its verdict. An outside agent never passes its own work.
   plan_gate: 'checker_only',
   // A draft's reviewer records what it found (BLG-772): a fresh agent, not the one that wrote it.

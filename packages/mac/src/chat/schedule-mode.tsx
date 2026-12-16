@@ -1,16 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
-import type { OnceTrigger, ScheduleTrigger } from '@beluga/core/sentinel/model.js';
 import type { Args } from '@beluga/ipc/api.js';
-import { FIRST_PRESET, type SchedulePreset, clockHint, once, presetHint, presetLabel, presetRepeats, presetTrigger, scheduleDraft, schedulePresets, whenLabel, whenWords } from './schedule-model.js';
-import { type SpokenTime, mayStartWithTime, spokenTime } from './schedule-words.js';
-import { Fold } from './KeyPasteCard.js';
-import { type TimeOffer, TimeOfferCard } from './TimeOfferCard.js';
+import { FIRST_PRESET, type SchedulePreset, clockHint, presetHint, presetLabel, presetRepeats, scheduleDraft, schedulePresets, whenLabel, whenWords } from './schedule-model.js';
+import { NO_TIME, type TimeDetect, escape as escapeTime, offerTime, pickPreset, scheduleWhen, typed as typedTime } from './schedule-detect.js';
+import type { SpokenTime } from './schedule-words.js';
 import s from './composer.module.css';
 
 /**
@@ -19,28 +17,23 @@ import s from './composer.module.css';
  * (in place of the mode's) picks it. Custom… opens the full sheet, and Schedule makes the sentinel, on.
  * esc, or backspace in an empty box, goes back to an ordinary message.
  *
- * A message that starts with a time ("in 10 minutes …") is never scheduled by itself (BLG-1267): once
- * you stop typing, a card above the box offers it. Schedule uses it (the box turns into a schedule,
- * the words a pill, and they aren't sent); Keep as Words, esc or a preset leaves them as words and
- * doesn't ask again about them; the When chip's menu switches between the two.
+ * In a schedule, a time at the start of the message ("in 10 minutes …") is its When as soon as you type
+ * the Space after it (BLG-1267): the words turn into a clock chip and aren't sent. Esc gives them back
+ * (the When is the preset again, the box stays a schedule); a preset picked does the same. Which
+ * words are the When: schedule-detect.ts. An ordinary message that starts with a time only offers
+ * it (BLG-1376): a banner, Tab takes it, esc says no; Enter still sends now.
  */
 
 /** The Info panel's Schedules + asks the box of this chat to turn into a schedule. */
 export const SCHEDULE_EVENT = 'beluga:schedule';
 export const askToSchedule = (channel: string): void => void document.dispatchEvent(new CustomEvent(SCHEDULE_EVENT, { detail: channel }));
 
-/** The box's time words: offered (a soft underline) or the time it sends at (a pill; `pop` grows it in). */
+/** The box's time words that are when it sends: a chip with a clock (`pop` grows it in). */
 export interface TimeSpan {
   readonly start: number;
   readonly end: number;
-  readonly state: 'offer' | 'set';
   readonly pop?: number;
 }
-
-/** How long the words stay still before the card offers their time (none while you type). */
-const SETTLE_MS = 650;
-const MINUTE = 60_000;
-const keyOf = (phrase: string): string => phrase.toLowerCase().replace(/\s+/g, ' ');
 
 /** The preset picked last, so the next schedule starts there. */
 let lastPreset: SchedulePreset = FIRST_PRESET;
@@ -51,91 +44,84 @@ export interface ScheduleMode {
   leave(): void;
   /** Make the schedule from these words → whether it was made (a refusal is a toast, only a time makes none; the words stay). */
   schedule(words: string): Promise<boolean>;
+  /** The box's words changed (`caret` after the change): a Space right after a time at the start makes it the When. */
+  typed(before: string, text: string, caret: number): void;
+  /** Esc: gives the time words back, or with none, leaves the schedule. */
+  escape(): void;
   readonly banner: ReactNode;
-  /** Where the box's time words are, for it to mark: offered by the card, or the time it sends at. */
+  /** Where the box's time words are, for it to draw them as a chip. */
   readonly span: TimeSpan | undefined;
-  /** The card that offers the time, for above the box. */
-  readonly card: ReactNode;
-  /** The card is asking: esc keeps the words. */
-  readonly offering: boolean;
-  readonly keepWords: () => void;
   readonly chip: ReactNode;
   /** The Schedule button, in place of Send: off until there's a message (a time alone is none). */
   button(send: () => void, sendKeys: string): ReactNode;
   /** The mode menu's way in. */
   readonly item: ActionItem | undefined;
+  /** An ordinary message starts with a time: the banner that offers to schedule it (none otherwise). */
+  readonly offer: ReactNode;
+  /** Tab on the offer: the box becomes a schedule, its time words the When → whether there was one. */
+  take(): boolean;
+  /** Esc on the offer: not this time → whether there was one. */
+  decline(): boolean;
 }
 
-export function useScheduleMode({ channel, can, offer: mayOffer, words, clear }: { channel: string; can: boolean; offer: boolean; words: () => string; clear: () => void }): ScheduleMode {
+export function useScheduleMode({ channel, can, words, clear }: { channel: string; can: boolean; words: () => string; clear: () => void }): ScheduleMode {
   const api = useApi();
   const { client } = useBeluga();
   const self = useApp((st) => st.selfId);
   const projectId = useApp((st) => (channel.startsWith('ws:') ? findWorkspace(st.projects, channel.slice(3))?.projectId : undefined));
   const [inChat, setInChat] = useState<string | undefined>(undefined);
   const [preset, setPresetState] = useState<SchedulePreset>(lastPreset);
-  /** The time in the words is the one it sends at: only once you said so. */
-  const [took, setTook] = useState(false);
-  /** Time words you kept as words: not offered again while they're in the box. */
-  const [asWords, setAsWords] = useState<readonly string[]>([]);
-  /** The time words that stayed still long enough to offer. */
-  const [settled, setSettled] = useState<string | undefined>(undefined);
+  const [detect, setDetect] = useState<TimeDetect>(NO_TIME);
   const [pop, setPop] = useState(0);
+  const [refused, setRefused] = useState<string | undefined>(undefined);
   const on = can && inChat === channel;
   const now = Date.now();
-  const minute = Math.floor(now / MINUTE);
+  const offered = can && !on ? offerTime(words(), now, refused) : undefined;
   // 'This evening' passed while the box waited: tomorrow morning instead.
   const picked = schedulePresets(now).includes(preset) ? preset : FIRST_PRESET;
 
-  const text = on || (can && mayOffer) ? words() : '';
-  // Read once per words (and minute): most messages fail the first look and cost nothing.
-  const spoken = useMemo(() => (mayStartWithTime(text) ? spokenTime(text, now) : undefined), [text, minute]);
-  const phraseKey = spoken ? keyOf(spoken.phrase) : undefined;
-  const said = on && took ? spoken : undefined;
-  const kept = phraseKey !== undefined && asWords.includes(phraseKey);
-  // Outside a schedule, only a time with a message after it ("tomorrow" alone is an answer, not a schedule).
-  const offered = spoken && !said && !kept && settled === phraseKey && (on || spoken.message.trim()) ? spoken : undefined;
-
-  useEffect(() => {
-    if (!phraseKey) return setSettled(undefined);
-    const timer = setTimeout(() => setSettled(phraseKey), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [phraseKey]);
-  // The time words went: a time typed later is offered again, never taken by itself.
-  useEffect(() => {
-    if (!spoken) setTook(false);
-  }, [Boolean(spoken)]);
-  useEffect(() => {
-    if (!text) setAsWords([]);
-  }, [Boolean(text)]);
+  const text = on ? words() : '';
+  const { trigger, message, said } = scheduleWhen(on ? detect : NO_TIME, text, picked, now);
 
   const focus = (): void => void document.dispatchEvent(new Event('beluga:focus-composer'));
   const enter = (): void => {
     setInChat(channel);
-    setTook(false);
+    setDetect(NO_TIME);
     focus();
   };
-  const leave = (): void => setInChat(undefined);
-  const keepWords = (): void => {
-    if (phraseKey) setAsWords((was) => (was.includes(phraseKey) ? was : [...was, phraseKey]));
-    setTook(false);
-    focus();
+  const leave = (): void => {
+    setInChat(undefined);
+    setDetect(NO_TIME);
   };
-  const use = (): void => {
-    if (!on) setInChat(channel);
-    setTook(true);
+  const typed = (before: string, after: string, caret: number): void => {
+    const next = typedTime(detect, { before, text: after, caret, scheduling: on, now: Date.now() });
+    if (next.held && next.held !== detect.held) setPop((n) => n + 1);
+    setDetect(next);
+  };
+  const take = (): boolean => {
+    if (!offered) return false;
+    setInChat(channel);
+    setDetect({ held: offered.phrase });
     setPop((n) => n + 1);
     focus();
+    return true;
+  };
+  const decline = (): boolean => {
+    if (!offered) return false;
+    setRefused(offered.phrase);
+    return true;
+  };
+  const escape = (): void => {
+    const out = escapeTime(detect);
+    if (out.leave) return leave();
+    setDetect(out.detect);
   };
   const pick = (p: SchedulePreset): void => {
     lastPreset = p;
     setPresetState(p);
-    // A preset picked: the time words are only words now.
-    keepWords();
-  };
-  /** When `text` would send from `at`, and the message it leaves. */
-  const read = (from: string, at: number, useWords: boolean): { readonly trigger: OnceTrigger | ScheduleTrigger; readonly message: string; readonly said?: SpokenTime } => {
-    const time = useWords ? spokenTime(from, at) : undefined;
-    return time ? { trigger: once(time.at), message: time.message, said: time } : { trigger: presetTrigger(picked, at), message: from };
+    // A preset picked wins: the time words are only words now.
+    setDetect(pickPreset);
+    focus();
   };
 
   useEffect(() => {
@@ -148,14 +134,14 @@ export function useScheduleMode({ channel, can, offer: mayOffer, words, clear }:
   }, [can, channel]);
 
   const schedule = async (from: string): Promise<boolean> => {
-    const { trigger, message: prompt } = read(from, Date.now(), Boolean(said));
+    const { trigger: at, message: prompt } = scheduleWhen(detect, from, picked, Date.now());
     if (!self || !prompt.trim()) return false;
     try {
-      const made = await api.sentinel.create(scheduleDraft({ trigger, prompt, ref: `${self}/${channel}`, ...(projectId ? { projectId } : {}) }) as Args<'sentinel.create'>[0]);
+      const made = await api.sentinel.create(scheduleDraft({ trigger: at, prompt, ref: `${self}/${channel}`, ...(projectId ? { projectId } : {}) }) as Args<'sentinel.create'>[0]);
       // You made it by hand, so it starts on (an agent's starts paused).
       await api.sentinel.pause(made.id, false);
-      toast(client, `Scheduled: sends here ${whenWords(trigger, Date.now())}`, 'success');
-      setInChat(undefined);
+      toast(client, `Scheduled: sends here ${whenWords(at, Date.now())}`, 'success');
+      leave();
       return true;
     } catch (err) {
       toast(client, `Couldn’t schedule it: ${err instanceof Error ? err.message.replace(/^Error: /, '') : String(err)}`, 'error');
@@ -163,10 +149,10 @@ export function useScheduleMode({ channel, can, offer: mayOffer, words, clear }:
     }
   };
 
-  /** The full sheet, with the message and (when `useWords`) the time its words say. */
-  const custom = (useWords: boolean): void => {
-    const { message, said: time } = read(words(), Date.now(), useWords);
-    const prompt = message.trim();
+  /** The full sheet, with the message and the time its words say (when they're the When). */
+  const custom = (): void => {
+    const { message: rest, said: time } = scheduleWhen(detect, words(), picked, Date.now());
+    const prompt = rest.trim();
     // Made there: the words it took leave the box, and the box is a message again.
     openSheet({
       kind: 'schedule',
@@ -174,33 +160,24 @@ export function useScheduleMode({ channel, can, offer: mayOffer, words, clear }:
       ...(prompt ? { prompt } : {}),
       ...(time ? { moment: time.moment } : {}),
       onMade: () => {
-        setInChat(undefined);
+        leave();
         clear();
       },
     });
   };
 
-  const { trigger, message } = read(on ? text : '', now, Boolean(said));
   const when = whenWords(trigger, now);
   const presets = schedulePresets(now);
-  const quoted = spoken ? `“${spoken.phrase}”` : '';
   const items: ActionItem[] = [
-    ...(spoken && said
-      ? [
-          { label: quoted, hint: clockHint(spoken.at, now), checked: true, onSelect: () => undefined },
-          { label: 'Keep as Words', hint: `Sends ${quoted} too`, onSelect: keepWords },
-        ]
-      : spoken
-        ? [{ label: `Use ${quoted}`, hint: clockHint(spoken.at, now), icon: 'clock' as const, onSelect: use }]
-        : []),
+    ...(said ? [{ label: `“${said.phrase}”`, hint: clockHint(said.at, now), checked: true, onSelect: () => undefined }] : []),
     ...presets.map((p, i) => ({
       label: presetLabel(p, now),
       hint: presetHint(p, now),
       checked: !said && p === picked,
-      ...((i === 0 && spoken) || (i > 0 && presetRepeats(p) && !presetRepeats(presets[i - 1]!)) ? { separate: true } : {}),
+      ...((i === 0 && said) || (i > 0 && presetRepeats(p) && !presetRepeats(presets[i - 1]!)) ? { separate: true } : {}),
       onSelect: () => pick(p),
     })),
-    { label: 'Custom…', hint: 'Another time, or how often', icon: 'calendar', separate: true, onSelect: () => custom(Boolean(said)) },
+    { label: 'Custom…', hint: 'Another time, or how often', icon: 'calendar', separate: true, onSelect: custom },
     { label: 'Send Now Instead', hint: 'An ordinary message', icon: 'send', separate: true, onSelect: leave },
   ];
 
@@ -213,7 +190,7 @@ export function useScheduleMode({ channel, can, offer: mayOffer, words, clear }:
       <span className={s.planHint}>{bannerWords(when, message, said)}</span>
       <span className={s.flex} />
       <span className={s.planKeys}>
-        <Kbd>esc</Kbd> to leave
+        <Kbd>esc</Kbd> {said ? 'to keep the words' : 'to leave'}
       </span>
     </div>
   );
@@ -242,27 +219,26 @@ export function useScheduleMode({ channel, can, offer: mayOffer, words, clear }:
     );
   };
 
-  // The card folds away with what it last said, whichever way it went.
-  const offer: TimeOffer | undefined = offered ? { phrase: offered.phrase, when: whenWords(once(offered.at), now), clock: clockHint(offered.at, now), scheduling: on } : undefined;
-  const last = useRef<TimeOffer | undefined>(undefined);
-  const [gone, setGone] = useState(true);
-  if (offer) last.current = offer;
-  useEffect(() => {
-    if (offer) setGone(false);
-  }, [Boolean(offer)]);
-  const shown = offer ?? (gone ? undefined : last.current);
-  const card = shown ? (
-    <Fold folding={!offer} onGone={() => setGone(true)}>
-      <TimeOfferCard offer={shown} onUse={use} onChange={() => custom(true)} onKeepWords={keepWords} />
-    </Fold>
-  ) : null;
-
-  const span: TimeSpan | undefined = said ? { ...said.span, state: 'set', pop } : offered ? { ...offered.span, state: 'offer' } : undefined;
+  const span: TimeSpan | undefined = said ? { ...said.span, pop } : undefined;
 
   // One of the modes in the box's mode menu, beside Act and the plans.
   const item: ActionItem | undefined = can ? { label: 'Schedule', hint: 'Send it later, or again and again', checked: on, onSelect: enter } : undefined;
 
-  return { on, enter, leave, schedule, banner, span, card, offering: Boolean(offer), keepWords, chip, button, item };
+  const offer = offered ? (
+    <div className={s.planBanner} role="status">
+      <span className={s.planTag}>
+        <Icon name="clock" size={11} />
+        Schedule?
+      </span>
+      <span className={s.planHint}>“{offered.phrase}” sounds like a time: schedule it for {clockHint(offered.at, now)}?</span>
+      <span className={s.flex} />
+      <span className={s.planKeys}>
+        <Kbd>tab</Kbd> to schedule · <Kbd>esc</Kbd> to hide
+      </span>
+    </div>
+  ) : null;
+
+  return { on, enter, leave, schedule, typed, escape, banner, span, chip, button, item, offer, take, decline };
 }
 
 /** The banner: when it sends, and which words of the box are that time. */

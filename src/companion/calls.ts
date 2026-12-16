@@ -103,6 +103,9 @@ export const PhoneCalls = {
   // A teammate's share (its card): Use Them, or Not Now.
   'team.envUse': entry('team.envUse', done),
   'team.envSkip': entry('team.envSkip', done),
+  // A teammate has keys this Mac lacks (its card): Ask for them, or Not Now.
+  'team.envOfferAsk': entry('team.envOfferAsk', done),
+  'team.envOfferSkip': entry('team.envOfferSkip', done),
   'network.dm.send': entry('network.dm.send', done),
   'network.dm.history': entry('network.dm.history', done),
   'network.groups.list': entry('network.groups.list', done),
@@ -172,6 +175,8 @@ export const PhoneCalls = {
   'companion.defaultAgent': entry('companion.defaultAgent', done),
   // 1.14: Your Mac's chats: a new one (its id comes back), or one deleted for good.
   'assistant.newChat': entry('assistant.newChat', z.string()),
+  // Ask about past work (BLG-63): a new read-only chat answering the question → its id.
+  'assistant.ask': entry('assistant.ask', z.string()),
   'assistant.deleteChat': entry('assistant.deleteChat', done),
   'chats.resolve': entry('chats.resolve', ChatResolveResult),
   'companion.openOnMac': entry('companion.openOnMac', OpenOnMacResult),
@@ -225,6 +230,12 @@ export const PhoneCalls = {
   // 1.29 (BLG-392): what a sentinel keeps, its files and histories as refs; a run's file opened on the Mac.
   'sentinel.dataList': entry('sentinel.dataList', DataListView),
   'sentinel.runFileOpen': entry('sentinel.runFileOpen', done),
+  // 1.69 (BLG-1352): one you on every device: Take Over Here on work another device asked for, Cancel
+  // on a message waiting for an offline computer, and a copied Beluga's two choices (its Needs You item).
+  'workspaces.takeOver': entry('workspaces.takeOver', done),
+  'machines.outbox.cancel': entry('machines.outbox.cancel', z.boolean().optional()),
+  'machines.copy.makeMine': entry('machines.copy.makeMine', z.object({ copied: z.boolean() }).passthrough()),
+  'machines.copy.startFresh': entry('machines.copy.startFresh', z.object({ copied: z.boolean() }).passthrough()),
 } as const;
 
 export type PhoneMethod = keyof typeof PhoneCalls;

@@ -25,6 +25,7 @@ export const PHONE: Record<Method, Side> = {
   'session.copyText': 'mac',
   'session.setPrefs': 'mac',
   'session.heavyWork': 'mac',
+  'session.heavyRunNow': 'mac',
   'session.setPlanMode': 'mac',
   'session.setAutopilot': 'phone',
   'session.setBuildWith': 'mac',
@@ -54,6 +55,8 @@ export const PHONE: Record<Method, Side> = {
 
   // ---- your Claude's queue and approvals
   'host.answerApproval': 'phone',
+  // A file's progress and its Cancel live in the Mac's transfers stack; the phone answers the prompt (host.answerApproval).
+  'host.cancelTransfer': 'mac',
   'host.promote': 'phone',
   'host.sendNext': 'phone',
   // Your steered message Claude hasn't read yet, answered now: like Stop, phone-sized.
@@ -135,6 +138,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.startWorktree': 'phone',
   'workspaces.branches': 'mac',
   'workspaces.fork': 'mac',
+  'workspaces.takeOver': 'phone',
   'workspaces.editPrompt': 'phone',
   'workspaces.continueInWorktree': 'mac',
   'workspaces.archive': 'mac',
@@ -169,6 +173,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.ports': 'mac',
   'workspaces.askClaudeToReview': 'mac',
   'workspaces.askClaudeToMerge': 'mac',
+  'workspaces.fixFailedStep': 'mac',
   'workspaces.compact': 'mac',
   'workspaces.openInFinder': 'mac',
   'workspaces.setGroup': 'mac',
@@ -302,6 +307,14 @@ export const PHONE: Record<Method, Side> = {
   // ---- the Beluga network: reading and writing your chats, yes; managing friends and groups, no
   'network.status': 'phone',
   'network.setEnabled': 'mac',
+  'account.status': 'mac',
+  'account.save': 'mac',
+  'account.signOut': 'mac',
+  'account.signIn': 'mac',
+  'account.switch': 'mac',
+  'account.forget': 'mac',
+  'account.startNew': 'mac',
+  'account.startToJoin': 'mac',
   'network.friends.list': 'phone',
   'network.friends.invite': 'mac',
   'network.friends.accept': 'mac',
@@ -402,6 +415,7 @@ export const PHONE: Record<Method, Side> = {
   'diagnostics.report': 'mac',
   'diagnostics.windowProblem': 'mac',
   'diagnostics.windowCrash': 'mac',
+  'diagnostics.windowMedia': 'mac',
 
   // ---- browsers on the web port (BLG-650): let in and revoked from the Mac's Settings or `beluga web`
   'web.link': 'mac',
@@ -420,6 +434,8 @@ export const PHONE: Record<Method, Side> = {
   // A copy of your chat for another person's agent: only from the Mac's composer, after Share copy (BLG-152).
   'chats.snapshot': 'mac',
   'assistant.newChat': 'phone',
+  'assistant.ask': 'phone',
+  'assistant.sources': 'mac',
   'assistant.openChat': 'mac',
   'assistant.deleteChat': 'phone',
   // Its scratch folder as the Mac's Scratch tab shows it (the phone has it already, as Your Mac's outputs).
@@ -563,6 +579,7 @@ export const PHONE: Record<Method, Side> = {
   'ci.cancel': 'mac',
   'ci.deploy': 'mac',
   'ci.investigateDeploy': 'mac',
+  'ci.afterDeploy': 'mac',
   // Each chat's category: reading and sorting your own list, as the Mac does.
   'triage.settle': 'phone',
   'triage.unsettle': 'phone',
@@ -572,6 +589,7 @@ export const PHONE: Record<Method, Side> = {
   // Team boards: answering an offer is the phone's (a NeedsYou card); leaving a team is the Mac's.
   'team.answer': 'phone',
   'team.leave': 'mac',
+  'team.remove': 'mac',
   'team.befriend': 'mac',
   'team.ackAssignment': 'phone',
   // Shared plans: sharing one is the Mac's (its menu); reviewing one and settling suggestions are answers, the phone's too.
@@ -589,6 +607,8 @@ export const PHONE: Record<Method, Side> = {
   // A teammate's share (its card): Use Them / Not Now are the phone's too; sharing and fetching keys start in the Mac's Environment settings.
   'team.envUse': 'phone',
   'team.envSkip': 'phone',
+  'team.envOfferAsk': 'phone',
+  'team.envOfferSkip': 'phone',
   'team.envShare': 'mac',
   'team.envFetch': 'mac',
   'team.envRefresh': 'mac',
@@ -627,6 +647,20 @@ export const PHONE: Record<Method, Side> = {
   'files.save': 'mac',
   'files.formatter': 'mac',
   'files.format': 'mac',
+  'files.places': 'mac',
+  'files.listLocal': 'mac',
+  'files.setStartFolder': 'mac',
+  'files.newFolder': 'mac',
+  'files.renameLocal': 'mac',
+  'files.trashLocal': 'mac',
+  'files.copyInto': 'mac',
+  'files.putInto': 'mac',
+  'files.newRemoteFolder': 'mac',
+  'files.removeRemote': 'mac',
+  'sync.link': 'mac',
+  'sync.unlink': 'mac',
+  'sync.pause': 'mac',
+  'sync.now': 'mac',
 
   // ---- the phone itself: pairing and removing are done on the Mac
   'companion.pair.start': 'mac',
@@ -647,6 +681,14 @@ export const PHONE: Record<Method, Side> = {
   'machines.pair.start': 'mac',
   'machines.pair.status': 'mac',
   'machines.pair.cancel': 'mac',
+  'machines.pair.allow': 'mac',
+  'machines.pair.decline': 'mac',
+  'machines.nearby.list': 'mac',
+  'machines.nearby.add': 'mac',
+  'machines.invite.start': 'mac',
+  'machines.invite.status': 'mac',
+  'machines.invite.cancel': 'mac',
+  'machines.invite.use': 'mac',
   'machines.join.start': 'mac',
   'machines.join.approve': 'mac',
   'machines.join.cancel': 'mac',
@@ -657,6 +699,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.look': 'mac',
   'machines.placement': 'mac',
   'machines.list': 'mac',
+  'machines.reach': 'mac',
   'machines.devices': 'mac',
   'machines.forget': 'mac',
   'machines.ready.start': 'mac',
@@ -681,6 +724,14 @@ export const PHONE: Record<Method, Side> = {
   'machines.secrets': 'mac',
   'machines.settingsSync': 'mac',
   'machines.settingsSync.clear': 'mac',
+  'machines.outbox': 'mac',
+  'machines.outbox.cancel': 'phone',
+  'machines.copy': 'mac',
+  'machines.copy.keepHere': 'mac',
+  'machines.copy.makeMine': 'phone',
+  'machines.copy.startFresh': 'phone',
+  'machines.keepRunning': 'mac',
+  'machines.keepRunning.set': 'mac',
   'machines.alwaysOn': 'mac',
   'machines.alwaysOn.status': 'mac',
   'companion.older': 'phone',

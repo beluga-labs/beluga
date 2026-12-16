@@ -71,7 +71,7 @@ export class WorktreeMover {
 
   async check(id: string): Promise<WorktreeCheck> {
     const ws = this.need(id);
-    const status = (await tryGit(ws.path, ['status', '--porcelain'])) ?? '';
+    const status = (await tryGit(ws.path, ['--no-optional-locks', 'status', '--porcelain'])) ?? '';
     const dirty = status.split('\n').filter(Boolean).map((l) => l.slice(3));
     return { name: ws.name, branch: ws.branch!, dirty: dirty.slice(0, DIRTY_SHOWN).concat(dirty.length > DIRTY_SHOWN ? [`${dirty.length - DIRTY_SHOWN} more`] : []), busy: this.busy(id), project: await this.project(ws) };
   }

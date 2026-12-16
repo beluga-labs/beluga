@@ -11,7 +11,7 @@ import type { Method } from '../ipc/api.js';
  * `refuse`: managing who gets in. Browsers' links and their revokes, pairing phones or joining
  * apps and computers, forgetting a device, and quitting that computer's Beluga stay with the
  * computer itself (its own Mac app or terminal), or with your app's own Settings for your devices.
- * Installing or removing the service has no API method: it's `beluga service` on the computer.
+ * Installing or removing the service is `beluga service` or that computer's own Settings (machines.keepRunning, refused here).
  */
 export type MachineSide = 'drive' | 'refuse';
 
@@ -23,6 +23,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.copyText': 'drive',
   'session.setPrefs': 'drive',
   'session.heavyWork': 'drive',
+  'session.heavyRunNow': 'drive',
   'session.setPlanMode': 'drive',
   'session.setAutopilot': 'drive',
   'session.setBuildWith': 'drive',
@@ -52,6 +53,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.testNotification': 'drive',
   // ---- host
   'host.answerApproval': 'drive',
+  'host.cancelTransfer': 'drive',
   'host.promote': 'drive',
   'host.sendNext': 'drive',
   'host.steerNow': 'drive',
@@ -125,6 +127,20 @@ export const MACHINE: Record<Method, MachineSide> = {
   'files.save': 'drive',
   'files.formatter': 'drive',
   'files.format': 'drive',
+  'files.places': 'drive',
+  'files.listLocal': 'drive',
+  'files.setStartFolder': 'drive',
+  'files.newFolder': 'drive',
+  'files.renameLocal': 'drive',
+  'files.trashLocal': 'drive',
+  'files.copyInto': 'drive',
+  'files.putInto': 'drive',
+  'files.newRemoteFolder': 'drive',
+  'files.removeRemote': 'drive',
+  'sync.link': 'drive',
+  'sync.unlink': 'drive',
+  'sync.pause': 'drive',
+  'sync.now': 'drive',
   // ---- workspaces
   'workspaces.open': 'drive',
   'workspaces.load': 'drive',
@@ -137,6 +153,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.startWorktree': 'drive',
   'workspaces.branches': 'drive',
   'workspaces.fork': 'drive',
+  // Take Over Here is the host's own: the device that asked keeps driving it as it is (BLG-1340).
+  'workspaces.takeOver': 'refuse',
   'workspaces.editPrompt': 'drive',
   'workspaces.continueInWorktree': 'drive',
   'workspaces.archive': 'drive',
@@ -169,6 +187,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.ports': 'drive',
   'workspaces.askClaudeToReview': 'drive',
   'workspaces.askClaudeToMerge': 'drive',
+  'workspaces.fixFailedStep': 'drive',
   'workspaces.compact': 'drive',
   'workspaces.openInFinder': 'drive',
   'workspaces.setGroup': 'drive',
@@ -307,6 +326,14 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- network
   'network.status': 'drive',
   'network.setEnabled': 'drive',
+  'account.status': 'refuse',
+  'account.save': 'refuse',
+  'account.signOut': 'refuse',
+  'account.signIn': 'refuse',
+  'account.switch': 'refuse',
+  'account.forget': 'refuse',
+  'account.startNew': 'refuse',
+  'account.startToJoin': 'refuse',
   'network.friends.list': 'drive',
   'network.friends.invite': 'drive',
   'network.friends.accept': 'drive',
@@ -396,6 +423,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   // The window couldn't load a part of itself (#370): noted in that computer's black box.
   'diagnostics.windowProblem': 'drive',
   'diagnostics.windowCrash': 'drive',
+  // A call's camera, microphone or screen failed to open (BLG-1190): noted in that computer's log.
+  'diagnostics.windowMedia': 'drive',
   // ---- claudeCode
   'claudeCode.steps': 'drive',
   'claudeCode.step': 'drive',
@@ -583,9 +612,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   'ci.cancel': 'drive',
   'ci.deploy': 'drive',
   'ci.investigateDeploy': 'drive',
+  'ci.afterDeploy': 'drive',
   // ---- team
   'team.answer': 'drive',
   'team.leave': 'drive',
+  'team.remove': 'drive',
   'team.befriend': 'drive',
   'team.ackAssignment': 'drive',
   'team.sharePlan': 'drive',
@@ -602,6 +633,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'team.envFetch': 'drive',
   'team.envUse': 'drive',
   'team.envSkip': 'drive',
+  'team.envOfferAsk': 'drive',
+  'team.envOfferSkip': 'drive',
   'team.envRefresh': 'drive',
   // ---- triage
   'triage.settle': 'drive',
@@ -677,6 +710,14 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.pair.start': 'refuse',
   'machines.pair.status': 'refuse',
   'machines.pair.cancel': 'refuse',
+  'machines.pair.allow': 'refuse',
+  'machines.pair.decline': 'refuse',
+  'machines.nearby.list': 'refuse',
+  'machines.nearby.add': 'refuse',
+  'machines.invite.start': 'refuse',
+  'machines.invite.status': 'refuse',
+  'machines.invite.cancel': 'refuse',
+  'machines.invite.use': 'refuse',
   'machines.join.start': 'refuse',
   'machines.join.approve': 'refuse',
   'machines.join.cancel': 'refuse',
@@ -688,6 +729,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.look': 'refuse',
   'machines.placement': 'drive',
   'machines.list': 'drive',
+  'machines.reach': 'drive',
   'machines.devices': 'drive',
   'machines.forget': 'refuse',
   // Your app getting this computer ready for a project (BLG-787): what driving it is for.
@@ -723,8 +765,21 @@ export const MACHINE: Record<Method, MachineSide> = {
   // Your identity moves only from your app's own Settings (BLG-796), never from a screen driving a computer.
   'machines.alwaysOn': 'refuse',
   'machines.alwaysOn.status': 'drive',
+  // Whether that computer keeps running when its app quits is said and changed on it, in its own app (BLG-1329).
+  // What waits for a computer is kept on your app, for that computer (BLG-1333).
+  'machines.outbox': 'refuse',
+  'machines.outbox.cancel': 'refuse',
+  // A copy is held offline: nothing drives it, and who it is is chosen on it (BLG-1328).
+  'machines.copy': 'refuse',
+  'machines.copy.keepHere': 'refuse',
+  'machines.copy.makeMine': 'refuse',
+  'machines.copy.startFresh': 'refuse',
+  'machines.keepRunning': 'refuse',
+  'machines.keepRunning.set': 'refuse',
   // ---- assistant
   'assistant.newChat': 'drive',
+  'assistant.ask': 'drive',
+  'assistant.sources': 'drive',
   'assistant.openChat': 'drive',
   'assistant.deleteChat': 'drive',
   'assistant.scratch': 'drive',

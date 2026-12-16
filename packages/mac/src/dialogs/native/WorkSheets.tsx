@@ -34,7 +34,9 @@ import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
 import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
+import { StepFailedAlert } from './StepFailedAlert.js';
 import { DevDriveSheet } from './DevDriveSheet.js';
+import { TeamEnvPickSheet } from './TeamEnvPickSheet.js';
 
 /** The folder and branch name Beluga makes from a name (as the core's `slug` does). */
 const slug = (name: string): string =>
@@ -217,6 +219,8 @@ export function NativeSheets() {
       return <PipelineSheet key={sheet.boardId} boardId={sheet.boardId} close={close} />;
     case 'project_env':
       return <EnvironmentSheet key={sheet.projectId} projectId={sheet.projectId} {...(sheet.tab ? { tab: sheet.tab } : {})} close={close} />;
+    case 'team_env_pick':
+      return <TeamEnvPickSheet key={sheet.id} mode={sheet.mode} id={sheet.id} close={close} />;
     case 'worktree_env':
       return <WorktreeEnvSheet key={sheet.workspaceId} workspaceId={sheet.workspaceId} close={close} />;
     case 'new_plan':
@@ -241,6 +245,8 @@ export function NativeSheets() {
       return <PlanSettingsSheet key={sheet.planId} planId={sheet.planId} close={close} />;
     case 'git_trouble':
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
+    case 'step_failed':
+      return <StepFailedAlert key={`${sheet.wsId}:${sheet.step}`} sheet={sheet} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':

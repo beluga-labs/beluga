@@ -16,6 +16,7 @@ import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
+import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
@@ -26,7 +27,7 @@ import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { cmdReturn, returnName, thisComputer, upFirst, yourComputer } from '../lib/os-words.js';
-import { type DraftPick, ModelPicker, myRuntime } from './ModelPicker.js';
+import { type DraftPick, ModelPicker } from './ModelPicker.js';
 import { effortIn } from '@beluga/shared/agent-picker.js';
 import { AutopilotChip, useAutopilot } from './AutopilotChip.js';
 import { BuildWithChip, useBuildWith } from './BuildWith.js';
@@ -188,7 +189,13 @@ function sameComposer<T extends { readonly compose: object }>(a: T, b: T): boole
   return sameFields(ra, rb) && sameDeep(ca, cb);
 }
 
+/** Work another device asked for is watch-only here: its strip takes the box's place (machines/AskedBy.tsx, BLG-1342). */
 export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
+  const asked = useAskedPage();
+  return asked ? <div className={s.wrap}><AskedStrip id={asked.id} by={asked.by} /></div> : <ComposerBox autoFocus={autoFocus} />;
+}
+
+function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const { ui, client } = useBeluga();
   const api = useApi();
   const actions = useActions();
@@ -372,9 +379,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const canScheduleHere = useApp((st) => canSchedule(channel, Boolean(shared), st.assistant.chats));
   const [asideIn, setAsideIn] = useState<string | undefined>(undefined);
   const aside = canBtw && asideIn === channel;
-  // A message that starts with a time: a card offers to schedule it (BLG-1267). Only an ordinary one in a chat.
-  const offerTime = !aside && !pending && !draftProject && state.view.kind !== 'draft' && !buffer.trimStart().startsWith('/');
-  const sched = useScheduleMode({ channel, can: canScheduleHere, offer: offerTime, words: () => ui.get().buffer, clear: () => ui.patch({ buffer: '', cursor: 0 }) });
+  const sched = useScheduleMode({ channel, can: canScheduleHere, words: () => ui.get().buffer, clear: () => ui.patch({ buffer: '', cursor: 0 }) });
   // Who builds a plan made here: only while planning, and only with someone else to pick (BLG-1023).
   const builds = channel.startsWith('ws:') && mode !== 'act' && !sched.on && buildWith.show;
   const btwOpen = useApp((st) => Boolean(st.btw?.[channel]));
@@ -549,7 +554,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const opts = { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}) };
     // Runs on one of your computers (BLG-788): made there, in the same project, and opened at once.
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay in the box.
-    const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'worktree', text, opts });
+    const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime, { kind: 'worktree', text, opts });
     if (sent === 'held') return keepWords(text);
     // Its words left the box when it was sent; its branch and name go with them.
     worktreeChoices.delete(scopedKey(machine, projectId));
@@ -559,7 +564,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     // Its row and "Making…" page show at once (BLG-942), whatever the daemon is busy with; a failure takes them away again.
     // The draft's words went with it: forgotten now, as the page changes in this same moment (no render in between to do it).
     drafts.delete(boxKey);
-    const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), asked: text });
+    const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), asked: text });
     // Started in Advanced Planning: its page shows that from the start, before the daemon has made its plan.
     const comingKey = ahead && mode.tasks ? scopedKey(machine, `ws:${ahead.id}`) : undefined;
     if (comingKey) plansComing.expect(comingKey);
@@ -616,7 +621,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       const own = chatPicks.get(boxKey) ?? {};
       const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
       const plan = client.store.getState().planMode.draft === true;
-      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
+      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime, { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
       if (sent === 'sent') return;
@@ -810,6 +815,12 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const modKey = e.metaKey || e.ctrlKey;
     if (sug.onKeyDown(e)) return;
     if (att.onRefKey(e)) return;
+    // A message that starts with a time: Tab makes it a schedule, esc hides the offer (BLG-1376).
+    if (e.key === 'Tab' && !e.shiftKey && !modKey && !aside && !pending && sched.take()) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && !aside && !pending && sched.decline()) return;
     // Backspace in an empty side question: back to an ordinary message.
     if (aside && e.key === 'Backspace' && !buffer) {
       e.preventDefault();
@@ -823,8 +834,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       return;
     }
     if (e.key === 'Escape') {
-      if (sched.offering) sched.keepWords();
-      else if (sched.on) sched.leave();
+      // A schedule: esc gives back the time words that are its When, or with none, leaves it.
+      if (sched.on) sched.escape();
       else if (aside) setAsideIn(undefined);
       else if (pending) ui.patch({ pending: undefined, buffer: '' });
       else if (to) ui.patch({ to: undefined });
@@ -880,7 +891,6 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       {canBtw ? <BtwCard channel={channel} /> : null}
       <QueueTray queue={queue} selfName={state.self?.name ?? ''} onEdit={(prompt) => void editQueued(prompt)} />
       {keys.card}
-      {keys.asking ? null : sched.card}
       <div
         ref={boxRef}
         style={effects ? (fireVars(prefs.maxFire) as React.CSSProperties) : undefined}
@@ -935,6 +945,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               </span>
             )}
           </div>
+        ) : !pending && !aside ? (
+          sched.offer
         ) : null}
         {draftProject ? <WorktreeDraft projectId={draftProject} choice={worktree} onChange={setWorktree} /> : null}
         {to ? (
@@ -969,7 +981,12 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             value={buffer}
             disabled={readOnly}
             placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !homePlan?.body && !homePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
-            onChange={(e) => set(e.target.value)}
+            onChange={(e) => {
+              const before = buffer;
+              set(e.target.value);
+              // In a schedule, the Space typed right after a time at the start makes it the When (BLG-1267).
+              sched.typed(before, e.target.value, e.target.selectionStart);
+            }}
             onKeyDown={onKey}
             onPaste={(e) => {
               keys.onPaste(e);
@@ -1027,7 +1044,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
           {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
-          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <RunsOnLabel />}
+          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <RunsOnLabel inBox />}
           {burning && effortHere === 'max' ? (
             <Tip label={`Max effort: ${agentHere} thinks as hard as it can`}>
               <span className={m.tag}>

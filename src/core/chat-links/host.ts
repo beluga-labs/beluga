@@ -121,7 +121,7 @@ export class HostChatLinks {
   toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean; readonly settle?: () => void }): ChatTools | undefined {
     if (!this.readsChats(run.from, run.external, run.channel)) return undefined;
     const chain = (): RunChain => ({ ...run.chain() });
-    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, ...(this.deps.history ? { history: this.deps.history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) });
+    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, here: run.channel, chain, load: this.deps.load, ...(this.deps.history ? { history: this.deps.history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) });
     // The rule at the run's start holds at each call: a chat shared since then reads and sends nothing.
     const still = (): void => {
       if (!this.readsChats(run.from, run.external, run.channel)) throw new Error(NOT_ANY_MORE);

@@ -5,6 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
+import { readChatsOnly } from '../agent/ask-run.js';
+import { SHARE_CHANGE_TOOLS } from '../agent/share-tools.js';
+import { shareToolsFor } from './share-tools.js';
 import { ALWAYS_ASK_YOU, WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
 import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
@@ -19,7 +22,8 @@ import { OutsideGrants, editFolderOf, outsideEditTitle } from './outside-edits.j
 import { offersThread, threadOfferPick, threadOfferQuestion } from './thread-offer.js';
 import { type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
-import { type Approval, type Store, peerName, viaName, viaRequester } from './store.js';
+import { confirmPhrase, typedConfirmOk } from '../shared/transfer-policy.js';
+import { type Approval, type Store, type TransferAsk, peerName, viaName, viaRequester } from './store.js';
 import { type ExternalLookup, externalRequester, isExternalRequester, requesterTrust, type RequesterTrust, trustOf, type TrustLevel } from './trust.js';
 import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
@@ -28,12 +32,14 @@ import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
 import { BtwDesk } from './btw.js';
 import { SCRATCH_DIR, ensureScratch } from '../workspaces/scratch.js';
+import { fixImagePaths } from './answer-images.js';
 import { withSentFiles } from './sent-files.js';
 import { pastesNamedIn } from './attachments.js';
 import { sentFolder } from '../shared/scratch-dir.js';
 import { isImportedItem } from '../agent/transcript.js';
 import { PHONE_LOOK_TOOLS } from '../agent/phone-tools.js';
 import type { StepPage, StepRecord } from '../shared/steps.js';
+import type { CommandTimes } from './command-times.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../shared/claude-notices.js';
 import { span } from '../shared/clock.js';
 import { TERM_BUSY } from '../shared/terminal-keys.js';
@@ -88,6 +94,7 @@ function previewToolsFor(root: string, pictures: string | undefined, draw: ((fra
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
+import { worktreeAddTargets } from '../agent/worktree-add.js';
 
 /** How an external agent's message goes in, and what happened to it. */
 export type ExternalSendMode = 'auto' | 'queue' | 'steer' | 'restart';
@@ -134,6 +141,8 @@ export interface AgentHostDeps {
   readonly nameTask?: NameTask;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
+  /** How long slow commands took per project, so a rerun shows a filling bar (BLG-1378). */
+  readonly commandTimes?: CommandTimes;
   /** Guests invited into one project only (not the whole room). */
   readonly isGuest?: (peerId: string) => boolean;
   /** The task board for a run in this conversation (your own runs): its tools and the task's brief. */
@@ -142,6 +151,8 @@ export interface AgentHostDeps {
   readonly sentinelChat?: (channel: string, from: string) => AgentPlace | undefined;
   /** What a tool that always asks you (policy ALWAYS_ASK_YOU: deleting a sentinel or a dashboard) says on its card, in words. */
   readonly confirmTool?: (toolName: string, input: Record<string, unknown>) => { readonly title: string; readonly detail: string } | undefined;
+  /** Your shared folders, for the agent's share tools (core/share-tools.ts). */
+  readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
   readonly sentinel?: (channel: string, from: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
@@ -154,10 +165,13 @@ export interface AgentHostDeps {
   readonly threadChoice?: (way: 'thread' | 'move') => void;
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
-  /** "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told. */
-  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string } | undefined;
+  /**
+   * "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told.
+   * `threadsBrief`: what Claude is told in a run with the thread tools (project work goes to a thread), when it differs.
+   */
+  readonly assistant?: (channel: string, from: string) => { readonly place: AgentPlace; readonly tools: MacTools; readonly brief: string; readonly threadsBrief?: string; readonly ask?: true } | undefined;
   /** A chat with no project, with `yourMacInChats` on: Your Mac's tools and brief, in its own place (core/assistant). */
-  readonly plainChatMac?: (channel: string, from: string) => { readonly tools: MacTools; readonly brief: string } | undefined;
+  readonly plainChatMac?: (channel: string, from: string) => { readonly tools: MacTools; readonly brief: string; readonly threadsBrief?: string } | undefined;
   /** Your own agent asked in a friend's worktree (your "@claude" there): where it runs here, and what it's told about theirs. */
   readonly guestRun?: (channel: string, from: string) => { readonly place: AgentPlace; readonly brief: string } | undefined;
   /** Open a web page on your screen: an MCP sign-in your own run starts (core/mcp-sign-in.ts). */
@@ -258,6 +272,8 @@ interface Lane {
   stopping?: boolean;
   /** Who started the current run. */
   runFrom?: string;
+  /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
+  runCwd?: string;
   /** The external agent that asked for the current run, which is yours (see agentOf). */
   runAgent?: string;
   /** The current run has the plan's tools (BLG-773): one started before the conversation had a plan never takes your messages in. */
@@ -279,6 +295,11 @@ interface Lane {
   chain?: RunChain;
   /** The request the open run answers now: its own, or a later message's with a turn of its own in it. */
   turn?: { id: string };
+  /**
+   * Later messages with a turn of their own in the open run, started and not answered yet: how
+   * each card ends. When the run ends first (Stop, a crash), they end with it (see runAgent).
+   */
+  openTurns?: Map<string, (reason: string) => void>;
   /** The slot wait its first message's card shows now ("requestId running/limit"), so it's said once (see pump). */
   slotNoted?: string;
   /** Where what you send the current run goes (see withSentFiles): your own run with a scratch folder only. */
@@ -314,6 +335,8 @@ export const TERMINAL_DRIVING = 'The terminal is driving this conversation: type
 const STOPPED_FOR_YOU = 'Your agent didn’t stop when asked, so its run was stopped for your message';
 /** Said when an agent that can't read a message mid-turn (OpenCode) had its turn stopped to read yours. */
 const STOPPED_TO_READ = 'Stopped to read your message';
+/** A later message's turn still open when its run ended with an answer: it gets no answer of its own. */
+export const RUN_ENDED_FIRST = 'The agent’s run ended before it answered this message';
 
 
 /**
@@ -397,6 +420,8 @@ export class AgentHost {
   private readonly seenRequests: string[] = [];
   /** Requests your app made from another computer, driving this one (BLG-803): their runs are told so. */
   private readonly remoteRequests = new Set<string>();
+  /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
+  private readonly runFolders = new Map<string, string>();
   /** Requests already given to Claude under their own id (a retry gets a fresh one: ids are unique in its transcript). */
   private readonly promptIds = new Set<string>();
   /** Tool approvals waiting → the conversation whose run asked for them. */
@@ -539,6 +564,11 @@ export class AgentHost {
   stepFor(channel: string, itemId: string, stepId: string): StepRecord | undefined {
     const key = this.stepKey(channel, itemId);
     return key ? this.steps.get(key, stepId) : undefined;
+  }
+
+  /** A step of a run, kept: a slow command's usual time goes with it, and its time is remembered (BLG-1378). */
+  private putStep(requestId: string, record: StepRecord, cwd: string | undefined): void {
+    this.steps.put(runKey(requestId), this.deps.commandTimes ? this.deps.commandTimes.observe(record, cwd) : record);
   }
 
   /** Keep the steps of turns imported from a Claude Code transcript (by session, then chat item). */
@@ -742,10 +772,16 @@ export class AgentHost {
     this.enqueue(from, body, this.selfId);
   }
 
-  answerApproval(answer: ApprovalAnswer, id?: string): boolean {
+  answerApproval(answer: ApprovalAnswer, id?: string, typed?: string): boolean {
     const target = id ?? this.store.getState().approvals[0]?.id;
     const resolve = target ? this.approvals.get(target) : undefined;
     if (!target || !resolve) return false;
+    // A big file over 2 GB (BLG-1294): yes only with its size typed in, never from a one-tap shortcut.
+    const big = this.store.getState().approvals.find((a) => a.id === target)?.transfer;
+    if (big && big.tier !== 'ask' && answer !== 'no' && !typedConfirmOk(typed ?? '', big.size)) {
+      this.toast(`Type ${confirmPhrase(big.size)} to transmit a file this big`, 'warn');
+      return false;
+    }
     this.approvals.delete(target);
     this.store.dispatch({ type: 'approval_remove', id: target });
     resolve(answer);
@@ -1062,6 +1098,10 @@ export class AgentHost {
     const asked = `${requester}:${requestId}`;
     const via = this.requestVia.get(asked) ?? this.viaOf(requester);
     if (final) this.requestVia.delete(asked);
+    // A picture named by a slightly wrong path (a folder mistyped): pointed at the file in its run's folder.
+    const folder = this.runFolders.get(requestId);
+    if (final) this.runFolders.delete(requestId);
+    if (event === 'done' && folder) text = fixImagePaths(text, [folder, path.join(folder, SCRATCH_DIR)]).text;
     // Pictures it shows by their path here: the others reading it get a copy they can fetch.
     if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
     const agent = named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
@@ -1324,7 +1364,11 @@ export class AgentHost {
     // message goes into the turn it's on, read at its next step, like a steer (urgent: see rush).
     const steer = lane.steer;
     if (steer?.status && !steer.status().between) return !body.urgent && this.steerIn(lane, { from, body }, steer);
-    const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
+    const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => {
+      if (event === 'done' || event === 'error') openTurns?.delete(body.requestId);
+      this.emitAgent(body.requestId, from, event, text, body.channel);
+    };
+    const openTurns = lane.openTurns;
     const sent = lane.followUps({
       prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
@@ -1333,7 +1377,7 @@ export class AgentHost {
       model: this.modelNow(body.channel),
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
       // Sent close behind another, Claude Code may answer both in one turn.
       onFolded: () => emit('done', STEERED_IN),
       onDone: (final) => {
@@ -1350,6 +1394,7 @@ export class AgentHost {
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
       }
       if (lane.turn) lane.turn.id = body.requestId;
+      openTurns?.set(body.requestId, (reason) => emit('error', reason));
       emit('started');
     }
     return sent;
@@ -1365,7 +1410,11 @@ export class AgentHost {
     const { from, body } = item;
     const emit = (event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
     let read = false;
-    const settled = (): void => void lane.steered?.delete(body.requestId);
+    const openTurns = lane.openTurns;
+    const settled = (): void => {
+      lane.steered?.delete(body.requestId);
+      openTurns?.delete(body.requestId);
+    };
     return {
       prompt: this.promptOf(body, from, lane.sent, lane.pastes),
       ...this.promptIdOf(body),
@@ -1378,11 +1427,15 @@ export class AgentHost {
         read = true;
         emit(kind, text);
       },
-      onStep: (record) => this.steps.put(runKey(body.requestId), record),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
       onStart: () => {
         read = true;
         settled();
         if (lane.turn) lane.turn.id = body.requestId;
+        openTurns?.set(body.requestId, (reason) => {
+          settled();
+          emit('error', reason);
+        });
         emit('started');
       },
       // Read: the message's card says so (it was "sent, not read yet" till now: see steerIn).
@@ -1603,7 +1656,16 @@ export class AgentHost {
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void } = {}): Promise<ApprovalAnswer> {
+  /**
+   * A big file wants to come to you (BLG-1294): its own card, whose button names the size. Over
+   * 2 GB there is no Always (one that comes anyway counts once), and the Mac asks you to type the size.
+   */
+  askTransfer(info: TransferAsk, title: string, detail: string, peer?: string, channel = 'room', signal?: AbortSignal): Promise<'yes' | 'no' | 'always'> {
+    const big = info.tier !== 'ask';
+    return this.pose('transfer', title, detail, peer, channel, { transfer: info, ...(big ? { once: true } : {}), ...(signal ? { signal } : {}) }).then((a) => (a === 'project' || (big && a === 'always') ? 'yes' : a));
+  }
+
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; transfer?: TransferAsk } = {}): Promise<ApprovalAnswer> {
     if (this.approvals.size >= MAX_PENDING_APPROVALS) return Promise.resolve('no');
     if (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON) return Promise.resolve('no');
     if (peer) this.approvalsBy.set(peer, (this.approvalsBy.get(peer) ?? 0) + 1);
@@ -1626,7 +1688,7 @@ export class AgentHost {
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 
@@ -1646,6 +1708,10 @@ export class AgentHost {
     lane.chain = chain;
     const turn = { id: body.requestId };
     lane.turn = turn;
+    const openTurns = new Map<string, (reason: string) => void>();
+    lane.openTurns = openTurns;
+    /** Why the run ended, when it didn't answer: a later message's turn still open in it ends the same way. */
+    let endedWith: string | undefined;
     const external = this.agentOf(from, body);
     lane.runAgent = external;
     const requesterName = this.requesterOf(from, body);
@@ -1662,6 +1728,7 @@ export class AgentHost {
     // A friend's worktree, your own agent asked there: it works here and reads theirs from afar.
     const guest = root || mac || sentinelChat ? undefined : this.deps.guestRun?.(body.channel, from);
     const place = root ? { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: body.project ?? '' } } : (mac?.place ?? sentinelChat ?? guest?.place ?? this.deps.workspaces?.place(body.channel));
+    lane.runCwd = place?.cwd;
     let markFinished: () => void = () => undefined;
     /** Claude Code's process for this run (see gone), and whether the run is over. */
     let proc: RunProcess | undefined;
@@ -1693,6 +1760,7 @@ export class AgentHost {
     /** What this run kept running on purpose (see keepsRunning), noted in the conversation when it ends. */
     const kept = new Set<string>();
     this.currentChannel = body.channel;
+    if (place) this.runFolders.set(body.requestId, place.cwd);
     this.emitAgent(body.requestId, from, 'started', '', body.channel);
     try {
       // A workspace (not a main folder, where nothing may change) gets its scratch folder.
@@ -1732,7 +1800,8 @@ export class AgentHost {
       const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from) : undefined;
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
       // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
-      const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look');
+      // An Ask chat (BLG-63) only reads: it gets no way to send at all.
+      const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look') && !mac?.ask;
       const { settleAfterRun } = this.deps;
       const chats = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends, ...(settleAfterRun ? { settle: () => settleAfterRun(body.channel, { run: body.requestId, turn: turn.id }) } : {}) });
       const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
@@ -1744,6 +1813,11 @@ export class AgentHost {
       const board = runBoard?.tools && sentinel?.inRun ? { ...runBoard, tools: { ...runBoard.tools, start: () => Promise.reject(new Error('A sentinel run doesn’t start tasks: it leaves them in Ready for the user to Start')) } } : runBoard;
       // Child threads: your own runs in your own chats, with the flag on. A dialogue's turn comes through runDialogueTurn and never gets them.
       // Not an external agent's run: a thread would run as you, without its grant, label or Stop.
+      // Your shared folders (core/share-tools.ts): a run you asked for acts as Files does; anyone else's
+      // (a friend, an agent below full, a sentinel run with nobody there) asks you before each change.
+      // Not a guest's run, an Ask chat's or one syncing main.
+      const shareOps = place?.syncMain || mac?.ask || (from !== this.selfId && this.deps.isGuest?.(from)) ? undefined : this.deps.shareFolders?.();
+      const shareTools = shareOps ? shareToolsFor(shareOps, { owner: yours && !sentinel?.inRun, confirm: async (title, detail) => (await this.askTool(external ?? from, title, detail, body.channel, { once: true })) !== 'no' }) : undefined;
       const threads = from === this.selfId && !external && this.store.getState().prefs.agentThreads && !root && !place?.syncMain && !sentinelChat && !sentinel?.inRun ? this.deps.threads?.(body.channel) : undefined;
       // A run stopped but not ending (wedged, or never started: no Claude Code yet) has its Claude
       // Code killed after a moment (at once when it's gone already), then is left behind so what
@@ -1779,7 +1853,9 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats.
       const runPlace = planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
-      const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run({
+      // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
+      const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
+      const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
         ...(board?.tools ? { board: board.tools, ...(checking ? { boardCheckOnly: true } : {}) } : {}),
@@ -1788,7 +1864,8 @@ export class AgentHost {
         ...(plans?.tools ? { planTools: plans.tools } : {}),
         ...(plans?.brief ? { planBrief: plans.brief } : {}),
         ...(threads ? { threadTools: threads } : {}),
-        ...(mac ? { macTools: mac.tools, macBrief: mac.brief } : macHere ? { macTools: macHere.tools, macBrief: macHere.brief } : {}),
+        // With threads, the Mac brief sends project work to a thread of this chat, not to a worktree of its own.
+        ...(mac ? { macTools: mac.tools, macBrief: (threads && mac.threadsBrief) || mac.brief } : macHere ? { macTools: macHere.tools, macBrief: (threads && macHere.threadsBrief) || macHere.brief } : {}),
         ...(guest ? { sharedBrief: guest.brief } : {}),
         ...(phone ? { phoneTools: phone.tools, phoneBrief: phone.brief } : {}),
         ...(callNotes ? { callNotesTools: callNotes } : {}),
@@ -1797,6 +1874,7 @@ export class AgentHost {
         ...(previewBrief ? { previewBrief } : {}),
         ...(previewTools ? { previewTools } : {}),
         ...this.writingOf(),
+        ...(shareTools ? { shareTools } : {}),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).
         prompt: withAppContext(this.promptOf(body, from, lane.sent, lane.pastes), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
@@ -1821,7 +1899,11 @@ export class AgentHost {
             this.testRuns.add(worktree);
             if (keepsRunning(record.input?.command)) kept.add(String(record.input?.command).slice(0, 120));
           }
-          this.steps.put(runKey(body.requestId), record);
+          // A worktree it makes by hand (a milestone check's temporary one) is this conversation's own (BLG-1377).
+          if (record.tool === 'Bash' && typeof record.input?.command === 'string' && record.input.command.includes('worktree add')) {
+            this.deps.workspaces?.noteMadeWorktrees(body.channel, worktreeAddTargets(record.input.command, place?.cwd ?? ''));
+          }
+          this.putStep(body.requestId, record, place?.cwd);
         },
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
@@ -1869,7 +1951,7 @@ export class AgentHost {
         ...(yours ? chatVarsOf(this.store.getState().envKeys.worktrees, body.channel) : {}),
         ...(yours && (this.deps.envFor || phone?.env) ? { env: { ...this.deps.envFor?.(body.channel, place?.cwd), ...(phone?.env ?? {}), ...tag } } : worktree || remote ? { env: tag } : {}),
         ...this.compactor.threshold(),
-      }))]);
+      })))]);
       if (controller.signal.aborted) throw new Error('aborted');
       this.emitAgent(body.requestId, from, 'done', final || '(done)', body.channel);
     } catch (err) {
@@ -1882,9 +1964,15 @@ export class AgentHost {
       const failure = decodeFailure(reason);
       if (failure && failure.kind !== 'stopped' && lane.waiting.some((w) => !w.compact)) lane.held = true;
       this.emitAgent(body.requestId, from, 'error', reason, body.channel);
+      endedWith = reason;
     } finally {
       ended = true;
       this.remoteRequests.delete(body.requestId);
+      // A later message's turn the run started and never answered (Stop during it, a crash): its card ends with the run, not "working" for ever.
+      const left = [...openTurns.values()];
+      openTurns.clear();
+      for (const end of left) end(endedWith ?? RUN_ENDED_FIRST);
+      if (lane.openTurns === openTurns) lane.openTurns = undefined;
       if (lane.current === controller) {
         lane.current = undefined;
         lane.runAgent = undefined;
@@ -2187,6 +2275,8 @@ export class AgentHost {
       const answer = await this.ask('tool', words?.title ?? `Your agent wants to use ${toolName}`, words?.detail ?? JSON.stringify(input), requester, channel, { once: true });
       return answer !== 'no';
     }
+    // Changing what you share in a run someone else asked for: the tool itself asks you, once, every time (core/share-tools.ts).
+    if (!asOwner && SHARE_CHANGE_TOOLS.has(toolName)) return true;
     // Your own Claude doesn't nag you (unless you asked it to); fully trusted friends don't either.
     if (asOwner && state.prefs.selfApproval === 'never') return true;
     if (!asOwner && this.trustIn(requester).level === 'full') return true;

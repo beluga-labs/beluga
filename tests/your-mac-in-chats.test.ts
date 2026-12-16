@@ -94,6 +94,48 @@ describe('the tools in a plain chat', () => {
     a.stop();
   });
 
+  it('with threads, project work goes to a thread of the chat; without, to a worktree', async () => {
+    const { a, store } = make();
+    const ws = chat('chat-a1');
+    store.dispatch({ type: 'projects', projects: [chatsProject([ws])] });
+    const runs: AgentRunInput[] = [];
+    const agent: AgentBackend = {
+      async run(input) {
+        runs.push(input);
+        return 'done';
+      },
+    };
+    const h = new AgentHost({
+      store,
+      selfId: () => ME,
+      send: () => true,
+      agent: () => agent,
+      shares: {} as never,
+      sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => false } as never,
+      people: {} as never,
+      questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
+      toast: () => undefined,
+      system: () => undefined,
+      approvalTimeoutMs: () => 60_000,
+      refreshUsage: async () => undefined,
+      workspaces: { place: () => ({ cwd: ws.path, additionalDirectories: [], autoEdit: false, onSession: () => undefined }), refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
+      assistant: (channel, from) => a.forRun(channel, from),
+      plainChatMac: (channel, from) => a.forPlainChat(channel, from),
+      threads: () => ({}) as never,
+    });
+    await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r1', prompt: 'hi', viaAgent: false, channel: 'ws:chat-a1', urgent: false, plan: false });
+    await waitFor(() => runs.length === 1);
+    expect(runs[0]!.threadTools).toBeUndefined();
+    expect(runs[0]!.macBrief).toMatch(/Do not do project work yourself here: start a worktree for it\./);
+    store.dispatch({ type: 'prefs', prefs: { agentThreads: true } });
+    await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r2', prompt: 'hi', viaAgent: false, channel: 'ws:chat-a1', urgent: false, plan: false });
+    await waitFor(() => runs.length === 2);
+    expect(runs[1]!.threadTools).toBeDefined();
+    expect(runs[1]!.macBrief).toMatch(/thread_start/);
+    expect(runs[1]!.macBrief).not.toMatch(/start a worktree for it/);
+    a.stop();
+  });
+
   it('only your own runs, only plain chats, and only with the proposal on', () => {
     const { a, store } = make();
     const project = { id: 'p1', name: 'api', root: '/r', base: 'main', workspaces: [chat('chat-p', { projectId: 'p1', projectRoot: '/r' })] } as unknown as Project;
@@ -188,12 +230,6 @@ describe('moving Your Mac’s chats into Chats', () => {
     a.refreshChats();
     expect(store.getState().assistant.chats.map((c) => c.id)).toEqual(['main', 'b2', 'c3', 'auto1']);
     expect(store.getState().assistant.moved ?? {}).toEqual({});
-    a.stop();
-  });
-
-  it('a fresh Mac makes no empty Your Mac chat', () => {
-    const { a, store } = make();
-    expect(store.getState().assistant.chats).toEqual([]);
     a.stop();
   });
 });

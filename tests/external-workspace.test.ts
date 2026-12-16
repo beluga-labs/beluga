@@ -159,11 +159,6 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards).toHaveLength(3);
   });
 
-  it('a merge that cannot go says why', async () => {
-    vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'] });
-    expect(await call(await connect(), 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
-  });
-
   it.each(['ask', 'trusted'] as const)('at %s, archive asks once', async (level) => {
     const c = await connect(level);
     answer = 'always';

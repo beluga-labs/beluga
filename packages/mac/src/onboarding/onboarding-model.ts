@@ -166,6 +166,19 @@ export function stepBy(step: Step, by: number, steps: readonly Step[] = STEPS): 
   return steps[i]!;
 }
 
+/** First run with an account already (BLG-1346): after an account file, the setup goes on from your agents. */
+export const afterAccountFile = (): Step => 'yourAgents';
+
+/**
+ * First run on another device of yours (BLG-1398): the welcome's I Already Use Beluga adds it to your
+ * devices with no file and no passphrase. Your other Mac or PC finds it on the same network, or takes
+ * its code. Joined, the setup goes on from your agents, as after an account file.
+ */
+export const JOIN_DEVICES = {
+  label: 'I Already Use Beluga',
+  detail: 'Add this computer to your devices from your other Mac or PC: no file, no password.',
+} as const;
+
 /** From inside the tour (or the welcome), Skip Tour goes straight to the settings. */
 export const afterTour = (): Step => 'look';
 

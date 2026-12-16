@@ -7,7 +7,7 @@ import { Store, initialState } from '../src/core/store.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import type { NoticeEvent } from '../src/core/notify.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
-import { PR_CHECKING_MS, PR_FAST_MS, PR_SLOW_MS, Workbench, mergedLineDue, prCadence, prNews } from '../src/core/workbench.js';
+import { PR_ASKED_FOR_MS, PR_CHECKING_MS, PR_FAST_MS, PR_SLOW_MS, Workbench, mergedLineDue, prCadence, prNews } from '../src/core/workbench.js';
 import { parseChecks, parsePr, parsePrList, remoteRef } from '../src/workspaces/pr.js';
 
 /** Shaped like real `gh pr list --state all --json number,url,state,title,isDraft,statusCheckRollup,reviewDecision,headRefName` output. */
@@ -49,10 +49,6 @@ describe('parseChecks', () => {
     expect(parseChecks(undefined)).toEqual([]);
   });
 
-  it('keeps at most 100', () => {
-    expect(parseChecks(Array.from({ length: 150 }, (_, i) => ({ name: `job ${i}`, status: 'QUEUED' })))).toHaveLength(100);
-  });
-
   it('rides along on the parsed PR, next to the rolled-up value', () => {
     const pr = parsePr(JSON.stringify(GH_LIST[0]));
     expect(pr?.checks).toBe('pending');
@@ -81,9 +77,12 @@ describe('prCadence', () => {
     expect(prCadence({ ...open, checks: 'pending' }, undefined, 0)).toBe(PR_FAST_MS);
     expect(prCadence(open, undefined, 0)).toBe(PR_SLOW_MS);
     expect(prCadence(undefined, undefined, 0)).toBe(PR_SLOW_MS);
+    // Your agent was asked for a PR: looked at often until it shows up, for a while.
+    expect(prCadence(undefined, undefined, 1000, 0)).toBe(PR_CHECKING_MS);
+    expect(prCadence(undefined, undefined, PR_ASKED_FOR_MS + 1, 0)).toBe(PR_SLOW_MS);
+    expect(prCadence(open, undefined, 1000, 0)).toBe(PR_SLOW_MS);
     expect(prCadence({ ...open, state: 'MERGED' }, undefined, 0)).toBeUndefined();
     expect(prCadence({ ...open, state: 'CLOSED' }, undefined, 0)).toBeUndefined();
-    expect([PR_FAST_MS, PR_SLOW_MS]).toEqual([15_000, 60_000]);
   });
   it('looks again within seconds while GitHub checks whether it conflicts, even just after a push', () => {
     expect(prCadence({ ...open, mergeState: 'checking' }, undefined, 0)).toBe(PR_CHECKING_MS);

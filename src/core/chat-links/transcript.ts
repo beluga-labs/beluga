@@ -25,6 +25,8 @@ export interface ChatToolsDeps {
   readonly load?: (channel: string) => void;
   /** The saved history of one of your chats that isn't in the log, read without loading it: what search_chats searches. */
   readonly history?: (channel: string) => readonly LogItem[] | undefined;
+  /** The run's own chat (yours): search_chats leaves it out, as what it says is the run's question, not an answer. */
+  readonly here?: string;
   /** Sending from this run (service.ts): the run's own chat decides who sends. Unset: this run can't send. */
   readonly messages?: Pick<ChatTools, 'send' | 'wait'>;
   /** Settles the run's own chat when the run ends (core/triage); throws why it can't. */
@@ -131,10 +133,12 @@ function readChat(deps: ChatToolsDeps, text: string, opts: Parameters<ChatTools[
  */
 function searchChats(deps: ChatToolsDeps, query: string, opts: Parameters<ChatTools['search']>[1]): string {
   const state = deps.state();
+  // Ask chats (BLG-63) only repeat what other chats said: a search finds where the work was done.
+  const asks = new Set(state.assistant.chats.filter((c) => c.ask).map((c) => c.channel));
   const byChannel = new Map<string, LogItem[]>();
   for (const l of state.log) (byChannel.get(l.channel) ?? byChannel.set(l.channel, []).get(l.channel)!).push(l);
   const chats = addressableChats(state)
-    .filter((c) => chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
+    .filter((c) => !(c.owner === state.selfId && (c.channel === deps.here || asks.has(c.channel))) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
     .map((c) => ({ ...c, chat: resolveChat(state, { owner: c.owner, channel: c.channel }) }))
     .filter(({ chat }) => chat.state !== 'removed' && (!opts.state || chat.state === opts.state));
   /** Per chat, the positions in read order: an excerpt's "after" is the one before it. */

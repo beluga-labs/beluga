@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { BuildContext, Message, Plugin } from 'esbuild';
@@ -14,6 +14,8 @@ import { serverComponentsPlugin } from './server-components.js';
 import { ownProvidersFor } from './own-providers.js';
 import { appDirOf } from './app.js';
 import { svelteKitPlugin } from './sveltekit.js';
+import { inkPlugin } from './ink.js';
+import { expoRouterPlugin } from './expo-router.js';
 import { REACT_NATIVE_DEFINE, WEB_FIRST_EXTENSIONS, browserPlugin, reactNativePlugin, reactNativeWebOf } from './react-native.js';
 import type { Framework } from '../shared/preview/components.js';
 
@@ -132,6 +134,30 @@ export function reachable(dir: string, pkg: string): boolean {
     if (existsSync(path.join(at, 'node_modules', pkg, 'package.json'))) return true;
     if (path.dirname(at) === at) return false;
   }
+}
+
+/**
+ * Whether the package.json nearest `from` (up to `root`) lists `pkg` among its dependencies:
+ * the component's own package asks for it, so a build that can't find it isn't installed yet.
+ */
+export function declaredBy(root: string, from: string): (pkg: string) => boolean {
+  let names: Set<string> | undefined;
+  const read = (): Set<string> => {
+    for (let dir = from; ; dir = path.dirname(dir)) {
+      const file = path.join(dir, 'package.json');
+      if (existsSync(file)) {
+        try {
+          const json = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+          const lists = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].map((k) => json[k]);
+          return new Set(lists.flatMap((l) => (l && typeof l === 'object' ? Object.keys(l) : [])));
+        } catch {
+          return new Set();
+        }
+      }
+      if (dir === root || path.dirname(dir) === dir) return new Set();
+    }
+  };
+  return (pkg) => (names ??= read()).has(pkg);
 }
 
 /** Whether a worktree has its packages: node_modules there or in a folder above (a monorepo). */
@@ -285,7 +311,7 @@ export async function makeBundler(root: string, file: string, rel: string, entry
       charset: 'utf8',
       // The fence first: nothing outside the worktree is read by the others either.
       inject: ['beluga-node-globals'],
-      plugins: [fencePlugin(root), softAssetsPlugin(), globalsPlugin(), serverMockPlugin(() => natives), serverComponentsPlugin(), scenePlugin(entry.scene), providersPlugin(() => auto, path.dirname(file)), shellPlugin(entry.shell, shellPath), browserPlugin(), ...(native ? [reactNativePlugin()] : []), tailwindPlugin(root, entry.app ?? root), nextPlugin(virtual), ...(entry.framework === 'vue' ? [vuePlugin(root)] : []), ...(entry.framework === 'svelte' ? [svelteKitPlugin(root), sveltePlugin(root, entry.svelte ?? 5)] : []), vitePlugin(root)],
+      plugins: [fencePlugin(root), softAssetsPlugin(), globalsPlugin(), serverMockPlugin(() => natives), serverComponentsPlugin(), scenePlugin(entry.scene), providersPlugin(() => auto, path.dirname(file)), shellPlugin(entry.shell, shellPath), browserPlugin(), ...(entry.framework === 'react' ? [inkPlugin(path.dirname(file))] : []), ...(native ? [reactNativePlugin(), expoRouterPlugin(file)] : []), tailwindPlugin(root, entry.app ?? root), nextPlugin(virtual), ...(entry.framework === 'vue' ? [vuePlugin(root)] : []), ...(entry.framework === 'svelte' ? [svelteKitPlugin(root), sveltePlugin(root, entry.svelte ?? 5)] : []), vitePlugin(root)],
     }));
   return {
     async build(): Promise<BuildResult> {
@@ -336,7 +362,7 @@ export async function makeBundler(root: string, file: string, rel: string, entry
         return { ok: true, bundle: { js, css: cssOut, inputs, server } };
       } catch (err) {
         const messages = isFailure(err) ? err.errors : [{ text: err instanceof Error ? err.message : String(err), location: null }];
-        return { ok: false, problem: buildProblem(messages, rel, hasPackages(root, path.dirname(file))) };
+        return { ok: false, problem: buildProblem(messages, rel, hasPackages(root, path.dirname(file)), declaredBy(root, path.dirname(file))) };
       }
     },
     async dispose(): Promise<void> {

@@ -1,11 +1,15 @@
 /// <reference path="../net/mesh/modules.d.ts" />
 import { randomBytes, randomInt } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket, Server } from 'hyperdht';
-import { CODE_ALPHABET, CODE_LENGTH, type DeviceKeys, type DeviceTicket, PAIR_TTL_MS, canonical, checkDevProof, computerLink, devProof, deviceSecrets, fingerprint, formatCode, hex, keyProofText, roleOf, signKeyPair, signWith, verifyCert } from '../companion/device-crypto.js';
+import { CODE_ALPHABET, CODE_LENGTH, type DeviceKeys, type DeviceTicket, PAIR_TTL_MS, canonical, checkDevProof, computerLink, devProof, deviceSecrets, fingerprint, formatCode, hex, keyProofText, kindOf, roleOf, signKeyPair, signWith, verifyCert } from '../companion/device-crypto.js';
 import type { RelayRoute } from '../companion/relay.js';
 import { COMPANION_PROTO, type MachinePair, parseMachinePair } from '../companion/protocol.js';
-import type { Identity } from '../net/crypto.js';
+import { type Identity, identityFromPem } from '../net/crypto.js';
+import type { DeviceCert } from '../companion/protocol.js';
 import { type MessageSocket, fromStream } from '../net/transport.js';
 import type { DeviceSet } from './controllers.js';
 
@@ -17,7 +21,26 @@ import type { DeviceSet } from './controllers.js';
  * connection, the app proves it holds the secret and shows its certificate; this computer answers
  * with its keys, signing the handshake with each; both show the same four pictures; you click Join
  * in the app, and your identity signs this computer in and hands it your device set.
+ *
+ * An install that runs the app (BLG-1336) says so: it joins as a peer, which your other devices
+ * drive and which drives them, and keeps your identity as its standby copy. Your network stays on
+ * the app that added it, and this install shows it through that one.
  */
+
+const WINDOWS_EXES = ['Beluga.exe', 'beluga-mac.exe'] as const;
+
+/**
+ * Whether this install runs the app, a Mac or PC you sit at (BLG-1336), not a headless computer:
+ * BELUGA_SCREEN=1 or 0 says so; else the Mac app is installed (macOS), or the desktop app (Windows).
+ */
+export function hasScreen(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (file: string) => boolean = existsSync, home: string = os.homedir()): boolean {
+  if (env.BELUGA_SCREEN === '1') return true;
+  if (env.BELUGA_SCREEN === '0') return false;
+  if (platform === 'darwin') return ['/Applications/Beluga.app', path.posix.join(home, 'Applications', 'Beluga.app')].some(exists);
+  // Tauri names the Windows exe after the Cargo package (beluga-mac.exe) unless mainBinaryName says otherwise.
+  if (platform === 'win32') return Boolean(env.LOCALAPPDATA) && ['Beluga', path.join('Programs', 'Beluga')].some((d) => WINDOWS_EXES.some((exe) => exists(path.join(env.LOCALAPPDATA!, d, exe))));
+  return false;
+}
 
 const MAX_PAIR_BYTES = 256 * 1024;
 const MAX_FAILURES = 5;
@@ -31,6 +54,20 @@ export interface ComputerPairingInfo {
   readonly codeReady?: boolean;
   /** An app has found it and waits for you: its name and the four pictures it shows too. */
   readonly waiting?: { readonly name: string; readonly fingerprint: string };
+  /** Opened to be allowed here too (BLG-1398): it joins only once this install says Allow. */
+  readonly confirm?: true;
+  /** Allow was said here already. */
+  readonly allowed?: true;
+  /** The app said Join and waits for Allow here. */
+  readonly asked?: true;
+}
+
+export interface ComputerPairingStart {
+  /**
+   * The welcome's I Already Use Beluga (BLG-1398): the pairing is also announced on the local network,
+   * so anyone there can dial it. It joins only after this install's own Allow, as well as the app's Join.
+   */
+  readonly confirm?: boolean;
 }
 
 /** How the last pairing ended, for `beluga pair --computer` to say. */
@@ -48,8 +85,12 @@ export interface ComputerPairingOptions {
   readonly platform: 'macos' | 'linux' | 'windows';
   readonly version: string;
   readonly onChange: () => void;
-  /** It joined a set: the app's certificate and where it may be dialed back. */
+  /** It joined a set: the app's certificate (its newest, from the set) and where it may be dialed back. */
   readonly onJoined?: (app: Extract<MachinePair, { t: 'mp_hello' }>) => void;
+  /** This install runs the app (hasScreen): it offers to join as a peer. */
+  readonly screen?: () => boolean;
+  /** It joined as a peer: your identity to keep as the standby copy, and the app that added it (which runs your network). */
+  readonly onPeer?: (standby: Identity, adder: DeviceCert) => void;
   readonly ttlMs?: number;
   readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly relayUrl?: () => string | undefined;
@@ -64,6 +105,19 @@ interface Waiting {
   readonly hh: Buffer;
   readonly auth: Uint8Array;
   readonly fingerprint: string;
+  /** This install said it runs the app: it may join as a peer. */
+  readonly screen: boolean;
+}
+
+/** Your identity as sent with a peer's certificate, if it is the one that signed it. */
+function standbyOf(pem: string | undefined, owner: string): Identity | undefined {
+  if (!pem) return undefined;
+  try {
+    const identity = identityFromPem(pem);
+    return identity.peerId === owner ? identity : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 interface Open {
@@ -76,6 +130,10 @@ interface Open {
   failures: number[];
   waiting?: Waiting;
   codeReady?: boolean;
+  readonly confirm: boolean;
+  allowed?: boolean;
+  /** The app's Join, held until Allow here (confirm only). */
+  held?: () => void;
 }
 
 const send = (socket: MessageSocket, msg: MachinePair): void => socket.send(JSON.stringify(msg));
@@ -89,7 +147,7 @@ export class ComputerPairing {
   info(): ComputerPairingInfo | undefined {
     const o = this.open;
     if (!o) return undefined;
-    return { link: computerLink(o.secret, this.opts.relayUrl?.()), code: formatCode(o.code), expiresAt: o.expiresAt, ...(o.codeReady ? { codeReady: true } : {}), ...(o.waiting ? { waiting: { name: o.waiting.hello.name, fingerprint: o.waiting.fingerprint } } : {}) };
+    return { link: computerLink(o.secret, this.opts.relayUrl?.()), code: formatCode(o.code), expiresAt: o.expiresAt, ...(o.codeReady ? { codeReady: true } : {}), ...(o.waiting ? { waiting: { name: o.waiting.hello.name, fingerprint: o.waiting.fingerprint } } : {}), ...(o.confirm ? { confirm: true as const } : {}), ...(o.allowed ? { allowed: true as const } : {}), ...(o.held ? { asked: true as const } : {}) };
   }
 
   /** How the last pairing ended (none while one is open). */
@@ -106,7 +164,7 @@ export class ComputerPairing {
   }
 
   /** Open a new pairing (an open one closes first); returns once the link listens, the code following. */
-  async start(): Promise<ComputerPairingInfo> {
+  async start(how: ComputerPairingStart = {}): Promise<ComputerPairingInfo> {
     await this.cancel();
     this.ended = undefined;
     const secret = randomBytes(16).toString('base64url');
@@ -115,7 +173,7 @@ export class ComputerPairing {
     const servers: Server[] = [];
     const timer = setTimeout(() => void this.close('expired'), Math.max(0, expiresAt - Date.now()));
     timer.unref();
-    const open: Open = { secret, code, expiresAt, servers, keyPairs: [], timer, failures: [] };
+    const open: Open = { secret, code, expiresAt, servers, keyPairs: [], timer, failures: [], confirm: how.confirm === true };
     this.open = open;
     const node = this.opts.node();
     const listen = async (ticket: DeviceTicket): Promise<void> => {
@@ -152,6 +210,23 @@ export class ComputerPairing {
     return this.info()!;
   }
 
+  /** Allow here (a confirm pairing): the app's Join, now or once it comes, finishes the join. */
+  allow(): void {
+    const o = this.open;
+    if (!o) throw new Error('No pairing is open here');
+    if (!o.waiting) throw new Error('No device of yours has found this one yet');
+    o.allowed = true;
+    const held = o.held;
+    o.held = undefined;
+    this.opts.onChange();
+    held?.();
+  }
+
+  /** Not me (a confirm pairing): the app that found it hears no, and the pairing closes. */
+  decline(): Promise<void> {
+    return this.close('declined', 'Not added: someone said no on that computer');
+  }
+
   /** Close the pairing (an app waiting hears no). */
   cancel(reason = 'The pairing was closed on the computer'): Promise<void> {
     return this.close('cancelled', reason);
@@ -164,8 +239,9 @@ export class ComputerPairing {
     this.ended = kind === 'joined' && joined ? { kind, ...joined, at: Date.now() } : kind === 'joined' ? undefined : { kind, at: Date.now() };
     clearTimeout(o.timer);
     for (const kp of o.keyPairs) this.opts.relay?.remove(kp.publicKey);
+    o.held = undefined;
     if (o.waiting && kind !== 'joined') {
-      send(o.waiting.socket, { t: 'mp_refused', reason, why: kind === 'expired' ? 'expired' : 'cancelled' });
+      send(o.waiting.socket, { t: 'mp_refused', reason, why: kind === 'expired' ? 'expired' : kind === 'declined' ? 'declined' : 'cancelled' });
       o.waiting.socket.close(1000);
     }
     this.opts.onChange();
@@ -208,18 +284,44 @@ export class ComputerPairing {
       const { mac, ...about } = msg;
       if (!checkDevProof(auth, 'app', hh, canonical(about), mac)) return failed();
       if (msg.cert.owner !== open.waiting.hello.app.owner) return refuse('That certificate is from someone else', 'unverified');
+      // A peer keeps your identity: it comes with the certificate, and must be the identity that signed it.
+      const peer = kindOf(msg.cert) === 'peer';
+      const standby = peer ? standbyOf(msg.standby, msg.cert.owner) : undefined;
+      if (peer && (!open.waiting.screen || !standby)) return refuse('That pairing doesn’t check out', 'unverified');
+      const waiting = open.waiting;
+      const finish = (): void => {
+        if (this.open !== open || open.waiting !== waiting) return;
+        this.finish(open, socket, msg, standby, refuse);
+      };
+      if (open.confirm && !open.allowed) {
+        open.held = finish;
+        this.opts.onChange();
+        return;
+      }
+      finish();
+    });
+  }
+
+  /** The app's Join, checked (and allowed here, for a confirm pairing): join its set. */
+  private finish(open: Open, socket: MessageSocket, msg: Extract<MachinePair, { t: 'mp_ok' }>, standby: Identity | undefined, refuse: (reason: string, why?: Extract<MachinePair, { t: 'mp_refused' }>['why']) => void): void {
+    {
+      if (!open.waiting) return;
       try {
         this.opts.set.joined(msg.cert, msg.roster);
       } catch (err) {
         return refuse(err instanceof Error ? err.message.slice(0, 200) : 'Could not join', 'unverified');
       }
-      const hello = open.waiting.hello;
+      const said = open.waiting.hello;
+      // The app may have become a peer itself just now: the set has its newest certificate.
+      const adder = this.opts.set.devices().find((c) => c.device === said.app.device) ?? said.app;
+      const hello = { ...said, app: adder };
+      if (standby) this.opts.onPeer?.(standby, adder);
       send(socket, { t: 'mp_done' });
       socket.close(1000);
       open.waiting = undefined;
       void this.close('joined', undefined, { app: hello.name, owner: hello.app.owner });
       this.opts.onJoined?.(hello);
-    });
+    }
   }
 
   private hello(open: Open, socket: MessageSocket, msg: Extract<MachinePair, { t: 'mp_hello' }>, stream: NoiseSocket, hh: Buffer, auth: Uint8Array, pairingKey: Buffer, failed: () => void, refuse: (reason: string, why?: Extract<MachinePair, { t: 'mp_refused' }>['why']) => void): void {
@@ -236,6 +338,8 @@ export class ComputerPairing {
     if (before && before.link !== link) return refuse('Another app is adding this computer right now', 'busy');
     const { keys } = this.opts;
     const relay = this.opts.relayUrl?.();
+    // A pairing opened from the welcome (I Already Use Beluga) is the app's own: it has a screen whatever the install looks like.
+    const screen = open.confirm || (this.opts.screen?.() ?? false);
     const reply = {
       t: 'mp_keys' as const,
       proto: COMPANION_PROTO.major,
@@ -249,8 +353,9 @@ export class ComputerPairing {
       ...(relay ? { relay } : {}),
       deviceSig: signWith(keys.device.secretKey, keyProofText('device', hh)),
       linkSig: signWith(keys.link.secretKey, keyProofText('link', hh)),
+      ...(screen ? { screen: true as const } : {}),
     };
-    open.waiting = { socket, hello: msg, link, hh, auth, fingerprint: fingerprint(hh, stream.remotePublicKey, pairingKey) };
+    open.waiting = { socket, hello: msg, link, hh, auth, fingerprint: fingerprint(hh, stream.remotePublicKey, pairingKey), screen };
     send(socket, { ...reply, mac: devProof(auth, 'computer', hh, canonical(reply)) });
     if (before) before.socket.close(1000);
     this.opts.onChange();

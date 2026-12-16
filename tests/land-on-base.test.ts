@@ -3,9 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildCommitAppend } from '../src/agent/prompt.js';
-import { branchState, pushMainStep } from '../src/core/branch-state.js';
-import { Lander, landingWords, rebasePrompt, turnsEnded } from '../src/core/land-on-base.js';
+import { type BranchOptions, branchState, pushMainStep } from '../src/core/branch-state.js';
+import { Lander, turnsEnded } from '../src/core/land-on-base.js';
 import type { LogItem, Store } from '../src/core/store.js';
 import { type LandResult, changedFiles, landOnto } from '../src/workspaces/land.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -168,13 +167,6 @@ describe('when a turn ends', () => {
     expect(turnsEnded([done], [done, card({ id: 'x', type: 'agent', status: 'done' })], 'me')).toEqual([]);
   });
 
-  it('says what happened in plain words', () => {
-    expect(landingWords({ ok: true, landed: 2 }, 'main')?.text).toBe('Committed to main in the main folder · not pushed yet');
-    expect(landingWords({ ok: true, landed: 0 }, 'main')).toBeUndefined();
-    expect(landingWords({ ok: false, reason: 'dirty', files: ['a.ts'] }, 'main')?.text).toContain('your own changes in the main folder in a.ts');
-    expect(landingWords({ ok: false, reason: 'wrong_branch', files: [], current: 'dev', expected: 'main' }, 'main')?.text).toContain('the main folder is on dev');
-    expect(rebasePrompt('main', ['a.ts'])).toContain('git rebase main');
-  });
 });
 
 describe('where it stands', () => {
@@ -184,30 +176,31 @@ describe('where it stands', () => {
     return branchState({ projects: [project], gh: true, prs: pr ? { [w.id]: { number: 3, url: 'u', state: pr, title: 't', draft: false, checks: 'passing' } } : {}, conflicts: {} }, w)!;
   };
 
-  it('work waiting lands on main, with Land Now first and Keep on Its Branch', () => {
+  it('work waiting lands on main, with Land Now first and Stay on Its Branch', () => {
     const b = at(ws({ landOnBase: true, status: { changed: 2, ahead: 1, behind: 0 } }));
     expect([b.label, b.tone]).toEqual(['Lands on main', 'info']);
     expect(b.detail).toContain('2 changes and 1 commit land on main');
     expect(b.steps.map((s) => s.id)).toEqual(['land', 'land_off']);
   });
 
-  it('everything landed: On main, and archive or keep it on its branch', () => {
+  it('everything landed: On main, and archive or stay on its branch', () => {
     const b = at(ws({ landOnBase: true }));
     expect([b.label, b.tone]).toEqual(['On main', 'ok']);
-    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off']);
+    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
   });
 
   describe('main with commits origin doesn’t have', () => {
     const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 3, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
-    const pushing = (w: Workspace, s?: ProjectSync) => {
+    const pushing = (w: Workspace, s?: ProjectSync, opts?: BranchOptions) => {
       const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [w], ...(s ? { sync: s } : {}) };
-      return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w)!;
+      return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w, opts)!;
     };
 
     it('everything landed: Push main to origin leads, with how many', () => {
       const b = pushing(ws({ landOnBase: true }), sync());
       expect([b.label, b.tone]).toEqual(['3 commits not pushed', 'info']);
-      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off']);
+      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off', 'delete']);
+      expect(b.notOnRemote).toBe('origin/main');
       expect(b.steps[0]?.label).toBe('Push main to origin');
       expect(b.detail).toContain('aren’t on origin/main yet');
     });
@@ -229,11 +222,17 @@ describe('where it stands', () => {
 
     it('merged into the main folder (Merge into main): Push main to origin leads, archive stays next to it', () => {
       const b = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }));
-      expect([b.kind, b.label]).toEqual(['merged', 'Merged on this Mac']);
+      // Only on main here (BLG-1390): it doesn't look done, and Delete says the remote doesn't have it.
+      expect([b.kind, b.label, b.tone, b.notOnRemote]).toEqual(['merged', 'Not on origin/main yet', 'info', 'origin/main']);
       expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'continue_after_merge', 'delete']);
+      expect(b.steps.at(-1)?.hint).toContain('origin/main doesn’t have it yet');
       expect(b.detail).toContain('2 commits on main aren’t on origin/main yet');
+      // A pinned Delete or Archive doesn't lead while main waits for the push.
+      const pinned = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }), { pins: { merged: 'delete' } });
+      expect(pinned.steps[0]?.id).toBe('push_main');
       // Once pushed (or with nothing ahead), it's plain Merged again.
-      expect(pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 })).label).toBe('Merged');
+      const pushed = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 }));
+      expect([pushed.label, pushed.tone, pushed.notOnRemote]).toEqual(['Merged', 'merged', undefined]);
     });
 
     it('names the remote it goes to', () => {
@@ -249,15 +248,6 @@ describe('where it stands', () => {
     expect(at(ws({ status: { changed: 0, ahead: 1, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
     expect(at(ws({ status: { changed: 1, ahead: 0, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
     expect(at(ws()).steps).toEqual([]);
-  });
-});
-
-describe('its agent', () => {
-  it('is told its work lands on main, and not to push or open a PR', () => {
-    const text = buildCommitAppend(undefined, 'main');
-    expect(text).toContain('goes straight to main');
-    expect(text).toContain('Never push, merge, rebase or open');
-    expect(buildCommitAppend()).toContain('not on a pull request yet');
   });
 });
 

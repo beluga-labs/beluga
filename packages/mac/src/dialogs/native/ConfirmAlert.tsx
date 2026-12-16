@@ -5,6 +5,8 @@ import type { EnvChange } from '@beluga/workspaces/env.js';
 import type { DeletePlan } from '@beluga/workspaces/types.js';
 import { archiveOptionId } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { branchState } from '@beluga/core/branch-state.js';
+import { COMPUTER_WORD } from '@beluga/shared/assistant.js';
 import { Alert, Checkbox } from '../../components/Alert.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import type { NativeMenuProps } from './index.js';
@@ -104,6 +106,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const [carry, setCarry] = useState(true);
   const [removeToo, setRemoveToo] = useState(false);
   const plan = useArchivePlan(menu.id, menu.action !== 'delete' && ws?.kind === 'worktree' && !ws.archived);
+  // Merged into main here and not pushed (BLG-1390): deleting is fine, but the confirm says it isn't shipped.
+  const notOnRemote = useApp((st) => {
+    const w = menu.action === 'delete' ? findWorkspace(st.projects, menu.id) : undefined;
+    return w ? branchState(st, w)?.notOnRemote : undefined;
+  });
   const lose = useDeletePlan(menu.id, menu.action === 'delete' && ws?.kind === 'worktree' && !ws.external);
   // What it has running (servers, Docker containers, processes, terminals): all of it stops (BLG-1173).
   const open = useLeavePreview(menu.id, ws?.kind === 'worktree');
@@ -173,12 +180,19 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         <Alert
           icon="alert"
           tone="danger"
-          title={`Delete “${ws.name}” and its unpushed work?`}
+          title={lose.unchecked ? `Delete “${ws.name}”? Beluga could not check its commits` : `Delete “${ws.name}” and its unpushed work?`}
           message={
             <>
-              <p>
-                <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'was' : 'were'} never pushed or merged into <code>{lose.into}</code>. Deleting loses {it}, with the folder and the conversation, and you can’t undo it.
-              </p>
+              {lose.unchecked ? (
+                // The remote couldn't be reached (BLG-1315): they may be pushed or merged already, so it doesn't say "never pushed".
+                <p>
+                  Beluga could not reach the remote to check whether <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'is' : 'are'} pushed or merged into <code>{lose.into}</code>. If not, deleting loses {it}, with the folder and the conversation, and you can’t undo it.
+                </p>
+              ) : (
+                <p>
+                  <strong>{count(lose.unpushed, 'commit')}</strong> on <code>{lose.branch}</code> {lose.unpushed === 1 ? 'was' : 'were'} never pushed or merged into <code>{lose.into}</code>. Deleting loses {it}, with the folder and the conversation, and you can’t undo it.
+                </p>
+              )}
               {lose.subjects.length ? (
                 <ul className={s.subjects}>
                   {lose.subjects.map((subject, i) => (
@@ -199,11 +213,14 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         </Alert>
       );
     }
+    // Uncommitted changes go with the folder, and work only in main here isn't shipped (BLG-1428): Archive leads, as for unpushed commits.
+    const careful = family.loses || (worktree && changed > 0) || Boolean(notOnRemote);
+    const title = family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its uncommitted changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
     return (
       <Alert
         icon="alert"
         tone="danger"
-        title={family.loses ? `Delete “${ws.name}” and its threads’ unpushed work?` : `Delete “${ws.name}”?`}
+        title={title}
         message={
           <>
             <p>
@@ -216,13 +233,23 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               )}
             </p>
             <p>You can’t undo this.</p>
+            {worktree && changed > 0 ? (
+              <p>
+                <strong>{count(changed, 'uncommitted file')}</strong> {changed === 1 ? 'is' : 'are'} in no commit: deleting loses {changed === 1 ? 'it' : 'them'}.
+              </p>
+            ) : null}
+            {notOnRemote ? (
+              <p>
+                Its work is only in the main folder on this {COMPUTER_WORD}: <code>{notOnRemote}</code> doesn’t have it yet. Push first to ship it.
+              </p>
+            ) : null}
             {waiting ? <p className={s.muted}>Checking for work that would be lost, then deleting…</p> : null}
             {late ? <p className={s.muted}>Beluga couldn’t finish checking for commits that were never pushed. {ws.archived ? 'Keep it archived if you’re not sure.' : 'If you’re not sure, Archive keeps the branch and the conversation.'}</p> : null}
           </>
         }
         table={table}
         // A thread's work would go: as with its own unpushed commits, the way that keeps it is the main button.
-        {...(family.loses
+        {...(careful
           ? { confirm: ws.archived ? { label: 'Keep It', onClick: close } : { label: 'Archive Instead', onClick: archiveInstead }, alternative: { label: 'Delete Anyway', destructive: true, onClick: remove } }
           : { confirm: { label: waiting ? 'Deleting…' : 'Delete', destructive: true, disabled: waiting, onClick: asking ? () => setDeleteAsked(true) : remove }, ...(late && !ws.archived ? { alternative: { label: 'Archive Instead', onClick: archiveInstead } } : {}) })}
         onCancel={close}

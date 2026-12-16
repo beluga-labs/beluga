@@ -8,7 +8,6 @@ import {
   AUTONOMIES,
   AUTONOMY_INFO,
   type Autonomy,
-  DEFAULT_AUTONOMY,
   type Plan,
 } from "@beluga/core/plans/model.js";
 import { EarningsPill } from "../components/EarningsPill.js";
@@ -21,8 +20,8 @@ import { toast, useApi, useApp, useBeluga } from "../lib/beluga.js";
 import { makeAhead } from "../lib/make-ahead.js";
 import { useMyAgentName } from "../lib/agent-words.js";
 import { RunsOnPicker } from "../chat/RunsOn.js";
+import { type DraftPick, ModelPicker } from "../chat/ModelPicker.js";
 import { type WorkToStart, sendToComputer, useStartDeps } from "../machines/start-there.js";
-import { myRuntime } from "../chat/ModelPicker.js";
 import { useStartWith } from "../components/agent-options.js";
 import { SplitButton } from "../components/SplitButton.js";
 import type { AgentRef } from "@beluga/protocol.js";
@@ -75,6 +74,7 @@ import { outsideOf } from "../layout/outside-model.js";
 import { openSheet } from "../lib/sheets.js";
 import { TonePill } from "../plans/marks.js";
 import { planStatus, plansOf, titleOf } from "../plans/plans-model.js";
+import { usePlanDefaults, useRememberPlanDefaults } from "../plans/use-plan-defaults.js";
 import { usePlanActions, usePlanView, usePlans } from "../plans/use-plans.js";
 import c from "../chat/composer.module.css";
 import d from "../chat/draft.module.css";
@@ -266,7 +266,12 @@ function HomeComposer({ project }: { project: Project }) {
   const [land, setLand] = useState<boolean>();
   const [copy, setCopy] = useState<CopyKind>();
   const [busy, setBusy] = useState(false);
-  const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
+  // The agent, model and effort for this one alone (unset: Settings'), as on a new chat's page.
+  const [pick, setPick] = useState<DraftPick>({});
+  // How you plan (BLG-1366): a plan from here starts as your last one did, and what you pick is how the next starts.
+  const planDefaults = usePlanDefaults();
+  const rememberPlan = useRememberPlanDefaults();
+  const [autonomy, setAutonomy] = useState<Autonomy>(planDefaults.autonomy);
   const plans = usePlanActions();
   const plansOn = usePlans().enabled;
   const branches = useBranches(project.id);
@@ -292,8 +297,9 @@ function HomeComposer({ project }: { project: Project }) {
     setBase(undefined);
     setLand(undefined);
     setCopy(undefined);
+    setPick({});
     setMode("worktree");
-    setAutonomy(DEFAULT_AUTONOMY);
+    setAutonomy(planDefaults.autonomy);
     ref.current?.focus();
   }, [project.id]);
   useLayoutEffect(() => {
@@ -332,7 +338,10 @@ function HomeComposer({ project }: { project: Project }) {
   const startDeps = useStartDeps();
 
   /** `agent`: who works the new worktree (Start with…); none: your default. */
-  const send = async (agent?: AgentRef): Promise<void> => {
+  const send = async (other?: AgentRef): Promise<void> => {
+    // Start with… names its own agent; else what the picker chose here (unset: your default).
+    const agent = other ?? pick.agent;
+    const own = other ? {} : { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
     if (task.startsWith("/")) {
       setText("");
       actions.submit(task);
@@ -350,7 +359,7 @@ function HomeComposer({ project }: { project: Project }) {
       return;
     }
     // A long paste still being kept as a file (BLG-988): this goes once it is.
-    if (att.whenSaved(() => void send(agent))) return;
+    if (att.whenSaved(() => void send(other))) return;
     if (plan && !task && !att.images.length && !att.files.length) {
       openSheet({ kind: "new_plan", projectId: project.id });
       return;
@@ -378,11 +387,12 @@ function HomeComposer({ project }: { project: Project }) {
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
       : worktree
-        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...straight, ...(copy ? { copy } : {}) } }
-        : { kind: "chat", text: message };
-    const sent = sendToComputer(startDeps, project.id, agent?.runtime ?? myRuntime(client.store.getState().prefs), there);
+        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...own, ...straight, ...(copy ? { copy } : {}) } }
+        : { kind: "chat", text: message, pick: { ...(agent ? { agent } : {}), ...own } };
+    const sent = sendToComputer(startDeps, project.id, agent?.runtime, there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
     if (sent === "held") return putBack();
+    if (plan) rememberPlan({ autonomy });
     if (sent === "sent") {
       setText("");
       setName("");
@@ -403,12 +413,13 @@ function HomeComposer({ project }: { project: Project }) {
       // The worktree is made in the background, its row and "Making…" page there at once (BLG-942): you can go on right away.
       setText("");
       setName("");
-      const ahead = makeAhead(client, project.id, named || message || "worktree", { ...(picked ? { base: picked } : {}), asked: message });
+      const ahead = makeAhead(client, project.id, named || message || "worktree", { ...(picked ? { base: picked } : {}), ...(agent ? { agent } : {}), asked: message });
       void api.workspaces
         .startWorktree(project.id, message, {
           ...(picked ? { base: picked } : {}),
           ...(named ? { name: named } : {}),
           ...(agent ? { agent } : {}),
+          ...own,
           ...straight,
           ...(copy ? { copy } : {}),
           // Seen as its terminal (Settings › Terminal): the terminal opens on this message (BLG-553).
@@ -427,7 +438,10 @@ function HomeComposer({ project }: { project: Project }) {
     }
     setBusy(true);
     try {
-      await api.workspaces.startChat(project.id, message);
+      const chatPick = { ...(agent ? { agent } : {}), ...own };
+      await (Object.keys(chatPick).length
+        ? api.workspaces.startChat(project.id, message, null, chatPick)
+        : api.workspaces.startChat(project.id, message));
       setText("");
       setName("");
     } catch (err) {
@@ -528,6 +542,52 @@ function HomeComposer({ project }: { project: Project }) {
         {att.images.length || att.files.length ? (
           <div className={s.waiting}>{att.waiting}</div>
         ) : null}
+        {/* A new worktree's fields sit at the top of the box, as in a chat's box, so the bar below keeps one line. */}
+        {worktree ? (
+          <div className={cx(d.draft, s.draft)} role="group" aria-label="New worktree">
+            <label className={d.field}>
+              <span className={d.fieldLabel}>Based on</span>
+              <Tip label="The branch the new one starts from (origin branches are fetched first, so it's the latest)">
+                <Select
+                  className={d.select}
+                  size="small"
+                  mono
+                  label="Based on"
+                  value={chosen}
+                  onChange={(b) => {
+                    rememberBase(project.id, b, fallback);
+                    setBase(b);
+                  }}
+                  options={branchOptions(options, branches?.base)}
+                  searchPlaceholder="Find a branch"
+                />
+              </Tip>
+            </label>
+            <label className={d.field}>
+              <span className={d.fieldLabel}>Name</span>
+              <input
+                className={`${d.name} ${s.nameInput} selectable`}
+                aria-label="Worktree name"
+                placeholder="from the task"
+                value={name}
+                maxLength={60}
+                spellCheck={false}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === "Enter" && (e.preventDefault(), void send())
+                }
+              />
+            </label>
+            {turns ? (
+              <TurnsNote projectId={project.id} />
+            ) : (
+              <>
+                <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
+                <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
+              </>
+            )}
+          </div>
+        ) : null}
         <DictationStrip box={ref} />
         <div className={c.inputWrap}>
           <MentionHighlighter
@@ -562,64 +622,16 @@ function HomeComposer({ project }: { project: Project }) {
           />
         </div>
         <div className={s.bar}>
-          {worktree ? (
-            <>
-              <label className={d.field}>
-                <span className={d.fieldLabel}>Based on</span>
-                <Tip label="The branch the new one starts from (origin branches are fetched first, so it's the latest)">
-                  <Select
-                    className={d.select}
-                    size="small"
-                    mono
-                    label="Based on"
-                    value={chosen}
-                    onChange={(b) => {
-                      rememberBase(project.id, b, fallback);
-                      setBase(b);
-                    }}
-                    options={branchOptions(options, branches?.base)}
-                    searchPlaceholder="Find a branch"
-                  />
-                </Tip>
-              </label>
-              <label className={d.field}>
-                <span className={d.fieldLabel}>Name</span>
-                <input
-                  className={`${d.name} ${s.nameInput} selectable`}
-                  aria-label="Worktree name"
-                  placeholder="from the task"
-                  value={name}
-                  maxLength={60}
-                  spellCheck={false}
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) =>
-                    e.key === "Enter" && (e.preventDefault(), void send())
-                  }
-                />
-              </label>
-              {turns ? (
-                <TurnsNote projectId={project.id} />
-              ) : (
-                <>
-                  <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
-                  <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
-                </>
-              )}
-            </>
-          ) : plan ? (
+          {plan ? (
             <span className={s.note}>
               <Icon name="flag" size={12} />
               Nothing reaches the board until you approve the plan.
             </span>
-          ) : (
-            <span className={s.note}>
-              <Icon name="eye" size={12} />
-              Questions only: your agent reads the main folder and won’t change
-              anything.
-            </span>
-          )}
+          ) : null}
           {/* Where it runs (BLG-786): a worktree, a question or a plan alike. Only with a computer paired. */}
           <RunsOnPicker project={project.id} />
+          {/* Who works it, and how hard it thinks (a plan is drafted by your default agent). */}
+          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope={worktree ? "for this worktree" : "for this question"} compact />}
           <span className={s.flex} />
           {/* The actions keep together, on the right, when the bar takes two rows (#527). */}
           <div className={s.actions}>

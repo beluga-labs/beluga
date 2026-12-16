@@ -55,6 +55,8 @@ export type NativeSheet =
   | { readonly kind: 'task_pipeline'; readonly boardId: string }
   /** Environment…: a project's settings on its Environment tab, its variables beside its main folder's .env (BLG-369, BLG-926); `tab` another of its tabs. */
   | { readonly kind: 'project_env'; readonly projectId: string; readonly tab?: 'general' | 'environment' | 'worktrees' }
+  /** A teammate's ask for env keys (`ask`), or an offer to ask one for keys this Mac lacks (`offer`): every name, ticked, to send or ask for (BLG-1363). */
+  | { readonly kind: 'team_env_pick'; readonly mode: 'ask' | 'offer'; readonly id: string }
   /** A worktree's own variables, over its project's (BLG-924). */
   | { readonly kind: 'worktree_env'; readonly workspaceId: string }
   /** A new plan with Claude: what it's for, the project (unset: pick one), how far it runs on its own. */
@@ -77,7 +79,9 @@ export type NativeSheet =
   | { readonly kind: 'plan_mode'; readonly planId: string }
   | { readonly kind: 'plan_settings'; readonly planId: string }
   /** A GitHub step couldn't reach GitHub: why, in plain words, and its fixes (see git-trouble.ts). */
-  | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry };
+  | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry }
+  /** A branch step didn't go (BLG-1428): what it said, and Fix with Your Agent (see lib/step-attempt.ts). */
+  | { readonly kind: 'step_failed'; readonly wsId: string; readonly step: string; readonly label: string; readonly error: string };
 
 type Listener = () => void;
 

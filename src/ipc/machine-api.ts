@@ -14,11 +14,28 @@ const deviceId = z.string().regex(/^[0-9a-f]{16}$/);
 
 export const MACHINE_API = {
   // On a computer: open a one-time pairing for your app (10 minutes, one app) → { link, code, expiresAt }.
-  'machines.pair.start': { args: z.tuple([]) },
+  // nearby (the welcome's I Already Use Beluga, BLG-1398): also announce it on the local network, and join only after machines.pair.allow here.
+  'machines.pair.start': { args: z.tuple([z.object({ nearby: z.boolean().optional() }).strict().optional()]) },
+  // On the new device: Allow the device of yours that found it (BLG-1398) → the pairing now.
+  'machines.pair.allow': { args: z.tuple([]) },
+  // On the new device: Not Me (the device that found it hears no).
+  'machines.pair.decline': { args: z.tuple([]) },
+  // In the app: new devices on this network waiting to join your devices (BLG-1398) → [{ id, name, platform }].
+  'machines.nearby.list': { args: z.tuple([]) },
+  // In the app: add one of them → the offer, as machines.join.start, with `choices` (pick the pictures it shows), then machines.join.approve.
+  'machines.nearby.add': { args: z.tuple([z.string().regex(/^[0-9a-f]{12}$/)]) },
   // The pairing now: open (with the app waiting and its four pictures), how the last one ended, and whose this computer is.
   'machines.pair.status': { args: z.tuple([]) },
   // Close the pairing (a waiting app hears no).
   'machines.pair.cancel': { args: z.tuple([]) },
+  // In the app: show a code the new device types (BLG-1404) → { code, expiresAt, ready }.
+  'machines.invite.start': { args: z.tuple([]) },
+  // In the app: the code now, and the device that typed it (with its offer once it answers, as machines.join.start; then machines.join.approve).
+  'machines.invite.status': { args: z.tuple([]) },
+  // In the app: close the code.
+  'machines.invite.cancel': { args: z.tuple([]) },
+  // On the new device, with I Already Use Beluga open: type your app's code; this device's pairing goes to it.
+  'machines.invite.use': { args: z.tuple([z.string().trim().min(12).max(40)]) },
   // In the app: dial a computer's pairing link or code → { name, platform, version, fingerprint } once it answers.
   'machines.join.start': { args: z.tuple([z.string().trim().min(12).max(400)]) },
   // The pictures match: sign the computer in with your identity → the computer.
@@ -39,6 +56,8 @@ export const MACHINE_API = {
   'machines.placement': { args: z.tuple([]) },
   // The computers this app drives.
   'machines.list': { args: z.tuple([]) },
+  // Try to reach a computer of yours now (BLG-1325: before work starts there, when it looked asleep or offline) → it as listed after, or null.
+  'machines.reach': { args: z.tuple([deviceId]) },
   // Every device of your set this install knows: phones, apps and computers, with their roles.
   'machines.devices': { args: z.tuple([]) },
   // Forget a device of yours (by id): cut off here at once, and on every other device of yours as they hear.
@@ -101,4 +120,20 @@ export const MACHINE_API = {
   'machines.alwaysOn': { args: z.tuple([z.union([deviceId, z.literal('here')])]) },
   // Where you are on the network: this install, or your Always On (its id and name), and a handover under way.
   'machines.alwaysOn.status': { args: z.tuple([]) },
+  // Keep running when the app quits (BLG-1329): on for a computer of yours, off for your app Mac unless you say → on, why, your choice.
+  'machines.keepRunning': { args: z.tuple([]) },
+  // Settings › Your Computers › Keep Running When You Quit: on, off (stops fully when you quit), or as Beluga decides → the same.
+  // A copied ~/.beluga (BLG-1328): whether this install is a copy held offline, and from where → { copied, since?, from? }.
+  'machines.copy': { args: z.tuple([]) },
+  // The copy is you (Move My Account Here, a new logic board): this hardware is written down and it goes online → the same.
+  'machines.copy.keepHere': { args: z.tuple([]) },
+  // Make It One of My Devices (BLG-1339): the copy signs itself in as a new device of yours, and goes online → { copied: false, device, network }.
+  'machines.copy.makeMine': { args: z.tuple([]) },
+  // Start Fresh (BLG-1339): the copied account kept aside in ~/.beluga, a new one here → { copied: false, keptIn }.
+  'machines.copy.startFresh': { args: z.tuple([]) },
+  // Messages waiting for a computer that's offline (BLG-1333), in a conversation there when given → [{ id, channel, text, at }], oldest first.
+  'machines.outbox': { args: z.tuple([deviceId, z.string().min(1).max(300).optional()]) },
+  // Cancel a waiting message: it won't be sent → whether it was waiting.
+  'machines.outbox.cancel': { args: z.tuple([z.string().uuid()]) },
+  'machines.keepRunning.set': { args: z.tuple([z.enum(['on', 'off', 'default'])]) },
 } as const;

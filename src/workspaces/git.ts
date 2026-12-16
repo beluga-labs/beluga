@@ -242,7 +242,8 @@ export interface Status {
   readonly upstream?: { readonly name: string; readonly ahead: number; readonly behind: number };
   /**
    * Its commits are already in the base (or what the base tracks, e.g. origin/main): merged
-   * there by a pull request, squashed, or merged by hand outside Beluga.
+   * there by a pull request, squashed, or merged by hand outside Beluga. With nothing ahead too: work
+   * made in this checkout is in the base (merged and pushed), not a branch that never had any (BLG-1428).
    */
   readonly landed?: true;
   /** Commits on neither the base nor any remote (BLG-617): deleting the branch would lose them. Absent: none. */
@@ -263,14 +264,52 @@ async function landedIn(dir: string, head: string, into: string): Promise<boolea
   if (known !== undefined) return known;
   let landed = await git(dir, ['merge-base', '--is-ancestor', head, into], 15_000).then(() => true, () => false);
   if (!landed) {
-    const files = (await tryGit(dir, ['diff', '--name-only', '--no-renames', `${into}...${head}`]))?.split('\n').filter(Boolean) ?? [];
-    if (files.length && files.length <= 2000) landed = await git(dir, ['diff', '--quiet', '--no-renames', into, head, '--', ...files], 15_000).then(() => true, () => false);
+    const files = (await tryGit(dir, ['--no-optional-locks', 'diff', '-z', '--name-only', '--no-renames', `${into}...${head}`]))?.split('\0').filter(Boolean) ?? [];
+    const few = files.length > 0 && files.length <= 2000;
+    if (few) landed = await git(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', '--quiet', '--no-renames', into, head, '--', ...files], 15_000).then(() => true, () => false);
     // A git without merge-tree --write-tree (before 2.38), or a merge that conflicts: not landed, as before.
     if (!landed && files.length) landed = (await contentIn(dir, head, into)) === true;
+    // Squashed or rebased, then main changed those lines again (BLG-1315): each file once read as the branch left it.
+    if (!landed && few) landed = await filesOnceIn(dir, head, into, files);
   }
   if (landedCache.size > 2000) landedCache.clear();
   landedCache.set(key, landed);
   return landed;
+}
+
+/** A blob id of only zeros: the file is not there (deleted). */
+const ABSENT = /^0+$/;
+
+/**
+ * Whether every file `head` changed since it left `into` reads, at some commit on `into` after that
+ * point, exactly as `head` has it (BLG-1315): a squash or rebase merge brought each in, even when a
+ * later commit on `into` edited or removed those lines again. Content only: one file `into` never got
+ * as the branch has it, and it is not landed. Two git calls, whatever the history.
+ */
+async function filesOnceIn(dir: string, head: string, into: string, files: readonly string[]): Promise<boolean> {
+  const fork = (await tryGit(dir, ['merge-base', into, head]))?.trim();
+  if (!fork) return false;
+  const listed = await tryGit(dir, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', head, '--', ...files]);
+  if (listed === undefined) return false;
+  // What each file reads on the branch: its blob, or absent (deleted there).
+  const want = new Map<string, string>(files.map((f) => [f, '0']));
+  for (const entry of listed.split('\0').filter(Boolean)) {
+    const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(entry);
+    if (m && want.has(m[2]!)) want.set(m[2]!, m[1]!);
+  }
+  // Every change to those files on `into` since the fork: ":<mode> <mode> <old> <new> <status>" then the path.
+  const log = await git(dir, ['--literal-pathspecs', 'log', '-z', '--raw', '--no-abbrev', '--no-renames', '--format=', `${fork}..${into}`, '--', ...files], 15_000).catch(() => undefined);
+  if (log === undefined) return false;
+  const seen = new Set<string>();
+  const parts = log.split('\0');
+  for (let i = 0; i < parts.length - 1; i++) {
+    const m = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\d*$/.exec(parts[i]!.trim());
+    if (!m) continue;
+    const file = parts[++i]!;
+    const blob = want.get(file);
+    if (blob !== undefined && (blob === m[1] || (ABSENT.test(blob) && ABSENT.test(m[1]!)))) seen.add(file);
+  }
+  return files.every((f) => seen.has(f));
 }
 
 /**
@@ -286,6 +325,49 @@ async function hasLanded(dir: string, base: string, tip = 'HEAD'): Promise<boole
   if (!head) return false;
   for (const into of new Set(intos)) if (into && (await landedIn(dir, head, into))) return true;
   return false;
+}
+
+/** How far back a checkout's own history (its HEAD reflog) is read for the last commit made in it. */
+const MADE_HERE_LOOKBACK = 500;
+
+/**
+ * A branch with nothing ahead of `base` whose own work is in it (BLG-1428): the newest commit made in
+ * this checkout (by its HEAD reflog: "commit", "commit (merge)", "commit (amend)") has landed there.
+ * A branch just made from `base`, or one whose commits were thrown away, made nothing that landed.
+ */
+async function madeHereLanded(dir: string, base: string): Promise<boolean> {
+  const made = await lastMade(dir, 'HEAD');
+  return made ? hasLanded(dir, base, made) : false;
+}
+
+/** The newest commit made on `ref` (by its reflog: "commit", "commit (merge)", "commit (amend)"); undefined: none. */
+async function lastMade(dir: string, ref: string): Promise<string | undefined> {
+  const log = await tryGit(dir, ['--no-optional-locks', 'log', '-g', '--format=%H%x09%gs', '-n', String(MADE_HERE_LOOKBACK), ref]);
+  return log
+    ?.split('\n')
+    .find((l) => /^[0-9a-f]{7,64}\tcommit\b/.test(l))
+    ?.split('\t')[0];
+}
+
+/**
+ * Whether commit `tip`'s work is on the remote branch `upstream` ("origin/main") as last fetched or
+ * pushed: merged, squashed or rebased in (see landedIn). Only the remote-tracking ref counts, never
+ * the local branch of that name: a merge kept on this computer is not on the remote yet (BLG-1391).
+ */
+export async function onRemote(dir: string, tip: string, upstream: string): Promise<boolean> {
+  const sha = (ref: string): Promise<string | undefined> => tryGit(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((s) => s?.trim() || undefined);
+  const [head, into] = await Promise.all([sha(tip), sha(`refs/remotes/${upstream}`)]);
+  return Boolean(head && into && (await landedIn(dir, head, into)));
+}
+
+/**
+ * Whether the work made on `branch` (its newest commit, by the branch's reflog) is on the remote branch
+ * `upstream` (BLG-1428): merged outside Beluga and pushed. A branch nothing was committed on: false.
+ */
+export async function branchOnRemote(repo: string, branch: string, upstream: string): Promise<boolean> {
+  if (!branch || branch.startsWith('-')) return false;
+  const made = await lastMade(repo, `refs/heads/${branch}`);
+  return made ? onRemote(repo, made, upstream) : false;
 }
 
 /** What a remote already has: every remote-tracking branch, and the fork pull requests' heads kept here. */
@@ -333,10 +415,11 @@ export const CATCH_UP_MS = 8_000;
  * Fetch what `unpushedCommits` compares a branch with (BLG-746): the remote branch `base` is or
  * tracks (a pull request merged on GitHub since the last fetch is in it now) and, for a branch
  * that follows a fork's pull request, that pull request's head. Best effort and bounded.
+ * → false when a fetch failed (offline, the remote gone): what's here may be out of date (BLG-1315).
  */
-export async function catchUpForDelete(repo: string, branch: string, base: string, timeoutMs = CATCH_UP_MS): Promise<void> {
+export async function catchUpForDelete(repo: string, branch: string, base: string, timeoutMs = CATCH_UP_MS): Promise<boolean> {
   const remotes = (await tryGit(repo, ['remote']))?.split('\n').map((r) => r.trim()).filter(Boolean) ?? [];
-  if (!remotes.length || base.startsWith('-')) return;
+  if (!remotes.length || base.startsWith('-')) return true;
   const tracked = (await isCommit(repo, `refs/remotes/${base}`)) ? base : (await tryGit(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${base}@{upstream}`]))?.trim();
   const baseRemote = tracked && remotes.filter((r) => tracked.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0];
   const specs = new Map<string, string[]>();
@@ -344,7 +427,8 @@ export async function catchUpForDelete(repo: string, branch: string, base: strin
   if (tracked && baseRemote) add(baseRemote, `+refs/heads/${tracked.slice(baseRemote.length + 1)}:refs/remotes/${tracked}`);
   const pull = await followedPull(repo, branch);
   if (pull && remotes.includes(pull.remote)) add(pull.remote, `+refs/pull/${pull.number}/head:${pullHeadRef(pull.number)}`);
-  await Promise.all([...specs].map(([remote, refspecs]) => git(repo, ['fetch', '--quiet', '--no-tags', remote, ...refspecs], timeoutMs).catch(() => undefined)));
+  const fetched = await Promise.all([...specs].map(([remote, refspecs]) => git(repo, ['fetch', '--quiet', '--no-tags', remote, ...refspecs], timeoutMs).then(() => true, () => false)));
+  return fetched.every(Boolean);
 }
 
 /** Status reads run a few at a time (each is one or two git processes): a refresh of many worktrees never forks dozens at once. */
@@ -443,7 +527,8 @@ async function countAgainst(dir: string, base: string, shipped: readonly string[
   const counts = (await tryGit(dir, ['rev-list', '--left-right', '--count', `${base}...HEAD`]))?.trim().split(/\s+/);
   const behind = Number(counts?.[0] ?? 0) || 0;
   const ahead = Number(counts?.[1] ?? 0) || 0;
-  const landed = ahead > 0 && (await hasLanded(dir, base));
+  // Nothing ahead: merged and pushed by hand (or a fresh branch), told apart by the work made here (BLG-1428).
+  const landed = ahead > 0 ? await hasLanded(dir, base) : await madeHereLanded(dir, base);
   // What a merged pull request had is on GitHub for good (BLG-833): the Delete step's hint agrees with Delete's own check.
   const unpushed = ahead > 0 && !landed ? await countUnpushed(dir, 'HEAD', base, await shippedHeads(dir, shipped)) : 0;
   if (refsCounts.size > 2000) refsCounts.clear();
@@ -486,8 +571,8 @@ export async function review(dir: string, base: string): Promise<Review> {
   const mergeBase = (await tryGit(dir, ['merge-base', base, 'HEAD']))?.trim() || base;
   const log = (await tryGit(dir, ['log', '--format=%h%x09%s', `${mergeBase}..HEAD`])) ?? '';
   const commits = log.split('\n').filter(Boolean).map((l) => ({ hash: l.split('\t')[0] ?? '', subject: l.split('\t').slice(1).join('\t') }));
-  const numstat = (await tryGit(dir, ['diff', '--numstat', mergeBase])) ?? '';
-  const names = (await tryGit(dir, ['diff', '--name-status', mergeBase])) ?? '';
+  const numstat = (await tryGit(dir, ['--no-optional-locks', 'diff', '--numstat', mergeBase])) ?? '';
+  const names = (await tryGit(dir, ['--no-optional-locks', 'diff', '--name-status', mergeBase])) ?? '';
   const states = new Map(
     names.split('\n').filter(Boolean).map((l) => {
       const [code = 'M', ...rest] = l.split('\t');
@@ -511,26 +596,40 @@ export async function review(dir: string, base: string): Promise<Review> {
 /** Unified diff for one file against the merge base (new files shown in full). */
 export async function fileDiff(dir: string, base: string, path: string): Promise<string> {
   const mergeBase = (await tryGit(dir, ['merge-base', base, 'HEAD']))?.trim() || base;
-  const diff = await git(dir, ['--literal-pathspecs', 'diff', mergeBase, '--', path]);
+  const diff = await git(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', mergeBase, '--', path]);
   if (diff.trim()) return diff;
-  return (await tryGit(dir, ['--literal-pathspecs', 'diff', '--no-index', '--', '/dev/null', path])) ?? '';
+  return (await tryGit(dir, ['--no-optional-locks', '--literal-pathspecs', 'diff', '--no-index', '--', '/dev/null', path])) ?? '';
 }
 
-/** Run git, retrying briefly while another git process holds the index lock. */
-async function withLockRetry(cwd: string, args: readonly string[], tries = 6): Promise<string> {
+/**
+ * Git's words for "another process has the index": its lock file is there ("Unable to create
+ * '…/index.lock': File exists"), or the index couldn't be written or renamed into place ("could not
+ * write index", "Unable to write new index file"; on Windows an antivirus or an indexer holding
+ * .git/index open).
+ */
+export const INDEX_BUSY = /index\.lock|could not write (the )?index|unable to write (the )?(new )?index( file)?/i;
+
+export const isIndexBusy = (err: unknown): boolean => err instanceof GitError && INDEX_BUSY.test(err.message);
+
+/**
+ * Run git, retrying briefly while another git process holds the index (about 2 s over 6 tries).
+ * `beforeRetry`: put back what a failed try may have left before the next one.
+ */
+export async function withLockRetry(cwd: string, args: readonly string[], tries = 6, beforeRetry?: () => Promise<unknown>): Promise<string> {
   for (let i = 0; ; i++) {
     try {
       return await git(cwd, args);
     } catch (err) {
-      if (i >= tries - 1 || !(err instanceof GitError) || !/index\.lock/.test(err.message)) throw err;
+      if (i >= tries - 1 || !isIndexBusy(err)) throw err;
       await new Promise((r) => setTimeout(r, 120 * (i + 1)));
+      await beforeRetry?.();
     }
   }
 }
 
 export async function commitAll(dir: string, message: string, opts: { readonly orAsBeluga?: boolean } = {}): Promise<boolean> {
   await withLockRetry(dir, ['add', '-A']);
-  const staged = (await tryGit(dir, ['diff', '--cached', '--name-only']))?.trim();
+  const staged = (await tryGit(dir, ['--no-optional-locks', 'diff', '--cached', '--name-only']))?.trim();
   if (!staged) return false;
   // A commit Beluga makes for you (moving work to another computer) on a computer with no git
   // identity yet, like a fresh server: authored as Beluga rather than failing. Yours otherwise.
@@ -554,20 +653,27 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
   // Untracked files don't stop a merge (git says so itself if the merge would overwrite one).
-  const dirty = (await git(mainDir, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
+  // --no-optional-locks: this look must never take the index lock itself, just before the merge.
+  const dirty = (await git(mainDir, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
   if (dirty.length) return { ok: false, reason: 'dirty', files: dirty.map((l) => l.slice(3)) };
+  // Another git (Beluga's own, an agent's commit, an editor) may have the index this moment: each
+  // step waits and tries again (BLG-1323), putting back what a failed try left first.
+  const undo = (): Promise<void> => undoMerge(mainDir, opts.squash !== undefined);
   try {
-    if (opts.squash === undefined) await git(mainDir, ['merge', '--no-ff', '--no-edit', branch]);
+    if (opts.squash === undefined) await withLockRetry(mainDir, ['merge', '--no-ff', '--no-edit', branch], undefined, () => undo().catch(() => undefined));
     else {
-      await git(mainDir, ['merge', '--squash', branch]);
+      await withLockRetry(mainDir, ['merge', '--squash', branch], undefined, () => undo().catch(() => undefined));
       // Already all there: --squash stages nothing, and there's nothing to commit.
-      if ((await tryGit(mainDir, ['diff', '--cached', '--quiet'])) === undefined) await git(mainDir, ['commit', '-m', opts.squash]);
+      if ((await tryGit(mainDir, ['--no-optional-locks', 'diff', '--cached', '--quiet'])) === undefined) await withLockRetry(mainDir, ['commit', '-m', opts.squash]);
     }
     return { ok: true };
   } catch (err) {
     const conflicts = await conflictedFiles(mainDir);
-    // A squash leaves no MERGE_HEAD to abort: reset --merge puts back what it staged (the folder was clean).
-    await tryGit(mainDir, opts.squash === undefined ? ['merge', '--abort'] : ['reset', '--merge']);
+    try {
+      await undo();
+    } catch (undoErr) {
+      throw new GitError(undoFailed(mainDir, err, undoErr));
+    }
     // Not a conflict (missing branch, no git identity, a hook said no): show git's own reason.
     if (!conflicts.length) throw err;
     return { ok: false, reason: 'conflict', files: conflicts };
@@ -575,10 +681,31 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
 }
 
 /**
+ * Put the main folder back as it was before a merge that stopped (it was clean): merge --abort for
+ * a merge, reset --merge for a squash (no MERGE_HEAD to abort). Throws when that fails, or when
+ * tracked files are still changed after it: the folder is left half-merged.
+ */
+async function undoMerge(dir: string, squash: boolean): Promise<void> {
+  const merging = !squash && (await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'])) !== undefined;
+  await withLockRetry(dir, merging ? ['merge', '--abort'] : ['reset', '--merge']);
+  const left = (await git(dir, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
+  if (left.length) throw new GitError(`${left.length} file${left.length === 1 ? ' is' : 's are'} still changed: ${left.slice(0, 3).map((l) => l.slice(3)).join(', ')}${left.length > 3 ? '…' : ''}`);
+}
+
+/** The toast when the merge stopped and its undo did too: what happened, and how to clear it. */
+function undoFailed(dir: string, err: unknown, undoErr: unknown): string {
+  const first = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0]!.trim();
+  return (
+    `${first(err)} Beluga couldn't undo the merge either (${first(undoErr)}), so the main folder ${dir} may still hold part of it. ` +
+    `Close other git tools there, then run "git reset --merge" in that folder (if git says index.lock exists and no git is running, delete .git/index.lock first).`
+  );
+}
+
+/**
  * The files a merge (or stash apply) left conflicted in `dir`, as paths: -z, so a name git would
  * quote (`"docs/\345\257\271.md"`, core.quotepath) comes as it is and can be read and added.
  */
-export const conflictedFiles = async (dir: string): Promise<string[]> => [...new Set(((await tryGit(dir, ['diff', '--name-only', '-z', '--diff-filter=U'])) ?? '').split('\0').filter(Boolean))];
+export const conflictedFiles = async (dir: string): Promise<string[]> => [...new Set(((await tryGit(dir, ['--no-optional-locks', 'diff', '--name-only', '-z', '--diff-filter=U'])) ?? '').split('\0').filter(Boolean))];
 
 export const isAncestor = async (cwd: string, a: string, b: string): Promise<boolean> => (await tryGit(cwd, ['merge-base', '--is-ancestor', a, b])) !== undefined;
 

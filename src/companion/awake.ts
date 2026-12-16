@@ -13,6 +13,8 @@ import type { KeepAwake } from '../shared/settings-schema.js';
  * `tail --pid` that ends with this process. Windows: PowerShell asks SetThreadExecutionState for
  * the system to stay up, then waits for this process to end. Neither can tell power from battery
  * by itself, so "on power" holds it there too.
+ *
+ * One of your computers (a Mac mini your app sends work to) holds it too, phone or not: `awakeFor`.
  */
 
 export type Spawn = (cmd: string, args: readonly string[]) => Pick<ChildProcess, 'kill' | 'once'>;
@@ -20,12 +22,22 @@ export type Spawn = (cmd: string, args: readonly string[]) => Pick<ChildProcess,
 /** How each system is kept awake: the command that holds it until it's stopped or this process ends. */
 const HOLD: Partial<Record<NodeJS.Platform, (mode: Exclude<KeepAwake, 'off'>, pid: number) => readonly [string, readonly string[]]>> = {
   darwin: (mode, pid) => ['caffeinate', [mode === 'power' ? '-s' : '-i', '-w', String(pid)]],
-  linux: (_mode, pid) => ['systemd-inhibit', ['--what=sleep:idle', '--who=Beluga', '--why=Your phone is paired', '--mode=block', 'tail', `--pid=${pid}`, '-f', '/dev/null']],
+  linux: (_mode, pid) => ['systemd-inhibit', ['--what=sleep:idle', '--who=Beluga', '--why=Your phone or Beluga app reaches this computer', '--mode=block', 'tail', `--pid=${pid}`, '-f', '/dev/null']],
   win32: (_mode, pid) => [
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -Name P -Namespace Beluga -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; [void][Beluga.P]::SetThreadExecutionState(0x80000001); Wait-Process -Id ${pid}`],
   ],
 };
+
+/**
+ * What to hold, and whether: as Settings › Phone says while a phone is paired; and on one of your
+ * computers (BLG-1325) always, on power at least, since your app can't wake a computer that slept
+ * and it would drop out from under work you send it. A laptop on battery still sleeps (`-s`).
+ */
+export function awakeFor(mode: KeepAwake, here: { readonly phones: boolean; readonly computer: boolean }): { mode: KeepAwake; wanted: boolean } {
+  if (here.computer) return { mode: mode === 'off' ? 'power' : mode, wanted: true };
+  return { mode, wanted: here.phones };
+}
 
 const defaultSpawn: Spawn = (cmd, args) => spawn(cmd, [...args], { stdio: 'ignore' });
 

@@ -15,6 +15,7 @@ import { MAX_RANGE } from '../shared/text-range.js';
 import { CarryPicks } from '../shared/fork-carry.js';
 import { type ArgsRuntime, MAX_AGENT_ARGS, MAX_AGENT_ARG_LENGTH, agentArgsProblem } from '../shared/agent-args.js';
 import { NETWORK_API } from './network-api.js';
+import { ACCOUNT_API } from './account-api.js';
 import { STRIPE_API } from './stripe-api.js';
 import { REVENUECAT_API } from './revenuecat-api.js';
 import { TRIAGE_API } from './triage-api.js';
@@ -44,6 +45,7 @@ import { VIEWS_API } from './views-api.js';
 import { PREVIEW_API } from './preview-api.js';
 import { MCP_APPS_API } from './mcp-apps-api.js';
 import { FILES_EDIT_API } from './files-api.js';
+import { SYNC_API } from './sync-api.js';
 import { COMPANION_API } from './companion-api.js';
 import { MACHINE_API } from './machine-api.js';
 import { ASSISTANT_API } from './assistant-api.js';
@@ -55,6 +57,7 @@ import { AGENT_TERM_API } from './agent-term-api.js';
 import { HANDOFF_MODES } from '../shared/agent-handoff.js';
 import { FETCH_EVERY_MAX, FETCH_EVERY_MIN } from '../shared/background-fetch.js';
 import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
+import { PlanDefaultsPatch } from '../shared/plan-defaults.js';
 import { INBOX_NEW_CHATS } from '../shared/inbox-order.js';
 import { WRITING_STYLES } from '../shared/writing-style.js';
 
@@ -108,6 +111,7 @@ export const PrefsPatch = z
     mouse: bool,
     tunnel: z.enum(['auto', 'p2p', 'cloudflared', 'ngrok', 'none']),
     keepAwake: z.enum(KEEP_AWAKE),
+    othersRunHere: bool,
     runOn: z.string().regex(RUN_ON),
     lowPower: z.enum(LOW_POWER),
     selfApproval: z.enum(['never', 'ask']),
@@ -159,6 +163,8 @@ export const PrefsPatch = z
     autoUpdateMain: bool,
     // Minutes Autopilot waits for your answer; 0: until you answer (BLG-998).
     autopilotWait: z.number().int().min(0).max(AUTOPILOT_WAIT_MAX),
+    // How you plan (BLG-1366), whole; null: back to the built-in defaults.
+    planDefaults: PlanDefaultsPatch.nullable().optional(),
     scratchFolder: bool,
     panelWrap: bool,
     chatPlans: bool,
@@ -208,6 +214,8 @@ export const API = {
   'session.setPrefs': args(PrefsPatch),
   // Tests and builds taking turns on this computer (BLG-1212): its size, what heavy work gets, free memory, what runs now.
   'session.heavyWork': args(),
+  // Run now (BLG-1427): a test or build waiting for its turn starts at once, past the limit. Its tool call's id.
+  'session.heavyRunNow': args(z.string().regex(/^[\w-]{1,128}$/)),
   'session.setPlanMode': args(channel, bool),
   // Full Autopilot in a conversation (BLG-981): a stand-in agent answers what your agent asks there (a plan's own: the plan).
   'session.setAutopilot': args(channel, bool),
@@ -216,7 +224,8 @@ export const API = {
   'session.setClaudeSharing': args(Policy),
   'session.rename': args(z.string().max(64)),
   'session.zoom': args(z.enum(['in', 'out', 'reset'])),
-  'session.shareFolder': args(path, opt(bool), opt(z.array(id).max(50))),
+  // `sync`: shared to sync, the people it's shared with may add and remove files (BLG-1313).
+  'session.shareFolder': args(path, opt(bool), opt(z.array(id).max(50)), opt(z.object({ sync: opt(bool) }).strict())),
   'session.unshareFolder': args(id),
   'session.follow': args(opt(z.string().max(64))),
   'session.clearChat': args(channel, opt(z.object({ everyone: opt(bool), fresh: opt(bool) }))),
@@ -240,7 +249,10 @@ export const API = {
   'session.testNotification': args(),
 
   // ---- your Claude's queue and approvals
-  'host.answerApproval': args(Answer, id),
+  // `typed`: a big file's prompt over 2 GB (BLG-1294) is only a yes with its size typed in.
+  'host.answerApproval': args(Answer, id, opt(z.string().max(40))),
+  // Cancel a file coming or going (BLG-1294): its partial file is deleted, the other side is told.
+  'host.cancelTransfer': args(id),
   // Steer a waiting message now: read at the agent's next step. `interrupt` (a plan's Steer Now): a long command or a stuck turn is stopped for it.
   'host.promote': args(id, opt(z.object({ interrupt: opt(bool) }))),
   // Send a waiting message next, never interrupting (Send Now).
@@ -367,6 +379,8 @@ export const API = {
   'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), copy: opt(CopyKindArg), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
+  /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */
+  'workspaces.takeOver': args(id),
   'workspaces.fork': args(id, z.string().max(200), opt(z.object({ copy: opt(CopyKindArg) }))),
   // Edit a message you sent (workspace, message id, its new words, how): 'here' rewinds this conversation to it (files too), 'fork' goes on in a new worktree or chat → the conversation it went on in.
   'workspaces.editPrompt': args(id, id, str, z.enum(['here', 'fork'])),
@@ -427,6 +441,8 @@ export const API = {
   'workspaces.ports': args(id),
   'workspaces.askClaudeToReview': args(id),
   'workspaces.askClaudeToMerge': args(id),
+  // A branch step failed (BLG-1428): its agent finds out why and fixes it, in its chat. (step's label, what went wrong)
+  'workspaces.fixFailedStep': args(id, z.string().min(1).max(120), z.string().max(2000)),
   'workspaces.compact': args(id, opt(z.string().max(2000))),
   'workspaces.openInFinder': args(id),
   'workspaces.setGroup': args(id, opt(z.string().max(80))),
@@ -637,6 +653,9 @@ export const API = {
   // ---- the Beluga network: friends, direct messages, groups, your status (network-api.ts)
   ...NETWORK_API,
 
+  // ---- your account on this device: save, sign out, sign in, switch (account-api.ts)
+  ...ACCOUNT_API,
+
   // ---- earnings from Stripe, per project (stripe-api.ts)
   ...STRIPE_API,
   // ---- earnings from RevenueCat, per project, added to Stripe's (revenuecat-api.ts)
@@ -684,6 +703,8 @@ export const API = {
   ...MCP_APPS_API,
   // ---- your workspace's files: searching their contents, editing, formatting (files-api.ts)
   ...FILES_EDIT_API,
+  // ---- this Mac's own files and synced folders (sync-api.ts)
+  ...SYNC_API,
   // ---- your phone: pairing it, removing it, what it asks for (companion-api.ts)
   ...COMPANION_API,
   // ---- your devices and computers: pairing one, your device set, forgetting a device (machine-api.ts)

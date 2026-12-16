@@ -1,18 +1,20 @@
-import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AlwaysOnView } from '@beluga/machines/always-on.js';
-import type { ComputerOffer } from '@beluga/machines/enroll.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 import type { Placement } from '@beluga/machines/placement.js';
 import type { SettingsSyncView } from '@beluga/machines/sync.js';
 import type { UpdateAnswer } from '@beluga/machines/versions.js';
+import type { KeepRunningView } from '@beluga/machines/keep-running.js';
+import { type CopyView, copyWords } from '@beluga/machines/copy-words.js';
 import type { MachineIcon } from '@beluga/shared/settings-schema.js';
 import type { EnvSendAlways } from '@beluga/shared/env-send.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
-import { Button, Dot, IconButton, Segmented } from '../components/ui.js';
+import { Button, Dot, IconButton } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { upFirst, thisComputer } from '../lib/os-words.js';
+import { AddDevice } from '../machines/AddDevice.js';
 import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
@@ -34,10 +36,15 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
  *
  * You on the Network (BLG-796): this Mac, or the computer you made your Always On (•••, after one
  * plain confirmation of what moves), and Make This Mac Always On to bring it back.
+ *
+ * Your other Macs and PCs with the app (peers, BLG-1338) are listed as what they are, with the same
+ * row as a computer less Update It (an app updates itself). On a device with peers, one switch says
+ * whether they may run work here: this device's own, never synced, on unless you turn it off.
  */
 export function MachinesSettings() {
   const { client } = useBeluga();
   const runOn = useApp((st) => st.prefs.runOn);
+  const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
@@ -67,8 +74,15 @@ export function MachinesSettings() {
         <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and sentinels you start from now on.'}>
           <Select label="Run New Work On" value={runOn} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
         </Row>
+        {machines?.some((m) => m.peer) ? (
+          <Row label="Let My Other Devices Run Work Here" detail={othersRunHere ? `Your other Macs and PCs can start worktrees, runs and chats on ${here}.` : `Your other devices can’t start work on ${here}; their Runs on says why.`}>
+            <Switch on={othersRunHere} onChange={(on) => void client.api.session.setPrefs({ othersRunHere: on })} label="Let My Other Devices Run Work Here" />
+          </Row>
+        ) : null}
       </Group>
-      {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} /> : null}
+      <CopiedHere here={here} />
+      <WhenYouQuit here={here} />
+      {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
         <AddComputer onAdded={refresh} />
         {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} moving={Boolean(you?.busy)} onChange={refresh} />)}
@@ -76,6 +90,67 @@ export function MachinesSettings() {
       <EnvSentAlways />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
     </>
+  );
+}
+
+/**
+ * A copied Beluga held offline (BLG-1328): what happened, and This Mac Is Me for when the computer
+ * it came from no longer runs Beluga as you. Making it one of your devices is BLG-1339's sheet.
+ */
+function CopiedHere({ here }: { here: string }) {
+  const { client } = useBeluga();
+  const [copy, setCopy] = useState<CopyView | undefined>();
+  const [said, setSaid] = useState<string | undefined>();
+  useEffect(() => {
+    void client.call('machines.copy').then((v) => setCopy(v as CopyView), () => undefined);
+  }, [client]);
+  if (!copy?.copied) return said ? <div className={s.note}>{said}</div> : null;
+  const keep = (): void => {
+    void client.call('machines.copy.keepHere').then(
+      (v) => {
+        setCopy(v as CopyView);
+        setSaid(`${here} is you on the network now.`);
+      },
+      (err: unknown) => setSaid(err instanceof Error ? err.message : String(err)),
+    );
+  };
+  return (
+    <Group title="Copied from another computer">
+      <Row label={copy.from ? `Copied from ${copy.from}` : 'A copy'} detail={`${copyWords(copy.from)} Choose This Mac Is Me only when the computer it came from no longer runs Beluga as you.`}>
+        <Button size="small" onClick={keep}>
+          This Mac Is Me
+        </Button>
+      </Row>
+      {said ? <div className={s.note}>{said}</div> : null}
+    </Group>
+  );
+}
+
+/** What Settings says about quitting, by what's in place (BLG-1329). */
+export function keepRunningWords(v: KeepRunningView, here: string): string {
+  if (v.problem) return `Beluga couldn’t set this up: ${v.problem}`;
+  if (!v.on) return `Quitting the app stops Beluga on ${here}. Turn this on to keep ${here} reachable from your other devices and your phone while the app is closed.`;
+  const lead = v.why === 'computer' ? `${here} is one of your computers, so Beluga keeps running when you quit the app` : 'Beluga keeps running when you quit the app';
+  return `${lead}, and starts when you log in: your other devices and your phone still reach ${here}, and the app shows what happened when you open it again. Turn this off to stop Beluga fully when you quit.`;
+}
+
+/** When You Quit Beluga (BLG-1329): keep running for your other devices, or stop fully. */
+function WhenYouQuit({ here }: { here: string }) {
+  const { client } = useBeluga();
+  const [view, setView] = useState<KeepRunningView | undefined>();
+  useEffect(() => {
+    void client.call('machines.keepRunning').then((v) => setView(v as KeepRunningView), () => undefined);
+  }, [client]);
+  if (!view?.supported) return null;
+  const set = (on: boolean): void => {
+    void client.call('machines.keepRunning.set', on ? 'on' : 'off').then((v) => setView(v as KeepRunningView), () => undefined);
+  };
+  return (
+    <Group title="When you quit Beluga">
+      <Row label="Keep Running" detail={keepRunningWords(view, here)}>
+        <Switch on={view.on} onChange={set} label="Keep running when you quit Beluga" />
+      </Row>
+    </Group>
   );
 }
 
@@ -130,7 +205,7 @@ function YourSettings({ sync, onClear }: { sync: SettingsSyncView | undefined; o
 }
 
 /** Where you are on the network (BLG-796): this Mac, or your Always On, with Make This Mac Always On to bring it back. */
-function YouOnTheNetwork({ you, here, onChange }: { you: AlwaysOnView | undefined; here: string; onChange: () => void }) {
+function YouOnTheNetwork({ you, here, onChange, runsIt }: { you: AlwaysOnView | undefined; here: string; onChange: () => void; runsIt?: MachineView }) {
   const { client } = useBeluga();
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState<string | undefined>();
@@ -152,6 +227,8 @@ function YouOnTheNetwork({ you, here, onChange }: { you: AlwaysOnView | undefine
       ? `${you.standIn.name}, your Always On, hasn’t answered for a while, so ${here} stands in for it: friends reach you here. It goes back to ${you.standIn.name} by itself, with what came meanwhile, as soon as it answers.`
       : you.here
       ? `${here} is you to your friends: their messages and requests come here. Make a computer that never sleeps your Always On (its •••), and you stay reachable while ${here} is closed.`
+      : runsIt?.peer
+      ? `${you.name} runs your friends network now: friends reach you there, and ${here} shows everything through your link. If ${you.name} goes away, another of your devices takes over.`
       : `${you.name} is your Always On: it receives your friends’ messages and requests, runs them, and ${here} shows everything through your link.${you.pending ? ` Finishing the move as soon as ${you.name} answers.` : ''}`;
   return (
     <Group title="You on the network">
@@ -184,124 +261,30 @@ function YouOnTheNetwork({ you, here, onChange }: { you: AlwaysOnView | undefine
   );
 }
 
-type How = 'ssh' | 'code';
-
-/** Add a Computer: over SSH (a host from your ssh config, or user@host), or with a link or code. */
+/** Add a Computer: the guided steps (machines/AddDevice.tsx, BLG-1404), opened from here. */
 function AddComputer({ onAdded }: { onAdded: () => void }) {
-  const { client } = useBeluga();
   const [open, setOpen] = useState(false);
-  const [how, setHow] = useState<How>('ssh');
-  const [hosts, setHosts] = useState<readonly string[]>([]);
-  const [typed, setTyped] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [offer, setOffer] = useState<ComputerOffer | undefined>();
   const [said, setSaid] = useState<string | undefined>();
-  useEffect(() => {
-    if (open && how === 'ssh') void client.call('machines.ssh.hosts').then((h) => setHosts(h as string[]), () => setHosts([]));
-  }, [client, open, how]);
-  const reset = (): void => {
-    setOffer(undefined);
-    setBusy(false);
-    setTyped('');
-  };
-  const find = (): void => {
-    const what = typed.trim();
-    if (!what) return;
-    setBusy(true);
-    setSaid(how === 'ssh' ? `Reaching ${what} over SSH (Beluga is put on and started there if it needs it)…` : 'Looking for the computer…');
-    void client.call(how === 'ssh' ? 'machines.ssh.pair' : 'machines.join.start', what).then(
-      (o) => {
-        setOffer(o as ComputerOffer);
-        setSaid(undefined);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setSaid(err instanceof Error ? err.message : String(err));
-      },
-    );
-  };
-  const join = (): void => {
-    void client.call('machines.join.approve').then(
-      (added) => {
-        setSaid(`Added ${(added as MachineView).name}.`);
-        reset();
-        setOpen(false);
-        onAdded();
-      },
-      (err: unknown) => {
-        setSaid(err instanceof Error ? err.message : String(err));
-        reset();
-      },
-    );
-  };
-  const cancel = (): void => {
-    void client.call('machines.join.cancel').catch(() => undefined);
-    reset();
-    setSaid(undefined);
-  };
-  const enter = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === 'Enter') find();
-  };
   return (
     <>
       <div className={c.head}>
-        <div className={c.headText}>Each one joins your devices once, after you check the same four pictures here and there.</div>
+        <div className={c.headText}>Add your other Mac or PC, or a server. Each one joins once, after you check the same four pictures here and there.</div>
         {open ? null : (
-          <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>
+          <Button variant="primary" icon="plus" onClick={() => (setSaid(undefined), setOpen(true))}>
             Add a Computer…
           </Button>
         )}
       </div>
       {said && !open ? <div className={s.note}>{said}</div> : null}
       {open ? (
-        <div className={c.add}>
-          {offer ? (
-            <div className={c.offer}>
-              <div>
-                “{offer.name}” ({offer.platform === 'macos' ? 'Mac' : offer.platform === 'windows' ? 'Windows' : 'Linux'}, Beluga {offer.version}) wants to join your devices. {offer.sshChecked ? 'It printed these same four pictures over SSH:' : 'Check it shows these same four pictures:'}
-              </div>
-              <div className={c.pictures} aria-label={`Fingerprint ${offer.fingerprint}`}>
-                {offer.fingerprint}
-              </div>
-              <div className={c.addRow}>
-                <Button variant="quiet" onClick={cancel}>
-                  Cancel
-                </Button>
-                <Button variant="primary" onClick={join}>
-                  Join
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <Segmented
-                label="How to add it"
-                radio
-                value={how}
-                onChange={(v) => {
-                  setHow(v);
-                  setTyped('');
-                }}
-                options={[
-                  { value: 'ssh', label: 'Over SSH', icon: 'terminal' },
-                  { value: 'code', label: 'Link or Code', icon: 'link' },
-                ]}
-              />
-              <div className={c.addRow}>
-                {how === 'ssh' && hosts.length ? <Select label="A host from your ssh config" value={hosts.includes(typed) ? typed : ''} placeholder="Your hosts" onChange={(v) => setTyped(v)} options={hosts.map((h) => ({ value: h, label: h }))} /> : null}
-                <input className={s.text} aria-label={how === 'ssh' ? 'user@host' : 'Link or code'} placeholder={how === 'ssh' ? 'you@host' : 'beluga://computer#… or K7QM-4XPA-R2TD'} value={typed} disabled={busy} onChange={(e) => setTyped(e.target.value)} onKeyDown={enter} autoFocus />
-                <Button variant="quiet" onClick={() => (setOpen(false), cancel())}>
-                  Close
-                </Button>
-                <Button variant="primary" disabled={busy || !typed.trim()} onClick={find}>
-                  {busy ? 'Looking…' : 'Add'}
-                </Button>
-              </div>
-              {how === 'code' ? <div className={c.kind}>On the computer, run `beluga pair --computer`: it prints a link, a code and a QR.</div> : null}
-              {said ? <div className={c.kind}>{said}</div> : null}
-            </>
-          )}
-        </div>
+        <AddDevice
+          onAdded={(name) => {
+            setSaid(`Added ${name}.`);
+            setOpen(false);
+            onAdded();
+          }}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </>
   );
@@ -389,6 +372,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
             </span>
           )}
           <span className={c.kind}>{kindLine(machine)}</span>
+          {machine.closed ? <span className={c.kind}>Doesn’t run your other devices’ work</span> : null}
           {machine.alwaysOn ? (
             <span className={c.kind} data-testid="always-on-tag">
               <Icon name="power" size={11} /> Always On
@@ -431,7 +415,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
         ))}
       </div>
       <div className={c.side}>
-        {machine.update === 'computer' ? (
+        {machine.update === 'computer' && !machine.peer ? (
           <Button size="small" onClick={() => update('ask')}>
             Update It
           </Button>

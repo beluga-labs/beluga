@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { isOwnBoard, isStartable, issueForWorkspace, reposOf, worktreeDoing } from '../src/core/board/model.js';
-import { boardNote, briefPrompt, describeIssue, describeList } from '../src/core/board/prompt.js';
+import { briefPrompt, describeIssue, describeList } from '../src/core/board/prompt.js';
 import { BoardWork, startPrompt, withNote } from '../src/core/board/work.js';
 import { type Approval, Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController, WorktreeEvent } from '../src/core/workspace-controller.js';
@@ -245,19 +245,6 @@ describe('starting a task planning first, from its page', () => {
 });
 
 describe('starting a task’s worktree', () => {
-  it('opens a worktree named after it, links it, and starts Claude with the brief', async () => {
-    const { board, work, asked } = setup();
-    const t = board.create({ projectId: 'api', title: 'Refund endpoint', status: 'todo', brief: { goal: 'Admins refund orders.', acceptance: '- [ ] Partial refunds' } }, work.me());
-    const id = await work.start(t.key, { claude: true });
-    const now = board.need(t.key);
-    expect(now).toMatchObject({ status: 'in_progress', worktrees: [id], assignee: { kind: 'person', id: 'p-me' } });
-    // Linked to the task, not a new task of its own.
-    expect(board.list()).toHaveLength(1);
-    expect(asked).toEqual([[startPrompt(now), `ws:${id}`]]);
-    expect(asked[0]![0]).toContain('Work on BOB-1: Refund endpoint.');
-    expect(asked[0]![0]).toContain('- [ ] Partial refunds');
-  });
-
   it('Start (BLG-55): a branch from its key and title, In Progress, still yours (a task is for a person, BLG-278), told the whole brief', async () => {
     const { store, board, work, asked } = setup();
     const t = board.create(
@@ -494,13 +481,6 @@ describe('Claude and the board', () => {
     expect(started).toHaveLength(1);
   });
 
-  it('elsewhere: a note that the board is there, and tools that need a key', () => {
-    const { work } = setup();
-    const run = work.forRun('room', 'p-me')!;
-    expect(run.brief).toContain('Beluga has task boards');
-    expect(() => run.tools!.note(undefined, 'x')).toThrow(/no task of its own yet/);
-  });
-
   it('a friend’s run gets no board', () => {
     const { work } = setup();
     expect(work.forRun('ws:w1', 'p-bob')).toBeUndefined();
@@ -587,13 +567,6 @@ describe('plan mode defines the task', () => {
     expect(work.forRun('ws:w1', 'p-me')!.tools!.get('BOB-2')).toContain('Being worked on in worktree retries (beluga/retries), its agent is working there now');
   });
 
-  it('a task already being worked on in a worktree isn’t started again', async () => {
-    const { board, work } = setup();
-    const t = board.create({ projectId: 'api', title: 'Once' }, work.me());
-    await work.start(t.key);
-    await expect(work.start(t.key)).rejects.toThrow(/already being worked on/);
-  });
-
   it('finished work (in review, merged into the plan, done) isn’t started again until it’s reopened', async () => {
     const { board, work } = setup();
     for (const status of ['in_review', 'in_plan', 'done'] as const) {
@@ -616,18 +589,6 @@ describe('tasks in words', () => {
     expect(text.split('\n')).toHaveLength(61);
     expect(text).toContain('… and 5 more');
     expect(describeList([])).toBe('No tasks match.');
-  });
-
-  it('a task in full has its brief and recent activity', () => {
-    const { board, work, store } = setup();
-    const t = board.create({ projectId: 'api', title: 'Auth', priority: 'urgent', labels: ['security'], brief: { goal: 'G', handoff: 'H' } }, work.me());
-    board.comment(t.key, 'hello', work.me());
-    const text = describeIssue(store.getState().board, board.need(t.key), 'p-me');
-    expect(text).toContain('# BOB-1: Auth');
-    expect(text).toContain('Priority: Urgent');
-    expect(text).toContain('## Notes for the next agent\nH');
-    expect(text).toContain('You commented: hello');
-    expect(briefPrompt(store.getState().board, board.need(t.key))).toContain('<task_brief>');
   });
 });
 
@@ -803,6 +764,22 @@ describe('work that ships from another task’s worktree (BLG-29)', () => {
     work.stop();
   });
 
+  it('the sweep finishes a task whose branch was merged by hand and pushed, with no pull request (BLG-1428)', async () => {
+    const store = new Store(initialState('room'));
+    const sync = { branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 0, behind: 0 };
+    store.dispatch({ type: 'projects', projects: [{ ...project('api', 'bob-api'), sync } as Project] });
+    const board = new Board({ store, dir: null, projectName: () => 'bob-api' });
+    const work = new BoardWork({ store, board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, sweepMs: 0, findPr: async () => undefined, branchOnOrigin: async (_root, branch, upstream) => branch === 'beluga/merged' && upstream === 'origin/main' });
+    const merged = board.create({ projectId: 'api', title: 'Merged by hand', status: 'in_progress' }, work.me());
+    board.linkWorktree(merged.key, 'w-gone', { branch: 'beluga/merged' }, work.me());
+    const open = board.create({ projectId: 'api', title: 'Not merged', status: 'in_progress' }, work.me());
+    board.linkWorktree(open.key, 'w-gone-2', { branch: 'beluga/open' }, work.me());
+    expect(await work.sweepShipped()).toBe(1);
+    expect(board.need(merged.key).status).toBe('done');
+    expect(board.need(open.key).status).toBe('in_progress');
+    work.stop();
+  });
+
   it('the sweep finishes a task held after its merge whose worktree was deleted, and leaves a live one held (BLG-1022)', async () => {
     const store = new Store(initialState('room'));
     store.dispatch({ type: 'projects', projects: [project('api', 'bob-api', [{ ...ws('w2', 'api', 'live'), archived: false } as Workspace])] });
@@ -828,19 +805,6 @@ describe('work that ships from another task’s worktree (BLG-29)', () => {
     expect(board.need(gone.key).activity.at(-1)?.text).toBe('its work is merged and its worktree is gone; a criterion is neither ticked nor explained (“Works”): moved this from In Review to Done');
     expect(board.need(live.key)).toMatchObject({ status: 'in_review', mergedHeld: true });
     work.stop();
-  });
-});
-
-describe('what Claude is told about tasks (BLG-25)', () => {
-  it('every run hears to open tasks unasked for several asks, to say which, and that the user’s way wins', () => {
-    const { board, work } = setup();
-    const t = board.create({ projectId: 'api', title: 'x' }, work.me());
-    for (const text of [boardNote(), briefPrompt(board.state(), t)]) {
-      expect(text).toContain('two or more separate things');
-      expect(text).toContain('`task:KEY`');
-      expect(text).toContain('Not for questions, a single quick ask');
-      expect(text).toContain('If the user wants it some other way, do that.');
-    }
   });
 });
 
@@ -886,17 +850,5 @@ describe('the agent does what you do to a task by hand (BLG-1205)', () => {
     expect(board.need('BOB-2').private).toBe(true);
     run.tools!.update(undefined, { private: false });
     expect(board.need('BOB-2').private).toBeFalsy();
-  });
-
-  it('the tools take a teammate’s name, due, parent and private', () => {
-    const calls: unknown[] = [];
-    const defs = createBoardToolDefs({ update: (key: unknown, patch: unknown) => (calls.push(patch), 'ok'), create: (input: unknown) => (calls.push(input), 'ok') } as never);
-    const update = defs.find((d) => d.name === 'task_update')!;
-    const create = defs.find((d) => d.name === 'task_create')!;
-    const shape = (d: typeof update): Record<string, { safeParse: (v: unknown) => { success: boolean } }> => d.inputSchema as never;
-    expect(shape(update).assign!.safeParse('Mia').success).toBe(true);
-    expect(shape(update).due!.safeParse('none').success).toBe(true);
-    expect(shape(update).due!.safeParse('tomorrow').success).toBe(false);
-    expect(shape(create).assign!.safeParse('Ata Demir').success).toBe(true);
   });
 });

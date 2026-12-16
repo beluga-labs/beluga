@@ -26,6 +26,7 @@ import { type TelemetryAction, type TelemetrySlice, initialTelemetry } from './t
 import { type ClaudeCodeAction, type ClaudeCodeSlice, initialClaudeCode, reduceClaudeCode } from './claude-code/model.js';
 import { type GatewayAction, type GatewaySlice, initialGateway, reduceGateway } from './gateway/model.js';
 import { type FriendShareAction, type FriendShareSlice, initialFriendShare, reduceFriendShare } from './friend-share-store.js';
+import { type SyncAction, type SyncSlice, initialSync, reduceSync } from './sync/sync-store.js';
 import { type BoardAction, type BoardSlice, initialBoard, reduceBoard } from './board/model.js';
 import { FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
 import { type PlansAction, type PlansSlice, initialPlans, isPlanHome, reducePlans } from './plans/model.js';
@@ -104,7 +105,7 @@ export type LogItem =
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
-  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
+  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly deployed?: DeployedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
   | {
       readonly id: string;
       readonly type: 'agent';
@@ -190,6 +191,39 @@ export interface MergedMark {
 export const mergedText = (m: MergedMark): string => `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
 
 /**
+ * How the deploy after a worktree's merge ended, said in its chat (core/ci/after-deploy.ts): drawn as
+ * a card on the Mac (what failed, Fix Deploy), its text elsewhere.
+ */
+export interface DeployedMark {
+  readonly number: number;
+  readonly url?: string;
+  readonly into: string;
+  readonly phase: 'deployed' | 'failed' | 'cancelled' | 'missing';
+  /** Something in it deploys; else it's the checks on `into`. */
+  readonly deploys: boolean;
+  /** What failed (counted stages only), by name. */
+  readonly failed?: readonly string[];
+  /** Where to see it: the first failed stage, or the live site once deployed. */
+  readonly link?: string;
+  /** What you asked for once it passed. */
+  readonly then?: 'archive' | 'delete';
+  /** Delete was asked, but it was archived instead: what deleting it would have lost. */
+  readonly kept?: string;
+}
+
+/** A deploy line's words, where it's drawn as plain text (the phone, a log). */
+export function deployedText(m: DeployedMark): string {
+  const what = m.deploys ? 'The deploy' : `The checks on ${m.into}`;
+  const after = `after PR #${m.number}`;
+  const then = m.then === 'delete' ? 'deleted' : 'archived';
+  if (m.phase === 'deployed') return `${what} ${after} passed${m.then ? `, so this worktree is ${then}` : ''}${m.kept ? ` instead of deleted: ${m.kept}` : ''}.`;
+  const kept = m.then ? ` This worktree stays, so it isn’t ${then}.` : '';
+  if (m.phase === 'missing') return `Nothing ran on ${m.into} ${after}, so there was no deploy to wait for.${kept}`;
+  if (m.phase === 'cancelled') return `${what} ${after} was cancelled.${kept}`;
+  return `${what} ${after} failed${m.failed?.length ? `: ${m.failed.join(', ')}` : ''}.${kept}`;
+}
+
+/**
  * An agent's plan, as it was answered (core/questions.ts): kept in the chat so you can read back
  * what you approved, or what you asked to change. Drawn as a plan block.
  */
@@ -250,8 +284,9 @@ export interface Approval {
   /**
    * 'secret': your own Claude wants a .env file (answers: once, always for `project`, always).
    * 'chain': agents in your chats hit a limit on messages to each other (yes: Continue; no: Stop).
+   * 'transfer': a big file wants to come to you (BLG-1294); its card's button names the size ("Transmit 71 MB file").
    */
-  readonly kind: 'request' | 'tool' | 'secret' | 'chain';
+  readonly kind: 'request' | 'tool' | 'secret' | 'chain' | 'transfer';
   readonly title: string;
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
@@ -271,6 +306,8 @@ export interface Approval {
   readonly asker?: string;
   /** The conversation it holds up (a workspace "ws:<id>", Your Mac "mac:assistant:<id>", a friends' chat "dm:<peerId>" / "group:<id>", the Sentinel chat…): the sidebar marks it as needing you, the chat shows it, and Review in Beluga opens it. */
   readonly channel?: string;
+  /** A 'transfer': the file, its size and tier, where it lands and the disk after. */
+  readonly transfer?: TransferAsk;
 }
 
 export interface Location {
@@ -347,6 +384,8 @@ export interface Prefs {
   readonly tunnel: Settings['tunnel'];
   /** Keep the Mac awake while a phone is paired (companion/awake.ts). */
   readonly keepAwake: Settings['keepAwake'];
+  /** Let My Other Devices Run Work Here (BLG-1338): this device's own say, never synced. */
+  readonly othersRunHere: boolean;
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -427,6 +466,8 @@ export interface Prefs {
   readonly branchPins: BranchPins;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
+  /** How you plan (BLG-1366): what every new plan starts from (shared/plan-defaults.ts planDefaultsOf). Unset: the built-in defaults. */
+  readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */
@@ -465,12 +506,38 @@ export interface Prefs {
 export interface Transfer {
   readonly id: string;
   readonly name: string;
+  /** The other person's name (who sends it, or who it goes to when `direction` is 'out'). */
   readonly from: string;
   readonly received: number;
   readonly total: number;
-  readonly status: 'active' | 'done' | 'failed';
+  /** asking: you're asked first; waiting: the other side stopped answering, it carries on when they're back. */
+  readonly status: 'asking' | 'active' | 'waiting' | 'done' | 'failed' | 'cancelled';
   readonly savedTo?: string;
   readonly error?: string;
+  /** 'in' (unset): coming to you; 'out': going from you. */
+  readonly direction?: 'in' | 'out';
+  /** Their peer id. */
+  readonly peer?: string;
+  /** Speed now, and the time left at that speed. */
+  readonly bytesPerSec?: number;
+  readonly etaSec?: number;
+  /** When it started (for its place in the list). */
+  readonly startedAt?: number;
+}
+
+/** A big file's prompt (BLG-1294): what the Transmit card shows. */
+export interface TransferAsk {
+  readonly name: string;
+  readonly size: number;
+  /** Files in it (a friend's result can carry several: one prompt for all). */
+  readonly files: number;
+  readonly tier: 'ask' | 'strong' | 'huge';
+  readonly peerName: string;
+  /** The folder it lands in. */
+  readonly dest: string;
+  readonly free: number;
+  readonly freeAfter: number;
+  readonly etaSec: number;
 }
 
 /** What the main area shows. */
@@ -623,13 +690,15 @@ export interface MyShare {
   readonly allowed?: readonly string[];
   /** Your Claude may edit files there (when friends ask it). */
   readonly writable?: boolean;
+  /** A synced folder: the people who see it may add, change and remove files (BLG-1313). */
+  readonly sync?: boolean;
 }
 
 /**
  * Everything Beluga knows that isn't about a screen: the room, people, projects, conversations,
  * approvals… The core (the daemon) owns it and every client sees the same.
  */
-export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice {
+export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice, SyncSlice {
   readonly room: string;
   readonly projects: readonly Project[];
   /** The first scan of the projects is done: a workspace that isn't in `projects` now is really gone. */
@@ -759,7 +828,7 @@ export type Action =
   | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
-  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
+  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
   | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string } }
@@ -827,6 +896,7 @@ export type Action =
   | ClaudeCodeAction
   | GatewayAction
   | FriendShareAction
+  | SyncAction
   | BoardAction
   | SentinelAction
   | PlansAction
@@ -856,6 +926,7 @@ export const DEFAULT_PREFS: Prefs = {
   mouse: true,
   tunnel: 'auto',
   keepAwake: 'off',
+  othersRunHere: true,
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
@@ -967,6 +1038,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     ...initialClaudeCode,
     ...initialGateway,
     ...initialFriendShare,
+    ...initialSync,
     ...initialBoard,
     ...initialSentinel,
     ...initialPlans,
@@ -1270,11 +1342,12 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const log = reactOnLog(state.log, action);
       return log === state.log ? state : { ...state, log };
     }
-    case 'system':
-      return {
-        ...state,
-        log: appendLog(state.log, { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) }),
-      };
+    case 'system': {
+      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.deployed ? { deployed: action.deployed } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
+      // A line said again with its id (a connection line that changes, see Session.wire) takes its old place.
+      const at = item.id ? state.log.findIndex((l) => l.id === item.id && l.type === 'system' && l.channel === item.channel) : -1;
+      return { ...state, log: at >= 0 ? state.log.map((l, i) => (i === at ? item : l)) : appendLog(state.log, item) };
+    }
     case 'conflicts': {
       const { [action.id]: _old, ...rest } = state.conflicts;
       return { ...state, conflicts: action.files.length ? { ...rest, [action.id]: action.files } : rest };
@@ -1441,6 +1514,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
     case 'notice_add':
+    case 'askers':
     case 'notice_read':
     case 'notice_unread':
     case 'notice_clear':
@@ -1522,6 +1596,10 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const next = { ...state, ...reduceFriendShare(state, action) };
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
+    case 'sync_links':
+    case 'sync_events':
+    case 'sync_peer_seen':
+      return { ...state, ...reduceSync(state, action) };
     case 'fshare_projects':
     case 'fshare_grants':
     case 'fshare_delivery':
@@ -1599,6 +1677,9 @@ export class Store {
   private state: DomainState;
   private readonly listeners = new Set<() => void>();
   private readonly actionListeners = new Set<(action: Action) => void>();
+  /** Inside batch(): how deep, and whether the state changed (its listeners are told once, at the end). */
+  private batching = 0;
+  private changedInBatch = false;
 
   constructor(initial: DomainState) {
     this.state = initial;
@@ -1612,8 +1693,32 @@ export class Store {
     if (next === this.state) return;
     this.state = next;
     for (const l of this.actionListeners) l(action);
-    for (const l of this.listeners) l();
+    if (this.batching) this.changedInBatch = true;
+    else this.tell();
   };
+
+  /**
+   * Run `fn`, a burst of changes (a plan's tasks going on the board), and tell `subscribe`'s
+   * listeners once at the end rather than after each change (BLG-1362): each of them looks over the
+   * whole state, and a burst of a hundred changes made them freeze the daemon for seconds. Every
+   * action still goes to `onAction` as it happens (screens replay each one).
+   */
+  batch = <T>(fn: () => T): T => {
+    this.batching++;
+    try {
+      return fn();
+    } finally {
+      this.batching--;
+      if (!this.batching && this.changedInBatch) {
+        this.changedInBatch = false;
+        this.tell();
+      }
+    }
+  };
+
+  private tell(): void {
+    for (const l of this.listeners) l();
+  }
 
   /** Every action that changed the state, stamped, in order (the daemon streams these to clients). */
   onAction = (listener: (action: Action) => void): (() => void) => {

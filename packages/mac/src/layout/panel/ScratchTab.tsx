@@ -41,11 +41,12 @@ import { useRevealFileLabel, useRevealLabel } from '../../lib/remote-open.js';
  * What you sent Claude with your messages is copied into `sent/` (core/sent-files.ts): listed apart,
  * behind "Sent by You", never mixed in with what the agent saves (and never the new-file dot's).
  */
-export type ScratchOf = { readonly wsId: string; readonly owner?: string } | { readonly assistant: true };
+/** A worktree's or chat's (`owner`: a friend's), or one of Your Mac's chats (`chat`: which; each has its own folder). */
+export type ScratchOf = { readonly wsId: string; readonly owner?: string } | { readonly assistant: true; readonly chat?: string };
 
-const isMac = (of: ScratchOf): of is { readonly assistant: true } => 'assistant' in of;
+const isMac = (of: ScratchOf): of is { readonly assistant: true; readonly chat?: string } => 'assistant' in of;
 /** One key per folder, so a hook looks again when it's another one. */
-const keyOf = (of: ScratchOf): string => (isMac(of) ? 'mac' : `${of.owner ?? ''}/${of.wsId}`);
+const keyOf = (of: ScratchOf): string => (isMac(of) ? `mac/${of.chat ?? ''}` : `${of.owner ?? ''}/${of.wsId}`);
 
 const POLL_MS = 1200;
 const ICONS: Record<ScratchKind, IconName> = { image: 'image', pdf: 'file', video: 'play', html: 'globe', json: 'file', markdown: 'file', text: 'file' };
@@ -63,7 +64,7 @@ interface Listing {
 type Api = ReturnType<typeof useApi>;
 
 function lookIn(api: Api, of: ScratchOf): Promise<Listing | undefined> {
-  if (isMac(of)) return api.assistant.scratch();
+  if (isMac(of)) return of.chat ? api.assistant.scratch(of.chat) : api.assistant.scratch();
   return of.owner ? api.sharing.scratch(of.owner, of.wsId) : api.workspaces.scratch(of.wsId);
 }
 
@@ -243,6 +244,14 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
   );
 }
 
+/** Scrolls `list` just enough to show `row` (scrollIntoView would move the panels around it too). */
+function keepInSight(list: HTMLElement, row: HTMLElement): void {
+  const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  const bottom = top + row.offsetHeight;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+}
+
 /** The conversation whose Claude saves here: the worktree's, or Your Mac's chat on screen. */
 function useWorking(of: ScratchOf): boolean {
   return useApp((st) => {
@@ -282,9 +291,13 @@ export function ScratchTab({ of }: { of: ScratchOf }) {
     if (!picked) listRef.current?.scrollTo({ top: 0 });
   }, [picked, files[0]?.path, files[0]?.mtime]);
 
-  // The arrows move the highlight; the list scrolls to keep it in sight.
+  // The arrows move the highlight; the list scrolls to keep it in sight. Only once you pick: the tab
+  // opens at the list's top, even when the newest file sits further down (Viewable First). Only the
+  // list moves, never the panel around it.
   useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    const el = listRef.current;
+    const row = picked ? el?.querySelector<HTMLElement>('[aria-selected="true"]') : null;
+    if (el && row) keepInSight(el, row);
   }, [shown]);
 
   const pick = (path: string): void => {

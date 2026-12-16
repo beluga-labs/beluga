@@ -287,6 +287,15 @@ chats do the same on a person's turn (`TurnView.reactions`, `reactable`, `ConvVi
 and each chat that waits in the Inbox says since when (`ConvSummary.inboxAt`), so the phone sorts as the Mac does
 (`src/shared/inbox-order.ts`); a project with over 200 chats sends the ones that waited longest, not only the newest. An older
 Mac sends neither, and an older phone drops both: newest first.
+1.69 (BLG-1352) brings one you on every device to the phone (`SINCE.oneYou`). Your Computers marks another
+Mac or PC of yours with the app (`PhoneComputer.peer`). Work another device asked for says who asked
+(`ConvSummary.askedBy`, `ConvView.askedBy`), stays read-only, and offers Take Over Here
+(`workspaces.takeOver`). Home shows your account on the Mac, and says when the Mac is signed out
+(`HomeView.account`: signed in or out, the account's name, how many are kept; never the account file, its
+passphrase or a path). Home also lists the messages that wait for an offline computer, each with Cancel
+(`HomeView.waiting`, `machines.outbox.cancel`). A copied Beluga asks in Needs You (kind `copy`), with
+Make It One of My Devices and Start Fresh. A held copy keeps its phone link off, so a phone sees this
+item only where that link runs. An older Mac sends none of these, and an older phone drops them.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
@@ -539,8 +548,9 @@ On the Mac, Settings › Phone › Reaching your Mac says whether phones on othe
 With the Mac's setting **Your Mac in Chats** on (`yourMacInChats`, off by default and never synced),
 every chat with no project can use the Mac's tools (screenshot, device info, list work, start a
 worktree, a task or a plan, archive a worktree), and Your Mac's own chats move into Chats once:
-each becomes a plain chat with its title, history and agent session, working on in
-`~/.beluga/assistant/work/`. Their old files stay where they were. Beluga's own chats (a sentinel's
+each becomes a plain chat with its title, history and agent session, working on in the folder
+it worked in (its own `~/.beluga/assistant/chat-work/<id>/`, or the shared `work/` for a chat from
+before chats had their own). Their old files stay where they were. Beluga's own chats (a sentinel's
 run) stay Your Mac's.
 
 The link's frames do not change, so no protocol bump: phones of every version keep working.
@@ -755,12 +765,14 @@ Queue, outputs, as any conversation), the sidebar's top row on the Mac (the `ass
   Mac too, opened on the phone), a chat to switch to, a long-press to delete one for good after
   asking (`assistant.deleteChat`; also under •••). Opening a chat on the phone doesn't move the
   Mac's open tab (`assistant.openChat` stays the Mac's).
-- **Where it runs.** `~/.beluga/assistant/work/` is its agent's folder, shared by its chats; its
-  scratch folder is `work/.beluga/scratch/`. Each chat's agent session id and history sit beside
-  it (`chats/<id>/state.json`, `history.json`; `chats.json` lists them in tab order with the one
-  open). The one chat from before BLG-102 (`state.json`, `history.json`) moves into `chats/main/`
+- **Where it runs.** Each chat's agent works in its own folder, `~/.beluga/assistant/chat-work/<id>/`
+  (its scratch folder is `.beluga/scratch/` in it; the Mac's Scratch tab shows the open chat's).
+  Deleting a chat deletes that folder with it. A chat made before chats had their own folders
+  (no `own` in `chats.json`) keeps the shared `work/`, where its agent session is filed. Each
+  chat's agent session id and history sit in `chats/<id>/` (`state.json`, `history.json`;
+  `chats.json` lists them in tab order with the one open). The one chat from before BLG-102 (`state.json`, `history.json`) moves into `chats/main/`
   on the first start. Everything in Beluga's home is secret to the phone (`isSecretPath`) except the folders
-  the agent works in (`workspaces`, `chats`, `tasks/work`…): `assistant/work` joins them, narrowly, the
+  the agent works in (`workspaces`, `chats`, `tasks/work`…): `assistant/work` and `assistant/chat-work` join them, narrowly, the
   way friends' tasks' `tasks/work` did, and nothing beside it does. Credentials are secret anywhere,
   so a `.env` in it still never leaves. Outside the home (`~/Beluga Assistant`) would have put a
   folder in your home you didn't make; inside, it's with Beluga's own and goes with it.

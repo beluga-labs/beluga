@@ -6,13 +6,20 @@ import { Icon, type IconName } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
+import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { updateWords } from '@beluga/shared/update-words.js';
+import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { MERGE_METHODS } from '../lib/pr-checks.js';
-import { showGitTrouble } from '../lib/git-trouble.js';
+import { type GitRetry, showGitTrouble } from '../lib/git-trouble.js';
+import { attemptStep } from '../lib/step-attempt.js';
+import type { GitTrouble } from '@beluga/shared/git-trouble.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { useMorphButton } from '../lib/morph-button.js';
-import { useWsBusy, whileBusy } from '../lib/ws-busy.js';
+import { activityOf } from '@beluga/ui/workspace-models.js';
+import { holdsToRun, useHoldToConfirm } from '../lib/hold-confirm.js';
+import { useWsBusy } from '../lib/ws-busy.js';
+import { planToShipOf, shipsBranch, unfinishedPlanOf } from './plan-hold.js';
+import { usePlanShip } from '../plans/use-plan-ship.js';
 import s from './BranchControl.module.css';
 
 const PILL_ICON: Record<BranchTone, IconName> = { merged: 'merge', ok: 'check', error: 'alert', warn: 'alert', wait: 'clock', info: 'branch', muted: 'branch' };
@@ -21,7 +28,7 @@ export type BranchFold = 'none' | 'pill' | 'all';
 
 const STEP_ICON: Partial<Record<BranchStep['id'], IconName>> = { merge_pr: 'merge', merge: 'merge', merge_push: 'up', land: 'merge', land_on: 'merge', land_off: 'branch', merge_auto: 'clock', cancel_auto: 'x', update_branch: 'refresh', mark_ready: 'check', open_pr: 'pr', continue_after_merge: 'branch', archive: 'archive', delete: 'x', commit: 'commit', pr: 'pr', pr_draft: 'pr', pr_original: 'pr', pr_own: 'pr', push: 'up', push_main: 'up', update_main: 'download', rerun_checks: 'refresh' };
 
-const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Keep', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', investigate_deploy: 'Investigate', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
+const STEP_SHORT: Partial<Record<BranchStep['id'], string>> = { pr: 'Create PR', open_pr: 'Open PR', pr_draft: 'Draft PR', pr_original: 'Create PR', pr_own: 'Own PR', pr_claude: 'Create PR', pr_custom: 'Create PR', merge_pr: 'Merge', merge: 'Merge', merge_push: 'Merge', land: 'Land', land_on: 'Straight', land_off: 'Stay', merge_auto: 'Auto-merge', merge_admin: 'Merge', cancel_auto: 'Cancel', update_branch: 'Update', mark_ready: 'Ready', review_claude: 'Review', fix_checks: 'Fix Checks', investigate_deploy: 'Fix Deploy', resolve_pr: 'Resolve Conflicts', merge_claude: 'Resolve Conflicts', push: 'Push', push_main: 'Push', update_main: 'Update', rerun_checks: 'Re-run' };
 
 /**
  * A step in a word or two, for the folded toolbar: the icon alone didn't say enough ("PR" alone didn't
@@ -39,14 +46,18 @@ interface BranchProps {
   wsId: string;
   branch: BranchState;
   fold?: BranchFold;
-  /** The deploy after its merge failed: Investigate Deploy leads, the branch's steps move to its menu. */
+  /** The deploy after its merge failed: Fix Deploy leads, the branch's steps move to its menu. */
   deployFailed?: boolean;
+  /** The deploy after its merge still runs: Archive and Delete can wait for it (When the Deploy Succeeds). */
+  deployLive?: boolean;
+  /** What it waits to do once the deploy passes (the worktree's afterDeploy). */
+  afterDeploy?: 'archive' | 'delete';
 }
 
 /** After a failed deploy: your agent finds out why (see core/ci/deploy.ts's prompt). */
-const INVESTIGATE: BranchStep = { id: 'investigate_deploy', label: 'Investigate Deploy…', hint: 'The deploy after this merge failed: your agent reads the failed logs, finds the cause and fixes it with a new pull request', claude: true };
+const INVESTIGATE: BranchStep = { id: 'investigate_deploy', label: 'Fix Deploy…', hint: 'The deploy after this merge failed: your agent reads the failed logs, finds the cause and fixes it with a new pull request (or says which setting to change)', claude: true };
 
-/** The branch with Investigate Deploy leading, when the deploy failed. */
+/** The branch with Fix Deploy leading, when the deploy failed. */
 export const withDeploy = (branch: BranchState, failed: boolean | undefined): BranchState => (failed ? { ...branch, steps: [INVESTIGATE, ...branch.steps], menu: [INVESTIGATE, ...branch.menu] } : branch);
 
 /**
@@ -84,7 +95,7 @@ export function BranchPill({ wsId, branch, fold = 'none' }: BranchProps) {
  * toolbar it folds: `all` keeps the step's icon and one short word ("PR", "Merge"), the full words
  * moving to its tip. Where the branch stands is the BranchPill beside the worktree's name.
  */
-export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed }: BranchProps) {
+export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed, deployLive, afterDeploy }: BranchProps) {
   const branch = withDeploy(plain, deployFailed);
   const api = useApi();
   const { client } = useBeluga();
@@ -94,36 +105,57 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
   // This worktree's, not the component's: it's the same one when you switch to another worktree.
   const busy = useWsBusy(wsId);
   const [main] = branch.steps;
+  // Its agent is working (a step it was asked for, or anything else): the main button waits for it,
+  // so a second click never starts the same work again. Open PR stays: it only looks.
+  const agentWorking = useApp((st) => activityOf(st.log, `ws:${wsId}`).running);
+  // Its plan isn't done (BLG-1371): Merge, Land and Create PR wait for it, grayed out like the
+  // agent's wait. The plan's milestones run in other worktrees, so this one's agent is often idle.
+  const planWait = useApp((st) => unfinishedPlanOf(st.plans, wsId));
+  const planHolds = planWait !== undefined && main !== undefined && shipsBranch(main.id);
+  const locked = (agentWorking && main !== undefined && main.id !== 'open_pr') || planHolds;
+  // Its plan is done but not in main yet: Merge ships the plan's branch (every milestone's work),
+  // never this worktree's own branch, which has only the planning conversation's few changes.
+  const shipPlan = usePlanShip(useApp((st) => planToShipOf(st.plans, wsId)), wsId);
+  const planShips = shipPlan !== undefined && main !== undefined && shipsBranch(main.id);
+  const holdsShip = planWait !== undefined || shipPlan !== undefined;
   // A new main step (one just pinned): the button becomes it in one motion (lib/morph-button.ts).
   const button = useRef<HTMLButtonElement>(null);
   useMorphButton(button, main?.id, wsId);
+  // A step that can't be taken back runs only when held (lib/hold-confirm.ts): a quick click does nothing.
+  const held = holdsToRun(main?.id) && !busy && !locked && !planShips;
+  const hold = useHoldToConfirm(held, () => {
+    if (main) run(main);
+  });
 
-  const merge = (how: MergeMethod, mode?: 'auto' | 'admin'): void => {
+  // A step that didn't go says so, with Fix with Your Agent (BLG-1428): no button fails in silence.
+  const attempt = (step: { readonly id: string; readonly label: string }, work: () => Promise<unknown>): void => void attemptStep(client, wsId, step, work);
+  // Couldn't reach GitHub (gh logged out, no network): its card says why and how to fix it, and that's its answer.
+  const viaGitHub = <T extends { readonly ok: boolean; readonly trouble?: GitTrouble }>(out: T | undefined, retry: GitRetry): T | undefined => (showGitTrouble(wsId, out, retry) ? undefined : out);
+  const merge = (step: BranchStep, how: MergeMethod, mode?: 'auto' | 'admin'): void => {
     setMethod(how);
     rememberMethod(how);
-    // Workbench says how it went (a toast), and GitHub's new state shows here.
-    // Couldn't reach GitHub (gh logged out, no network): the card says why and how to fix it.
-    void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none'));
+    // GitHub's new state shows here; a merge that didn't go says why.
+    attempt(step, async () => viaGitHub(await api.workbench.mergePr(wsId, { method: how, ...(mode ? { [mode]: true } : {}) }), 'none'));
   };
   const run = (step: BranchStep): void => {
     if (busy) return;
     switch (step.id) {
       case 'merge_pr':
-        return merge(method);
+        return merge(step, method);
       case 'merge_auto':
-        return merge(method, 'auto');
+        return merge(step, method, 'auto');
       case 'merge_admin':
-        return merge(method, 'admin');
+        return merge(step, method, 'admin');
       case 'cancel_auto':
-        return void whileBusy(wsId, () => api.workbench.cancelMergeWhenReady(wsId));
+        return attempt(step, () => api.workbench.cancelMergeWhenReady(wsId));
       case 'push':
         // Straight to GitHub; trouble reaching it opens its card (Try Again just says it's set up).
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.pushPr(wsId), 'none'));
+        return attempt(step, async () => viaGitHub(await api.workbench.pushPr(wsId), 'none'));
       case 'rerun_checks':
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.rerunChecks(wsId), 'none'));
+        return attempt(step, async () => viaGitHub(await api.workbench.rerunChecks(wsId), 'none'));
       case 'update_branch':
       case 'mark_ready':
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.prStep(wsId, step.id === 'mark_ready' ? 'ready' : 'update_branch'), 'none'));
+        return attempt(step, async () => viaGitHub(await api.workbench.prStep(wsId, step.id === 'mark_ready' ? 'ready' : 'update_branch'), 'none'));
       case 'resolve_pr':
       case 'fix_checks':
       case 'continue_after_merge':
@@ -136,33 +168,33 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
         return actions.run({ type: 'ws', id: wsId, action: 'pr' });
       case 'pr':
       case 'pr_draft':
-        // Straight to GitHub, no Claude in between (Workbench toasts how it went; trouble reaching GitHub opens its card).
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, step.id === 'pr_draft' ? { draft: true } : {}), step.id === 'pr_draft' ? 'pr_draft' : 'pr'));
+        // Straight to GitHub, no Claude in between (one that didn't go says why; trouble reaching GitHub opens its card).
+        return attempt(step, async () => viaGitHub(await api.workbench.quickPr(wsId, step.id === 'pr_draft' ? { draft: true } : {}), step.id === 'pr_draft' ? 'pr_draft' : 'pr'));
       case 'pr_original':
         // Into the fork's original (BLG-727): pushed to the fork, opened there for its maintainers.
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, { original: true }), 'pr_original'));
+        return attempt(step, async () => viaGitHub(await api.workbench.quickPr(wsId, { original: true }), 'pr_original'));
       case 'pr_own':
         // A fork's PR that can't be pushed to (BLG-948): a branch and pull request of your own. Once
         // it's yours, trying again is a plain Create PR.
-        return void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, { own: true }), 'pr'));
+        return attempt(step, async () => viaGitHub(await api.workbench.quickPr(wsId, { own: true }), 'pr'));
       case 'merge_push':
         // The merge sheet is the confirmation: it says main goes to origin too.
         return askBeforeWork(wsId, 'merge_push');
       case 'land':
-        // Straight to main, now: committed into the main folder only (not pushed); how it went is a toast, and a line in its chat.
-        return void whileBusy(wsId, () => api.workspaces.land(wsId));
+        // Straight to main, now: committed into the main folder only (not pushed); a line in its chat says how it went.
+        return attempt(step, () => api.workspaces.land(wsId));
       case 'push_main':
-        // What Straight to main committed on main goes to origin; how it went is a toast.
-        return void whileBusy(wsId, () => api.git.pushMain(wsId));
+        // Main goes to origin; how it went is a line in its chat, and one that didn't go opens the alert.
+        return attempt(step, () => api.git.pushMain(wsId));
       case 'update_main':
-        // After a merge on GitHub: main in the main folder catches up. Updated or a fetch problem is the daemon's toast; the rest is said here.
-        return void whileBusy(wsId, async () => {
+        // After a merge on GitHub: main in the main folder catches up.
+        return attempt(step, async () => {
           const words = updateWords(await api.git.updateMain(wsId));
-          if (!words.said) toast(client, words.text, 'warn');
+          if (!words.ok) throw new Error(words.text);
         });
       case 'land_on':
       case 'land_off':
-        return void whileBusy(wsId, () => api.workspaces.setLandOnBase(wsId, step.id === 'land_on'));
+        return attempt(step, () => api.workspaces.setLandOnBase(wsId, step.id === 'land_on'));
       default:
         return actions.run({ type: 'ws', id: wsId, action: step.id });
     }
@@ -183,35 +215,126 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
     void api.session.setPrefs({ branchPins: next });
   };
   const pinOf = (step: BranchStep): ActionItem['pin'] => {
-    // Investigate Deploy leads only while a deploy failed: nothing to pin.
+    // Fix Deploy leads only while a deploy failed: nothing to pin.
     if (branch.menu.length < 2 || step.id === 'investigate_deploy' || main?.id === 'investigate_deploy') return undefined;
-    const on = step.id === main?.id;
-    return { on, label: 'Make this the main button', onLabel: pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button', onPin: () => (on ? (pinned ? pinAll(undefined) : undefined) : pinAll(step.id)) };
+    const leads = step.id === main?.id;
+    // Pinned, but another step leads while work is left (Commit before a pinned Merge, Continue After
+    // Merge before a pinned Archive or Delete, core/branch-state.ts): it shows pinned, so pressing it never looks like it did nothing.
+    const waits = !leads && main !== undefined && pins[branch.kind] === step.id;
+    const on = leads || waits;
+    const onLabel = waits && main ? `Pinned · ${labelOf(main).replace(/…$/, '')} leads while work is left · press to unpin` :pinned ? 'Pinned as the main button · press to unpin' : 'This is the main button';
+    return { on, label: 'Make this the main button', onLabel, onPin: () => (waits || (leads && pinned) ? pinAll(undefined) : leads ? undefined : pinAll(step.id)) };
   };
   // Squash, merge commit or rebase: picking one merges that way (and is remembered).
-  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(m.method) })) : [];
+  const methods: ActionItem[] = main?.id === 'merge_pr' ? MERGE_METHODS.map((m) => ({ label: m.label, hint: m.hint, checked: m.method === method, ...(m.method === method && main ? { pin: pinOf(main) } : {}), onSelect: () => void merge(main, m.method) })) : [];
+  // Where its work goes when the agent finishes is a setting, not a step: its own submenu, with the
+  // choice checked, never a row that reads like "send it to main now".
+  const landSteps = branch.menu.filter((x) => x.id === 'land_on' || x.id === 'land_off');
+  const landing = landSteps.some((x) => x.id === 'land_off');
   // With the ways to merge listed (Squash, merge commit, rebase), they stand for the main step.
-  const listed = methods.length ? branch.menu.filter((x) => x.id !== main?.id) : branch.menu;
+  const listed = (methods.length ? branch.menu.filter((x) => x.id !== main?.id) : branch.menu).filter((x) => !landSteps.includes(x));
+  const whenDone: ActionItem[] = landSteps.length
+    ? [
+        {
+          label: 'When Your Agent Finishes',
+          icon: 'branch',
+          separate: true,
+          onSelect: () => undefined,
+          submenu: [
+            { label: 'Stay on Its Branch', hint: `Nothing reaches ${branch.into} until you open a PR or merge it`, checked: !landing, onSelect: () => (landing ? requestAnimationFrame(() => run(landSteps[0]!)) : undefined) },
+            { label: `Straight to ${branch.into} on ${THIS_COMPUTER}`, hint: `Each time it finishes, its work is committed to ${branch.into} in your main folder. Nothing is pushed`, checked: landing, onSelect: () => (landing ? undefined : requestAnimationFrame(() => run(landSteps[0]!))) },
+          ],
+        },
+      ]
+    : [];
+  // While the deploy after its merge runs, Archive and Delete can wait for it: each is a submenu,
+  // Now or When the Deploy Succeeds (core/ci/after-deploy.ts). A failed deploy keeps the worktree.
+  const wait = (then: 'archive' | 'delete' | null): void =>
+    attempt({ id: 'after_deploy', label: then ? `${then === 'archive' ? 'Archive' : 'Delete'} When the Deploy Succeeds` : 'Stop Waiting for the Deploy' }, () => api.ci.afterDeploy(wsId, then));
+  const afterDeployMenu = (step: BranchStep): ActionItem[] | undefined => {
+    if (step.id !== 'archive' && step.id !== 'delete') return undefined;
+    const then = step.id;
+    const on = afterDeploy === then;
+    if (!deployLive && !on) return undefined;
+    const pin = pinOf(step);
+    return [
+      { label: then === 'archive' ? 'Archive Now' : 'Delete Now…', hint: step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin ? { pin } : {}), onSelect: () => requestAnimationFrame(() => run(step)) },
+      {
+        label: 'When the Deploy Succeeds',
+        hint: `Beluga waits for the deploy, then ${then === 'archive' ? 'archives it' : 'deletes it (work that would be lost makes it archive instead)'}. If the deploy fails, it stays here and its chat says what failed`,
+        icon: 'clock',
+        checked: on,
+        onSelect: () => (on ? undefined : wait(then)),
+      },
+      ...(on ? [{ label: 'Don’t Wait', hint: 'Keeps it here after the deploy', icon: 'x' as const, separate: true, onSelect: () => wait(null) }] : []),
+    ];
+  };
+  // While its agent works the ▾ stays (Archive, Delete, Open PR and the pins are still a pick away),
+  // without the steps that hand your agent more work: those wait for it, as the main button does.
   const items: ActionItem[] = [
-    ...methods,
-    ...listed.map((step, i) => {
+    ...(holdsShip ? [] : methods),
+    ...listed.filter((step) => !(locked && step.claude) && !(holdsShip && shipsBranch(step.id))).map((step, i) => {
       const pin = pinOf(step);
-      return { label: labelOf(step), hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin ? { pin } : {}), separate: i === 0 && methods.length > 0, onSelect: () => requestAnimationFrame(() => run(step)) };
+      const submenu = afterDeployMenu(step);
+      const label = afterDeploy === step.id ? `${labelOf(step).replace(/…$/, '')} After Deploy` : labelOf(step);
+      return { label, hint: step.claude ? `Agent · ${step.hint}` : step.hint, icon: iconOf(step), ...(step.danger ? { danger: true } : {}), ...(pin && !submenu ? { pin } : {}), ...(submenu ? { submenu } : {}), separate: i === 0 && methods.length > 0, onSelect: () => (submenu ? undefined : requestAnimationFrame(() => run(step))) };
     }),
+    ...whenDone,
   ];
   if (!main) return null;
   const hidePill = pillHidden(branch, fold);
-  // A step that can't be undone (Delete Worktree, pinned as the main button) is red, as in its menu.
+  // GitHub's colours, which people already read without thinking: green merges, purple is merged,
+  // red is something that failed (conflicts, failing checks, a failed deploy) or can't be undone
+  // (Delete Worktree, Merge Now skipping checks), blue is the usual next step.
   const red = branch.tone === 'error' || Boolean(main.danger) || main.id === 'investigate_deploy';
   const variant = main.id === 'merge_pr' || main.id === 'merge' || main.id === 'merge_push' ? 'merge' : 'primary';
+  const words = busy ? (fold === 'all' ? '…' : 'Working…') : hold.nudged ? (fold === 'all' ? 'Hold' : `Hold to ${shortLabel(main)}`) : fold === 'all' ? shortLabel(main) : labelOf(main);
+
+  if (locked) {
+    return (
+      <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
+        {/* The next step, dimmed and still: the tab and the sidebar row already move while it works. */}
+        <Tip label={planHolds ? `${labelOf(main)} is ready when the plan “${planWait}” is done` : `${labelOf(main)} is ready when your agent is done · see what it’s doing`}>
+          <Button ref={button} size="large" icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} aria-disabled="true" className={cx(s.main, s.waiting, items.length > 0 && s.mainSplit)} data-branch-step={main.id} data-agent-working={planHolds ? undefined : ''} data-plan-waiting={planHolds ? '' : undefined} data-tool-ws={wsId} onClick={() => (planHolds ? undefined : actions.run({ type: 'open_ws', id: wsId }))}>
+            <span className={s.swap}>{fold === 'all' ? shortLabel(main) : labelOf(main)}</span>
+          </Button>
+        </Tip>
+        {items.length ? (
+          <ActionsDropdown items={items} align="end">
+            <Button size="large" className={cx(s.more, s.moreWaiting)} aria-label="Other steps for this branch" data-branch-more={wsId}>
+              <Icon name="chevronDown" size={11} />
+            </Button>
+          </ActionsDropdown>
+        ) : null}
+      </span>
+    );
+  }
+
+  if (planShips) {
+    const plan = shipPlan!;
+    return (
+      <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
+        <Tip label={plan.hint}>
+          <Button ref={button} size="large" variant={plan.icon === 'merge' ? 'merge' : 'primary'} icon={plan.icon} aria-label={fold === 'all' ? plan.label : undefined} className={cx(s.main, items.length > 0 && s.mainSplit)} disabled={busy} data-branch-step={main.id} data-plan-ship="" data-tool-ws={wsId} onClick={plan.run}>
+            <span className={s.swap}>{busy ? (fold === 'all' ? '…' : 'Working…') : plan.label}</span>
+          </Button>
+        </Tip>
+        {items.length ? (
+          <ActionsDropdown items={items} align="end">
+            <Button size="large" variant={plan.icon === 'merge' ? 'merge' : 'primary'} className={s.more} disabled={busy} aria-label="Other steps for this branch" data-branch-more={wsId}>
+              <Icon name="chevronDown" size={11} />
+            </Button>
+          </ActionsDropdown>
+        ) : null}
+      </span>
+    );
+  }
 
   return (
     <span className={s.wrap} role="group" aria-label={`Branch: ${branch.label}`}>
-      <Tip label={`${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
-        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} onClick={() => run(main)}>
-          <span className={s.swap}>
-            {busy ? (fold === 'all' ? '…' : 'Working…') : fold === 'all' ? shortLabel(main) : labelOf(main)}
-          </span>
+      <Tip label={`${held ? 'Press and hold · ' : ''}${hidePill ? `${branch.detail} · ` : ''}${fold === 'all' ? `${labelOf(main)}: ` : ''}${main.claude ? `Agent · ${main.hint}` : main.hint}`}>
+        <Button ref={button} size="large" variant={variant} icon={iconOf(main)} aria-label={fold === 'all' ? labelOf(main) : undefined} className={cx(s.main, items.length > 0 && s.mainSplit, red && s.mainError, !red && branch.tone === 'merged' && s.mainMerged, held && s.hold, hold.holding && s.holding, hold.nudged && s.nudged)} disabled={busy} data-branch-step={main.id} data-tool-ws={wsId} data-hold={held ? (hold.holding ? 'filling' : 'ready') : undefined} aria-description={held ? 'Press and hold' : undefined} {...(held ? hold.bind : {})} onClick={held ? undefined : () => run(main)}>
+          <span className={s.swap}>{words}</span>
         </Button>
       </Tip>
       {items.length ? (

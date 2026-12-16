@@ -145,7 +145,7 @@ export interface WorkbenchDeps {
   /** Calls back when fonts are installed or removed; returns how to stop (injected in tests). */
   readonly watchFonts?: (onChange: () => void) => () => void;
   /** What a project's setup should be after it failed in `dir` (a small model looks). */
-  readonly fixSetup?: (dir: string, failed: string, output: string) => Promise<SetupFix | undefined>;
+  readonly fixSetup?: (dir: string, failed: string, output: string, system?: string) => Promise<SetupFix | undefined>;
   /** What a project's run command should be after it failed in `dir` (a model looks). */
   readonly fixRun?: (dir: string, failed: string, output: string) => Promise<ScriptFix | undefined>;
   /** A project's setup and/or run worked out from its files (a model looks); undefined when no Claude can. */
@@ -199,6 +199,8 @@ export const NO_CHECKS_GRACE_MS = 90_000;
 export const PUSHED_HEAD_WAIT_MS = 15 * 60_000;
 /** A push keeps its PR on the fast cadence this long (CI starts, a PR gets opened). */
 const PR_PUSHED_FOR_MS = 3 * 60_000;
+/** Create PR with your agent: its worktree is looked at often this long, until the PR shows up. */
+export const PR_ASKED_FOR_MS = 10 * 60_000;
 /** Coming back to the window refreshes PRs not looked at in this long. */
 const PR_FOCUS_FRESH_MS = 5_000;
 /** gh calls at once. */
@@ -298,7 +300,9 @@ export function mergedLineDue(pr: PullRequest | undefined, before: PullRequest |
  * How long until a worktree's PR is worth asking gh about again; undefined: not by itself
  * (merged or closed). `pushedAt`: when its branch was last pushed.
  */
-export function prCadence(pr: PullRequest | undefined, pushedAt: number | undefined, now: number): number | undefined {
+export function prCadence(pr: PullRequest | undefined, pushedAt: number | undefined, now: number, askedAt?: number): number | undefined {
+  // Your agent was asked for a PR and none is seen yet: look often, so Create PR turns into the PR's next step soon after it opens.
+  if (!pr && askedAt !== undefined && now - askedAt < PR_ASKED_FOR_MS) return PR_CHECKING_MS;
   // GitHub still working out whether it conflicts: look again soon, so Checking turns into Ready or Conflicts quickly.
   if (pr?.state === 'OPEN' && pr.mergeState === 'checking') return PR_CHECKING_MS;
   if (pushedAt !== undefined && now - pushedAt < PR_PUSHED_FOR_MS) return PR_FAST_MS;
@@ -385,6 +389,8 @@ export class Workbench {
   private prsSeeded = false;
   /** Worktrees you asked Claude to open a PR for: their PR appearing is worth a notification. */
   private readonly prAsked = new Set<string>();
+  /** When your agent was asked for a PR (prCadence looks often until it shows up). */
+  private readonly prAskedAt = new Map<string, number>();
   /** Worktrees whose PR Create PR is opening right now (pressed twice opens one). */
   private readonly creatingPr = new Set<string>();
   /** When each worktree's PR was last asked about. */
@@ -558,7 +564,10 @@ export class Workbench {
     const project = this.manager.list.find((p) => p.id === ws.projectId);
     const titleRule = namingFor(this.deps.store.getState().prefs, project).prTitle?.value;
     const prompt = buildPrPrompt({ branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', projectPrompt: project?.scripts?.prPrompt, extra, ...(titleRule ? { titleRule } : {}) });
-    if (!this.deps.store.getState().prs[ws.id]) this.prAsked.add(ws.id);
+    if (!this.deps.store.getState().prs[ws.id]) {
+      this.prAsked.add(ws.id);
+      this.prAskedAt.set(ws.id, this.now());
+    }
     if (!opts.auto) this.deps.controller.open(ws.id);
     const ask = (): void => this.deps.askClaude(prompt, `ws:${ws.id}`);
     // Its last PR went to a fork's original: this one goes to the fork, as the menu says (before the run reads where gh points).
@@ -570,6 +579,7 @@ export class Workbench {
   /**
    * Create PR, straight away and without Claude: commits anything left (as the branch's name),
    * pushes, and opens a pull request titled from the commits (`gh pr create`).
+   * Never the agent, even with a title rule: Create PR with Your Agent is the way that follows it (BLG-1297).
    */
   async quickPr(id: string, opts: { readonly draft?: boolean; readonly https?: boolean; readonly original?: boolean; readonly own?: boolean } = {}): Promise<GitHubOutcome> {
     const fail = (message: string): { ok: false; message: string } => {
@@ -1454,7 +1464,7 @@ export class Workbench {
         const pushed = this.pushed(ws) || (reason === 'push' && ws.id === id);
         if (pushed) this.pushedAt.set(ws.id, now);
         // Merge When Ready waits on it: looked at often, so it merges soon after its checks pass.
-        const every = ws.mergeWhenReady && prs[ws.id]?.state === 'OPEN' ? PR_FAST_MS : prCadence(prs[ws.id], this.pushedAt.get(ws.id), now);
+        const every = ws.mergeWhenReady && prs[ws.id]?.state === 'OPEN' ? PR_FAST_MS : prCadence(prs[ws.id], this.pushedAt.get(ws.id), now, this.prAskedAt.get(ws.id));
         if (every === undefined) return false;
         // Low Power mode (BLG-621): looked at less often, unless you came back to the window or pushed.
         return pushed || now - (this.prChecked.get(ws.id) ?? 0) >= (reason === 'focus' ? PR_FOCUS_FRESH_MS : pace(every, this.deps.store.getState().powerSaving));
@@ -1565,6 +1575,7 @@ export class Workbench {
     }
     if (!pr || quiet) return;
     const asked = this.prAsked.delete(ws.id);
+    this.prAskedAt.delete(ws.id);
     // Merged or closed is said once, even if gh's answers flicker.
     const ended = `${ws.id}#${pr.number}:${pr.state}`;
     const told = pr.state !== 'OPEN' && this.prEnded.has(ended);
@@ -2015,6 +2026,32 @@ export class Workbench {
     return this.manager.yourScripts(projectId).skipSetup ? undefined : this.manager.scripts(projectId).setup?.command;
   }
 
+  /**
+   * A project's setup failed while this computer was made ready for it (BLG-1419): an agent looks
+   * at its files, the failure and this system, and says what the setup should be here. What it says
+   * is kept for this computer only. → the new command, `none` (it needs none), or undefined (no answer).
+   */
+  async fixSetupFor(projectId: string, failed: string, output: string, system: string): Promise<SetupFix | undefined> {
+    const project = this.manager.list.find((p) => p.id === projectId);
+    if (!project?.root || !this.deps.fixSetup) return undefined;
+    const fix = await this.deps.fixSetup(project.root, failed, output, system).catch(() => undefined);
+    if (!fix || ('command' in fix && fix.command === failed)) return undefined;
+    if ('none' in fix) this.remember(project.id, { setup: undefined, skipSetup: true, setupTrouble: undefined }, []);
+    else this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined }, ['setup']);
+    return fix;
+  }
+
+  /**
+   * Setup can't be made to work on this computer (BLG-1419): new worktrees here skip it instead of
+   * failing each time, and their agent is told what failed, to set things up itself if its task needs it.
+   */
+  setupTroubleFor(projectId: string, words: string): void {
+    if (!this.manager.list.some((p) => p.id === projectId)) return;
+    const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== 'setup');
+    this.manager.setScripts(projectId, { setup: undefined, skipSetup: true, setupTrouble: words, byClaude: claudes.length ? claudes : undefined });
+    void this.deps.controller.refresh();
+  }
+
   private workOutIn(projectId: string, dir: string, system?: string): Promise<void> | undefined {
     const project = this.manager.list.find((p) => p.id === projectId);
     if (!project?.root || !this.deps.workOutScripts) return undefined;
@@ -2024,8 +2061,9 @@ export class Workbench {
     if (yours.looked) return undefined;
     const now = this.manager.scripts(project.id);
     // A setup guessed from lockfiles (`npm install`) can miss part of the project: Claude checks it too.
-    // A Makefile or justfile target is the project's own word, not a guess.
-    const guessed = now.setup?.source === 'detected' && !/^(make|just) /.test(now.setup.command) ? now.setup.command : undefined;
+    // A Makefile or justfile target is the project's own word, not a guess, except on a computer
+    // being made ready for it (`system`): a Windows one often has no make (BLG-1419).
+    const guessed = now.setup?.source === 'detected' && (system || !/^(make|just) /.test(now.setup.command)) ? now.setup.command : undefined;
     const want = { setup: (!now.setup || Boolean(guessed)) && !yours.skipSetup, run: !now.run };
     if (!want.setup && !want.run) return undefined;
     const asked = this.deps.workOutScripts(dir, { ...want, ...(system ? { system } : {}) });
@@ -2128,7 +2166,7 @@ export class Workbench {
       const value = command.trim() || undefined;
       // Choosing a setup yourself overrides one learned as unneeded; either one is no longer Claude's.
       const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== kind);
-      const learned = { ...(kind === 'setup' ? { skipSetup: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
+      const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
       if (team) {
         this.manager.setScripts(projectId, { [kind]: value }, { inRepo: true });
         this.manager.setScripts(projectId, { [kind]: undefined, ...learned });
@@ -2153,13 +2191,13 @@ export class Workbench {
     if (!ws || ws.kind === 'main' || !project?.root) return undefined;
     const now = this.manager.scripts(project.id).setup;
     return {
-      brief: buildSetupAppend(project.name, now?.command, now?.source),
+      brief: buildSetupAppend(project.name, now?.command, now?.source, this.manager.yourScripts(project.id).setupTrouble),
       set: (command, why) => {
         const value = command.trim();
         if (!value) return 'Give the whole setup command.';
         if (!this.manager.list.some((p) => p.id === project.id)) return 'That project is gone.';
         if (value === this.manager.scripts(project.id).setup?.command) return `The setup is already \`${value}\`.`;
-        this.remember(project.id, { setup: value, skipSetup: undefined }, ['setup']);
+        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\` (the owner approves it once the first time it runs by itself).`;
       },

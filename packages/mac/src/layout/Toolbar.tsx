@@ -15,12 +15,14 @@ import { terminalCapable } from '../lib/convo-mode.js';
 import { useActions } from '../lib/actions.js';
 import { AtHome, toast, useApp, useBeluga } from '../lib/beluga.js';
 import { MachineTag } from '../machines/MachineTag.js';
+import { AskedTag } from '../machines/AskedBy.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import type { AppState } from '@beluga/core/store.js';
 import { type ToolAction, isPrStep, shortOf, toolbarActions } from './toolbar-actions.js';
 import { type BranchFold, BranchControl, BranchPill, pillHidden, shortLabel, withDeploy } from './BranchControl.js';
 import { DeployPill, deployPillWidth } from '../deploy/DeployPill.js';
 import { useDeploy } from '../deploy/use-deploy.js';
+import { deployLive } from '@beluga/core/ci/deploy.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
@@ -123,6 +125,7 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
       <div className={s.titles} data-tauri-drag-region>
         <div className={s.title}>
           <MachineTag />
+          <AskedTag />
           {title}
         </div>
         {subtitle ? <div className={s.subtitle}>{subtitle}</div> : null}
@@ -226,7 +229,7 @@ export function Toolbar() {
     const { branch: plainBranch, primary, icons, more } = state.made.tools;
     const deploy = plainBranch && deployed.pr && deployed.projectId ? deployed.deploy : undefined;
     const deployFailed = deploy?.phase === 'failed';
-    // Its width counts Investigate Deploy when it leads.
+    // Its width counts Fix Deploy when it leads.
     const branch = plainBranch && withDeploy(plainBranch, deployFailed);
     // A narrow window: the icons that don't fit move under ⋯ first, then the branch pill (beside the
     // name) keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
@@ -304,7 +307,7 @@ export function Toolbar() {
           <>
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
-            {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} /> : null}
+            {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}
             {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
               <span className={s.primaryWrap}>

@@ -2,7 +2,7 @@ import { promises as fs, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
-import { type FsEntry, MAX_DOWNLOAD_BYTES, MAX_FILE_BYTES, type ShareInfo } from '../protocol.js';
+import { type FsEntry, MAX_FILE_BYTES, type ShareInfo } from '../protocol.js';
 import { windowsFileName } from '../shared/os-path.js';
 import { MAX_RANGE, type TextRange, textEnd } from '../shared/text-range.js';
 import { belugaEnv } from './beluga-env.js';
@@ -16,6 +16,8 @@ export interface ShareConfig {
   /** Not advertised to the room; only you and `allowed` peers can open it (e.g. a workspace). */
   readonly private?: boolean;
   readonly allowed?: readonly string[];
+  /** A synced folder (BLG-1313): the people who see it may also add, change and remove its files. */
+  readonly sync?: boolean;
 }
 
 /** Credential stores: never served to peers and never readable by an agent without asking. */
@@ -76,11 +78,12 @@ function belugaHomes(): string[] {
 /**
  * Inside Beluga's home, what stays usable: worktrees, chat folders, files put in the outbox, and
  * friends' tasks (the scratch folders they run in, and the files their results brought), and the
- * folder "Your Mac"'s Claude works in (core/assistant: its screenshots and the files it sends you;
- * its session and history beside it stay secret), and the one the Sentinel chat's agent works in
- * (its drafts; the sentinels, their runs and the chat's history beside it stay secret).
+ * folders "Your Mac"'s chats work in (core/assistant: the shared one and each chat's own; their
+ * screenshots and the files they send you; their sessions and history beside them stay secret), and
+ * the one the Sentinel chat's agent works in (its drafts; the sentinels, their runs and the chat's
+ * history beside it stay secret).
  */
-const OPEN_IN_HOME: ReadonlyArray<readonly string[]> = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], SENTINEL_CHAT_WORK_DIR];
+const OPEN_IN_HOME: ReadonlyArray<readonly string[]> = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], ['assistant', 'chat-work'], SENTINEL_CHAT_WORK_DIR];
 
 /**
  * Through a link of another subscription's folder (agent/runtime/subscription-home.ts) to what's
@@ -247,7 +250,7 @@ export class ShareService {
 
   /** Shares advertised to everyone in the room. */
   get infos(): ShareInfo[] {
-    return this.shares.filter((s) => !s.private).map((s) => ({ name: s.name, writable: s.writable }));
+    return this.shares.filter((s) => !s.private).map((s) => ({ name: s.name, writable: s.writable, ...(s.sync ? { sync: true } : {}) }));
   }
 
   /** Add or replace a share at runtime (workspaces come and go). */
@@ -257,6 +260,11 @@ export class ShareService {
 
   remove(name: string): void {
     this.shares = this.shares.filter((s) => s.name !== name);
+  }
+
+  /** May `peerId` write into this share (it's shared to sync with them)? */
+  canSync(name: string, peerId: string, selfId: string): boolean {
+    return this.shares.find((s) => s.name === name)?.sync === true && this.canAccess(name, peerId, selfId);
   }
 
   isPrivate(name: string): boolean {
@@ -374,7 +382,7 @@ export class ShareService {
     const file = resolveInShare(this.find(shareName), relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a folder; pick a file');
-    if (stat.size > MAX_DOWNLOAD_BYTES) throw new ShareError(`File is too large to send (max ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB)`);
+    // No size limit (BLG-1294): it goes a piece at a time, and the receiver is asked about a big one.
     const handle = await fs.open(file, 'r');
     try {
       const size = Math.max(0, Math.min(length, stat.size - offset));

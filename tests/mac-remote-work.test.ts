@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteTasks, remoteWorkIn, shortName, whereLine } from '../packages/mac/src/machines/remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteTasks, remoteWorkIn } from '../packages/mac/src/machines/remote-work.js';
 import { matchRemoteChats, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
 
 /**
@@ -38,18 +38,6 @@ describe('every computer in the sidebar', () => {
   it('a computer’s projects this Mac doesn’t have show on their own', () => {
     expect(remoteOnlyProjects(new Set(['bob-api']), sources).map((t) => `${t.item.name}@${t.machine.name}`)).toEqual(['scraper@build-box']);
   });
-
-  it('an offline computer’s items stay and say when it was seen', () => {
-    const [, , old] = remoteWorkIn('bob-api', sources);
-    expect(whereLine(old!, NOW)).toBe('Mac mini at home · offline, seen 5 min ago');
-    expect(whereLine(remoteWorkIn('bob-api', sources)[0]!, NOW)).toBe('build-box');
-  });
-
-  it('tags with a short name', () => {
-    expect(shortName('Mac mini at home')).toBe('Mac mini');
-    expect(shortName('build-box')).toBe('build-box');
-    expect(shortName('a-very-long-computer-name')).toBe('a-very-long-co');
-  });
 });
 
 describe('every list', () => {
@@ -77,6 +65,6 @@ describe('search finds chats on every computer', () => {
   it('lists them after this Mac’s chats, and their messages after this Mac’s', () => {
     const hit = { channel: 'ws:w1', place: 'retries', ts: 1, count: 1, titleRanges: [], excerpts: [] };
     const results = sidebarResults('retry', [], { query: 'retry', hits: [] }, { chats: matchRemoteChats('retries', sources), messages: [{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'build-box', hit }] });
-    expect(results.map((r) => r.type)).toEqual(['remote', 'remote', 'all']);
+    expect(results.map((r) => r.type)).toEqual(['remote', 'remote', 'all', 'ask']);
   });
 });

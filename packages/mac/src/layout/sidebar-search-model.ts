@@ -54,7 +54,9 @@ export type SidebarResult =
   | { readonly type: 'remote'; readonly key: string; readonly match: RemoteMatch }
   /** A chat found by what was said in it. `index`: the hit's place in `state.search.hits`, which opening it names. */
   | { readonly type: 'message'; readonly key: string; readonly hit: SearchHit; readonly index: number }
-  | { readonly type: 'all'; readonly key: string };
+  | { readonly type: 'all'; readonly key: string }
+  /** The last row (BLG-63): ask about the query in a new Ask chat. */
+  | { readonly type: 'ask'; readonly key: string; readonly question: string };
 
 /** What can be found by name: its label comes first, the other fields only have to contain a word. */
 interface Candidate extends ChatMatch {
@@ -91,6 +93,7 @@ export function sidebarResults(query: string, chats: readonly ChatMatch[], searc
     ...hits.map(({ hit, index }): SidebarResult => ({ type: 'message', key: `${hit.channel}:${index}`, hit, index })),
     ...remote.messages.slice(0, MAX_MESSAGES).map(tagged),
     { type: 'all', key: 'all' },
+    { type: 'ask', key: 'ask', question: query.trim() },
   ];
 }
 

@@ -84,6 +84,8 @@ export interface AccessPort {
 
 export interface ServeContext {
   readonly book: TaskBook;
+  /** Where files offered with results are kept, so a restart doesn't strand one half-fetched (BLG-1294). */
+  readonly offersFile?: string;
   readonly courier: Courier;
   /** One of your ids (in rooms, and on the network). */
   readonly isMe: (peerId: string) => boolean;
@@ -161,6 +163,12 @@ const toolNeeds = (tool: string, input: Record<string, unknown>): Need[] => {
 };
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/** Command output as a Markdown code block, so its lines and its `---` show as they are. */
+const codeBlock = (text: string): string => {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
+  const fence = '`'.repeat(longest + 1);
+  return `${fence}\n${text.replace(/\n+$/, '')}\n${fence}`;
+};
 
 /**
  * The agent a friend's ask runs on here (BLG-503): the one they asked for when your card lists it
@@ -213,7 +221,7 @@ export class TaskServer {
   readonly offers: FileOffers;
 
   constructor(private readonly ctx: ServeContext) {
-    this.offers = new FileOffers(ctx.now);
+    this.offers = new FileOffers(ctx.now, ctx.offersFile);
   }
 
   /** Stop everything (Beluga quits): runs end, approvals are withdrawn. */
@@ -221,7 +229,7 @@ export class TaskServer {
     for (const c of this.controllers.values()) c.abort();
     for (const w of this.approvals.values()) w();
     for (const q of this.questions.values()) q.resolve(SKIP);
-    this.offers.drop();
+    // Offered files stay (kept on disk for a day): a requester half way through carries on after a restart.
   }
 
   private get system(): SystemPort {
@@ -808,7 +816,7 @@ export class TaskServer {
       if (this.isOver(task.id)) return;
       if (!reply.ok) return this.finish(this.current(task), /declin|blocked/i.test(reply.error ?? '') ? 'declined' : 'failed', reply.error ?? 'It did not run');
       const head = reply.timedOut ? 'Stopped: it ran out of time' : `Exit code ${reply.exitCode ?? '?'}`;
-      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s computer, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output || '(no output)'}`, {
+      this.finish(this.current(task), 'done', `${head} on ${ctx.selfName()}'s computer, in ${reply.cwd ?? 'their folder'}.${reply.truncated ? ' The output was long; this is its end.' : ''}\n\n${reply.output ? codeBlock(reply.output) : '(no output)'}`, {
         data: { exitCode: reply.exitCode ?? null, output: reply.output ?? '', cwd: reply.cwd ?? null, timedOut: Boolean(reply.timedOut), truncated: Boolean(reply.truncated), ms: reply.ms ?? null },
       });
     } catch (err) {

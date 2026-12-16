@@ -2,6 +2,7 @@ import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import type { AskedFrom } from '../shared/chat-work.js';
+import type { AskedBy } from '../shared/asked-by.js';
 import type { Status } from './git.js';
 import type { ForkOf } from './github.js';
 import type { DefaultBranch, FetchProblem } from './sync.js';
@@ -72,6 +73,8 @@ export interface WorkspaceRecord {
   readonly archive?: { readonly freedBytes: number; readonly keptBytes: number; readonly remake: readonly string[]; readonly at: number };
   /** Its own Docker Compose projects whose containers archiving removed: their volumes, networks and images go when it's deleted (BLG-1173). */
   readonly dockerProjects?: readonly string[];
+  /** Folders its agent made with `git worktree add` by hand (a milestone checker's temporary one): those worktrees are its own (`inChat`), wherever they are (BLG-1377). */
+  readonly madeWorktrees?: readonly string[];
   /** The conversation to resume in this workspace (its runtime's own id: see sessionRuntime). */
   readonly sessionId?: string;
   /** The runtime sessionId and forkFromSession belong to (unset: 'claude'); another runtime never resumes them. */
@@ -107,6 +110,8 @@ export interface WorkspaceRecord {
   readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it; Take Over Here clears it. */
+  readonly askedBy?: AskedBy;
   /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
   readonly startedInChat?: string;
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
@@ -135,6 +140,11 @@ export interface WorkspaceRecord {
    * if they fail or it conflicts). Not GitHub's auto-merge: that merges at once when no check is required.
    */
   readonly mergeWhenReady?: MergeWait;
+  /**
+   * After its PR merged: archive or delete it once the deploy on merge commit `sha` passes (core/ci/after-deploy.ts).
+   * A failed deploy keeps it, and says so in its chat.
+   */
+  readonly afterDeploy?: AfterDeploy;
   /**
    * Straight to main: each time its agent's turn ends, its work lands on its base in the main folder
    * (rebased onto it, then fast-forwarded; no pull request, nothing pushed). See workspaces/land.ts.
@@ -176,6 +186,15 @@ export interface MergeWait {
   readonly head?: string;
 }
 
+/** What to do with a merged worktree once its deploy passes (Archive or Delete ▸ When the Deploy Succeeds). */
+export interface AfterDeploy {
+  readonly then: 'archive' | 'delete';
+  /** The merge commit the deploy runs on. */
+  readonly sha: string;
+  /** When you asked: a deploy that never shows up stops the wait after a while. */
+  readonly since: number;
+}
+
 /** What deleting a worktree would throw away that archiving keeps (BLG-617): commits only its branch has. */
 export interface DeletePlan {
   readonly branch: string;
@@ -185,6 +204,8 @@ export interface DeletePlan {
   readonly unpushed: number;
   /** The newest of them (subjects, at most 5). */
   readonly subjects: readonly string[];
+  /** The remote could not be reached to check (BLG-1315): they may be pushed or merged, Beluga can't tell. */
+  readonly unchecked?: true;
 }
 
 /** The work that goes for good with a worktree, read now: an archived one's is in its archive. */
@@ -193,6 +214,8 @@ export interface DeleteLoss {
   readonly files: number;
   /** Commits that are on no other branch, not in its base and on no remote. */
   readonly unpushed: number;
+  /** Those commits could not be checked against the remote (BLG-1315). */
+  readonly unchecked?: true;
 }
 
 /** A workspace as shown in the UI: record + live git status. */
@@ -200,7 +223,11 @@ export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
-  /** Its folder is inside this chat's own folder (~/.beluga/chats/<id>): an agent ran `git worktree add` there. It belongs to that chat. Only with Agent threads on. */
+  /**
+   * The chat it belongs to: an agent ran `git worktree add` for it. Either its folder is inside that
+   * chat's own folder (~/.beluga/chats/<id>; only with Agent threads on), or that chat's agent made it
+   * anywhere else and Beluga saw the command (its record's madeWorktrees).
+   */
   readonly inChat?: string;
   readonly status?: Status;
   /**

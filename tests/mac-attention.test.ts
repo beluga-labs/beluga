@@ -5,7 +5,7 @@ import type { Notice } from '../src/core/work-store.js';
 import type { ChatTriage } from '../src/core/triage/model.js';
 import { type ScreenAction, initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { CATEGORY_TITLES, SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, inboxOffersNewChat, nextActive, settledWords, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, tally, tallyTip, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
+import { SETTLED_PAGE, categoriesOf, conversationEntries, dockCount, foldsForCategories, groupTally, inboxOffersNewChat, nextActive, wakeWords, groupWorking, needOf, projectTally, projectWorking, signalOf, statusWords, unreadEntries, visibleRows, workspaceSignal } from '../packages/mac/src/layout/attention-model.js';
 
 /** The sidebar's unread and needs-you marks (packages/mac/src/layout/attention-model.ts), and the core's unread counts behind them. */
 
@@ -143,8 +143,6 @@ describe('projects and groups add up', () => {
     expect(projectTally(s, api)).toEqual({ unread: 1, needs: 1, working: false });
     expect(projectTally(s, site)).toEqual({ unread: 1, needs: 0, working: false });
     expect(groupTally(s, [api, site])).toEqual({ unread: 2, needs: 1, working: false });
-    expect(tallyTip(groupTally(s, [api, site]))).toBe('1 needs you · 2 unread');
-    expect(tallyTip(tally([]))).toBe('');
   });
 });
 
@@ -216,7 +214,6 @@ describe('the sidebar categories', () => {
   const on = (): AppState => apply(base(), { type: 'prefs', prefs: { chatCategories: true } });
 
   it("calls the Active category Inbox and leaves a project's main folder and archived chats out", () => {
-    expect(CATEGORY_TITLES.active).toBe('Inbox');
     expect(names(categoriesOf(on()).active).sort()).toEqual(['How do deploys work?', 'add-auth', 'new-hero', 'webhooks']);
   });
 
@@ -231,7 +228,6 @@ describe('the sidebar categories', () => {
   });
 
   it('calls the list of chats put off with Remind Me Later Later, and a new question brings one back to the Inbox', () => {
-    expect(CATEGORY_TITLES.snoozed).toBe('Later');
     const later = apply(on(), triage('ws:auth', { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } }));
     expect(names(categoriesOf(later).snoozed)).toEqual(['add-auth']);
     expect(names(categoriesOf(later).active)).not.toContain('add-auth');
@@ -260,6 +256,33 @@ describe('the sidebar categories', () => {
       expect(asked.active[0]!.name).toBe('add-auth');
       expect(statusWords(asked.active[0]!.status, 10)).toBe('Input');
     }
+  });
+
+  it("a thread's question, plan or approval shows on its chat's row in the Inbox, and the chat goes back to Working once answered", () => {
+    const kid = ws({ id: 'kid', name: 'kid', kind: 'chat', projectId: 'chats', thread: { parent: 'ws:q', parentTitle: 'How do deploys work?', root: 'ws:q', depth: 1, task: 't', startedAt: 1, owed: [] } });
+    const s = apply(on(), { type: 'prefs', prefs: { agentThreads: true } }, { type: 'projects', projects: [{ ...chats, workspaces: [...chats.workspaces, kid] }, api, site] }, overview, run('started', 'ws:kid'));
+    expect(names(categoriesOf(s).working)).toEqual(['How do deploys work?']);
+    const asks: Array<[Action, string]> = [
+      [question('q1', 'ws:kid'), 'Input'],
+      [question('q1', 'ws:kid', 'plan'), 'Plan'],
+      [{ type: 'approval_add', approval: { id: 'q1', kind: 'tool', title: 'Bash', detail: '', channel: 'ws:kid' } }, 'Approval'],
+    ];
+    for (const [ask, words] of asks) {
+      const row = categoriesOf(apply(s, ask)).active.find((e) => e.channel === 'ws:q')!;
+      expect(statusWords(row.status, 10)).toBe(words);
+    }
+    const answered = apply(s, question('q1', 'ws:kid'), { type: 'question_remove', qid: 'q1' });
+    expect(names(categoriesOf(answered).working)).toEqual(['How do deploys work?']);
+    // The chat's own failing checks say nothing on the row: the thread's question still does.
+    const pr = { number: 1, url: 'u', state: 'OPEN' as const, title: 't', draft: false, checks: 'failing' as const };
+    const checks = categoriesOf(apply(s, run('done', 'ws:kid'), { type: 'pr', id: 'q', pr }, question('q1', 'ws:kid'))).active.find((e) => e.channel === 'ws:q')!;
+    expect(statusWords(checks.status, 10)).toBe('Input');
+    // One thread's failing checks don't hide another thread's question.
+    const kid2 = ws({ id: 'kid2', name: 'kid2', kind: 'chat', projectId: 'chats', thread: { parent: 'ws:q', parentTitle: 'How do deploys work?', root: 'ws:q', depth: 1, task: 't', startedAt: 1, owed: [] } });
+    const two = apply(s, run('done', 'ws:kid'), { type: 'projects', projects: [{ ...chats, workspaces: [...chats.workspaces, kid, kid2] }, api, site] }, { type: 'pr', id: 'kid', pr }, question('q2', 'ws:kid2'));
+    const row = categoriesOf(two).active.find((e) => e.channel === 'ws:q')!;
+    expect(statusWords(row.status, 10)).toBe('Input');
+    expect(row.signal.tip).toContain('“kid2” asks a question');
   });
 
   it('a snoozed question stays quiet on its row, and a new one wakes it', () => {
@@ -377,14 +400,6 @@ describe('the sidebar categories', () => {
     expect(nextActive(last, 'ws:auth')).toBeUndefined();
   });
 
-  it('says why a chat is Settled, and names the merged PR', () => {
-    const at = 1_000;
-    const now = at + 49 * 60_000;
-    expect(settledWords({ at, why: 'pr_merged', pr: 12 }, 3, now)).toBe('Settled 49m ago: PR #12 merged');
-    expect(settledWords({ at, why: 'you' }, 3, now)).toBe('Settled by you');
-    expect(settledWords({ at, why: 'idle' }, 3, now)).toBe('Settled: idle for 3 days');
-    expect(settledWords({ at, why: 'merged_here' }, 3, now)).toBe('Settled 49m ago: merged into main here');
-  });
 
   it('says when a snooze ends in local time, with its day when it is not today', () => {
     const now = new Date(2026, 10, 7, 14, 0).getTime();

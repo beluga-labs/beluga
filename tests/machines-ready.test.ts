@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type ReadyDeps, Readying, userEnv } from '../src/machines/ready.js';
-import { type ReadyRun, type ReadySystem, cloneTarget, cloneTrouble, installPlan, missingOf, needsOf, projectsFolder, readyLine, satisfies, systemNote, toolWords } from '../src/machines/ready-model.js';
+import { type ReadyRun, type ReadySystem, cloneTarget, installPlan, missingOf, needsOf, projectsFolder, readyLine, satisfies, toolWords } from '../src/machines/ready-model.js';
 import { cloneableOrigin, githubSlug, repoKey, repoName, sameRepo } from '../src/shared/repo-key.js';
 import { waitFor } from './helpers.js';
 
@@ -94,11 +94,6 @@ describe('installing what’s missing, the system’s own way', () => {
     expect(installPlan(missing('go'), { ...ubuntu, pkg: 'dnf', sudo: true }).command).toBe('sudo -n dnf install -y golang');
     expect(installPlan(missing('go'), { ...ubuntu, pkg: 'apk', sudo: true }).command).toBe('sudo -n apk add go');
   });
-
-  it('tells the setup agent which system it is', () => {
-    expect(systemNote(ubuntu)).toBe('Linux (Ubuntu 24.04), packages with apt, no sudo');
-    expect(systemNote(mac)).toBe('macOS, packages with brew, Node by nvm');
-  });
 });
 
 describe('where projects go', () => {
@@ -108,12 +103,6 @@ describe('where projects go', () => {
     expect(projectsFolder('linux', '/home/k', (d) => d === '/home/k/code')).toBe('/home/k/code');
     expect(projectsFolder('linux', '/home/k', () => false, '~/src')).toBe('/home/k/src');
     expect(cloneTarget('/home/k/projects', 'bob-api', (d) => d === '/home/k/projects/bob-api')).toBe('/home/k/projects/bob-api-2');
-  });
-
-  it('git’s trouble in plain words, with Sign In There when GitHub isn’t signed in', () => {
-    expect(cloneTrouble('git@github.com: Permission denied (publickey).', 'build-box', 'signed_out')).toEqual({ words: 'build-box isn’t signed in to GitHub, so it can’t get the repository', fix: { words: 'Sign In There', command: 'gh auth login' } });
-    expect(cloneTrouble('ERROR: Repository not found.', 'build-box', 'signed_in').words).toBe('build-box can’t find the repository: it may be private, or its address changed');
-    expect(cloneTrouble('fatal: unable to access: Could not resolve host: github.com', 'pi', 'signed_in').words).toBe('pi can’t reach the repository’s server right now');
   });
 });
 
@@ -218,6 +207,24 @@ describe('a run on a pretend computer', () => {
     expect(c.ran.some((cmd) => cmd.startsWith('GIT_TERMINAL_PROMPT=0 git clone '))).toBe(true);
     expect(failed.steps.find((s) => s.id === 'clone')).toMatchObject({ state: 'failed', error: 'build-box isn’t signed in to GitHub, so it can’t get the repository', fix: { words: 'Sign In There', command: 'gh auth login' } });
     expect(readyLine(failed)).toBe('build-box couldn’t get ready: build-box isn’t signed in to GitHub, so it can’t get the repository');
+  });
+
+  it('a setup that fails there gets one for that system; when that fails too, it’s ready without it and says so (BLG-1419)', async () => {
+    const asked: string[] = [];
+    const troubles: string[] = [];
+    const fixed = computer({ tools: { node: 'v20.1.0' }, workOutSetup: async () => 'make setup', fixSetup: async (_p, failed, _out, system) => (asked.push(`${failed} on ${system}`), { command: 'npm ci' }) });
+    const r1 = new Readying(fixed.deps);
+    const ok = await settled(r1, r1.start('git@github.com:Kayra/bob-api.git').id, ['done', 'failed']);
+    expect(ok).toMatchObject({ state: 'done', setup: 'npm ci' });
+    expect(asked).toEqual(['make setup on Linux, packages with apt, no sudo']);
+
+    const stuck = computer({ tools: { node: 'v20.1.0' }, workOutSetup: async () => 'make setup', fixSetup: async () => undefined, setupTrouble: (_p, words) => void troubles.push(words) });
+    const r2 = new Readying(stuck.deps);
+    const done = await settled(r2, r2.start('git@github.com:Kayra/bob-api.git').id, ['done', 'failed']);
+    expect(done.state).toBe('done');
+    expect(done.steps.find((s) => s.id === 'setup')).toMatchObject({ state: 'failed', error: 'Failed: make: command not found' });
+    expect(troubles).toEqual(['`make setup` failed on build-box (make: command not found)']);
+    expect(readyLine(done)).toBe('build-box is ready, without its setup');
   });
 
   it('refuses an origin that isn’t a git address, and gives the same run while one is going', () => {

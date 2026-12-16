@@ -1,5 +1,5 @@
 import { setProjectNaming } from '../core/naming-rules.js';
-import { heavyStatus } from '../workspaces/heavy-work.js';
+import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
@@ -31,6 +31,7 @@ import { projectId } from '../workspaces/manager.js';
 import { SUGGEST_ALL, chooseProjectIcon, readProjectIcon, suggestProjects } from '../core/project-icons.js';
 import type { Args, Method } from './api.js';
 import { NETWORK_HANDLERS } from './network-handlers.js';
+import { ACCOUNT_HANDLERS } from './account-handlers.js';
 import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
@@ -64,6 +65,7 @@ import { VIEWS_HANDLERS } from './views-handlers.js';
 import { PREVIEW_HANDLERS } from './preview-handlers.js';
 import { MCP_APPS_HANDLERS } from './mcp-apps-handlers.js';
 import { FILES_EDIT_HANDLERS } from './files-handlers.js';
+import { SYNC_HANDLERS } from './sync-handlers.js';
 import { COMPANION_HANDLERS } from './companion-handlers.js';
 import { MACHINE_HANDLERS } from './machine-handlers.js';
 import { ASSISTANT_HANDLERS } from './assistant-handlers.js';
@@ -116,13 +118,16 @@ export const HANDLERS = {
   'session.copyText': (s, text, success) => s.copyText(text, success),
   'session.setPrefs': (s, prefs) => s.setPrefs(prefs),
   'session.heavyWork': (s) => heavyStatus(s.store.getState().prefs.heavyWork),
+  'session.heavyRunNow': (_s, id) => {
+    if (!runHeavyNow(id)) throw new Error('It isn’t waiting any more: it started or stopped.');
+  },
   'session.setPlanMode': (s, channel, on) => s.setPlanMode(channel, on),
   'session.setAutopilot': (s, channel, on) => s.setAutopilot(channel, on),
   'session.setBuildWith': (s, channel, agent) => s.setBuildWith(channel, agent ?? null),
   'session.setClaudeSharing': (s, policy) => s.setClaudeSharing(policy),
   'session.rename': (s, name) => s.rename(name),
   'session.zoom': (s, dir) => s.zoom(dir),
-  'session.shareFolder': (s, dir, writable, only) => s.shareFolder(dir, writable, only),
+  'session.shareFolder': (s, dir, writable, only, opts) => s.shareFolder(dir, writable, only, opts?.sync ? { sync: true } : {}),
   'session.unshareFolder': (s, name) => s.unshareFolder(name),
   'session.follow': (s, name) => s.follow(name),
   'session.clearChat': (s, channel, opts) => s.clearChat(channel, opts),
@@ -146,7 +151,8 @@ export const HANDLERS = {
     s.toast('Sent a test notification', 'success');
   },
 
-  'host.answerApproval': (s, answer, id) => s.answerApproval(answer, id),
+  'host.answerApproval': (s, answer, id, typed) => s.answerApproval(answer, id, typed),
+  'host.cancelTransfer': (s, id) => s.remote.transfers.cancel(id, 'you'),
   'host.promote': (s, requestId, opts) => s.host.promote(requestId, opts),
   'host.sendNext': (s, requestId) => s.host.sendNext(requestId),
   'host.steerNow': (s, requestId) => s.host.steerNow(requestId),
@@ -263,6 +269,7 @@ export const HANDLERS = {
     }
   },
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
+  'workspaces.takeOver': (s, id) => ctl(s)?.takeOver(id),
   'workspaces.fork': async (s, id, name, opts) => (await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
   'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
   'workspaces.continueInWorktree': async (s, id, opts) =>
@@ -301,6 +308,7 @@ export const HANDLERS = {
   },
   'workspaces.askClaudeToReview': (s, id) => ctl(s)?.askClaudeToReview(id),
   'workspaces.askClaudeToMerge': (s, id) => ctl(s)?.askClaudeToMerge(id),
+  'workspaces.fixFailedStep': (s, id, step, error) => ctl(s)?.fixFailedStep(id, step, error),
   'workspaces.compact': (s, id, instructions) => ctl(s)?.compact(id, instructions),
   'workspaces.openInFinder': (s, id) => ctl(s)?.openInFinder(id),
   'workspaces.setGroup': (s, projectId, group) => ctl(s)?.setGroup(projectId, group),
@@ -598,6 +606,7 @@ export const HANDLERS = {
   'local.openFolder': (_s, dir) => openWithSystem(dir),
   'local.statFiles': (_s, paths) => paths.map(pathInfo),
   ...NETWORK_HANDLERS,
+  ...ACCOUNT_HANDLERS,
   ...STRIPE_HANDLERS,
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,
@@ -627,6 +636,7 @@ export const HANDLERS = {
   ...PREVIEW_HANDLERS,
   ...MCP_APPS_HANDLERS,
   ...FILES_EDIT_HANDLERS,
+  ...SYNC_HANDLERS,
   ...COMPANION_HANDLERS,
   ...MACHINE_HANDLERS,
   ...ASSISTANT_HANDLERS,

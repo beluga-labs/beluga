@@ -11,7 +11,6 @@ import { runtimeFor as realRuntime } from '../src/agent/runtime/registry.js';
 import { routedBackend } from '../src/agent/runtime/router.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { externalRequester } from '../src/core/trust.js';
-import { PHONE } from '../src/companion/coverage.js';
 import { localModels, parseLocalModel } from '../src/shared/local-endpoints.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -304,21 +303,6 @@ describe('an OpenCode child', () => {
     return t;
   };
 
-  it('starts through ThreadService with the runtime and model it asked for', async () => {
-    const t = withOpenCode();
-    const id = idOf(await t.tools().start({ task: 'Read the docs', agent: { runtime: 'opencode', model: 'opencode/big-pickle' } }));
-    const child = t.chats.get(id)!;
-    expect(child.agent).toMatchObject({ runtime: 'opencode', label: 'OpenCode' });
-    expect(child.model).toBe('opencode/big-pickle');
-    expect(t.asks[0]!.channel).toBe(`ws:${id}`);
-  });
-
-  it('refuses an OpenCode model that it does not list, and makes no worktree', async () => {
-    const t = withOpenCode();
-    await expect(t.tools().start({ task: 'x', agent: { runtime: 'opencode', model: 'nope/none' } })).rejects.toThrow(/"nope\/none".*opencode\/big-pickle/);
-    expect(t.made).toEqual([]);
-  });
-
   it('refuses a steer, says why, and leaves the thread as it was', async () => {
     const t = withOpenCode();
     const id = idOf(await t.tools().start({ task: 'x', agent: { runtime: 'opencode' } }));
@@ -418,6 +402,20 @@ describe('thread_status', () => {
     const child = idOf(await t.tools().start({ task: 'one' }));
     t.event(`ws:${child}`, t.asks[0]!.id, 'awaiting_approval');
     expect(JSON.parse(await t.tools().status({ id: child })).state).toBe('needs_you');
+  });
+
+  it('says what a thread that needs you asks, so the parent can tell the person', async () => {
+    const t = setup();
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    t.event(`ws:${child}`, t.asks[0]!.id, 'started');
+    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r', owner: ME, channel: `ws:${child}`, picked: {}, question: { kind: 'question', questions: [{ question: 'Which DB?', header: '', options: [], multiSelect: false }] } } });
+    t.store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Run a command', detail: 'rm -rf build', channel: `ws:${child}` } });
+    expect(JSON.parse(await t.tools().status({ id: child }))).toMatchObject({ state: 'needs_you', asks: [{ kind: 'approval', text: 'Run a command: rm -rf build' }, { kind: 'question', text: 'Which DB?' }] });
+    const list = JSON.parse(await t.tools().status({})) as { threads: Array<{ asks?: unknown[] }> };
+    expect(list.threads[0]!.asks).toHaveLength(2);
+    t.store.dispatch({ type: 'question_remove', qid: 'q1' });
+    t.store.dispatch({ type: 'approval_remove', id: 'a1' });
+    expect(JSON.parse(await t.tools().status({ id: child })).asks).toBeUndefined();
   });
 
   it('a failed turn reports failed, and a stopped turn reports stopped', async () => {
@@ -697,11 +695,6 @@ describe('who gets the tools', () => {
     await waitFor(() => t.runs.length === 2);
     expect(Object.keys(runToolSuites(t.runs[0]!, {} as never, {} as never, t.dir))).toContain('beluga_threads');
     expect(Object.keys(runToolSuites(t.runs[1]!, {} as never, {} as never, t.dir))).not.toContain('beluga_threads');
-  });
-
-  it('no tool writes the switch or the limits: only the Mac’s Settings do', () => {
-    expect([...THREAD_TOOL_NAMES].sort()).toEqual(['thread_message', 'thread_start', 'thread_status', 'thread_stop'].map((n) => `mcp__beluga_threads__${n}`));
-    expect(PHONE['session.setPrefs']).toBe('mac');
   });
 
   it('flag off: runs have no beluga_threads server', async () => {

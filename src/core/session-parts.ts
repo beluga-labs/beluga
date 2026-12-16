@@ -1,3 +1,4 @@
+import { TransferRegistry } from './transfer/registry.js';
 import { execFile } from 'node:child_process';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
 import { onSignIn } from '../agent/runtime/routing-env.js';
@@ -21,6 +22,7 @@ import { People } from './people.js';
 import { RoomFiles } from './room-files.js';
 import { AgentHost } from './agent-host.js';
 import { StepBook } from './step-book.js';
+import { CommandTimes } from './command-times.js';
 import { RemoteWork } from './remote-work.js';
 import { PeerRun } from './peer-run.js';
 import { ProjectInvites } from './project-invites.js';
@@ -47,6 +49,7 @@ import { ATTACHMENT_SHARE, roomAttachmentsDir } from './attachments.js';
 import path from 'node:path';
 import { peerName } from './store.js';
 import { autopilotWaitMs } from './autopilot/wait.js';
+import { computerName } from './computer-name.js';
 
 /** Everything a session is made of, wired to each other and to the session. */
 export interface SessionParts {
@@ -113,7 +116,13 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
   });
   // Database views find the project's connection string (its variables, its .env).
   useViewEnv({ database: (dir) => env.viewEnv(dir), commands: (dir) => env.envFor({ dir }) });
-    const notifier = new Notifier({ store: opts.store, desktop: (n) => opts.desktopNotify?.(n), toast: (text, level) => session.toast(text, level) });
+    const notifier = new Notifier({
+      store: opts.store,
+      desktop: (n) => opts.desktopNotify?.(n),
+      toast: (text, level) => session.toast(text, level),
+      // Work another device asked for rings there (BLG-1341), and its notices say where it runs.
+      ...(opts.deviceNotify ? { toDevice: opts.deviceNotify, hereName: computerName } : {}),
+    });
     if (opts.workspaces) {
       workspaces = new WorkspaceController({
         manager: opts.workspaces,
@@ -206,7 +215,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         findPr: opts.findPr,
         hasGh: opts.hasGh,
         envFor: (where) => env.envFor(where),
-        fixSetup: (dir, failed, output) => session.fixSetup(dir, failed, output),
+        fixSetup: (dir, failed, output, system) => session.fixSetup(dir, failed, output, system),
         fixRun: (dir, failed, output) => session.fixRun(dir, failed, output),
         workOutScripts: (dir, want) => (session.worksOutScripts ? session.workOutScripts(dir, want) : undefined),
         hasClaude: () => session.hasAgent,
@@ -248,6 +257,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       system: (text, level) => session.system(text, level),
       requestTimeoutMs: opts.requestTimeoutMs,
       downloadDir: opts.downloadDir,
+      served: (from, share, p, upTo, total) => remote.files.served(from, share, p, upTo, total),
     });
     const host = new AgentHost({
       store: opts.store,
@@ -278,9 +288,19 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       stopTests: (dir) => stopTestProcesses(dir),
       nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       steps: new StepBook(opts.stepsDir),
+      commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
       sentinel: (channel, from) => sentinelOf(session)?.forRun(channel, from),
+      shareFolders: () => ({
+        myShares: () => session.myShares,
+        shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),
+        unshareFolder: (name) => session.unshareFolder(name),
+        people: () => {
+          const st = opts.store.getState();
+          return [...st.peers, ...st.network.friends].filter((p) => p.peerId !== session.selfId).map((p) => ({ peerId: p.peerId, name: p.name }));
+        },
+      }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
@@ -331,8 +351,16 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
             saving: () => opts.store.getState().powerSaving,
           })
         : undefined;
+    // Big files on every path (BLG-1294): one list, one prompt (its own card), resumable.
+    const transfers = new TransferRegistry({
+      store: opts.store,
+      dir: path.join(belugaHome(), 'transfers'),
+      askUser: (info, title, detail, peer, conversation, signal) => host.askTransfer(info, title, detail, peer, conversation ?? 'room', signal),
+      ended: (channel, text) => opts.store.dispatch({ type: 'system', channel, text, level: 'info' }),
+    });
     const remote = new RemoteWork({
       store: opts.store,
+      transfers,
       selfId: () => session.selfId,
       send: (body, o) => session.send(body, o),
       request: (to, b) => files.request(to, b),

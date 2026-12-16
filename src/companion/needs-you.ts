@@ -1,7 +1,8 @@
 import { isExternalRequester } from '../core/trust.js';
-import type { Approval, DomainState } from '../core/store.js';
+import type { Approval, DomainState, TransferAsk } from '../core/store.js';
+import { transmitLabel } from '../shared/transfer-policy.js';
 import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
-import { teamEnvDetail, teamEnvWords, teamShareDetail, teamShareWords } from '../shared/team-env.js';
+import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -63,12 +64,12 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
     // What saying yes means comes first, in plain words; then exactly what it would touch.
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? plainLine(a.detail, 64_000) : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? plainLine(a.detail, 64_000) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your Mac, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
     from,
     ...(topic ? { topic } : {}),
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
     ...(a.timeoutMs !== undefined ? { timeoutMs: a.timeoutMs } : {}),
-    actions: [
+    actions: a.transfer ? transferActions(a, a.transfer) : [
       { label: a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
       { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
       // A friend's request for a secret is asked each time: no Always.
@@ -77,6 +78,20 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
       ...(a.once && a.project && a.kind === 'tool' ? [{ label: `Always for ${clip(a.project, 60)}`, tone: 'plain' as const, method: 'host.answerApproval', args: ['project', a.id] }] : []),
     ],
   };
+}
+
+/**
+ * A big file's card (BLG-1294): the button names the size. Over 2 GB it is confirmed on the Mac
+ * only (the size typed in), so the phone can decline it but not send it.
+ */
+function transferActions(a: Approval, t: TransferAsk): NeedsYou['actions'] {
+  const decline = { label: 'Decline', tone: 'danger' as const, method: 'host.answerApproval', args: ['no', a.id] };
+  if (t.tier !== 'ask') return [decline];
+  return [
+    { label: transmitLabel(t.size, t.files), tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
+    { label: `Always from ${clip(t.peerName, 40)}`, tone: 'plain', method: 'host.answerApproval', args: ['always', a.id] },
+    decline,
+  ];
 }
 
 /** Claude's question (or plan to approve), or a plan task waiting on your decision. */
@@ -465,9 +480,12 @@ function worktreeKnockItems(state: DomainState): NeedsYou[] {
   });
 }
 
+/** "Send 1 Key", "Send 14 Keys". */
+const keysLabel = (verb: string, n: number): string => `${verb} ${n === 1 ? '1 Key' : `${n} Keys`}`;
+
 /**
  * A teammate asking for .env keys their Mac lacks (BLG-1071): the key names only (never a value),
- * then Send Once, Don't Send, or Always for This Team.
+ * then Send them all once, Don't Send, or Always for This Team. Picking some is on the Mac.
  */
 function teamEnvItems(state: DomainState): NeedsYou[] {
   return (state.team.envAsks ?? []).map((a) => ({
@@ -478,9 +496,28 @@ function teamEnvItems(state: DomainState): NeedsYou[] {
     from: clip(a.name, 100),
     askedAt: a.at,
     actions: [
-      { label: 'Send Once', tone: 'main' as const, method: 'team.envDecide', args: [a.id, 'once'] },
+      { label: keysLabel('Send', wantedKeys(a.wants)), tone: 'main' as const, method: 'team.envDecide', args: [a.id, 'once'] },
       { label: 'Don’t Send', tone: 'danger' as const, method: 'team.envDecide', args: [a.id, 'never'] },
       { label: 'Always for This Team', tone: 'plain' as const, method: 'team.envDecide', args: [a.id, 'always'] },
+    ],
+  }));
+}
+
+/**
+ * A teammate has .env keys this Mac lacks (BLG-1363): names only, then Ask them for all of them, or
+ * Not Now. Nothing is asked before; picking some is on the Mac.
+ */
+function teamEnvOfferItems(state: DomainState): NeedsYou[] {
+  return (state.team.envOffers ?? []).map((o) => ({
+    id: `team-env-offer:${o.id}`,
+    kind: 'request' as const,
+    title: clip(teamOfferWords(o), 500),
+    detail: clip(`${teamEnvDetail(o.wants)}. Ask ${o.name} for them? They see the names and choose what to send.`, 64_000),
+    from: clip(o.name, 100),
+    askedAt: o.at,
+    actions: [
+      { label: keysLabel('Ask for', wantedKeys(o.wants)), tone: 'main' as const, method: 'team.envOfferAsk', args: [o.id] },
+      { label: 'Not Now', tone: 'danger' as const, method: 'team.envOfferSkip', args: [o.id] },
     ],
   }));
 }
@@ -618,6 +655,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...assignedItems(state),
     ...worktreeKnockItems(state),
     ...teamEnvItems(state),
+    ...teamEnvOfferItems(state),
     ...teamShareItems(state),
     ...sharedPlanItems(state),
     ...sentinelItems(state),
