@@ -616,6 +616,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'companion.transcribe': { refused: PHONE_LINK },
   // ---- what upstream added: read in BLG-246, classed at the merge (BLG-270).
   'session.react': 'covered',
+  'session.dismissTaskRun': 'ui_only',
   'host.cancelSteer': 'covered',
   'remote.canHandOff': 'covered',
   'remote.handoffNote': { refused: 'The person sharing asks for a handoff note from the Share sheet; an outside agent can write its own' },

@@ -619,11 +619,11 @@ describe('a chat that starts tasks hears when each one ends or asks', () => {
     store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r-x', requester: 'p-me', event: 'started', text: '', ts: 1, channel: `ws:${wa}` } as never);
     await tick();
 
-    // Beluga's notices, each with its task, worktree and outcome: never a message in your name (BLG-1258).
+    // Beluga's notices, each with its task, worktree, outcome and what its agent said: never a message in your name (BLG-1258, BLG-1422).
     expect(told.map(([, channel, mark]) => [channel, mark])).toEqual([
-      ['ws:wc', { key: a.key, worktree: wa, outcome: 'done' }],
-      ['ws:wc', { key: b.key, worktree: wb, outcome: 'question' }],
-      ['ws:wc', { key: b.key, worktree: wb, outcome: 'stopped' }],
+      ['ws:wc', { key: a.key, worktree: wa, outcome: 'done', said: 'Alpha is built and tested.' }],
+      ['ws:wc', { key: b.key, worktree: wb, outcome: 'question', said: 'Which colour?' }],
+      ['ws:wc', { key: b.key, worktree: wb, outcome: 'stopped', said: 'Stopped by you' }],
     ]);
     expect(asked).toEqual([]);
     expect(told[0]![0]).toMatch(/^\[Beluga: an automatic notice about a task this chat started\. Beluga wrote it, not your user\.\]/);

@@ -36,6 +36,7 @@ export const PHONE: Record<Method, Side> = {
   'session.follow': 'mac',
   'session.clearChat': 'mac',
   'session.react': 'phone',
+  'session.dismissTaskRun': 'phone',
   'session.removePerson': 'mac',
   'session.newInviteLink': 'mac',
   'session.setRoomOpen': 'mac',

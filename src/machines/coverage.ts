@@ -34,6 +34,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.follow': 'drive',
   'session.clearChat': 'drive',
   'session.react': 'drive',
+  'session.dismissTaskRun': 'drive',
   'session.removePerson': 'drive',
   'session.newInviteLink': 'drive',
   'session.setRoomOpen': 'drive',
