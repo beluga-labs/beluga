@@ -239,7 +239,7 @@ export class Machines {
 
   constructor(private readonly opts: MachinesOptions) {
     this.keys = opts.keys ?? loadDeviceKeys(path.join(opts.dir, 'device-key.json'));
-    this.set = new DeviceSet({ file: path.join(opts.dir, 'device-set.json'), keys: this.keys, identity: opts.identity });
+    this.set = new DeviceSet({ file: path.join(opts.dir, 'device-set.json'), keys: this.keys, identity: opts.identity, standby: (owner) => standbyIdentity(opts.dir, owner) });
     this.book = new MachineBook(path.join(opts.dir, 'machines.json'));
     this.pushes = new PhonePushes(path.join(opts.dir, 'phone-push.json'));
     this.platform = opts.platform ?? platformHere();
@@ -424,6 +424,28 @@ export class Machines {
     return !this.opts.demo && this.set.holdsIdentity && (this.opts.screen ?? hasScreen)();
   }
 
+  /**
+   * This install adds new devices of yours (BLG-1430): an app with a screen, not the demo, that holds your
+   * identity or keeps its standby copy (any Mac or PC of yours with the app). Each signs in its own set
+   * and the others take it, as two holders do (controllers.ts merge).
+   */
+  addsHere(): boolean {
+    return !this.opts.demo && this.set.signs && (this.opts.screen ?? hasScreen)();
+  }
+
+  /**
+   * Why this install can't add a device (it keeps no copy of your identity), in words: which device of
+   * yours holds it, whether that one answers now, and what to do.
+   */
+  private cantAddWords(): string {
+    const at = this.opts.alwaysOn?.at();
+    const holder = at ? this.book.get(at) : undefined;
+    if (!holder) return `This device doesn’t keep a copy of your identity, so it can’t sign a new device in. Add it from the Beluga you set up first.`;
+    const status = this.view(holder).status;
+    if (status === 'offline') return `${holder.name} holds your identity and is offline now, so ${THIS_COMPUTER} can’t sign a new device in. Open Beluga on ${holder.name} (or wake it), then add the device from there.`;
+    return `${holder.name} holds your identity, and ${THIS_COMPUTER} keeps no copy of it: add the new device from ${holder.name}.`;
+  }
+
   keyPairs(): readonly KeyPair[] {
     return this.pairing.keyPairs();
   }
@@ -465,6 +487,7 @@ export class Machines {
       // It may have been forgotten by what it just said (or before): it hears so and goes.
       if (!this.admit(cert.link)) return socket.close(4010, 'This device was forgotten');
       this.learn(cert, frame.reach);
+      this.learnOthers(cert, frame.others);
       this.takeStandby(cert, frame.standby);
       this.takeSettings(cert, frame);
       await this.takeEnv(cert, frame);
@@ -488,7 +511,7 @@ export class Machines {
       const said = fresh && this.screenHere() ? { ...fresh, screen: true as const } : fresh;
       const env = await this.envFor(cert);
       if (!socket.isOpen) return;
-      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}), ...(net ? { net } : {}) };
+      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.othersFor(cert), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}), ...(net ? { net } : {}) };
       socket.send(JSON.stringify(answer));
       socket.close(1000);
     });
@@ -592,9 +615,9 @@ export class Machines {
     return this.pairing.decline();
   }
 
-  /** In the app: new devices nearby that wait to join (none unless this app holds your identity). */
+  /** In the app: new devices nearby that wait to join (on every Mac or PC of yours that adds devices, BLG-1430). */
   nearbyList(): NearbyView[] {
-    if (!this.appHere() || this.pairing.isOpen) return [];
+    if (!this.addsHere() || this.pairing.isOpen) return [];
     return this.nearby.list();
   }
 
@@ -606,11 +629,13 @@ export class Machines {
     return { ...offer, choices: pictureChoices(offer.fingerprint) };
   }
 
-  pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean } } {
+  pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean; adds: boolean; why?: string } } {
     const open = this.pairing.info();
     const last = this.pairing.last();
     const owner = this.set.owner();
-    return { ...(open ? { open } : {}), ...(last ? { last } : {}), owner: { peerId: owner.peerId, self: this.set.holdsIdentity } };
+    // The demo has no screen check: there it adds whenever it signs.
+    const adds = this.opts.demo ? this.set.signs : this.addsHere();
+    return { ...(open ? { open } : {}), ...(last ? { last } : {}), owner: { peerId: owner.peerId, self: this.set.holdsIdentity, adds, ...(adds ? {} : { why: this.cantAddWords() }) } };
   }
 
   pairCancel(): Promise<void> {
@@ -622,7 +647,7 @@ export class Machines {
    * code here. When it is typed there, the new device's pairing is dialed as with its own code.
    */
   async inviteStart(): Promise<InviteInfo> {
-    if (!this.set.holdsIdentity) throw new Error('This computer belongs to another of your Beluga apps: add devices from there');
+    if (!this.set.signs) throw new Error(this.cantAddWords());
     this.arrival = undefined;
     return this.invite.start();
   }
@@ -679,10 +704,9 @@ export class Machines {
   joinStart(ticket: string): Promise<ComputerOffer> {
     this.sshHost = undefined;
     if (this.joining) this.joining.decide?.(false);
-    const at = this.opts.alwaysOn?.at();
-    const elsewhere = at ? this.book.get(at)?.name : undefined;
-    if (!this.set.holdsIdentity && elsewhere) return Promise.reject(new Error(`${elsewhere} holds your identity: add new devices from ${elsewhere}, or make ${THIS_COMPUTER} your Always On`));
-    if (!this.set.holdsIdentity) return Promise.reject(new Error('This computer belongs to another of your Beluga apps: add computers from there'));
+    // Any Mac or PC of yours adds devices (BLG-1430): it signs with your identity, or its standby copy of it.
+    const you = this.set.signer();
+    if (!you) return Promise.reject(new Error(this.cantAddWords()));
     let offered!: (o: ComputerOffer) => void;
     let failed!: (err: unknown) => void;
     const offer = new Promise<ComputerOffer>((res, rej) => ((offered = res), (failed = rej)));
@@ -704,7 +728,7 @@ export class Machines {
         set: this.set,
         keys: this.keys,
         app,
-        you: this.opts.identity,
+        you,
         becomePeer: () => this.set.appCert(this.opts.name(), this.platform, { peer: true }),
         ...(address ? { address } : {}),
         ...(relay ? { relay } : {}),
@@ -1013,7 +1037,7 @@ export class Machines {
     // Your Always On also says how your network is, for this app to show (BLG-796).
     const net = info && this.opts.alwaysOn?.at() === deviceId(r.cert);
     const env = await this.envFor(r.cert);
-    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(r.cert), ...env, ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
+    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.othersFor(r.cert), ...this.settingsFor(r.cert), ...env, ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
     const sent = Date.now();
     const answer = await exchange(socket, JSON.stringify(ask));
     if (!answer) return false;
@@ -1025,6 +1049,7 @@ export class Machines {
     this.merged(this.set.merge(answer));
     if (r.introduce && this.book.get(deviceId(r.cert))) this.book.update(deviceId(r.cert), { introduce: undefined });
     this.learn(r.cert, answer.reach);
+    this.learnOthers(r.cert, answer.others);
     if (this.set.holds(r.cert)) {
       this.takeSettings(r.cert, answer);
       await this.takeEnv(r.cert, answer);
@@ -1173,6 +1198,33 @@ export class Machines {
       return;
     }
     if (known.address !== reach.address || known.relays.join() !== reach.relays.join()) this.book.update(id, { address: reach.address, relays: reach.relays });
+  }
+
+  /** Where this install dials your other computers and peers, for `to`'s device (never to a phone, never `to` itself). */
+  private othersFor(to: DeviceCert): Pick<MachineSync, 'others'> {
+    if (roleOf(to) === 'phone' || !this.isApp()) return {};
+    const others = this.book
+      .all()
+      .filter((r) => isDriven(r.cert) && this.set.holds(r.cert) && r.cert.device !== to.device)
+      .slice(0, 32)
+      .map((r) => ({ device: r.cert.device, address: r.address, relays: r.relays.slice(0, 4) }));
+    return others.length ? { others } : {};
+  }
+
+  /**
+   * Your devices another one of yours dials (BLG-1430): one of your set this install doesn't know an address
+   * for yet is kept, so a device added from any Mac or PC of yours is listed on all of them. Known ones keep
+   * the address they said themselves.
+   */
+  private learnOthers(from: DeviceCert, others: MachineSync['others']): void {
+    if (!others?.length || !this.isApp() || !this.set.holds(from) || roleOf(from) === 'phone') return;
+    const self = this.set.self()?.device;
+    for (const o of others) {
+      const cert = this.set.devices().find((c) => c.device === o.device);
+      if (!cert || !isDriven(cert) || cert.device === self || this.book.get(deviceId(cert))) continue;
+      this.book.add({ cert, address: o.address, relays: o.relays, name: cert.name, pairedAt: Date.now() });
+      this.opts.log?.(`machines: ${cert.name} is a device of yours ${from.name} knows; listed`);
+    }
   }
 
   /** A device was signed again (an app became a peer): the book keeps its newest certificate. */
