@@ -236,6 +236,11 @@ export const PhoneCalls = {
   'machines.outbox.cancel': entry('machines.outbox.cancel', z.boolean().optional()),
   'machines.copy.makeMine': entry('machines.copy.makeMine', z.object({ copied: z.boolean() }).passthrough()),
   'machines.copy.startFresh': entry('machines.copy.startFresh', z.object({ copied: z.boolean() }).passthrough()),
+  // 1.70 (BLG-1408): Set Up one of your computers: start it, how it goes, Claude's code, Stop.
+  'machines.setup.start': entry('machines.setup.start', z.object({ state: z.string() }).passthrough()),
+  'machines.setup.status': entry('machines.setup.status', z.object({ state: z.string() }).passthrough().nullable()),
+  'machines.setup.paste': entry('machines.setup.paste', z.object({ state: z.string() }).passthrough()),
+  'machines.setup.stop': entry('machines.setup.stop', z.object({ state: z.string() }).passthrough().nullable()),
 } as const;
 
 export type PhoneMethod = keyof typeof PhoneCalls;

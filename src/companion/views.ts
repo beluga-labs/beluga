@@ -100,6 +100,8 @@ import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
 import { mayHaveApps } from '../shared/mcp-apps.js';
 import { oldTaskRunNotice, taskRunText } from '../shared/task-run-notice.js';
+import type { SetupRun } from '../machines/setup-model.js';
+import { setupNeeds } from './setup-needs.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
 const proseOf = (markdown: string) => withMath(stripCode(markdown));
@@ -179,6 +181,8 @@ export interface OneYouHere {
   readonly copy?: { readonly from?: string };
   readonly account?: { readonly signedIn: boolean; readonly name?: string; readonly kept: number };
   readonly waiting?: readonly { readonly id: string; readonly computer: string; readonly text: string; readonly at: number }[];
+  /** Set Up on your computers (BLG-1408): a sign-in waiting on you, or one that stopped, goes to Needs You. */
+  readonly setups?: ReadonlyArray<{ readonly id: string; readonly run: SetupRun }>;
 }
 
 // ---- small helpers
@@ -714,7 +718,7 @@ const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items
 
 export function homeView(state: DomainState, ctx: ViewContext): HomeView {
   const here = ctx.oneYou?.();
-  const items = [...copyNeed(here?.copy), ...needsYou(state)].slice(0, 50);
+  const items = [...copyNeed(here?.copy), ...setupNeeds(here?.setups), ...needsYou(state)].slice(0, 50);
   const waiting = waitingTopics(items);
   const convs = rowsOf(state);
   const summaries = convs.flatMap((c) => summaryOf(state, c, waiting, ctx) ?? []);
