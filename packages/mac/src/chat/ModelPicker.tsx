@@ -127,11 +127,11 @@ interface Move {
  * isn't set up), the shown agent's models on the right, one line each with what they're good at,
  * scrolling inside a popover that never outgrows the window (a long list searchable, under its
  * providers, drawn a page at a time: ModelList, BLG-945); effort below, Auto then Low to Max
- * on one track, what the level means above it. `draft`: a new chat's or worktree's pick (it has no
+ * on one track, what the level means above it. `scope`: what the heading says it picks for. `draft`: a new chat's or worktree's pick (it has no
  * conversation yet), kept by its box: there, picking changes that one alone, never Settings (`agents`:
  * another runtime can be picked too; `project`: where it'll be).
  */
-export function ModelPicker({ channel, draft, onDraft, agents = false, project }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string }) {
+export function ModelPicker({ channel, draft, onDraft, agents = false, project, scope }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string; scope?: string }) {
   const api = useApi();
   // Only what the picker shows (not the whole state): not drawn again on every streamed event (KLD-48).
   const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
@@ -224,7 +224,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
             <>
               <div className={s.heading}>
                 Agent
-                <span className={s.scope}>{conversation ? 'for this conversation' : onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations'}</span>
+                <span className={s.scope}>{conversation ? 'for this conversation' : scope ?? (onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations')}</span>
               </div>
               <div className={s.body}>
                 <div className={s.rail} role="tablist" aria-label="Agents" aria-orientation="vertical">

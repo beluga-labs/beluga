@@ -637,7 +637,7 @@ function HomeComposer({ project }: { project: Project }) {
           {/* Where it runs (BLG-786): a worktree, a question or a plan alike. Only with a computer paired. */}
           <RunsOnPicker project={project.id} />
           {/* Who works it, and how hard it thinks (a plan is drafted by your default agent). */}
-          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} />}
+          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope={worktree ? "for this worktree" : "for this question"} />}
           <span className={s.flex} />
           {/* The actions keep together, on the right, when the bar takes two rows (#527). */}
           <div className={s.actions}>
