@@ -73,6 +73,8 @@ export const MachineInfo = z.object({
   work: listOf(z.object({ project: z.string().max(200), worktree: z.string().max(200), channel: z.string().max(300) }), 50).optional(),
   /** Its network interfaces (BLG-1332): to wake it with a magic packet from the same network. An older computer says none. */
   nics: listOf(WakeNic, 8).optional(),
+  /** It runs the app (a Mac or PC you sit at, join.ts hasScreen): a computer added before it said so becomes a peer (BLG-1409). */
+  screen: z.literal(true).optional().catch(undefined),
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 
@@ -90,6 +92,8 @@ export const MachineSync = DeviceSetSync.extend({
   look: z.object({ name: z.string().trim().min(1).max(64).optional(), icon: z.enum(MACHINE_ICONS).optional().catch(undefined) }).optional().catch(undefined),
   /** Your settings, each with when and where it changed (BLG-805, sync.ts reads it: a part it can't read never holds up the rest). */
   settings: z.unknown().optional(),
+  /** Your identity (PEM), from the app that made this computer a peer (BLG-1409): its standby copy, as a pairing hands it. */
+  standby: z.string().max(4000).optional().catch(undefined),
   /** Your Always On's friends network as it is now (BLG-796), for your app to show while it doesn't run it: friends, groups, invitations. */
   net: z.object({ enabled: z.literal(true), friends: z.array(z.unknown()).max(5_000), groups: z.array(z.unknown()).max(5_000), invitations: z.array(z.unknown()).max(500), pendingJoins: z.array(z.unknown()).max(500) }).passthrough().optional(),
 });

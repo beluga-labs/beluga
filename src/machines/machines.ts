@@ -26,9 +26,9 @@ import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, le
 import { type MachineInfo, MachineSync } from './info.js';
 import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
-import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen } from './join.js';
+import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen, standbyOf } from './join.js';
 import { Nearby, type NearbyOptions, type NearbyView, newNearbyId, pictureChoices } from './nearby.js';
-import { saveIdentity } from '../net/crypto.js';
+import { identityPem, saveIdentity } from '../net/crypto.js';
 import { writeAlwaysOn } from './always-on-state.js';
 import { STANDBY_IDENTITY } from './identity-load.js';
 import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
@@ -58,6 +58,8 @@ const MAX_LINK_BYTES = 8 * 1024 * 1024;
 /** How often the app asks each computer what it has free (BLG-778), and how long one unheard from still counts as online. */
 const POLL_MS = 30_000;
 const ONLINE_GRACE = 2.5;
+/** How long a computer just added is still looked for, not offline, before it first answers (BLG-1409). */
+const JUST_ADDED_MS = 2 * 60_000;
 
 export type MachinePlatform = 'macos' | 'linux' | 'windows';
 export const platformHere = (p: NodeJS.Platform = process.platform): MachinePlatform => (p === 'darwin' ? 'macos' : p === 'win32' ? 'windows' : 'linux');
@@ -254,11 +256,7 @@ export class Machines {
       },
       screen: opts.screen ?? (() => hasScreen()),
       // Joined as a peer: your identity is kept as the standby copy, and your network stays on the app that added it.
-      onPeer: (standby, adder) => {
-        saveIdentity(path.join(opts.dir, STANDBY_IDENTITY), standby);
-        writeAlwaysOn(opts.dir, { v: 1, at: { id: deviceId(adder), name: adder.name }, since: Date.now() });
-        this.opts.log?.(`machines: joined as one of your devices with the app; your network stays on ${adder.name}`);
-      },
+      onPeer: (standby, adder) => this.keepStandby(standby, adder),
       ...(opts.ttlMs ? { ttlMs: opts.ttlMs } : {}),
       ...(opts.relay ? { relay: opts.relay } : {}),
       relayUrl: opts.relayUrl,
@@ -425,6 +423,7 @@ export class Machines {
       // It may have been forgotten by what it just said (or before): it hears so and goes.
       if (!this.admit(cert.link)) return socket.close(4010, 'This device was forgotten');
       this.learn(cert, frame.reach);
+      this.takeStandby(cert, frame.standby);
       this.takeSettings(cert, frame);
       // An app of yours asking what this computer has free hears it too (BLG-778).
       const wantsInfo = frame.want?.includes('info') && roleOf(cert) === 'app' && this.opts.info;
@@ -438,7 +437,9 @@ export class Machines {
       if (!socket.isOpen) return;
       // Your app showing the network this computer runs as your Always On (BLG-796).
       const net = frame.want?.includes('net') && roleOf(cert) === 'app' ? this.opts.alwaysOn?.net() : undefined;
-      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...(fresh ? { info: fresh } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
+      // It says it runs the app: an app of yours that added it as a computer makes it a peer (BLG-1409).
+      const said = fresh && this.screenHere() ? { ...fresh, screen: true as const } : fresh;
+      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
       socket.send(JSON.stringify(answer));
       socket.close(1000);
     });
@@ -901,7 +902,62 @@ export class Machines {
     if (r.introduce && this.book.get(deviceId(r.cert))) this.book.update(deviceId(r.cert), { introduce: undefined });
     this.learn(r.cert, answer.reach);
     if (this.set.holds(r.cert)) this.takeSettings(r.cert, answer);
+    if (answer.info?.screen) await this.promote(deviceId(r.cert));
     return true;
+  }
+
+  // ---- a computer that has the app becomes a peer (BLG-1409)
+
+  private readonly promoting = new Set<string>();
+
+  /**
+   * A computer of yours said it runs the app (a PC that joined before Beluga knew its app was there):
+   * this app, which holds your identity, signs it again as a peer and hands it your identity as its
+   * standby copy, as a pairing with the app does. From then on each lists and drives the other.
+   */
+  private async promote(id: string): Promise<void> {
+    const r = this.book.get(id);
+    if (!r || kindOf(r.cert) !== 'computer' || !this.set.holds(r.cert) || !this.appHere() || this.promoting.has(id)) return;
+    this.promoting.add(id);
+    try {
+      this.set.appCert(this.opts.name(), this.platform, { peer: true });
+      const cert = this.set.issue({ device: r.cert.device, link: r.cert.link, box: r.cert.box, name: r.name.slice(0, 64), platform: r.cert.platform, role: 'app' }, { peer: true });
+      this.set.add(cert);
+      this.opts.log?.(`machines: ${r.name} has the app; it's one of your devices now, not a computer you only drive`);
+      const socket = await this.openLink(this.book.get(id) ?? r);
+      const answer = await exchange(socket, JSON.stringify({ ...this.set.syncFrame(), ...this.reachFrame(), standby: identityPem(this.opts.identity) } satisfies MachineSync));
+      if (answer) this.merged(this.set.merge(answer));
+    } catch (err) {
+      this.opts.log?.(`machines: couldn't make ${r.name} one of your devices yet: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.promoting.delete(id);
+    }
+  }
+
+  /**
+   * On a device made a peer (by a pairing, or later by promote): your identity kept as the standby
+   * copy, and your network stays on the app that did it. A standby already kept stays as it is.
+   */
+  private keepStandby(standby: Identity, from: DeviceCert): void {
+    saveIdentity(path.join(this.opts.dir, STANDBY_IDENTITY), standby);
+    writeAlwaysOn(this.opts.dir, { v: 1, at: { id: deviceId(from), name: from.name }, since: Date.now() });
+    this.opts.log?.(`machines: joined as one of your devices with the app; your network stays on ${from.name}`);
+  }
+
+  /** Your identity from an app of yours that made this computer a peer: kept once this install is a peer. */
+  private takeStandby(from: DeviceCert, pem: string | undefined): void {
+    if (!pem || roleOf(from) !== 'app' || !this.set.holds(from) || !this.set.isPeer || this.set.holdsIdentity) return;
+    const owner = this.set.owner().peerId;
+    if (standbyIdentity(this.opts.dir, owner)) return;
+    const standby = standbyOf(pem, owner);
+    if (!standby) return;
+    const adder = this.set.devices().find((c) => c.device === from.device) ?? from;
+    this.keepStandby(standby, adder);
+  }
+
+  /** This install runs the app (a Mac or PC you sit at). */
+  private screenHere(): boolean {
+    return !this.opts.demo && (this.opts.screen ?? hasScreen)();
   }
 
   // ---- peers finding each other (BLG-1335)
@@ -1036,8 +1092,11 @@ export class Machines {
   private view(r: MachineRecord): MachineView {
     const live = this.live.get(deviceId(r.cert));
     // Online while its last answer is recent; an ask that failed says offline at once.
-    const fresh = live?.ok && Date.now() - live.at < (this.opts.pollMs ?? POLL_MS) * ONLINE_GRACE;
-    const status = !live ? 'unknown' : fresh ? 'online' : 'offline';
+    const grace = (this.opts.pollMs ?? POLL_MS) * ONLINE_GRACE;
+    const fresh = live?.ok && Date.now() - live.at < grace;
+    // Just added and never answered an ask yet (its first one can be slow): still being looked for, never offline (BLG-1409).
+    const justAdded = !live?.info && Date.now() - r.pairedAt < Math.max(grace, JUST_ADDED_MS);
+    const status = !live ? 'unknown' : fresh ? 'online' : justAdded ? 'unknown' : 'offline';
     const skew = skewOf(IPC_VERSION, live?.info?.ipc);
     const words = skewWords(r.name, live?.info?.version ?? r.version, skew);
     return {

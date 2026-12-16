@@ -87,6 +87,10 @@ drives the others, and the others drive it.
   for 10 minutes.
 - **Each drives the other.** Your other Mac is in **Your Computers** on this one, and this one is in
   its list. **Runs on** in either app can start a worktree, a run or a chat on the other.
+- **Added as a computer, but it has the app.** A Mac or PC added before Beluga saw its app (an older
+  Beluga there) joined as a computer you only drive. Each time your app asks it what it has free, it
+  says it has the app. Your app then makes it one of your devices, with no step from you (BLG-1409):
+  from then on each lists and drives the other.
 - **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other
   devices can't start work there. Their **Runs on** says why.
 - **You on the network moves by itself.** One of your Macs runs your friends network at a time.
