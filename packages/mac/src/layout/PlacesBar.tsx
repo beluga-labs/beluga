@@ -78,7 +78,7 @@ export function useModeFollowsPage(): void {
 /** The Overview, as a row under Channels in Chats mode: its name and its count of news. */
 export function OverviewRow() {
   const actions = useActions();
-  const { overview } = useApp(placesNow, sameDeep);
+  const overview = useApp(overviewNow, sameDeep);
   return (
     <Row
       icon={<Icon name="grid" size={14} />}
@@ -97,16 +97,20 @@ const MARK_WORDS: Readonly<Record<PlaceMark, string>> = { needs: 'needs you', pr
 
 /** Only what the bar shows: drawn again when that changes, not on every streamed event (KLD-48). */
 function placesNow(state: AppState) {
-  const tabs = macTabs(state);
-  const overview = tabs.find((t) => t.kind === 'overview');
-  const files = tabs.find((t) => t.kind === 'files');
-  const news = overviewNews(state);
-  const inOverview = state.view.kind === 'overview';
+  const files = macTabs(state).find((t) => t.kind === 'files');
   return {
-    overview: { label: overview?.label ?? 'Overview', hint: overview?.hint ?? 'Overview', selected: inOverview, count: inOverview ? 0 : news.count, urgent: news.urgent },
+    overview: overviewNow(state),
     files: { hint: files?.hint ?? 'Your files and shared folders', count: newShares(state) },
     sentinel: sentinelPlace(state),
   };
+}
+
+/** The Overview's row (and the Chats tile's count): its name, hint and news. */
+function overviewNow(state: AppState) {
+  const overview = macTabs(state).find((t) => t.kind === 'overview');
+  const news = overviewNews(state);
+  const inOverview = state.view.kind === 'overview';
+  return { label: overview?.label ?? 'Overview', hint: overview?.hint ?? 'Overview', selected: inOverview, count: inOverview ? 0 : news.count, urgent: news.urgent };
 }
 
 /** `said`: what its mark means, after its name for a screen reader ("Sentinel, needs you"). */
