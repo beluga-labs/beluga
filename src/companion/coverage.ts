@@ -703,6 +703,11 @@ export const PHONE: Record<Method, Side> = {
   'machines.ready.start': 'mac',
   'machines.ready.status': 'mac',
   'machines.ready.install': 'mac',
+  // Set Up a computer from the phone (BLG-1408): start it, the code Claude's page shows, stop; how it goes comes in Needs You.
+  'machines.setup.start': 'phone',
+  'machines.setup.status': 'phone',
+  'machines.setup.paste': 'phone',
+  'machines.setup.stop': 'phone',
   // .env files never reach the phone, not even their names (BLG-800).
   'machines.ports': 'mac',
   'machines.forwards': 'mac',

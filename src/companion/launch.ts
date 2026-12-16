@@ -29,6 +29,8 @@ import type { NetworkSummary } from '../net/mesh/views.js';
 import { needSentinel } from '../core/sentinel/registry.js';
 import { DEMO_ALWAYS_ON, demoMachines } from '../machines/demo.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
+import { settingUpOf } from '../machines/setup.js';
+import type { SetupAsk } from '../machines/setup-model.js';
 import { ComputerUpdater, psHere, updateRunner } from '../machines/versions.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
 import { Machines } from '../machines/machines.js';
@@ -236,6 +238,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // What this computer has free, for an app of yours that asks (BLG-778).
     info: () => collectInfo(infoDeps),
     updater,
+    // Set Up from your app or phone (BLG-1408): gh and Claude Code installed here and signed in (not in the demo, whose computers play it out).
+    ...(opts.demo ? {} : { setUp: (ask: SetupAsk) => settingUpOf(opts.session, macName).ask(ask) }),
     ...(settings ? { settings } : {}),
     ...(envSync ? { envSync } : {}),
     // Renamed or a new icon from your app: this computer's own settings, so every device agrees.

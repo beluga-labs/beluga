@@ -19,6 +19,8 @@ import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
 import { ICON_CHOICES, healthOf, kindLine, loadLine, runOnOptions } from '../machines/model.js';
+import { SetUpSteps, useSetUp } from '../machines/SetUp.js';
+import { itemsWords, notReadyOf } from '@beluga/machines/setup-model.js';
 import c from '../machines/machines.module.css';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import s from './settings.module.css';
@@ -369,7 +371,11 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
     { label: `Forget ${machine.name}`, icon: 'trash', danger: true, separate: true, onSelect: forget },
   ];
   const health = healthOf(machine);
-  const fixes = health.filter((h) => !h.ok && h.fix);
+  // What Set Up does there (gh, Claude Code: BLG-1408) is one action, not commands to copy; the rest keeps its fix.
+  const setUp = useSetUp(client, machine.id, onChange);
+  const notReady = machine.status === 'online' && !machine.readOnly ? notReadyOf(machine.info) : [];
+  const fixes = health.filter((h) => !h.ok && h.fix && !notReady.some((n) => n.item === h.key));
+  const showSetUp = notReady.length > 0 && !(setUp.run && (setUp.run.state === 'running' || setUp.run.state === 'waiting'));
   const tone = machine.status === 'online' ? (machine.readOnly ? 'warn' : 'ok') : 'muted';
   return (
     <div className={c.computer} data-machine={machine.id}>
@@ -412,6 +418,12 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
           </div>
         ) : null}
         <Work machine={machine} />
+        {showSetUp ? (
+          <div className={c.fix} data-testid="setup-needed">
+            {itemsWords(notReady.map((n) => n.item))} {notReady.length > 1 ? 'aren’t' : 'isn’t'} ready on {machine.name}
+          </div>
+        ) : null}
+        {setUp.error ? <div className={c.fix}>{setUp.error}</div> : null}
         {fixes.map((h) => (
           <div key={h.key} className={c.fix}>
             {h.fix!.words}
@@ -427,6 +439,11 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
         ))}
       </div>
       <div className={c.side}>
+        {showSetUp ? (
+          <Button size="small" variant="primary" icon="wrench" onClick={setUp.start} disabled={setUp.starting}>
+            {setUp.starting ? 'Starting…' : 'Set Up'}
+          </Button>
+        ) : null}
         {machine.update === 'computer' && !machine.peer ? (
           <Button size="small" onClick={() => update('ask')}>
             Update It
@@ -436,6 +453,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
           <IconButton icon="more" label={`More for ${machine.name}`} />
         </ActionsDropdown>
       </div>
+      {setUp.run && setUp.run.state !== 'done' ? <SetUpSteps client={client} id={machine.id} run={setUp.run} onAgain={setUp.start} /> : null}
       {askAlwaysOn ? (
         <div className={c.said} data-testid="always-on-ask">
           Your identity, friends, their trust levels, your groups and your chats move to {machine.name} over your end-to-end link, and it becomes you on the network: friends see the same you, and it answers them while {thisComputer()} is closed. This is the only time your identity leaves {thisComputer()}.{' '}

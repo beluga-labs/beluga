@@ -734,6 +734,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.ready.start': 'drive',
   'machines.ready.status': 'drive',
   'machines.ready.install': 'drive',
+  // Set Up on a computer of yours (BLG-1408), as Update It: what that computer's own app may do.
+  'machines.setup.start': 'drive',
+  'machines.setup.status': 'drive',
+  'machines.setup.paste': 'drive',
+  'machines.setup.stop': 'drive',
   // Your app asks what a worktree's project has and sends what you said to send (BLG-800); the asks
   // and Always for This Project are the app's own, never a computer's.
   // Your app forwards a computer's dev servers to itself (BLG-802); what it forwards is its own.

@@ -68,6 +68,14 @@ export const MACHINE_API = {
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.
   'machines.ready.install': { args: z.tuple([z.string().uuid()]) },
+  // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code) and sign each in → the run, followed by the daemon.
+  'machines.setup.start': { args: z.tuple([deviceId]) },
+  // How Set Up on computer `id` is going: each step, and the link and code of a sign-in that waits on you (null: none).
+  'machines.setup.status': { args: z.tuple([deviceId]) },
+  // The code Claude's sign-in page showed you, for the sign-in waiting on computer `id`.
+  'machines.setup.paste': { args: z.tuple([deviceId, z.string().trim().min(1).max(2000)]) },
+  // Stop Set Up on computer `id`.
+  'machines.setup.stop': { args: z.tuple([deviceId]) },
   // .env files for a worktree on a computer (BLG-800). On the computer, asked by your app over its link:
   // the worktree's project and the env files its folder has → { project: { name, remote? }, files } (names only).
   'machines.env.here': { args: z.tuple([z.string().min(1).max(200)]) },

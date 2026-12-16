@@ -127,7 +127,8 @@ export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.no
           { id: 'claude', state: 'ready', usage: usage(now, 63, 72) },
           { id: 'codex', state: 'signed_out' },
         ],
-        gh: 'signed_in',
+        // No gh there yet: its row offers Set Up (BLG-1408).
+        gh: 'missing',
         mcp: [{ name: 'github', from: 'user' }],
         projects: [{ name: 'bob-api', origin: origin('bob-api') }],
         work,

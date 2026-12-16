@@ -13,6 +13,7 @@ import { platformHere } from '../machines/machines.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
 import { readyingOf } from '../machines/ready.js';
+import { setupWatchOf } from '../machines/setup-registry.js';
 import { runOnHere } from '../machines/run-on.js';
 import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
@@ -89,6 +90,10 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
+  'machines.setup.start': (s, id) => setupWatchOf(s).start(id),
+  'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
+  'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),
+  'machines.setup.stop': (s, id) => setupWatchOf(s).stop(id),
   'machines.ports': async (s) => machinePorts(s.store.getState(), await previewServing(s)),
   'machines.forwards': (s) => s.store.getState().forwards,
   'machines.share': (s, wsId, port) => needForwarder(s).share(wsId, port),

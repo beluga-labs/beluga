@@ -25,6 +25,7 @@ import { isAlwaysOnHello } from './always-on-bundle.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
+import { type SetupAsk, type SetupRun, itemsWords, notReadyOf } from './setup-model.js';
 import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
 import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen, standbyOf } from './join.js';
@@ -163,6 +164,8 @@ export interface MachinesOptions {
   readonly sshFingerprintMs?: number;
   /** On a computer: Update It, waiting for its runs or asking first (versions.ts, BLG-777). */
   readonly updater?: ComputerUpdater;
+  /** On a computer: Set Up from your app or phone (setup.ts, BLG-1408): installs and sign-ins, one run at a time. */
+  readonly setUp?: (ask: SetupAsk) => Promise<SetupRun>;
   /** On a computer: keep a new name or icon your app gave it (its own settings, BLG-780). */
   readonly setLook?: (look: { readonly name?: string; readonly icon?: MachineIcon }) => void;
   /** On a computer: an app of yours opened a tunnels link (its dev servers, BLG-802; its shared ports, BLG-804). */
@@ -375,6 +378,9 @@ export class Machines {
     return this.phones().some((c) => deviceId(c) === id) ? this.pushes.get(id) : undefined;
   }
 
+  /** How Set Up goes on a computer, as this app follows it (setup-registry.ts sets it once one starts, BLG-1408). */
+  setupLineOf?: (id: string) => string | undefined;
+
   /** Your computers as your phones dial them (BLG-809): the `computers` frame, with each one's Runs on line for `runtime` (BLG-810). */
   forPhones(runtime = 'claude'): PhoneComputer[] {
     const at = this.opts.alwaysOn?.at();
@@ -384,6 +390,12 @@ export class Machines {
       words: (id) => {
         const m = views.get(id);
         return m ? runsOnWords(m, runtime) : undefined;
+      },
+      // Set Up (BLG-1408): what it would do there, and a run going there now.
+      setup: (id) => {
+        const notReady = itemsWords(notReadyOf(views.get(id)?.info).map((n) => n.item));
+        const line = this.setupLineOf?.(id);
+        return { ...(notReady ? { notReady } : {}), ...(line ? { setup: line } : {}) };
       },
       look: (id) => {
         const info = this.live.get(id)?.info;
@@ -463,6 +475,9 @@ export class Machines {
       if (!socket.isOpen) return;
       // Update It from an app of yours (BLG-777): it says what it does (now, once idle, or what runs).
       const updated = frame.want?.includes('update') && frame.update && roleOf(cert) === 'app' ? await this.updateHere(frame.update.mode) : undefined;
+      // Set Up from an app of yours (BLG-1408): what it asked, answered with the run here, or why not in words.
+      let setupError: string | undefined;
+      const setupRun = frame.want?.includes('setup') && frame.setup && roleOf(cert) === 'app' && this.opts.setUp ? await this.opts.setUp(frame.setup).catch((err: unknown) => void (setupError = (err instanceof Error ? err.message : String(err)).slice(0, 500))) : undefined;
       // Renamed, or a new icon, from an app of yours: kept here, so every device shows it.
       if (frame.look && roleOf(cert) === 'app' && (frame.look.name || frame.look.icon)) this.opts.setLook?.(frame.look);
       const fresh = frame.look && wantsInfo ? await this.opts.info!().catch(() => undefined) : info;
@@ -473,7 +488,7 @@ export class Machines {
       const said = fresh && this.screenHere() ? { ...fresh, screen: true as const } : fresh;
       const env = await this.envFor(cert);
       if (!socket.isOpen) return;
-      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
+      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}), ...(net ? { net } : {}) };
       socket.send(JSON.stringify(answer));
       socket.close(1000);
     });
@@ -841,6 +856,21 @@ export class Machines {
     if ((info.name && info.name !== r.name) || (info.icon && info.icon !== r.icon)) this.book.update(id, { ...(info.name ? { name: info.name } : {}), ...(info.icon ? { icon: info.icon } : {}) });
     // How to wake it (BLG-1332), kept for when it sleeps; an older computer says nothing and keeps what was.
     if (info.nics?.length && JSON.stringify(info.nics) !== JSON.stringify(r.wake)) this.book.update(id, { wake: info.nics });
+  }
+
+  /**
+   * Set Up on one of your computers (BLG-1408): start it, ask how it's going, paste Claude's code,
+   * or stop. Over the set's link, so it works with no screen open there (from the phone too).
+   */
+  async setUp(id: string, ask: SetupAsk): Promise<SetupRun> {
+    const r = this.book.get(id);
+    if (!r || !this.drives(r)) throw new Error('That computer isn’t one of yours here');
+    const socket = await this.openLink(r);
+    const answer = await exchange(socket, JSON.stringify({ ...this.set.syncFrame(), want: ['setup'], setup: ask } satisfies MachineSync));
+    if (!answer) throw new Error(`${r.name} didn’t answer: try again when it’s online`);
+    if (answer.setupError) throw new Error(answer.setupError);
+    if (!answer.setupRun) throw new Error(`${r.name} can’t set itself up from here yet: update Beluga there first`);
+    return answer.setupRun;
   }
 
   async update(id: string, mode: UpdateMode): Promise<UpdateAnswer> {
