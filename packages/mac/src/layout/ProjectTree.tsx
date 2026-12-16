@@ -36,6 +36,7 @@ import { TallyMark } from './signal-marks.js';
 import { Row } from './sidebar-parts.js';
 import { WorkspaceRow } from './workspace-row.js';
 import { RemoteProjects, RemoteWorkRows } from '../machines/RemoteRows.js';
+import { StartingRows } from '../machines/StartingRows.js';
 import { useRemoteSources } from '../machines/use-remote.js';
 import { remoteWorkIn } from '../machines/remote-work.js';
 import { PlanRow } from './plan-row.js';
@@ -303,6 +304,8 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
           {plans.filter((x) => x.id === inPlan).map((x) => <PlanRow key={x.id} plan={x} indent={kids} />)}
           {live.filter((w) => w.id === here && w.kind !== 'main' && !isPlanOwned(state, w.id)).map((w) => <WorkspaceRow key={w.id} ws={w} indent={kids} />)}
           <RemoteWorkRows project={p} indent={kids} onlyHere />
+          {/* Work starting on one of your computers stays in sight, folded or not (BLG-1435). */}
+          <StartingRows project={p.name} indent={kids} />
         </>
       ) : (
         <>
@@ -321,6 +324,8 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
           <OutsideWorktrees p={p} indent={kids} />
           {/* The same project's worktrees and chats on your computers, each with its computer (BLG-785). */}
           <RemoteWorkRows project={p} indent={kids} />
+          {/* Work being made on one of your computers, until it's there (BLG-1435). */}
+          <StartingRows project={p.name} indent={kids} />
           {/* Sub-agents the main folder's conversations started (Claude's helpers, none of your worktrees or chats): behind one row. */}
           {main ? <ProjectAgents p={p} ws={main} indent={kids} /> : null}
           <LaterRows list={later} indent={kids} foldKey={`later:${p.id}`} />
