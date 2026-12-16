@@ -309,6 +309,11 @@ export interface Issue {
    * nor explained (BLG-952): kept In Review, held, instead of Done; settling them makes it Done.
    */
   readonly mergedHeld?: boolean;
+  /**
+   * Its worktree merged into main on this computer and main isn't pushed (BLG-1391): In Review, not
+   * Done, until `upstream` ("origin/main") has commit `tip`'s work (see BoardWork.checkOrigin).
+   */
+  readonly unpushed?: { readonly tip: string; readonly upstream: string };
   readonly proof: readonly Proof[];
   readonly activity: readonly Activity[];
   readonly createdAt: number;

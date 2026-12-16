@@ -184,7 +184,18 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
  */
 export type WorktreeEvent =
   | { readonly kind: 'created'; readonly ws: Workspace; readonly from?: string; readonly about?: string }
-  | { readonly kind: 'merged' | 'archived' | 'removed' | 'restored'; readonly id: string };
+  | { readonly kind: 'merged'; readonly id: string; readonly unpushed?: UnpushedMerge }
+  | { readonly kind: 'archived' | 'removed' | 'restored'; readonly id: string };
+
+/**
+ * A merge kept on this computer (BLG-1391): main has the work, its remote doesn't yet. `tip`: the
+ * branch's commit that merged; `upstream`: where main goes ("origin/main"). Unset: on the remote too
+ * (pushed with it), or there is no remote to push to.
+ */
+export interface UnpushedMerge {
+  readonly tip: string;
+  readonly upstream: string;
+}
 
 /**
  * Connects projects and workspaces to the room: views, conversations (one Claude
@@ -403,7 +414,8 @@ export class WorkspaceController {
       ensureLoaded: (id) => this.ensureLoaded(id),
       landed: (id) => {
         void this.refresh();
-        this.emit({ kind: 'merged', id });
+        // Straight to main lands here only (Push main sends it): its task waits In Review for the remote (BLG-1391).
+        void this.unpushedMark(id).then((unpushed) => this.emit({ kind: 'merged', id, ...(unpushed ? { unpushed } : {}) }));
       },
     });
   }
@@ -2097,6 +2109,15 @@ export class WorkspaceController {
     return committed;
   }
 
+  /** A worktree's work just merged into main here, not pushed: what its remote must get (undefined: no remote, or unreadable). */
+  private async unpushedMark(id: string): Promise<UnpushedMerge | undefined> {
+    const ws = this.deps.manager.find(id);
+    const upstream = ws && this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream;
+    if (!ws || !upstream) return undefined;
+    const tip = (await git(ws.path, ['rev-parse', 'HEAD']).catch(() => '')).trim();
+    return tip ? { tip, upstream } : undefined;
+  }
+
   /** Merge into the main folder; on conflicts, hand the job to Claude. */
   /** Merge a worktree into its main folder. → how it went (undefined: it couldn't be tried; a toast says why). */
   /** `push`: once merged, main goes to its remote too (Push main: never forced; its own toast says how it went). */
@@ -2113,11 +2134,14 @@ export class WorkspaceController {
       const push = Boolean(opts.push && upstream);
       const remote = push ? ` Pushing it to ${upstream}…` : upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       this.deps.toast(`Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
-      this.emit({ kind: 'merged', id });
+      // What its remote must have for its task to be Done (BLG-1391).
+      const waiting = await this.unpushedMark(id);
       const pushed = push ? await this.mainSync.push(ws.projectId) : undefined;
       // A line across its chat: where what's above it is now. On the remote once the push went
       // (or had nothing left to send); otherwise only in the main folder, not pushed.
       const went = pushed?.kind === 'pushed' || pushed?.kind === 'nothing' ? pushed.upstream : undefined;
+      // Heard after the push, so Merge and Push makes its task Done at once, and a merge kept here holds it In Review.
+      this.emit({ kind: 'merged', id, ...(waiting && !went ? { unpushed: waiting } : {}) });
       this.ensureLoaded(id);
       const mark = { into: went ?? 'the main folder' };
       this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
