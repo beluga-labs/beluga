@@ -596,11 +596,12 @@ export class Notifier {
       const asked = askedBy ? { askedBy, ...(this.deps.hereName ? { runsOn: this.deps.hereName() } : {}) } : {};
       this.deps.store.dispatch({ type: 'notice_add', notice: { kind, ...(tag ? { tag } : {}), ...(ref ? { ref } : {}), title, body, channel, ...(plan ? { plan } : {}), ...(planTask ? { planTask } : {}), ...(need ? { need } : {}), ...(key ? { key } : {}), ...asked }, ...(read ? { read } : {}) });
       if (hushed) continue;
-      // Its asker is around: it rings there (once, linked now), and here it waits in the inbox without a sound.
+      // Its asker is linked: it rings there, and here it waits in the inbox without a sound. An asker
+      // whose link just went can't hear it, so it rings here after all (BLG-1426): a question never goes silent.
       const elsewhere = ringsElsewhere(state, channel);
       if (elsewhere) {
-        if (state.askers[elsewhere.id] && !e.quiet) this.deps.toDevice?.(elsewhere.id, combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false));
-        continue;
+        const sent = Boolean(state.askers[elsewhere.id]) && !e.quiet && this.deps.toDevice?.(elsewhere.id, combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false)) !== false;
+        if (sent || e.quiet) continue;
       }
       // You're in Beluga, looking at another conversation: a friend's message shows in the window.
       if (state.attention.front && isNetworkMessage(e) && !e.quiet && !dndActive(prefs, this.now())) this.banners.push(e);
