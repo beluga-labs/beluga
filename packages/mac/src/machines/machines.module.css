@@ -198,6 +198,48 @@
   background: var(--bg-raised, var(--bg-sunken));
   color: var(--text-2);
 }
+/* A terminal on one of your computers (BLG-1443): its computer in the terminal's bar. */
+.termComputer {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 140px;
+  margin: 0 4px;
+  padding: 1px 7px 1px 4px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 0.74rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.termComputer .mark {
+  margin-top: 0;
+}
+.termComputerName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Its computer is offline: a solid note over the top of the terminal, which stays as it was. */
+.termOffline {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--bg-raised, var(--bg-sunken));
+  color: var(--text-2);
+  font-size: 0.78rem;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
 .work {
   display: flex;
   flex-wrap: wrap;
