@@ -117,6 +117,8 @@ export interface DownPiece {
   readonly b64: string;
   readonly total: number;
   readonly eof: boolean;
+  /** When the file last changed there (ms), so a kept copy can tell it's still the same (BLG-1417); older computers leave it out. */
+  readonly mtime?: number;
 }
 
 /** On the computer: the piece of `file` at `off` (a file, never a secret, up to MAX_UPLOAD_BYTES). */
@@ -135,7 +137,7 @@ export async function readPieceHere(file: string, off: number): Promise<DownPiec
   } finally {
     await handle.close();
   }
-  return { b64: bytes.toString('base64'), total: info.size, eof: off + length >= info.size };
+  return { b64: bytes.toString('base64'), total: info.size, eof: off + length >= info.size, mtime: Math.floor(info.mtimeMs) };
 }
 
 /**

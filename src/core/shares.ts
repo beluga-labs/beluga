@@ -78,9 +78,10 @@ function belugaHomes(): string[] {
  * Inside Beluga's home, what stays usable: worktrees, chat folders, files put in the outbox, and
  * friends' tasks (the scratch folders they run in, and the files their results brought), and the
  * folders "Your Mac"'s chats work in (core/assistant: the shared one and each chat's own; their
- * screenshots and the files they send you; their sessions and history beside them stay secret).
+ * screenshots and the files they send you; their sessions and history beside them stay secret), and
+ * the copies of your other computers' files you used here (machines/copies.ts).
  */
-const OPEN_IN_HOME = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], ['assistant', 'chat-work']];
+const OPEN_IN_HOME = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], ['assistant', 'chat-work'], ['cache', 'computer-copies']];
 
 /**
  * Through a link of another subscription's folder (agent/runtime/subscription-home.ts) to what's

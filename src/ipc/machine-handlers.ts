@@ -97,6 +97,11 @@ export const MACHINE_HANDLERS = {
   'machines.upload.check': (_s, files) => Promise.all(files.map((f) => checkDrop(f))),
   'machines.download.piece': (_s, file, off) => readPieceHere(file, off),
   'machines.download.fetch': (s, id, file) => downloadThere((method, args) => needMachines(s).door.call(id, method, args), file, DEFAULT_DOWNLOAD_DIR),
+  'machines.download.copy': (s, id, file, opts) => {
+    const machines = needMachines(s);
+    const name = machines.book.get(id)?.name ?? 'That computer';
+    return machines.copies.fetch(id, name, file, (method, args) => machines.door.call(id, method, args), opts?.maxBytes ? { maxBytes: opts.maxBytes } : {});
+  },
   'machines.editor': () => editorHere(process.env, (app) => existsSync(app === 'cursor' ? '/Applications/Cursor.app' : '/Applications/Visual Studio Code.app')),
   'machines.env.here': (s, wsId) => envHere(s.store.getState(), wsId),
   'machines.env.receive': (s, wsIds, files) => receiveEnv(s.store.getState(), wsIds, files),

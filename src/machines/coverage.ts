@@ -753,6 +753,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   // Refused: your app on this computer downloads into its own folders, and picks its own editor.
   'machines.download.fetch': 'refuse',
   'machines.editor': 'refuse',
+  'machines.download.copy': 'refuse',
   'machines.env.receive': 'drive',
   'machines.env.decide': 'refuse',
   'machines.env.always': 'refuse',

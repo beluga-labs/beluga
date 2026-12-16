@@ -17,6 +17,7 @@ import { type ComputerOffer, joinComputer, nodeOpenRelay } from './enroll.js';
 import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
+import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
@@ -202,6 +203,8 @@ export class Machines {
   readonly outbox: MachineOutbox;
   /** The computers' files your screens read, kept on this Mac (files.ts, BLG-791): cleared for a computer forgotten. */
   readonly files: FileCache;
+  /** Local copies of the computers' files you used or that a chat posted (copies.ts, BLG-1417): cleared for a computer forgotten. */
+  readonly copies: FileCopies;
   /** Each computer's last state on this Mac (cache.ts, BLG-792): cleared for a computer forgotten. */
   readonly states: StateCache;
   /** Push tokens of your set's phones paired elsewhere (BLG-850). */
@@ -233,6 +236,7 @@ export class Machines {
     this.pushes = new PhonePushes(path.join(opts.dir, 'phone-push.json'));
     this.platform = opts.platform ?? platformHere();
     this.files = new FileCache({ dir: path.join(opts.dir, 'cache', 'computer-files'), ...(opts.log ? { log: opts.log } : {}) });
+    this.copies = new FileCopies({ dir: path.join(opts.dir, 'cache', 'computer-copies'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
     this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
@@ -898,6 +902,7 @@ export class Machines {
     // Its files kept here go with it.
     for (const c of cut) void this.files.clear(deviceId(c));
     for (const c of cut) void this.states.clear(deviceId(c));
+    for (const c of cut) void this.copies.clear(deviceId(c)).catch(() => undefined);
     this.book.drop(new Set(cut.map((c) => c.device)));
   }
 

@@ -94,6 +94,9 @@ export const MACHINE_API = {
   'machines.download.piece': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(0)]) },
   // In the app: download a file of computer `id` (its whole path there) into ~/Downloads/Beluga → where it's saved.
   'machines.download.fetch': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
+  // In the app: a local copy of a file of computer `id` (its whole path there), fetched when it's not kept or changed there (BLG-1417) → { path, offline? };
+  // `maxBytes`: not fetched when bigger (a picture a chat posted comes on its own only when small). Offline with nothing kept: fails saying so. Never a secret.
+  'machines.download.copy': { args: z.tuple([deviceId, z.string().min(1).max(4096), z.object({ maxBytes: z.number().int().min(1).optional() }).strict().optional()]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.
   'machines.editor': { args: z.tuple([]) },
   // On a computer: every worktree's listening ports (BLG-802), for your app to forward → [{ workspaceId, port, name }].
