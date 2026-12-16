@@ -293,13 +293,18 @@ A computer's files open in Files and the reader as this Mac's do. What you read 
 file under the pointer is fetched ahead, so it opens at once, and the next part is there before you
 scroll to it. Searching and diffs run on the computer, and only their results come back.
 
-- **Download** brings a file there to `~/Downloads/Beluga` and shows it in Finder.
+- A file there is copied to this Mac when you use it: **Show in Finder**, **Open** and **Copy Path**
+  act on that copy, so the path you copy is a file here. Pictures and files a chat there posts (its
+  screenshots, scratch notes and reports) are copied on their own, so they show at once. The rest of
+  its scratch folder stays there until you use a file from it. Offline, the copy kept here still
+  opens; with nothing kept, Beluga says so.
 - **Open in Editor** opens the computer's folder in VS Code or Cursor over Remote-SSH, for a
   computer you added over SSH.
 - Pictures you paste or drop go as they do here.
 
 What you looked at is kept on this Mac (capped, the oldest going first), so it stays readable when
-the computer is offline. Secrets are never kept. Forgetting a computer clears what was kept of it.
+the computer is offline. The copies of files you used are kept the same way (up to 1 GB, the least
+used going first). Secrets are never kept or copied. Forgetting a computer clears what was kept of it.
 
 ## Moving work
 

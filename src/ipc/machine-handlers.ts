@@ -99,6 +99,11 @@ export const MACHINE_HANDLERS = {
   'machines.download.piece': (_s, file, off) => readPieceHere(file, off),
   'machines.exec': (s, command, opts) => execHere({ command, ...(opts?.cwd ? { cwd: opts.cwd } : {}), ...(opts?.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }, { store: s.store }),
   'machines.download.fetch': (s, id, file) => downloadThere((method, args) => needMachines(s).door.call(id, method, args), file, DEFAULT_DOWNLOAD_DIR),
+  'machines.download.copy': (s, id, file, opts) => {
+    const machines = needMachines(s);
+    const name = machines.book.get(id)?.name ?? 'That computer';
+    return machines.copies.fetch(id, name, file, (method, args) => machines.door.call(id, method, args), opts?.maxBytes ? { maxBytes: opts.maxBytes } : {});
+  },
   'machines.editor': () => editorHere(process.env, (app) => existsSync(app === 'cursor' ? '/Applications/Cursor.app' : '/Applications/Visual Studio Code.app')),
   'machines.env.here': (s, wsId) => envHere(s.store.getState(), wsId),
   'machines.env.receive': (s, wsIds, files) => receiveEnv(s.store.getState(), wsIds, files),
