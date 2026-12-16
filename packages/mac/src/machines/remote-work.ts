@@ -62,16 +62,28 @@ const tag = <T,>(src: RemoteSource, item: T): Tagged<T> => ({ machine: src.machi
 
 /** A computer's worktrees and chats in the project named `name` (its main folder's own conversation is the project's). */
 export function remoteWorkIn(name: string, sources: readonly RemoteSource[]): Array<Tagged<RemoteWorkspace & { readonly projectId: string }>> {
+  return remoteWorkWhere((p) => p.id !== CHATS && p.name === name, sources);
+}
+
+/** The id of a computer's chats outside a project (src/workspaces/manager.ts CHATS_PROJECT). */
+const CHATS = 'chats';
+
+/** A computer's chats outside a project, for this Mac's Chats (BLG-1426): a chat there is a chat here too. */
+export function remoteChats(sources: readonly RemoteSource[]): Array<Tagged<RemoteWorkspace & { readonly projectId: string }>> {
+  return remoteWorkWhere((p) => p.id === CHATS, sources);
+}
+
+function remoteWorkWhere(pick: (p: RemoteSnapshot['projects'][number]) => boolean, sources: readonly RemoteSource[]): Array<Tagged<RemoteWorkspace & { readonly projectId: string }>> {
   return sources.flatMap((src) =>
     (src.snapshot?.projects ?? [])
-      .filter((p) => p.name === name)
+      .filter(pick)
       .flatMap((p) => p.workspaces.filter((w) => w.kind !== 'main').map((w) => tag(src, { ...w, projectId: p.id }))),
   );
 }
 
 /** A computer's projects this Mac doesn't have (by name), with their worktrees and chats. */
 export function remoteOnlyProjects(localNames: ReadonlySet<string>, sources: readonly RemoteSource[]): Array<Tagged<RemoteSnapshot['projects'][number]>> {
-  return sources.flatMap((src) => (src.snapshot?.projects ?? []).filter((p) => !localNames.has(p.name)).map((p) => tag(src, p)));
+  return sources.flatMap((src) => (src.snapshot?.projects ?? []).filter((p) => p.id !== CHATS && !localNames.has(p.name)).map((p) => tag(src, p)));
 }
 
 /** The project's name on its computer (for a plan's or a task's row). */

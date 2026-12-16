@@ -128,7 +128,7 @@ export class WorktreeMover {
     const m = this.deps.controller.manager;
     const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error('That project isn’t here');
-    const made = await takeBranches(project.root, pkg.git);
+    const made = await takeBranches(project.root, pkg.git, { force: true });
     try {
       const ws = await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) });
       try {

@@ -110,7 +110,14 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
     pick: (to) => put(key, where.targets.some((t) => toOf(t) === to) ? { to, phase: 'picked' } : undefined),
     undo: () => put(key, undefined),
     send: (text, putBack) => {
-      if (!pending || !target) return false;
+      if (!pending) return false;
+      // The computer picked went offline before Send (BLG-1426): the message stays in the box, never sent here unasked.
+      if (!target) {
+        if (pending.phase !== 'picked') return false;
+        putBack(text);
+        put(key, { to: pending.to, phase: 'failed', words: 'the computer you picked went offline: wake it and pick it again, or Dismiss to send it here' });
+        return true;
+      }
       // On its way: this message waits in the box, for the worktree where it lands.
       if (pending.phase === 'moving' || pending.phase === 'waiting') putBack(text);
       else void run(target, text, putBack);

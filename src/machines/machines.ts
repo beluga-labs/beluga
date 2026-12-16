@@ -681,7 +681,7 @@ export class Machines {
     if (this.joining) this.joining.decide?.(false);
     const at = this.opts.alwaysOn?.at();
     const elsewhere = at ? this.book.get(at)?.name : undefined;
-    if (!this.set.holdsIdentity && elsewhere) return Promise.reject(new Error(`${elsewhere} is your Always On and holds your identity: make ${THIS_COMPUTER} Always On again to add a computer from here`));
+    if (!this.set.holdsIdentity && elsewhere) return Promise.reject(new Error(`${elsewhere} holds your identity: add new devices from ${elsewhere}, or make ${THIS_COMPUTER} your Always On`));
     if (!this.set.holdsIdentity) return Promise.reject(new Error('This computer belongs to another of your Beluga apps: add computers from there'));
     let offered!: (o: ComputerOffer) => void;
     let failed!: (err: unknown) => void;
@@ -1253,7 +1253,7 @@ export class Machines {
     const justAdded = !live?.info && Date.now() - r.pairedAt < Math.max(grace, JUST_ADDED_MS);
     const status = !live ? 'unknown' : fresh ? 'online' : justAdded ? 'unknown' : 'offline';
     const skew = skewOf(IPC_VERSION, live?.info?.ipc);
-    const words = skewWords(r.name, live?.info?.version ?? r.version, skew);
+    const words = skewWords(r.name, live?.info?.version ?? r.version, skew, kindOf(r.cert) === 'peer');
     return {
       id: deviceId(r.cert),
       name: live?.info?.name ?? r.name,

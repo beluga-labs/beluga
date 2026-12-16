@@ -33,7 +33,6 @@ export const SYNCED_SETTINGS = [
   'experiments',
   'agentThreads',
   'threadOffer',
-  'runOn',
   'selfApproval',
   'notify',
   'model',
@@ -97,6 +96,8 @@ export const LOCAL_SETTINGS = [
   'keepAwake',
   // Whether your other devices may run work here is this device's own say (BLG-1338).
   'othersRunHere',
+  // Where new work starts is each device's own pick (BLG-1426): your Mac may send to the PC while the PC sends to the Mac.
+  'runOn',
   'lowPower',
   // Whether a background fetch is welcome depends on this computer's git keys (#479: a vault that asks each time).
   'fetchEvery',
@@ -138,7 +139,6 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   experiments: 'Experimental features',
   agentThreads: 'Agent threads',
   threadOffer: 'How a chat makes a change',
-  runOn: 'Run New Work On',
   selfApproval: 'Ask before risky actions',
   autopilotWait: 'How long Autopilot waits for you',
   planDefaults: 'How new plans run',

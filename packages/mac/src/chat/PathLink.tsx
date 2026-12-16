@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
+import { currentMachines } from '../machines/use-machines.js';
 import type { AppState } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
-import { baseName, sepOf } from '@beluga/shared/os-path.js';
+import { baseName, isPathInside } from '@beluga/shared/os-path.js';
 import { relativeCandidates, scratchCandidates, type PathRef } from '@beluga/shared/render/path-refs.js';
 import { SCRATCH_DIR } from '@beluga/shared/scratch-dir.js';
 import { Icon } from '../components/Icon.js';
@@ -34,7 +35,8 @@ function fullPaths(state: AppState, ref: PathRef): readonly string[] {
 function inWorktree(state: AppState, file: string): { ws: string; path: string } | undefined {
   const ws = worktreeOf(state);
   const root = ws ? localPathOf(state, { owner: state.selfId, share: shareNameOf(ws), path: '' })?.replace(/[\\/]+$/, '') : undefined;
-  return ws && root && file.startsWith(root + sepOf(root)) ? { ws, path: file.slice(root.length + 1) } : undefined;
+  // A Windows path matches with either separator and in any letter case (BLG-1426: "c:/work/app/a.ts" is in "C:\Work\app").
+  return ws && root && file.length > root.length && isPathInside(file, root) ? { ws, path: file.slice(root.length + 1) } : undefined;
 }
 
 type Found = { path: string; kind: 'file' | 'folder' };
@@ -98,8 +100,9 @@ export function PathLink({ pathRef: ref, children }: { pathRef: PathRef; childre
   const revealFolder = useRevealLabel();
   const machine = useMachine();
   // A relative path is only looked for in the worktree on screen, so say so, not "on this Mac" (BLG-956).
+  // On a computer's page it was looked for there, so name that computer (BLG-1426).
   const missing = (): void =>
-    client.store.dispatch({ type: 'toast', text: ref.relative ? `Can’t find ${ref.path} in this worktree` : `Can’t find ${ref.path} on ${thisComputer()}`, level: 'warn' });
+    client.store.dispatch({ type: 'toast', text: ref.relative ? `Can’t find ${ref.path} in this worktree` : `Can’t find ${ref.path} on ${machine ? (currentMachines().find((m) => m.id === machine)?.name ?? 'that computer') : thisComputer()}`, level: 'warn' });
   const open = async (): Promise<void> => {
     const found = await lookUp(client, ref);
     if (!found) return missing();
