@@ -14,6 +14,8 @@ import { AgentCard, ChatRow, ShellCard, SystemRow } from './Items.js';
 import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
+import { LocalOnlyLine, useLocalOnly } from './LocalOnlyLine.js';
+import { type LocalOnly, localOnlyIndex } from './local-only-model.js';
 import { DeployCard, isDeployedItem } from './DeployCard.js';
 import { TaskRunNotice } from './TaskRunNotice.js';
 import { noticesByRequest, taskRunNoticeOf } from './task-run-model.js';
@@ -43,7 +45,9 @@ type TaskRow = { readonly type: 'task'; readonly id: string; readonly ts: number
 type ThreadRow = { readonly type: 'thread_start'; readonly id: string; readonly ts: number; readonly thread: ThreadStart };
 /** The plan an agent waits for you to approve here: drawn in full at the end of the chat (approved on the card above the box). */
 type PlanWaitRow = { readonly type: 'plan_wait'; readonly id: string; readonly ts: number; readonly plan: string; readonly title: string };
-type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow;
+/** A worktree chat's line saying its work is merged into main on this Mac only (not pushed). */
+type LocalOnlyRow = { readonly type: 'local_only'; readonly id: string; readonly ts: number; readonly localOnly: LocalOnly };
+type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow | LocalOnlyRow;
 
 /**
  * Tasks your Claude sent during one of its turns belong to that turn: drawn inside its card,
@@ -99,6 +103,14 @@ function withThreadStarts(items: readonly Row[], starts: readonly ThreadStart[])
     rows.splice(at < 0 ? rows.length : at, 0, { type: 'thread_start', id: `thread:${thread.id}`, ts: thread.ts, thread });
   }
   return rows;
+}
+
+/** The "on this Mac only" line: under the chat's merged line (or the turn that made the merged work). */
+function withLocalOnly(items: readonly Row[], localOnly: LocalOnly | undefined): readonly Row[] {
+  if (!localOnly) return items;
+  const at = localOnlyIndex(items, localOnly.until);
+  const row: LocalOnlyRow = { type: 'local_only', id: 'local-only', ts: items[at - 1]?.ts ?? localOnly.until, localOnly };
+  return [...items.slice(0, at), row, ...items.slice(at)];
 }
 
 /** A shared workspace's earlier message (a system line) as the chat row it's drawn as: the same row each time, so its memo holds. */
@@ -198,7 +210,9 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const friend = q.owner !== st.selfId ? st.peers.find((p) => p.peerId === q.owner)?.name : undefined;
     return { qid: q.qid, plan: q.question.plan, title: friend ? `${friend}'s plan` : `${agent}'s plan` };
   }, sameDeep);
-  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withThreadStarts(placed.rows, starts)), around.pending), waiting), [placed, starts, around, waiting]);
+  // Merged into main on this Mac, not pushed: said under the merge, so it doesn't look shipped (BLG-1392).
+  const localOnly = useLocalOnly(channel);
+  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withLocalOnly(withThreadStarts(placed.rows, starts), localOnly)), around.pending), waiting), [placed, starts, around, waiting, localOnly]);
   const rows = useMemo(() => shown.map((x) => x.row), [shown]);
   const latest = useMemo(() => latestCard(items), [items]);
   // Live previews in earlier turns start paused, as their last picture (components/preview/preview-memory.ts).
@@ -353,6 +367,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <PlanBlock plan={item.plan} state="waiting" title={item.title} />
                 ) : item.type === 'task' ? (
                   <LogTaskCard task={item.task} />
+                ) : item.type === 'local_only' ? (
+                  <LocalOnlyLine localOnly={item.localOnly} />
                 ) : item.type === 'thread_start' ? (
                   <ThreadStartLine thread={item.thread} />
                 ) : taskRun ? (

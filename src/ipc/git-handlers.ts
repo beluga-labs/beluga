@@ -47,8 +47,12 @@ export const GIT_HANDLERS = {
   'git.log': (s, id, opts) => {
     const manager = ctl(s).manager;
     // "default": the project's main (or master) and what it tracks, wherever the folder is.
-    const sync = manager.list.find((p) => p.root && (p.id === id || p.workspaces.some((w) => w.id === id)))?.sync;
-    return log(manager.historyDir(id), opts ?? {}, sync ? { branch: sync.branch, ...(sync.upstream ? { upstream: sync.upstream } : {}) } : undefined);
+    const project = manager.list.find((p) => p.root && (p.id === id || p.workspaces.some((w) => w.id === id)));
+    const sync = project?.sync;
+    // A worktree whose pull request merged: what it merged at went out (a squash merge keeps it off main).
+    const ws = project?.workspaces.find((w) => w.id === id);
+    const shipped = ws?.mergedHead ?? ws?.prShipped?.head;
+    return log(manager.historyDir(id), opts ?? {}, sync ? { branch: sync.branch, ...(sync.upstream ? { upstream: sync.upstream } : {}), ...(shipped ? { shipped } : {}) } : undefined);
   },
   'git.commit': (s, id, hash) => commitDetail(ctl(s).manager.historyDir(id), hash),
   'git.mergePreview': (s, id) => ctl(s).manager.mergePreview(id),
