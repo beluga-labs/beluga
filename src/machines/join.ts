@@ -27,6 +27,8 @@ import type { DeviceSet } from './controllers.js';
  * the app that added it, and this install shows it through that one.
  */
 
+const WINDOWS_EXES = ['Beluga.exe', 'beluga-mac.exe'] as const;
+
 /**
  * Whether this install runs the app, a Mac or PC you sit at (BLG-1336), not a headless computer:
  * BELUGA_SCREEN=1 or 0 says so; else the Mac app is installed (macOS), or the desktop app (Windows).
@@ -35,7 +37,8 @@ export function hasScreen(env: NodeJS.ProcessEnv = process.env, platform: NodeJS
   if (env.BELUGA_SCREEN === '1') return true;
   if (env.BELUGA_SCREEN === '0') return false;
   if (platform === 'darwin') return ['/Applications/Beluga.app', path.posix.join(home, 'Applications', 'Beluga.app')].some(exists);
-  if (platform === 'win32') return Boolean(env.LOCALAPPDATA) && ['Beluga', path.join('Programs', 'Beluga')].some((d) => exists(path.join(env.LOCALAPPDATA!, d, 'Beluga.exe')));
+  // Tauri names the Windows exe after the Cargo package (beluga-mac.exe) unless mainBinaryName says otherwise.
+  if (platform === 'win32') return Boolean(env.LOCALAPPDATA) && ['Beluga', path.join('Programs', 'Beluga')].some((d) => WINDOWS_EXES.some((exe) => exists(path.join(env.LOCALAPPDATA!, d, exe))));
   return false;
 }
 
@@ -335,7 +338,8 @@ export class ComputerPairing {
     if (before && before.link !== link) return refuse('Another app is adding this computer right now', 'busy');
     const { keys } = this.opts;
     const relay = this.opts.relayUrl?.();
-    const screen = this.opts.screen?.() ?? false;
+    // A pairing opened from the welcome (I Already Use Beluga) is the app's own: it has a screen whatever the install looks like.
+    const screen = open.confirm || (this.opts.screen?.() ?? false);
     const reply = {
       t: 'mp_keys' as const,
       proto: COMPANION_PROTO.major,
