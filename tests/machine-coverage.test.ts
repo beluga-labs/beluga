@@ -73,6 +73,7 @@ describe('the table of what your app may do on a computer', () => {
         'machines.upload.send',
         'machines.upload.check',
         'machines.download.copy',
+        'machines.download.preview',
         'machines.download.fetch',
         'machines.editor',
         'machines.env.always',

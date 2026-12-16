@@ -100,6 +100,9 @@ export const MACHINE_API = {
   'machines.upload.check': { args: z.tuple([z.array(z.string().min(1).max(4096)).min(1).max(64)]) },
   // Open in Finder and editors, for a computer (BLG-794). On the computer: the piece of a file (its whole path) at `off`, for your app to download → { b64, total, eof }; never a secret.
   'machines.download.piece': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(0)]) },
+  // On a computer: a small preview of a picture there (its whole path), at most `px` on its longest side, for a chat on your app's screen (BLG-1424)
+  // → { b64, mime, total, mtime }, or { same: true, total, mtime } when `have` is still its version (no bytes). Never a secret, only pictures.
+  'machines.download.thumb': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(64).max(2048), z.object({ total: z.number().int().min(0), mtime: z.number().int().min(0) }).strict().optional()]) },
   // On a device of yours: one command your agent on another device of yours asked for (BLG-1414, its run_on), run as you → { ok, exitCode, output, truncated, timedOut, cwd, ms, error }; never one touching secrets.
   'machines.exec': { args: z.tuple([z.string().min(1).max(8000), z.object({ cwd: z.string().max(4096).optional(), timeoutSec: z.number().int().min(1).max(600).optional() }).strict().optional()]) },
   // On a device of yours: a job your agent on another device of yours hands to an agent here (BLG-1420, its ask_person): a chat of its own here takes it → { message, chat, title }.
@@ -113,6 +116,9 @@ export const MACHINE_API = {
   // In the app: a local copy of a file of computer `id` (its whole path there), fetched when it's not kept or changed there (BLG-1417) → { path, offline? };
   // `maxBytes`: not fetched when bigger (a picture a chat posted comes on its own only when small). Offline with nothing kept: fails saying so. Never a secret.
   'machines.download.copy': { args: z.tuple([deviceId, z.string().min(1).max(4096), z.object({ maxBytes: z.number().int().min(1).optional() }).strict().optional()]) },
+  // In the app: the kept preview of a picture of computer `id` (its whole path there), fetched small from there when it's not kept or changed (BLG-1424) → { path, offline? }.
+  // The whole picture does not move for it (machines.download.copy does that, when it's opened). Offline with nothing kept: fails saying so. Never a secret.
+  'machines.download.preview': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.
   'machines.editor': { args: z.tuple([]) },
   // On a computer: every worktree's listening ports (BLG-802), for your app to forward → [{ workspaceId, port, name }].

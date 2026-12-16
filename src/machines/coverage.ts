@@ -755,6 +755,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.upload.check': 'refuse',
   // A file there for your app's Download (BLG-794).
   'machines.download.piece': 'drive',
+  // A small preview of a picture there, for a chat on your app's screen (BLG-1424).
+  'machines.download.thumb': 'drive',
   // A command your agent on another device of yours runs here, as you (BLG-1414).
   'machines.exec': 'drive',
   // A job your agent on another device of yours hands to a chat here, and its answer (BLG-1420).
@@ -765,6 +767,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.download.fetch': 'refuse',
   'machines.editor': 'refuse',
   'machines.download.copy': 'refuse',
+  'machines.download.preview': 'refuse',
   'machines.env.receive': 'drive',
   'machines.env.decide': 'refuse',
   'machines.env.always': 'refuse',

@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { isSecretPath } from '../core/shares.js';
 import type { DownPiece } from './uploads.js';
+import type { Preview, PreviewHave } from './previews.js';
 
 /**
  * Local copies of files on your other computers (BLG-1417). A chat that runs on another computer
@@ -66,6 +67,13 @@ export function copyPathOf(dir: string, machine: string, remote: string): string
   return path.join(dir, folderOf(machine), ...kept.map(part));
 }
 
+/** Where a picture's preview (BLG-1424) is kept under `dir`: `<machine>/previews/<hash of its path>`, its version beside it. */
+export function previewPathOf(dir: string, machine: string, remote: string): string {
+  return path.join(dir, folderOf(machine), 'previews', createHash('sha256').update(remote).digest('hex').slice(0, 32));
+}
+
+const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp' };
+
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export class FileCopies {
@@ -118,6 +126,65 @@ export class FileCopies {
     this.checked.set(to, this.now());
     this.trimSoon();
     return { path: to };
+  }
+
+  /**
+   * A small preview of the picture `remote` on computer `machine` (BLG-1424), made there at most
+   * `px` on its longest side: the whole file does not move. Kept here, and asked for again with the
+   * version kept, so an unchanged picture comes with no bytes. Offline: the kept one, else an error.
+   */
+  async preview(machine: string, name: string, remote: string, px: number, call: Call): Promise<Copy> {
+    const file = path.basename(remote.replace(/\\/g, '/'));
+    if (isSecretPath(remote)) throw new Error(`${file} holds secrets, so it stays on ${name}`);
+    const base = previewPathOf(this.opts.dir, machine, remote);
+    const key = `${base}.preview`;
+    const running = this.inFlight.get(key);
+    if (running) return running;
+    const job = this.getPreview(name, file, remote, base, px, call).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, job);
+    return job;
+  }
+
+  private async getPreview(name: string, file: string, remote: string, base: string, px: number, call: Call): Promise<Copy> {
+    const kept = await this.keptPreview(base);
+    if (kept && this.now() - (this.checked.get(base) ?? -Infinity) < COPY_FRESH_MS) return this.used(kept.path, kept.mtimeMs);
+    let got: Preview;
+    try {
+      got = (await call('machines.download.thumb', [remote, px, ...(kept ? [kept.have] : [])])) as Preview;
+    } catch (err) {
+      if (kept) return { ...(await this.used(kept.path, kept.mtimeMs)), offline: true };
+      throw new Error(`Can’t show ${file}: ${this.why(err, name)}`);
+    }
+    if (got.same && kept) {
+      this.checked.set(base, this.now());
+      return this.used(kept.path, kept.mtimeMs);
+    }
+    if (got.same) throw new Error(`Can’t show ${file}: try again`);
+    const to = `${base}${EXT[got.mime] ?? '.jpg'}`;
+    await fs.mkdir(path.dirname(to), { recursive: true, mode: 0o700 });
+    const tmp = `${to}.${process.pid}.part`;
+    await fs.writeFile(tmp, Buffer.from(got.b64, 'base64'), { mode: 0o600 });
+    await fs.rename(tmp, to);
+    if (kept && kept.path !== to) await fs.rm(kept.path, { force: true });
+    const have: PreviewHave = { total: got.total, mtime: got.mtime };
+    await fs.writeFile(`${base}.json`, JSON.stringify(have), { mode: 0o600 });
+    this.checked.set(base, this.now());
+    this.trimSoon();
+    return { path: to };
+  }
+
+  /** The preview kept for `base`, with the version of the picture it was made from. */
+  private async keptPreview(base: string): Promise<{ path: string; mtimeMs: number; have: PreviewHave } | undefined> {
+    const have = await fs
+      .readFile(`${base}.json`, 'utf8')
+      .then((t) => JSON.parse(t) as PreviewHave)
+      .catch(() => undefined);
+    if (!have || typeof have.total !== 'number' || typeof have.mtime !== 'number') return undefined;
+    for (const ext of new Set(Object.values(EXT))) {
+      const st = await fs.stat(`${base}${ext}`).catch(() => undefined);
+      if (st?.isFile()) return { path: `${base}${ext}`, mtimeMs: st.mtimeMs, have: { total: have.total, mtime: have.mtime } };
+    }
+    return undefined;
   }
 
   /** What went wrong asking the computer, in words. */

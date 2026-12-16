@@ -709,6 +709,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.ask.stop': { refused: COMPUTERS },
   'machines.editor': { refused: COMPUTERS },
   'machines.download.copy': { refused: COMPUTERS },
+  'machines.download.preview': { refused: COMPUTERS },
+  'machines.download.thumb': { refused: COMPUTERS },
   'machines.env.always': { refused: COMPUTERS },
   'machines.env.decide': { refused: COMPUTERS },
   'machines.env.forget': { refused: COMPUTERS },

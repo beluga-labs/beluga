@@ -88,8 +88,9 @@ export async function localCopy(client: SocketClient, path: string): Promise<str
 }
 
 /**
- * A picture or file a chat on a computer posted, copied here on its own (small ones only), so a
- * click shows it at once and it stays when the computer is offline. Quiet: nothing is said when it can't.
+ * A file a chat on a computer names, copied here as you open it (small ones only, BLG-1424: never
+ * ahead), so Show in Finder and Copy Path are at once and it stays when the computer is offline.
+ * Quiet: nothing is said when it can't.
  */
 export function copyPosted(client: SocketClient, path: string): void {
   void where(client)

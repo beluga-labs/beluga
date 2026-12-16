@@ -18,6 +18,7 @@ import { runOnHere } from '../machines/run-on.js';
 import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
 import { editorHere } from '../machines/open.js';
+import { PREVIEW_PX, previewHere } from '../machines/previews.js';
 import { execHere } from '../machines/exec.js';
 import { type AskHereDeps, askHere, askOutcome, askStop } from '../machines/ask-here.js';
 import { DEFAULT_DOWNLOAD_DIR } from '../core/downloads.js';
@@ -122,6 +123,12 @@ export const MACHINE_HANDLERS = {
   'machines.ask': (s, ask) => askHere(ask, askDeps(s)),
   'machines.ask.wait': (s, message, waitSec) => askOutcome(message, waitSec, askDeps(s)),
   'machines.ask.stop': (s, message) => askStop(message, askDeps(s)),
+  'machines.download.thumb': (_s, file, px, have) => previewHere(file, px, have),
+  'machines.download.preview': (s, id, file) => {
+    const machines = needMachines(s);
+    const name = machines.book.get(id)?.name ?? 'That computer';
+    return machines.copies.preview(id, name, file, PREVIEW_PX, (method, args) => machines.door.call(id, method, args));
+  },
   'machines.download.fetch': (s, id, file) => downloadThere((method, args) => needMachines(s).door.call(id, method, args), file, DEFAULT_DOWNLOAD_DIR),
   'machines.download.copy': (s, id, file, opts) => {
     const machines = needMachines(s);

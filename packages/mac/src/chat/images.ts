@@ -5,7 +5,6 @@ import type { Location } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { copyImageBlob, copyPng, KEPT_IMAGE_TYPES, pngOf } from '../lib/copy.js';
 import { sourceTag } from '../machines/pane-model.js';
-import { POSTED_COPY_BYTES } from '@beluga/machines/open.js';
 
 /**
  * Images linked in chat messages, fetched through the core (yours from disk, a friend's through
@@ -162,19 +161,20 @@ function load(api: Api, image: Loadable, size: ImageSize, key: string, at?: Loca
 }
 
 /**
- * A picture a chat on another computer names by its path there is copied to this Mac first
- * (BLG-1417, machines/copies.ts) and read from that copy: it shows at once the next time, stays
- * when the computer is offline, and its copy is a file here for Copy Path and Show in Finder. One
- * that can't be copied (too big, an older computer) is read there as before.
+ * A picture a chat on another computer names by its path there is read from this Mac
+ * (machines/copies.ts): in a message, from a small preview that computer makes (BLG-1424), so the
+ * whole file does not move; in the lightbox, from a copy of the whole file (BLG-1417). Both are kept
+ * here, so they show at once the next time and when the computer is offline. One that can't be
+ * made here (an older computer, a format it can't shrink) is read there as before.
  */
-async function here<T extends Loadable>(api: Api, image: T): Promise<{ api: Api; image: T }> {
+async function here<T extends Loadable>(api: Api, image: T, size: ImageSize): Promise<{ api: Api; image: T }> {
   if (!image.local) return { api, image };
   const { machineOfApi } = await import('../machines/pane-clients.js');
   const on = machineOfApi(api);
   if (!on) return { api, image };
   try {
-    const copy = await on.home.call('machines.download.copy', on.id, image.local, { maxBytes: POSTED_COPY_BYTES });
-    return { api: on.home.api, image: { ...image, local: copy.path } };
+    const kept = size === 'thumb' ? await on.home.call('machines.download.preview', on.id, image.local) : await on.home.call('machines.download.copy', on.id, image.local);
+    return { api: on.home.api, image: { ...image, local: kept.path } };
   } catch {
     return { api, image };
   }
@@ -182,14 +182,14 @@ async function here<T extends Loadable>(api: Api, image: T): Promise<{ api: Api;
 
 /** The image as a URL this window can show (fetched on first use, then kept a while): `thumb` for a message, `full` for the lightbox. */
 export function loadImage(api: Api, image: Loadable, size: ImageSize = 'full'): Promise<string> {
-  return here(api, image).then(({ api: from, image: what }) => keyOf(from, what).then(({ key, at }) => load(from, what, size, key, at).url));
+  return here(api, image, size).then(({ api: from, image: what }) => keyOf(from, what).then(({ key, at }) => load(from, what, size, key, at).url));
 }
 
 /** The image, kept until `release` (while it's on screen). */
 export function holdImage(api: Api, image: Loadable, size: ImageSize): { url: Promise<string>; release: () => void } {
   let held: Entry | undefined;
   let released = false;
-  const url = here(api, image).then(({ api: from, image: what }) => keyOf(from, what).then(({ key, at }) => load(from, what, size, key, at))).then((e) => {
+  const url = here(api, image, size).then(({ api: from, image: what }) => keyOf(from, what).then(({ key, at }) => load(from, what, size, key, at))).then((e) => {
     if (!released) {
       e.users++;
       held = e;
