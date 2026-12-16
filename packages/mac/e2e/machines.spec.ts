@@ -114,11 +114,19 @@ test('Runs on picks where new work goes, remembers it for the project, and label
   await openHome();
   await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();
 
-  // An existing chat: where it runs, as a label; MCP is in the box, on its right beside the context.
+  // A started worktree (BLG-1413): Runs on is a picker; a pick waits for your next message and can be undone.
   if (!(await sidebar.getByRole('button', { name: 'add-auth', exact: true }).isVisible())) await sidebar.getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
   await sidebar.getByRole('button', { name: 'add-auth', exact: true }).click();
-  await expect(page.getByLabel('Runs on This Mac')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Runs on This Mac' })).toHaveCount(0);
+  const here = page.getByRole('button', { name: 'Runs on This Mac' });
+  await expect(here).toBeVisible();
+  await here.click();
+  const moveMenu = page.getByRole('menu', { name: 'Runs on' });
+  await expect(moveMenu.getByRole('menuitem', { name: /^This Mac: Where it runs now/ })).toBeVisible();
+  await moveMenu.getByRole('menuitem', { name: /^build-box/ }).click();
+  await expect(page.getByRole('button', { name: 'Continues on build-box with your next message' })).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS, 'blg-1413-runs-on-picked.png') });
+  await page.getByRole('button', { name: 'Stay on This Mac' }).click();
+  await expect(here).toBeVisible();
   const field = await page.locator('textarea:not(.xterm-helper-textarea)').boundingBox();
   const mcp = await page.getByRole('button', { name: /^MCP servers: / }).boundingBox();
   expect(mcp!.y).toBeGreaterThan(field!.y);

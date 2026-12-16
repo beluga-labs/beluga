@@ -269,9 +269,12 @@ the computer is offline. Secrets are never kept. Forgetting a computer clears wh
 
 ## Moving work
 
-- **A worktree's ⋯ › Continue On ▸** moves it to another of your computers (or back to This Mac)
-  with its branch and its conversation. Changes not committed are asked about first (**Commit Them
-  and Continue**); if its agent is at work, it continues there once the turn ends. The project is
+- **A worktree's Runs on chip** (beside the model, in a worktree that has started) and its
+  **⋯ › Continue On ▸** move it to another of your computers (or back to This Mac) with its branch,
+  its changes not committed (they arrive not committed, as they were), its `.beluga/scratch` folder
+  and its conversation. On the chip, a pick moves nothing yet: it says **Continues on build-box with
+  your next message**, and its ✕ takes the pick back. Send moves it, and its agent there answers that
+  message. If its agent is at work, it continues there once the turn ends, and the chip says so. The project is
   got ready there if needed, the .env is asked about as for any new worktree, and the old one is
   archived once the new one is there (**Continued on …** in its details). Your next message there
   picks up the conversation.
