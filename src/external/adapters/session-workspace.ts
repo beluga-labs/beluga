@@ -24,28 +24,48 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       const issue = board().board.get(key);
       return issue && !issue.private ? { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}) } : undefined;
     },
-    startTask: async (key, by) => {
+    startTask: async (key, by, localChanges, then) => {
       const work = board();
-      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by) });
+      const issue = work.board.need(key);
+      // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made.
+      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from) : undefined;
+      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by), ...(then === 'land' ? { land: true } : {}) }).catch(async (err: unknown) => {
+        await carry?.drop();
+        throw err;
+      });
       const ctl = controller();
       ctl.manager.setStartedBy(chatId, by);
+      if (carry) await carry.lay(chatId);
       await ctl.refresh();
-      return { chatId, message: startPrompt(work.board.need(key)) };
+      const carried = carry ? { carried: { from: carry.from, count: carry.paths.length, paths: carry.paths.slice(0, 200), ...(carry.skipped.length ? { skipped: carry.skipped.slice(0, 50) } : {}) } } : {};
+      return { chatId, message: startPrompt(work.board.need(key)), ...carried };
     },
-    startPlan: async (projectId, goal, by) => {
-      const plan = await (plansOf(session) ?? missing('Plans')).createForAgent(projectId, goal, by);
+    startPlan: async (projectId, goal, by, options) => {
+      const plan = await (plansOf(session) ?? missing('Plans')).createForAgent(projectId, goal, by, options);
       await controller().refresh();
-      return { id: plan.id };
+      return { id: plan.id, chatId: plan.home.slice('ws:'.length) };
     },
     archive: (id) => controller().archive(id, false, { quiet: true }),
     restore: async (id) => {
-      await controller().restore(id);
+      // Why it couldn't goes to the agent as it goes to the toast (B2-58).
+      let why: string | undefined;
+      await controller().restore(id, (w) => (why = w));
+      if (why) throw new Error(why);
       return !find(id)?.archived;
     },
-    merge: async (id) => {
-      const result = await controller().merge(id);
+    merge: async (id, handleConflicts, force) => {
+      // Why it couldn't be tried goes to the agent as it goes to the toast (B2-74): uncommitted work in the worktree, git's own refusal.
+      let failed: string | undefined;
+      const result = await controller().merge(id, { force, failed: (w) => (failed = w) });
+      if (failed) throw new Error(failed);
       if (!result) return undefined;
-      return result.ok ? { merged: true } : { merged: false, reason: result.reason, files: result.files };
+      if (result.ok) return { merged: true };
+      const out = { merged: false as const, reason: result.reason, files: result.files };
+      // force (B2-71): your uncommitted files the merge would overwrite go to the agent too, which sets them aside and back.
+      const dirty = force && result.reason === 'dirty';
+      if (!(result.reason === 'conflict' && (handleConflicts || force)) && !dirty) return out;
+      const why = await controller().askClaudeToMerge(id, dirty ? [] : result.files, dirty ? result.files : undefined);
+      return why ? { ...out, resolving: false, note: why } : { ...out, resolving: true, note: dirty ? 'Its agent merges it into the main folder in its chat, keeping your uncommitted changes there. Use beluga_chat_wait on it for how it ends.' : 'Its agent resolves the conflicts in its chat, and the merge follows when it finishes. Use beluga_chat_wait on it for how it ends.' };
     },
     mac: () => (assistantOf(session) ?? missing(ASSISTANT_TITLE)).tools(),
     phone: () => companionOf(session)?.control.toolsFor()?.tools,

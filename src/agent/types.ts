@@ -1,5 +1,6 @@
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
+import type { CarriedPlace } from './prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
@@ -601,6 +602,8 @@ export interface AgentPlace {
   readonly openPr?: OpenPr;
   /** Straight to main (no open PR): when its turn ends, Beluga lands its commits on this branch in the main folder. */
   readonly landsOn?: string;
+  /** Local changes that came along as it started (B2-57): named to the agent, which commits or checks in only what its task needs. */
+  readonly carried?: CarriedPlace;
   /** How its pull request titles are written (the project's naming rule, else Settings'; BLG-1033). */
   readonly prTitleRule?: string;
   /** A fork of a friend's worktree (BLG-1017): what came with it, and what stayed on their computer (its `.beluga/fork.json`). */

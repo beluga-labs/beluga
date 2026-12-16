@@ -143,9 +143,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `session.setPrefs` | ✓ |
 | `session.heavyWork` | ✓ |
 | `session.heavyRunNow` | ✓ the chat's waiting strip under a running step, and Settings › Working at once › Now (BLG-1427) |
-| `session.setPlanMode` | ✓ |
-| `session.setAutopilot` | ✓ the composer's mode menu › Full Autopilot (BLG-981), and its Autopilot chip to turn it off; a plan's own conversation switches its plan; the phone's conversation ⋯ › Full Autopilot (1.58) |
-| `session.setBuildWith` | ✓ the composer's mode menu › Builder ▸ under Plan First and Advanced Planning (BLG-982; only with another usable agent, and a “Built by …” chip beside the mode with × to undo, BLG-1023): the agent in the chat plans, the picked one builds once you approve (Plan First hands the chat over; Advanced Planning makes it the plan's builder); the banner and the plan card say who builds. Mac only for now |
+| `session.setPlanMode` | ✓ · external agents: `chat_set_plan_mode` (Plan First); `plan_here` is Advanced Planning (B2-68) |
+| `session.setAutopilot` | ✓ the composer's mode menu › Full Autopilot (BLG-981), and its Autopilot chip to turn it off; a plan's own conversation switches its plan; the phone's conversation ⋯ › Full Autopilot (1.58) · external agents: refused, as Full Autopilot answers approvals for you |
+| `session.setBuildWith` | ✓ the composer's mode menu › Builder ▸ under Plan First and Advanced Planning (BLG-982; only with another usable agent, and a “Built by …” chip beside the mode with × to undo, BLG-1023): the agent in the chat plans, the picked one builds once you approve (Plan First hands the chat over; Advanced Planning makes it the plan's builder); the banner and the plan card say who builds. Mac only for now · external agents: `chat_set_build_with` (B2-68) |
 | `session.compact` | ✓ (context meter › Compact now) |
 | `session.btw` | ✓ (`/btw` in the composer: the side-question card above the box) |
 | `session.btwDismiss` | ✓ (the side-question card's ✕, or esc) |
@@ -432,7 +432,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.checkEnv` | ✓ when a project's page or a worktree opens |
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
 | `workspaces.askClaudeToReview` | ✓ |
-| `workspaces.askClaudeToMerge` | ✓ |
+| `workspaces.askClaudeToMerge` | ✓ the MCP tool `merge_worktree` with `handleConflicts` asks for it too, and with `force` also for uncommitted files in the main folder that the merge would overwrite (kept) |
 | `workspaces.fixFailedStep` | ✓ A branch step that didn't go (BLG-1428): the alert says what it said, and Fix with Your Agent asks the worktree's agent in its chat (Push main and Update main go to a sync chat, `git.askClaude`). Mac only: the phone's branch steps answer in words |
 | `workspaces.compact` | ✓ |
 | `workspaces.openInFinder` | ✓ |
@@ -801,21 +801,21 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `team.befriend` | ✓ the team badge on a project's row › its card › Add Friend beside someone on the team who isn't a friend (BLG-510); and Tasks › the faces beside Active and Backlog › someone › their card › Add Friend (BLG-906); they Accept like any friend request |
 | `team.remove` | ✓ project ••• › Remove from Team ▸ Ata; team card (people icon) › ••• on a teammate › Remove from Team (BLG-1292) |
 | `team.leave` | ✓ project ••• › Leave Team with Ata (Leave Team with several teammates: off it for everyone, BLG-510) |
-| `plans.create` | ✓ Plans › New Plan (a goal; the agent plans in a conversation of its own in the project's main folder; Project › No project: in your Chats, and each task says where it runs; Project › New project, or New Plan with no projects yet: Beluga makes a new folder in your code folder and adds it as a project, BLG-37; How it runs › Autopilot › Never wait for me is Full Autopilot, BLG-981; Agents says “Planned, built and checked by …”, its Mix Agents a picker per part, BLG-982); the phone's Ask › a project › Plan (1.5); Your Mac's `start_plan` (quietly) |
-| `plans.here` | ✓ the composer's mode menu › Advanced Planning (the agent plans in the conversation you're in) |
-| `plans.approve` | ✓ Approve Plan / Apply Changes on a plan's page and its strip above the conversation (refused while a task has no project, naming it); Approve Plan's ▾ › Approve, worked by ▸ (BLG-506: `plans.setWorkAgent`, then approve) |
+| `plans.create` | ✓ Plans › New Plan (a goal; the agent plans in a conversation of its own in the project's main folder; Project › No project: in your Chats, and each task says where it runs; Project › New project, or New Plan with no projects yet: Beluga makes a new folder in your code folder and adds it as a project, BLG-37; How it runs › Autopilot › Never wait for me is Full Autopilot, BLG-981; Agents says “Planned, built and checked by …”, its Mix Agents a picker per part, BLG-982); the phone's Ask › a project › Plan (1.5); Your Mac's `start_plan` (quietly); external agents' `start_plan` with the sheet's picks (autonomy, testsAt, agent, planner, checker; `plan: true` has the planner cut it as the agent's run; never Full Autopilot, B2-68) |
+| `plans.here` | ✓ the composer's mode menu › Advanced Planning (the agent plans in the conversation you're in) · external agents: `plan_here` |
+| `plans.approve` | ✓ Approve Plan / Apply Changes on a plan's page and its strip above the conversation (refused while a task has no project, naming it); Approve Plan's ▾ › Approve, worked by ▸ (BLG-506: `plans.setWorkAgent`, then approve) · external agents: `plans_approve`, after your card |
 | `plans.discard` | ✓ Discard Draft / Discard Changes on a plan's page |
 | `plans.verify` | ✓ Approve Plan's ▾ › Verify, Then Approve on a plan's page and its strip above the conversation; ••• › Verify the Plan; Verify, Then Approve on the findings line once Fix was sent (BLG-772); the phone's approve card |
 | `plans.fixReview` | ✓ Fix on the findings line and the plan page's main button, when verifying found something (BLG-772); the phone's card too |
 | `plans.edit` | ✓ editing a plan's outline (rename, criteria, move, remove, what waits on what; a task's project, by name or id: Runs In ▸ and Pick a Project, BLG-1183) |
 | `plans.setAutonomy` | ✓ Step by Step · Check-ins · Autopilot on a plan's page (a milestone's own from its menu), and a plan's ⋯ › Plan Settings… › How it runs (what changes is said before Save); the phone plan page's autonomy chip (1.5) |
 | `plans.setPaused` | ✓ Pause / Resume on a plan's page |
-| `plans.close` | ✓ Close Plan… in the ••• of a chat's Plan tab, after a confirm (the `chatPlans` pref; refused with it off); the chat's agent closes it with `plan_close` when you ask; the phone can call it (1.65) |
+| `plans.close` | ✓ Close Plan… in the ••• of a chat's Plan tab, after a confirm (the `chatPlans` pref; refused with it off); the chat's agent closes it with `plan_close` when you ask; the phone can call it (1.65) · external agents: `plans_close` |
 | `plans.ofHome` | ✓ Earlier Plans in the ••• of a chat's Plan tab, and under New Plan (each opens read-only); a chat's plans, newest first, closed and done ones too; the phone's plan band counts the earlier ones (`ConvView.plan.earlier`, 1.65) |
 | `plans.setParallel` | ✓ a plan's ⋯ › Run at Once ▸ (up to 32; above 8 it warns that it may slow or freeze the computer, BLG-1366), and ⋯ › Plan Settings… › At once |
 | `plans.setWorkAgent` | ✓ Approve Plan's ▾ › Approve, worked by ▸ and Verify, Then Approve ▸ (BLG-506); the header's agents button › Builder ▸ goes through `plans.setRoleAgent` (BLG-982); the phone's plan page › ⋯ › Agent for its work, with a Mac before 1.58 |
 | `plans.setRoleAgent` | ✓ a plan's header agents button (one name, or “3 Agents”) › Planner ▸ · Builder ▸ · Checker ▸ (BLG-982), each named with its model as Plan Settings says it, ▸ agent ▸ model: who plans, builds or checks from now on (the toast says what changes); ⋯ › Plan Settings… › Agents, New Plan's own row (one agent, or Mix Agents: any runtime and model per part), saved with the rest of the sheet; the phone's plan page › ⋯ › Plans with / Builds with / Checks with (1.58) |
-| `plans.setFullAuto` | ✓ a plan's “Runs on …” › Autopilot › Never wait for me (BLG-981), and ⋯ › Plan Settings… › Autopilot › Never wait for me (saved with the rest of the sheet); the header then says Runs on Full Autopilot; the phone's How it runs › Full Autopilot (1.58) |
+| `plans.setFullAuto` | ✓ a plan's “Runs on …” › Autopilot › Never wait for me (BLG-981), and ⋯ › Plan Settings… › Autopilot › Never wait for me (saved with the rest of the sheet); the header then says Runs on Full Autopilot; the phone's How it runs › Full Autopilot (1.58) · external agents: refused, as Full Autopilot answers approvals for you |
 | `plans.setTestsAt` | ✓ a plan's ⋯ › When to Run Tests ▸ (each milestone, or once at the end), and ⋯ › Plan Settings… › When to run tests |
 | `plans.pass` | ✓ Pass Milestone on a plan's page |
 | `plans.recheck` | ✓ Check Again on a milestone the agent is checking or that failed its check |
@@ -831,7 +831,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.resumeTask` | ✓ Resume on a task that stopped (the agent ran out of usage or crashed) |
 | `plans.remove` | ✓ a plan's ⋯ › Delete Plan… (its tasks stay on the board) |
 | `plans.tidyUp` | ✓ Tidy Up / No on a plan's leftover task worktrees (merged into its branch, then archived) |
-| `plans.setStyle` | ✓ Plans › ⋯ › Planning Style… |
+| `plans.setStyle` | ✓ Plans › ⋯ › Planning Style… · external agents: `plan_set_style` |
 | `plans.moveCheck` | ✓ a plan's ⋯ › Move To ▸ (a computer): Move To when nothing runs in it, Pause and Move when something does |
 | `plans.movePack` | ✓ a plan's ⋯ › Move To ▸, on the computer it runs on (their changes not committed and scratch files go along as they are) |
 | `plans.moveChunk` | ✓ a plan's ⋯ › Move To ▸ (your app fetches the packed plan in pieces) |

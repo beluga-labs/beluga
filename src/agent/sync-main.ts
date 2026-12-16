@@ -151,6 +151,25 @@ function syncSegment(segment: string, scope: SyncScope): boolean {
   return program === 'git' && syncGit(args, scope);
 }
 
+/** A conflict whose other side is another task's work: that task's agent knows what it meant. */
+const ASK_ITS_AGENT = "When you can't tell what the other side of a conflict meant and it came from another task here, ask that task's agent (list_chats finds its chat, send_to_chat asks it, wait_for_chat waits for its answer), when you have those tools.";
+
+/** "Solve merge conflict": the worktree's agent merges its branch into the main folder. */
+export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; conflicts: readonly string[]; dirty?: readonly string[] }): string {
+  const list = ctx.conflicts.length ? ` Conflicting files: ${ctx.conflicts.join(', ')}.` : '';
+  return [
+    `Merge branch ${ctx.branch} into the main checkout at ${ctx.mainFolder}. Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list}`,
+    // force (B2-71): the main folder has the owner's own uncommitted changes; the merge goes in anyway, and they stay.
+    ...(ctx.dirty?.length
+      ? [
+          `The main checkout has uncommitted changes that are mine: ${ctx.dirty.slice(0, 30).join(', ')}${ctx.dirty.length > 30 ? ` and ${ctx.dirty.length - 30} more` : ''}. Keep them: git stash push -m "before merging ${ctx.branch}", merge and commit, then git stash apply (not pop) and resolve what conflicts there, keeping both sides' intent. Leave my changes uncommitted. Drop that stash entry only once git stash apply went in with nothing lost.`,
+          'Never discard anything (no git reset --hard, clean, checkout -- <file>, restore), and end with the merge committed in the main checkout.',
+        ]
+      : []),
+    ASK_ITS_AGENT,
+  ].join('\n');
+}
+
 /** Commit messages may say anything: their text is set aside before the syntax check. */
 const withoutMessages = (command: string): string => command.replace(/(\s(?:-m|--message)(?:=|\s+))("[^"\\$`]*"|'[^']*')/g, '$1MSG');
 

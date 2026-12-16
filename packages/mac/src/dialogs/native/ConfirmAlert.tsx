@@ -232,6 +232,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
                 'This removes it from Beluga and deletes the conversation.'
               )}
             </p>
+            {worktree && ws.status?.carried ? (
+              <p>
+                <strong>{count(ws.status.carried, 'file')}</strong> that came along when it started {ws.status.carried === 1 ? 'is' : 'are'} still local here and {ws.status.carried === 1 ? 'goes' : 'go'} with the folder.
+              </p>
+            ) : null}
             <p>You can’t undo this.</p>
             {worktree && changed > 0 ? (
               <p>

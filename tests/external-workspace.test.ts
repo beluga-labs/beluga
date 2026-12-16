@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mergeIntoMainPrompt } from '../src/agent/sync-main.js';
 import type { MacTools, PhoneTools } from '../src/agent/types.js';
 import { Board } from '../src/core/board/board.js';
 import { actorName } from '../src/core/board/model.js';
@@ -38,10 +39,13 @@ describe('worktree, merge and phone look tools', () => {
   let worktrees: Record<string, WorktreeRef>;
   let phoneOff: boolean;
   let phoneUse: 'off' | 'ask' | 'use' | 'full';
+  /** The worktrees an agent works in now. */
+  let working: Set<string>;
+  let onCard: (() => void) | undefined;
   const tapped = vi.fn(async () => 'Tapped');
   const reads = {
     projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'other' }],
-    chats: () => [chat('w1', 'p1', 'running'), chat('w2', 'p1'), chat('t1', 'p2')],
+    chats: () => [chat('w1', 'p1', working.has('w1') ? 'running' : 'idle'), chat('w2', 'p1'), ...(working.has('w3') ? [chat('w3', 'p1', 'running')] : []), chat('t1', 'p2')],
     runtimes: async () => [],
   } as unknown as ChatRead;
   const port = {
@@ -49,7 +53,7 @@ describe('worktree, merge and phone look tools', () => {
     worktree: (ref: string) => worktrees[ref],
     task: (key: string) => ({ 'BOB-1': { key: 'BOB-1', projectId: 'p1' }, 'THEIR-1': { key: 'THEIR-1', projectId: 'p2' } })[key],
     startTask: vi.fn(async () => ({ chatId: 'w9', message: 'Work on BOB-1.' })),
-    startPlan: vi.fn(async () => ({ id: 'pl1' })),
+    startPlan: vi.fn(async () => ({ id: 'pl1', chatId: 'c7' })),
     archive: vi.fn(async () => true),
     restore: vi.fn(async () => true),
     merge: vi.fn(async () => ({ merged: true as const })),
@@ -70,6 +74,8 @@ describe('worktree, merge and phone look tools', () => {
     answer = 'yes';
     phoneOff = false;
     phoneUse = 'use';
+    working = new Set(['w1']);
+    onCard = undefined;
     worktrees = {
       w1: { id: 'w1', projectId: 'p1', name: 'one', archived: false, kind: 'worktree' },
       w2: { id: 'w2', projectId: 'p1', name: 'two', archived: true, kind: 'worktree' },
@@ -79,7 +85,11 @@ describe('worktree, merge and phone look tools', () => {
       t1: { id: 't1', projectId: 'p2', name: 'theirs', archived: false, kind: 'worktree' },
       c1: { id: 'c1', projectId: 'p1', name: 'a chat', archived: false, kind: 'chat' },
     };
-    service = new ExternalService({
+    service = await open();
+  });
+  /** Also Beluga started again: the same files, and nothing of what the last one held in memory. */
+  const open = async (): Promise<ExternalService> => {
+    const made = new ExternalService({
       configFile: path.join(dir, 'c.json'),
       grantFile: path.join(dir, 'g.json'),
       auditFile: path.join(dir, 'a.jsonl'),
@@ -87,11 +97,13 @@ describe('worktree, merge and phone look tools', () => {
       tools: workspaceTools(reads, port, control),
       ask: async (title, detail, once) => {
         cards.push({ title, detail, once });
+        onCard?.();
         return answer;
       },
     });
-    await service.setEnabled(true);
-  });
+    await made.setEnabled(true);
+    return made;
+  };
   afterEach(async () => {
     await client?.close();
     client = undefined;
@@ -99,8 +111,16 @@ describe('worktree, merge and phone look tools', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  let token: string;
+  let grantId: string;
   const connect = async (level: Level = 'full', projects = ['p1'], route: 'local' | 'remote' = 'local'): Promise<Client> => {
-    const { token } = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route, level, projects, expiresAt: Date.now() + 60_000, ...(route === 'remote' ? { allowRemoteFull: true } : {}) });
+    const made = service.grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route, level, projects, expiresAt: Date.now() + 60_000, ...(route === 'remote' ? { allowRemoteFull: true } : {}) });
+    token = made.token;
+    grantId = made.grant.id;
+    return attach();
+  };
+  /** The agent that connected last, again: as after Beluga started again. */
+  const attach = async (): Promise<Client> => {
     await client?.close();
     client = new Client({ name: 'workspace-test', version: '1' });
     await client.connect(new StreamableHTTPClientTransport(new URL(service.status().url!), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -145,27 +165,115 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards).toHaveLength(before);
   });
 
-  it.each(['ask', 'trusted'] as const)('at %s, merge asks once, with no Always', async (level) => {
+  it.each(['ask', 'trusted'] as const)('at %s, merge offers Always for the project', async (level) => {
     const c = await connect(level);
     answer = 'no';
-    expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toMatchObject({ error: 'declined' });
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'declined' });
     expect(port.merge).not.toHaveBeenCalled();
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.once).toBe(true);
-    expect(cards[0]!.detail).toContain('an agent works there now');
+    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api') });
+    // An Always holds for the project: the next merge there has no card.
     answer = 'always';
-    expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
-    await call(c, 'merge_worktree', { worktree: 'w1' });
-    expect(cards).toHaveLength(3);
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(2);
   });
 
-  it.each(['ask', 'trusted'] as const)('at %s, archive asks once', async (level) => {
+  it('an Always on a merge holds until Beluga quits: not after a start, and an older saved list is not used (B2-137)', async () => {
+    let c = await connect('trusted');
+    answer = 'always';
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.title).toContain('(Always: for api, until Beluga quits)');
+    expect(readFileSync(path.join(dir, 'c.json'), 'utf8')).not.toContain('always');
+    // A list an older Beluga saved: the file still loads, and the list means nothing now.
+    const file = path.join(dir, 'c.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), always: [`${grantId} merge_worktree project:p1`] }));
+    await client?.close();
+    client = undefined;
+    await service.stop();
+    service = await open();
+    expect(service.status().url).toBeDefined();
+    c = await attach();
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(2);
+    expect(readFileSync(file, 'utf8')).not.toContain('"always"');
+  });
+
+  it('an Always on a merge covers a forced merge where an agent works', async () => {
+    const c = await connect('trusted');
+    answer = 'always';
+    await call(c, 'merge_worktree', { worktree: 'w1', force: true });
+    expect(cards[0]).toMatchObject({ once: false });
+    expect(cards[0]!.detail).not.toContain('stops it');
+    expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toEqual({ merged: true });
+    expect(cards).toHaveLength(1);
+  });
+
+  it('a merge that cannot go says why', async () => {
+    vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'] });
+    expect(await call(await connect(), 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: false, reason: 'conflict', files: ['a.ts'] });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
+  });
+
+  it('with force, it merges while an agent works, with no second ask, and conflicts go to its agent', async () => {
+    const c = await connect('trusted');
+    expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toEqual({ merged: true });
+    expect(port.merge).toHaveBeenLastCalledWith('w1', true, true);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.detail).toContain('Forced');
+    // The agent goes on while the card waits: forced, it still merges.
+    onCard = () => working.add('w3');
+    expect(await call(c, 'merge_worktree', { worktree: 'w3', force: true })).toEqual({ merged: true });
+    expect(port.merge).toHaveBeenCalledTimes(2);
+  });
+
+  it('a merge does not go while an agent works there: busy, with no card, and it is no refusal', async () => {
+    const c = await connect('trusted');
+    const busy = await call(c, 'merge_worktree', { worktree: 'w1' });
+    expect(busy).toMatchObject({ merged: false, reason: 'busy' });
+    expect(busy.error).toBeUndefined();
+    expect(cards).toEqual([]);
+    // The agent goes on while the card waits: what the caller saw before no longer counts.
+    onCard = () => working.add('w3');
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ merged: false, reason: 'busy' });
+    expect(cards).toHaveLength(1);
+    expect(port.merge).not.toHaveBeenCalled();
+    // Its turn ended with nothing going: it merges.
+    onCard = undefined;
+    working.clear();
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
+    expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
+  });
+
+  it('with handleConflicts, the card says so and the worktree\'s agent gets the conflict', async () => {
+    vi.mocked(port.merge).mockResolvedValueOnce({ merged: false, reason: 'conflict', files: ['a.ts'], resolving: true, note: 'Its agent resolves the conflicts.' });
+    expect(await call(await connect(), 'merge_worktree', { worktree: 'w3', handleConflicts: true })).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', true, false);
+    expect(cards[0]!.detail).toContain('its agent resolves it');
+  });
+
+  it('force goes through to the port, off unless set', async () => {
+    const c = await connect();
+    await call(c, 'merge_worktree', { worktree: 'w3', force: true });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', true, true);
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
+  });
+
+  it.each(['ask', 'trusted'] as const)('at %s, archive offers Always for the project, also where an agent works, and the card says it stops it', async (level) => {
     const c = await connect(level);
     answer = 'always';
     await call(c, 'archive_worktree', { worktree: 'w1' });
+    expect(cards[0]).toMatchObject({ once: false, title: expect.stringContaining('Always: for api'), detail: expect.stringContaining('an agent works there now') });
     await call(c, 'archive_worktree', { worktree: 'w1' });
-    expect(cards.map((x) => x.once)).toEqual([true, true]);
-    expect(port.archive).toHaveBeenCalledTimes(2);
+    await call(c, 'archive_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(1);
+    expect(port.archive).toHaveBeenCalledTimes(3);
+    // An archive's Always is its own: a merge there still gets its card.
+    await call(c, 'merge_worktree', { worktree: 'w3' });
+    expect(cards).toHaveLength(2);
   });
 
   it.each(['merge_worktree', 'archive_worktree'] as const)('at local full, %s offers Always for this project, and it holds only there', async (tool) => {
@@ -182,9 +290,9 @@ describe('worktree, merge and phone look tools', () => {
     await call(c, tool, { worktree: 't1' });
     expect(cards).toHaveLength(4);
     expect(cards[3]!.title).toContain('Always: for other');
-    // Where an agent works now, each call still gets its own card.
+    // Where an agent works now, the Always holds too. A merge there is busy.
     await call(c, tool, { worktree: 'w1' });
-    expect(cards[4]).toMatchObject({ once: true });
+    expect(cards).toHaveLength(4);
   });
 
   it('at local full, an Always does not cover every standalone chat', async () => {
@@ -199,7 +307,7 @@ describe('worktree, merge and phone look tools', () => {
   it('at remote full, merge and archive ask once, with no Always', async () => {
     const c = await connect('full', ['p1'], 'remote');
     answer = 'always';
-    for (const tool of ['merge_worktree', 'archive_worktree', 'merge_worktree']) await call(c, tool, { worktree: 'w1' });
+    for (const tool of ['merge_worktree', 'archive_worktree', 'merge_worktree']) await call(c, tool, { worktree: 'w3' });
     expect(cards.map((x) => x.once)).toEqual([true, true, true]);
   });
 
@@ -255,6 +363,38 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_task', { key: 'THEIR-1' })).toMatchObject({ error: 'project_denied' });
   });
 
+  it('start_task with localChanges names the workspace they come from and lists what came along; left out, it starts as before', async () => {
+    const c = await connect();
+    await call(c, 'start_task', { key: 'BOB-1' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined]);
+    vi.mocked(port.startTask).mockResolvedValueOnce({ chatId: 'w9', message: 'Work on BOB-1.', carried: { from: 'w2', count: 1, paths: ['a.txt'] } });
+    worktrees = { ...worktrees, w2: { id: 'w2', projectId: 'p1', name: 'w2', archived: false, kind: 'worktree' } };
+    expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 'w2' })).toMatchObject({ chatId: 'w9', carried: { from: 'w2', count: 1, paths: ['a.txt'] }, delivery: 'started' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), { from: 'w2' }, undefined]);
+    await call(c, 'start_task', { key: 'BOB-1', localChanges: true });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)![2]).toEqual({});
+    // `from` alone asks for nothing, and a workspace of another project is not found.
+    expect(await call(c, 'start_task', { key: 'BOB-1', from: 'w2' })).toMatchObject({ error: 'invalid_request' });
+    worktrees = { ...worktrees, t1: { id: 't1', projectId: 'p2', name: 't1', archived: false, kind: 'worktree' } };
+    expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 't1' })).toMatchObject({ error: 'not_found' });
+    // The task's own mode is picked per task.
+    await call(c, 'start_task', { key: 'BOB-1', then: 'branch', localChanges: true });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), {}, 'branch']);
+    // Straight to main merges with no merge step: a person is asked at full too, and a no starts nothing.
+    const started = vi.mocked(port.startTask).mock.calls.length;
+    cards = [];
+    answer = 'no';
+    expect(await call(c, 'start_task', { key: 'BOB-1', then: 'land' })).toMatchObject({ error: 'declined' });
+    expect(cards).toHaveLength(1);
+    expect(vi.mocked(port.startTask).mock.calls).toHaveLength(started);
+    answer = 'yes';
+    await call(c, 'start_task', { key: 'BOB-1', then: 'land' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)![3]).toBe('land');
+    // A refusal says why.
+    vi.mocked(port.startTask).mockRejectedValueOnce(new Error('Too large: 900 files have local changes there, and at most 500 come along.'));
+    expect(JSON.stringify(await call(c, 'start_task', { key: 'BOB-1', localChanges: true }))).toMatch(/Too large/);
+  });
+
   it('start_task checks a model before the worktree is made and sends it with the task\'s run', async () => {
     const c = await connect();
     const order: string[] = [];
@@ -275,6 +415,15 @@ describe('worktree, merge and phone look tools', () => {
     const c = await connect('trusted');
     expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship' })).toEqual({ plan: 'pl1' });
     expect(cards).toHaveLength(1);
+    expect(control.send).not.toHaveBeenCalled();
+  });
+
+  it('start_plan takes the New Plan sheet\'s picks, and with plan: true the planner cuts it as the agent\'s run', async () => {
+    const c = await connect('full');
+    const claude = { runtime: 'claude', label: 'Claude' };
+    expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', autonomy: 'gated', testsAt: 'end', planner: claude, plan: true })).toEqual({ plan: 'pl1', chatId: 'c7', runId: 'r2', delivery: 'started' });
+    expect(port.startPlan).toHaveBeenCalledWith('p1', 'Ship', { id: expect.any(String), name: 'GrokBot' }, expect.objectContaining({ autonomy: 'gated', testsAt: 'end', planner: claude }));
+    expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c7', message: 'Ship', by: expect.objectContaining({ name: 'GrokBot' }) }));
   });
 
   it('list_work shows only what it reaches', async () => {
@@ -387,5 +536,46 @@ describe('what starts for an agent runs nothing as you', () => {
     expect(actorName(plan.activity.at(-1)!.by, 'p-me')).toBe('GrokBot (agent)');
     t.plans.stop();
     t.work.stop();
+  });
+
+  it('a plan started for an agent keeps its picks, and never Full Autopilot', async () => {
+    const t = setup();
+    const picks = { autonomy: 'autopilot', testsAt: 'end', fullAuto: true } as unknown as Parameters<typeof t.plans.createForAgent>[3];
+    const plan = await t.plans.createForAgent('api', 'Ship it', AGENT, picks);
+    expect(plan).toMatchObject({ autonomy: 'autopilot', testsAt: 'end' });
+    expect(plan.fullAuto).toBeUndefined();
+    expect(t.asked).toEqual([]);
+    t.plans.stop();
+    t.work.stop();
+  });
+});
+
+describe('merge_worktree force, in the session adapter (B2-71)', () => {
+  const setup = (result: { ok: false; reason: 'dirty' | 'conflict'; files: string[] }) => {
+    const askClaudeToMerge = vi.fn(async () => undefined);
+    const session = { workspaces: { merge: async () => result, askClaudeToMerge, manager: { find: () => ({}) } } } as unknown as Session;
+    return { port: sessionWorkspace(session), askClaudeToMerge };
+  };
+
+  it('off: a dirty main folder or a conflict is only reported', async () => {
+    for (const reason of ['dirty', 'conflict'] as const) {
+      const t = setup({ ok: false, reason, files: ['a.ts'] });
+      expect(await t.port.merge('w1')).toEqual({ merged: false, reason, files: ['a.ts'] });
+      expect(t.askClaudeToMerge).not.toHaveBeenCalled();
+    }
+  });
+
+  it('on: a conflict and a dirty main folder both go to the agent, which keeps the uncommitted changes', async () => {
+    const conflict = setup({ ok: false, reason: 'conflict', files: ['a.ts'] });
+    expect(await conflict.port.merge('w1', false, true)).toMatchObject({ resolving: true });
+    expect(conflict.askClaudeToMerge).toHaveBeenCalledWith('w1', ['a.ts'], undefined);
+    const dirty = setup({ ok: false, reason: 'dirty', files: ['mine.ts'] });
+    expect(await dirty.port.merge('w1', false, true)).toMatchObject({ resolving: true });
+    expect(dirty.askClaudeToMerge).toHaveBeenCalledWith('w1', [], ['mine.ts']);
+  });
+
+  it('the agent is told which uncommitted files to keep', () => {
+    expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [], dirty: ['mine.ts'] })).toContain('mine.ts');
+    expect(mergeIntoMainPrompt({ branch: 'b', mainFolder: 'm', conflicts: [] })).not.toContain('stash');
   });
 });

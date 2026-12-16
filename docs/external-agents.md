@@ -172,9 +172,41 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 { "chatId": "<chat id>", "runId": "<run id>", "delivery": "started" }
 ```
 
+With `localChanges` it also has `carried` (below).
+
 - `chatId` is the task's new worktree chat. Give it as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
 - `runId` is the first run. `beluga_chat_wait` with it tells you how that run ends.
 - `delivery` is how the message went in: `started`, `queued`, `steered` or `restarted`. It says nothing about how the run ends.
+
+## When the work is done
+
+A task is done when its agent has stopped working, not when a chat looks quiet. Use these rules before you merge.
+
+**One status word.** `beluga_chat_list` and `list_work` give each chat a `status`:
+
+| `status` | Meaning |
+| --- | --- |
+| `running` | An agent works for the chat: a turn is queued or running, it waits on a card or a question, or a thread it started still works after its own turn ended. |
+| `idle` | No agent works there now. This does not say that the work was finished, or how a run ended. |
+| `archived` | The chat is archived. |
+
+**How a run ended.** Only `beluga_chat_wait` says it. Read `terminal`, not only `status`:
+
+| Result | Meaning |
+| --- | --- |
+| `terminal: true`, no `chatBusy` | The run ended and nothing works for the chat. `status` says how: `completed`, `failed`, `cancelled` or `interrupted`. Only `completed` means the agent finished with an answer. |
+| `terminal: true`, `chatBusy: true` | You gave a `runId`. That run ended, but the chat still has work going. Wait again with no `runId`. |
+| `terminal: false`, `timedOut: true` | The work goes on. `status` is `queued` or `running`. `timeoutMs: 0` gives this at once for a chat that works. |
+| `terminal: false`, `pendingApproval` or `hasPendingQuestion` | The run waits for a person, or for an answer. It has not ended. |
+| `status: idle` | The chat has no run at all. |
+
+With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` while a thread under the chat works.
+
+**A merge is refused while the agent works.** `merge_worktree` returns `{ "merged": false, "reason": "busy" }`. Beluga checks this when the merge runs, also after a card waited, so there is no gap between your check and the merge. `busy` is not an error: nothing is merged, no card is shown, and it does not count toward a suspension. Treat it as "still running", wait, and call again.
+
+**A forced merge.** `merge_worktree` with `force: true` merges without a second call. It merges while the agent works, and it commits the worktree's uncommitted changes first. Uncommitted changes in your main folder do not stop it: git keeps them. When the merge would overwrite one of them, the worktree's agent does the merge instead: it sets your changes aside, merges, and puts them back, still uncommitted (`reason: dirty` with `resolving: true`). A conflict goes to the worktree's agent, as with `handleConflicts`. A main folder on another branch still stops it. The card says the merge is forced. Without `force`, nothing of this changes.
+
+**Cards with an Always.** The cards of `merge_worktree` and `archive_worktree` have an Always for the project at every level for an agent on this computer. The Always of `merge_worktree` also covers a merge with `force` where an agent works now. Like every Always, it holds until Beluga quits. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too.
 
 ## See and stop
 
@@ -224,6 +256,24 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 
 `beluga_chat_launch`, `start_worktree` and `start_task` take an optional `model` and `effort` (low, medium, high, xhigh, max, or auto) for the agent they start. The model must be one that the chat's agent lists in `beluga_capabilities` (Claude also takes a full id, like `claude-opus-5-5`). Any other model is refused (`invalid_request`, with the models it has), and nothing is made. Left out, the chat gets your defaults, as a chat you start does. The pick stays on the chat, as the chat's model and effort menus would set it.
 
+`archive_worktree` keeps the conversation, the uncommitted work and a branch with work on it. A branch with nothing on it (no commit of its own, nothing uncommitted, no pull request) is removed, and `restore_worktree` makes it again where it started, with `-2` at the end when the name was taken (B2-58).
+
+`start_task` also takes `localChanges` (B2-57): with `true`, the task's folder starts with a workspace's local changes: everything not committed there, changed, new, deleted and moved files, staged or not. `from` names the workspace by its id from `list_work`; left out, it is the project's main folder. Left out, a task starts as before.
+
+- The changes arrive as local changes: no commit, and the workspace they come from is not touched. Secrets, `.beluga/` and ignored files stay behind.
+- The result lists them: `carried: { from, count, paths, skipped }` (`paths`: the first 200; `skipped`: secrets left behind).
+- The task's agent is told the list. It commits only the files its task needs. Beluga's own commits (end of turn, hand-off, Straight to main) leave the others out, so they never reach its branch, a pull request or the merge. A carried file the task changes goes in whole, and the Changes tab marks it.
+- At the merge, a carried file the task changed replaces your uncommitted copy in the main folder while that copy is still as it came: the task's version has your change in it. If you changed that copy again since, `merge_worktree` answers `dirty` with that file, and nothing is merged.
+- It is refused before the task is made, with the reason: no such workspace, an archived one, more than 500 files or 200 MB, a rebase or merge in progress there, or changes that do not apply where the task starts.
+- A task takes only the local changes of another task, never its commits.
+
+`start_task` also takes `then`, the choices of the new task form's **Then**. Left out, the task starts as the project is set.
+
+| `then` | Where the task's work goes |
+| --- | --- |
+| `branch` | A branch of its own. You merge it, or open a pull request, when you like. |
+| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (committed in your main folder, nothing pushed). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. |
+
 The agent stays a separate name. Its grant goes with each run, so you see the label "Sent by", the strip with Stop, the activity list and the first-use notice. A friend sees the label on each request, also on `ask_agent` and `run_on_peer`, as "kay (via GrokBot)", and the friend's own rules apply. **Stop** and **Revoke** end its runs and its queued messages, and your own runs and other agents' runs go on. Each step reads the level again, so a lower level counts at the next step. No friend limit applies: no turn limit, no time limit and no limit on cards.
 
 The phone follows its own setting, as your own runs do: Off refuses, Ask shows a card, Use and Full run. Below level Full each action also shows a card.
@@ -231,6 +281,18 @@ The phone follows its own setting, as your own runs do: Off refuses, Ask shows a
 What the app keeps for you also has a tool, with a card each time at every level and no Always: setting trust, invites, settings, turning a sentinel on, approving a plan, and the like. The card says in plain words what changes, for example "GrokBot wants to set kay to full trust". A no leaves everything as it was.
 
 These stay refused at every level: answering an approval, reading or changing a grant, and secret values. An agent at Full has what you have on this Mac. Give Full only to an agent that you trust as you trust yourself.
+
+## Plans
+
+An agent drives a plan the way the Mac app's buttons do (B2-68). `tests/external-planning.test.ts` checks that each planning method in the API has a tool, or a reason why not.
+
+1. `start_plan` starts a plan with the New Plan sheet's picks: `autonomy`, `testsAt`, `agent`, `planner` and `checker`. Without `plan: true`, you write the draft with `plan_write`. With `plan: true`, the goal goes to the plan's conversation as your message, and the planner cuts the plan. Follow that run with `beluga_chat_wait` on the `chatId` it returns.
+2. `plan_here` plans in a chat you are in (Advanced Planning). `chat_set_plan_mode` turns on Plan First. `chat_set_build_with` picks who builds what a chat plans.
+3. `plan_set_style` sets your planning style.
+4. `plans_verify` and `plans_approve` approve the draft. Each asks you with a card every time.
+5. The plan's conversation is its orchestrator: `beluga_chat_send` and `beluga_chat_read` reach it. `plan_start_task`, `plan_pass`, `plan_send_back`, `plan_recheck`, the `plan_set_*` tools and the pull request tools work as the plan page's buttons do.
+
+Full Autopilot (`plans.setFullAuto`, `session.setAutopilot`) stays refused: it answers approvals for you. Moving a plan to another computer and showing a conflict in Finder stay with you too.
 
 ## When a call waits for you
 

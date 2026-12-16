@@ -64,6 +64,7 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_bring_in_main', method: 'plans.bringInMain', params: ['plan'], scope: plan, description: 'Merge main into a plan\'s branch.' },
   { name: 'plan_retry_conflicts', method: 'plans.retryConflicts', params: ['plan'], scope: plan, description: 'Ask the plan\'s agent again to fix a conflict.' },
   { name: 'plan_resume_task', method: 'plans.resumeTask', params: ['plan', 'task'], scope: plan, description: 'Wake a started task whose agent stopped without finishing.' },
+  { name: 'plans_close', method: 'plans.close', params: ['plan'], scope: plan, takes: ofPlan, description: 'Close a plan: it is kept, read-only, and its chat can open a new one. An active plan is paused first; tasks at work finish their turn.' },
   { name: 'plan_remove', method: 'plans.remove', params: ['plan'], scope: plan, takes: ofPlan, description: 'Delete a plan. A person is asked each time.' },
   { name: 'plan_set_style', method: 'plans.setStyle', params: ['style'], scope: none, description: 'Set how you like plans cut.' },
   // ---- sentinels

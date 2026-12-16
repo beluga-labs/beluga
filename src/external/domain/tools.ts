@@ -124,6 +124,7 @@ export const PEER_TOOLS = [
 /** What the UI does in a chat or a worktree, on git, pull requests, CI and issues (adapters/tools/work.ts). */
 export const WORK_TOOLS = [
   'chat_set_plan_mode',
+  'chat_set_build_with',
   'chat_clear',
   'chat_compact',
   'chat_btw',
@@ -304,6 +305,7 @@ export const MORE_STATE_TOOLS = [
   'plan_bring_in_main',
   'plan_retry_conflicts',
   'plan_resume_task',
+  'plans_close',
   'plan_remove',
   'plan_set_style',
   'sentinel_duplicate',
@@ -626,6 +628,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   answer_question: 'reach_people',
   set_project_setup: 'writes_code',
   chat_set_plan_mode: 'state_write',
+  chat_set_build_with: 'state_write',
   chat_clear: 'destructive',
   chat_compact: 'launch_or_send',
   chat_btw: 'launch_or_send',
@@ -803,6 +806,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   plan_bring_in_main: 'state_write',
   plan_retry_conflicts: 'launch_or_send',
   plan_resume_task: 'launch_or_send',
+  plans_close: 'state_write',
   plan_remove: 'destructive',
   plan_set_style: 'state_write',
   sentinel_duplicate: 'state_write',
