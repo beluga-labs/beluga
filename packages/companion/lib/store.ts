@@ -37,7 +37,7 @@ export interface LinkState {
   /** idle: not paired; dialing; open; asleep: tried, the Mac doesn't answer; closed: in the background. */
   readonly phase: 'idle' | LinkPhase | 'asleep';
   readonly detail?: string;
-  readonly mac?: { name: string; version: string };
+  readonly mac?: { name: string; version: string; kind?: string };
   readonly me?: { name: string; peerId: string };
   /** The two sides can't talk: whose update would fix it. */
   readonly outdated?: 'mac' | 'app';

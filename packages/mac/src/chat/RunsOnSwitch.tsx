@@ -5,7 +5,8 @@ import { cx } from '../components/ui.js';
 import m from '../components/SpecMenu.module.css';
 import { useBeluga, useMachine } from '../lib/beluga.js';
 import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
-import { MachineMark } from '../machines/MachineMark.js';
+import { MachineMark, placeMark } from '../machines/MachineMark.js';
+import { HereMark } from '../machines/HereMark.js';
 import { ASLEEP_LINE } from '../machines/runs-on-model.js';
 import { SWITCH_HERE, type SwitchControl } from '../machines/switch-on-send.js';
 import { useMachines } from '../machines/use-machines.js';
@@ -64,8 +65,7 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
     rows.map((row, i) => ({
       label: row.label,
       hint: row.line,
-      mark: row.machine ? <MachineMark machine={row.machine} size={13} /> : undefined,
-      ...(row.machine ? {} : { icon: 'laptop' as const }),
+      mark: placeMark(row.machine),
       ...(checked(row.value) ? { checked: true } : {}),
       ...(i === 0 ? { header: 'Runs on' } : {}),
       ...(row.disabled ? { disabled: true } : {}),
@@ -73,7 +73,7 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
     }));
   const target = c.target;
   const shown = target ? target.machine : here;
-  const mark = shown ? <MachineMark machine={shown} size={12} /> : <Icon name="laptop" size={12} />;
+  const mark = shown ? <MachineMark machine={shown} size={12} /> : <HereMark size={12} />;
   return (
     <span className={r.switch}>
       <Dropdown.Root modal={false}>
@@ -93,7 +93,7 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
             {rows.map((row) => (
               <Dropdown.Item key={row.value || 'now'} className={m.item} disabled={row.disabled} onSelect={() => c.pick(row.value)} data-checked={checked(row.value) || undefined} aria-label={`${row.label}: ${row.line}`}>
                 <span className={m.line}>
-                  <span className={r.mark}>{row.machine ? <MachineMark machine={row.machine} size={13} /> : <Icon name="laptop" size={13} />}</span>
+                  <span className={r.mark}>{row.machine ? <MachineMark machine={row.machine} size={13} /> : <HereMark size={13} />}</span>
                   <span className={m.label}>{row.label}</span>
                   {checked(row.value) ? <Icon name="check" size={12} /> : null}
                 </span>

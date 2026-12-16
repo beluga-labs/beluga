@@ -319,6 +319,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.download.preview` | ✓ (no surface of its own) a picture a chat on another computer shows, drawn from a small preview made there and kept here; the whole file does not move for it (BLG-1424) |
 | `machines.download.thumb` | – asked by your app over a computer's link (BLG-1424): a small preview of a picture there, or "same" with no bytes |
 | `machines.editor` | ✓ (no surface of its own) which editor Open in Editor uses for a computer's folder over Remote-SSH: VS Code or Cursor (BLG-794) |
+| `machines.here` | ✓ (no surface of its own) this computer's own kind, so Runs on, its menu and the sidebar draw This Mac as a laptop or a desktop (BLG-1441) |
 | `machines.env.here` | – asked by your app over a computer's link when a worktree is made there (BLG-800): the project and the env file names its folder has |
 | `machines.env.receive` | – your app sends the env files you said to send over the computer's link; written 0600 there |
 | `machines.env.decide` | ✓ a worktree made on a computer, in its conversation and on the project's page: the env file names, Send Once, Don't Send, ••• › Always for This Project |

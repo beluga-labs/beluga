@@ -11,6 +11,7 @@ import { serviceEnv } from '../cli/service.js';
 import { copyViewOf, hardwareMarkHere, keepHere } from '../machines/copy-check.js';
 import { makeItMine, startFresh } from '../machines/copy-choice.js';
 import { platformHere } from '../machines/machines.js';
+import { kindHere } from '../machines/kind.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
 import { readyingOf } from '../machines/ready.js';
@@ -110,6 +111,10 @@ export const MACHINE_HANDLERS = {
   // Run New Work On as this device reads it: here on a computer, or when it names this device or one it doesn't know (BLG-836).
   // Judged for your own agent (BLG-1325): a computer with only Codex signed in is ready when Codex is yours.
   'machines.placement': (s) => placeNewWork(runOnHere(s.store.getState().prefs.runOn, needMachines(s).runOnDevice()), needMachines(s).list(), { name: needMachines(s).hereName(), loadPerCore: hereLoad() }, { runtime: chosenAgent(s.store.getState().prefs).runtime }),
+  'machines.here': async () => {
+    const k = await kindHere();
+    return { platform: platformHere(), kind: k.kind, ...(k.distro ? { distro: k.distro } : {}) };
+  },
   'machines.list': (s) => needMachines(s).list(),
   'machines.reach': async (s, id) => {
     const machines = needMachines(s);

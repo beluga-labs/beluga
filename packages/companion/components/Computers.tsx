@@ -25,6 +25,13 @@ import { Button, Card, FoldHead, IconBadge, Press, Row, T } from './ui';
 /** Its mark, as the Mac draws it: the icon kept on it, else its distribution's or its kind's (the AWS logo, a Mac mini, Ubuntu's). */
 export const computerIcon = (c: Pick<PhoneComputer, 'icon' | 'kind' | 'distro' | 'platform'>): IconLike => computerMarkIcon(c);
 
+/** Your paired computer's own mark (BLG-1441): a MacBook's laptop, an iMac or Mac mini's own, a PC; a laptop until its kind is known. */
+export function hereIcon(): IconLike {
+  const { mac, platform } = store.getState();
+  if (mac?.kind) return computerMarkIcon({ kind: mac.kind, platform: platform ?? 'macos' });
+  return platform && platform !== 'macos' ? computerMarkIcon({ platform }) : Laptop;
+}
+
 /** The phone reaches it now (or is getting there). */
 export const reachable = (s: ComputerLinkState): boolean => s.phase === 'open' || s.phase === 'dialing';
 
@@ -128,7 +135,7 @@ function SetUpLine({ s }: { readonly s: ComputerLinkState }) {
 /** Runs on's rows (New Task): This Mac, then each computer with its line; one that can't take work says why instead of being picked. */
 export function runsOnOptions(computers: readonly ComputerLinkState[], pick: (on: string | undefined) => void): Option[] {
   return [
-    { Icon: Laptop, label: store.words().This, sub: store.getState().phase === 'open' ? `${store.words().Your}, where you paired this phone` : `${store.words().Your} is away: it starts when it wakes`, onPress: () => pick(undefined) },
+    { Icon: hereIcon(), label: store.words().This, sub: store.getState().phase === 'open' ? `${store.words().Your}, where you paired this phone` : `${store.words().Your} is away: it starts when it wakes`, onPress: () => pick(undefined) },
     ...computers.map((s) => ({
       Icon: computerIcon(s.computer),
       label: s.computer.name,
@@ -139,15 +146,12 @@ export function runsOnOptions(computers: readonly ComputerLinkState[], pick: (on
   ];
 }
 
-/** The one row: "Runs on [icon] This Mac ›". */
+/** The one row: "[icon] This Mac ›", the device alone ("Runs on" is its sheet's title and what a screen reader says, BLG-1441). */
 export function RunsOnRow({ on, onPress }: { readonly on: ComputerLinkState | undefined; readonly onPress: () => void }) {
   const w = useComputerWords();
-  const Icon = on ? computerIcon(on.computer) : Laptop;
+  const Icon = on ? computerIcon(on.computer) : hereIcon();
   return (
     <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={`Runs on ${on?.computer.name ?? w.This}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 10, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: color.sunken }}>
-      <T v="caption" c={color.text2} style={{ fontWeight: '600' }}>
-        Runs on
-      </T>
       <Icon color={color.text} size={15} strokeWidth={1.9} />
       <T v="callout" c={color.text} numberOfLines={1} style={{ flex: 1, fontWeight: '600' }}>
         {on?.computer.name ?? w.This}
