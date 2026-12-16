@@ -121,7 +121,9 @@ const REACH_GAP_MS = 3_000;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** Words for a computer that still doesn't answer: what it may be, and what to do. */
-const noAnswer = (name: string): string => `${name} didn’t answer. It may be asleep, turned off or offline: wake it (or check its network), then Try Again.`;
+/** A computer that didn't answer, with how to let Beluga wake it next time on its own system (BLG-1426). */
+export const noAnswer = (name: string, platform?: MachineView['platform']): string =>
+  `${name} didn’t answer. It may be asleep, turned off or offline: wake it (or check its network), then Try Again.${platform === 'windows' ? ' To let Beluga wake it, allow its network adapter to wake the PC (Device Manager › Power Management).' : platform === 'macos' ? ' To let Beluga wake it, turn on Wake for network access on it.' : ''}`;
 
 /**
  * The computer's client, dialled again while it fails (a pane link that couldn't open tries anew:
@@ -133,7 +135,7 @@ export async function clientOf(machine: MachineView, d: Pick<StartDeps, 'home' |
     ensureMachine(machine.id, d.home, d.windowUi);
     const c = machineClientOf(machine.id);
     if (c) return c;
-    if (Date.now() > until) throw new Error(noAnswer(machine.name));
+    if (Date.now() > until) throw new Error(noAnswer(machine.name, machine.platform));
     await sleep(150);
   }
 }
@@ -154,7 +156,7 @@ async function reachNow(home: SocketClient, machine: MachineView, runtime: strin
     }
     if (i < REACH_TRIES - 1) await sleep(REACH_GAP_MS);
   }
-  throw new Error(noAnswer(machine.name));
+  throw new Error(noAnswer(machine.name, machine.platform));
 }
 
 /** The project's id on that computer: there already, or made ready there (each step shown). */
@@ -242,7 +244,11 @@ export interface StartHow {
 
 /** Messages you added while it got there, sent to its chat in order (one that fails says so). */
 async function sendQueued(client: SocketClient, home: SocketClient, page: View, queued: readonly string[]): Promise<void> {
-  if (page.kind !== 'workspace') return;
+  if (page.kind !== 'workspace') {
+    // It made something without a chat (a plan): say what didn't go, never drop it quietly (BLG-1426).
+    if (queued.length) toast(home, `${queued.length === 1 ? 'A waiting message wasn’t' : `${queued.length} waiting messages weren’t`} sent: it has no chat to take them`, 'warn');
+    return;
+  }
   for (const text of queued) {
     try {
       await client.call('session.submit', text, { channel: `ws:${page.id}` });

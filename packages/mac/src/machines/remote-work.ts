@@ -3,6 +3,7 @@ import type { DomainState } from '../../../../src/core/store.js';
 import { type HolderSource, rowHolders } from '../../../../src/core/threads/holder.js';
 import { filedUnder, planTitle } from '../../../../src/core/plans/model.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
+import { seenAgo } from './model.js';
 
 /**
  * Every computer's work in this app's lists (BLG-785), as plain data: what each computer has
@@ -61,16 +62,28 @@ const tag = <T,>(src: RemoteSource, item: T): Tagged<T> => ({ machine: src.machi
 
 /** A computer's worktrees and chats in the project named `name` (its main folder's own conversation is the project's). */
 export function remoteWorkIn(name: string, sources: readonly RemoteSource[]): Array<Tagged<RemoteWorkspace & { readonly projectId: string }>> {
+  return remoteWorkWhere((p) => p.id !== CHATS && p.name === name, sources);
+}
+
+/** The id of a computer's chats outside a project (src/workspaces/manager.ts CHATS_PROJECT). */
+const CHATS = 'chats';
+
+/** A computer's chats outside a project, for this Mac's Chats (BLG-1426): a chat there is a chat here too. */
+export function remoteChats(sources: readonly RemoteSource[]): Array<Tagged<RemoteWorkspace & { readonly projectId: string }>> {
+  return remoteWorkWhere((p) => p.id === CHATS, sources);
+}
+
+function remoteWorkWhere(pick: (p: RemoteSnapshot['projects'][number]) => boolean, sources: readonly RemoteSource[]): Array<Tagged<RemoteWorkspace & { readonly projectId: string }>> {
   return sources.flatMap((src) =>
     (src.snapshot?.projects ?? [])
-      .filter((p) => p.name === name)
+      .filter(pick)
       .flatMap((p) => p.workspaces.filter((w) => w.kind !== 'main').map((w) => tag(src, { ...w, projectId: p.id }))),
   );
 }
 
 /** A computer's projects this Mac doesn't have (by name), with their worktrees and chats. */
 export function remoteOnlyProjects(localNames: ReadonlySet<string>, sources: readonly RemoteSource[]): Array<Tagged<RemoteSnapshot['projects'][number]>> {
-  return sources.flatMap((src) => (src.snapshot?.projects ?? []).filter((p) => !localNames.has(p.name)).map((p) => tag(src, p)));
+  return sources.flatMap((src) => (src.snapshot?.projects ?? []).filter((p) => p.id !== CHATS && !localNames.has(p.name)).map((p) => tag(src, p)));
 }
 
 /** The project's name on its computer (for a plan's or a task's row). */
@@ -85,13 +98,8 @@ export const remoteDashboards = (sources: readonly RemoteSource[]) => sources.fl
 export function whereLine(t: Pick<Tagged<unknown>, 'machine' | 'offline' | 'at'>, now = Date.now()): string {
   if (!t.offline) return t.machine.name;
   const seen = t.machine.lastSeen ?? t.at;
-  return seen ? `${t.machine.name} · offline, seen ${ago(now - seen)} ago` : `${t.machine.name} · offline`;
+  return seen ? `${t.machine.name} · offline, seen ${seenAgo(now - seen)}` : `${t.machine.name} · offline`;
 }
-
-const ago = (ms: number): string => {
-  const min = Math.round(ms / 60_000);
-  return min < 1 ? 'just now' : min < 60 ? `${min} min` : min < 60 * 24 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`;
-};
 
 /** A computer's short name for a tag: its first word or two, at most 14 characters. */
 export function shortName(name: string): string {

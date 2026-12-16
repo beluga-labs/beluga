@@ -106,6 +106,10 @@ drives the others, and the others drive it.
   for 10 minutes.
 - **Each drives the other.** Your other Mac is in **Your Computers** on this one, and this one is in
   its list. **Runs on** in either app can start a worktree, a run or a chat on the other.
+- **Added as a computer, but it has the app.** A Mac or PC added before Beluga saw its app (an older
+  Beluga there) joined as a computer you only drive. Each time your app asks it what it has free, it
+  says it has the app. Your app then makes it one of your devices, with no step from you (BLG-1409):
+  from then on each lists and drives the other.
 - **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other
   devices can't start work there. Their **Runs on** says why.
 - **You on the network moves by itself.** One of your Macs runs your friends network at a time.
@@ -144,6 +148,28 @@ When your MacBook starts a worktree on your Mac mini, the work belongs to the Ma
   where nobody sees it.
 
 Your phone shows who asked for the work, and offers **Take Over Here** too.
+
+## Your agent on your other devices
+
+Your agent finds your other devices in `who_can`, by the name the app shows, marked `yours`.
+`run_on` runs one command there and `get_file` copies one file here, as you: nobody is asked.
+They go over the same link your app drives the device with (`machines.exec` and
+`machines.download.piece`), and the result comes back as a friend's does.
+
+- An offline device says so, with when it was last seen.
+- A device with **Let My Other Devices Run Work Here** off says to turn it on.
+- A device on an older Beluga says to update it.
+- Secrets stay off-limits, as for every command and file. A quiet line on the device says what ran.
+
+`ask_person` hands a whole job to the agent on your device (BLG-1420). The device starts a chat of
+its own for it (`machines.ask`), in the project you name or as a plain chat, so you can follow or stop
+it there. Your agent waits with short calls (`machines.ask.wait`), each over a fresh link, and the
+chat's final answer comes back into the conversation that asked, as a friend's answer does.
+
+- A device that is offline when you ask says so. One that goes offline while it works is tried again
+  for 15 minutes, then the task ends in words; the chat there keeps what it did.
+- Cancel stops the chat's run there too (`machines.ask.stop`).
+- The job reads there as a message from an agent in another chat, not from you: it approves nothing.
 
 ## When you quit Beluga
 
@@ -217,6 +243,23 @@ project starts at once.
 
 ## .env files
 
+### Your devices with the app
+
+Your Macs and PCs with the app keep the same .env files and the same variables, with no ask. Each
+project's .env files (in its main folder, for a project both devices have: the same origin, or the
+same name when it has none) go both ways on the sync your devices already run, every 30 seconds and
+on a change. The newest change wins, and a file removed on one device is removed on the others. When
+a sync replaces or removes a file, the old copy stays in `~/.beluga/env-replaced` on that device,
+readable only by you; it is never sent. New worktrees copy the files from the main folder as always.
+Your variables from **Settings › Environment** go the same way.
+
+**Settings › Your Computers › Keep the Same .env Files and Variables** says so, and turning it off
+on one device turns it off on all of them. Values are never logged, never in a message, and never on
+the phone. Keys, certificates, anything in `.ssh` or `.aws`, links, and Beluga's own files are never
+sent, and the receiving device checks this again.
+
+### Headless computers
+
 A worktree made on a computer needs the project's .env files, which are on this Mac. When the
 computer's copy of the project lacks ones this Mac has, the new worktree (in its conversation and on
 the project's page) asks with **their names only**:
@@ -237,8 +280,8 @@ with its progress in the box. An env file dropped there asks the same way (**Sen
 
 ### Your own variables
 
-The variables you set in **Settings › Environment** are yours, not a project's, so they stay on
-this Mac until you say otherwise: a computer's **••• › Keep My Secrets in Sync With …** asks once,
+The variables you set in **Settings › Environment** are yours, not a project's. They go to a headless
+computer only when you say so: a computer's **••• › Keep My Secrets in Sync With …** asks once,
 then sends them over your end-to-end link and keeps them in step both ways. **Stop Syncing My
 Secrets** stops it; the ones already there stay.
 
@@ -259,19 +302,29 @@ A computer's files open in Files and the reader as this Mac's do. What you read 
 file under the pointer is fetched ahead, so it opens at once, and the next part is there before you
 scroll to it. Searching and diffs run on the computer, and only their results come back.
 
-- **Download** brings a file there to `~/Downloads/Beluga` and shows it in Finder.
+- A file there is copied to this Mac when you use it: **Show in Finder**, **Open** and **Copy Path**
+  act on that copy, so the path you copy is a file here. Opening a picture big copies it too.
+  Nothing is copied before you use it.
+- A picture a chat there shows comes as a small preview the computer makes (720 px on its longest
+  side, a JPEG of a few tens of KB). The preview is kept here, so scrolling back fetches nothing, and
+  a picture that did not change is never sent again. Offline, the kept preview and copies still
+  show; with nothing kept, Beluga says so.
 - **Open in Editor** opens the computer's folder in VS Code or Cursor over Remote-SSH, for a
   computer you added over SSH.
 - Pictures you paste or drop go as they do here.
 
 What you looked at is kept on this Mac (capped, the oldest going first), so it stays readable when
-the computer is offline. Secrets are never kept. Forgetting a computer clears what was kept of it.
+the computer is offline. The copies of files you used and the previews are kept the same way (up to 1 GB, the least
+used going first). Secrets are never kept or copied. Forgetting a computer clears what was kept of it.
 
 ## Moving work
 
-- **A worktree's ⋯ › Continue On ▸** moves it to another of your computers (or back to This Mac)
-  with its branch and its conversation. Changes not committed are asked about first (**Commit Them
-  and Continue**); if its agent is at work, it continues there once the turn ends. The project is
+- **A worktree's Runs on chip** (beside the model, in a worktree that has started) and its
+  **⋯ › Continue On ▸** move it to another of your computers (or back to This Mac) with its branch,
+  its changes not committed (they arrive not committed, as they were), its `.beluga/scratch` folder
+  and its conversation. On the chip, a pick moves nothing yet: it says **Continues on build-box with
+  your next message**, and its ✕ takes the pick back. Send moves it, and its agent there answers that
+  message. If its agent is at work, it continues there once the turn ends, and the chip says so. The project is
   got ready there if needed, the .env is asked about as for any new worktree, and the old one is
   archived once the new one is there (**Continued on …** in its details). Your next message there
   picks up the conversation.

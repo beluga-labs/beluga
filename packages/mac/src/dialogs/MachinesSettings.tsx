@@ -19,6 +19,8 @@ import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
 import { ICON_CHOICES, healthOf, kindLine, loadLine, runOnOptions } from '../machines/model.js';
+import { SetUpSteps, useSetUp } from '../machines/SetUp.js';
+import { itemsWords, notReadyOf } from '@beluga/machines/setup-model.js';
 import c from '../machines/machines.module.css';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import s from './settings.module.css';
@@ -40,15 +42,22 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
  * Your other Macs and PCs with the app (peers, BLG-1338) are listed as what they are, with the same
  * row as a computer less Update It (an app updates itself). On a device with peers, one switch says
  * whether they may run work here: this device's own, never synced, on unless you turn it off.
+ *
+ * Your devices with the app keep the same .env files and variables with no ask (BLG-1418): one line
+ * under Your Computers says so, and its switch (synced) turns it off on all of them. A headless
+ * computer keeps its asks.
  */
 export function MachinesSettings() {
   const { client } = useBeluga();
   const runOn = useApp((st) => st.prefs.runOn);
   const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);
+  const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
   const [you, setYou] = useState<AlwaysOnView | undefined>();
+  // Only the Beluga that holds your identity adds devices (BLG-1426): elsewhere, say where to go.
+  const [addsHere, setAddsHere] = useState(true);
   // One round at a time: a slow daemon's answers are waited for, not asked for again behind them.
   const refresh = useMemo(
     () =>
@@ -58,6 +67,7 @@ export function MachinesSettings() {
           client.call('machines.list').then((list) => setMachines(list as readonly MachineView[]), () => setMachines([])),
           client.call('machines.placement').then((p) => setPlacement(p as Placement), () => undefined),
           client.call('machines.settingsSync').then((v) => setSync(v as SettingsSyncView), () => undefined),
+          client.call('machines.pair.status').then((v) => setAddsHere((v as { owner?: { self?: boolean } }).owner?.self !== false), () => undefined),
         ]),
       ),
     [client],
@@ -72,7 +82,7 @@ export function MachinesSettings() {
     <>
       <Group title="Where new work runs">
         <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and sentinels you start from now on.'}>
-          <Select label="Run New Work On" value={runOn} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
+          <Select label="Run New Work On" value={runOn === 'best' || machines?.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
         </Row>
         {machines?.some((m) => m.peer) ? (
           <Row label="Let My Other Devices Run Work Here" detail={othersRunHere ? `Your other Macs and PCs can start worktrees, runs and chats on ${here}.` : `Your other devices can’t start work on ${here}; their Runs on says why.`}>
@@ -84,7 +94,12 @@ export function MachinesSettings() {
       <WhenYouQuit here={here} />
       {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
-        <AddComputer onAdded={refresh} />
+        <AddComputer onAdded={refresh} addsHere={addsHere} holder={you?.here ? undefined : you?.name} />
+        {machines?.some((m) => m.peer) ? (
+          <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
+            <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
+          </Row>
+        ) : null}
         {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} moving={Boolean(you?.busy)} onChange={refresh} />)}
       </Group>
       <EnvSentAlways />
@@ -116,9 +131,9 @@ function CopiedHere({ here }: { here: string }) {
   };
   return (
     <Group title="Copied from another computer">
-      <Row label={copy.from ? `Copied from ${copy.from}` : 'A copy'} detail={`${copyWords(copy.from)} Choose This Mac Is Me only when the computer it came from no longer runs Beluga as you.`}>
+      <Row label={copy.from ? `Copied from ${copy.from}` : 'A copy'} detail={`${copyWords(copy.from)} Choose ${here} Is Me only when the computer it came from no longer runs Beluga as you.`}>
         <Button size="small" onClick={keep}>
-          This Mac Is Me
+          {here} Is Me
         </Button>
       </Row>
       {said ? <div className={s.note}>{said}</div> : null}
@@ -261,10 +276,20 @@ function YouOnTheNetwork({ you, here, onChange, runsIt }: { you: AlwaysOnView | 
   );
 }
 
+/** Where to add a device from, on a device that doesn't hold your identity (BLG-1426). */
+const addFromWords = (holder?: string): string =>
+  `New devices join from ${holder ?? 'the Beluga you set up first'}: open Settings › Your Computers › Add a Computer… there. Once added, they work from here too.`;
+
 /** Add a Computer: the guided steps (machines/AddDevice.tsx, BLG-1404), opened from here. */
-function AddComputer({ onAdded }: { onAdded: () => void }) {
+function AddComputer({ onAdded, addsHere, holder }: { onAdded: () => void; addsHere: boolean; holder?: string }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<string | undefined>();
+  if (!addsHere)
+    return (
+      <div className={c.head}>
+        <div className={c.headText}>{addFromWords(holder)}</div>
+      </div>
+    );
   return (
     <>
       <div className={c.head}>
@@ -298,6 +323,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
   const [asked, setAsked] = useState<UpdateAnswer | undefined>();
   const [askSecrets, setAskSecrets] = useState(false);
   const [askAlwaysOn, setAskAlwaysOn] = useState(false);
+  const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
   const [runThere, setRunThere] = useState(true);
   const fail = (err: unknown): void => setSaid(err instanceof Error ? err.message : String(err));
   const look = (patch: { name?: string; icon?: MachineIcon }): void =>
@@ -353,11 +379,16 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
       onSelect: () => undefined,
     },
     ...(machine.alwaysOn ? [] : [{ label: 'Make Always On…', icon: 'power' as const, separate: true, disabled: moving, onSelect: () => setAskAlwaysOn(true) }]),
-    { label: machine.secrets ? 'Stop Syncing My Secrets' : 'Keep My Secrets in Sync…', icon: 'lock', ...(machine.alwaysOn ? { separate: true } : {}), onSelect: () => (machine.secrets ? secrets(false) : setAskSecrets(true)) },
+    // A device with the app keeps your variables by itself while the same .env files and variables are on (BLG-1418).
+    ...(machine.peer && sameEnv ? [] : [{ label: machine.secrets ? 'Stop Syncing My Secrets' : 'Keep My Secrets in Sync…', icon: 'lock' as const, ...(machine.alwaysOn ? { separate: true } : {}), onSelect: () => (machine.secrets ? secrets(false) : setAskSecrets(true)) }]),
     { label: `Forget ${machine.name}`, icon: 'trash', danger: true, separate: true, onSelect: forget },
   ];
   const health = healthOf(machine);
-  const fixes = health.filter((h) => !h.ok && h.fix);
+  // What Set Up does there (gh, Claude Code: BLG-1408) is one action, not commands to copy; the rest keeps its fix.
+  const setUp = useSetUp(client, machine.id, onChange);
+  const notReady = machine.status === 'online' && !machine.readOnly ? notReadyOf(machine.info) : [];
+  const fixes = health.filter((h) => !h.ok && h.fix && !notReady.some((n) => n.item === h.key));
+  const showSetUp = notReady.length > 0 && !(setUp.run && (setUp.run.state === 'running' || setUp.run.state === 'waiting'));
   const tone = machine.status === 'online' ? (machine.readOnly ? 'warn' : 'ok') : 'muted';
   return (
     <div className={c.computer} data-machine={machine.id}>
@@ -400,6 +431,12 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
           </div>
         ) : null}
         <Work machine={machine} />
+        {showSetUp ? (
+          <div className={c.fix} data-testid="setup-needed">
+            {itemsWords(notReady.map((n) => n.item))} {notReady.length > 1 ? 'aren’t' : 'isn’t'} ready on {machine.name}
+          </div>
+        ) : null}
+        {setUp.error ? <div className={c.fix}>{setUp.error}</div> : null}
         {fixes.map((h) => (
           <div key={h.key} className={c.fix}>
             {h.fix!.words}
@@ -415,6 +452,11 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
         ))}
       </div>
       <div className={c.side}>
+        {showSetUp ? (
+          <Button size="small" variant="primary" icon="wrench" onClick={setUp.start} disabled={setUp.starting}>
+            {setUp.starting ? 'Starting…' : 'Set Up'}
+          </Button>
+        ) : null}
         {machine.update === 'computer' && !machine.peer ? (
           <Button size="small" onClick={() => update('ask')}>
             Update It
@@ -424,6 +466,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
           <IconButton icon="more" label={`More for ${machine.name}`} />
         </ActionsDropdown>
       </div>
+      {setUp.run && setUp.run.state !== 'done' ? <SetUpSteps client={client} id={machine.id} run={setUp.run} onAgain={setUp.start} /> : null}
       {askAlwaysOn ? (
         <div className={c.said} data-testid="always-on-ask">
           Your identity, friends, their trust levels, your groups and your chats move to {machine.name} over your end-to-end link, and it becomes you on the network: friends see the same you, and it answers them while {thisComputer()} is closed. This is the only time your identity leaves {thisComputer()}.{' '}
