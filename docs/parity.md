@@ -311,7 +311,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ask.wait` | – asked by your agent on another device of yours over its link (BLG-1420): that chat's answer, once it's in |
 | `machines.ask.stop` | – asked by your agent on another device of yours over its link (BLG-1420): that chat stops, because its asker cancelled |
 | `machines.download.fetch` | – a file of a computer into ~/Downloads/Beluga (BLG-794); Show in Finder now shows its copy here instead (`machines.download.copy`, BLG-1417) |
-| `machines.download.copy` | ✓ (no surface of its own) a file of a chat on another computer, copied to this one when you click it, Copy Path or Open it, and pictures the chat posts on their own; offline with nothing kept says so (BLG-1417) |
+| `machines.download.copy` | ✓ (no surface of its own) a file of a chat on another computer, copied to this one when you open it big, Copy Path, Open or Show in Finder; nothing is copied ahead (BLG-1417, BLG-1424); offline with nothing kept says so |
+| `machines.download.preview` | ✓ (no surface of its own) a picture a chat on another computer shows, drawn from a small preview made there and kept here; the whole file does not move for it (BLG-1424) |
+| `machines.download.thumb` | – asked by your app over a computer's link (BLG-1424): a small preview of a picture there, or "same" with no bytes |
 | `machines.editor` | ✓ (no surface of its own) which editor Open in Editor uses for a computer's folder over Remote-SSH: VS Code or Cursor (BLG-794) |
 | `machines.env.here` | – asked by your app over a computer's link when a worktree is made there (BLG-800): the project and the env file names its folder has |
 | `machines.env.receive` | – your app sends the env files you said to send over the computer's link; written 0600 there |

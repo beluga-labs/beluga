@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { AppState } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
@@ -15,7 +15,6 @@ import { goToCode } from '../lib/go-to-code.js';
 import { revealLabel, thisComputer } from '../lib/os-words.js';
 import s from './chat.module.css';
 import { copyPathThere, copyPosted, useRevealFileLabel, useRevealLabel } from '../lib/remote-open.js';
-import { postedOnItsOwn } from './posted-files.js';
 
 /** The worktree a relative path is in: the one on screen. */
 const worktreeOf = (state: AppState): string | undefined => (state.view.kind === 'workspace' ? state.view.id : undefined);
@@ -98,11 +97,6 @@ export function PathLink({ pathRef: ref, children }: { pathRef: PathRef; childre
   const revealFile = useRevealFileLabel();
   const revealFolder = useRevealLabel();
   const machine = useMachine();
-  // A file a chat on a computer posted (in its scratch folder) is copied here on its own (BLG-1417).
-  useEffect(() => {
-    if (!machine || looksLikeFolder || !postedOnItsOwn(ref.path)) return;
-    void lookUp(client, ref).then((found) => found?.kind === 'file' && copyPosted(client, found.path), () => undefined);
-  }, [machine, client, ref.path, looksLikeFolder]);
   // A relative path is only looked for in the worktree on screen, so say so, not "on this Mac" (BLG-956).
   const missing = (): void =>
     client.store.dispatch({ type: 'toast', text: ref.relative ? `Can’t find ${ref.path} in this worktree` : `Can’t find ${ref.path} on ${thisComputer()}`, level: 'warn' });
