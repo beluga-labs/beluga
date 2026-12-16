@@ -112,6 +112,7 @@ export const PrefsPatch = z
     tunnel: z.enum(['auto', 'p2p', 'cloudflared', 'ngrok', 'none']),
     keepAwake: z.enum(KEEP_AWAKE),
     othersRunHere: bool,
+    sameEnvOnDevices: bool,
     runOn: z.string().regex(RUN_ON),
     lowPower: z.enum(LOW_POWER),
     selfApproval: z.enum(['never', 'ask']),

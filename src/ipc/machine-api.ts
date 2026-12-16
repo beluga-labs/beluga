@@ -68,6 +68,14 @@ export const MACHINE_API = {
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.
   'machines.ready.install': { args: z.tuple([z.string().uuid()]) },
+  // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code) and sign each in → the run, followed by the daemon.
+  'machines.setup.start': { args: z.tuple([deviceId]) },
+  // How Set Up on computer `id` is going: each step, and the link and code of a sign-in that waits on you (null: none).
+  'machines.setup.status': { args: z.tuple([deviceId]) },
+  // The code Claude's sign-in page showed you, for the sign-in waiting on computer `id`.
+  'machines.setup.paste': { args: z.tuple([deviceId, z.string().trim().min(1).max(2000)]) },
+  // Stop Set Up on computer `id`.
+  'machines.setup.stop': { args: z.tuple([deviceId]) },
   // .env files for a worktree on a computer (BLG-800). On the computer, asked by your app over its link:
   // the worktree's project and the env files its folder has → { project: { name, remote? }, files } (names only).
   'machines.env.here': { args: z.tuple([z.string().min(1).max(200)]) },
@@ -92,8 +100,19 @@ export const MACHINE_API = {
   'machines.upload.check': { args: z.tuple([z.array(z.string().min(1).max(4096)).min(1).max(64)]) },
   // Open in Finder and editors, for a computer (BLG-794). On the computer: the piece of a file (its whole path) at `off`, for your app to download → { b64, total, eof }; never a secret.
   'machines.download.piece': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(0)]) },
+  // On a device of yours: one command your agent on another device of yours asked for (BLG-1414, its run_on), run as you → { ok, exitCode, output, truncated, timedOut, cwd, ms, error }; never one touching secrets.
+  'machines.exec': { args: z.tuple([z.string().min(1).max(8000), z.object({ cwd: z.string().max(4096).optional(), timeoutSec: z.number().int().min(1).max(600).optional() }).strict().optional()]) },
+  // On a device of yours: a job your agent on another device of yours hands to an agent here (BLG-1420, its ask_person): a chat of its own here takes it → { message, chat, title }.
+  'machines.ask': { args: z.tuple([z.object({ id: z.string().min(1).max(64), ask: z.string().min(1).max(16_000), summary: z.string().max(140).optional(), project: z.string().min(1).max(80).optional(), from: z.object({ device: z.string().min(1).max(128), name: z.string().min(1).max(120), chat: z.string().min(1).max(400).optional(), title: z.string().max(200).optional(), agent: z.string().max(64).optional() }).strict() }).strict()]) },
+  // On a device of yours: that job's chat, until its answer is in or `waitSec` pass → { state, answer }.
+  'machines.ask.wait': { args: z.tuple([z.string().min(1).max(64), z.number().int().min(1).max(600)]) },
+  // On a device of yours: that job's chat stops (its asker cancelled it).
+  'machines.ask.stop': { args: z.tuple([z.string().min(1).max(64)]) },
   // In the app: download a file of computer `id` (its whole path there) into ~/Downloads/Beluga → where it's saved.
   'machines.download.fetch': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
+  // In the app: a local copy of a file of computer `id` (its whole path there), fetched when it's not kept or changed there (BLG-1417) → { path, offline? };
+  // `maxBytes`: not fetched when bigger (a picture a chat posted comes on its own only when small). Offline with nothing kept: fails saying so. Never a secret.
+  'machines.download.copy': { args: z.tuple([deviceId, z.string().min(1).max(4096), z.object({ maxBytes: z.number().int().min(1).optional() }).strict().optional()]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.
   'machines.editor': { args: z.tuple([]) },
   // On a computer: every worktree's listening ports (BLG-802), for your app to forward → [{ workspaceId, port, name }].

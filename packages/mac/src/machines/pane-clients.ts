@@ -151,6 +151,12 @@ export function machineOfClient(client: object): { readonly id: string; readonly
   return undefined;
 }
 
+/** The computer whose screen's api `api` is (BLG-1417: a picture its chat shows is copied to this Mac through `home`). */
+export function machineOfApi(api: object): { readonly id: string; readonly home: SocketClient } | undefined {
+  for (const [id, e] of entries) if (e.state.client?.api === api && e.home) return { id, home: e.home };
+  return undefined;
+}
+
 /** The pane's own UI state for computer `id` (its sheets read through to the window's). */
 export const machineUiOf = (id: string): UiStore | undefined => entries.get(id)?.state.ui;
 
