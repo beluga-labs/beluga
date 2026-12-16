@@ -37,8 +37,9 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
  * themselves (BLG-805): a conflict is said under Your Settings, and your secrets go to a computer
  * only after you said Keep My Secrets in Sync for it (•••).
  *
- * You on the Network (BLG-796): this Mac, or the computer you made your Always On (•••, after one
- * plain confirmation of what moves), and Make This Mac Always On to bring it back.
+ * You on the network moves by itself (BLG-1440): nothing to pick here. One quiet line says where you
+ * are when it isn't this device. A computer without the app is asked once, when it's added, whether
+ * it may be you while your Macs and PCs sleep; its ••• changes that later.
  *
  * Your other Macs and PCs with the app (peers, BLG-1338) are listed as what they are, with the same
  * row as a computer less Update It (an app updates itself). On a device with peers, one switch says
@@ -93,15 +94,15 @@ export function MachinesSettings() {
       </Group>
       <CopiedHere here={here} />
       <WhenYouQuit here={here} />
-      {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
         <AddComputer onAdded={refresh} addsHere={adds.here} why={adds.why} />
+        <WhereYouAre you={you} />
         {machines?.some((m) => m.peer) ? (
           <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
             <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
           </Row>
         ) : null}
-        {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} moving={Boolean(you?.busy)} onChange={refresh} />)}
+        {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} onChange={refresh} />)}
       </Group>
       <EnvSentAlways />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
@@ -220,60 +221,14 @@ function YourSettings({ sync, onClear }: { sync: SettingsSyncView | undefined; o
   );
 }
 
-/** Where you are on the network (BLG-796): this Mac, or your Always On, with Make This Mac Always On to bring it back. */
-function YouOnTheNetwork({ you, here, onChange, runsIt }: { you: AlwaysOnView | undefined; here: string; onChange: () => void; runsIt?: MachineView }) {
-  const { client } = useBeluga();
-  const [asking, setAsking] = useState(false);
-  const [said, setSaid] = useState<string | undefined>();
-  if (!you) return null;
-  const back = (): void => {
-    setAsking(false);
-    setSaid(`Moving you back to ${here}…`);
-    void client.call('machines.alwaysOn', 'here').then(
-      () => {
-        setSaid(`${here} is you on the network again.`);
-        onChange();
-      },
-      (err: unknown) => setSaid(err instanceof Error ? err.message : String(err)),
-    );
-  };
-  const detail = you.busy
-    ? you.busy
-    : you.standIn
-      ? `${you.standIn.name}, your Always On, hasn’t answered for a while, so ${here} stands in for it: friends reach you here. It goes back to ${you.standIn.name} by itself, with what came meanwhile, as soon as it answers.`
-      : you.here
-      ? `${here} is you to your friends: their messages and requests come here. Make a computer that never sleeps your Always On (its •••), and you stay reachable while ${here} is closed.`
-      : runsIt?.peer
-      ? `${you.name} runs your friends network now: friends reach you there, and ${here} shows everything through your link. If ${you.name} goes away, another of your devices takes over.`
-      : `${you.name} is your Always On: it receives your friends’ messages and requests, runs them, and ${here} shows everything through your link.${you.pending ? ` Finishing the move as soon as ${you.name} answers.` : ''}`;
+/** Where you are on the network (BLG-1440): one quiet line, only while it isn't this device. It moves by itself. */
+function WhereYouAre({ you }: { you: AlwaysOnView | undefined }) {
+  if (!you || (you.here && !you.busy)) return null;
+  const line = you.busy ?? `You’re on the network from ${you.name ?? 'another device of yours'} now: friends reach you there, and ${thisComputer()} shows everything through your link.`;
   return (
-    <Group title="You on the network">
-      <Row label={you.here ? here : (you.name ?? 'Your Always On')} detail={detail}>
-        {you.here || you.busy ? (
-          <span className={c.kind} data-testid={you.standIn ? 'standing-in' : undefined}>
-            {you.standIn ? 'Standing In' : you.here ? 'Always On' : ''}
-          </span>
-        ) : (
-          <Button size="small" onClick={() => setAsking(true)}>
-            Make {upFirst(thisComputer())} Always On…
-          </Button>
-        )}
-      </Row>
-      {asking ? (
-        <div className={c.add} data-testid="always-on-back">
-          <div className={c.kind}>Your identity, friends, trust levels, groups and chats come back from {you.name} to {here} over your end-to-end link. {you.name} stops being you on the network.</div>
-          <div className={c.addRow}>
-            <Button variant="quiet" onClick={() => setAsking(false)}>
-              Not Now
-            </Button>
-            <Button variant="primary" onClick={back}>
-              Move It Back
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {said ? <div className={s.note}>{said}</div> : null}
-    </Group>
+    <div className={s.note} data-testid="where-you-are">
+      {line}
+    </div>
   );
 }
 
@@ -288,6 +243,7 @@ const addsOf = (owner?: { self?: boolean; adds?: boolean; why?: string }): { her
 function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere: boolean; why?: string | undefined }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<string | undefined>();
+  const [standIn, setStandIn] = useState<MachineView | undefined>();
   if (!addsHere)
     return (
       <div className={c.head}>
@@ -307,15 +263,43 @@ function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere
       {said && !open ? <div className={s.note}>{said}</div> : null}
       {open ? (
         <AddDevice
-          onAdded={(name) => {
+          onAdded={(name, added) => {
             setSaid(`Added ${name}.`);
             setOpen(false);
+            // A computer without the app is asked once whether it may be you while your Macs and PCs sleep (BLG-1440).
+            if (added?.id && !added.peer) setStandIn(added);
             onAdded();
           }}
           onClose={() => setOpen(false)}
         />
       ) : null}
+      {standIn ? <AskStandIn machine={standIn} onDone={() => (setStandIn(undefined), onAdded())} /> : null}
     </>
+  );
+}
+
+/** Asked once when a computer without the app is added (BLG-1440): may it be you while your Macs and PCs sleep? */
+function AskStandIn({ machine, onDone }: { machine: MachineView; onDone: () => void }) {
+  const { client } = useBeluga();
+  const [said, setSaid] = useState<string | undefined>();
+  const answer = (allow: boolean): void => {
+    if (!allow) return onDone();
+    void client.call('machines.standIn', machine.id, true).then(onDone, (err: unknown) => setSaid(err instanceof Error ? err.message : String(err)));
+  };
+  return (
+    <div className={c.add} data-testid="stand-in-ask">
+      <div className={c.headText}>Let {machine.name} be you on the network while your Macs and PCs sleep?</div>
+      <div className={c.kind}>Friends then reach you while they’re closed. A copy of your identity, friends and chats goes to {machine.name} over your end-to-end link. As soon as one of your devices is awake, it is you again by itself.</div>
+      {said ? <div className={s.note}>{said}</div> : null}
+      <div className={c.addRow}>
+        <Button variant="quiet" onClick={() => answer(false)}>
+          Not Now
+        </Button>
+        <Button variant="primary" onClick={() => answer(true)}>
+          Let It
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -323,15 +307,13 @@ function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere
 const FOLLOW_UPDATE_MS = 2_000;
 
 /** One computer: icon, name (rename in place), kind, status and load, health with fixes, and •••. */
-function Computer({ machine, moving, onChange }: { machine: MachineView; moving: boolean; onChange: () => void }) {
+function Computer({ machine, onChange }: { machine: MachineView; onChange: () => void }) {
   const { client } = useBeluga();
   const [naming, setNaming] = useState<string | undefined>();
   const [said, setSaid] = useState<string | undefined>();
   const [asked, setAsked] = useState<UpdateAnswer | undefined>();
   const [askSecrets, setAskSecrets] = useState(false);
-  const [askAlwaysOn, setAskAlwaysOn] = useState(false);
   const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
-  const [runThere, setRunThere] = useState(true);
   const fail = (err: unknown): void => setSaid(err instanceof Error ? err.message : String(err));
   const look = (patch: { name?: string; icon?: MachineIcon }): void =>
     void client.call('machines.look', machine.id, patch).then(() => {
@@ -372,16 +354,12 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
       setSaid(on ? `Your secrets now follow you to ${machine.name}.` : `Your secrets no longer go to ${machine.name}; the ones there stay.`);
       onChange();
     }, fail);
-  // Make Always On (BLG-796): asked once, here; Run New Work On follows when you leave it on.
-  const makeAlwaysOn = (): void => {
-    setAskAlwaysOn(false);
-    setSaid(`Moving you to ${machine.name}…`);
-    void client.call('machines.alwaysOn', machine.id).then(() => {
-      if (runThere) void client.api.session.setPrefs({ runOn: machine.id });
-      setSaid(`${machine.name} is your Always On: it’s you on the network now.`);
+  // Be you while your devices sleep (BLG-1440): asked when it was added, changed here.
+  const standIn = (allow: boolean): void =>
+    void client.call('machines.standIn', machine.id, allow).then(() => {
+      setSaid(allow ? `${machine.name} is you on the network while your Macs and PCs sleep.` : `${machine.name} is no longer you while your devices sleep; its copy of your identity goes.`);
       onChange();
     }, fail);
-  };
   const forget = (): void =>
     void client.call('machines.forget', machine.id).then(() => {
       setSaid(undefined);
@@ -402,9 +380,9 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
       ),
       onSelect: () => undefined,
     },
-    ...(machine.alwaysOn ? [] : [{ label: 'Make Always On…', icon: 'power' as const, separate: true, disabled: moving, onSelect: () => setAskAlwaysOn(true) }]),
+    ...(machine.peer ? [] : [{ label: 'Be Me While My Devices Sleep', icon: 'power' as const, separate: true, checked: machine.standsIn === true, onSelect: () => standIn(machine.standsIn !== true) }]),
     // A device with the app keeps your variables by itself while the same .env files and variables are on (BLG-1418).
-    ...(machine.peer && sameEnv ? [] : [{ label: machine.secrets ? 'Stop Syncing My Secrets' : 'Keep My Secrets in Sync…', icon: 'lock' as const, ...(machine.alwaysOn ? { separate: true } : {}), onSelect: () => (machine.secrets ? secrets(false) : setAskSecrets(true)) }]),
+    ...(machine.peer && sameEnv ? [] : [{ label: machine.secrets ? 'Stop Syncing My Secrets' : 'Keep My Secrets in Sync…', icon: 'lock' as const, ...(machine.peer ? { separate: true } : {}), onSelect: () => (machine.secrets ? secrets(false) : setAskSecrets(true)) }]),
     { label: `Forget ${machine.name}`, icon: 'trash', danger: true, separate: true, onSelect: forget },
   ];
   const health = healthOf(machine);
@@ -428,11 +406,6 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
           )}
           <span className={c.kind}>{kindLine(machine)}</span>
           {machine.closed ? <span className={c.kind}>Doesn’t run your other devices’ work</span> : null}
-          {machine.alwaysOn ? (
-            <span className={c.kind} data-testid="always-on-tag">
-              <Icon name="power" size={11} /> Always On
-            </span>
-          ) : null}
         </div>
         {machine.secrets ? (
           <div className={c.kind}>
@@ -491,18 +464,6 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
         </ActionsDropdown>
       </div>
       {setUp.run && setUp.run.state !== 'done' ? <SetUpSteps client={client} id={machine.id} run={setUp.run} onAgain={setUp.start} /> : null}
-      {askAlwaysOn ? (
-        <div className={c.said} data-testid="always-on-ask">
-          Your identity, friends, their trust levels, your groups and your chats move to {machine.name} over your end-to-end link, and it becomes you on the network: friends see the same you, and it answers them while {thisComputer()} is closed. This is the only time your identity leaves {thisComputer()}.{' '}
-          <Switch on={runThere} onChange={setRunThere} label={`Run new work on ${machine.name} too`} /> Run new work there too.{' '}
-          <Button size="small" variant="primary" onClick={makeAlwaysOn}>
-            Make It Always On
-          </Button>{' '}
-          <Button size="small" variant="quiet" onClick={() => setAskAlwaysOn(false)}>
-            Not Now
-          </Button>
-        </div>
-      ) : null}
       {askSecrets ? (
         <div className={c.said}>
           Your own variables (Settings › Environment) go to {machine.name} over your end-to-end link, and every change follows, both ways. Never into a log.{' '}

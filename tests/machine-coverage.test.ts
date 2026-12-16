@@ -82,8 +82,8 @@ describe('the table of what your app may do on a computer', () => {
         'machines.env.forget',
         // Who gets your secrets is said from your app's own Settings (BLG-805).
         'machines.secrets',
-        // Your identity moves only from your app's own Settings (BLG-796).
-        'machines.alwaysOn',
+        // Who may hold your identity is said only from your app's own Settings (BLG-1440).
+        'machines.standIn',
         // Take Over Here is the computer's own: the device that asked keeps it as it is (BLG-1340).
         'workspaces.takeOver',
         // An external agent is let in from the computer itself.

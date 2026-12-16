@@ -747,7 +747,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.copy.startFresh': 'phone',
   'machines.keepRunning': 'mac',
   'machines.keepRunning.set': 'mac',
-  'machines.alwaysOn': 'mac',
+  'machines.standIn': 'mac',
   'machines.alwaysOn.status': 'mac',
   'companion.older': 'phone',
   'companion.ask': 'phone',

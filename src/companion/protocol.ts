@@ -1640,8 +1640,10 @@ export const PhoneComputer = z.object({
   relays: z.array(RelayUrl).max(4),
   /** When your Mac last heard from it. */
   lastSeen: ts.optional(),
-  /** It's your Always On (BLG-796). */
+  /** It is you on the network now (BLG-796; a computer without the app, while your devices sleep: BLG-1440). */
   alwaysOn: z.boolean().optional(),
+  /** BLG-1440: it may be you on the network while your Macs and PCs sleep. */
+  standsIn: z.literal(true).optional(),
   /** 1.69 (BLG-1352): another Mac or PC of yours with the app (a peer): it drives your other devices and is driven by them. */
   peer: z.literal(true).optional(),
   /** As the Mac's Runs on menu says it (src/machines/words.ts): what it has free, and why it can't take new work now. */

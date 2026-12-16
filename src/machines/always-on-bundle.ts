@@ -49,11 +49,14 @@ const FileEntry = z.object({ path: RelPath, size: z.number().int().min(0), sha25
 
 export const AoHello = z.object({
   t: z.literal('always-on'),
-  op: z.enum(['take', 'give', 'commit', 'status', 'replica']),
+  /** `standby`: your app feeds a computer allowed to stand in (your identity and a replica); `forget`: it may no longer (BLG-1440). */
+  op: z.enum(['take', 'give', 'commit', 'status', 'replica', 'standby', 'forget']),
   stage: Stage.optional(),
   from: z.string().max(64).optional(),
   /** A stand-in handing back (BLG-799): chat logs are merged with what the taker has, and it stops its own network first. */
   merge: z.boolean().optional(),
+  /** `give` to an app of yours: this computer may stand in while your devices sleep, so it keeps a standby copy (BLG-1440). */
+  standby: z.boolean().optional(),
 });
 export const AoPart = z.object({ t: z.literal('ao-part'), path: RelPath, at: z.number().int().min(0), data: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8) });
 export const AoEnd = z.object({

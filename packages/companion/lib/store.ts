@@ -334,9 +334,16 @@ class Store {
 
   // ---- friends with your Mac closed (BLG-850): your Always On has them
 
-  /** Your Always On, when it's one of your computers. */
+  /**
+   * The computer that is you on the network, when it's one of your computers: the one your Mac
+   * named, else, with your Mac away, a computer allowed to be you while your Macs sleep whose link
+   * is open (BLG-1440: it took over after your Mac last said).
+   */
   private alwaysOnId(): string | undefined {
-    return this.computerLinks?.states().find((s) => s.computer.alwaysOn)?.computer.id;
+    const states = this.computerLinks?.states() ?? [];
+    const named = states.find((s) => s.computer.alwaysOn)?.computer.id;
+    if (named || this.state.phase === 'open') return named;
+    return states.find((s) => s.computer.standsIn && this.linkedTo(s.computer.id))?.computer.id;
   }
 
   /**
