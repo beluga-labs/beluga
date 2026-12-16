@@ -694,6 +694,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.ssh.hosts': 'mac',
   'machines.ssh.pair': 'mac',
   'machines.update': 'mac',
+  'machines.appUpdate.report': 'mac',
   'machines.leftBehind': 'mac',
   'machines.look': 'mac',
   'machines.placement': 'mac',

@@ -14,6 +14,7 @@ import type { Review } from '../workspaces/git.js';
 import type { Project, ProjectGroup } from '../workspaces/types.js';
 import type { EnvChange } from '../workspaces/env.js';
 import type { EnvSendAsk } from '../shared/env-send.js';
+import type { AppUpdateAsk } from '../machines/app-update.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -732,6 +733,8 @@ export interface DomainState extends CollabState, WorkState, NetworkSlice, Earni
   readonly envAsks: Readonly<Record<string, readonly EnvChange[]>>;
   /** Worktrees made on your computers whose project lacks .env files this Mac has: send them? Names only, never on the phone (BLG-800). */
   readonly envSends: readonly EnvSendAsk[];
+  /** Your other device asked this one's app to update (BLG-1433, machines/app-update.ts): the window runs its updater. */
+  readonly appUpdateAsk?: AppUpdateAsk;
   /** Your computers' dev servers open on this Mac at localhost (BLG-802). */
   readonly forwards: readonly PortForward[];
   /** Ports of this Mac shared with worktrees on your computers, and which worktrees are on which computer (BLG-804). */
@@ -849,6 +852,7 @@ export type Action =
   | { type: 'env_changes'; id: string; changes: readonly EnvChange[] }
   | { type: 'env_asks'; asks: Readonly<Record<string, readonly EnvChange[]>> }
   | { type: 'env_sends'; asks: readonly EnvSendAsk[] }
+  | { type: 'app_update_ask'; ask: AppUpdateAsk | undefined }
   | { type: 'forwards'; forwards: readonly PortForward[] }
   | { type: 'port_shares'; shares: readonly PortShare[]; onComputers: Readonly<Record<string, string>> }
   | { type: 'approval_add'; approval: Approval }
@@ -1380,6 +1384,10 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, envAsks: action.asks };
     case 'env_sends':
       return { ...state, envSends: action.asks };
+    case 'app_update_ask': {
+      const { appUpdateAsk: _gone, ...rest } = state;
+      return action.ask ? { ...rest, appUpdateAsk: action.ask } : rest;
+    }
     case 'forwards':
       return { ...state, forwards: action.forwards };
     case 'port_shares':

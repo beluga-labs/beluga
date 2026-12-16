@@ -754,6 +754,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.ssh.pair': { refused: COMPUTERS },
   'machines.unshare': { refused: COMPUTERS },
   'machines.update': { refused: COMPUTERS },
+  'machines.appUpdate.report': { refused: COMPUTERS },
   'machines.upload.check': { refused: COMPUTERS },
   'machines.upload.put': { refused: COMPUTERS },
   'machines.upload.send': { refused: COMPUTERS },

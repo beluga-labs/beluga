@@ -1,4 +1,5 @@
 import type { DomainState } from '../core/store.js';
+import type { AppUpdateProgress } from './app-update.js';
 import type { MachineInfo } from './info.js';
 import type { MachineView } from './machines.js';
 
@@ -37,6 +38,35 @@ export const DEMO_BUILD_BOX = 'de30a1c0ffee0002';
  */
 export interface OneYouScene {
   readonly offline: boolean;
+  /** Your Windows PC runs an older Beluga (BLG-1433), and when Update It was asked of it. */
+  readonly pcOlder?: boolean;
+  readonly pcUpdateAt?: number;
+}
+
+/** How the demo PC's update plays out after Update It (ms from the ask): look, download, install, restart. */
+const PC_UPDATE = { download: 1_500, install: 6_000, restart: 8_000, back: 10_000 } as const;
+
+/** The demo PC on an older Beluga, and its update as it goes (BLG-1433). */
+function pcUpdating(pc: MachineView, now: number, at: number | undefined): MachineView {
+  const t = at === undefined ? -1 : now - at;
+  if (t >= PC_UPDATE.back) return pc;
+  const info = pc.info!;
+  const appUpdate: AppUpdateProgress | undefined =
+    t < 0 ? undefined
+    : t < PC_UPDATE.download ? { phase: 'checking', at: now }
+    : t < PC_UPDATE.install ? { phase: 'downloading', version: '0.6.2', progress: Math.min(1, (t - PC_UPDATE.download) / (PC_UPDATE.install - PC_UPDATE.download)), at: now }
+    : { phase: 'installing', version: '0.6.2', at: at! + PC_UPDATE.install };
+  return {
+    ...pc,
+    version: '0.6.0',
+    skew: 'older',
+    readOnly: true,
+    // As versions.ts skewWords says it for a device whose app updates from here.
+    note: `${pc.name} runs an older Beluga (0.6.0): Update It to work there again.`,
+    update: 'computer',
+    ...(t >= PC_UPDATE.restart ? { status: 'offline' as const } : {}),
+    info: { ...info, version: '0.6.0', ipc: Math.max(0, (info.ipc ?? 1) - 1), updatesApp: true, ...(appUpdate ? { appUpdate } : {}) },
+  };
 }
 
 /** The demo's MacBook Air in the one-you scene: a peer of yours, which drives this Mac and is driven by it. */
@@ -173,5 +203,5 @@ export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.no
   ];
   if (!scene) return all;
   // The build-box went offline: what you send it waits here (machines/outbox.ts).
-  return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now), demoPc(now)];
+  return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now), scene.pcOlder ? pcUpdating(demoPc(now), now, scene.pcUpdateAt) : demoPc(now)];
 }

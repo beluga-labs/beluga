@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AppUpdateReport } from '../machines/app-update.js';
 import { MACHINE_ICONS } from '../shared/settings-schema.js';
 import { MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
 import { MAX_UPLOAD_BYTES, UPLOAD_PIECE } from '../shared/uploads.js';
@@ -48,6 +49,8 @@ export const MACHINE_API = {
   'machines.ssh.pair': { args: z.tuple([z.string().trim().min(1).max(255).regex(/^[^\s-]\S*$/)]) },
   // Update It on a computer (BLG-777): ask (says what runs there, updates only if nothing does), when-idle, or now → what it does.
   'machines.update': { args: z.tuple([deviceId, z.enum(['ask', 'when-idle', 'now'])]) },
+  // On a device with the app (BLG-1433): its window says how the update your other device asked for goes (phase, download, error).
+  'machines.appUpdate.report': { args: z.tuple([AppUpdateReport]) },
   // Before the app updates to app protocol `ipc`: the computers that update would leave unable to connect.
   'machines.leftBehind': { args: z.tuple([z.number().int().min(0).max(1000)]) },
   // Rename a computer or pick its icon: kept on the computer, so every device shows the same → the computer.
