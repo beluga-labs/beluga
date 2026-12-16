@@ -136,26 +136,39 @@ const TURN_H = 84;
  * this answer's outputs.
  */
 export function TurnOutputs({ items }: { readonly items: readonly OutputView[] }) {
+  // Pictures as a strip of thumbnails; the rest (logs, notes, scratch files) as one-line chips under it.
+  const pics = items.filter((o) => o.kind === 'image' || o.kind === 'video');
+  const files = items.filter((o) => o.kind !== 'image' && o.kind !== 'video');
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
-      {items.map((o) => (o.kind === 'image' || o.kind === 'video' ? <Thumb key={o.ref} o={o} group={items} w={110} h={TURN_H} /> : <FileCard key={o.ref} o={o} group={items} />))}
-    </ScrollView>
+    <View style={{ gap: 8 }}>
+      {pics.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -14 }} contentContainerStyle={{ paddingHorizontal: 14, gap: 8 }}>
+          {pics.map((o) => (
+            <Thumb key={o.ref} o={o} group={items} w={110} h={TURN_H} />
+          ))}
+        </ScrollView>
+      ) : null}
+      {files.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {files.map((o) => (
+            <FileCard key={o.ref} o={o} group={items} />
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-/** A text output in a turn's strip: its icon, name and size on one small card. */
+/** A text output under an answer: its icon and name on one small chip; a tap opens it. */
 function FileCard({ o, group }: { readonly o: OutputView; readonly group: readonly OutputView[] }) {
   const Icon = iconOf(o);
   const topic = useContext(OutputsTopic);
   return (
-    <Press onPress={() => openOutput(o, group, undefined, topic)} accessibilityLabel={o.name} style={{ width: 156, height: TURN_H, borderRadius: radius.m, padding: 10, justifyContent: 'space-between', backgroundColor: elevation.raised.surface, borderWidth: 1, borderColor: elevation.raised.border }}>
-      <IconBadge Icon={Icon} tone={o.kind === 'json' ? 'butter' : o.kind === 'markdown' ? 'lavender' : 'sky'} size={28} square />
-      <View>
-        <T v="caption" c={color.text} numberOfLines={1} ellipsizeMode="middle" style={{ fontWeight: '600' }}>
-          {o.name}
-        </T>
-        <T v="caption" style={{ fontSize: 11.5 }}>{sizeOf(o.size)}</T>
-      </View>
+    <Press onPress={() => openOutput(o, group, undefined, topic)} accessibilityLabel={`${o.name}${o.size !== undefined ? `, ${sizeOf(o.size)}` : ''}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, maxWidth: 230, paddingHorizontal: 10, borderRadius: 16, backgroundColor: elevation.raised.surface, borderWidth: 1, borderColor: elevation.raised.border }}>
+      <Icon color={color.text2} size={14} />
+      <T v="caption" c={color.text} numberOfLines={1} ellipsizeMode="middle" style={{ fontWeight: '600', flexShrink: 1 }}>
+        {o.name}
+      </T>
     </Press>
   );
 }

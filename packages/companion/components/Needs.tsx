@@ -91,7 +91,8 @@ export function answer(n: NeedsYou, tone: 'main' | 'danger' | 'plain'): void {
 const openDetail = (n: NeedsYou) => router.push(`/need/${encodeURIComponent(n.id)}`);
 
 /** The card's face (also used whole on the need/[id] sheet). */
-export function NeedFace({ item, full = false, onAnswered, more }: { readonly item: ShownNeed; readonly full?: boolean; /** After a choice was sent (the card can leave). */ readonly onAnswered?: () => void; readonly more?: boolean }) {
+export { openDetail };
+export function NeedFace({ item, full = false, onAnswered, more, bare = false }: { readonly item: ShownNeed; readonly full?: boolean; /** After a choice was sent (the card can leave). */ readonly onAnswered?: () => void; readonly more?: boolean; /** Without its kind row: the conversation's dock draws its own (components/ConvChrome.tsx). */ readonly bare?: boolean }) {
   const w = useComputerWords();
   const k = kindOf(item.kind);
   // Known kinds, and anything the Mac gave buttons or an answer template for, can be answered here.
@@ -111,6 +112,7 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
   };
   return (
     <View style={{ gap: 10 }}>
+      {bare ? null : (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <IconBadge Icon={k.Icon} tone={k.tone} size={34} />
         <View style={{ flex: 1 }}>
@@ -131,6 +133,7 @@ export function NeedFace({ item, full = false, onAnswered, more }: { readonly it
           </>
         ) : null}
       </View>
+      )}
       <GroupNav item={item} />
       <T v="heading" numberOfLines={full ? undefined : 3} style={{ fontSize: 18, lineHeight: 24 }}>
         {item.title}

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { ArrowUp, Clock, ImagePlus, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
+import { ArrowUp, ChevronDown, ChevronUp, Clock, ImagePlus, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
@@ -58,25 +58,30 @@ export type Photo = NonNullable<Awaited<ReturnType<typeof pickPhoto>>>;
 
 /** What waits for Claude here: your messages, and messages from your other chats with their source (1.46). Steer with one now, or take it out. */
 export function QueueTray({ queue, onSteer, onRemove }: { readonly queue: readonly { id: string; text: string; waiting?: string; origin?: { ref: string; title: string; agent: string } }[]; readonly onSteer: (id: string) => void; readonly onRemove: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
   if (!queue.length) return null;
   return (
     <Animated.View entering={FadeIn.duration(240)} exiting={FadeOut.duration(160)} layout={LinearTransition.duration(180)}>
-      <Card r={20} style={{ paddingVertical: 6, paddingHorizontal: 6, gap: 2 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 2 }}>
+      <Card r={20} style={{ paddingVertical: 4, paddingHorizontal: 6, gap: 2 }}>
+        {/* Folded: one line, what goes next; open: each one with Steer and ×. */}
+        <Press haptics={false} onPress={() => (haptic.tap(), setOpen((o) => !o))} accessibilityLabel={`Queued, ${queue.length}. ${open ? 'Fold' : 'Open'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6 }}>
           <Clock color={color.text3} size={13} />
-          <T v="caption" style={{ fontWeight: '600', flex: 1 }}>
+          <T v="caption" style={{ fontWeight: '600' }}>
             Queued · {queue.length}
           </T>
-          <T v="caption">{queue[0]?.waiting ? 'waiting for a free agent' : 'after what your agent is doing'}</T>
-        </View>
-        {queue[0]?.waiting ? (
+          <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
+            {open ? (queue[0]?.waiting ? 'waiting for a free agent' : 'after what your agent is doing') : chatMentionsAsTitles(queue[0]!.text)}
+          </T>
+          {open ? <ChevronDown color={color.text3} size={15} /> : <ChevronUp color={color.text3} size={15} />}
+        </Press>
+        {!open ? null : queue[0]?.waiting ? (
           <View style={{ marginHorizontal: 6, marginBottom: 2, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: tint.sky }}>
             <T v="caption" c={ink.sky}>
               {queue[0].waiting}
             </T>
           </View>
         ) : null}
-        {queue.map((q, i) => (
+        {!open ? null : queue.map((q, i) => (
           <Animated.View key={q.id} entering={FadeIn.duration(220)} exiting={FadeOut.duration(140)} layout={LinearTransition.duration(180)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingVertical: 2 }}>
             <View style={{ width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken }}>
               <T v="caption" style={{ fontSize: 11, fontWeight: '700' }}>
@@ -157,6 +162,7 @@ export function Composer({
   photos: canAttach,
   tags = [],
   refill,
+  disabledAction,
 }: {
   readonly placeholder: string;
   /** Send (and, while Claude works, queue) what you wrote, with the photos you attached. */
@@ -177,6 +183,8 @@ export function Composer({
   readonly tags?: readonly Tag[];
   /** Words back in the box (a steered message you took back), ahead of what you're writing; a new `key` each time. */
   readonly refill?: { readonly text: string; readonly key: number };
+  /** With `disabled`: the one action that lets you write again (Take Over), beside why. */
+  readonly disabledAction?: { readonly label: string; readonly onPress: () => void } | undefined;
 }) {
   const [text, setText] = useState('');
   useEffect(() => {
@@ -196,10 +204,20 @@ export function Composer({
   const live = plan.tap !== 'idle';
   const btn = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(live ? 1 : 0.9, spring.bouncy) }] }));
   if (disabled) {
+    // Why you can't write here, and the one thing that lets you (Take Over), in one row.
     return (
-      <View style={{ paddingHorizontal: 16, paddingBottom: bottom + 10, paddingTop: 8 }}>
-        <Card r={22} style={{ padding: 14, alignItems: 'center' }}>
-          <T v="callout">{disabled}</T>
+      <View style={{ paddingHorizontal: 10, paddingBottom: bottom + 8, paddingTop: 6 }}>
+        <Card r={22} style={{ paddingVertical: 10, paddingLeft: 16, paddingRight: disabledAction ? 8 : 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <T v="caption" style={{ flex: 1, textAlign: disabledAction ? 'left' : 'center' }}>
+            {disabled}
+          </T>
+          {disabledAction ? (
+            <Press onPress={() => (haptic.commit(), disabledAction.onPress())} accessibilityRole="button" accessibilityLabel={disabledAction.label} style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: color.primary }}>
+              <T v="caption" c={color.onPrimary} style={{ fontWeight: '700' }}>
+                {disabledAction.label}
+              </T>
+            </Press>
+          ) : null}
         </Card>
       </View>
     );
