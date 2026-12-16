@@ -140,6 +140,14 @@ export function retryMachine(id: string, home: SocketClient, windowUi: UiStore):
   if (entry) entry.state = { ui: entry.state.ui };
   ensureMachine(id, home, windowUi);
   emit();
+  // Asleep: wake it on this network as starting work there does (BLG-1426), then dial it again once it answers.
+  void home.call('machines.reach', id).then(
+    () => {
+      const now = entries.get(id);
+      if (now && !now.state.client) ensureMachine(id, home, windowUi);
+    },
+    () => undefined,
+  );
 }
 
 /** Hear screens open and close (the lists of every computer's work follow them). */

@@ -1,4 +1,6 @@
 import { WorkspaceWithAgents } from './SubAgents.js';
+import { RemoteWorkRows } from '../machines/RemoteRows.js';
+import { isAsked } from '@beluga/shared/asked-by.js';
 import { useEffect, useRef, useState } from 'react';
 import { isPlanOwned } from '@beluga/core/plans/owner.js';
 import { usageFor } from '@beluga/agent/usage.js';
@@ -107,7 +109,8 @@ export function Sidebar() {
     const chats = state.projects.find((p) => !p.root);
     return {
       // A plan opened in a chat is that chat's row (as under a project). A thread has no row of its own here: it sits under its chat's row, which stands for it.
-      liveChats: chats?.workspaces.filter((w) => !w.archived && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
+      // A chat another of your devices asked for is under For Your Other Devices, not here as well (BLG-1426).
+      liveChats: chats?.workspaces.filter((w) => !w.archived && !isAsked(w) && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
       chatPlans: chats ? projectPlans(state, chats) : [],
       categories: state.prefs.chatCategories,
     };
@@ -175,6 +178,8 @@ export function Sidebar() {
               ))}
               {/* Put off till later (Remind Me Later): folded at the bottom. */}
               <LaterRows list={laterOf(later, chatsShown)} indent={0} foldKey="later:chats" tall />
+              {/* Chats on your other computers, tagged with each (BLG-1426). */}
+              <RemoteWorkRows name="Chats" indent={0} chats />
               {liveChats.length || chatPlans.length || filter.on ? null : <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />}
             </Section>
             )}

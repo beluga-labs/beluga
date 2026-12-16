@@ -184,7 +184,7 @@ function Guide({ said, onClose, onStage, onProblem }: { readonly said?: string; 
           </button>
         </li>
         <li>
-          Open Beluga there and click <b>I Already Use Beluga</b>.
+          Open Beluga there and click <b>I Already Use Beluga</b> (already signed in there? Sign out in its Settings › Account first).
         </li>
         <li>On the same Wi-Fi, it shows up below. Otherwise, type the code it shows.</li>
       </ol>

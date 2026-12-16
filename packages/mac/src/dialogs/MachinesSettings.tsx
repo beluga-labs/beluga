@@ -56,6 +56,8 @@ export function MachinesSettings() {
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
   const [you, setYou] = useState<AlwaysOnView | undefined>();
+  // Only the Beluga that holds your identity adds devices (BLG-1426): elsewhere, say where to go.
+  const [addsHere, setAddsHere] = useState(true);
   // One round at a time: a slow daemon's answers are waited for, not asked for again behind them.
   const refresh = useMemo(
     () =>
@@ -65,6 +67,7 @@ export function MachinesSettings() {
           client.call('machines.list').then((list) => setMachines(list as readonly MachineView[]), () => setMachines([])),
           client.call('machines.placement').then((p) => setPlacement(p as Placement), () => undefined),
           client.call('machines.settingsSync').then((v) => setSync(v as SettingsSyncView), () => undefined),
+          client.call('machines.pair.status').then((v) => setAddsHere((v as { owner?: { self?: boolean } }).owner?.self !== false), () => undefined),
         ]),
       ),
     [client],
@@ -79,7 +82,7 @@ export function MachinesSettings() {
     <>
       <Group title="Where new work runs">
         <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and sentinels you start from now on.'}>
-          <Select label="Run New Work On" value={runOn} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
+          <Select label="Run New Work On" value={runOn === 'best' || machines?.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
         </Row>
         {machines?.some((m) => m.peer) ? (
           <Row label="Let My Other Devices Run Work Here" detail={othersRunHere ? `Your other Macs and PCs can start worktrees, runs and chats on ${here}.` : `Your other devices can’t start work on ${here}; their Runs on says why.`}>
@@ -91,7 +94,7 @@ export function MachinesSettings() {
       <WhenYouQuit here={here} />
       {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
-        <AddComputer onAdded={refresh} />
+        <AddComputer onAdded={refresh} addsHere={addsHere} holder={you?.here ? undefined : you?.name} />
         {machines?.some((m) => m.peer) ? (
           <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
             <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
@@ -128,9 +131,9 @@ function CopiedHere({ here }: { here: string }) {
   };
   return (
     <Group title="Copied from another computer">
-      <Row label={copy.from ? `Copied from ${copy.from}` : 'A copy'} detail={`${copyWords(copy.from)} Choose This Mac Is Me only when the computer it came from no longer runs Beluga as you.`}>
+      <Row label={copy.from ? `Copied from ${copy.from}` : 'A copy'} detail={`${copyWords(copy.from)} Choose ${here} Is Me only when the computer it came from no longer runs Beluga as you.`}>
         <Button size="small" onClick={keep}>
-          This Mac Is Me
+          {here} Is Me
         </Button>
       </Row>
       {said ? <div className={s.note}>{said}</div> : null}
@@ -273,10 +276,20 @@ function YouOnTheNetwork({ you, here, onChange, runsIt }: { you: AlwaysOnView | 
   );
 }
 
+/** Where to add a device from, on a device that doesn't hold your identity (BLG-1426). */
+const addFromWords = (holder?: string): string =>
+  `New devices join from ${holder ?? 'the Beluga you set up first'}: open Settings › Your Computers › Add a Computer… there. Once added, they work from here too.`;
+
 /** Add a Computer: the guided steps (machines/AddDevice.tsx, BLG-1404), opened from here. */
-function AddComputer({ onAdded }: { onAdded: () => void }) {
+function AddComputer({ onAdded, addsHere, holder }: { onAdded: () => void; addsHere: boolean; holder?: string }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<string | undefined>();
+  if (!addsHere)
+    return (
+      <div className={c.head}>
+        <div className={c.headText}>{addFromWords(holder)}</div>
+      </div>
+    );
   return (
     <>
       <div className={c.head}>
