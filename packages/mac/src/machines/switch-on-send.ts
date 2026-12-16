@@ -3,7 +3,7 @@ import { continueOn } from '@beluga/machines/move.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { useMachine } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
-import { type MoveTarget, useMoveTargets } from './move-targets.js';
+import { type HeldTarget, type MoveTarget, useMoveTargets } from './move-targets.js';
 import { onMachine } from './pane-model.js';
 import { noteStarted } from './started.js';
 
@@ -12,7 +12,9 @@ import { noteStarted } from './started.js';
  * nothing yet. The chip shows the pick and can be undone; your next message runs Continue On to it
  * (src/machines/move.ts: its branch, changes not committed, scratch folder and conversation) and
  * then goes to its agent there, so the conversation goes on where you picked. While its agent is
- * at work, the move waits for its turn to end.
+ * at work, the move waits for its turn to end. A computer of yours that's asleep is offered too
+ * (BLG-1431): Send wakes it first (machines.reach), as starting new work there does; if it doesn't
+ * answer, nothing moves and the message stays in the box with the no-answer words.
  */
 
 /** Where the pick goes: a computer's id, or `here` for This Mac. */
@@ -47,7 +49,10 @@ const toOf = (t: MoveTarget): SwitchTo => t.machine?.id ?? SWITCH_HERE;
 
 export interface SwitchControl {
   readonly pending: WorktreeSwitch | undefined;
+  /** Where it can go: awake first, then asleep (woken on Send). */
   readonly targets: readonly MoveTarget[];
+  /** Your computers it can't go to now (another version), each with why. */
+  readonly held: readonly HeldTarget[];
   /** Where it is now. */
   readonly fromName: string;
   /** The computer it's picked for (none: not picked, or gone from the list). */
@@ -66,14 +71,18 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
   const key = ws ? keyOf(machine, ws.id) : '';
   const pending = useSyncExternalStore(subscribe, () => (key ? switches[key] : undefined));
   if (!ws || where.none || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
-  const target = pending ? where.targets.find((t) => toOf(t) === pending.to) : undefined;
+  const targets = [...where.targets, ...where.asleep];
+  const target = pending ? targets.find((t) => toOf(t) === pending.to) : undefined;
 
-  const run = async (t: MoveTarget, text: string, putBack: (text: string) => void): Promise<void> => {
-    const at = (phase: WorktreeSwitch['phase'], words?: string): void => put(key, { to: toOf(t), phase, ...(words ? { words } : {}) });
-    at('moving');
+  const run = async (picked: MoveTarget, text: string, putBack: (text: string) => void): Promise<void> => {
+    const at = (phase: WorktreeSwitch['phase'], words?: string): void => put(key, { to: toOf(picked), phase, ...(words ? { words } : {}) });
+    at('moving', picked.asleep ? `Waking ${picked.place.name}…` : undefined);
+    let t = picked;
     let to: Awaited<ReturnType<typeof where.clientFor>>;
     let made: string;
     try {
+      t = await where.reach(picked, ws.agent?.runtime ?? 'claude');
+      if (picked.asleep) at('moving');
       to = await where.clientFor(t);
       made = await continueOn({
         from: where.fromClient,
@@ -89,7 +98,8 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
       });
     } catch (err) {
       putBack(text);
-      at('failed', `It stays on ${where.from.name}: ${err instanceof Error ? err.message : String(err)}`);
+      // The chip already says "Stays on …": its words are only why.
+      at('failed', err instanceof Error ? err.message : String(err));
       return;
     }
     if (t.machine) noteStarted(t.machine.id, `ws:${made}`);
@@ -103,19 +113,20 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
 
   return {
     pending,
-    targets: where.targets,
+    targets,
+    held: where.held,
     fromName: where.from.name,
     target,
     // Picking where it is now (or a computer no longer there) takes the pick back.
-    pick: (to) => put(key, where.targets.some((t) => toOf(t) === to) ? { to, phase: 'picked' } : undefined),
+    pick: (to) => put(key, targets.some((t) => toOf(t) === to) ? { to, phase: 'picked' } : undefined),
     undo: () => put(key, undefined),
     send: (text, putBack) => {
       if (!pending) return false;
-      // The computer picked went offline before Send (BLG-1426): the message stays in the box, never sent here unasked.
+      // The computer picked left the list before Send (BLG-1426: removed, or now on another version): the message stays in the box, never sent here unasked.
       if (!target) {
         if (pending.phase !== 'picked') return false;
         putBack(text);
-        put(key, { to: pending.to, phase: 'failed', words: 'the computer you picked went offline: wake it and pick it again, or Dismiss to send it here' });
+        put(key, { to: pending.to, phase: 'failed', words: 'the computer you picked can’t take it now: pick another, or Dismiss to send it here' });
         return true;
       }
       // On its way: this message waits in the box, for the worktree where it lands.

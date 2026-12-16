@@ -145,7 +145,7 @@ export async function clientOf(machine: MachineView, d: Pick<StartDeps, 'home' |
  * times, and once it answers, checks it can run `runtime` (what it said before it slept may be old).
  * → it as it is now.
  */
-async function reachNow(home: SocketClient, machine: MachineView, runtime: string): Promise<MachineView> {
+export async function reachNow(home: SocketClient, machine: MachineView, runtime: string): Promise<MachineView> {
   for (let i = 0; i < REACH_TRIES; i++) {
     const now = (await home.call('machines.reach', machine.id).catch(() => null)) as MachineView | null;
     if (now?.status === 'online') {

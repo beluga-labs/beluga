@@ -6,6 +6,7 @@ import m from '../components/SpecMenu.module.css';
 import { useBeluga, useMachine } from '../lib/beluga.js';
 import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
 import { MachineMark } from '../machines/MachineMark.js';
+import { ASLEEP_LINE } from '../machines/runs-on-model.js';
 import { SWITCH_HERE, type SwitchControl } from '../machines/switch-on-send.js';
 import { useMachines } from '../machines/use-machines.js';
 import s from './composer.module.css';
@@ -16,7 +17,8 @@ import r from './runs-on.module.css';
  * computers. A pick moves nothing yet: the chip shows the computer picked, as it shows where the
  * worktree runs, with only a short hint beside it ("with your next message", or "after its turn"
  * while its agent works) and its ✕ to undo (BLG-1423). Send moves it there and its agent there
- * answers. While it moves, the chip says each step; if its agent is at work, that it waits for the turn.
+ * answers. A computer that's asleep is listed with "woken when you send"; one on another version
+ * is listed with the version words but can't be picked (BLG-1431). While it moves, the chip says each step; if its agent is at work, that it waits for the turn.
  */
 
 interface Props {
@@ -52,9 +54,10 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
   const words = chipWords(c, busy);
   const pickedTo = c.pending && c.target ? c.pending.to : undefined;
   const moving = c.pending?.phase === 'moving' || c.pending?.phase === 'waiting';
-  const rows = [
-    { value: '', label: c.fromName, line: 'Where it runs now', machine: here, here: !here },
-    ...c.targets.map((t) => ({ value: t.machine?.id ?? SWITCH_HERE, label: t.place.name, line: 'Moves there with your next message: branch, changes and conversation', machine: t.machine, here: !t.machine })),
+  const rows: { value: string; label: string; line: string; machine?: typeof here; disabled?: boolean }[] = [
+    { value: '', label: c.fromName, line: 'Where it runs now', machine: here },
+    ...c.targets.map((t) => ({ value: t.machine?.id ?? SWITCH_HERE, label: t.place.name, line: t.asleep ? ASLEEP_LINE : 'Moves there with your next message: branch, changes and conversation', machine: t.machine })),
+    ...c.held.map((h) => ({ value: h.machine.id, label: h.machine.name, line: h.why, machine: h.machine, disabled: true })),
   ];
   const checked = (value: string): boolean => (pickedTo ?? '') === value;
   const nativeRows = (): NativeRow[] =>
@@ -65,6 +68,7 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
       ...(row.machine ? {} : { icon: 'laptop' as const }),
       ...(checked(row.value) ? { checked: true } : {}),
       ...(i === 0 ? { header: 'Runs on' } : {}),
+      ...(row.disabled ? { disabled: true } : {}),
       onSelect: () => c.pick(row.value),
     }));
   const target = c.target;
@@ -87,7 +91,7 @@ export function RunsOnSwitch({ control: c, busy }: Props) {
           <FitContent className={cx(m.menu, r.menu)} align="start" aria-label="Runs on">
             <Dropdown.Label className={r.head}>Runs on</Dropdown.Label>
             {rows.map((row) => (
-              <Dropdown.Item key={row.value || 'now'} className={m.item} onSelect={() => c.pick(row.value)} data-checked={checked(row.value) || undefined} aria-label={`${row.label}: ${row.line}`}>
+              <Dropdown.Item key={row.value || 'now'} className={m.item} disabled={row.disabled} onSelect={() => c.pick(row.value)} data-checked={checked(row.value) || undefined} aria-label={`${row.label}: ${row.line}`}>
                 <span className={m.line}>
                   <span className={r.mark}>{row.machine ? <MachineMark machine={row.machine} size={13} /> : <Icon name="laptop" size={13} />}</span>
                   <span className={m.label}>{row.label}</span>
