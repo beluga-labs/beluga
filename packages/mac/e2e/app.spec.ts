@@ -494,6 +494,16 @@ async function sendTestNotification(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
+test('a notification leads to the switch that turns its kind off (B2-67)', async ({ page }) => {
+  await bell(page).click();
+  // The demo's invitation: a People notice.
+  const row = history(page).filter({ hasText: 'invited you' }).first();
+  await row.hover();
+  await row.getByRole('button', { name: /Turn off notifications like this/ }).click();
+  await expect(centre(page)).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: 'People come and go' })).toBeFocused();
+});
+
 test('the bell opens the notification centre, with filters', async ({ page }) => {
   await emptyCentre(page);
   await sendTestNotification(page);
@@ -505,6 +515,9 @@ test('the bell opens the notification centre, with filters', async ({ page }) =>
   await expect(centre(page).getByText('No mentions')).toBeVisible();
   await centre(page).getByRole('tab', { name: 'All' }).click();
   await expect(centre(page).getByText('Notifications work')).toBeVisible();
+  // A test notification has no switch of its own to lead to.
+  await history(page).first().hover();
+  await expect(history(page).first().getByRole('button', { name: /Turn off/ })).toHaveCount(0);
 });
 
 test('marks everything read, one unread again, and clears', async ({ page }) => {
