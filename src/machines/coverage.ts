@@ -35,6 +35,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.follow': 'drive',
   'session.clearChat': 'drive',
   'session.react': 'drive',
+  'session.dismissTaskRun': 'drive',
   'session.removePerson': 'drive',
   'session.newInviteLink': 'drive',
   'session.setRoomOpen': 'drive',
@@ -725,8 +726,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.ssh.pair': 'refuse',
   // Refused: your devices are joined and forgotten from your own app.
   'machines.update': 'refuse',
+  // Its own window's updater says how it goes; never from a device driving it.
+  'machines.appUpdate.report': 'refuse',
   'machines.leftBehind': 'refuse',
   'machines.look': 'refuse',
+  'machines.here': 'refuse',
   'machines.placement': 'drive',
   'machines.list': 'drive',
   'machines.reach': 'drive',
@@ -736,6 +740,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.ready.start': 'drive',
   'machines.ready.status': 'drive',
   'machines.ready.install': 'drive',
+  // Set Up on a computer of yours (BLG-1408), as Update It: what that computer's own app may do.
+  'machines.setup.start': 'drive',
+  'machines.setup.status': 'drive',
+  'machines.setup.paste': 'drive',
+  'machines.setup.stop': 'drive',
   // Your app asks what a worktree's project has and sends what you said to send (BLG-800); the asks
   // and Always for This Project are the app's own, never a computer's.
   // Your app forwards a computer's dev servers to itself (BLG-802); what it forwards is its own.
@@ -752,9 +761,19 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.upload.check': 'refuse',
   // A file there for your app's Download (BLG-794).
   'machines.download.piece': 'drive',
+  // A small preview of a picture there, for a chat on your app's screen (BLG-1424).
+  'machines.download.thumb': 'drive',
+  // A command your agent on another device of yours runs here, as you (BLG-1414).
+  'machines.exec': 'drive',
+  // A job your agent on another device of yours hands to a chat here, and its answer (BLG-1420).
+  'machines.ask': 'drive',
+  'machines.ask.wait': 'drive',
+  'machines.ask.stop': 'drive',
   // Refused: your app on this computer downloads into its own folders, and picks its own editor.
   'machines.download.fetch': 'refuse',
   'machines.editor': 'refuse',
+  'machines.download.copy': 'refuse',
+  'machines.download.preview': 'refuse',
   'machines.env.receive': 'drive',
   'machines.env.decide': 'refuse',
   'machines.env.always': 'refuse',
@@ -762,12 +781,13 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.secrets': 'refuse',
   'machines.settingsSync': 'drive',
   'machines.settingsSync.clear': 'drive',
-  // Your identity moves only from your app's own Settings (BLG-796), never from a screen driving a computer.
-  'machines.alwaysOn': 'refuse',
+  // Who may hold your identity is said only from your app's own Settings (BLG-1440), never from a screen driving a computer.
+  'machines.standIn': 'refuse',
   'machines.alwaysOn.status': 'drive',
   // Whether that computer keeps running when its app quits is said and changed on it, in its own app (BLG-1329).
   // What waits for a computer is kept on your app, for that computer (BLG-1333).
   'machines.outbox': 'refuse',
+  'machines.outbox.add': 'refuse',
   'machines.outbox.cancel': 'refuse',
   // A copy is held offline: nothing drives it, and who it is is chosen on it (BLG-1328).
   'machines.copy': 'refuse',

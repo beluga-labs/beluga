@@ -81,9 +81,10 @@ function belugaHomes(): string[] {
  * folders "Your Mac"'s chats work in (core/assistant: the shared one and each chat's own; their
  * screenshots and the files they send you; their sessions and history beside them stay secret), and
  * the one the Sentinel chat's agent works in (its drafts; the sentinels, their runs and the chat's
- * history beside it stay secret).
+ * history beside it stay secret), and the copies of your other computers' files you used here
+ * (machines/copies.ts).
  */
-const OPEN_IN_HOME: ReadonlyArray<readonly string[]> = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], ['assistant', 'chat-work'], SENTINEL_CHAT_WORK_DIR];
+const OPEN_IN_HOME: ReadonlyArray<readonly string[]> = [['workspaces'], ['chats'], ['outbox'], ['tasks', 'work'], ['tasks', 'files'], ['assistant', 'work'], ['assistant', 'chat-work'], SENTINEL_CHAT_WORK_DIR, ['cache', 'computer-copies']];
 
 /**
  * Through a link of another subscription's folder (agent/runtime/subscription-home.ts) to what's
