@@ -104,9 +104,19 @@ function agentWhen(a: SubAgentView): string {
  * of the messages: one at a time (‹ 1 of 3 ›), answered in place. The handle folds it to one
  * line, so the messages get the screen back; a new one opens it again. Its × dismisses that one.
  */
-export function NeedsDock({ needs }: { readonly needs: readonly ShownNeed[] }) {
+/** Docks you folded, by conversation: it stays folded when you come back, until something new needs you. */
+const folded = new Set<string>();
+
+export function NeedsDock({ needs, topic }: { readonly needs: readonly ShownNeed[]; readonly topic: string }) {
   const { height } = useWindowDimensions();
-  const [open, setOpen] = useState(true);
+  const [open, setOpenState] = useState(!folded.has(topic));
+  const setOpen = (next: boolean | ((o: boolean) => boolean)): void =>
+    setOpenState((o) => {
+      const v = typeof next === 'function' ? next(o) : next;
+      if (v) folded.delete(topic);
+      else folded.add(topic);
+      return v;
+    });
   const [at, setAt] = useState(0);
   const i = Math.min(at, Math.max(0, needs.length - 1));
   const n = needs[i];
@@ -161,7 +171,7 @@ export function NeedsDock({ needs }: { readonly needs: readonly ShownNeed[] }) {
               <ChevronDown color={color.text2} size={17} />
             </Press>
           </View>
-          <ScrollView style={{ maxHeight: height * 0.45 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 14, gap: 12 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <ScrollView style={{ maxHeight: height * 0.34 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 14, gap: 12 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Animated.View key={n.id} entering={FadeIn.duration(160)} style={{ gap: 12 }}>
               <NeedFace item={n} bare />
               <NeedButtons item={n} onAnswer={(t) => answer(n, t)} />

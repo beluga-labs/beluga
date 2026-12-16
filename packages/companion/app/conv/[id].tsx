@@ -270,7 +270,7 @@ function Conversation() {
           <JumpToLatest visible={showJump} fresh={fresh} onPress={jump} />
           </View>
           {/* What waits on you: docked above the composer, one at a time, folds away. */}
-          <NeedsDock needs={needs} />
+          <NeedsDock needs={needs} topic={topic} />
           <Composer
             {...(refill ? { refill } : {})}
             placeholder={c?.waiting ?? (c?.working ? 'What’s next for your agent…' : 'Reply to your agent…')}
