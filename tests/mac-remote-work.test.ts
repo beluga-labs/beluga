@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteTasks, remoteWorkIn } from '../packages/mac/src/machines/remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, remoteTasks, remoteWorkIn } from '../packages/mac/src/machines/remote-work.js';
 import { matchRemoteChats, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
 
 /**
@@ -33,6 +33,14 @@ describe('every computer in the sidebar', () => {
   it('lists a computer’s worktrees and chats under the project of the same name, never its main folder', () => {
     const rows = remoteWorkIn('bob-api', sources);
     expect(rows.map((r) => `${r.item.name}@${r.machine.name}${r.offline ? ' (offline)' : ''}`)).toEqual(['retries@build-box', 'How do deploys work?@build-box', 'old-branch@Mac mini at home (offline)']);
+  });
+
+  it('a computer’s chats outside a project go under Chats, never as a project or under one named Chats (BLG-1426)', () => {
+    const chats = { id: 'chats', name: 'Chats', workspaces: [{ id: 'c9', name: 'Plan the week', kind: 'chat' as const }] };
+    const withChats: RemoteSource[] = [{ machine: box, snapshot: { ...snap, projects: [...snap.projects, chats] }, live: true, at: NOW }];
+    expect(remoteChats(withChats).map((t) => t.item.name)).toEqual(['Plan the week']);
+    expect(remoteWorkIn('Chats', withChats)).toEqual([]);
+    expect(remoteOnlyProjects(new Set(['bob-api']), withChats).map((t) => t.item.name)).toEqual(['scraper']);
   });
 
   it('a computer’s projects this Mac doesn’t have show on their own', () => {

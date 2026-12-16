@@ -21,7 +21,7 @@ import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
 import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
 import { type AskedFrom, isReportChat } from '../../shared/chat-work.js';
-import { TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
+import { TASK_RUN_SAID_MAX, TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
 
 /** How a name is written after "@" (as the message box completes it: src/ui/suggest.ts friendMention). */
 const handleOf = (name: string): string => `@${name.replace(/[^\p{L}\p{N}_.-]+/gu, '')}`;
@@ -908,7 +908,7 @@ export class BoardWork {
       if (!parent || parent.archived) return;
     }
     const key = issueForWorkspace(this.board.state(), id)?.key ?? here.name;
-    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome });
+    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome, ...(detail.trim() ? { said: detail.trim().slice(0, TASK_RUN_SAID_MAX) } : {}) });
   }
 
   /** Worktrees renamed (a small model named them): tasks titled after them follow. */

@@ -1,4 +1,6 @@
 import { useFilterView } from '../layout/ChatFilter.js';
+import { DotMark } from '../layout/signal-marks.js';
+import { useRemoteAttention } from './remote-attention.js';
 import { useMemo } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
@@ -11,7 +13,7 @@ import { machineClientOf, machineUiOf } from './pane-clients.js';
 import { useApp } from '../lib/beluga.js';
 import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
-import { type Tagged, remoteOnlyProjects, remoteWorkIn, shortName, whereLine } from './remote-work.js';
+import { type Tagged, remoteOnlyProjects, remoteChats, remoteWorkIn, shortName, whereLine } from './remote-work.js';
 import { useRemoteSources } from './use-remote.js';
 import c from './machines.module.css';
 
@@ -62,6 +64,8 @@ function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, 
 function RemoteWorkRow({ t, indent }: { t: Tagged<{ readonly id: string; readonly name: string; readonly kind: string }>; indent: number }) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
+  // Waiting on you there (a question, an approval): the same mark a row of this Mac's has (BLG-1426).
+  const needs = useRemoteAttention().some((a) => a.machine.id === t.machine.id && a.needs.some((n) => n.page.kind === 'workspace' && n.page.id === t.item.id));
   const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.id, tab: 'chat' }) });
   return (
     <ActionsContext items={() => remoteItems(t, open)}>
@@ -74,7 +78,12 @@ function RemoteWorkRow({ t, indent }: { t: Tagged<{ readonly id: string; readonl
         icon={<Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />}
         label={t.item.name}
         detail={`${t.item.name} · ${whereLine(t)}`}
-        trailing={<MachineChip machine={t.machine} offline={t.offline} />}
+        trailing={
+          <>
+            {needs ? <DotMark tone="warn" signal="needs" /> : null}
+            <MachineChip machine={t.machine} offline={t.offline} />
+          </>
+        }
         onClick={open}
       />
     </ActionsContext>
@@ -82,7 +91,7 @@ function RemoteWorkRow({ t, indent }: { t: Tagged<{ readonly id: string; readonl
 }
 
 /** A project's worktrees and chats on your computers, under this Mac's project of the same name (`onlyHere`: folded, only the one you're on). */
-export function RemoteWorkRows({ name, indent, onlyHere = false }: { name: string; indent: number; onlyHere?: boolean }) {
+export function RemoteWorkRows({ name, indent, onlyHere = false, chats = false }: { name: string; indent: number; onlyHere?: boolean; chats?: boolean }) {
   const sources = useRemoteSources();
   const here = useApp((st) => {
     const { machine, view } = paneOf(st.view);
@@ -91,7 +100,7 @@ export function RemoteWorkRows({ name, indent, onlyHere = false }: { name: strin
   // The chat filter can't read another computer's rows: while it's on, only the one you're in shows.
   const filter = useFilterView();
   const only = onlyHere || filter.on;
-  const rows = useMemo(() => remoteWorkIn(name, sources).filter((t) => !only || `${t.machine.id}/${t.item.id}` === here), [name, sources, only, here]);
+  const rows = useMemo(() => (chats ? remoteChats(sources) : remoteWorkIn(name, sources)).filter((t) => !only || `${t.machine.id}/${t.item.id}` === here), [name, chats, sources, only, here]);
   return (
     <>
       {rows.map((t) => (
