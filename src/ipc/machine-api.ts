@@ -94,6 +94,12 @@ export const MACHINE_API = {
   'machines.download.piece': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(0)]) },
   // On a device of yours: one command your agent on another device of yours asked for (BLG-1414, its run_on), run as you → { ok, exitCode, output, truncated, timedOut, cwd, ms, error }; never one touching secrets.
   'machines.exec': { args: z.tuple([z.string().min(1).max(8000), z.object({ cwd: z.string().max(4096).optional(), timeoutSec: z.number().int().min(1).max(600).optional() }).strict().optional()]) },
+  // On a device of yours: a job your agent on another device of yours hands to an agent here (BLG-1420, its ask_person): a chat of its own here takes it → { message, chat, title }.
+  'machines.ask': { args: z.tuple([z.object({ id: z.string().min(1).max(64), ask: z.string().min(1).max(16_000), summary: z.string().max(140).optional(), project: z.string().min(1).max(80).optional(), from: z.object({ device: z.string().min(1).max(128), name: z.string().min(1).max(120), chat: z.string().min(1).max(400).optional(), title: z.string().max(200).optional(), agent: z.string().max(64).optional() }).strict() }).strict()]) },
+  // On a device of yours: that job's chat, until its answer is in or `waitSec` pass → { state, answer }.
+  'machines.ask.wait': { args: z.tuple([z.string().min(1).max(64), z.number().int().min(1).max(600)]) },
+  // On a device of yours: that job's chat stops (its asker cancelled it).
+  'machines.ask.stop': { args: z.tuple([z.string().min(1).max(64)]) },
   // In the app: download a file of computer `id` (its whole path there) into ~/Downloads/Beluga → where it's saved.
   'machines.download.fetch': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.

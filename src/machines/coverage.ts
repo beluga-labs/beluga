@@ -752,6 +752,10 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.download.piece': 'drive',
   // A command your agent on another device of yours runs here, as you (BLG-1414).
   'machines.exec': 'drive',
+  // A job your agent on another device of yours hands to a chat here, and its answer (BLG-1420).
+  'machines.ask': 'drive',
+  'machines.ask.wait': 'drive',
+  'machines.ask.stop': 'drive',
   // Refused: your app on this computer downloads into its own folders, and picks its own editor.
   'machines.download.fetch': 'refuse',
   'machines.editor': 'refuse',

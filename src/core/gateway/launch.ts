@@ -18,6 +18,7 @@ import type { ApproveOpts, Pending } from './serve.js';
 import { machinesOf } from '../../machines/registry.js';
 import { ownDevicesPort } from '../../machines/own-devices.js';
 import { installedVersion } from '../version.js';
+import { computerName } from '../computer-name.js';
 
 /**
  * Start the gateway for the daemon (the Mac app's Beluga): tasks between Claudes over today's
@@ -143,6 +144,7 @@ export function launchGateway(host: GatewayHost): () => void {
       const machines = host.demo ? undefined : machinesOf(session);
       return machines ? ownDevicesPort(machines, { version: installedVersion() }) : undefined;
     },
+    deviceName: () => computerName(),
     room: () => ({
       present: (id) => {
         const state = store.getState();

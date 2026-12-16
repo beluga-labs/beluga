@@ -156,7 +156,16 @@ They go over the same link your app drives the device with (`machines.exec` and
 - A device with **Let My Other Devices Run Work Here** off says to turn it on.
 - A device on an older Beluga says to update it.
 - Secrets stay off-limits, as for every command and file. A quiet line on the device says what ran.
-- `ask_person` to your own device isn't possible yet.
+
+`ask_person` hands a whole job to the agent on your device (BLG-1420). The device starts a chat of
+its own for it (`machines.ask`), in the project you name or as a plain chat, so you can follow or stop
+it there. Your agent waits with short calls (`machines.ask.wait`), each over a fresh link, and the
+chat's final answer comes back into the conversation that asked, as a friend's answer does.
+
+- A device that is offline when you ask says so. One that goes offline while it works is tried again
+  for 15 minutes, then the task ends in words; the chat there keeps what it did.
+- Cancel stops the chat's run there too (`machines.ask.stop`).
+- The job reads there as a message from an agent in another chat, not from you: it approves nothing.
 
 ## When you quit Beluga
 

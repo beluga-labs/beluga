@@ -1,4 +1,5 @@
-import type { DevicePort, DeviceRunAsk, OwnDevice } from '../core/gateway/devices.js';
+import type { DeviceJob, DevicePort, DeviceRunAsk, OwnDevice } from '../core/gateway/devices.js';
+import { type AskThereOptions, askThere } from './device-ask.js';
 import type { ShellReply } from '../core/gateway/serve.js';
 import { IPC_VERSION, encodeFrame, parseDaemonFrame } from '../ipc/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
@@ -31,6 +32,8 @@ export interface OwnDevicesOptions {
   /** How long one file piece may take. */
   readonly pieceMs?: number;
   readonly now?: () => number;
+  /** How a job's waits go (tests make them short). */
+  readonly ask?: AskThereOptions;
 }
 
 const HELLO_MS = 20_000;
@@ -42,7 +45,7 @@ const CALL = 'own:';
 export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): DevicePort {
   const now = () => opts.now?.() ?? Date.now();
   const viewOf = (id: string): MachineView | undefined => machines.list().find((m) => m.id === id);
-  const withLink = async <T>(id: string, work: (call: Call) => Promise<T>): Promise<T> => {
+  const withLink = async <T>(id: string, work: (call: Call) => Promise<T>, signal?: AbortSignal): Promise<T> => {
     const record = machines.book.get(id);
     const name = viewOf(id)?.name ?? record?.name ?? 'That device';
     if (!record || !machines.drives(record)) throw new Error(`${name} isn't one of your devices here any more`);
@@ -53,10 +56,13 @@ export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): 
       throw new Error(offlineWords(name, viewOf(id), now()));
     }
     const link = new LinkClient(socket, name);
+    const close = (): void => link.close();
+    signal?.addEventListener('abort', close, { once: true });
     try {
       await link.hello(opts.version, opts.helloMs ?? HELLO_MS);
       return await work((method, args, ms) => link.call(method, args, ms));
     } finally {
+      signal?.removeEventListener('abort', close);
       link.close();
     }
   };
@@ -64,6 +70,10 @@ export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): 
     list: () => machines.list().filter((m) => machines.book.get(m.id) && machines.drives(machines.book.get(m.id)!)).map((m) => deviceOf(m, now())),
     run: (id: string, ask: DeviceRunAsk) => withLink(id, async (call) => (await call('machines.exec', [ask.command, { ...(ask.cwd ? { cwd: ask.cwd } : {}), timeoutSec: ask.timeoutSec }], ask.timeoutSec * 1000 + RUN_GRACE_MS)) as ShellReply).catch((err: unknown) => Promise.reject(older(err, viewOf(id)?.name ?? 'That device', 'run commands'))),
     fetch: (id: string, file: string, to: string, signal: AbortSignal) => withLink(id, (call) => pullTo((method, args) => call(method, args, opts.pieceMs ?? PIECE_MS), file, to, signal)),
+    ask: (id: string, job: DeviceJob, started: (title: string) => void, signal: AbortSignal) => {
+      const name = viewOf(id)?.name ?? machines.book.get(id)?.name ?? 'That device';
+      return askThere(name, (work, stop) => withLink(id, work, stop), job, started, signal, opts.ask ?? {}).catch((err: unknown) => Promise.reject(older(err, name, 'take a job')));
+    },
   };
 }
 
