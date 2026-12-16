@@ -34,6 +34,7 @@ import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
 import { StartedByLine, ThreadStartLine } from '../threads/ThreadLines.js';
 import { sameDeep } from '../lib/stable.js';
 import { PreviewRecency, recentFrom } from '../components/preview/preview-memory.js';
+import { type ScrollAnchor, adjustAbove, anchorIn, holdAnchor } from './scroll-anchor.js';
 import s from './chat.module.css';
 import f from './flight.module.css';
 
@@ -222,6 +223,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const [atBottom, setAtBottom] = useState(true);
   const stick = useRef(true);
   const height = useRef(0);
+  // Away from the bottom, what you're reading stays put when rows around it change size (scroll-anchor.ts).
+  const anchor = useRef<ScrollAnchor | undefined>(undefined);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parent.current,
@@ -233,15 +236,19 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     // for a React render painted one frame with the old layout (the new line overlapping the
     // next row, or below the bottom and then jumping up), which flickered.
     directDomUpdates: true,
-    // In that same frame, stay at the bottom if that's where you were.
+    // In that same frame, stay at the bottom if that's where you were, else on what you're reading.
     onChange: (v) => {
       const total = v.getTotalSize();
       if (total === height.current) return;
       height.current = total;
       const el = parent.current;
-      if (stick.current && el) el.scrollTop = el.scrollHeight;
+      if (!el) return;
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else anchor.current = holdAnchor(el, anchor.current);
     },
   });
+  // A row above the view moves it by all it grew, also while you scroll up (scroll-anchor.ts).
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjustAbove;
 
   // Until Claude's card for the message you just sent appears.
   const cards = useMemo(() => items.filter((l) => l.type === 'agent').length, [items]);
@@ -324,6 +331,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
       return;
     }
     stick.current = bottom;
+    anchor.current = bottom ? undefined : anchorIn(el);
     if (bottom !== atBottom) setAtBottom(bottom);
   };
 
