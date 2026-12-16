@@ -8,6 +8,7 @@ import { useSupports } from '../lib/hooks';
 import { pickPhoto } from '../lib/pick';
 import { color, ink, spring, tint } from '../lib/theme';
 import { appendSpoken } from '../lib/dictate';
+import { useKeyboardProgress } from '../lib/keyboard';
 import { useVoice, voiceAvailable } from '../lib/voice';
 import { type Option, Options } from './Options';
 import { InlineThing } from './render/Inline';
@@ -203,10 +204,13 @@ export function Composer({
   const plan = composerPlan({ working: Boolean(working), hasText: text.trim().length > 0 || speaking, photos: pics.length, canSteer: Boolean(onSteer), canStop: Boolean(onStop) });
   const live = plan.tap !== 'idle';
   const btn = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(live ? 1 : 0.9, spring.bouncy) }] }));
+  // With the keyboard up the home indicator is under it: the composer drops that inset and sits on the keyboard (iOS).
+  const keyboard = useKeyboardProgress();
+  const foot = useAnimatedStyle(() => ({ paddingBottom: 8 + bottom * (1 - keyboard.value) }));
   if (disabled) {
     // Why you can't write here, and the one thing that lets you (Take Over), in one row.
     return (
-      <View style={{ paddingHorizontal: 10, paddingBottom: bottom + 8, paddingTop: 6 }}>
+      <Animated.View style={[{ paddingHorizontal: 10, paddingTop: 6 }, foot]}>
         <Card r={22} style={{ paddingVertical: 10, paddingLeft: 16, paddingRight: disabledAction ? 8 : 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <T v="caption" style={{ flex: 1, textAlign: disabledAction ? 'left' : 'center' }}>
             {disabled}
@@ -219,7 +223,7 @@ export function Composer({
             </Press>
           ) : null}
         </Card>
-      </View>
+      </Animated.View>
     );
   }
   const send = (how: 'send' | 'steer') => {
@@ -255,7 +259,7 @@ export function Composer({
   // While Claude works, one quiet line says what the button does (no second button).
   const hint = plan.more.length ? 'Goes after what your agent is doing · hold ↑ to steer now' : working && plan.tap === 'queue' && pics.length ? 'Photos go after what your agent is doing' : undefined;
   return (
-    <View style={{ paddingHorizontal: 10, paddingBottom: bottom + 8, paddingTop: 6, gap: 6 }}>
+    <Animated.View style={[{ paddingHorizontal: 10, paddingTop: 6, gap: 6 }, foot]}>
       {above}
       {hint ? (
         <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 }}>
@@ -374,6 +378,6 @@ export function Composer({
         ]}
       />
       <Options window visible={adding} onClose={() => setAdding(false)} title="Add" options={adds} />
-    </View>
+    </Animated.View>
   );
 }

@@ -196,7 +196,8 @@ export function Toasts() {
   const toasts = useToasts();
   const insets = useSafeAreaInsets();
   return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { paddingTop: insets.top + 6, alignItems: 'center' }]}>
+    // Under the header's row (back, title, •••), never over it: a toast never hides the way back.
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { paddingTop: insets.top + 58, alignItems: 'center' }]}>
       {toasts.map((t) => (
         <Animated.View key={t.id} entering={FadeIn.duration(180)} exiting={FadeOut.duration(200)} layout={LinearTransition.duration(180)} style={{ width: '92%', marginBottom: 8 }}>
           <Press
