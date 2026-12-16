@@ -135,6 +135,8 @@ export const Settings = z.object({
   tunnel: z.enum(['auto', 'p2p', 'cloudflared', 'ngrok', 'none']).default('auto'),
   /** Keep the Mac from sleeping while a phone is paired, so it stays reachable (companion/awake.ts): never, on power only, or always. */
   keepAwake: z.enum(KEEP_AWAKE).default('off'),
+  /** Keep the computer from sleeping while an agent works (core/awake-while-working.ts). */
+  awakeWhileWorking: z.boolean().catch(true).default(true),
   /** Let My Other Devices Run Work Here (BLG-1338): your other Macs and PCs may start work on this one. This device's own, never synced. */
   othersRunHere: z.boolean().default(true),
   /** Your Devices Keep the Same .env Files and Variables (BLG-1418): your Macs and PCs with the app sync them, no ask. Synced. */

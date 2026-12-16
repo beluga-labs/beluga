@@ -111,6 +111,7 @@ export const PrefsPatch = z
     mouse: bool,
     tunnel: z.enum(['auto', 'p2p', 'cloudflared', 'ngrok', 'none']),
     keepAwake: z.enum(KEEP_AWAKE),
+    awakeWhileWorking: bool,
     othersRunHere: bool,
     sameEnvOnDevices: bool,
     runOn: z.string().regex(RUN_ON),

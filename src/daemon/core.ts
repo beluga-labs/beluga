@@ -53,6 +53,7 @@ import { launchStats } from '../core/stats/counter.js';
 import { launchLeaderboard } from '../core/leaderboard/launch.js';
 import { claudeHome, launchClaudeCode } from '../core/claude-code/launch.js';
 import { launchCompanion } from '../companion/launch.js';
+import { keepAwakeWhileWorking } from '../core/awake-while-working.js';
 import { launchExternal } from '../external/launch.js';
 import { swappableIdentity } from '../core/identity.js';
 import { identitiesAtStart } from '../machines/identity-load.js';
@@ -445,8 +446,11 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopThreads = (): void => undefined;
   let stopCompanion = async (): Promise<void> => undefined;
   let stopExternal = async (): Promise<void> => undefined;
+  let stopAwake = (): void => undefined;
   const start = (): void => {
     session.start();
+    // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
+    if (!demo) stopAwake = keepAwakeWhileWorking(store);
     // Signed out (BLG-1345): the switch exists but starts off; signing in turns it on.
     const startNetwork = (): void => {
       stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, signedOut ? { network: false } : saved).stop;
@@ -624,6 +628,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   const stop = async (): Promise<void> => {
     if (closing) return;
     closing = true;
+    stopAwake();
     closeAllTunnels();
     await stopExternal();
     await leaveNetwork(session);

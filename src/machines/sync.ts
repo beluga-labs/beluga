@@ -96,6 +96,7 @@ export const LOCAL_SETTINGS = [
   // How heavy work takes turns: sized to this computer's memory and cores (BLG-1212).
   'heavyWork',
   'keepAwake',
+  'awakeWhileWorking',
   // Whether your other devices may run work here is this device's own say (BLG-1338).
   'othersRunHere',
   // Where new work starts is each device's own pick (BLG-1426): your Mac may send to the PC while the PC sends to the Mac.
