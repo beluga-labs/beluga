@@ -332,8 +332,11 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
   archived once the new one is there (**Continued on …** in its details). Your next message there
   picks up the conversation.
 - **A plan's ⋯ › Move To ▸** moves it between milestones (**Pause and Move** while something runs in
-  it; **Commit Them and Move** when its worktrees have changes not committed). It lands paused and
-  resumes there if it was running; the old copy stays as its record (**Moved to …**).
+  it). Its worktrees' changes not committed and scratch files go along as they are, never committed
+  for you: each milestone's next agent there finds them in its new worktree (a patch that no longer
+  applies is kept in its scratch folder as `carried-changes.patch`). A computer that's asleep is
+  listed too, and woken first. It lands paused and resumes there if it was running; the old copy
+  stays as its record (**Moved to …**), and only the new one is listed and asks you things.
 - **A sentinel's ⋯ › Move To ▸** moves it, its runs, kept numbers and dashboard tiles, so an
   always-on computer watches for you. Its sources are checked with that computer's variables, and
   it's turned on there if it was on and nothing stands in the way; otherwise it waits there,

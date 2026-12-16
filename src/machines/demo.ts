@@ -24,11 +24,20 @@ function awsWork(state: Pick<DomainState, 'projects'>): NonNullable<MachineInfo[
   return api && ws ? [{ project: api.name, worktree: ws.name, channel: `ws:${ws.id}` }] : [];
 }
 
+/** The demo plan the Windows PC runs (BLG-1447): bob-api's card checkout, by its conversation. */
+export const DEMO_PC_PLAN = 'Card checkout for launch';
+function pcWork(state: Pick<DomainState, 'projects'> & Partial<Pick<DomainState, 'plans'>>): NonNullable<MachineInfo['work']> {
+  const plan = state.plans?.plans.find((p) => p.body?.title === DEMO_PC_PLAN && !p.movedTo);
+  const api = state.projects.find((p) => p.name === 'bob-api');
+  const home = plan?.home.startsWith('ws:') ? api?.workspaces.find((w) => `ws:${w.id}` === plan.home) : undefined;
+  return api && plan && home ? [{ project: api.name, worktree: home.name, channel: plan.home }] : [];
+}
+
 /** The demo's Mac mini: its Always On to begin with (BLG-796). */
 export const DEMO_ALWAYS_ON = { id: 'de30a1c0ffee0001', name: 'Mac mini at home' } as const;
 
 /** The demo's computers' ids (the demo daemon serves their pages itself). */
-const DEMO_IDS: ReadonlySet<string> = new Set([DEMO_ALWAYS_ON.id, 'de30a1c0ffee0002']);
+const DEMO_IDS: ReadonlySet<string> = new Set([DEMO_ALWAYS_ON.id, 'de30a1c0ffee0002', 'de30a1c0ffee0004']);
 /** The demo's build-box (a computer on AWS). */
 export const DEMO_BUILD_BOX = 'de30a1c0ffee0002';
 
@@ -90,7 +99,7 @@ function demoPeer(now: number): MachineView {
  * the MacBook Air, so the walkthrough shows a Mac and a Windows PC side by side.
  */
 export const DEMO_PC = 'de30a1c0ffee0004';
-function demoPc(now: number): MachineView {
+function demoPc(now: number, work: NonNullable<MachineInfo['work']> = []): MachineView {
   return {
     id: DEMO_PC,
     name: 'Kayra’s PC',
@@ -112,18 +121,19 @@ function demoPc(now: number): MachineView {
       loadPerCore: wave(now, 0.12, 0.3, 100_000, 1.5),
       memory: { freeGB: wave(now, 30, 38, 240_000), totalGB: 64 },
       disk: { freeGB: 702.4, totalGB: 2000 },
-      agentsRunning: 0,
+      agentsRunning: work.length,
       runtimes: [{ id: 'claude', state: 'ready', usage: usage(now, 18, 41) }],
       gh: 'signed_in',
       mcp: [{ name: 'github', from: 'user' }],
       projects: [{ name: 'bob-api', origin: 'git@github.com:kayraucklnc/bob-api.git' }],
-      work: [],
+      // It runs the demo's plan (BLG-1447): its page opens from here as a computer's would.
+      work,
     },
   };
 }
 export const isDemoMachine = (id: string): boolean => DEMO_IDS.has(id);
 
-export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.now(), scene?: OneYouScene): MachineView[] {
+export function demoMachines(state: Pick<DomainState, 'projects'> & Partial<Pick<DomainState, 'plans'>>, now = Date.now(), scene?: OneYouScene): MachineView[] {
   const origin = (name: string): string => `git@github.com:kayraucklnc/${name}.git`;
   const work = awsWork(state);
   const all: MachineView[] = [
@@ -203,5 +213,5 @@ export function demoMachines(state: Pick<DomainState, 'projects'>, now = Date.no
   ];
   if (!scene) return all;
   // The build-box went offline: what you send it waits here (machines/outbox.ts).
-  return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now), scene.pcOlder ? pcUpdating(demoPc(now), now, scene.pcUpdateAt) : demoPc(now)];
+  return [...(scene.offline ? all.map((m) => (m.id === DEMO_BUILD_BOX ? { ...m, status: 'offline' as const, lastSeen: now - 2 * 60_000 } : m)) : all), demoPeer(now), scene.pcOlder ? pcUpdating(demoPc(now), now, scene.pcUpdateAt) : demoPc(now, pcWork(state))];
 }

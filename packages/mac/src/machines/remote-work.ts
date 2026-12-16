@@ -1,7 +1,9 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { AppState } from '../../../../src/core/store.js';
 import { rowHolders } from '../../../../src/core/threads/holder.js';
-import { filedUnder, planTitle } from '../../../../src/core/plans/model.js';
+import { filedUnder, planTitle, plansHere } from '../../../../src/core/plans/model.js';
+import { liveFrom, planView } from '../../../../src/core/plans/progress.js';
+import { planStatus } from '../plans/plans-model.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
 import { sameRepo } from '../../../../src/shared/repo-key.js';
 import { stateOf } from '../../../../src/ui/workspace-models.js';
@@ -48,7 +50,9 @@ export interface LocalProject {
 
 export interface RemoteSnapshot {
   readonly projects: readonly RemoteProject[];
-  readonly plans: ReadonlyArray<{ readonly id: string; readonly title: string; readonly projectId: string; readonly status: string }>;
+  /** `home`: its conversation (`ws:<id>`), so a demo computer lists only the plan it runs. */
+  /** `status`: how it is, in words (Running, Waiting for you), as this Mac's own list says it. */
+  readonly plans: ReadonlyArray<{ readonly id: string; readonly title: string; readonly projectId: string; readonly status: string; readonly home?: string }>;
   readonly sentinels: ReadonlyArray<{ readonly id: string; readonly name: string; readonly projectId?: string; readonly paused?: boolean }>;
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly key: string; readonly title: string; readonly status: string; readonly projectId: string }>;
   readonly dashboards: ReadonlyArray<{ readonly id: string; readonly name: string }>;
@@ -94,7 +98,8 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
         .slice(0, LIMIT)
         .map((w) => rowOf(state, w, now)),
     })),
-    plans: state.plans.plans.slice(0, LIMIT).map((p) => ({ id: p.id, title: planTitle(p), projectId: filedUnder(p) ?? 'chats', status: p.status })),
+    // Only plans that run there (one moved away is a record there: it's listed where it went, BLG-1447), the newest kept.
+    plans: plansHere(state.plans).slice(-LIMIT).map((p) => ({ id: p.id, title: planTitle(p), projectId: filedUnder(p) ?? 'chats', status: planStatus(planView(p, state.board, liveFrom(state))).label, home: p.home })),
     sentinels: state.sentinel.items.slice(0, LIMIT).map((x) => ({ id: x.id, name: x.name, ...(x.projectId ? { projectId: x.projectId } : {}), ...(x.paused ? { paused: true } : {}) })),
     tasks: state.board.enabled ? state.board.issues.slice(0, LIMIT).map((i) => ({ id: i.id, key: i.key, title: i.title, status: i.status, projectId: i.projectId })) : [],
     dashboards: (state.sentinel.dashboards ?? []).slice(0, 50).map((d) => ({ id: d.id, name: d.name })),
@@ -189,5 +194,6 @@ export function shortName(name: string): string {
 export function onlyItsWork(snapshot: RemoteSnapshot, work: ReadonlyArray<{ readonly channel: string }> | undefined): RemoteSnapshot {
   const ids = new Set((work ?? []).map((w) => w.channel.replace(/^ws:/, '')));
   const projects = snapshot.projects.map((p) => ({ ...p, workspaces: p.workspaces.filter((w) => ids.has(w.id)) })).filter((p) => p.workspaces.length);
-  return { projects, plans: [], sentinels: [], tasks: [], dashboards: [] };
+  // A plan whose conversation is its work: the plan it runs (BLG-1447).
+  return { projects, plans: snapshot.plans.filter((p) => p.home && ids.has(p.home.replace(/^ws:/, ''))), sentinels: [], tasks: [], dashboards: [] };
 }

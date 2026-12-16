@@ -45,6 +45,8 @@ export const asleep = (m: Pick<MachineView, 'status'>): boolean => m.status !== 
 
 /** A sleeping computer's line in a started worktree's Runs on (BLG-1431). */
 export const ASLEEP_LINE = 'Asleep · woken when you send';
+/** A sleeping computer in Move To ▸ (BLG-1447): picking it wakes it, then moves the work there. */
+export const ASLEEP_MOVE_LINE = 'Asleep · woken when you move it';
 
 /**
  * Where a started worktree can switch to (BLG-1431): each of your computers but the one it's on.
