@@ -456,7 +456,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window keeps Beluga (and your room) running in the menu bar.
+            // Closing the window keeps Beluga (and your room) running in the menu bar (or the
+            // tray on Windows). The engine runs with --keep-alive, so it and its link to your other
+            // devices stay up with no window (BLG-1425). The hidden page still shows this device's
+            // notifications: tauri.conf.json sets backgroundThrottling to "throttle", because
+            // macOS 14+ otherwise suspends a hidden web view after about 5 minutes.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
