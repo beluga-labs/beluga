@@ -31,7 +31,7 @@ import { ActivityRow } from '../claude-code/Live.js';
 import { FriendsSection, GroupsSection } from '../network/NetworkSidebar.js';
 import { RequestsNav } from '../gateway/RequestsNav.js';
 import { PlanSideRows } from '../plans/PlansNav.js';
-import { OverviewRow, PlacesBar, useModeFollowsPage, useSidebarMode } from './PlacesBar.js';
+import { OverviewRow, PlacesBar, useSidebarMode } from './PlacesBar.js';
 import { WorkSidebar } from '../work/WorkSidebar.js';
 import { SentinelSidebar } from '../sentinel/SentinelSidebar.js';
 import { FilesSidebar } from '../views/files-page/FilesSidebar.js';
@@ -103,8 +103,7 @@ export function Sidebar() {
   const drop = useFolderDrop();
   // A chat's row picked up: what's carried, and the chat that would take it.
   const chatDrag = useChatDrag();
-  // What the sidebar lists: the tile picked in the bar of places, or the place whose page is open.
-  useModeFollowsPage();
+  // What the sidebar lists: the tile picked in the bar of places, or the place whose page is open (Workbench.tsx).
   const mode = useSidebarMode();
   return (
     <SidebarChatSelection>

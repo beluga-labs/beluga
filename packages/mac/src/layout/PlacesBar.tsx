@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import type { AppState } from '@beluga/core/store.js';
 import { newShares } from '@beluga/core/store.js';
 import { overviewNews } from '@beluga/ui/workspace-models.js';
@@ -10,7 +10,7 @@ import { macTabs } from '../lib/go.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { sameDeep } from '../lib/stable.js';
 import { useWorkPlace } from '../work/WorkNav.js';
-import { type PlaceMark, type SidebarMode, modeOfView, sentinelPlace } from './places-model.js';
+import { type PlaceMark, type SidebarMode, modeOfView, runChatOf, sentinelPlace } from './places-model.js';
 import { Row } from './sidebar-parts.js';
 import s from './PlacesBar.module.css';
 
@@ -57,13 +57,21 @@ export function useSidebarMode(): SidebarMode {
   return picked === 'work' && !workOn ? 'chats' : picked;
 }
 
-/** Puts the mode of the page you open in the sidebar (places-model.ts, modeOfView). */
+/**
+ * Puts the mode of the page you open in the sidebar (places-model.ts, modeOfView). Not the page the
+ * window starts on: the mode you left stays after a restart.
+ */
 export function useModeFollowsPage(): void {
   const view = useApp((st) => st.view);
+  const runs = useApp((st) => st.sentinel.runs);
+  const last = useRef(view);
   useEffect(() => {
+    if (view === last.current) return;
+    last.current = view;
     const now = getPrefs().sidebarMode;
-    const next = modeOfView(view, now);
+    const next = modeOfView(view, now, (channel) => runs.some((r) => runChatOf(r) === channel));
     if (next !== now) setPrefs({ sidebarMode: next });
+    // Only a new page moves it: runs coming and going don't.
   }, [view]);
 }
 

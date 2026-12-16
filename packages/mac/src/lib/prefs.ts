@@ -10,7 +10,7 @@ import { type ThemeBase, allThemesCss, isSolid, themeFor, themeIdOf, themePatch 
 import { DEFAULT_LAYOUT, DRAWER_DEFAULT, SIDE_DEFAULT, PANEL_DEFAULT, PANEL_TABS, PANES_DEFAULT, type PanelLayout, type PanelTab, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SPLIT_DEFAULT, type CenterTabs, type DockTab, type ShownTabs, type TerminalPlace, migratePrefs, normalizeLayout, usableLayout } from './panel-model.js';
 import type { DuringTurnAction } from '../chat/send-action.js';
 import { type RowColors, rowColorsOf } from './row-colors.js';
-import { type SidebarMode, sidebarModeOf } from '../layout/places-model.js';
+import { type SidebarMode, sidebarModeOf } from '../layout/sidebar-mode.js';
 
 /**
  * How this window looks and behaves: kept on this Mac only (Beluga's shared settings, like the
