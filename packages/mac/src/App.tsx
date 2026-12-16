@@ -39,7 +39,7 @@ import { CopySheet } from './machines/CopySheet.js';
 import { SupportSheets } from './dialogs/SupportSheets.js';
 import { TelemetrySheets } from './dialogs/TelemetrySheets.js';
 import { useIdleAway, useTrayPresence } from './network/net-native.js';
-import { useUpdateActivity } from './lib/updates.js';
+import { useRemoteUpdate, useUpdateActivity } from './lib/updates.js';
 import { useChunkCare } from './lib/lazy-view.js';
 import { useState } from 'react';
 import { Onboarding, useOnboarding } from './onboarding/Onboarding.js';
@@ -218,6 +218,7 @@ export function App() {
   useIdleAway(client);
   useRequestNative(client);
   useUpdateActivity(client, actions);
+  useRemoteUpdate(client);
   return (
     <Tooltip.Provider delayDuration={450} skipDelayDuration={200}>
       {/* Behind the welcome the app can't be tabbed to or read out. */}

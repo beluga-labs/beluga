@@ -102,3 +102,26 @@ test('a message for the build-box, offline now, waits above its box, and Cancel 
   await waiting.getByRole('button', { name: 'Cancel' }).click();
   await expect(waiting).toHaveCount(0);
 });
+
+test('Runs on in a started worktree lists the sleeping build-box; Send wakes it, and keeps the message when it does not answer (BLG-1431)', async ({ page }) => {
+  test.setTimeout(90_000);
+  writeFileSync(path.join(process.env.BELUGA_HOME!, 'demo-offline'), '');
+  await page.goto('/');
+  await settleCopy(page);
+  if (!(await sidebar(page).getByRole('button', { name: 'add-auth', exact: true }).isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
+  await sidebar(page).getByRole('button', { name: 'add-auth', exact: true }).click();
+  await page.getByRole('button', { name: /^Runs on / }).first().click();
+  const menu = page.getByRole('menu', { name: 'Runs on' });
+  const box = menu.getByRole('menuitem', { name: 'build-box: Asleep · woken when you send' });
+  await expect(box).toBeVisible({ timeout: 20_000 });
+  await both(page, 'switch-asleep-listed');
+  await box.click();
+  await composer(page).last().fill('Carry on there.');
+  await composer(page).last().press('Enter');
+  await expect(page.getByRole('button', { name: /^Moving to build-box/ })).toBeVisible();
+  await both(page, 'switch-waking');
+  const stays = page.getByRole('button', { name: /^Stays on .*build-box/ });
+  await expect(stays).toBeVisible({ timeout: 45_000 });
+  await expect(composer(page).last()).toHaveValue('Carry on there.');
+  await both(page, 'switch-no-answer');
+});
