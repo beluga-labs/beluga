@@ -17,6 +17,7 @@ import { type ComputerOffer, joinComputer, nodeOpenRelay } from './enroll.js';
 import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
+import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
@@ -24,16 +25,18 @@ import { isAlwaysOnHello } from './always-on-bundle.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
+import { type SetupAsk, type SetupRun, itemsWords, notReadyOf } from './setup-model.js';
 import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
-import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen } from './join.js';
+import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen, standbyOf } from './join.js';
 import { type InviteArrival, InviteHost, type InviteInfo, useInvite } from './invite.js';
 import { Nearby, type NearbyOptions, type NearbyView, newNearbyId, pictureChoices } from './nearby.js';
-import { saveIdentity } from '../net/crypto.js';
+import { identityPem, saveIdentity } from '../net/crypto.js';
 import { writeAlwaysOn } from './always-on-state.js';
 import { STANDBY_IDENTITY } from './identity-load.js';
 import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
 import type { SettingsSync, SettingsSyncView } from './sync.js';
+import type { EnvSync } from './env-sync.js';
 import type { RunOnDevice } from './run-on.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 import { introKeyPair, standbyIdentity } from './identity-load.js';
@@ -59,6 +62,8 @@ const MAX_LINK_BYTES = 8 * 1024 * 1024;
 /** How often the app asks each computer what it has free (BLG-778), and how long one unheard from still counts as online. */
 const POLL_MS = 30_000;
 const ONLINE_GRACE = 2.5;
+/** How long a computer just added is still looked for, not offline, before it first answers (BLG-1409). */
+const JUST_ADDED_MS = 2 * 60_000;
 
 export type MachinePlatform = 'macos' | 'linux' | 'windows';
 export const platformHere = (p: NodeJS.Platform = process.platform): MachinePlatform => (p === 'darwin' ? 'macos' : p === 'win32' ? 'windows' : 'linux');
@@ -159,6 +164,8 @@ export interface MachinesOptions {
   readonly sshFingerprintMs?: number;
   /** On a computer: Update It, waiting for its runs or asking first (versions.ts, BLG-777). */
   readonly updater?: ComputerUpdater;
+  /** On a computer: Set Up from your app or phone (setup.ts, BLG-1408): installs and sign-ins, one run at a time. */
+  readonly setUp?: (ask: SetupAsk) => Promise<SetupRun>;
   /** On a computer: keep a new name or icon your app gave it (its own settings, BLG-780). */
   readonly setLook?: (look: { readonly name?: string; readonly icon?: MachineIcon }) => void;
   /** On a computer: an app of yours opened a tunnels link (its dev servers, BLG-802; its shared ports, BLG-804). */
@@ -167,6 +174,8 @@ export interface MachinesOptions {
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
   /** Your settings, the same on every device of yours (sync.ts, BLG-805): they ride every sync. */
   readonly settings?: SettingsSync;
+  /** Your projects' .env files, the same on your devices with the app (env-sync.ts, BLG-1418): they ride every sync. */
+  readonly envSync?: EnvSync;
   /** Your Always On (always-on.ts, BLG-796): handovers on a link, where you are, and your network shown through the link. */
   readonly alwaysOn?: MachinesAlwaysOn;
   readonly log?: (line: string) => void;
@@ -202,6 +211,8 @@ export class Machines {
   readonly outbox: MachineOutbox;
   /** The computers' files your screens read, kept on this Mac (files.ts, BLG-791): cleared for a computer forgotten. */
   readonly files: FileCache;
+  /** Local copies of the computers' files you used or that a chat posted (copies.ts, BLG-1417): cleared for a computer forgotten. */
+  readonly copies: FileCopies;
   /** Each computer's last state on this Mac (cache.ts, BLG-792): cleared for a computer forgotten. */
   readonly states: StateCache;
   /** Push tokens of your set's phones paired elsewhere (BLG-850). */
@@ -233,6 +244,7 @@ export class Machines {
     this.pushes = new PhonePushes(path.join(opts.dir, 'phone-push.json'));
     this.platform = opts.platform ?? platformHere();
     this.files = new FileCache({ dir: path.join(opts.dir, 'cache', 'computer-files'), ...(opts.log ? { log: opts.log } : {}) });
+    this.copies = new FileCopies({ dir: path.join(opts.dir, 'cache', 'computer-copies'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
     this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
@@ -267,11 +279,7 @@ export class Machines {
       },
       screen: opts.screen ?? (() => hasScreen()),
       // Joined as a peer: your identity is kept as the standby copy, and your network stays on the app that added it.
-      onPeer: (standby, adder) => {
-        saveIdentity(path.join(opts.dir, STANDBY_IDENTITY), standby);
-        writeAlwaysOn(opts.dir, { v: 1, at: { id: deviceId(adder), name: adder.name }, since: Date.now() });
-        this.opts.log?.(`machines: joined as one of your devices with the app; your network stays on ${adder.name}`);
-      },
+      onPeer: (standby, adder) => this.keepStandby(standby, adder),
       ...(opts.ttlMs ? { ttlMs: opts.ttlMs } : {}),
       ...(opts.relay ? { relay: opts.relay } : {}),
       relayUrl: opts.relayUrl,
@@ -294,7 +302,16 @@ export class Machines {
     if (this.appHere() && !this.set.self()) this.set.appCert(this.opts.name(), this.platform);
     this.phonesChanged();
     // A setting changed here (or taken from one device, for the others): every device of yours hears now.
-    this.opts.settings?.start({ self: () => ({ id: hex(this.keys.device.publicKey).slice(0, 16), name: this.opts.name() }), push: () => this.syncAll() });
+    this.opts.settings?.start({
+      self: () => ({ id: hex(this.keys.device.publicKey).slice(0, 16), name: this.opts.name() }),
+      push: () => this.syncAll(),
+      // Your devices with the app keep your variables in step with no ask (BLG-1418).
+      secretsAlso: (id) => {
+        const r = this.book.get(id);
+        return Boolean(r && this.sameEnvWith(r.cert));
+      },
+    });
+    this.opts.envSync?.start(() => ({ id: hex(this.keys.device.publicKey).slice(0, 16), name: this.opts.name() }));
     // What changed while this install was off reaches the others now.
     if (this.book.all().length) this.syncAll();
     // The app asks its computers what they have free, now and every 30 s.
@@ -361,6 +378,9 @@ export class Machines {
     return this.phones().some((c) => deviceId(c) === id) ? this.pushes.get(id) : undefined;
   }
 
+  /** How Set Up goes on a computer, as this app follows it (setup-registry.ts sets it once one starts, BLG-1408). */
+  setupLineOf?: (id: string) => string | undefined;
+
   /** Your computers as your phones dial them (BLG-809): the `computers` frame, with each one's Runs on line for `runtime` (BLG-810). */
   forPhones(runtime = 'claude'): PhoneComputer[] {
     const at = this.opts.alwaysOn?.at();
@@ -370,6 +390,12 @@ export class Machines {
       words: (id) => {
         const m = views.get(id);
         return m ? runsOnWords(m, runtime) : undefined;
+      },
+      // Set Up (BLG-1408): what it would do there, and a run going there now.
+      setup: (id) => {
+        const notReady = itemsWords(notReadyOf(views.get(id)?.info).map((n) => n.item));
+        const line = this.setupLineOf?.(id);
+        return { ...(notReady ? { notReady } : {}), ...(line ? { setup: line } : {}) };
       },
       look: (id) => {
         const info = this.live.get(id)?.info;
@@ -439,20 +465,30 @@ export class Machines {
       // It may have been forgotten by what it just said (or before): it hears so and goes.
       if (!this.admit(cert.link)) return socket.close(4010, 'This device was forgotten');
       this.learn(cert, frame.reach);
+      this.takeStandby(cert, frame.standby);
       this.takeSettings(cert, frame);
+      await this.takeEnv(cert, frame);
+      if (!socket.isOpen) return;
       // An app of yours asking what this computer has free hears it too (BLG-778).
       const wantsInfo = frame.want?.includes('info') && roleOf(cert) === 'app' && this.opts.info;
       const info = wantsInfo ? await this.opts.info!().catch((err: unknown) => void this.opts.log?.(`machines: couldn't say what's free: ${String(err)}`)) : undefined;
       if (!socket.isOpen) return;
       // Update It from an app of yours (BLG-777): it says what it does (now, once idle, or what runs).
       const updated = frame.want?.includes('update') && frame.update && roleOf(cert) === 'app' ? await this.updateHere(frame.update.mode) : undefined;
+      // Set Up from an app of yours (BLG-1408): what it asked, answered with the run here, or why not in words.
+      let setupError: string | undefined;
+      const setupRun = frame.want?.includes('setup') && frame.setup && roleOf(cert) === 'app' && this.opts.setUp ? await this.opts.setUp(frame.setup).catch((err: unknown) => void (setupError = (err instanceof Error ? err.message : String(err)).slice(0, 500))) : undefined;
       // Renamed, or a new icon, from an app of yours: kept here, so every device shows it.
       if (frame.look && roleOf(cert) === 'app' && (frame.look.name || frame.look.icon)) this.opts.setLook?.(frame.look);
       const fresh = frame.look && wantsInfo ? await this.opts.info!().catch(() => undefined) : info;
       if (!socket.isOpen) return;
       // Your app showing the network this computer runs as your Always On (BLG-796).
       const net = frame.want?.includes('net') && roleOf(cert) === 'app' ? this.opts.alwaysOn?.net() : undefined;
-      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...(fresh ? { info: fresh } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
+      // It says it runs the app: an app of yours that added it as a computer makes it a peer (BLG-1409).
+      const said = fresh && this.screenHere() ? { ...fresh, screen: true as const } : fresh;
+      const env = await this.envFor(cert);
+      if (!socket.isOpen) return;
+      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}), ...(net ? { net } : {}) };
       socket.send(JSON.stringify(answer));
       socket.close(1000);
     });
@@ -822,6 +858,21 @@ export class Machines {
     if (info.nics?.length && JSON.stringify(info.nics) !== JSON.stringify(r.wake)) this.book.update(id, { wake: info.nics });
   }
 
+  /**
+   * Set Up on one of your computers (BLG-1408): start it, ask how it's going, paste Claude's code,
+   * or stop. Over the set's link, so it works with no screen open there (from the phone too).
+   */
+  async setUp(id: string, ask: SetupAsk): Promise<SetupRun> {
+    const r = this.book.get(id);
+    if (!r || !this.drives(r)) throw new Error('That computer isn’t one of yours here');
+    const socket = await this.openLink(r);
+    const answer = await exchange(socket, JSON.stringify({ ...this.set.syncFrame(), want: ['setup'], setup: ask } satisfies MachineSync));
+    if (!answer) throw new Error(`${r.name} didn’t answer: try again when it’s online`);
+    if (answer.setupError) throw new Error(answer.setupError);
+    if (!answer.setupRun) throw new Error(`${r.name} can’t set itself up from here yet: update Beluga there first`);
+    return answer.setupRun;
+  }
+
   async update(id: string, mode: UpdateMode): Promise<UpdateAnswer> {
     const r = this.book.get(id);
     if (!r || !this.drives(r)) throw new Error('That computer isn’t one of yours here');
@@ -881,6 +932,7 @@ export class Machines {
     this.set.forget(cert.device);
     this.merged([cert]);
     this.opts.settings?.forget(id);
+    this.opts.envSync?.forget(id);
     this.outbox.drop(id);
     return { forgotten: cert.name };
   }
@@ -898,6 +950,7 @@ export class Machines {
     // Its files kept here go with it.
     for (const c of cut) void this.files.clear(deviceId(c));
     for (const c of cut) void this.states.clear(deviceId(c));
+    for (const c of cut) void this.copies.clear(deviceId(c)).catch(() => undefined);
     this.book.drop(new Set(cut.map((c) => c.device)));
   }
 
@@ -959,7 +1012,8 @@ export class Machines {
     const socket = await this.openLink(r, intro?.pair);
     // Your Always On also says how your network is, for this app to show (BLG-796).
     const net = info && this.opts.alwaysOn?.at() === deviceId(r.cert);
-    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(r.cert), ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
+    const env = await this.envFor(r.cert);
+    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(r.cert), ...env, ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
     const sent = Date.now();
     const answer = await exchange(socket, JSON.stringify(ask));
     if (!answer) return false;
@@ -971,8 +1025,66 @@ export class Machines {
     this.merged(this.set.merge(answer));
     if (r.introduce && this.book.get(deviceId(r.cert))) this.book.update(deviceId(r.cert), { introduce: undefined });
     this.learn(r.cert, answer.reach);
-    if (this.set.holds(r.cert)) this.takeSettings(r.cert, answer);
+    if (this.set.holds(r.cert)) {
+      this.takeSettings(r.cert, answer);
+      await this.takeEnv(r.cert, answer);
+    }
+    if (answer.info?.screen) await this.promote(deviceId(r.cert));
     return true;
+  }
+
+  // ---- a computer that has the app becomes a peer (BLG-1409)
+
+  private readonly promoting = new Set<string>();
+
+  /**
+   * A computer of yours said it runs the app (a PC that joined before Beluga knew its app was there):
+   * this app, which holds your identity, signs it again as a peer and hands it your identity as its
+   * standby copy, as a pairing with the app does. From then on each lists and drives the other.
+   */
+  private async promote(id: string): Promise<void> {
+    const r = this.book.get(id);
+    if (!r || kindOf(r.cert) !== 'computer' || !this.set.holds(r.cert) || !this.appHere() || this.promoting.has(id)) return;
+    this.promoting.add(id);
+    try {
+      this.set.appCert(this.opts.name(), this.platform, { peer: true });
+      const cert = this.set.issue({ device: r.cert.device, link: r.cert.link, box: r.cert.box, name: r.name.slice(0, 64), platform: r.cert.platform, role: 'app' }, { peer: true });
+      this.set.add(cert);
+      this.opts.log?.(`machines: ${r.name} has the app; it's one of your devices now, not a computer you only drive`);
+      const socket = await this.openLink(this.book.get(id) ?? r);
+      const answer = await exchange(socket, JSON.stringify({ ...this.set.syncFrame(), ...this.reachFrame(), standby: identityPem(this.opts.identity) } satisfies MachineSync));
+      if (answer) this.merged(this.set.merge(answer));
+    } catch (err) {
+      this.opts.log?.(`machines: couldn't make ${r.name} one of your devices yet: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.promoting.delete(id);
+    }
+  }
+
+  /**
+   * On a device made a peer (by a pairing, or later by promote): your identity kept as the standby
+   * copy, and your network stays on the app that did it. A standby already kept stays as it is.
+   */
+  private keepStandby(standby: Identity, from: DeviceCert): void {
+    saveIdentity(path.join(this.opts.dir, STANDBY_IDENTITY), standby);
+    writeAlwaysOn(this.opts.dir, { v: 1, at: { id: deviceId(from), name: from.name }, since: Date.now() });
+    this.opts.log?.(`machines: joined as one of your devices with the app; your network stays on ${from.name}`);
+  }
+
+  /** Your identity from an app of yours that made this computer a peer: kept once this install is a peer. */
+  private takeStandby(from: DeviceCert, pem: string | undefined): void {
+    if (!pem || roleOf(from) !== 'app' || !this.set.holds(from) || !this.set.isPeer || this.set.holdsIdentity) return;
+    const owner = this.set.owner().peerId;
+    if (standbyIdentity(this.opts.dir, owner)) return;
+    const standby = standbyOf(pem, owner);
+    if (!standby) return;
+    const adder = this.set.devices().find((c) => c.device === from.device) ?? from;
+    this.keepStandby(standby, adder);
+  }
+
+  /** This install runs the app (a Mac or PC you sit at). */
+  private screenHere(): boolean {
+    return !this.opts.demo && (this.opts.screen ?? hasScreen)();
   }
 
   // ---- peers finding each other (BLG-1335)
@@ -1085,6 +1197,34 @@ export class Machines {
     this.opts.settings?.merge({ id: deviceId(cert), name: cert.name, role: roleOf(cert) }, frame.settings, this.set.holdsIdentity);
   }
 
+  /** Your Devices Keep the Same .env Files and Variables (BLG-1418): on unless you turned it off (synced). */
+  keepsSameEnv(): boolean {
+    return this.opts.settings?.current().sameEnvOnDevices !== false;
+  }
+
+  /**
+   * Whether `cert`'s device keeps the same .env files and variables as this one, with no ask: both are
+   * devices of yours with the app (an app or a peer, never a headless computer or a phone), and it's on.
+   */
+  sameEnvWith(cert: DeviceCert): boolean {
+    const kind = kindOf(cert);
+    return this.keepsSameEnv() && this.isApp() && (kind === 'app' || kind === 'peer') && this.set.holds(cert) && cert.device !== this.set.self()?.device;
+  }
+
+  /** Your env files as this install tells `cert`'s device (only one with the app). */
+  private async envFor(cert: DeviceCert): Promise<Pick<MachineSync, 'envFiles'>> {
+    const env = this.opts.envSync;
+    if (!env || !this.sameEnvWith(cert)) return {};
+    const frame = await env.frame({ id: deviceId(cert) }).catch((err: unknown) => void this.opts.log?.(`env-sync: couldn't look at your env files: ${err instanceof Error ? err.message : String(err)}`));
+    return frame ? { envFiles: frame } : {};
+  }
+
+  private async takeEnv(cert: DeviceCert, frame: MachineSync): Promise<void> {
+    const env = this.opts.envSync;
+    if (!env || frame.envFiles === undefined || !this.sameEnvWith(cert)) return;
+    await env.merge({ id: deviceId(cert), name: cert.name }, frame.envFiles).catch((err: unknown) => void this.opts.log?.(`env-sync: couldn't take env files from ${cert.name}: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
   /** Keep My Secrets in Sync With a computer (the one ask for it, in Settings), or stop; it hears at once. */
   keepSecrets(id: string, on: boolean): MachineView {
     const r = this.book.get(id);
@@ -1107,8 +1247,11 @@ export class Machines {
   private view(r: MachineRecord): MachineView {
     const live = this.live.get(deviceId(r.cert));
     // Online while its last answer is recent; an ask that failed says offline at once.
-    const fresh = live?.ok && Date.now() - live.at < (this.opts.pollMs ?? POLL_MS) * ONLINE_GRACE;
-    const status = !live ? 'unknown' : fresh ? 'online' : 'offline';
+    const grace = (this.opts.pollMs ?? POLL_MS) * ONLINE_GRACE;
+    const fresh = live?.ok && Date.now() - live.at < grace;
+    // Just added and never answered an ask yet (its first one can be slow): still being looked for, never offline (BLG-1409).
+    const justAdded = !live?.info && Date.now() - r.pairedAt < Math.max(grace, JUST_ADDED_MS);
+    const status = !live ? 'unknown' : fresh ? 'online' : justAdded ? 'unknown' : 'offline';
     const skew = skewOf(IPC_VERSION, live?.info?.ipc);
     const words = skewWords(r.name, live?.info?.version ?? r.version, skew);
     return {
