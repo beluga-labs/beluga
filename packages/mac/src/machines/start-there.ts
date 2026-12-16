@@ -15,6 +15,7 @@ import { onMachine, paneOf, sameView } from './pane-model.js';
 import { currentMachines, refreshMachines } from './use-machines.js';
 import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot } from './runs-on-model.js';
 import { noteStarted } from './started.js';
+import { type Starting, failStart, hideStart, newStartId, patchStart, putStart, removeStart, startOf, startsNow, subscribeStarts } from './starts.js';
 
 /**
  * Start the work on that computer (BLG-788): Runs on picked one of your computers, so the new
@@ -31,65 +32,25 @@ export type WorkToStart =
   /** `ask`: words its Claude fills it in from (Describe It); `then`: a recipe's second one, run after it. */
   | { readonly kind: 'sentinel'; readonly draft: Record<string, unknown>; readonly ask?: string; readonly then?: { readonly draft: Record<string, unknown>; readonly on: string } };
 
-export interface Starting {
-  readonly machine: MachineView;
-  /** What's being started, in words ("a worktree in bob-api"). */
-  readonly what: string;
-  readonly phase: 'connecting' | 'ready' | 'starting' | 'failed';
-  /** Getting the project ready there (its steps). */
-  readonly run?: ReadyRun;
-  /** The computer's client, once it's there (GettingReady follows the run with it). */
-  readonly client?: SocketClient;
-  readonly error?: string;
-  /** The window still shows it (going elsewhere leaves it to finish on its own). */
-  readonly shown: boolean;
-  /** Where the window was when it started. */
-  readonly from: View;
-  /** Start it again, the same way (the failed page's Try Again). */
-  readonly retry?: () => void;
-  /** What you sent to start it: shown at once as yours, before it's there (BLG-1419). */
-  readonly first?: string;
-  /** What you added while it gets there: sent to it, in order, as soon as it's made. */
-  readonly queued: readonly string[];
-}
-
-let current: Starting | undefined;
-const listeners = new Set<() => void>();
-const set = (next: Starting | undefined): void => {
-  current = next;
-  for (const l of [...listeners]) l();
-};
-const patch = (p: Partial<Starting>): void => {
-  if (current) set({ ...current, ...p });
-};
-const subscribe = (l: () => void): (() => void) => {
-  listeners.add(l);
-  return () => void listeners.delete(l);
-};
+export type { Starting } from './starts.js';
 
 /** What's starting on a computer now, while the window shows it (Main draws its page instead). */
 export function useStarting(view: View): Starting | undefined {
-  const s = useSyncExternalStore(subscribe, () => current);
-  // Going elsewhere: it goes on by itself, and says when it's done.
-  if (s && s.shown && !sameView(s.from, view)) {
-    queueMicrotask(() => current === s && patch({ shown: false }));
+  const list = useSyncExternalStore(subscribeStarts, startsNow);
+  const s = list.find((x) => x.shown);
+  // Going elsewhere: it goes on by itself, in its sidebar row, and says when it's done.
+  if (s && !sameView(s.from, view)) {
+    queueMicrotask(() => startOf(s.id) === s && hideStart(s.id));
     return undefined;
   }
-  return s?.shown ? s : undefined;
+  return s;
 }
 
-/** Add a message while it gets there: it waits here and goes to the new chat as soon as it's made. */
-export const queueOnStarting = (text: string): void => {
-  if (current && text.trim()) patch({ queued: [...current.queued, text] });
-};
+/** Every start on its way (or failed and kept), for the sidebar's rows. */
+export const useStarts = (): readonly Starting[] => useSyncExternalStore(subscribeStarts, startsNow);
 
-/** Take a waiting message back out (it isn't sent anywhere yet). */
-export const dropQueuedOnStarting = (at: number): void => {
-  if (current) patch({ queued: current.queued.filter((_, i) => i !== at) });
-};
-
-/** Leave the page (it isn't started: nothing to undo; a run there goes on). */
-export const dismissStarting = (): void => set(undefined);
+/** Let a start go, with its messages (you chose to: Discard). */
+export const dismissStarting = (id: string): void => removeStart(id);
 
 export interface StartDeps {
   readonly home: SocketClient;
@@ -160,9 +121,9 @@ async function reachNow(home: SocketClient, machine: MachineView, runtime: strin
 }
 
 /** The project's id on that computer: there already, or made ready there (each step shown). */
-async function projectOn(client: SocketClient, machine: MachineView, project: { readonly id: string; readonly name: string }, d: StartDeps): Promise<string> {
+async function projectOn(id: string, client: SocketClient, machine: MachineView, project: { readonly id: string; readonly name: string }, d: StartDeps): Promise<string> {
   const origin = ((await d.home.call('projects.origin', project.id).catch(() => null)) as string | null) ?? undefined;
-  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}) }, (run) => patch({ phase: 'ready', run, client }));
+  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}) }, (run) => patchStart(id, { phase: 'ready', run, client }));
 }
 
 /**
@@ -240,6 +201,8 @@ export interface StartHow {
   readonly reach?: boolean;
   /** Messages already waiting for it (a Try Again keeps them). */
   readonly queued?: readonly string[];
+  /** The start it tries again (its row and page stay the same one). */
+  readonly id?: string;
 }
 
 /** Messages you added while it got there, sent to its chat in order (one that fails says so). */
@@ -266,32 +229,33 @@ async function sendQueued(client: SocketClient, home: SocketClient, page: View, 
  */
 export async function startThere(d: StartDeps, machine: MachineView, project: { readonly id: string; readonly name: string } | undefined, what: WorkToStart, how?: StartHow): Promise<boolean> {
   const words = what.kind === 'worktree' ? 'a worktree' : what.kind === 'chat' ? 'a chat' : what.kind === 'plan' ? 'a plan' : 'a sentinel';
-  // Try Again keeps what you added meanwhile (read when it's clicked).
-  const retry = how ? () => void startThere(d, machine, project, what, { ...how, reach: true, queued: current?.queued ?? [] }) : undefined;
+  const id = how?.id ?? newStartId();
+  // Try Again keeps what you added meanwhile (read when it's clicked), and its place.
+  const retry = how ? () => void startThere(d, machine, project, what, { ...how, id, reach: true, queued: startOf(id)?.queued ?? [] }) : undefined;
   const first = what.kind === 'worktree' || what.kind === 'chat' ? what.text : undefined;
-  set({ machine, what: project ? `${words} in ${project.name}` : words, phase: 'connecting', shown: true, from: d.home.store.getState().view, queued: how?.queued ?? [], ...(first ? { first } : {}), ...(retry ? { retry } : {}) });
+  // A Try Again from its row, while you're elsewhere, stays in its row.
+  const shown = startOf(id)?.shown ?? true;
+  putStart({ id, machine, kind: what.kind, what: project ? `${words} in ${project.name}` : words, ...(project ? { project: project.name } : {}), phase: 'connecting', shown, from: d.home.store.getState().view, queued: how?.queued ?? [], ...(first ? { first } : {}), ...(retry ? { retry } : {}) });
   try {
     if (how?.reach) machine = await reachNow(d.home, machine, how.runtime);
     const client = await clientOf(machine, d);
-    patch({ client });
-    const projectId = project ? await projectOn(client, machine, project, d) : undefined;
-    patch({ phase: 'starting' });
+    patchStart(id, { client });
+    const projectId = project ? await projectOn(id, client, machine, project, d) : undefined;
+    patchStart(id, { phase: 'starting' });
     const page = await make(client, projectId, what);
     if (page.kind === 'workspace') noteStarted(machine.id, `ws:${page.id}`);
-    const shown = current?.shown ?? false;
-    const queued = current?.queued ?? [];
-    set(undefined);
+    const now = startOf(id);
+    const queued = now?.queued ?? [];
+    removeStart(id);
     void sendQueued(client, d.home, page, queued);
-    if (shown || paneOf(d.home.store.getState().view).machine === machine.id) d.go(onMachine(machine.id, page));
+    if (now?.shown || paneOf(d.home.store.getState().view).machine === machine.id) d.go(onMachine(machine.id, page));
     else toast(d.home, `${upFirst(words)} started on ${machine.name}`, 'success');
     return true;
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    if (current?.shown) patch({ phase: 'failed', error });
-    else {
-      set(undefined);
-      toast(d.home, `Couldn’t start ${words} on ${machine.name}: ${error}`, 'error');
-    }
+    // Kept, page or not (BLG-1435): your first and waiting messages stay, with Try Again, in its row.
+    failStart(id, error);
+    if (!startOf(id)?.shown) toast(d.home, `Couldn’t start ${words} on ${machine.name}. Your messages are kept in its row.`, 'error');
     return false;
   }
 }
