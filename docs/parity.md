@@ -150,6 +150,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `session.btw` | ✓ (`/btw` in the composer: the side-question card above the box) |
 | `session.btwDismiss` | ✓ (the side-question card's ✕, or esc) |
 | `session.react` | ✓ hover a person's message in the group chat or a worktree's chat › the smiley-plus button (quick row, More for every emoji); click a chip under it to add or take back yours |
+| `session.dismissTaskRun` | ✓ a task-run notice's row in the chat › the × at its end (the phone: its × too); the task and its turn stay as they are |
 | `session.setClaudeSharing` | ✓ |
 | `session.rename` | ✓ |
 | `session.zoom` | ✓ |
@@ -272,8 +273,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ssh.hosts` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH…: your hosts to pick from |
 | `machines.ssh.pair` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH… › Add: Beluga installed and started there when missing, the pictures checked over SSH and here (also `beluga connect you@host --pair`) |
 | `machines.update` | ✓ Settings › Your Computers › a computer on an older version › Update It, and the update sheet's Update … First |
+| `machines.appUpdate.report` | ✓ No screen of its own: the window of a device with the app reports its updater's progress when your other device asked it to update (BLG-1433) |
 | `machines.leftBehind` | ✓ the update sheet (Beluga … is ready) warns which computers that update would leave unable to connect |
-| `machines.look` | ✓ Settings › Your Computers › a computer › its name (rename in place) and its icon |
+| `machines.look` | ✓ Settings › Your Computers › a computer (This Mac too) › its name (rename in place) and its icon; the phone renames from a computer's section |
+| `machines.here` | ✓ Settings › Your Computers › This Mac's own row (its name and icon) |
 | `machines.placement` | ✓ Settings › Your Computers › Run New Work On: where new work goes now, and why |
 | `machines.list` | ✓ Settings › Your Computers: each computer's icon, name, kind and region, online or offline, its load and health with fixes (also `beluga computers`) |
 | `machines.reach` | ✓ Runs on: sending to a computer that looked asleep or offline reaches it first ("Reaching …" on the starting page), and Try Again there |
@@ -283,6 +286,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.settingsSync.clear` | ✓ Settings › Your Computers › Your Settings › a conflict's Got It |
 | `machines.alwaysOn` | ✓ Settings › Your Computers › a computer › ••• › Make Always On… (one confirmation, and Run New Work On There Too), and Make This Mac Always On under You on the Network |
 | `machines.outbox` | ✓ a conversation on a computer that's offline: each message you sent shows as Waiting for <computer> above the box |
+| `machines.outbox.add` | – the phone's New Task on a computer it can't reach: it waits in this Mac's outbox and goes when the computer is back (1.71) |
 | `machines.outbox.cancel` | ✓ a waiting message's Cancel; on the phone, Home › Waiting to Send › Cancel (1.69) |
 | `machines.copy` | ✓ Settings › Your Computers › Copied From Another Computer: this Beluga is a copy, held offline as you |
 | `machines.copy.keepHere` | ✓ Settings › Your Computers › Copied From Another Computer › This Mac Is Me |
@@ -295,6 +299,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788) |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
 | `machines.ready.install` | ✓ the same: Install Them, after what's missing there is named |
+| `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |
+| `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
+| `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
+| `machines.setup.stop` | ✓ the same: Stop under the steps; the phone's Needs You › Stop |
 | `machines.ports` | – asked by your app over a computer's link every few seconds (BLG-802): each worktree's dev servers there |
 | `machines.forwards` | ✓ a worktree on a computer › the panel's Background tab › Ports: each server with Open at localhost:<port>, and which port when the same was taken |
 | `machines.share` | ✓ a worktree on a computer › the panel's Background tab › Share a Port from This Mac: a port and Share |
@@ -303,8 +311,16 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.upload.send` | ✓ a file dropped from Finder on a chat that runs on a computer: sent there a piece at a time, its progress in the box (BLG-793) |
 | `machines.upload.check` | ✓ (no surface of its own) files dropped on a chat on a computer, checked first: an env file asks (Send Once or Don't Send, its name only), a key or a credential folder's file is refused with why (BLG-854) |
 | `machines.download.piece` | – asked by your app over a computer's link (BLG-794): a piece of a file there for Download |
-| `machines.download.fetch` | ✓ Download on a computer's page: Show in Finder for a file there brings it to ~/Downloads/Beluga and shows it in Finder (BLG-794) |
+| `machines.exec` | – asked by your agent on another device of yours over its link (BLG-1414): one command run there for its run_on |
+| `machines.ask` | – asked by your agent on another device of yours over its link (BLG-1420): a chat of its own there takes its ask_person |
+| `machines.ask.wait` | – asked by your agent on another device of yours over its link (BLG-1420): that chat's answer, once it's in |
+| `machines.ask.stop` | – asked by your agent on another device of yours over its link (BLG-1420): that chat stops, because its asker cancelled |
+| `machines.download.fetch` | – a file of a computer into ~/Downloads/Beluga (BLG-794); Show in Finder now shows its copy here instead (`machines.download.copy`, BLG-1417) |
+| `machines.download.copy` | ✓ (no surface of its own) a file of a chat on another computer, copied to this one when you open it big, Copy Path, Open or Show in Finder; nothing is copied ahead (BLG-1417, BLG-1424); offline with nothing kept says so |
+| `machines.download.preview` | ✓ (no surface of its own) a picture a chat on another computer shows, drawn from a small preview made there and kept here; the whole file does not move for it (BLG-1424) |
+| `machines.download.thumb` | – asked by your app over a computer's link (BLG-1424): a small preview of a picture there, or "same" with no bytes |
 | `machines.editor` | ✓ (no surface of its own) which editor Open in Editor uses for a computer's folder over Remote-SSH: VS Code or Cursor (BLG-794) |
+| `machines.here` | ✓ (no surface of its own) this computer's own kind, so Runs on, its menu and the sidebar draw This Mac as a laptop or a desktop (BLG-1441) |
 | `machines.env.here` | – asked by your app over a computer's link when a worktree is made there (BLG-800): the project and the env file names its folder has |
 | `machines.env.receive` | – your app sends the env files you said to send over the computer's link; written 0600 there |
 | `machines.env.decide` | ✓ a worktree made on a computer, in its conversation and on the project's page: the env file names, Send Once, Don't Send, ••• › Always for This Project |
@@ -388,8 +404,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.editPrompt` | Edit on your own message (hover, or right-click › Edit Message) › the message opens in place: Rewind Here or New Fork, then ↩ |
 | `workspaces.continueInWorktree` | Continue in New Worktree… (toolbar and the ask banner) › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name (the chat becomes the worktree) |
 | `workspaces.archive` | ✓ |
-| `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer): it asks first about changes not committed (Commit Them and Continue) and waits for its agent's turn to end |
-| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it's on (its branch pushed, or bundled over the link) |
+| `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer), and its Runs on chip with your next message: it waits for its agent's turn to end |
+| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
 | `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one) |

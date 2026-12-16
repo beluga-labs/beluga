@@ -4,6 +4,7 @@ import { kv } from './kv';
 import { BareTransport } from './link/bare';
 import { ComputerLinks, type ComputerLinkState, type KeptComputers } from './link/computers';
 import { ComputerWork, type ComputerView } from './link/computer-work';
+import type { ComputerHome } from './link/homes';
 import { type HiddenNeeds, type ShownNeed, isNeedHidden, needAt, needRoute, placeNeeds } from './link/needs';
 import { type Call, calls } from './link/calls';
 import { DemoTransport } from './link/demo/transport';
@@ -36,7 +37,7 @@ export interface LinkState {
   /** idle: not paired; dialing; open; asleep: tried, the Mac doesn't answer; closed: in the background. */
   readonly phase: 'idle' | LinkPhase | 'asleep';
   readonly detail?: string;
-  readonly mac?: { name: string; version: string };
+  readonly mac?: { name: string; version: string; kind?: string };
   readonly me?: { name: string; peerId: string };
   /** The two sides can't talk: whose update would fix it. */
   readonly outdated?: 'mac' | 'app';
@@ -232,7 +233,10 @@ class Store {
       name: (id) => this.computerLinks?.get(id)?.computer.name,
       emit: (key) => {
         this.emit(key);
-        if (key.endsWith('|home')) this.emit('computer-needs');
+        if (key.endsWith('|home')) {
+          this.emit('computer-needs');
+          this.emit('computer-homes');
+        }
         // Your Always On's friends views stand in for the Mac's while it's away (BLG-850): their screens re-read.
         const topic = key.slice(key.indexOf('|') + 1) as Topic;
         if (isFriendsTopic(topic)) this.emit(`view:${topic}`);
@@ -256,6 +260,7 @@ class Store {
       onChange: () => {
         this.emit('computers');
         this.emit('computer-needs');
+        this.emit('computer-homes');
         this.friendsMoved();
       },
       onOpen: (id) => work.opened(id),
@@ -310,6 +315,15 @@ class Store {
       const work = this.computerWork;
       if (!work) return [];
       return this.computers().flatMap((c) => this.placeNeeds(c.computer.id, work.view<HomeView>(c.computer.id, 'home')?.data.needsYou));
+    });
+  }
+
+  /** Each computer's home view the phone has (live or kept), with its name: Home's Running and Waiting to send (BLG-1432). */
+  computerHomes(): readonly ComputerHome[] {
+    return this.snapshot('computer-homes', () => {
+      const work = this.computerWork;
+      if (!work) return [];
+      return this.computers().map((c) => ({ id: c.computer.id, name: c.computer.name, home: work.view<HomeView>(c.computer.id, 'home')?.data }));
     });
   }
 

@@ -16,6 +16,7 @@ import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
+import { HereMark } from '../machines/HereMark.js';
 import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -81,6 +82,8 @@ import { answerSend, answeringIn, sendAction, sendsUrgent, steerBlockNote } from
 import { useSteerBlock } from './use-steer.js';
 
 import { scopedKey } from '../machines/pane-model.js';
+import { useWorktreeSwitch } from '../machines/switch-on-send.js';
+import { RunsOnSwitch } from './RunsOnSwitch.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -170,11 +173,11 @@ function RunOnChip({ wsId, ownerName, value, onChange }: { wsId: string; ownerNa
       align="start"
       items={[
         { label: `${ownerName}’s computer`, hint: 'Their agent, in their worktree', icon: 'people', checked: value === 'owner', onSelect: () => pick('owner') },
-        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', icon: 'laptop', checked: value === 'here', onSelect: () => pick('here') },
+        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', mark: <HereMark size={13} />, checked: value === 'here', onSelect: () => pick('here') },
       ]}
     >
       <button type="button" className={cx(s.chip, value === 'here' && s.chipOn)} aria-label={`Runs on ${value === 'here' ? thisComputer() : `${ownerName}’s computer`}`}>
-        <Icon name={value === 'here' ? 'laptop' : 'people'} size={12} />
+        {value === 'here' ? <HereMark size={12} /> : <Icon name="people" size={12} />}
         {value === 'here' ? upFirst(thisComputer()) : `${ownerName}’s computer`}
         <Icon name="chevronDown" size={9} />
       </button>
@@ -355,6 +358,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // New work (a new chat or worktree): Runs on picks where it goes.
   const newWork = state.view.kind === 'draft_worktree' || state.view.kind === 'draft' ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
   const startDeps = useStartDeps();
+  // A started worktree's Runs on (BLG-1413): a pick there moves it with your next message.
+  const viewWsId = state.view.kind === 'workspace' ? state.view.id : undefined;
+  const startedWs = useMemo(() => (viewWsId ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === viewWsId) : undefined), [state.projects, viewWsId]);
+  const switching = useWorktreeSwitch(shared ? undefined : startedWs);
   const choiceKey = draftProject ? scopedKey(machine, draftProject) : undefined;
   const [worktree, setWorktreeState] = useState<WorktreeChoice>(() => (choiceKey && worktreeChoices.get(choiceKey)) || { name: '' });
   useEffect(() => setWorktreeState((choiceKey && worktreeChoices.get(choiceKey)) || { name: '' }), [choiceKey]);
@@ -611,6 +618,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const scheduled = canScheduleHere ? scheduleCommand(text) : undefined;
     if (scheduled !== undefined) return scheduleWith(scheduled);
     if (draftProject && !text.startsWith('/')) return createWorktree(draftProject, text);
+    // Runs on picked another computer: it moves there first, and this message goes to its agent there.
+    if (switching && !text.startsWith('/') && switching.send(text, keepWords)) return;
     // A new chat (in a project, outside one, or in a folder), Runs on one of your computers (BLG-788,
     // BLG-841): started there; held, never here instead, when the computer named can't take it.
     const v = client.store.getState().view;
@@ -1044,7 +1053,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
           {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
-          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <RunsOnLabel inBox />}
+          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : switching ? <RunsOnSwitch control={switching} busy={compose.busy} /> : <RunsOnLabel inBox />}
           {burning && effortHere === 'max' ? (
             <Tip label={`Max effort: ${agentHere} thinks as hard as it can`}>
               <span className={m.tag}>
