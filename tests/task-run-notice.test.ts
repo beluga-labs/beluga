@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Store, initialState } from '../src/core/store.js';
+import { type AppState, Store, initialState } from '../src/core/store.js';
 import { cleanTaskRunMark, oldTaskRunNotice, taskRunSaid } from '../src/shared/task-run-notice.js';
 import { composeState, queueIn } from '../src/ui/compose.js';
 import type { UiState } from '../src/ui/keymap.js';
@@ -76,7 +76,7 @@ describe('task-run notices (BLG-1258)', () => {
     expect(state.log.find((l) => l.type === 'agent' && l.requestId === 'mine')).not.toHaveProperty('fromBeluga');
     // The queue above the box (and its count) has only what you wrote.
     expect(queueIn(state, 'ws:a', ME).map((q) => q.requestId)).toEqual(['mine']);
-    expect(composeState(state, { buffer: '' } as UiState, ME, 'ws:a', false)).toMatchObject({ queued: 1, ids: ['mine'] });
+    expect(composeState(state as unknown as AppState, { buffer: '' } as UiState, ME, 'ws:a', false)).toMatchObject({ queued: 1, ids: ['mine'] });
     // The row keeps what the agent said: its first line, and more behind it.
     expect(taskRunSaid({ key: 'BLG-1', outcome: 'done', said: 'Done: tests pass.\nDetails here.' })).toEqual({ first: 'Done: tests pass.', more: true });
     // Dismiss: the row goes, its turn stays.
