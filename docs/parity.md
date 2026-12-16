@@ -261,11 +261,15 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.pair.decline` | ✓ on the new device: the welcome's I Already Use Beluga › Not Me |
 | `machines.nearby.list` | ✓ Add “name”? pops up by itself when a new device of yours on this network opens I Already Use Beluga |
 | `machines.nearby.add` | ✓ Add “name”? › Add…, then pick the four pictures it shows |
-| `machines.join.start` | ✓ Settings › Your Computers › Add a Computer… › Link or Code › Add (also `beluga computers add <link or code>`) |
+| `machines.invite.start` | ✓ Add a Computer › Show a Code Here (BLG-1404) |
+| `machines.invite.status` | ✓ Add a Computer › Show a Code Here: who typed it, then Join |
+| `machines.invite.cancel` | ✓ Add a Computer › Show a Code Here Instead › Back |
+| `machines.invite.use` | ✓ on the new device: I Already Use Beluga › Type a Code from Your Other Device |
+| `machines.join.start` | ✓ Settings › Your Computers › Add a Computer… › the code box › Add (also `beluga computers add <link or code>`) |
 | `machines.join.approve` | ✓ Settings › Your Computers › Add a Computer… › Join, after the four pictures (also `beluga computers add`'s Add? [y/N]) |
 | `machines.join.cancel` | ✓ Settings › Your Computers › Add a Computer… › Cancel (also `beluga computers add`'s no or Ctrl+C) |
-| `machines.ssh.hosts` | ✓ Settings › Your Computers › Add a Computer… › Over SSH: your hosts to pick from |
-| `machines.ssh.pair` | ✓ Settings › Your Computers › Add a Computer… › Over SSH › Add: Beluga installed and started there when missing, the pictures checked over SSH and here (also `beluga connect you@host --pair`) |
+| `machines.ssh.hosts` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH…: your hosts to pick from |
+| `machines.ssh.pair` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH… › Add: Beluga installed and started there when missing, the pictures checked over SSH and here (also `beluga connect you@host --pair`) |
 | `machines.update` | ✓ Settings › Your Computers › a computer on an older version › Update It, and the update sheet's Update … First |
 | `machines.leftBehind` | ✓ the update sheet (Beluga … is ready) warns which computers that update would leave unable to connect |
 | `machines.look` | ✓ Settings › Your Computers › a computer › its name (rename in place) and its icon |
@@ -543,6 +547,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `account.switch` | ✓ Settings › Account › Accounts on this computer › Switch |
 | `account.forget` | ✓ Settings › Account › ••• › Forget This Account…, and each other account’s ••• |
 | `account.startNew` | ✓ the signed-out screen › Start a New Account |
+| `account.startToJoin` | ✓ the signed-out screen › I Already Use Beluga, then the same join as the welcome's (BLG-1402) |
 | `network.setEnabled` | ✓ the Friends card’s Turn On, Settings › People & access › Talk with friends directly (starts and stops live) |
 | `network.status` | ✓ the network is on (the Friends card, Settings › People & access) |
 | `network.friends.list` | ✓ sidebar Friends, the one people list (presence dots, notes, unread, relayed link; a friend in your room also shows their agent on and Following there) |

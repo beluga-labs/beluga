@@ -4,6 +4,7 @@ import { FormSheet } from '../components/FormSheet.js';
 import { Button } from '../components/ui.js';
 import { useBeluga } from '../lib/beluga.js';
 import { thisComputer } from '../lib/os-words.js';
+import s from '../dialogs/settings.module.css';
 import c from './machines.module.css';
 
 /**
@@ -25,6 +26,11 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
   const { client } = useBeluga();
   const [status, setStatus] = useState<PairStatus>({});
   const [problem, setProblem] = useState<string>();
+  // Type a Code (BLG-1404): the code your other device shows in Add a Computer › Show a Code Here Instead.
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<string>();
   const done = useRef(false);
 
   const open = (): void => {
@@ -83,7 +89,27 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
     );
   }
 
-  const intro = waiting ? `Allowed. Waiting for you to press Join on ${waiting.name}…` : 'Open Beluga on your other Mac or PC. If it is on the same Wi-Fi, it offers to add this one by itself.';
+  const sendCode = (): void => {
+    if (!typed.trim() || sending) return;
+    setSending(true);
+    setSent(undefined);
+    void client.call('machines.invite.use', typed.trim()).then(
+      () => {
+        setSending(false);
+        setSent('Code sent. Your other device now shows four pictures: check them, then click Join there.');
+      },
+      (err: unknown) => {
+        setSending(false);
+        setSent(words(err));
+      },
+    );
+  };
+
+  const intro = waiting
+    ? `Allowed. Waiting for you to press Join on ${waiting.name}…`
+    : typing
+      ? 'On your other Mac or PC, open Settings › Your Computers › Add a Computer…, and click Show a Code Here Instead. Type that code here.'
+      : 'Open Beluga on your other Mac or PC. On the same Wi-Fi, it offers to add this one by itself. Or type the code below there.';
   return (
     <FormSheet
       title="Add to Your Devices"
@@ -95,12 +121,42 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
       onSubmit={() => undefined}
       onCancel={onClose}
       footer={
-        <Button variant="quiet" icon="key" onClick={onAccountFile}>
-          Use an Account File
-        </Button>
+        <>
+          {waiting ? null : (
+            <Button variant="quiet" icon={typing ? 'link' : 'key'} onClick={() => (setTyping(!typing), setSent(undefined))}>
+              {typing ? 'Show This Device’s Code' : 'Type a Code'}
+            </Button>
+          )}
+          <Button variant="quiet" icon="key" onClick={onAccountFile}>
+            Use an Account File
+          </Button>
+        </>
       }
     >
-      {waiting ? null : problem ? (
+      {waiting ? null : typing ? (
+        <>
+          <div className={c.addRow}>
+            <input
+              className={`${s.text} ${c.codeInput}`}
+              aria-label="The code your other device shows"
+              placeholder="K7QM-4XPA-R2TD"
+              value={typed}
+              disabled={sending || !pairing}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && sendCode()}
+              autoFocus
+            />
+            <Button variant="primary" disabled={sending || !pairing || !typed.trim()} onClick={sendCode}>
+              {sending ? 'Sending…' : 'Continue'}
+            </Button>
+          </div>
+          {sent ? (
+            <div className={c.joinHint} role="status">
+              {sent}
+            </div>
+          ) : null}
+        </>
+      ) : problem ? (
         <div className={c.joinHint} role="alert">
           {problem}
         </div>
@@ -112,7 +168,7 @@ export function JoinYourDevices({ onJoined, onAccountFile, onClose }: { readonly
           <div className={c.joinHint}>
             {!pairing.codeReady
               ? 'Getting the code ready…'
-              : 'Not on the same Wi-Fi? On your other device, open Settings › Your Computers › Add a Computer… › Link or Code, and type this code.'}
+              : 'Not on the same Wi-Fi? On your other device, open Settings › Your Computers › Add a Computer…, and type this code there.'}
           </div>
         </>
       ) : (

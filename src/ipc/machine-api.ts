@@ -28,6 +28,14 @@ export const MACHINE_API = {
   'machines.pair.status': { args: z.tuple([]) },
   // Close the pairing (a waiting app hears no).
   'machines.pair.cancel': { args: z.tuple([]) },
+  // In the app: show a code the new device types (BLG-1404) → { code, expiresAt, ready }.
+  'machines.invite.start': { args: z.tuple([]) },
+  // In the app: the code now, and the device that typed it (with its offer once it answers, as machines.join.start; then machines.join.approve).
+  'machines.invite.status': { args: z.tuple([]) },
+  // In the app: close the code.
+  'machines.invite.cancel': { args: z.tuple([]) },
+  // On the new device, with I Already Use Beluga open: type your app's code; this device's pairing goes to it.
+  'machines.invite.use': { args: z.tuple([z.string().trim().min(12).max(40)]) },
   // In the app: dial a computer's pairing link or code → { name, platform, version, fingerprint } once it answers.
   'machines.join.start': { args: z.tuple([z.string().trim().min(12).max(400)]) },
   // The pictures match: sign the computer in with your identity → the computer.
