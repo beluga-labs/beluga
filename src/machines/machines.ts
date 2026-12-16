@@ -70,6 +70,13 @@ export type MachinePlatform = 'macos' | 'linux' | 'windows';
 export const platformHere = (p: NodeJS.Platform = process.platform): MachinePlatform => (p === 'darwin' ? 'macos' : p === 'win32' ? 'windows' : 'linux');
 
 /** A computer as the app lists it: who it is, whether it answers, and what it has free (BLG-778). */
+/** This computer in its own Your Computers row (BLG-1442): renamed there like any other. */
+export interface HereLook {
+  readonly id: string;
+  readonly name: string;
+  readonly icon?: MachineIcon;
+}
+
 export interface MachineView {
   readonly id: string;
   readonly name: string;
@@ -173,6 +180,8 @@ export interface MachinesOptions {
   readonly setUp?: (ask: SetupAsk) => Promise<SetupRun>;
   /** On a computer: keep a new name or icon your app gave it (its own settings, BLG-780). */
   readonly setLook?: (look: { readonly name?: string; readonly icon?: MachineIcon }) => void;
+  /** This computer's icon as its own settings keep it (BLG-1442): said with its name on every sync. */
+  readonly icon?: () => MachineIcon | undefined;
   /** On a computer: an app of yours opened a tunnels link (its dev servers, BLG-802; its shared ports, BLG-804). */
   readonly tunnels?: (socket: MessageSocket) => void;
   /** In the app: a screen of yours made a worktree on a computer (the .env ask, BLG-800). */
@@ -494,6 +503,7 @@ export class Machines {
       this.learn(cert, frame.reach);
       this.learnOthers(cert, frame.others);
       this.takeStandby(cert, frame.standby);
+      this.takeMe(cert, frame.me);
       this.takeSettings(cert, frame);
       await this.takeEnv(cert, frame);
       if (!socket.isOpen) return;
@@ -507,7 +517,8 @@ export class Machines {
       let setupError: string | undefined;
       const setupRun = frame.want?.includes('setup') && frame.setup && roleOf(cert) === 'app' && this.opts.setUp ? await this.opts.setUp(frame.setup).catch((err: unknown) => void (setupError = (err instanceof Error ? err.message : String(err)).slice(0, 500))) : undefined;
       // Renamed, or a new icon, from an app of yours: kept here, so every device shows it.
-      if (frame.look && roleOf(cert) === 'app' && (frame.look.name || frame.look.icon)) this.opts.setLook?.(frame.look);
+      const renamed = frame.look && roleOf(cert) === 'app' && (frame.look.name || frame.look.icon);
+      if (renamed) this.opts.setLook?.(frame.look!);
       const fresh = frame.look && wantsInfo ? await this.opts.info!().catch(() => undefined) : info;
       if (!socket.isOpen) return;
       // Your app showing the network this computer runs as your Always On (BLG-796).
@@ -517,9 +528,11 @@ export class Machines {
       const said = fresh && this.screenHere() ? { ...fresh, screen: true as const, ...this.appUpdateFrame() } : fresh;
       const env = await this.envFor(cert);
       if (!socket.isOpen) return;
-      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.othersFor(cert), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}), ...(net ? { net } : {}) };
+      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.meFrame(), ...this.othersFor(cert), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}), ...(net ? { net } : {}) };
       socket.send(JSON.stringify(answer));
       socket.close(1000);
+      // Renamed from another device of yours (BLG-1442): the rest of your devices hear it now, not at their next look.
+      if (renamed) this.syncAll();
     });
   }
 
@@ -867,7 +880,8 @@ export class Machines {
    * Rename a computer or pick its icon (BLG-780): sent to it and kept there, so every device of
    * yours shows the same; this app shows it at once.
    */
-  async look(id: string, look: { name?: string; icon?: MachineIcon }): Promise<MachineView> {
+  async look(id: string, look: { name?: string; icon?: MachineIcon }): Promise<MachineView | HereLook> {
+    if (id === 'here' || id === this.here().id) return this.lookHere(look);
     const r = this.book.get(id);
     if (!r || !this.drives(r)) throw new Error('That computer isn’t one of yours here');
     const socket = await this.openLink(r);
@@ -876,7 +890,56 @@ export class Machines {
     if (!answer) throw new Error(`${r.name} didn't answer: try again when it's online`);
     if (answer.info) this.live.set(id, { at: Date.now(), ok: true, rttMs: Date.now() - sent, info: answer.info });
     this.keepLook(id, answer.info);
+    // Your phones and the renamed computer's other devices hear the new name now (BLG-1442).
+    this.changed();
     return this.view(this.book.get(id)!);
+  }
+
+  /** This computer as Your Computers shows it in its own row (BLG-1442): its id, name and icon. */
+  here(): HereLook {
+    const icon = this.opts.icon?.();
+    return { id: this.selfId(), name: this.opts.name(), ...(icon ? { icon } : {}) };
+  }
+
+  private selfId(): string {
+    const self = this.set.self();
+    return self ? deviceId(self) : 'here';
+  }
+
+  /**
+   * Rename this computer, or pick its icon, from its own app or your phone (BLG-1442): kept in its own
+   * settings like a rename from another device, then said to every device of yours at once.
+   */
+  private lookHere(look: { name?: string; icon?: MachineIcon }): HereLook {
+    if (!this.opts.setLook) throw new Error('This computer can’t be renamed from here');
+    if (look.name || look.icon) {
+      this.opts.setLook(look);
+      this.changed();
+      this.syncAll();
+    }
+    return this.here();
+  }
+
+  /** What a device of yours says it's called now (BLG-1442): its list row follows at once. */
+  private takeMe(cert: DeviceCert, me: MachineSync['me']): void {
+    if (!me || !this.set.holds(cert)) return;
+    const id = deviceId(cert);
+    const r = this.book.get(id);
+    if (!r) return;
+    const live = this.live.get(id);
+    const sameIcon = (icon?: string): boolean => !me.icon || me.icon === icon;
+    if (me.name === r.name && sameIcon(r.icon) && (!live?.info || (live.info.name === me.name && sameIcon(live.info.icon)))) return;
+    this.book.update(id, { name: me.name, ...(me.icon ? { icon: me.icon } : {}) });
+    if (live?.info) this.live.set(id, { ...live, info: { ...live.info, name: me.name, ...(me.icon ? { icon: me.icon } : {}) } });
+    this.changed();
+  }
+
+  /** This computer's name and icon for the sync frame (BLG-1442). */
+  private meFrame(): Pick<MachineSync, 'me'> {
+    const name = this.opts.name().trim().slice(0, 64);
+    if (!name) return {};
+    const icon = this.opts.icon?.();
+    return { me: { name, ...(icon ? { icon } : {}) } };
   }
 
   /** What a computer says it's called and looks like, kept here for when it's offline. */
@@ -1051,7 +1114,7 @@ export class Machines {
     // Your Always On also says how your network is, for this app to show (BLG-796).
     const net = info && this.opts.alwaysOn?.at() === deviceId(r.cert);
     const env = await this.envFor(r.cert);
-    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.othersFor(r.cert), ...this.settingsFor(r.cert), ...env, ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
+    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.meFrame(), ...this.othersFor(r.cert), ...this.settingsFor(r.cert), ...env, ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
     const sent = Date.now();
     const answer = await exchange(socket, JSON.stringify(ask));
     if (!answer) return false;
@@ -1059,6 +1122,7 @@ export class Machines {
     if (info) this.live.set(deviceId(r.cert), { at: Date.now(), ok: true, rttMs: Date.now() - sent, ...(answer.info ? { info: answer.info } : {}) });
     if (net && answer.net) this.opts.alwaysOn?.mirror(answer.net);
     this.keepLook(deviceId(r.cert), answer.info);
+    this.takeMe(r.cert, answer.me);
     this.book.update(deviceId(r.cert), { lastSeen: Date.now() });
     this.merged(this.set.merge(answer));
     if (r.introduce && this.book.get(deviceId(r.cert))) this.book.update(deviceId(r.cert), { introduce: undefined });

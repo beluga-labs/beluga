@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AlwaysOnView } from '@beluga/machines/always-on.js';
-import type { MachineView } from '@beluga/machines/machines.js';
+import type { HereLook, MachineView } from '@beluga/machines/machines.js';
 import type { Placement } from '@beluga/machines/placement.js';
 import type { SettingsSyncView } from '@beluga/machines/sync.js';
 import type { UpdateAnswer } from '@beluga/machines/versions.js';
@@ -26,6 +26,7 @@ import c from '../machines/machines.module.css';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import s from './settings.module.css';
 import { everyWhileShown } from '../lib/window-active.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
 import { oneAtATime } from '../lib/one-at-a-time.js';
 
 /**
@@ -96,6 +97,7 @@ export function MachinesSettings() {
       {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
         <AddComputer onAdded={refresh} addsHere={adds.here} why={adds.why} />
+        {machines?.length ? <HereComputer here={here} /> : null}
         {machines?.some((m) => m.peer) ? (
           <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
             <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
@@ -316,6 +318,80 @@ function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere
         />
       ) : null}
     </>
+  );
+}
+
+/** What this window runs on, as a computer's platform. */
+const platformHere = (): MachineView['platform'] => {
+  const p = keyPlatform();
+  return p === 'mac' ? 'macos' : p;
+};
+
+/**
+ * This Mac's own row (BLG-1442): renamed in place or with ••• › Rename…, its icon with ••• › Icon,
+ * like any computer of yours. The name is kept here and reaches your other devices and your phone.
+ */
+function HereComputer({ here }: { here: string }) {
+  const { client } = useBeluga();
+  const [me, setMe] = useState<HereLook | undefined>();
+  const [naming, setNaming] = useState<string | undefined>();
+  const [said, setSaid] = useState<string | undefined>();
+  useEffect(() => {
+    void client.call('machines.here').then((v) => setMe(v as HereLook), () => undefined);
+  }, [client]);
+  if (!me) return null;
+  const mark = { platform: platformHere(), ...(me.icon ? { icon: me.icon } : {}) };
+  const look = (patch: { name?: string; icon?: MachineIcon }): void =>
+    void client.call('machines.look', 'here', patch).then(
+      (v) => {
+        setMe(v as HereLook);
+        setSaid(undefined);
+      },
+      (err: unknown) => setSaid(err instanceof Error ? err.message : String(err)),
+    );
+  const rename = (): void => {
+    const name = naming?.trim();
+    setNaming(undefined);
+    if (name && name !== me.name) look({ name });
+  };
+  const iconNow = me.icon ?? 'auto';
+  const menu: ActionItem[] = [
+    { label: 'Rename…', icon: 'pencil', onSelect: () => setNaming(me.name) },
+    {
+      label: 'Icon',
+      mark: <MachineMark machine={mark} size={13} />,
+      separate: true,
+      submenu: ICON_CHOICES.map((choice) =>
+        choice.value === 'auto'
+          ? { label: 'Its Own', mark: <MachineMark machine={{ ...mark, icon: 'auto' }} size={13} />, checked: iconNow === 'auto', onSelect: () => look({ icon: 'auto' }) }
+          : { label: choice.label, icon: choice.value as IconName, checked: iconNow === choice.value, separate: ICON_CHOICES[1] === choice, onSelect: () => look({ icon: choice.value }) },
+      ),
+      onSelect: () => undefined,
+    },
+  ];
+  return (
+    <div className={c.computer} data-machine="here">
+      <MachineMark machine={mark} />
+      <div className={c.main}>
+        <div className={c.nameLine}>
+          {naming !== undefined ? (
+            <input className={c.nameInput} aria-label="Name" value={naming} autoFocus onChange={(e) => setNaming(e.target.value)} onBlur={rename} onKeyDown={(e) => (e.key === 'Enter' ? rename() : e.key === 'Escape' ? setNaming(undefined) : undefined)} maxLength={64} />
+          ) : (
+            <span className={c.name} title="Rename" role="button" tabIndex={0} onClick={() => setNaming(me.name)} onKeyDown={(e) => (e.key === 'Enter' ? setNaming(me.name) : undefined)}>
+              {me.name}
+            </span>
+          )}
+          <span className={c.kind}>{here}</span>
+        </div>
+        <div className={c.kind}>Your other devices and your phone show this name.</div>
+        {said ? <div className={c.kind}>{said}</div> : null}
+      </div>
+      <div className={c.side}>
+        <ActionsDropdown items={menu}>
+          <IconButton icon="more" label={`More for ${me.name}`} />
+        </ActionsDropdown>
+      </div>
+    </div>
   );
 }
 

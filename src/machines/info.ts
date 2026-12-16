@@ -101,6 +101,11 @@ export const MachineSync = DeviceSetSync.extend({
   setupError: z.string().max(500).optional().catch(undefined),
   /** Rename it or pick its icon from your app (BLG-780): kept on the computer itself. */
   look: z.object({ name: z.string().trim().min(1).max(64).optional(), icon: z.enum(MACHINE_ICONS).optional().catch(undefined) }).optional().catch(undefined),
+  /**
+   * What the sender is called now and its icon (BLG-1442): renamed on itself or from any device of yours,
+   * every device it syncs with shows the new name at once, not only an app that asks for its info.
+   */
+  me: z.object({ name: z.string().trim().min(1).max(64), icon: z.enum(MACHINE_ICONS).optional().catch(undefined) }).optional().catch(undefined),
   /** Your settings, each with when and where it changed (BLG-805, sync.ts reads it: a part it can't read never holds up the rest). */
   settings: z.unknown().optional(),
   /** Your identity (PEM), from the app that made this computer a peer (BLG-1409): its standby copy, as a pairing hands it. */

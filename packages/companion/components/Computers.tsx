@@ -1,5 +1,7 @@
 import { router } from 'expo-router';
-import { ChevronRight, Laptop, Plus, Wrench } from 'lucide-react-native';
+import { ChevronRight, Laptop, Pencil, Plus, Wrench } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
+import { Platform, TextInput } from 'react-native';
 import { calls } from '../lib/link/calls';
 import { computerMarkIcon } from './ComputerMarkIcon';
 import { View } from 'react-native';
@@ -13,7 +15,8 @@ import { color } from '../lib/theme';
 import type { IconLike } from './AgentMark';
 import { convHref, statusIcon } from './Conv';
 import type { Option } from './Options';
-import { Button, Card, FoldHead, IconBadge, Press, Row, T } from './ui';
+import { Sheet } from './Sheet';
+import { Button, Card, FoldHead, IconBadge, More, Press, Row, T } from './ui';
 
 /**
  * Your computers on the phone (BLG-810): each one's mark and name, how it is in one line (as the
@@ -77,9 +80,13 @@ function ComputerSection({ s }: { readonly s: ComputerLinkState }) {
   const id = s.computer.id;
   const live = reachable(s);
   const convs = (work?.data.projects ?? []).flatMap((p) => p.conversations.map((c) => ({ c, project: p.name })));
+  const [renaming, setRenaming] = useState(false);
+  // 1.72 (BLG-1442): rename it from here; your Mac sends the name to it, and every device of yours shows it.
+  const more = store.supports('rename') ? <More onPress={() => setRenaming(true)} label={`Rename ${s.computer.name}`} /> : undefined;
   return (
     <View style={{ opacity: live ? 1 : 0.55 }} accessibilityLabel={`${s.computer.name}, ${computerLine(s)}`}>
-      <FoldHead folded={fold.folded(id)} onToggle={() => fold.toggle(id)} lead={<ComputerMark s={s} />} label={s.computer.name} {...(convs.length ? { count: convs.length } : {})} />
+      <FoldHead folded={fold.folded(id)} onToggle={() => fold.toggle(id)} lead={<ComputerMark s={s} />} label={s.computer.name} {...(convs.length ? { count: convs.length } : {})} {...(more ? { right: more } : {})} />
+      <RenameSheet id={id} name={s.computer.name} visible={renaming} onClose={() => setRenaming(false)} />
       <T v="caption" numberOfLines={1} style={{ paddingHorizontal: 20, marginTop: -2 }}>
         {computerLine(s)}
       </T>
@@ -97,6 +104,58 @@ function ComputerSection({ s }: { readonly s: ComputerLinkState }) {
         </Card>
       )}
     </View>
+  );
+}
+
+/** Rename a computer of yours (1.72, BLG-1442): kept on it, so your Macs, PCs and this phone all show the new name. */
+function RenameSheet({ id, name, visible, onClose }: { readonly id: string; readonly name: string; readonly visible: boolean; readonly onClose: () => void }) {
+  const [text, setText] = useState(name);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (visible) setText(name);
+  }, [visible, name]);
+  const next = text.trim().slice(0, 64);
+  const save = async (): Promise<void> => {
+    if (busy || !next || next === name) return onClose();
+    setBusy(true);
+    try {
+      await store.call(calls.renameComputer(id, next), { queue: false });
+      onClose();
+    } catch (e) {
+      store.toast({ text: (e as Error).message, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      visible={visible}
+      onDismiss={onClose}
+      header={
+        <View style={{ paddingHorizontal: 20, paddingBottom: 10 }}>
+          <T v="title" style={{ fontSize: 20 }}>
+            {`Rename ${name}`}
+          </T>
+        </View>
+      }
+    >
+      <View style={{ paddingHorizontal: 20, paddingBottom: 20, gap: 14 }}>
+        <TextInput
+          autoFocus
+          value={text}
+          onChangeText={setText}
+          maxLength={64}
+          editable={!busy}
+          returnKeyType="done"
+          onSubmitEditing={() => void save()}
+          accessibilityLabel="Name"
+          placeholderTextColor={color.text3}
+          style={{ color: color.text, fontSize: 17, padding: 12, borderRadius: 14, backgroundColor: color.sunken, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }}
+        />
+        <T v="caption">Your Macs, PCs and this phone all show the new name.</T>
+        <Button label={busy ? 'Renaming…' : 'Rename'} Icon={Pencil} disabled={busy || !next} onPress={() => void save()} />
+      </View>
+    </Sheet>
   );
 }
 

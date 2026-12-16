@@ -55,7 +55,9 @@ export const MACHINE_API = {
   // Before the app updates to app protocol `ipc`: the computers that update would leave unable to connect.
   'machines.leftBehind': { args: z.tuple([z.number().int().min(0).max(1000)]) },
   // Rename a computer or pick its icon: kept on the computer, so every device shows the same → the computer.
-  'machines.look': { args: z.tuple([deviceId, z.object({ name: z.string().trim().min(1).max(64).optional(), icon: z.enum(MACHINE_ICONS).optional() }).strict()]) },
+  // This computer's own row in Your Computers (BLG-1442) → { id, name, icon? }; renamed with machines.look('here' or its id).
+  'machines.here': { args: z.tuple([]) },
+  'machines.look': { args: z.tuple([z.union([deviceId, z.literal('here')]), z.object({ name: z.string().trim().min(1).max(64).optional(), icon: z.enum(MACHINE_ICONS).optional() }).strict()]) },
   // Where new work goes now, as Run New Work On says (here, a computer, or the least busy one) and why.
   'machines.placement': { args: z.tuple([]) },
   // The computers this app drives.

@@ -730,6 +730,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.appUpdate.report': 'refuse',
   'machines.leftBehind': 'refuse',
   'machines.look': 'refuse',
+  'machines.here': 'refuse',
   'machines.placement': 'drive',
   'machines.list': 'drive',
   'machines.reach': 'drive',
