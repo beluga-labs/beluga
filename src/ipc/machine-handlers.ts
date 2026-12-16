@@ -17,6 +17,7 @@ import { runOnHere } from '../machines/run-on.js';
 import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
 import { editorHere } from '../machines/open.js';
+import { execHere } from '../machines/exec.js';
 import { DEFAULT_DOWNLOAD_DIR } from '../core/downloads.js';
 import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
@@ -96,6 +97,7 @@ export const MACHINE_HANDLERS = {
   'machines.upload.send': (s, id, n, file, off, opts) => sendPiece((method, args) => needMachines(s).door.call(id, method, args), n, file, off, opts?.env ? { env: true } : {}),
   'machines.upload.check': (_s, files) => Promise.all(files.map((f) => checkDrop(f))),
   'machines.download.piece': (_s, file, off) => readPieceHere(file, off),
+  'machines.exec': (s, command, opts) => execHere({ command, ...(opts?.cwd ? { cwd: opts.cwd } : {}), ...(opts?.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }, { store: s.store }),
   'machines.download.fetch': (s, id, file) => downloadThere((method, args) => needMachines(s).door.call(id, method, args), file, DEFAULT_DOWNLOAD_DIR),
   'machines.editor': () => editorHere(process.env, (app) => existsSync(app === 'cursor' ? '/Applications/Cursor.app' : '/Applications/Visual Studio Code.app')),
   'machines.env.here': (s, wsId) => envHere(s.store.getState(), wsId),

@@ -92,6 +92,8 @@ export const MACHINE_API = {
   'machines.upload.check': { args: z.tuple([z.array(z.string().min(1).max(4096)).min(1).max(64)]) },
   // Open in Finder and editors, for a computer (BLG-794). On the computer: the piece of a file (its whole path) at `off`, for your app to download → { b64, total, eof }; never a secret.
   'machines.download.piece': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(0)]) },
+  // On a device of yours: one command your agent on another device of yours asked for (BLG-1414, its run_on), run as you → { ok, exitCode, output, truncated, timedOut, cwd, ms, error }; never one touching secrets.
+  'machines.exec': { args: z.tuple([z.string().min(1).max(8000), z.object({ cwd: z.string().max(4096).optional(), timeoutSec: z.number().int().min(1).max(600).optional() }).strict().optional()]) },
   // In the app: download a file of computer `id` (its whole path there) into ~/Downloads/Beluga → where it's saved.
   'machines.download.fetch': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.

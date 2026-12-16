@@ -145,6 +145,19 @@ When your MacBook starts a worktree on your Mac mini, the work belongs to the Ma
 
 Your phone shows who asked for the work, and offers **Take Over Here** too.
 
+## Your agent on your other devices
+
+Your agent finds your other devices in `who_can`, by the name the app shows, marked `yours`.
+`run_on` runs one command there and `get_file` copies one file here, as you: nobody is asked.
+They go over the same link your app drives the device with (`machines.exec` and
+`machines.download.piece`), and the result comes back as a friend's does.
+
+- An offline device says so, with when it was last seen.
+- A device with **Let My Other Devices Run Work Here** off says to turn it on.
+- A device on an older Beluga says to update it.
+- Secrets stay off-limits, as for every command and file. A quiet line on the device says what ran.
+- `ask_person` to your own device isn't possible yet.
+
 ## When you quit Beluga
 
 **Keep Running**, in Settings › Your Computers, keeps Beluga running on this Mac after you quit the
