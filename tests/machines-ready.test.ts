@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type ReadyDeps, Readying, userEnv } from '../src/machines/ready.js';
 import { type ReadyRun, type ReadySystem, cloneTarget, installPlan, missingOf, needsOf, projectsFolder, readyLine, satisfies, toolWords } from '../src/machines/ready-model.js';
-import { cloneableOrigin, githubSlug, repoKey, repoName, sameRepo } from '../src/shared/repo-key.js';
+import { cloneableOrigin, githubSlug, publicOrigin, repoKey, repoName, sameRepo } from '../src/shared/repo-key.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -29,6 +29,14 @@ describe('one repository however it’s written', () => {
     expect(cloneableOrigin('file:///etc')).toBe(false);
     expect(cloneableOrigin('https://github.com/a/b c')).toBe(false);
     expect(sameRepo('git@github.com:a/b.git', 'https://github.com/A/B')).toBe(true);
+  });
+});
+
+describe('an origin fit to send (BLG-1434)', () => {
+  it('takes a token or password out of a URL and keeps an scp address', () => {
+    expect(publicOrigin('https://x-access-token:ghp_SECRET@github.com/o/r.git')).toBe('https://github.com/o/r.git');
+    expect(publicOrigin('git@github.com:o/r.git')).toBe('git@github.com:o/r.git');
+    expect(publicOrigin('/a/local/folder')).toBeUndefined();
   });
 });
 
