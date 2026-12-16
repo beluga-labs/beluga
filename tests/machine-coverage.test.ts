@@ -50,6 +50,7 @@ describe('the table of what your app may do on a computer', () => {
         'machines.appUpdate.report',
         'machines.leftBehind',
         'machines.look',
+        'machines.here',
         // Whether a computer keeps running when its app quits is that computer's own Settings (BLG-1329).
         'machines.keepRunning',
         // What waits for a computer is kept on your app (BLG-1333).

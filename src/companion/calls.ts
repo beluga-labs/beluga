@@ -241,6 +241,8 @@ export const PhoneCalls = {
   'machines.copy.makeMine': entry('machines.copy.makeMine', z.object({ copied: z.boolean() }).passthrough()),
   'machines.copy.startFresh': entry('machines.copy.startFresh', z.object({ copied: z.boolean() }).passthrough()),
   // 1.70 (BLG-1408): Set Up one of your computers: start it, how it goes, Claude's code, Stop.
+  // 1.72 (BLG-1442): rename one of your computers, or pick its icon, from the phone → it as listed after.
+  'machines.look': entry('machines.look', z.object({ name: z.string() }).passthrough()),
   'machines.setup.start': entry('machines.setup.start', z.object({ state: z.string() }).passthrough()),
   'machines.setup.status': entry('machines.setup.status', z.object({ state: z.string() }).passthrough().nullable()),
   'machines.setup.paste': entry('machines.setup.paste', z.object({ state: z.string() }).passthrough()),

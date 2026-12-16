@@ -275,7 +275,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.update` | ✓ Settings › Your Computers › a computer on an older version › Update It, and the update sheet's Update … First |
 | `machines.appUpdate.report` | ✓ No screen of its own: the window of a device with the app reports its updater's progress when your other device asked it to update (BLG-1433) |
 | `machines.leftBehind` | ✓ the update sheet (Beluga … is ready) warns which computers that update would leave unable to connect |
-| `machines.look` | ✓ Settings › Your Computers › a computer › its name (rename in place) and its icon |
+| `machines.look` | ✓ Settings › Your Computers › a computer (This Mac too) › its name (rename in place) and its icon; the phone renames from a computer's section |
+| `machines.here` | ✓ Settings › Your Computers › This Mac's own row (its name and icon) |
 | `machines.placement` | ✓ Settings › Your Computers › Run New Work On: where new work goes now, and why |
 | `machines.list` | ✓ Settings › Your Computers: each computer's icon, name, kind and region, online or offline, its load and health with fixes (also `beluga computers`) |
 | `machines.reach` | ✓ Runs on: sending to a computer that looked asleep or offline reaches it first ("Reaching …" on the starting page), and Try Again there |

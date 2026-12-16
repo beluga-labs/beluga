@@ -698,7 +698,9 @@ export const PHONE: Record<Method, Side> = {
   'machines.update': 'mac',
   'machines.appUpdate.report': 'mac',
   'machines.leftBehind': 'mac',
-  'machines.look': 'mac',
+  // Rename any computer of yours from the phone too, from its section (BLG-1442).
+  'machines.look': 'phone',
+  'machines.here': 'mac',
   'machines.placement': 'mac',
   'machines.list': 'mac',
   'machines.reach': 'mac',

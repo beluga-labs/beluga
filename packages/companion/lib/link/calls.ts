@@ -92,6 +92,8 @@ export const calls = {
   waitFor: (on: string, call: Call): Call => make('machines.outbox.add', [on, { method: call.method as 'companion.ask' | 'workspaces.startWorktree', args: [...(call.args as readonly unknown[])] }], call.label),
   /** 1.70 (BLG-1408): Set Up one of your computers: install what isn't there and sign it in, through your Mac. */
   setUp: (id: string): Call => make('machines.setup.start', [id], 'Set Up'),
+  /** 1.72 (BLG-1442): rename one of your computers; it keeps the name, and every device of yours shows it. */
+  renameComputer: (id: string, name: string): Call => make('machines.look', [id, { name }], 'Rename'),
   /** A request you asked of a friend's Claude (a `conv:task:<id>`): stop it, or (1.27) remove it from your lists. */
   /** 1.27: take a needs-you item off every list (here and the Mac's) without answering it. */
   dismissNeed: (id: string): Call => make('needs.dismiss', [id], 'Dismiss'),

@@ -251,6 +251,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       saveSettings({ ...(look.name ? { computerName: look.name } : {}), ...(look.icon ? { computerIcon: look.icon } : {}) });
       if (look.name) forgetComputerName();
     },
+    icon: () => loadSettings().computerIcon,
     // Add Over SSH (BLG-781): your own ssh, keys and agent.
     ssh: belugaEnv('SSH') ?? 'ssh',
     // An app of yours driving this computer: a screen of the daemon's, of kind machine (BLG-775).
