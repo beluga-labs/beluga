@@ -1,4 +1,4 @@
-import { oneYouNow } from '../machines/demo-scene.js';
+import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
@@ -32,6 +32,7 @@ import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
 import type { SetupAsk } from '../machines/setup-model.js';
 import { ComputerUpdater, psHere, updateRunner } from '../machines/versions.js';
+import { AppUpdateBridge } from '../machines/app-update.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
 import { Machines } from '../machines/machines.js';
 import { SettingsSync } from '../machines/sync.js';
@@ -187,11 +188,13 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   const infoDeps = { ...realInfoDeps(() => opts.store.getState(), { version: installedVersion(), ipc: IPC_VERSION }), look: () => ({ name: macName(), ...(loadSettings().computerIcon ? { icon: loadSettings().computerIcon! } : {}) }) };
   // Update It from your app (BLG-777): `beluga update` here once nothing runs, or what runs is said.
   const run = opts.demo ? undefined : updateRunner();
+  // A device with the app (BLG-1433): its window runs the app's own updater, asked through the store.
+  const appUpdate = opts.demo || run ? undefined : new AppUpdateBridge({ ask: (ask) => opts.store.dispatch({ type: 'app_update_ask', ask }), screens: () => opts.session.attention.screens });
   const updater = new ComputerUpdater({
     state: () => opts.store.getState(),
     shells: () => (opts.terminals?.list() ?? []).filter((p) => p.running && p.pid !== undefined).map((p) => p.pid!),
     ps: psHere,
-    ...(run ? { run } : {}),
+    ...(run ? { run } : appUpdate ? { run: appUpdate.run } : {}),
     name: macName,
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -238,6 +241,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // What this computer has free, for an app of yours that asks (BLG-778).
     info: () => collectInfo(infoDeps),
     updater,
+    ...(appUpdate ? { appUpdate } : {}),
     // Set Up from your app or phone (BLG-1408): gh and Claude Code installed here and signed in (not in the demo, whose computers play it out).
     ...(opts.demo ? {} : { setUp: (ask: SetupAsk) => settingUpOf(opts.session, macName).ask(ask) }),
     ...(settings ? { settings } : {}),
@@ -256,7 +260,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       else socket.close(1013, 'Beluga is starting');
     },
     // The demo's Mac mini and build-box (BLG-779), for the e2e tests and GIFs.
-    ...(opts.demo ? { demo: () => demoMachines(opts.store.getState(), Date.now(), oneYouNow()) } : {}),
+    ...(opts.demo ? { demo: () => demoMachines(opts.store.getState(), Date.now(), oneYouNow()), demoUpdate: (id: string) => demoUpdate(id) } : {}),
     // An app of yours forwarding this computer's dev servers to itself, or sharing its own ports here (BLG-802/804).
     tunnels: (socket) => void serveTunnels(socket, { name: macName, ...(opts.log ? { log: opts.log } : {}) }),
     alwaysOn: {

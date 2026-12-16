@@ -10,6 +10,7 @@ import { type DomainState, isRunning } from '../core/store.js';
 import { Usage } from '../protocol.js';
 import { git } from '../workspaces/git.js';
 import { type KindFound, LINUX_DISTROS, MACHINE_KINDS, detectKind, realKindReaders } from './kind.js';
+import { AppUpdateProgress } from './app-update.js';
 import { UPDATE_MODES, UpdateAnswer } from './versions.js';
 import { WakeNic, nicsHere } from './wake.js';
 import { MACHINE_ICONS, type MachineIcon } from '../shared/settings-schema.js';
@@ -76,6 +77,10 @@ export const MachineInfo = z.object({
   nics: listOf(WakeNic, 8).optional(),
   /** It runs the app (a Mac or PC you sit at, join.ts hasScreen): a computer added before it said so becomes a peer (BLG-1409). */
   screen: z.literal(true).optional().catch(undefined),
+  /** Its app updates from your other device (BLG-1433): Update It runs the app's own updater there. An older device says nothing. */
+  updatesApp: z.literal(true).optional().catch(undefined),
+  /** How that update goes now (app-update.ts), while it's recent. */
+  appUpdate: AppUpdateProgress.optional().catch(undefined),
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 

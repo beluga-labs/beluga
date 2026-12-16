@@ -104,6 +104,7 @@ export const MACHINE_HANDLERS = {
   'machines.ssh.hosts': (s) => needMachines(s).sshHosts(),
   'machines.ssh.pair': (s, host) => needMachines(s).sshPairStart(host),
   'machines.update': (s, id, mode) => needMachines(s).update(id, mode),
+  'machines.appUpdate.report': (s, report) => needMachines(s).appUpdateReport(report),
   'machines.leftBehind': (s, ipc) => needMachines(s).leftBehind(ipc),
   'machines.look': (s, id, look) => needMachines(s).look(id, look),
   // Run New Work On as this device reads it: here on a computer, or when it names this device or one it doesn't know (BLG-836).

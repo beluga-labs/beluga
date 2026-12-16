@@ -4,6 +4,7 @@ import type { MachineView } from '@beluga/machines/machines.js';
 import type { Placement } from '@beluga/machines/placement.js';
 import type { SettingsSyncView } from '@beluga/machines/sync.js';
 import type { UpdateAnswer } from '@beluga/machines/versions.js';
+import { appUpdateWords } from '@beluga/machines/app-update.js';
 import type { KeepRunningView } from '@beluga/machines/keep-running.js';
 import { type CopyView, copyWords } from '@beluga/machines/copy-words.js';
 import type { MachineIcon } from '@beluga/shared/settings-schema.js';
@@ -318,6 +319,9 @@ function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere
   );
 }
 
+/** How often a device updating from here is asked how it goes (BLG-1433). */
+const FOLLOW_UPDATE_MS = 2_000;
+
 /** One computer: icon, name (rename in place), kind, status and load, health with fixes, and •••. */
 function Computer({ machine, moving, onChange }: { machine: MachineView; moving: boolean; onChange: () => void }) {
   const { client } = useBeluga();
@@ -339,12 +343,29 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
     setNaming(undefined);
     if (name && name !== machine.name) look({ name });
   };
+  // A device with the app updates with its own updater (BLG-1433): followed here until it's back.
+  const [following, setFollowing] = useState(false);
   const update = (mode: 'ask' | 'when-idle' | 'now'): void =>
     void client.call('machines.update', machine.id, mode).then((a) => {
       const answer = a as UpdateAnswer;
       setAsked(answer.state === 'busy' ? answer : undefined);
       setSaid(answer.message);
+      setFollowing(Boolean(machine.peer) && (answer.state === 'updating' || answer.state === 'waiting'));
     }, fail);
+  const updating = following ? appUpdateWords(machine.name, machine.info?.appUpdate, machine.status === 'online') : undefined;
+  useEffect(() => {
+    if (!following) return;
+    // Back on this Beluga's version: it's in Runs on again.
+    if (machine.status === 'online' && !machine.readOnly) {
+      setFollowing(false);
+      setSaid(`${machine.name} is up to date and back in Runs on.`);
+      return;
+    }
+    const phase = machine.info?.appUpdate?.phase;
+    if (phase === 'current' || phase === 'error') return setFollowing(false);
+    const timer = setInterval(() => void client.call('machines.reach', machine.id).then(onChange, () => undefined), FOLLOW_UPDATE_MS);
+    return () => clearInterval(timer);
+  }, [following, machine.status, machine.readOnly, machine.info?.appUpdate?.phase]);
   const secrets = (on: boolean): void =>
     void client.call('machines.secrets', machine.id, on).then(() => {
       setAskSecrets(false);
@@ -460,7 +481,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
             {setUp.starting ? 'Starting…' : 'Set Up'}
           </Button>
         ) : null}
-        {machine.update === 'computer' && !machine.peer ? (
+        {machine.update === 'computer' && (!machine.peer || machine.info?.updatesApp) && !following ? (
           <Button size="small" onClick={() => update('ask')}>
             Update It
           </Button>
@@ -493,9 +514,9 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
           </Button>
         </div>
       ) : null}
-      {said ? (
-        <div className={c.said}>
-          {said}{' '}
+      {updating || said ? (
+        <div className={c.said} data-testid="update-said">
+          {updating ?? said}{' '}
           {asked ? (
             <>
               <Button size="small" onClick={() => update('when-idle')}>

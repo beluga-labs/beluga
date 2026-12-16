@@ -272,6 +272,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ssh.hosts` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH…: your hosts to pick from |
 | `machines.ssh.pair` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH… › Add: Beluga installed and started there when missing, the pictures checked over SSH and here (also `beluga connect you@host --pair`) |
 | `machines.update` | ✓ Settings › Your Computers › a computer on an older version › Update It, and the update sheet's Update … First |
+| `machines.appUpdate.report` | ✓ No screen of its own: the window of a device with the app reports its updater's progress when your other device asked it to update (BLG-1433) |
 | `machines.leftBehind` | ✓ the update sheet (Beluga … is ready) warns which computers that update would leave unable to connect |
 | `machines.look` | ✓ Settings › Your Computers › a computer › its name (rename in place) and its icon |
 | `machines.placement` | ✓ Settings › Your Computers › Run New Work On: where new work goes now, and why |

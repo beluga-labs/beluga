@@ -25,6 +25,7 @@ import { isAlwaysOnHello } from './always-on-bundle.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
+import type { AppUpdateBridge, AppUpdateReport } from './app-update.js';
 import { type SetupAsk, type SetupRun, itemsWords, notReadyOf } from './setup-model.js';
 import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
@@ -150,6 +151,8 @@ export interface MachinesOptions {
   readonly wakeRetryMs?: readonly number[];
   /** The demo's computers, listed after any real ones (demo.ts, BLG-779). */
   readonly demo?: () => readonly MachineView[];
+  /** Update It on one of the demo's devices. */
+  readonly demoUpdate?: (id: string, mode: UpdateMode) => UpdateAnswer;
   /** This install runs the app (a Mac or PC you sit at): a pairing adds it as a peer (BLG-1336). Default: join.ts hasScreen. */
   readonly screen?: () => boolean;
   /** On a computer: an app of yours driving it, its hello read (the daemon server's adoptMachine, BLG-775). */
@@ -164,6 +167,8 @@ export interface MachinesOptions {
   readonly sshFingerprintMs?: number;
   /** On a computer: Update It, waiting for its runs or asking first (versions.ts, BLG-777). */
   readonly updater?: ComputerUpdater;
+  /** On a device with the app: its window runs the app's updater for Update It (app-update.ts, BLG-1433). */
+  readonly appUpdate?: AppUpdateBridge;
   /** On a computer: Set Up from your app or phone (setup.ts, BLG-1408): installs and sign-ins, one run at a time. */
   readonly setUp?: (ask: SetupAsk) => Promise<SetupRun>;
   /** On a computer: keep a new name or icon your app gave it (its own settings, BLG-780). */
@@ -508,7 +513,8 @@ export class Machines {
       // Your app showing the network this computer runs as your Always On (BLG-796).
       const net = frame.want?.includes('net') && roleOf(cert) === 'app' ? this.opts.alwaysOn?.net() : undefined;
       // It says it runs the app: an app of yours that added it as a computer makes it a peer (BLG-1409).
-      const said = fresh && this.screenHere() ? { ...fresh, screen: true as const } : fresh;
+      // Its app updates from your other device (BLG-1433), and how that goes now.
+      const said = fresh && this.screenHere() ? { ...fresh, screen: true as const, ...this.appUpdateFrame() } : fresh;
       const env = await this.envFor(cert);
       if (!socket.isOpen) return;
       const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.othersFor(cert), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}), ...(net ? { net } : {}) };
@@ -898,12 +904,20 @@ export class Machines {
   }
 
   async update(id: string, mode: UpdateMode): Promise<UpdateAnswer> {
+    // The demo's devices play it out (demo-scene.ts, BLG-1433).
+    if (this.opts.demoUpdate && this.opts.demo?.().some((m) => m.id === id)) return this.opts.demoUpdate(id, mode);
     const r = this.book.get(id);
     if (!r || !this.drives(r)) throw new Error('That computer isn’t one of yours here');
     const socket = await this.openLink(r);
     const answer = await exchange(socket, JSON.stringify({ ...this.set.syncFrame(), want: ['update'], update: { mode } } satisfies MachineSync));
     if (!answer?.updated) throw new Error(`${r.name} didn't answer the update (it may run a Beluga from before Update It: run \`beluga update\` there)`);
     return answer.updated;
+  }
+
+  /** On a device with the app: its window says how the update your other device asked for goes (BLG-1433). */
+  appUpdateReport(report: AppUpdateReport): void {
+    if (!this.opts.appUpdate) throw new Error('This Beluga updates with `beluga update`, not its window');
+    this.opts.appUpdate.report(report);
   }
 
   /** The computers an app update to protocol `ipc` would leave unable to connect, for the update sheet to offer to update first. */
@@ -1107,6 +1121,13 @@ export class Machines {
     this.keepStandby(standby, adder);
   }
 
+  /** Update It for this device with the app (BLG-1433): it can, and how it goes now. */
+  private appUpdateFrame(): Pick<MachineInfo, 'updatesApp' | 'appUpdate'> {
+    if (!this.opts.appUpdate) return {};
+    const now = this.opts.appUpdate.progress();
+    return { updatesApp: true, ...(now ? { appUpdate: now } : {}) };
+  }
+
   /** This install runs the app (a Mac or PC you sit at). */
   private screenHere(): boolean {
     return !this.opts.demo && (this.opts.screen ?? hasScreen)();
@@ -1305,7 +1326,8 @@ export class Machines {
     const justAdded = !live?.info && Date.now() - r.pairedAt < Math.max(grace, JUST_ADDED_MS);
     const status = !live ? 'unknown' : fresh ? 'online' : justAdded ? 'unknown' : 'offline';
     const skew = skewOf(IPC_VERSION, live?.info?.ipc);
-    const words = skewWords(r.name, live?.info?.version ?? r.version, skew, kindOf(r.cert) === 'peer');
+    // A device with the app whose app updates from here (BLG-1433) has Update It like a server.
+    const words = skewWords(r.name, live?.info?.version ?? r.version, skew, kindOf(r.cert) === 'peer' && !live?.info?.updatesApp);
     return {
       id: deviceId(r.cert),
       name: live?.info?.name ?? r.name,

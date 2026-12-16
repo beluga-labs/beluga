@@ -48,6 +48,7 @@ const KNOWN = {
   env_changes: true,
   env_keys: true,
   env_sends: true,
+  app_update_ask: true,
   file_written: true,
   focus: true,
   follow: true,
