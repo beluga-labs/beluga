@@ -47,7 +47,7 @@ export function landingWords(result: LandResult, into: string): { readonly text:
 /** What the agent is asked when its work conflicts with what landed on its base meanwhile (once in a row). */
 export const rebasePrompt = (into: string, files: readonly string[]): string =>
   `Your work couldn't land on ${into}: ${into} changed since, in the same places (${files.join(', ')}). ` +
-  `Rebase this branch onto ${into} (\`git rebase ${into}\`), resolve each conflict keeping both changes' intent, finish the rebase, ` +
+  `Rebase your work onto ${into} (\`git rebase ${into}\`), resolve each conflict keeping both changes' intent, finish the rebase, ` +
   `and end your turn: Beluga lands it on ${into} again then.`;
 
 export interface LanderDeps {
@@ -99,11 +99,11 @@ export class Lander {
    */
   async land(id: string): Promise<LandResult | undefined> {
     const ws = this.deps.find(id);
-    if (!ws?.branch || this.landing.has(id)) return undefined;
+    if (!ws || (!ws.branch && !ws.landOnBase) || this.landing.has(id)) return undefined;
     const into = this.deps.target(ws) ?? 'main';
     this.landing.add(id);
     try {
-      const result = await this.deps.land(id, titleOfBranch(ws.branch));
+      const result = await this.deps.land(id, titleOfBranch(ws.branch ?? ws.name));
       this.say(ws, result, into);
       return result;
     } catch (err) {

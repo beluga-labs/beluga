@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readFile, readdir, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { dropGitLocalEnv } from '../core/git-env.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
 import { limiter } from './limit.js';
 import { withSshRoutes } from './ssh-routes.js';
+import { type Stashed, stashApply, stashDrop, stashPush } from './sync.js';
 
 export class GitError extends Error {}
 
@@ -638,6 +639,11 @@ export async function commitAll(dir: string, message: string, opts: { readonly o
   return true;
 }
 
+export interface MergeOpts {
+  readonly squash?: string;
+  readonly task?: string;
+}
+
 export type MergeResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
@@ -645,22 +651,78 @@ export type MergeResult =
 
 /**
  * Merge `branch` into the main checkout, which must be on `target`. Aborts cleanly on conflicts.
+ * The main folder's own uncommitted changes (B2-70) are set aside, the merge happens, and they go
+ * back on top; git merges them file by file, so edits to other lines of the same file are fine.
+ * When they clash with the merged work, nothing is merged and they are exactly as they were
+ * (`dirty`, with the files that clash).
  * `squash`: its commits become one commit with this message (as GitHub's Squash and Merge), not a merge commit.
+ * `task`: without squash, the merge commit's message names the task.
  */
-export async function mergeInto(mainDir: string, branch: string, target?: string, opts: { readonly squash?: string } = {}): Promise<MergeResult> {
+export async function mergeInto(mainDir: string, branch: string, target?: string, opts: MergeOpts = {}): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
-  // Untracked files don't stop a merge (git says so itself if the merge would overwrite one).
-  // --no-optional-locks: this look must never take the index lock itself, just before the merge.
+  return mergeAround(mainDir, branch, opts);
+}
+
+/** The merge, around the main folder's own uncommitted changes. */
+async function mergeAround(mainDir: string, branch: string, opts: MergeOpts): Promise<MergeResult> {
+  // Untracked files alone don't need setting aside (git says so itself if the merge would overwrite one).
   const dirty = (await git(mainDir, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean);
-  if (dirty.length) return { ok: false, reason: 'dirty', files: dirty.map((l) => l.slice(3)) };
+  if (!dirty.length) return mergeClean(mainDir, branch, opts);
+  const before = (await git(mainDir, ['rev-parse', 'HEAD'])).trim();
+  const kept = await stashPush(mainDir, `merging ${branch}`);
+  if (!kept) return mergeClean(mainDir, branch, opts);
+  let merged: MergeResult;
+  try {
+    merged = await mergeClean(mainDir, branch, opts);
+  } catch (err) {
+    await putBack(mainDir, before, kept);
+    throw err;
+  }
+  if (!merged.ok) {
+    await putBack(mainDir, before, kept);
+    return merged;
+  }
+  const back = await stashApply(mainDir, kept.sha);
+  if (back.ok) {
+    await stashDrop(mainDir, kept.sha);
+    return merged;
+  }
+  // They clash with the merged work: the merge is undone and the changes go back where they were.
+  // A new file of yours that the merged work has too stops the apply with no conflict to list: those are named.
+  const brought = new Set(back.conflicts.length ? [] : ((await tryGit(mainDir, ['diff', '--name-only', '-z', before, 'HEAD'])) ?? '').split('\0'));
+  const clash = back.conflicts.length ? back.conflicts : (await newFilesIn(mainDir, kept)).filter((f) => brought.has(f));
+  await putBack(mainDir, before, kept);
+  return { ok: false, reason: 'dirty', files: clash.length ? clash : dirty.map((l) => l.slice(3)) };
+}
+
+/** The untracked files a stash holds. */
+const newFilesIn = async (mainDir: string, kept: Stashed): Promise<string[]> => ((await tryGit(mainDir, ['ls-tree', '-r', '-z', '--name-only', `${kept.sha}^3`])) ?? '').split('\0').filter(Boolean);
+
+/** The main folder back on `before` with the stashed changes `kept` on it, staged as they were. Throws (naming the stash) if they can't go back. */
+async function putBack(mainDir: string, before: string, kept: Stashed): Promise<void> {
+  await git(mainDir, ['reset', '--hard', '--quiet', before]);
+  // A failed apply may have written the stash's new files already; the stash still has them.
+  await Promise.all((await newFilesIn(mainDir, kept)).map((f) => rm(path.join(mainDir, f), { force: true })));
+  await reapply(mainDir, kept);
+}
+
+/** A stash back on the folder it was taken from, staged as it was, and dropped. Throws (naming the stash) if it can't go back. */
+async function reapply(mainDir: string, kept: Stashed): Promise<void> {
+  const exact = await tryGit(mainDir, ['stash', 'apply', '--index', kept.sha]);
+  const back = exact !== undefined ? { ok: true as const } : await stashApply(mainDir, kept.sha);
+  if (!back.ok) throw new GitError(`Couldn’t put your main folder’s changes back (${back.message}). They’re safe in the stash “${kept.message}”.`);
+  await stashDrop(mainDir, kept.sha);
+}
+
+async function mergeClean(mainDir: string, branch: string, opts: MergeOpts): Promise<MergeResult> {
   // Another git (Beluga's own, an agent's commit, an editor) may have the index this moment: each
   // step waits and tries again (BLG-1323), putting back what a failed try left first.
   const undo = (): Promise<void> => undoMerge(mainDir, opts.squash !== undefined);
   try {
-    if (opts.squash === undefined) await withLockRetry(mainDir, ['merge', '--no-ff', '--no-edit', branch], undefined, () => undo().catch(() => undefined));
+    if (opts.squash === undefined) await withLockRetry(mainDir, ['merge', '--no-ff', ...(opts.task ? ['-m', `Merge branch '${branch}': ${opts.task}`] : ['--no-edit']), branch], undefined, () => undo().catch(() => undefined));
     else {
       await withLockRetry(mainDir, ['merge', '--squash', branch], undefined, () => undo().catch(() => undefined));
       // Already all there: --squash stages nothing, and there's nothing to commit.

@@ -15,7 +15,7 @@ import { LEGACY_PROJECT_DIR, PROJECT_DIR, SENT_DIR } from '../shared/scratch-dir
  * it already has. Of what git ignores, dependencies, build output and caches (see
  * regenerable.ts, and only what the project's own .gitignore ignores) are thrown away;
  * everything else (.env, local databases, git repos of yours inside it…) is packed into one
- * xz-compressed file (gzip where tar has no xz, as Windows' own often hasn't). Then the folder goes; its branch stays. Restoring brings the folder back
+ * xz-compressed file (gzip where tar has no xz, as Windows' own often hasn't). Then the folder goes; its branch stays (one with nothing on it: see the manager's archive). Restoring brings the folder back
  * exactly as it was, staging included; the thrown-away parts come back from `remake`.
  *
  * It refuses rather than lose anything git keeps in the worktree's own folder: a merge or rebase
@@ -46,6 +46,8 @@ export interface ArchiveManifest {
   readonly leftover?: true;
   /** How big what was left was, when it could be measured. */
   readonly leftoverBytes?: number;
+  /** Nothing was uncommitted: the folder and the staging were what `head` has. */
+  readonly clean?: true;
 }
 
 export interface ArchivePlan {
@@ -276,6 +278,8 @@ export interface ArchiveOptions {
   readonly onPhase?: (phase: ArchivePhase) => void;
   /** An instant copy's: when its files were cloned (what's freed is only its own space, BLG-1058). */
   readonly since?: number;
+  /** Finishing an archive a quit cut short: what it already saved is kept, not saved again. */
+  readonly resume?: boolean;
 }
 
 /** What's saved of a folder: its snapshot, what's packed and how that was (the same twice in a row: nothing changed meanwhile). */
@@ -340,8 +344,14 @@ async function leftOf(dir: string): Promise<{ leftover: true; leftoverBytes?: nu
 export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
   return exclusive(o.id, async () => {
     if (!existsSync(o.dir) || !lstatSync(o.dir).isDirectory()) throw new ArchiveError(`${o.dir} isn’t there`);
+    const kept = readManifest(o.archivesDir, o.id);
+    // A quit cut it short after everything was saved (B2-62): only the folder is left to go.
+    if (kept && o.resume) {
+      o.onPhase?.('removing');
+      return (await removeFolder(o.repo, o.dir)) ? { ...kept, ...(await leftOf(o.dir)) } : kept;
+    }
     // One archive per worktree: a second would replace what the first kept.
-    if (readManifest(o.archivesDir, o.id)) throw new ArchiveError('It’s already archived. Restore it first.');
+    if (kept) throw new ArchiveError('It’s already archived. Restore it first.');
     await assertSettled(o.dir);
     const { submodules, empty } = await checkKeepable(o.dir);
     const folder = folderOf(o.archivesDir, o.id);
@@ -379,6 +389,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
           dir: o.dir,
           ...(branch ? { branch } : {}),
           ...(snap.head ? { head: snap.head } : {}),
+          ...(snap.clean && again.clean ? { clean: true as const } : {}),
           snapshot: snap.commit,
           ...(keptFile ? { keptFile } : {}),
           keptBytes,
@@ -420,7 +431,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
  * (staging too), the kept ignored files unpacked. Then the archive goes. A restore that fails
  * takes away what it made and leaves the archive, to try again.
  */
-export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'>): Promise<ArchiveManifest> {
+export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'> & { /** Its branch went with the archive (nothing was on it): made again under this name, at the commit it was on. */ readonly remake?: string }): Promise<ArchiveManifest> {
   return exclusive(o.id, async () => {
     const m = readManifest(o.archivesDir, o.id);
     if (!m) throw new ArchiveError('No archive for this worktree');
@@ -438,7 +449,8 @@ export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'>): Promise<Arc
     mkdirSync(path.dirname(o.dir), { recursive: true });
     const tip = m.branch ? await tryGit(o.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${m.branch}`]) : undefined;
     // The branch is where it was: back on it. Moved on (or gone): at the commit it was on, so nothing of either is mixed up.
-    if (m.branch && tip && tip === m.head) await git(o.repo, ['worktree', 'add', o.dir, m.branch], undefined, LONG_MS);
+    if (o.remake && m.head) await git(o.repo, ['worktree', 'add', '-b', o.remake, o.dir, m.head], undefined, LONG_MS);
+    else if (m.branch && tip && tip === m.head) await git(o.repo, ['worktree', 'add', o.dir, m.branch], undefined, LONG_MS);
     else if (m.head) await git(o.repo, ['worktree', 'add', '--detach', o.dir, m.head], undefined, LONG_MS);
     else await git(o.repo, ['worktree', 'add', '--orphan', o.dir], undefined, LONG_MS);
     try {
@@ -449,6 +461,8 @@ export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'>): Promise<Arc
       await tryGit(o.repo, ['worktree', 'remove', '--force', o.dir]);
       await rm(o.dir, { recursive: true, force: true });
       await tryGit(o.repo, ['worktree', 'prune']);
+      // Made here and still where it was made: nothing is on it.
+      if (o.remake && m.head) await tryGit(o.repo, ['branch', '-D', o.remake]);
       throw err;
     }
     await tryGit(o.repo, ['update-ref', '-d', REF(o.id)]);

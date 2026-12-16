@@ -254,20 +254,20 @@ describe('WorkspaceController', () => {
     expect(sh(repo, 'ls-tree', '--name-only', 'origin/main')).toContain('p.txt');
   });
 
-  it('merges cleanly, refuses a dirty main folder, forks, archives, restores and deletes', async () => {
+  it('merges cleanly around the main folder’s own changes, forks, archives, restores and deletes', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'clean'))!;
     writeFileSync(path.join(ws.path, 'b.txt'), 'b\n');
     await ctl.commit(ws.id);
-    // An untracked file doesn't stand in the way; an uncommitted edit to a tracked one does.
+    // Neither an untracked file nor an uncommitted edit to another file stands in the way, and both stay (B2-70).
     writeFileSync(path.join(repo, 'scratch.txt'), 'x');
     const tracked = path.join(repo, sh(repo, 'ls-files').split('\n')[0]!);
     const original = readFileSync(tracked, 'utf8');
     writeFileSync(tracked, `${original}edited\n`);
     await ctl.merge(ws.id);
-    expect(toasts.some((t) => t.includes('uncommitted changes'))).toBe(true);
-    writeFileSync(tracked, original);
-    await ctl.merge(ws.id);
     expect(toasts.some((t) => t.startsWith('Merged beluga/clean'))).toBe(true);
+    expect(readFileSync(tracked, 'utf8')).toBe(`${original}edited\n`);
+    expect(readFileSync(path.join(repo, 'scratch.txt'), 'utf8')).toBe('x');
+    writeFileSync(tracked, original);
 
     const fork = (await ctl.fork(ws.id, 'clean v2'))!;
     expect(fork.forkedFrom).toBe(ws.id);
@@ -371,6 +371,34 @@ describe('WorkspaceController', () => {
     ctl.manager.archive = real;
   });
 
+  it('an archive a quit cut short is finished at the next start, and stays archived after another (B2-62)', async () => {
+    const home = path.join(repo, '..', '..', 'home');
+    const records = path.join(home, 'workspaces.json');
+    const restart = (): WorkspaceController =>
+      new WorkspaceController({ manager: new WorkspaceManager(new WorkspaceStore(home)), store: new Store(initialState('room')), shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: claude });
+    const ws = (await ctl.newWorktree(projectId(), 'quit'))!;
+    writeFileSync(path.join(ws.path, 'mine.txt'), 'uncommitted\n');
+    // What was on disk while it was being archived: a quit then leaves exactly this.
+    let atQuit: string | undefined;
+    const off = store.subscribe(() => {
+      if (store.getState().archiving[ws.id]) atQuit ??= readFileSync(records, 'utf8');
+    });
+    expect(await ctl.archive(ws.id)).toBe(true);
+    off();
+    writeFileSync(records, atQuit!);
+
+    const next = restart();
+    await next.refresh();
+    // Shown as archived from the start, on its own; asking again joins the archive that's running.
+    expect(next.isLeaving(ws.id)).toBe(true);
+    expect(await next.archive(ws.id)).toBe(true);
+    expect(next.manager.find(ws.id)?.archived).toBe(true);
+    const after = restart();
+    await after.refresh();
+    expect(after.manager.find(ws.id)?.archived).toBe(true);
+    expect(after.manager.archivesLeft).toEqual([]);
+  });
+
   it('a Restore while it’s still being archived waits for the archive, then brings it back', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'back'))!;
     writeFileSync(path.join(ws.path, 'mine.txt'), 'uncommitted\n');
@@ -425,7 +453,7 @@ describe('WorkspaceController', () => {
     expect(existsSync(fresh)).toBe(true);
     expect(existsSync(theirs)).toBe(true);
     expect(branches()).toContain('worktree-agent-a1');
-    expect(toasts.at(-1)).toBe('Archived: everything of yours is kept, uncommitted work included. Removed its 1 sub-agent worktree too (branches kept). Kept 4 sub-agent worktrees: still working, uncommitted changes or no branch.');
+    expect(toasts.at(-1)).toBe('Archived: everything of yours is kept, uncommitted work included. Its branch beluga/lead had nothing on it, so it’s removed. Restore makes it again. Removed its 1 sub-agent worktree too (branches kept). Kept 4 sub-agent worktrees: still working, uncommitted changes or no branch.');
 
     await ctl.remove(other.id);
     expect(existsSync(theirs)).toBe(false);

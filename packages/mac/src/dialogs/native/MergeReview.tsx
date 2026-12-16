@@ -7,10 +7,10 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, cx } from '../../components/ui.js';
 import { Checkbox } from '../../components/Alert.js';
-import { useApi, useApp } from '../../lib/beluga.js';
+import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { type CheckTone, reviewMerge } from '../../lib/merge-review.js';
 import { askBeforeWork } from '../../lib/work-confirm.js';
-import { whileBusy } from '../../lib/ws-busy.js';
+import { attemptStep } from '../../lib/step-attempt.js';
 import { timeAgo } from '../../views/history/history-model.js';
 import s from './merge-review.module.css';
 
@@ -105,6 +105,7 @@ function Commits({ preview }: { preview: MergePreview }) {
 
 function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; close: () => void; children: (title: ReactNode, body: ReactNode, buttons: ReactNode) => ReactNode }) {
   const api = useApi();
+  const { client } = useBeluga();
   const home = useApp((st) => st.home);
   // Bumped after the main folder switched branch, so the checks run again (the worktree itself didn't change).
   const [again, setAgain] = useState(0);
@@ -123,10 +124,10 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
   const go = (): void => {
     if (!review?.canMerge) return;
     close();
-    // The branch button says Working… until it's done; a toast says how it went, and then the button offers the push.
-    void whileBusy(ws.id, async () => {
+    // The branch button says Working… until it's done; one that didn't merge (it clashes with your changes, conflicts) opens the step-failed alert.
+    void attemptStep(client, ws.id, { id: push ? 'merge_push' : 'merge', label: push ? 'Merge and Push' : 'Merge' }, async () => {
       if (keepVars && ownVars.length) await api.env.carryWorktree(ws.id).catch(() => 0);
-      await api.workspaces.merge(ws.id, push ? { push: true } : undefined);
+      return api.workspaces.merge(ws.id, push ? { push: true } : undefined);
     });
   };
   const switchBack = (): void => {

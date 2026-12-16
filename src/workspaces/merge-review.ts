@@ -36,11 +36,11 @@ export function reviewMerge(p: MergePreview): MergeReview {
   if (!onTarget) {
     // A detached HEAD reads "HEAD" from git: say what it means instead.
     const where = p.folderOn === 'HEAD' ? 'isn’t on a branch (a detached HEAD)' : `is on ${p.folderOn}`;
-    // Clean: one click switches it back. Changes there: the dirty check below asks for those first.
+    // Clean: one click switches it back. Changes there: switching waits until they're committed or stashed.
     const clean = !p.folderChanges.length;
     checks.push({ id: 'branch', tone: 'block', text: `Your main folder ${where}, not ${p.into}. ${clean ? `Switch it to ${p.into} to merge.` : `Switch it back to ${p.into} first.`}`, ...(clean ? { fix: 'switch' as const } : {}) });
   }
-  if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'block', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). Commit or stash them there first.` });
+  if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'info', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). They stay as they are. If they clash with this work, nothing is merged.` });
   if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', text: `${plural(p.conflicts.length, 'file')} would conflict: ${listed(p.conflicts)}. Claude can merge it and resolve them.`, fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
   if (onTarget && !p.folderChanges.length) checks.push({ id: 'folder', tone: 'ok', text: `Your main folder is on ${p.into}, with no uncommitted changes` });

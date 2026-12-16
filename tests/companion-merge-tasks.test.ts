@@ -61,11 +61,22 @@ describe('merging from the phone', () => {
     await expect(merge(session({ ok: true }).s, b, 'conv:ws:main')).rejects.toThrow(/worktree/);
   });
 
-  it('asks Claude to resolve the conflicts in that worktree', () => {
+  it('asks Claude to resolve the conflicts in that worktree', async () => {
     const b = book();
     const { s, ask } = session({ ok: true }, { w1: ['src/a.ts'] });
-    expect(resolve(s, b, 'conv:ws:w1')).toMatchObject({ phase: 'resolving', conflicts: ['a.ts'] });
+    expect(await resolve(s, b, 'conv:ws:w1')).toMatchObject({ phase: 'resolving', conflicts: ['a.ts'] });
     expect(ask).toHaveBeenCalledWith('w1', ['src/a.ts']);
+  });
+
+  it('says why when the agent couldn’t be asked (a Plastic task whose branch can’t be brought in), instead of "resolving"', async () => {
+    const b = book();
+    const { s, ask } = session({ ok: true }, { w1: ['Assets/a.prefab'] });
+    ask.mockResolvedValue('a.prefab can’t be merged as text: merge it in the Plastic client');
+    expect(await resolve(s, b, 'conv:ws:w1')).toMatchObject({ phase: 'blocked', why: expect.stringContaining('Plastic client') });
+    expect(b.seen.at(-1)?.phase).toBe('blocked');
+    expect(await branchStep(s, 'conv:ws:w1', 'merge_claude')).toMatchObject({ ok: false, message: expect.stringContaining('Plastic client') });
+    ask.mockResolvedValue(undefined);
+    expect(await branchStep(s, 'conv:ws:w1', 'merge_claude')).toMatchObject({ ok: true });
   });
 
   it('takes only a worktree’s conversation, and a draft as the phone sends it', () => {
@@ -96,7 +107,7 @@ describe('a branch’s steps from the phone', () => {
 
   it('does them the Mac’s way and says how it went', async () => {
     const { s, archive, mergePr, fixChecks } = steps();
-    expect(await branchStep(s, 'conv:ws:w1', 'archive')).toEqual({ ok: true, message: 'auth is archived: its branch and conversation are kept' });
+    expect(await branchStep(s, 'conv:ws:w1', 'archive')).toEqual({ ok: true, message: 'auth is archived: its work and conversation are kept' });
     expect(archive).toHaveBeenCalledWith('w1');
     expect(await branchStep(s, 'conv:ws:w1', 'merge_auto')).toEqual({ ok: false, message: 'An approving review is required' });
     expect(mergePr).toHaveBeenCalledWith('w1', { method: 'squash', auto: true });
