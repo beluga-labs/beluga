@@ -90,6 +90,8 @@ export const MachineSync = DeviceSetSync.extend({
   look: z.object({ name: z.string().trim().min(1).max(64).optional(), icon: z.enum(MACHINE_ICONS).optional().catch(undefined) }).optional().catch(undefined),
   /** Your settings, each with when and where it changed (BLG-805, sync.ts reads it: a part it can't read never holds up the rest). */
   settings: z.unknown().optional(),
+  /** Your projects' .env files between your devices with the app (BLG-1418, env-sync.ts reads it): never to a computer or a phone. */
+  envFiles: z.unknown().optional(),
   /** Your Always On's friends network as it is now (BLG-796), for your app to show while it doesn't run it: friends, groups, invitations. */
   net: z.object({ enabled: z.literal(true), friends: z.array(z.unknown()).max(5_000), groups: z.array(z.unknown()).max(5_000), invitations: z.array(z.unknown()).max(500), pendingJoins: z.array(z.unknown()).max(500) }).passthrough().optional(),
 });

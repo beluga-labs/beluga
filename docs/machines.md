@@ -217,6 +217,23 @@ project starts at once.
 
 ## .env files
 
+### Your devices with the app
+
+Your Macs and PCs with the app keep the same .env files and the same variables, with no ask. Each
+project's .env files (in its main folder, for a project both devices have: the same origin, or the
+same name when it has none) go both ways on the sync your devices already run, every 30 seconds and
+on a change. The newest change wins, and a file removed on one device is removed on the others. When
+a sync replaces or removes a file, the old copy stays in `~/.beluga/env-replaced` on that device,
+readable only by you; it is never sent. New worktrees copy the files from the main folder as always.
+Your variables from **Settings › Environment** go the same way.
+
+**Settings › Your Computers › Keep the Same .env Files and Variables** says so, and turning it off
+on one device turns it off on all of them. Values are never logged, never in a message, and never on
+the phone. Keys, certificates, anything in `.ssh` or `.aws`, links, and Beluga's own files are never
+sent, and the receiving device checks this again.
+
+### Headless computers
+
 A worktree made on a computer needs the project's .env files, which are on this Mac. When the
 computer's copy of the project lacks ones this Mac has, the new worktree (in its conversation and on
 the project's page) asks with **their names only**:
@@ -237,8 +254,8 @@ with its progress in the box. An env file dropped there asks the same way (**Sen
 
 ### Your own variables
 
-The variables you set in **Settings › Environment** are yours, not a project's, so they stay on
-this Mac until you say otherwise: a computer's **••• › Keep My Secrets in Sync With …** asks once,
+The variables you set in **Settings › Environment** are yours, not a project's. They go to a headless
+computer only when you say so: a computer's **••• › Keep My Secrets in Sync With …** asks once,
 then sends them over your end-to-end link and keeps them in step both ways. **Stop Syncing My
 Secrets** stops it; the ones already there stay.
 
