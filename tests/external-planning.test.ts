@@ -10,8 +10,7 @@ import { type Method, METHODS } from '../src/ipc/api.js';
  * with why it is not.
  */
 
-/** A chat's plan list (plans.ofHome) gets its tool with the tools for every UI action, in a later change. */
-const PLANNING = METHODS.filter((m) => (m.startsWith('plans.') && m !== 'plans.ofHome') || ['session.setPlanMode', 'session.setBuildWith', 'session.setAutopilot'].includes(m));
+const PLANNING = METHODS.filter((m) => m.startsWith('plans.') || ['session.setPlanMode', 'session.setBuildWith', 'session.setAutopilot'].includes(m));
 
 /** Not for an agent, on purpose. Full Autopilot answers approvals for the person; Finder and moving between computers are a person's; a chat's plan list is the app's (plan_list reads plans). */
 const NOT_FOR_AGENTS: readonly Method[] = ['plans.setFullAuto', 'session.setAutopilot', 'plans.showConflict', 'plans.moveCheck', 'plans.movePack', 'plans.moveChunk', 'plans.moveReceive', 'plans.moveLand', 'plans.moveDone', 'plans.moveUndo'];

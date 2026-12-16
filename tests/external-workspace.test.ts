@@ -201,6 +201,12 @@ describe('worktree, merge and phone look tools', () => {
     expect(readFileSync(file, 'utf8')).not.toContain('"always"');
   });
 
+  it('a merge refused for uncommitted changes names the tools that fix it (B2-131)', async () => {
+    const c = await connect('full');
+    vi.mocked(port.merge).mockRejectedValueOnce(new Error('w3 has uncommitted changes. Commit them first.'));
+    expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toMatchObject({ error: 'invalid_request', message: expect.stringMatching(/worktree_commit.*force: true/) });
+  });
+
   it('an Always on a merge covers a forced merge where an agent works', async () => {
     const c = await connect('trusted');
     answer = 'always';
@@ -424,6 +430,17 @@ describe('worktree, merge and phone look tools', () => {
     expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', autonomy: 'gated', testsAt: 'end', planner: claude, plan: true })).toEqual({ plan: 'pl1', chatId: 'c7', runId: 'r2', delivery: 'started' });
     expect(port.startPlan).toHaveBeenCalledWith('p1', 'Ship', { id: expect.any(String), name: 'GrokBot' }, expect.objectContaining({ autonomy: 'gated', testsAt: 'end', planner: claude }));
     expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'c7', message: 'Ship', by: expect.objectContaining({ name: 'GrokBot' }) }));
+  });
+
+  it('start_plan with an agent that cannot run here makes no plan', async () => {
+    const c = await connect('full');
+    control.checkReady = vi.fn(async (runtime: string) => {
+      if (runtime === 'codex') throw new ToolRefusal('invalid_request', 'codex is not installed on this computer.');
+    });
+    vi.mocked(port.startPlan).mockClear();
+    expect(await call(c, 'start_plan', { project: 'api', goal: 'Ship', checker: { runtime: 'codex', label: 'Codex' } })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('codex') });
+    expect(port.startPlan).not.toHaveBeenCalled();
+    delete control.checkReady;
   });
 
   it('list_work shows only what it reaches', async () => {
