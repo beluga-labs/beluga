@@ -37,7 +37,7 @@ import { type MergeResult, git, onRemote, tryGit } from '../workspaces/git.js';
 import { HAND_MERGE_GRACE_MS, handMergeDue } from './hand-merge.js';
 import { failedStepPrompt } from '../shared/step-failure.js';
 import { type PushMainOutcome, pushWords } from '../workspaces/push-main.js';
-import { issueForWorkspace } from './board/model.js';
+import { type LandState, issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import { mergeIntoMainPrompt } from '../agent/sync-main.js';
 import type { ShareService } from './shares.js';
@@ -190,7 +190,9 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 export type WorktreeEvent =
   | { readonly kind: 'created'; readonly ws: Workspace; readonly from?: string; readonly about?: string }
   | { readonly kind: 'merged'; readonly id: string; readonly unpushed?: UnpushedMerge }
-  | { readonly kind: 'archived' | 'removed' | 'restored'; readonly id: string };
+  | { readonly kind: 'archived' | 'removed' | 'restored'; readonly id: string }
+  /** How its own land (Straight to main) went: its task keeps it (B2-160). */
+  | { readonly kind: 'land'; readonly id: string; readonly land: LandState };
 
 /**
  * A merge kept on this computer (BLG-1391): main has the work, its remote doesn't yet. `tip`: the
@@ -426,6 +428,11 @@ export class WorkspaceController {
         // Straight to main lands here only (Push main sends it): its task waits In Review for the remote (BLG-1391).
         void this.unpushedMark(id).then((unpushed) => this.emit({ kind: 'merged', id, ...(unpushed ? { unpushed } : {}) }));
       },
+      held: (id) => this.landHold(id),
+      keep: (id, message) => deps.manager.commitAll(id, message),
+      // The main folder's own changes in its files: its agent merges it in and keeps them, as merge_worktree with force does (B2-160).
+      solveDirty: (id, files) => this.askClaudeToMerge(id, [], files),
+      went: (id, land) => this.emit({ kind: 'land', id, land }),
     });
   }
 
@@ -923,6 +930,17 @@ export class WorkspaceController {
     this.alsoIn = fn;
     return () => {
       if (this.alsoIn === fn) this.alsoIn = () => [];
+    };
+  }
+
+  /** Why a worktree's turn-end land waits (set by the board: its task's open blockers or criteria, B2-156); undefined lands. */
+  private landHold: (workspaceId: string) => string | undefined = () => undefined;
+
+  /** Say why a worktree's own land waits. → stop. */
+  setLandHold(fn: (workspaceId: string) => string | undefined): () => void {
+    this.landHold = fn;
+    return () => {
+      if (this.landHold === fn) this.landHold = () => undefined;
     };
   }
 
@@ -2291,6 +2309,11 @@ export class WorkspaceController {
   /** Land a worktree's work on its base in the main folder now (Straight to main). → how it went (undefined: a toast says why). */
   land(id: string): Promise<LandResult | undefined> {
     return this.lander.land(id);
+  }
+
+  /** Its work is going to the main folder right now (Lander.busy). */
+  landing(id: string): boolean {
+    return this.lander.busy(id);
   }
 
   /** Straight to main on or off for a worktree: on, what's done so far lands too, unless its agent is working. */

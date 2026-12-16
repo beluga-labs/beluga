@@ -47,6 +47,9 @@ export const MAX_STAGE_NAME = 32;
 /** An added stage's id (a built-in stage's is its status). */
 export const STAGE_ID = /^st_[A-Za-z0-9_-]{1,30}$/;
 
+/** Why a start failed, as a code (B2-159): the start code tells only these apart. */
+export type StartFailure = 'interrupted' | 'error';
+
 /** Statuses Beluga moves tasks into by itself (starting, review, merging, canceling): a pipeline keeps a stage for each. */
 export const NEEDED_STATUSES: readonly IssueStatus[] = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
 
@@ -256,6 +259,22 @@ export interface IssuePr {
   readonly review?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
 }
 
+/**
+ * How a task's own land went (Issue.land, B2-160). reason: held for open `blockers` or `criteria`;
+ * solving or stopped on a `conflict`, the main folder's own changes (`dirty`), a main folder on
+ * another branch (`wrong_branch`), a Plastic folder behind its branch (`moved`), conflict markers
+ * still there (`unsolved`), another task's turn in the main folder (`turn`), or an `error`.
+ */
+export interface LandState {
+  readonly state: 'held' | 'solving' | 'stopped' | 'landed';
+  readonly reason?: 'blockers' | 'criteria' | 'conflict' | 'dirty' | 'wrong_branch' | 'moved' | 'unsolved' | 'turn' | 'error';
+  /** In words. */
+  readonly why?: string;
+  readonly files?: readonly string[];
+  /** How many times in a row its agent was asked to solve it (a conflict, or the main folder's own changes). The limit is one ask per kind in a row: a second conflict, or a second refusal for the main folder's own changes, stops. */
+  readonly tries?: number;
+}
+
 export interface Issue {
   readonly id: string;
   /** "BOB-12": its board's prefix and the task's number on it. */
@@ -302,6 +321,11 @@ export interface Issue {
   readonly pr?: IssuePr;
   /** Its worktree went away (archived or deleted) before it was done: screens ask what's next. */
   readonly worktreeGone?: boolean;
+  /**
+   * An external start in flight (B2-155): preparing while its worktree is made, until its agent
+   * starts; failed (and why) when that went wrong. Gone once its agent started.
+   */
+  readonly starting?: { readonly state: 'preparing' | 'failed'; readonly at: number; readonly why?: string; /** A failed one: a Beluga restart cut it short, or an error (its text in why). */ readonly reason?: StartFailure };
   /** It was kept out of review: an acceptance criterion is neither ticked nor explained (see criteria.ts). */
   readonly needsChecks?: boolean;
   /**
@@ -309,6 +333,12 @@ export interface Issue {
    * nor explained (BLG-952): kept In Review, held, instead of Done; settling them makes it Done.
    */
   readonly mergedHeld?: boolean;
+  /**
+   * How its worktree's own land (Straight to main) last went (B2-160): held while a blocker or an
+   * acceptance criterion is open (B2-156), its agent solving a conflict or the main folder's own
+   * changes, stopped, or landed. Undefined: it never tried.
+   */
+  readonly land?: LandState;
   /**
    * Its worktree merged into main on this computer and main isn't pushed (BLG-1391): In Review, not
    * Done, until `upstream` ("origin/main") has commit `tip`'s work (see BoardWork.checkOrigin).
