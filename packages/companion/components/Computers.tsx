@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
-import { ChevronRight, Laptop, Plus } from 'lucide-react-native';
+import { ChevronRight, Laptop, Plus, Wrench } from 'lucide-react-native';
+import { calls } from '../lib/link/calls';
 import { computerMarkIcon } from './ComputerMarkIcon';
 import { View } from 'react-native';
 import { when } from '../../../src/machines/words';
@@ -12,7 +13,7 @@ import { color } from '../lib/theme';
 import type { IconLike } from './AgentMark';
 import { convHref, statusIcon } from './Conv';
 import type { Option } from './Options';
-import { Card, FoldHead, IconBadge, Press, Row, T } from './ui';
+import { Button, Card, FoldHead, IconBadge, Press, Row, T } from './ui';
 
 /**
  * Your computers on the phone (BLG-810): each one's mark and name, how it is in one line (as the
@@ -29,6 +30,12 @@ export const reachable = (s: ComputerLinkState): boolean => s.phase === 'open' |
 
 /** Can new work start there now: the phone reaches it, and the Mac said nothing stops it. */
 export const takesWork = (s: ComputerLinkState): boolean => s.phase === 'open' && !s.computer.why;
+
+/**
+ * Can new work wait for it (BLG-1432): it's away (asleep, offline) but nothing else stops it, and
+ * your Mac keeps what you ask in its outbox until it's back (a Mac from 1.71).
+ */
+export const waitsForIt = (s: ComputerLinkState): boolean => s.phase !== 'open' && s.phase !== 'refused' && !s.computer.why && store.supports('outboxAdd');
 
 /** 1.69 (BLG-1352): another Mac or PC of yours with the app says so first. */
 const peerWords = (c: ComputerLinkState['computer']): string => (c.peer ? `${c.platform === 'macos' ? 'Mac' : 'PC'} with the app · ` : '');
@@ -76,6 +83,7 @@ function ComputerSection({ s }: { readonly s: ComputerLinkState }) {
       <T v="caption" numberOfLines={1} style={{ paddingHorizontal: 20, marginTop: -2 }}>
         {computerLine(s)}
       </T>
+      <SetUpLine s={s} />
       {fold.folded(id) ? null : (
         <Card style={{ marginHorizontal: 16, marginTop: 6 }}>
           {convs.length ? (
@@ -92,6 +100,31 @@ function ComputerSection({ s }: { readonly s: ComputerLinkState }) {
   );
 }
 
+/**
+ * 1.70 (BLG-1408): what isn't ready there and Set Up (through your Mac), or how a Set Up going
+ * there is. A sign-in it waits for comes in Needs You, with its page and code.
+ */
+function SetUpLine({ s }: { readonly s: ComputerLinkState }) {
+  const { setup, notReady, name, id } = s.computer;
+  if (setup) {
+    return (
+      <T v="caption" c={color.info} numberOfLines={2} style={{ paddingHorizontal: 20, marginTop: 2 }}>
+        {setup}
+      </T>
+    );
+  }
+  if (!notReady) return null;
+  const start = () => void store.call(calls.setUp(id), { queue: false }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, marginTop: 6 }}>
+      <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
+        {`${notReady} not ready on ${name}`}
+      </T>
+      <Button quiet Icon={Wrench} label="Set Up" onPress={start} style={{ height: 36, paddingHorizontal: 14 }} />
+    </View>
+  );
+}
+
 /** Runs on's rows (New Task): This Mac, then each computer with its line; one that can't take work says why instead of being picked. */
 export function runsOnOptions(computers: readonly ComputerLinkState[], pick: (on: string | undefined) => void): Option[] {
   return [
@@ -99,9 +132,9 @@ export function runsOnOptions(computers: readonly ComputerLinkState[], pick: (on
     ...computers.map((s) => ({
       Icon: computerIcon(s.computer),
       label: s.computer.name,
-      sub: computerLine(s),
+      sub: waitsForIt(s) ? `${computerLine(s)} · what you ask waits for it` : computerLine(s),
       tone: (takesWork(s) ? 'sky' : 'plain') as Option['tone'],
-      onPress: () => (takesWork(s) ? pick(s.computer.id) : store.toast({ text: `${s.computer.name} can’t take work now: ${computerLine(s)}`, tone: 'info' })),
+      onPress: () => (takesWork(s) || waitsForIt(s) ? pick(s.computer.id) : store.toast({ text: `${s.computer.name} can’t take work now: ${computerLine(s)}`, tone: 'info' })),
     })),
   ];
 }

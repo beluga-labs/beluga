@@ -1,4 +1,7 @@
 import { WorkspaceWithAgents } from './SubAgents.js';
+import { RemoteWorkRows } from '../machines/RemoteRows.js';
+import { StartingRows } from '../machines/StartingRows.js';
+import { isAsked } from '@beluga/shared/asked-by.js';
 import { useEffect, useRef, useState } from 'react';
 import { isPlanOwned } from '@beluga/core/plans/owner.js';
 import { usageFor } from '@beluga/agent/usage.js';
@@ -44,6 +47,9 @@ import s from './Sidebar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { CallPill } from '../call/CallLayer.js';
 import { AppMenu, hasAppMenuButton } from './AppMenu.js';
+
+/** Chats outside a project: your computers' go here too (BLG-1426). */
+const CHATS_PROJECT = { name: 'Chats' } as const;
 
 /**
  * The sidebar lists conversations: Your Mac, pinned at the top, then yours. Its places (Overview, Work,
@@ -107,7 +113,8 @@ export function Sidebar() {
     const chats = state.projects.find((p) => !p.root);
     return {
       // A plan opened in a chat is that chat's row (as under a project). A thread has no row of its own here: it sits under its chat's row, which stands for it.
-      liveChats: chats?.workspaces.filter((w) => !w.archived && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
+      // A chat another of your devices asked for is under For Your Other Devices, not here as well (BLG-1426).
+      liveChats: chats?.workspaces.filter((w) => !w.archived && !isAsked(w) && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
       chatPlans: chats ? projectPlans(state, chats) : [],
       categories: state.prefs.chatCategories,
     };
@@ -175,6 +182,9 @@ export function Sidebar() {
               ))}
               {/* Put off till later (Remind Me Later): folded at the bottom. */}
               <LaterRows list={laterOf(later, chatsShown)} indent={0} foldKey="later:chats" tall />
+              {/* Chats on your other computers, tagged with each (BLG-1426). */}
+              <RemoteWorkRows project={CHATS_PROJECT} indent={0} chats />
+              <StartingRows chats indent={0} />
               {liveChats.length || chatPlans.length || filter.on ? null : <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />}
             </Section>
             )}
