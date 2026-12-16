@@ -137,6 +137,8 @@ export const Settings = z.object({
   keepAwake: z.enum(KEEP_AWAKE).default('off'),
   /** Let My Other Devices Run Work Here (BLG-1338): your other Macs and PCs may start work on this one. This device's own, never synced. */
   othersRunHere: z.boolean().default(true),
+  /** Your Devices Keep the Same .env Files and Variables (BLG-1418): your Macs and PCs with the app sync them, no ask. Synced. */
+  sameEnvOnDevices: z.boolean().default(true),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
   /** Whether your own Claude asks before shell commands and other risky actions. */

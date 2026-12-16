@@ -357,9 +357,12 @@ account as a file (see [Your computers](machines.md) and the [accounts guide](gu
 
 - **Where your identity is kept.** One install runs your friends network at a time: the one that
   holds the lease. Every peer of yours keeps a standby copy of your identity in
-  `~/.beluga/identity-standby.json`, readable only by you, so that it can take over. A standby copy
-  is never sent anywhere, except to the next holder in a handover over your end-to-end link. A
-  headless computer holds your identity only after you made it your Always On.
+  `~/.beluga/identity-standby.json`, readable only by you, so that it can take over. With it, any
+  Mac or PC of yours adds a new device too: it signs that device in itself, and your other devices
+  take the set it signed (BLG-1430). A standby copy is never sent anywhere, except over your
+  end-to-end link to the next holder in a handover, or to a new Mac or PC of yours once you
+  checked its four pictures and pressed Join. A headless computer holds your identity only after
+  you made it your Always On.
 - **Never two of you.** Before a copied `~/.beluga` goes online, Beluga compares a hash of this
   computer's hardware id with the one kept in `device-hardware.json`. A copy stays offline (no
   friends network, no phone link) until you choose: Make It One of My Devices gives it its own device
