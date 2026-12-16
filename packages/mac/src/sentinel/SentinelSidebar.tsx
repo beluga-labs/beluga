@@ -7,7 +7,7 @@ import { IconButton } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
 import { runChatOf, sentinelRunGroups } from '../layout/places-model.js';
-import { Row, Section } from '../layout/sidebar-parts.js';
+import { Row } from '../layout/sidebar-parts.js';
 import { ago } from '../tasks/tasks-model.js';
 import { headlineOf, iconOf } from './sentinel-model.js';
 import { useSentinelActions } from './use-sentinel.js';
@@ -27,13 +27,13 @@ export function SentinelSidebar() {
   const runs = useApp((s) => s.sentinel.runs);
   const groups = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
   if (!enabled) return <div className={x.sideNone}>Sentinel needs the Beluga app</div>;
+  if (!groups.length) return <div className={x.sideNone}>No sentinels yet</div>;
   return (
-    <Section id="sentinel-runs" title="Sentinels" count={groups.length || undefined}>
+    <section aria-label="Sentinels and their runs">
       {groups.map((g) => (
         <SentinelGroup key={g.sentinel.id} sentinel={g.sentinel} runs={g.runs} />
       ))}
-      {groups.length ? null : <div className={x.sideNone}>No sentinels yet</div>}
-    </Section>
+    </section>
   );
 }
 

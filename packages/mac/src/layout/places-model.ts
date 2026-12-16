@@ -1,38 +1,39 @@
-import type { AppState, View } from '@beluga/core/store.js';
+import { type AppState, type View, shownChannel } from '@beluga/core/store.js';
 import type { Plan } from '@beluga/core/plans/model.js';
 import type { RunSummary, Sentinel, SentinelState } from '@beluga/core/sentinel/model.js';
 import { planShelf } from '../../../../src/core/plans/owner.js';
 import { anyRunning, chatPlaceOf, isSentinelView, sidebarLine, sidebarSentinels } from '../sentinel/sentinel-model.js';
 import { type UnreadEntry, sentinelEntries } from './attention-model.js';
+import type { SidebarMode } from './sidebar-mode.js';
+
+export { type SidebarMode, sidebarModeOf } from './sidebar-mode.js';
 
 /**
  * The bar of places at the sidebar's foot (PlacesBar.tsx): what each tile puts in the sidebar (its
  * mode), what it says of Sentinel, and the plans that still need a row.
  */
 
-/** What the sidebar lists: the conversations, Work's plans and boards, Sentinel's runs, or Files' folders. */
-export type SidebarMode = 'chats' | 'work' | 'sentinel' | 'files';
-
 /** A place's mark: something waits for you, something is wrong, or something runs now. */
 export type PlaceMark = 'needs' | 'problem' | 'live';
 
-const MODES: ReadonlySet<string> = new Set<SidebarMode>(['chats', 'work', 'sentinel', 'files']);
+const CHAT_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['assistant', 'draft', 'draft_worktree', 'workspace', 'shared', 'room', 'conversation']);
 const WORK_VIEWS: ReadonlySet<View['kind']> = new Set<View['kind']>(['tasks', 'task', 'issues', 'gh_issue', 'pulls', 'actions', 'gh_run', 'plans', 'plan', 'team_plan']);
 
 /**
  * The sidebar's mode once a page opens: Work for Work's lists and pages, Sentinel for Sentinel's, Files
- * for Files. Any other page (a chat, the Overview) keeps the mode, so a run's chat opened from
- * Sentinel's sidebar keeps Sentinel's list beside it. A plan keeps Chats too: it has a row there.
+ * for Files, Chats for a conversation (opened from ⌘K, a link, Start on a task). Two stay where they
+ * are: a plan opened from its row in Chats, and a run's chat opened from Sentinel's list (`runChat`).
+ * Any other page (the Overview, Usage, Search) keeps the mode.
  */
-export function modeOfView(view: View, current: SidebarMode): SidebarMode {
+export function modeOfView(view: View, current: SidebarMode, runChat: (channel: string) => boolean = () => false): SidebarMode {
   if (view.kind === 'plan' && current === 'chats') return current;
   if (WORK_VIEWS.has(view.kind)) return 'work';
   if (isSentinelView(view.kind)) return 'sentinel';
-  return view.kind === 'files' ? 'files' : current;
+  if (view.kind === 'files') return 'files';
+  if (!CHAT_VIEWS.has(view.kind)) return current;
+  const channel = shownChannel(view);
+  return current === 'sentinel' && channel !== undefined && runChat(channel) ? current : 'chats';
 }
-
-/** A saved mode (UI prefs), or Chats for anything else. */
-export const sidebarModeOf = (raw: unknown): SidebarMode => (typeof raw === 'string' && MODES.has(raw) ? (raw as SidebarMode) : 'chats');
 
 /** Sentinel's sidebar: each sentinel by name, with its runs (the chats it had) newest first. */
 export function sentinelRunGroups(state: Pick<SentinelState, 'items' | 'runs'>): ReadonlyArray<{ readonly sentinel: Sentinel; readonly runs: readonly RunSummary[] }> {
