@@ -79,7 +79,7 @@ export function namedPhones(here: readonly DeviceCert[], set: readonly DeviceCer
 /** Your computers as a phone dials them, from the app's machines.json (only those still in your set), each with its Runs on line. */
 export function phoneComputers(
   records: readonly MachineRecord[],
-  opts: { readonly alwaysOn?: string; readonly look?: (id: string) => { readonly name?: string; readonly icon?: string; readonly kind?: string; readonly distro?: string } | undefined; readonly words?: (id: string) => { readonly line: string; readonly why?: string } | undefined } = {},
+  opts: { readonly alwaysOn?: string; readonly look?: (id: string) => { readonly name?: string; readonly icon?: string; readonly kind?: string; readonly distro?: string } | undefined; readonly words?: (id: string) => { readonly line: string; readonly why?: string } | undefined; readonly setup?: (id: string) => { readonly notReady?: string; readonly setup?: string } } = {},
 ): PhoneComputer[] {
   return records
     .filter((r) => isDriven(r.cert))
@@ -102,9 +102,13 @@ export function phoneComputers(
         // 1.69: a Mac or PC of yours with the app (BLG-1352).
         ...(kindOf(r.cert) === 'peer' ? { peer: true as const } : {}),
         ...runsOn(opts.words?.(id)),
+        ...setupOf(opts.setup?.(id)),
       };
     });
 }
+
+/** 1.70 (BLG-1408): what Set Up would do there, and how one going there is. */
+const setupOf = (s: { readonly notReady?: string; readonly setup?: string } | undefined): Pick<PhoneComputer, 'notReady' | 'setup'> => ({ ...(s?.notReady ? { notReady: s.notReady.slice(0, 100) } : {}), ...(s?.setup ? { setup: s.setup.slice(0, 300) } : {}) });
 
 const runsOn = (w: { readonly line: string; readonly why?: string } | undefined): Pick<PhoneComputer, 'line' | 'why'> => (w ? { line: w.line.slice(0, 200), ...(w.why ? { why: w.why.slice(0, 200) } : {}) } : {});
 

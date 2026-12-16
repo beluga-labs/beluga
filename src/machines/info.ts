@@ -13,6 +13,7 @@ import { type KindFound, LINUX_DISTROS, MACHINE_KINDS, detectKind, realKindReade
 import { UPDATE_MODES, UpdateAnswer } from './versions.js';
 import { WakeNic, nicsHere } from './wake.js';
 import { MACHINE_ICONS, type MachineIcon } from '../shared/settings-schema.js';
+import { SetupAsk, SetupRun } from './setup-model.js';
 
 /**
  * What a computer has free (BLG-778), as it says it to your app: its load per core, free memory and
@@ -80,12 +81,17 @@ export type MachineInfo = z.infer<typeof MachineInfo>;
 export const MachineSync = DeviceSetSync.extend({
   /** `net`: asked of your Always On only (BLG-796; an older computer reads no `net` and would drop the frame). */
   // What a newer computer asks that this one doesn't know is left out, never the whole sync.
-  want: listOf(z.enum(['info', 'update', 'net']), 4).optional(),
+  want: listOf(z.enum(['info', 'update', 'net', 'setup']), 4).optional(),
   // Each part on its own: one this side can't read is left out, never the whole sync (the roster with it).
   info: MachineInfo.optional().catch(undefined),
   /** Update It (BLG-777): asked with how, answered with what the computer does. */
   update: z.object({ mode: z.enum(UPDATE_MODES) }).optional().catch(undefined),
   updated: UpdateAnswer.optional().catch(undefined),
+  /** Set Up from your app (BLG-1408): asked with what to do, answered with the run there. */
+  setup: SetupAsk.optional().catch(undefined),
+  setupRun: SetupRun.optional().catch(undefined),
+  /** Why it couldn't do what was asked, in words ("build-box isn't setting up anything now"). */
+  setupError: z.string().max(500).optional().catch(undefined),
   /** Rename it or pick its icon from your app (BLG-780): kept on the computer itself. */
   look: z.object({ name: z.string().trim().min(1).max(64).optional(), icon: z.enum(MACHINE_ICONS).optional().catch(undefined) }).optional().catch(undefined),
   /** Your settings, each with when and where it changed (BLG-805, sync.ts reads it: a part it can't read never holds up the rest). */
@@ -161,13 +167,21 @@ export function runningWork(state: Pick<DomainState, 'projects' | 'log'>): NonNu
 }
 
 /** `fn`'s answer kept for `ms` (per key). */
+/** Bumped when something here was installed or signed in (Set Up, BLG-1408): sign-ins are asked again at once. */
+let signIns = 0;
+
+/** What's kept of the sign-ins here goes: the next ask says them as they are now. */
+export function forgetSignIns(): void {
+  signIns++;
+}
+
 function kept<T>(fn: (key: string) => Promise<T>, ms: number, now: () => number): (key: string) => Promise<T> {
-  const cache = new Map<string, { at: number; value: Promise<T> }>();
+  const cache = new Map<string, { at: number; gen: number; value: Promise<T> }>();
   return (key) => {
     const hit = cache.get(key);
-    if (hit && now() - hit.at < ms) return hit.value;
+    if (hit && hit.gen === signIns && now() - hit.at < ms) return hit.value;
     const value = fn(key);
-    cache.set(key, { at: now(), value });
+    cache.set(key, { at: now(), gen: signIns, value });
     value.catch(() => cache.delete(key));
     return value;
   };

@@ -39,6 +39,31 @@ test('Your Computers lists the demo’s Mac mini and build-box, with Run New Wor
 });
 
 /**
+ * Set Up from here (BLG-1408): the build-box has no gh, so its row has one Set Up instead of a
+ * command to copy. Each step shows as it goes, and gh's code shows here with its page to open.
+ */
+test('Set Up installs and signs a computer in from this Mac, each step shown', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
+  await page.keyboard.press('Meta+,');
+  const pane = settings(page);
+  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  const aws = pane.locator('[data-machine="de30a1c0ffee0002"]');
+  await expect(aws.getByTestId('setup-needed')).toHaveText('gh isn’t ready on build-box');
+  await expect(aws.getByText('gh auth login')).toHaveCount(0);
+  await aws.screenshot({ path: path.join(SHOTS, 'blg-1408-set-up-row.png') });
+  await aws.getByRole('button', { name: 'Set Up' }).click();
+
+  const steps = aws.getByRole('region', { name: 'Setting up build-box' });
+  await expect(steps.getByText('Install gh', { exact: true })).toBeVisible();
+  // gh's code and its page, to open on this Mac; the computer finishes by itself.
+  await expect(steps.getByRole('button', { name: /8FF6-8DD1/ })).toBeVisible({ timeout: 10_000 });
+  await expect(steps.getByRole('button', { name: 'Open GitHub' })).toBeVisible();
+  await aws.screenshot({ path: path.join(SHOTS, 'blg-1408-set-up-gh-code.png') });
+  await expect(steps).toHaveCount(0, { timeout: 20_000 });
+});
+
+/**
  * A computer's page (BLG-784): the build-box's webhook-retries opens from Your Computers and draws
  * with that computer's client (the demo daemon serves its demo computers' screens itself), tagged
  * with the computer. The same worktree on this Mac is another page: Back and Forward go between the

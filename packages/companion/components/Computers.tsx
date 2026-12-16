@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
-import { ChevronRight, Laptop, Plus } from 'lucide-react-native';
+import { ChevronRight, Laptop, Plus, Wrench } from 'lucide-react-native';
+import { calls } from '../lib/link/calls';
 import { computerMarkIcon } from './ComputerMarkIcon';
 import { View } from 'react-native';
 import { when } from '../../../src/machines/words';
@@ -12,7 +13,7 @@ import { color } from '../lib/theme';
 import type { IconLike } from './AgentMark';
 import { convHref, statusIcon } from './Conv';
 import type { Option } from './Options';
-import { Card, FoldHead, IconBadge, Press, Row, T } from './ui';
+import { Button, Card, FoldHead, IconBadge, Press, Row, T } from './ui';
 
 /**
  * Your computers on the phone (BLG-810): each one's mark and name, how it is in one line (as the
@@ -76,6 +77,7 @@ function ComputerSection({ s }: { readonly s: ComputerLinkState }) {
       <T v="caption" numberOfLines={1} style={{ paddingHorizontal: 20, marginTop: -2 }}>
         {computerLine(s)}
       </T>
+      <SetUpLine s={s} />
       {fold.folded(id) ? null : (
         <Card style={{ marginHorizontal: 16, marginTop: 6 }}>
           {convs.length ? (
@@ -88,6 +90,31 @@ function ComputerSection({ s }: { readonly s: ComputerLinkState }) {
           )}
         </Card>
       )}
+    </View>
+  );
+}
+
+/**
+ * 1.70 (BLG-1408): what isn't ready there and Set Up (through your Mac), or how a Set Up going
+ * there is. A sign-in it waits for comes in Needs You, with its page and code.
+ */
+function SetUpLine({ s }: { readonly s: ComputerLinkState }) {
+  const { setup, notReady, name, id } = s.computer;
+  if (setup) {
+    return (
+      <T v="caption" c={color.info} numberOfLines={2} style={{ paddingHorizontal: 20, marginTop: 2 }}>
+        {setup}
+      </T>
+    );
+  }
+  if (!notReady) return null;
+  const start = () => void store.call(calls.setUp(id), { queue: false }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, marginTop: 6 }}>
+      <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
+        {`${notReady} not ready on ${name}`}
+      </T>
+      <Button quiet Icon={Wrench} label="Set Up" onPress={start} style={{ height: 36, paddingHorizontal: 14 }} />
     </View>
   );
 }
