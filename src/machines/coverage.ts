@@ -23,6 +23,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'session.copyText': 'drive',
   'session.setPrefs': 'drive',
   'session.heavyWork': 'drive',
+  'session.heavyRunNow': 'drive',
   'session.setPlanMode': 'drive',
   'session.setAutopilot': 'drive',
   'session.setBuildWith': 'drive',
