@@ -833,7 +833,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.tidyUp` | ✓ Tidy Up / No on a plan's leftover task worktrees (merged into its branch, then archived) |
 | `plans.setStyle` | ✓ Plans › ⋯ › Planning Style… |
 | `plans.moveCheck` | ✓ a plan's ⋯ › Move To ▸ (a computer): Move To when nothing runs in it, Pause and Move when something does |
-| `plans.movePack` | ✓ a plan's ⋯ › Move To ▸, on the computer it runs on (Commit Them and Move when its worktrees have changes not committed) |
+| `plans.movePack` | ✓ a plan's ⋯ › Move To ▸, on the computer it runs on (their changes not committed and scratch files go along as they are) |
 | `plans.moveChunk` | ✓ a plan's ⋯ › Move To ▸ (your app fetches the packed plan in pieces) |
 | `plans.moveReceive` | ✓ a plan's ⋯ › Move To ▸, on the computer it goes to |
 | `plans.moveLand` | ✓ a plan's ⋯ › Move To ▸, on the computer it goes to (it opens there once it's in) |
