@@ -5,6 +5,7 @@ import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
+import { SHELL_LIMIT_MS } from './runtime/types.js';
 
 /** `agent`: the agent this prompt is for ("You are kay's Codex"); default Claude, the runner's. */
 export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AGENT): string {
@@ -130,8 +131,15 @@ export function buildScratchAppend(dir: string): string {
  * Codex's, OpenCode's, Copilot's and Antigravity's commands can't be, so they're told to detach it themselves (nohup, output to a file, `&`).
  */
 export function buildKeepAppend(agent: AgentRef = CLAUDE_AGENT): string {
-  const how =
-    agent.runtime === 'codex' || agent.runtime === 'opencode' || agent.runtime === 'copilot' || agent.runtime === 'antigravity'
+  const other = agent.runtime === 'codex' || agent.runtime === 'opencode' || agent.runtime === 'copilot' || agent.runtime === 'antigravity';
+  const minutes = SHELL_LIMIT_MS / 60_000;
+  // B2-161: what happens to a command left running when the turn ends, so the agent never promises a result that won't come.
+  const waiting = agent.runtime === 'opencode'
+    ? `Work your tools start in the background (a background script, a sub-agent) goes on after your turn and its result wakes you in this chat, for up to ${minutes} minutes after your last turn. A command you detach yourself is stopped when your turn ends and its result never reaches you: never end your turn to wait for one.`
+    : other
+    ? 'A command you leave running in the background is stopped when your turn ends and its result never reaches you: never end your turn to wait for one; run long checks in the foreground with a long enough timeout.'
+    : `A command you run with run_in_background (or one moved to the background when it times out) goes on after your turn and its result wakes you in this chat, for up to ${minutes} minutes after your last turn. After that Beluga stops it and says so in the chat: run anything longer in the foreground.`;
+  const how = other
       ? [
           'BELUGA_KEEP=1 in front, detached with its output in a file, e.g.',
           '`BELUGA_KEEP=1 nohup npm run dev > .beluga/dev.log 2>&1 &` (so your command returns at once),',
@@ -143,10 +151,11 @@ export function buildKeepAppend(agent: AgentRef = CLAUDE_AGENT): string {
         ];
   return [
     '',
-    'Processes you start here (dev servers, watchers, test runs) are stopped when your turn ends. When the user',
+    `Processes you start here (dev servers, watchers, test runs) are stopped when your turn ends${other ? '' : ' (a background command: see the last line)'}. When the user`,
     'asks you to run or start a server, an app or a watcher (or to keep one up), keep it: start it with',
     ...how,
     'started to check something yourself, and never a test run (vitest, playwright, an e2e run): always stopped.',
+    waiting,
   ].join('\n');
 }
 
@@ -246,6 +255,7 @@ function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr):
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',
     'end it: one commit with a short message in the style of `git log` here (no attribution lines unless the',
     'repo uses them). Leave out scratch files, build output and anything secret. If the request says not to run git, don\'t.',
+    'Never put git stash and its pop around a long command in one shell call: a stopped call leaves the work stashed. Commit a WIP or use a second worktree.',
   ];
   if (!pr && landsOn) {
     return [
