@@ -356,7 +356,8 @@ so the person's peer id is the same in every room (`tests/multi-room.test.ts`).
 Code: `src/machines/always-on.ts` (the handover), `always-on-bundle.ts` (what moves, staged and checked),
 `always-on-state.ts` (`~/.beluga/always-on.json`: where you are), `src/core/identity.ts` (the identity the
 device set, the companion and the network read through). Settings › Your Computers › a computer › ••• ›
-Make Always On…, and Make This Mac Always On under You on the Network (BLG-796).
+Be Me While My Devices Sleep, asked once when a computer without the app is added (BLG-796, BLG-1440).
+Nobody picks an Always On any more: the handover below runs by itself (`reclaim`, `release`, the lease).
 
 - One of your computers can be you on the network. After one confirmation your identity, your friends
   network's files (friends, invitations, DMs and their outbox, reactions, read marks, presence, groups
@@ -383,17 +384,21 @@ Make Always On…, and Make This Mac Always On under You on the Network (BLG-796
   the ones waiting on you show here as `ao:<id>` and the first answer from any device counts. Call
   signals come back to the window in the call: audio and video stay on this Mac. The last mirror is kept
   in `friends-mirror.json`, so messages that came while this Mac was closed are news when it opens.
-- Never two of you, never none (`src/machines/lease.ts`, BLG-799): whichever install is you renews a
-  lease every minute, a DHT mutable record under a key only your identity derives (`beluga-lease-v1`).
-  The Mac that made a computer its Always On keeps its own copy of your identity
-  (`identity-standby.json`: it never leaves this Mac again) and a replica of the network files, refreshed
-  from the Always On every 10 minutes (never the identity). Once the Always On hasn't answered for 10
-  minutes, its lease is 10 minutes stale (or the DHT can't be read), and one last try over the link fails,
-  this Mac stands in from the replica and Settings › Your Computers says so. When it answers again, the
-  stand-in hands back by itself: chat logs are merged line by line, the rest is the stand-in's. A holder
-  that finds a fresher lease of another install stops at once, and an install that was your Always On
-  asks the lease before its network starts, so it never comes back as a second you. Installs that never
-  took part in an Always On never read or write the lease.
+- Never two of you, never none (`src/machines/lease.ts`, BLG-799, BLG-1440): whichever install is you
+  renews a lease every 15 seconds, a DHT mutable record under a key only your identity derives
+  (`beluga-lease-v1`). An install calls a lease stale by its own clock: 45 seconds since it last saw the
+  sequence number move (or written over 10 minutes ago by the writer's clock), so devices whose clocks
+  disagree never take over from a holder that is up. Every other device of yours keeps your identity's
+  standby copy (`identity-standby.json`) and a replica of the network files (never the identity),
+  refreshed every 10 minutes. Once the holder hasn't answered, its lease is stale (or the DHT can't be
+  read) and one last try over the link fails, the next device takes over for good: devices with the app
+  first, in turns two renewals apart; a computer without the app you allowed (the synced
+  `standbyComputers`) only after all of them. The holder feeds such a computer your identity and a
+  replica over the `standby` op every 10 minutes; it can't dial your Macs, so the first app of yours
+  that's awake takes you back (`give` with `standby`: it keeps its copy), and names itself in the lease
+  in the same round. A holder that finds a fresher lease of another install stops at once, and an
+  install that was you asks the lease before its network starts, so it never comes back as a second you.
+  A stand-in from before BLG-1440 (marked in `always-on.json`) still hands back, merged, the old way.
 
 ## Chats: channels, files and agents
 

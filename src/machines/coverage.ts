@@ -781,8 +781,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.secrets': 'refuse',
   'machines.settingsSync': 'drive',
   'machines.settingsSync.clear': 'drive',
-  // Your identity moves only from your app's own Settings (BLG-796), never from a screen driving a computer.
-  'machines.alwaysOn': 'refuse',
+  // Who may hold your identity is said only from your app's own Settings (BLG-1440), never from a screen driving a computer.
+  'machines.standIn': 'refuse',
   'machines.alwaysOn.status': 'drive',
   // Whether that computer keeps running when its app quits is said and changed on it, in its own app (BLG-1329).
   // What waits for a computer is kept on your app, for that computer (BLG-1333).

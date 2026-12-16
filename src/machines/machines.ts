@@ -92,8 +92,10 @@ export interface MachineView {
   readonly rttMs?: number;
   /** What it said it has free, as of `info.at` (kept while it's offline). */
   readonly info?: MachineInfo;
-  /** It's your Always On: you on the network while this Mac sleeps (BLG-796). */
+  /** It is you on the network now (BLG-796; a computer without the app holds it while your devices sleep, BLG-1440). */
   readonly alwaysOn?: boolean;
+  /** It may be you on the network while your Macs and PCs sleep (BLG-1440). */
+  readonly standsIn?: true;
   /** It's another Mac or PC of yours with the app (a peer, BLG-1334), not a computer you only drive. */
   readonly peer?: true;
   /** It said it doesn't run work from your other devices now (Let My Other Devices Run Work Here is off, BLG-1338). */
@@ -401,6 +403,7 @@ export class Machines {
     const views = new Map(this.list().map((m) => [m.id, m]));
     return phoneComputers(this.computers(), {
       ...(at ? { alwaysOn: at } : {}),
+      standsIn: this.computers().map((r) => deviceId(r.cert)).filter((id) => this.standsIn(id)),
       words: (id) => {
         const m = views.get(id);
         return m ? runsOnWords(m, runtime) : undefined;
@@ -497,6 +500,8 @@ export class Machines {
         return this.drive(socket, text, cert);
       }
       this.book.update(deviceId(cert), { lastSeen: Date.now() });
+      // Heard from it: a computer standing by for your app that syncs with it waits while it's up (BLG-1440).
+      this.heard.set(deviceId(cert), Date.now());
       this.merged(this.set.merge(frame));
       // It may have been forgotten by what it just said (or before): it hears so and goes.
       if (!this.admit(cert.link)) return socket.close(4010, 'This device was forgotten');
@@ -1223,6 +1228,12 @@ export class Machines {
    */
   network?: { holds(): boolean; heard(holder: { id: string; name: string }): void };
 
+  /** It may be you on the network while your Macs and PCs sleep (the synced standbyComputers, BLG-1440). */
+  private standsIn(id: string): boolean {
+    const list = this.opts.settings?.current().standbyComputers;
+    return Array.isArray(list) && list.includes(id);
+  }
+
   /** Peers that said they don't run your other devices' work now (BLG-1338). */
   private readonly closed = new Set<string>();
 
@@ -1413,6 +1424,7 @@ export class Machines {
       ...(this.opts.settings?.secretsOn(deviceId(r.cert)) ? { secrets: true } : {}),
       ...(r.ssh ? { ssh: r.ssh } : {}),
       ...(this.opts.alwaysOn?.at() === deviceId(r.cert) ? { alwaysOn: true } : {}),
+      ...(this.standsIn(deviceId(r.cert)) ? { standsIn: true as const } : {}),
     };
   }
 }

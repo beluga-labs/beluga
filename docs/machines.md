@@ -115,10 +115,10 @@ drives the others, and the others drive it.
   from then on each lists and drives the other.
 - **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other
   devices can't start work there. Their **Runs on** says why.
-- **You on the network moves by itself.** One of your Macs runs your friends network at a time.
-  When it quits, it gives your network to the Mac it heard from last, in a few seconds. When it
-  goes away without quitting (it sleeps, or its network goes), another Mac of yours takes over after
-  10 minutes. Nobody has to choose. A computer you made your Always On stays your Always On.
+- **You on the network moves by itself.** One of your Macs or PCs runs your friends network at a
+  time. When it quits, it gives your network to the device it heard from last, in a few seconds.
+  When it goes away without quitting (it sleeps, or its network goes), another awake device of
+  yours takes over within about a minute. Nobody has to choose (see [Always On](#always-on)).
 - **A headless computer only does work.** A Linux server or a Mac mini without the app is driven
   by your apps. It never drives a Mac.
 
@@ -351,26 +351,32 @@ apart keeps the latest, and **Your Settings** says so, with **Got It**.
 
 ## Always On
 
-One computer that never sleeps can be **you on the network**. Your friends' messages and requests
-then reach it while this Mac is closed, it runs them under the trust levels you set, and this Mac
-shows everything through your link when it's open.
+Nobody picks an Always On. **You on the network** moves by itself to whichever device of yours is
+awake, and there's never two of you and never none.
 
-**A computer's ••• › Make Always On…** asks once. Your identity, your friends and their trust
-levels, your groups and your chats move to it over your end-to-end link. This is the only time your
-identity leaves this Mac. **Run new work there too** sets Run New Work On to it as well. Friends
-notice nothing: same you, same chats, nothing to redo.
-
-**You on the Network** says where you are: this Mac, or your Always On, and a move under way.
-
-- **Delivered and Seen.** A friend's message to you shows **Delivered** as soon as your Always On
-  has it, closed Mac or not, and **Seen** once you open it on this Mac or your phone.
-- **Your phone** reaches your Always On by itself: with this Mac closed, People and chats read from
-  it, messages you send go from it, and new messages still notify.
-- **When it's down.** If your Always On doesn't answer for 10 minutes, this Mac **stands in** for
-  it (Settings says **Standing In**) and friends reach you here. When it answers again, it takes
-  over by itself with what came meanwhile. There's never two of you and never none.
-- **Bringing it back.** **Make This Mac Always On…** under You on the Network moves you back here,
-  the same way. To move it to another computer, bring it back first.
+- **Between your Macs and PCs.** The device that is you renews a small lease every 15 seconds.
+  When it sleeps or drops, the lease stops moving, and after 45 seconds another awake device with
+  the app takes over from its copy of your network: within about a minute. Your devices take turns,
+  so only one does. The one that slept finds the lease when it wakes and shows your network through
+  the new one; it never comes back as a second you.
+- **A computer without the app.** A server or a Mac mini that only does work can be you while all
+  your Macs and PCs sleep. **Add a Computer…** asks once, when it's added: **Let it be you on the
+  network while your Macs and PCs sleep?** Say **Let It**, and the device that is you gives it a copy
+  of your identity, friends and chats over your end-to-end link, again every 10 minutes. Once every
+  device with the app has been quiet for a while, it takes over. As soon as one of your Macs or PCs
+  is awake again, that one is you again by itself, with what came meanwhile, and the computer keeps
+  its copy for the next time. **Not Now** keeps it as a computer that only does work. Its **•••** ›
+  **Be Me While My Devices Sleep** changes your answer; turned off, its copy goes.
+- **Quitting.** A device that quits with no other device awake gives your network to a computer you
+  allowed, at once.
+- **Where you are.** Settings › Your Computers says so in one quiet line, only while it isn't this
+  device.
+- **Delivered and Seen.** A friend's message to you shows **Delivered** as soon as the device that
+  is you has it, and **Seen** once you open it on a Mac or your phone.
+- **Your phone** reaches whichever device is you by itself: People and chats read from it, messages
+  you send go from it, and new messages still notify.
+- **From before.** A computer you made your Always On keeps working: it becomes the computer that is
+  you while your devices sleep, and your Mac is you again the next time it's awake.
 
 ## Your phone without this Mac
 

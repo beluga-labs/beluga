@@ -74,6 +74,8 @@ export const SYNCED_SETTINGS = [
   'earningsCurrency',
   // Your Devices Keep the Same .env Files and Variables (BLG-1418): one promise, so one switch everywhere.
   'sameEnvOnDevices',
+  // Computers that may be you on the network while your devices sleep (BLG-1440): any device of yours that is you feeds them.
+  'standbyComputers',
 ] as const satisfies ReadonlyArray<keyof Settings>;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -181,6 +183,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   codexArgs: 'Codex flags',
   earningsCurrency: 'Earnings currency',
   sameEnvOnDevices: 'Your devices keep the same .env files and variables',
+  standbyComputers: 'Computers that are you while your devices sleep',
 };
 
 const MAX_CONFLICTS = 20;

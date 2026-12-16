@@ -314,7 +314,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // A phone's certificate is signed by your identity: while your Always On holds it, phones pair there.
     cannotPair: () => {
       const at = opts.demo ? undefined : alwaysOn?.view();
-      return at && !at.here ? `${at.name ?? 'Your Always On'} holds your identity now: make ${THIS_COMPUTER} Always On again (Settings › Your Computers) to pair a phone here.` : undefined;
+      return at && !at.here ? `${at.name ?? 'Another device of yours'} is you on the network now, so it holds your identity: pair the phone from there.` : undefined;
     },
     store: opts.store,
     devices,
