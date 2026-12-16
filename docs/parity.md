@@ -388,8 +388,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.editPrompt` | Edit on your own message (hover, or right-click › Edit Message) › the message opens in place: Rewind Here or New Fork, then ↩ |
 | `workspaces.continueInWorktree` | Continue in New Worktree… (toolbar and the ask banner) › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name (the chat becomes the worktree) |
 | `workspaces.archive` | ✓ |
-| `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer): it asks first about changes not committed (Commit Them and Continue) and waits for its agent's turn to end |
-| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it's on (its branch pushed, or bundled over the link) |
+| `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer), and its Runs on chip with your next message: it waits for its agent's turn to end |
+| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
 | `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one) |
