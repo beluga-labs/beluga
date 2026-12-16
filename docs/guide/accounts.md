@@ -39,9 +39,24 @@ Signed out, Beluga shows **Signed out**, with each account kept on this Mac:
 signs out of the one you use and into the other, without a restart. **Forget This Account…**
 deletes a kept account from this Mac. Save it to a file first if you want it again later.
 
+## Add another Mac or PC
+
+The easiest way needs no file and no password.
+
+1. Install Beluga on the new computer and open it.
+2. On the welcome, click **I Already Use Beluga**. It shows a code.
+3. Open Beluga on a Mac or PC you already use, on the same Wi-Fi. It asks **Add “name”?** by
+   itself. Click **Add…**.
+4. Look at the new computer's screen, and pick the same four pictures.
+5. On the new computer, click **Allow**.
+
+Not on the same Wi-Fi? In step 3, open **Settings › Your Computers › Add a Computer… › Link or
+Code** instead, and type the code.
+
 ## Sign in on another device
 
-Sign in with your file on a new Mac or PC. If your account already runs on another device of
+You can also sign in with your account file on a new Mac or PC: on the welcome, click **I Already
+Use Beluga › Use an Account File**. If your account already runs on another device of
 yours, the new one doesn't become a second you. It joins as one more of your devices, and your
 account stays where it runs. The new device says so:
 "This Mac is one more device of yours. Your account stays on Studio, and this one shows it from there."

@@ -73,9 +73,18 @@ once. The computer's cached state on this Mac (`machines/cache.ts`) skips such a
 Every Mac or PC of yours that runs the Beluga app is the same you. There is no main one: each one
 drives the others, and the others drive it.
 
-- **Adding one.** On the other Mac, run `beluga pair --computer`, then use **Add a Computer… › Link
-  or Code** here. Because that Mac has the app, it joins as one of your devices, not as a computer
-  that only does work. Check the four pictures, then press **Join**.
+- **Adding one.** On the new Mac or PC, click **I Already Use Beluga** on the welcome (BLG-1398).
+  On the same network, your Beluga app asks **Add “name”?** by itself: click **Add…**, pick the
+  four pictures the new one shows (out of three sets), then click **Allow** on the new one.
+  Elsewhere, type the code it shows in **Add a Computer… › Link or Code**. (`beluga pair
+  --computer` on it does the same from a terminal.) Because that Mac has the app, it joins as one
+  of your devices, not as a computer that only does work.
+- **How it is found.** While I Already Use Beluga shows, the new device says so over mDNS
+  (`_beluga-pair._tcp.local`, `src/machines/nearby.ts`), with its pairing link. Anyone on the
+  network can read that link, so it joins only when both sides say yes: Allow on the new device
+  (the pairing holds the app's Join until then), and the right pictures picked on the app. A
+  device you can't see can't be added by a blind click. Not Now keeps one device's offer away
+  for 10 minutes.
 - **Each drives the other.** Your other Mac is in **Your Computers** on this one, and this one is in
   its list. **Runs on** in either app can start a worktree, a run or a chat on the other.
 - **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other

@@ -27,6 +27,7 @@ import { type MachineInfo, MachineSync } from './info.js';
 import { WAKE_RETRY_MS, type WakeNic, wakeOnLan } from './wake.js';
 import { PhonePushes, phoneComputers, runsOnWords } from './phones.js';
 import { ComputerPairing, type ComputerPairingEnd, type ComputerPairingInfo, hasScreen } from './join.js';
+import { Nearby, type NearbyOptions, type NearbyView, newNearbyId, pictureChoices } from './nearby.js';
 import { saveIdentity } from '../net/crypto.js';
 import { writeAlwaysOn } from './always-on-state.js';
 import { STANDBY_IDENTITY } from './identity-load.js';
@@ -133,6 +134,8 @@ export interface MachinesOptions {
   readonly retryMs?: number;
   /** On a computer: what it has free, said to an app of yours that asks (info.ts). */
   readonly info?: () => Promise<MachineInfo>;
+  /** Finding a new device on the local network (BLG-1398); tests pass a bus of their own. */
+  readonly nearby?: NearbyOptions;
   /** How often the app asks its computers (30 s). */
   readonly pollMs?: number;
   /** Wake a sleeping computer from the same network (wake.ts wakeOnLan; tests pass their own). */
@@ -191,6 +194,7 @@ export class Machines {
   readonly set: DeviceSet;
   readonly book: MachineBook;
   readonly pairing: ComputerPairing;
+  private readonly nearby: Nearby;
   /** Screens of this app on your computers (/machine/<id>, BLG-775). */
   readonly door: MachineDoor;
   /** Messages waiting for a computer that's offline (BLG-1333). */
@@ -228,6 +232,7 @@ export class Machines {
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
     this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}) });
+    this.nearby = new Nearby({ ...(opts.log ? { log: opts.log } : {}), ...opts.nearby });
     this.pairing = new ComputerPairing({
       node: opts.node,
       identity: opts.identity,
@@ -237,7 +242,11 @@ export class Machines {
       name: opts.name,
       platform: this.platform,
       version: opts.version,
-      onChange: () => this.changed(),
+      onChange: () => {
+        // The pairing closed: it is no longer said to be here.
+        if (!this.pairing.isOpen) this.nearby.announce(undefined);
+        this.changed();
+      },
       // The app that added it: where to reach it back with what's forgotten here.
       onJoined: (hello) => {
         if (hello.address) this.book.add({ cert: hello.app, address: hello.address, relays: hello.relay ? [hello.relay] : [], name: hello.name, pairedAt: Date.now(), lastSeen: Date.now() });
@@ -283,6 +292,7 @@ export class Machines {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.nearby.stop();
     for (const off of this.offs.splice(0)) off();
     this.opts.settings?.stop();
     clearTimeout(this.retry);
@@ -511,9 +521,39 @@ export class Machines {
 
   // ---- the API (machine-handlers.ts)
 
-  /** On a computer: open a pairing for an app to join it. */
-  pairStart(): Promise<ComputerPairingInfo> {
-    return this.pairing.start();
+  /**
+   * On a computer: open a pairing for an app to join it. `nearby` (the welcome's I Already Use Beluga,
+   * BLG-1398): also say so on the local network, and join only after Allow here (pairAllow).
+   */
+  async pairStart(how: { readonly nearby?: boolean } = {}): Promise<ComputerPairingInfo> {
+    const info = await this.pairing.start({ confirm: how.nearby === true });
+    if (how.nearby && !this.opts.demo) this.nearby.announce({ id: newNearbyId(), name: this.opts.name().slice(0, 64) || 'Computer', platform: this.platform, link: info.link });
+    return info;
+  }
+
+  /** Allow here: the device of yours that found this one may add it. */
+  pairAllow(): ComputerPairingInfo | undefined {
+    this.pairing.allow();
+    return this.pairing.info();
+  }
+
+  /** Not me: the device that found this one hears no. */
+  pairDecline(): Promise<void> {
+    return this.pairing.decline();
+  }
+
+  /** In the app: new devices nearby that wait to join (none unless this app holds your identity). */
+  nearbyList(): NearbyView[] {
+    if (!this.appHere() || this.pairing.isOpen) return [];
+    return this.nearby.list();
+  }
+
+  /** Add one listed nearby: dial its pairing, as with its link, and offer three sets of pictures to pick from. */
+  async nearbyAdd(id: string): Promise<ComputerOffer> {
+    const link = this.nearby.linkOf(id);
+    if (!link) throw new Error('That device isn’t nearby any more. Open I Already Use Beluga on it again.');
+    const offer = await this.joinStart(link);
+    return { ...offer, choices: pictureChoices(offer.fingerprint) };
   }
 
   pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean } } {

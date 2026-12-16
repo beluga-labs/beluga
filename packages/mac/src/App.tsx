@@ -50,6 +50,7 @@ import { Lightbox } from './chat/ChatImages.js';
 import { SelectionBar } from './components/SelectionBar.js';
 import s from './layout/Shell.module.css';
 import { CallLayer } from './call/CallLayer.js';
+import { NearbyOffer } from './machines/NearbyOffer.js';
 
 const TOAST_MS = 3500;
 
@@ -259,6 +260,8 @@ export function App() {
       <NetworkSheets />
       {/* A copied Beluga asks once, over everything, until you choose (BLG-1339). */}
       <CopySheet />
+      {/* A new device of yours on this network asks to join (BLG-1398). */}
+      {welcome.open ? null : <NearbyOffer />}
       <RequestSheet />
       <EarningsSheet />
       {welcome.open ? null : <SupportSheets />}

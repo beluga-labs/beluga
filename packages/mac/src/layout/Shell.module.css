@@ -97,6 +97,10 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
+/* Over the welcome (85) too: what it says (a wrong file, signed in) must be seen there. */
+:global(body:has([data-welcome])) .toasts {
+  z-index: 86;
+}
 .toast {
   display: flex;
   align-items: center;
