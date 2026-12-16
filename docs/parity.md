@@ -283,6 +283,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.settingsSync.clear` | ✓ Settings › Your Computers › Your Settings › a conflict's Got It |
 | `machines.alwaysOn` | ✓ Settings › Your Computers › a computer › ••• › Make Always On… (one confirmation, and Run New Work On There Too), and Make This Mac Always On under You on the Network |
 | `machines.outbox` | ✓ a conversation on a computer that's offline: each message you sent shows as Waiting for <computer> above the box |
+| `machines.outbox.add` | – the phone's New Task on a computer it can't reach: it waits in this Mac's outbox and goes when the computer is back (1.71) |
 | `machines.outbox.cancel` | ✓ a waiting message's Cancel; on the phone, Home › Waiting to Send › Cancel (1.69) |
 | `machines.copy` | ✓ Settings › Your Computers › Copied From Another Computer: this Beluga is a copy, held offline as you |
 | `machines.copy.keepHere` | ✓ Settings › Your Computers › Copied From Another Computer › This Mac Is Me |

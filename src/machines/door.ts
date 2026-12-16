@@ -84,6 +84,11 @@ export class MachineDoor {
     return screen.call(method, args);
   }
 
+  /** Send what waits for computer `id` now, when a screen of yours has its link up (else at its next welcome). */
+  flush(id: string): void {
+    [...this.screens].find((s) => s.machineId === id && s.live)?.sendWaiting();
+  }
+
   /** The computers a screen of this app drives right now (link up). */
   live(): string[] {
     return [...new Set([...this.screens].filter((s) => s.live).map((s) => s.machineId))];
@@ -274,7 +279,7 @@ class MachineScreen {
   }
 
   /** Send what waited for this computer, in order, while the link stays up. */
-  private sendWaiting(): void {
+  sendWaiting(): void {
     const outbox = this.opts.outbox;
     if (!outbox || !outbox.count(this.machineId)) return;
     void outbox

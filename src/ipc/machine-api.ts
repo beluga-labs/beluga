@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MACHINE_ICONS } from '../shared/settings-schema.js';
+import { PHONE_WAITS } from '../machines/outbox-words.js';
 import { MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
 import { MAX_UPLOAD_BYTES, UPLOAD_PIECE } from '../shared/uploads.js';
 
@@ -158,6 +159,8 @@ export const MACHINE_API = {
   'machines.copy.startFresh': { args: z.tuple([]) },
   // Messages waiting for a computer that's offline (BLG-1333), in a conversation there when given → [{ id, channel, text, at }], oldest first.
   'machines.outbox': { args: z.tuple([deviceId, z.string().min(1).max(300).optional()]) },
+  // Your phone leaves an ask or a new worktree for a computer it can't reach (BLG-1432): it waits here and goes when the computer is back → { waiting }.
+  'machines.outbox.add': { args: z.tuple([deviceId, z.object({ method: z.enum(PHONE_WAITS), args: z.array(z.unknown()).max(8) })]) },
   // Cancel a waiting message: it won't be sent → whether it was waiting.
   'machines.outbox.cancel': { args: z.tuple([z.string().uuid()]) },
   'machines.keepRunning.set': { args: z.tuple([z.enum(['on', 'off', 'default'])]) },

@@ -236,6 +236,8 @@ export const PhoneCalls = {
   // on a message waiting for an offline computer, and a copied Beluga's two choices (its Needs You item).
   'workspaces.takeOver': entry('workspaces.takeOver', done),
   'machines.outbox.cancel': entry('machines.outbox.cancel', z.boolean().optional()),
+  // 1.71 (BLG-1432): an ask for a computer the phone can't reach waits in your Mac's outbox → its id there.
+  'machines.outbox.add': entry('machines.outbox.add', z.object({ waiting: z.string() })),
   'machines.copy.makeMine': entry('machines.copy.makeMine', z.object({ copied: z.boolean() }).passthrough()),
   'machines.copy.startFresh': entry('machines.copy.startFresh', z.object({ copied: z.boolean() }).passthrough()),
   // 1.70 (BLG-1408): Set Up one of your computers: start it, how it goes, Claude's code, Stop.
