@@ -16,6 +16,7 @@ import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
+import { HereMark } from '../machines/HereMark.js';
 import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -172,11 +173,11 @@ function RunOnChip({ wsId, ownerName, value, onChange }: { wsId: string; ownerNa
       align="start"
       items={[
         { label: `${ownerName}’s computer`, hint: 'Their agent, in their worktree', icon: 'people', checked: value === 'owner', onSelect: () => pick('owner') },
-        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', icon: 'laptop', checked: value === 'here', onSelect: () => pick('here') },
+        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', mark: <HereMark size={13} />, checked: value === 'here', onSelect: () => pick('here') },
       ]}
     >
       <button type="button" className={cx(s.chip, value === 'here' && s.chipOn)} aria-label={`Runs on ${value === 'here' ? thisComputer() : `${ownerName}’s computer`}`}>
-        <Icon name={value === 'here' ? 'laptop' : 'people'} size={12} />
+        {value === 'here' ? <HereMark size={12} /> : <Icon name="people" size={12} />}
         {value === 'here' ? upFirst(thisComputer()) : `${ownerName}’s computer`}
         <Icon name="chevronDown" size={9} />
       </button>

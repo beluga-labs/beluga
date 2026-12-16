@@ -713,6 +713,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.ask.wait': { refused: COMPUTERS },
   'machines.ask.stop': { refused: COMPUTERS },
   'machines.editor': { refused: COMPUTERS },
+  'machines.here': { refused: COMPUTERS },
   'machines.download.copy': { refused: COMPUTERS },
   'machines.download.preview': { refused: COMPUTERS },
   'machines.download.thumb': { refused: COMPUTERS },

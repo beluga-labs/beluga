@@ -58,6 +58,8 @@ export const MACHINE_API = {
   'machines.look': { args: z.tuple([deviceId, z.object({ name: z.string().trim().min(1).max(64).optional(), icon: z.enum(MACHINE_ICONS).optional() }).strict()]) },
   // Where new work goes now, as Run New Work On says (here, a computer, or the least busy one) and why.
   'machines.placement': { args: z.tuple([]) },
+  // This computer's own kind (BLG-1441): { platform, kind, distro? }, so Runs on draws This Mac as a laptop or a desktop.
+  'machines.here': { args: z.tuple([]) },
   // The computers this app drives.
   'machines.list': { args: z.tuple([]) },
   // Try to reach a computer of yours now (BLG-1325: before work starts there, when it looked asleep or offline) → it as listed after, or null.

@@ -9,7 +9,7 @@ import { DeviceReach, DeviceSetSync } from '../companion/protocol.js';
 import { type DomainState, isRunning } from '../core/store.js';
 import { Usage } from '../protocol.js';
 import { git } from '../workspaces/git.js';
-import { type KindFound, LINUX_DISTROS, MACHINE_KINDS, detectKind, realKindReaders } from './kind.js';
+import { type KindFound, LINUX_DISTROS, MACHINE_KINDS, kindHereNow } from './kind.js';
 import { AppUpdateProgress } from './app-update.js';
 import { UPDATE_MODES, UpdateAnswer } from './versions.js';
 import { WakeNic, nicsHere } from './wake.js';
@@ -221,11 +221,10 @@ export function realInfoDeps(state: () => DomainState, self?: { version: string;
   const gh = kept(ghStatus, SLOW_TTL_MS, now);
   const origin = kept((root) => git(root, ['remote', 'get-url', 'origin'], 5_000).then((s) => s.trim() || undefined), SLOW_TTL_MS, now);
   // Once, in the background: it never holds up an answer (the metadata waits 300 ms at most).
-  let kind: KindFound | undefined;
-  void detectKind(realKindReaders).then((k) => (kind = k), () => undefined);
+  kindHereNow();
   return {
     ...(self ? { self } : {}),
-    kind: () => kind,
+    kind: kindHereNow,
     os,
     state,
     disk: async (dir) => {

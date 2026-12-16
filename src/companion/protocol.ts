@@ -1718,7 +1718,8 @@ export const MacFrame = z.discriminatedUnion('t', [
     v: z.object({ major: z.number().int(), minor: z.number().int() }),
     /** The oldest phone protocol this Mac still answers. */
     min: z.object({ major: z.number().int(), minor: z.number().int() }),
-    mac: z.object({ name: z.string().max(100), version: z.string().max(40) }),
+    /** `kind` (additive, BLG-1441): what the Mac is (src/machines/kind.ts: macbook, imac, mac-mini…), so the phone draws This Mac as it is. A plain string, so a newer kind reaches an older phone as unknown. */
+    mac: z.object({ name: z.string().max(100), version: z.string().max(40), kind: z.string().max(32).optional() }),
     me: z.object({ name: z.string().max(64), peerId: id }),
     /** The Mac's relay now (the phone keeps it for next time). */
     relay: RelayUrl.optional(),
