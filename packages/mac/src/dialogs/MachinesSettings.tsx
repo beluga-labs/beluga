@@ -40,11 +40,16 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
  * Your other Macs and PCs with the app (peers, BLG-1338) are listed as what they are, with the same
  * row as a computer less Update It (an app updates itself). On a device with peers, one switch says
  * whether they may run work here: this device's own, never synced, on unless you turn it off.
+ *
+ * Your devices with the app keep the same .env files and variables with no ask (BLG-1418): one line
+ * under Your Computers says so, and its switch (synced) turns it off on all of them. A headless
+ * computer keeps its asks.
  */
 export function MachinesSettings() {
   const { client } = useBeluga();
   const runOn = useApp((st) => st.prefs.runOn);
   const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);
+  const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
@@ -85,6 +90,11 @@ export function MachinesSettings() {
       {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
         <AddComputer onAdded={refresh} />
+        {machines?.some((m) => m.peer) ? (
+          <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
+            <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
+          </Row>
+        ) : null}
         {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} moving={Boolean(you?.busy)} onChange={refresh} />)}
       </Group>
       <EnvSentAlways />
@@ -298,6 +308,7 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
   const [asked, setAsked] = useState<UpdateAnswer | undefined>();
   const [askSecrets, setAskSecrets] = useState(false);
   const [askAlwaysOn, setAskAlwaysOn] = useState(false);
+  const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
   const [runThere, setRunThere] = useState(true);
   const fail = (err: unknown): void => setSaid(err instanceof Error ? err.message : String(err));
   const look = (patch: { name?: string; icon?: MachineIcon }): void =>
@@ -353,7 +364,8 @@ function Computer({ machine, moving, onChange }: { machine: MachineView; moving:
       onSelect: () => undefined,
     },
     ...(machine.alwaysOn ? [] : [{ label: 'Make Always On…', icon: 'power' as const, separate: true, disabled: moving, onSelect: () => setAskAlwaysOn(true) }]),
-    { label: machine.secrets ? 'Stop Syncing My Secrets' : 'Keep My Secrets in Sync…', icon: 'lock', ...(machine.alwaysOn ? { separate: true } : {}), onSelect: () => (machine.secrets ? secrets(false) : setAskSecrets(true)) },
+    // A device with the app keeps your variables by itself while the same .env files and variables are on (BLG-1418).
+    ...(machine.peer && sameEnv ? [] : [{ label: machine.secrets ? 'Stop Syncing My Secrets' : 'Keep My Secrets in Sync…', icon: 'lock' as const, ...(machine.alwaysOn ? { separate: true } : {}), onSelect: () => (machine.secrets ? secrets(false) : setAskSecrets(true)) }]),
     { label: `Forget ${machine.name}`, icon: 'trash', danger: true, separate: true, onSelect: forget },
   ];
   const health = healthOf(machine);

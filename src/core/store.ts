@@ -386,6 +386,8 @@ export interface Prefs {
   readonly keepAwake: Settings['keepAwake'];
   /** Let My Other Devices Run Work Here (BLG-1338): this device's own say, never synced. */
   readonly othersRunHere: boolean;
+  /** Your Devices Keep the Same .env Files and Variables (BLG-1418): synced, on by default. */
+  readonly sameEnvOnDevices: boolean;
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -927,6 +929,7 @@ export const DEFAULT_PREFS: Prefs = {
   tunnel: 'auto',
   keepAwake: 'off',
   othersRunHere: true,
+  sameEnvOnDevices: true,
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',

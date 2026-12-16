@@ -34,6 +34,7 @@ import { writeAlwaysOn } from './always-on-state.js';
 import { STANDBY_IDENTITY } from './identity-load.js';
 import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
 import type { SettingsSync, SettingsSyncView } from './sync.js';
+import type { EnvSync } from './env-sync.js';
 import type { RunOnDevice } from './run-on.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 import { introKeyPair, standbyIdentity } from './identity-load.js';
@@ -169,6 +170,8 @@ export interface MachinesOptions {
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
   /** Your settings, the same on every device of yours (sync.ts, BLG-805): they ride every sync. */
   readonly settings?: SettingsSync;
+  /** Your projects' .env files, the same on your devices with the app (env-sync.ts, BLG-1418): they ride every sync. */
+  readonly envSync?: EnvSync;
   /** Your Always On (always-on.ts, BLG-796): handovers on a link, where you are, and your network shown through the link. */
   readonly alwaysOn?: MachinesAlwaysOn;
   readonly log?: (line: string) => void;
@@ -292,7 +295,16 @@ export class Machines {
     if (this.appHere() && !this.set.self()) this.set.appCert(this.opts.name(), this.platform);
     this.phonesChanged();
     // A setting changed here (or taken from one device, for the others): every device of yours hears now.
-    this.opts.settings?.start({ self: () => ({ id: hex(this.keys.device.publicKey).slice(0, 16), name: this.opts.name() }), push: () => this.syncAll() });
+    this.opts.settings?.start({
+      self: () => ({ id: hex(this.keys.device.publicKey).slice(0, 16), name: this.opts.name() }),
+      push: () => this.syncAll(),
+      // Your devices with the app keep your variables in step with no ask (BLG-1418).
+      secretsAlso: (id) => {
+        const r = this.book.get(id);
+        return Boolean(r && this.sameEnvWith(r.cert));
+      },
+    });
+    this.opts.envSync?.start(() => ({ id: hex(this.keys.device.publicKey).slice(0, 16), name: this.opts.name() }));
     // What changed while this install was off reaches the others now.
     if (this.book.all().length) this.syncAll();
     // The app asks its computers what they have free, now and every 30 s.
@@ -439,6 +451,8 @@ export class Machines {
       this.learn(cert, frame.reach);
       this.takeStandby(cert, frame.standby);
       this.takeSettings(cert, frame);
+      await this.takeEnv(cert, frame);
+      if (!socket.isOpen) return;
       // An app of yours asking what this computer has free hears it too (BLG-778).
       const wantsInfo = frame.want?.includes('info') && roleOf(cert) === 'app' && this.opts.info;
       const info = wantsInfo ? await this.opts.info!().catch((err: unknown) => void this.opts.log?.(`machines: couldn't say what's free: ${String(err)}`)) : undefined;
@@ -453,7 +467,9 @@ export class Machines {
       const net = frame.want?.includes('net') && roleOf(cert) === 'app' ? this.opts.alwaysOn?.net() : undefined;
       // It says it runs the app: an app of yours that added it as a computer makes it a peer (BLG-1409).
       const said = fresh && this.screenHere() ? { ...fresh, screen: true as const } : fresh;
-      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
+      const env = await this.envFor(cert);
+      if (!socket.isOpen) return;
+      const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(net ? { net } : {}) };
       socket.send(JSON.stringify(answer));
       socket.close(1000);
     });
@@ -882,6 +898,7 @@ export class Machines {
     this.set.forget(cert.device);
     this.merged([cert]);
     this.opts.settings?.forget(id);
+    this.opts.envSync?.forget(id);
     this.outbox.drop(id);
     return { forgotten: cert.name };
   }
@@ -960,7 +977,8 @@ export class Machines {
     const socket = await this.openLink(r, intro?.pair);
     // Your Always On also says how your network is, for this app to show (BLG-796).
     const net = info && this.opts.alwaysOn?.at() === deviceId(r.cert);
-    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(r.cert), ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
+    const env = await this.envFor(r.cert);
+    const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.settingsFor(r.cert), ...env, ...(info ? { want: net ? ['info' as const, 'net' as const] : ['info' as const] } : {}) };
     const sent = Date.now();
     const answer = await exchange(socket, JSON.stringify(ask));
     if (!answer) return false;
@@ -972,7 +990,10 @@ export class Machines {
     this.merged(this.set.merge(answer));
     if (r.introduce && this.book.get(deviceId(r.cert))) this.book.update(deviceId(r.cert), { introduce: undefined });
     this.learn(r.cert, answer.reach);
-    if (this.set.holds(r.cert)) this.takeSettings(r.cert, answer);
+    if (this.set.holds(r.cert)) {
+      this.takeSettings(r.cert, answer);
+      await this.takeEnv(r.cert, answer);
+    }
     if (answer.info?.screen) await this.promote(deviceId(r.cert));
     return true;
   }
@@ -1139,6 +1160,34 @@ export class Machines {
   private takeSettings(cert: DeviceCert, frame: MachineSync): void {
     if (frame.settings === undefined || roleOf(cert) === 'phone') return;
     this.opts.settings?.merge({ id: deviceId(cert), name: cert.name, role: roleOf(cert) }, frame.settings, this.set.holdsIdentity);
+  }
+
+  /** Your Devices Keep the Same .env Files and Variables (BLG-1418): on unless you turned it off (synced). */
+  keepsSameEnv(): boolean {
+    return this.opts.settings?.current().sameEnvOnDevices !== false;
+  }
+
+  /**
+   * Whether `cert`'s device keeps the same .env files and variables as this one, with no ask: both are
+   * devices of yours with the app (an app or a peer, never a headless computer or a phone), and it's on.
+   */
+  sameEnvWith(cert: DeviceCert): boolean {
+    const kind = kindOf(cert);
+    return this.keepsSameEnv() && this.isApp() && (kind === 'app' || kind === 'peer') && this.set.holds(cert) && cert.device !== this.set.self()?.device;
+  }
+
+  /** Your env files as this install tells `cert`'s device (only one with the app). */
+  private async envFor(cert: DeviceCert): Promise<Pick<MachineSync, 'envFiles'>> {
+    const env = this.opts.envSync;
+    if (!env || !this.sameEnvWith(cert)) return {};
+    const frame = await env.frame({ id: deviceId(cert) }).catch((err: unknown) => void this.opts.log?.(`env-sync: couldn't look at your env files: ${err instanceof Error ? err.message : String(err)}`));
+    return frame ? { envFiles: frame } : {};
+  }
+
+  private async takeEnv(cert: DeviceCert, frame: MachineSync): Promise<void> {
+    const env = this.opts.envSync;
+    if (!env || frame.envFiles === undefined || !this.sameEnvWith(cert)) return;
+    await env.merge({ id: deviceId(cert), name: cert.name }, frame.envFiles).catch((err: unknown) => void this.opts.log?.(`env-sync: couldn't take env files from ${cert.name}: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** Keep My Secrets in Sync With a computer (the one ask for it, in Settings), or stop; it hears at once. */

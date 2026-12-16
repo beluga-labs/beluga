@@ -1,6 +1,7 @@
 import { oneYouNow } from '../machines/demo-scene.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
+import { EnvSync } from '../machines/env-sync.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
@@ -205,6 +206,16 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         secrets: { read: () => opts.session.env.globals(), write: (key, value) => opts.session.env.setOne(undefined, key, value), watch: (listener) => opts.session.env.watch(listener) },
         ...(opts.log ? { log: opts.log } : {}),
       });
+  // Your projects' .env files, the same on your devices with the app (BLG-1418), while that's on.
+  const envSync = opts.demo
+    ? undefined
+    : new EnvSync({
+        file: path.join(dir, 'env-sync.json'),
+        replaced: path.join(dir, 'env-replaced'),
+        projects: () => opts.store.getState().projects,
+        on: () => opts.store.getState().prefs.sameEnvOnDevices !== false,
+        ...(opts.log ? { log: opts.log } : {}),
+      });
   // Make Always On (BLG-796): your identity and friends network move to one of your computers and back.
   let alwaysOn: AlwaysOn | undefined;
   let friends: FriendsLink | undefined;
@@ -226,6 +237,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     info: () => collectInfo(infoDeps),
     updater,
     ...(settings ? { settings } : {}),
+    ...(envSync ? { envSync } : {}),
     // Renamed or a new icon from your app: this computer's own settings, so every device agrees.
     setLook: (look) => {
       saveSettings({ ...(look.name ? { computerName: look.name } : {}), ...(look.icon ? { computerIcon: look.icon } : {}) });
@@ -264,6 +276,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     machineName: (id) => machines.book.get(id)?.name ?? 'Your computer',
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     publish: (asks) => opts.store.dispatch({ type: 'env_sends', asks }),
+    auto: (id) => {
+      const record = machines.book.get(id);
+      return Boolean(record && machines.sameEnvWith(record.cert));
+    },
     ...(opts.log ? { log: opts.log } : {}),
   });
   attachEnvSend(opts.session, envSend);
