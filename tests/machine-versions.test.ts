@@ -27,6 +27,8 @@ describe('versions in plain words', () => {
     expect(skewOf(2, 3)).toBe('newer');
     expect(skewWords('mini', '0.6.0', 'older')).toEqual({ text: 'mini runs an older Beluga (0.6.0): Update It to work there again.', update: 'computer' });
     expect(skewWords('mini', '0.9.0', 'newer')?.update).toBe('app');
+    // Your other device with the app updates itself: no Update It promised (BLG-1426).
+    expect(skewWords('PC', '0.6.0', 'older', true)?.text).toBe('PC runs an older Beluga (0.6.0): open Beluga there and update it to work there again.');
     expect(skewWords('mini', '0.9.0', 'same')).toBeUndefined();
   });
 

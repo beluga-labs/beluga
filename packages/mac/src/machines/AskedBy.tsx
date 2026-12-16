@@ -43,6 +43,8 @@ export function AskedStrip({ id, by }: { id: string; by: AskedBy }) {
   const api = useApi();
   const { client } = useBeluga();
   const [taking, setTaking] = useState(false);
+  // Linked now: its questions ring there; otherwise they ring here (BLG-1426, core/notify.ts).
+  const linked = useApp((st) => st.askers?.[by.id] === true);
   const takeOver = (): void => {
     setTaking(true);
     api.workspaces.takeOver(id).then(
@@ -58,7 +60,7 @@ export function AskedStrip({ id, by }: { id: string; by: AskedBy }) {
       <Icon name="laptop" size={16} />
       <span className={c.askedWords}>
         <span className={c.askedTitle}>{by.name} asked for this</span>
-        <span className={c.askedSub}>You can watch it here. Its questions and approvals go to {by.name}.</span>
+        <span className={c.askedSub}>{linked ? `You can watch it here. Its questions and approvals go to ${by.name}.` : `You can watch it here. ${by.name} isn’t linked now, so its questions and approvals come here.`}</span>
       </span>
       <Button variant="primary" onClick={takeOver} disabled={taking}>
         Take Over Here

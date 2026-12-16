@@ -173,6 +173,7 @@ const KNOWN = {
   terminal_exit: true,
   terminal_name: true,
   transfer: true,
+  task_run_dismiss: true,
   triage_set: true,
   trust: true,
   trust_level: true,
