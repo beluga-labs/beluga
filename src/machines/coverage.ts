@@ -782,6 +782,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   // Whether that computer keeps running when its app quits is said and changed on it, in its own app (BLG-1329).
   // What waits for a computer is kept on your app, for that computer (BLG-1333).
   'machines.outbox': 'refuse',
+  'machines.outbox.add': 'refuse',
   'machines.outbox.cancel': 'refuse',
   // A copy is held offline: nothing drives it, and who it is is chosen on it (BLG-1328).
   'machines.copy': 'refuse',

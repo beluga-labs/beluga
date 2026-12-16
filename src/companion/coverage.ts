@@ -736,6 +736,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.settingsSync': 'mac',
   'machines.settingsSync.clear': 'mac',
   'machines.outbox': 'mac',
+  'machines.outbox.add': 'phone',
   'machines.outbox.cancel': 'phone',
   'machines.copy': 'mac',
   'machines.copy.keepHere': 'mac',

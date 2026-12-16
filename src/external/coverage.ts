@@ -694,6 +694,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.alwaysOn': { refused: COMPUTERS },
   'machines.alwaysOn.status': { refused: COMPUTERS },
   'machines.outbox': { refused: COMPUTERS },
+  'machines.outbox.add': { refused: COMPUTERS },
   'machines.outbox.cancel': { refused: COMPUTERS },
   'machines.copy': { refused: COMPUTERS },
   'machines.copy.keepHere': { refused: COMPUTERS },

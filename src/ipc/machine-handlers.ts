@@ -4,6 +4,7 @@ import os from 'node:os';
 import { placeNewWork } from '../machines/placement.js';
 import { chosenAgent } from '../core/settings.js';
 import { machinesOf, needMachines } from '../machines/registry.js';
+import type { Machines } from '../machines/machines.js';
 import { needAlwaysOn } from '../machines/always-on.js';
 import { keepRunningDeps, keepRunningStatus, setKeepRunning } from '../machines/keep-running.js';
 import { serviceEnv } from '../cli/service.js';
@@ -59,6 +60,18 @@ type MachineMethod = Extract<Method, `machines.${string}`>;
 type MachineHandlers = { readonly [M in MachineMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 /** A job from your agent on another device of yours (BLG-1420): a quiet chat of its own here, and its answer. */
+/**
+ * Your phone leaves an ask for a computer it can't reach (BLG-1432): it waits in this Mac's outbox,
+ * shows on the phone's Home under Waiting to send, and goes now if this Mac reaches the computer,
+ * else at its next welcome.
+ */
+function leaveForMachine(machines: Machines, id: string, method: string, args: readonly unknown[]): { waiting: string } {
+  if (!machines.list().some((m) => m.id === id)) throw new Error('That computer isn’t one of yours here');
+  const waiting = machines.outbox.add(id, method, args);
+  machines.door.flush(id);
+  return { waiting };
+}
+
 function askDeps(s: Session): AskHereDeps {
   return {
     projects: () => s.store.getState().projects.map((p) => ({ id: p.id, name: p.name })),
@@ -147,6 +160,7 @@ export const MACHINE_HANDLERS = {
   'machines.alwaysOn': (s, target) => needAlwaysOn(s).make(target),
   'machines.alwaysOn.status': (s) => needAlwaysOn(s).view(),
   'machines.outbox': (s, id, channel) => needMachines(s).outbox.list(id, channel),
+  'machines.outbox.add': (s, id, call) => leaveForMachine(needMachines(s), id, call.method, call.args),
   'machines.outbox.cancel': (s, id) => needMachines(s).outbox.cancel(id),
   'machines.copy': (s) => copyViewOf(s),
   'machines.copy.keepHere': (s) => keepHere(s, belugaHome()),

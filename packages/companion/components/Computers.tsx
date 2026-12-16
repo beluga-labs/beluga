@@ -31,6 +31,12 @@ export const reachable = (s: ComputerLinkState): boolean => s.phase === 'open' |
 /** Can new work start there now: the phone reaches it, and the Mac said nothing stops it. */
 export const takesWork = (s: ComputerLinkState): boolean => s.phase === 'open' && !s.computer.why;
 
+/**
+ * Can new work wait for it (BLG-1432): it's away (asleep, offline) but nothing else stops it, and
+ * your Mac keeps what you ask in its outbox until it's back (a Mac from 1.71).
+ */
+export const waitsForIt = (s: ComputerLinkState): boolean => s.phase !== 'open' && s.phase !== 'refused' && !s.computer.why && store.supports('outboxAdd');
+
 /** 1.69 (BLG-1352): another Mac or PC of yours with the app says so first. */
 const peerWords = (c: ComputerLinkState['computer']): string => (c.peer ? `${c.platform === 'macos' ? 'Mac' : 'PC'} with the app · ` : '');
 
@@ -126,9 +132,9 @@ export function runsOnOptions(computers: readonly ComputerLinkState[], pick: (on
     ...computers.map((s) => ({
       Icon: computerIcon(s.computer),
       label: s.computer.name,
-      sub: computerLine(s),
+      sub: waitsForIt(s) ? `${computerLine(s)} · what you ask waits for it` : computerLine(s),
       tone: (takesWork(s) ? 'sky' : 'plain') as Option['tone'],
-      onPress: () => (takesWork(s) ? pick(s.computer.id) : store.toast({ text: `${s.computer.name} can’t take work now: ${computerLine(s)}`, tone: 'info' })),
+      onPress: () => (takesWork(s) || waitsForIt(s) ? pick(s.computer.id) : store.toast({ text: `${s.computer.name} can’t take work now: ${computerLine(s)}`, tone: 'info' })),
     })),
   ];
 }
