@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { usagesOf } from '../agent/usage.js';
 import { ownerMcpEntries } from '../agent/runtime/claude/owner-mcp.js';
 import { runtimeStatuses } from '../agent/runtime/registry.js';
-import { DeviceSetSync } from '../companion/protocol.js';
+import { DeviceReach, DeviceSetSync } from '../companion/protocol.js';
 import { type DomainState, isRunning } from '../core/store.js';
 import { Usage } from '../protocol.js';
 import { git } from '../workspaces/git.js';
@@ -100,6 +100,12 @@ export const MachineSync = DeviceSetSync.extend({
   settings: z.unknown().optional(),
   /** Your identity (PEM), from the app that made this computer a peer (BLG-1409): its standby copy, as a pairing hands it. */
   standby: z.string().max(4000).optional().catch(undefined),
+  /**
+   * Where the sender dials your other computers and peers (BLG-1430): a device another one added is found by
+   * the rest, not only by the one that added it. Kept only for a device of your set not known here yet; the
+   * link still checks its keys, so a wrong address only fails to dial.
+   */
+  others: listOf(DeviceReach.pick({ address: true, relays: true }).extend({ device: DeviceReach.shape.device.unwrap() }), 32).optional(),
   /** Your projects' .env files between your devices with the app (BLG-1418, env-sync.ts reads it): never to a computer or a phone. */
   envFiles: z.unknown().optional(),
   /** Your Always On's friends network as it is now (BLG-796), for your app to show while it doesn't run it: friends, groups, invitations. */

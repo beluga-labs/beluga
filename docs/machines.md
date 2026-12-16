@@ -44,7 +44,10 @@ The **•••** next to the title has the other ways:
 
 Either way you see **four pictures** here and on the computer. When they match, press **Join**:
 your identity signs the computer in, and from then on it lets in your Beluga apps and phones, and
-nobody else. It never needs a port opened: it reaches you directly when the network allows, and
+nobody else. You can add it from any Mac or PC of yours with the app, not only the one you set up
+first: each one keeps a copy of your identity, signs the new device in, and your other devices
+list it on their next sync. One without that copy says which device to add from, and when that
+device is offline it says so. It never needs a port opened: it reaches you directly when the network allows, and
 through a relay that carries only ciphertext when it doesn't.
 
 ### Names, icons and kinds

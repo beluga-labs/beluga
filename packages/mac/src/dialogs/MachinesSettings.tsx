@@ -56,8 +56,8 @@ export function MachinesSettings() {
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
   const [you, setYou] = useState<AlwaysOnView | undefined>();
-  // Only the Beluga that holds your identity adds devices (BLG-1426): elsewhere, say where to go.
-  const [addsHere, setAddsHere] = useState(true);
+  // Any Mac or PC of yours with a copy of your identity adds devices (BLG-1430); one without says why and where to go.
+  const [adds, setAdds] = useState<{ here: boolean; why?: string }>({ here: true });
   // One round at a time: a slow daemon's answers are waited for, not asked for again behind them.
   const refresh = useMemo(
     () =>
@@ -67,7 +67,7 @@ export function MachinesSettings() {
           client.call('machines.list').then((list) => setMachines(list as readonly MachineView[]), () => setMachines([])),
           client.call('machines.placement').then((p) => setPlacement(p as Placement), () => undefined),
           client.call('machines.settingsSync').then((v) => setSync(v as SettingsSyncView), () => undefined),
-          client.call('machines.pair.status').then((v) => setAddsHere((v as { owner?: { self?: boolean } }).owner?.self !== false), () => undefined),
+          client.call('machines.pair.status').then((v) => setAdds(addsOf((v as { owner?: { self?: boolean; adds?: boolean; why?: string } }).owner)), () => undefined),
         ]),
       ),
     [client],
@@ -94,7 +94,7 @@ export function MachinesSettings() {
       <WhenYouQuit here={here} />
       {machines?.length ? <YouOnTheNetwork you={you} here={here} onChange={refresh} runsIt={machines.find((m) => m.id === you?.id)} /> : null}
       <Group title="Your computers">
-        <AddComputer onAdded={refresh} addsHere={addsHere} holder={you?.here ? undefined : you?.name} />
+        <AddComputer onAdded={refresh} addsHere={adds.here} why={adds.why} />
         {machines?.some((m) => m.peer) ? (
           <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
             <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
@@ -277,17 +277,20 @@ function YouOnTheNetwork({ you, here, onChange, runsIt }: { you: AlwaysOnView | 
 }
 
 /** Where to add a device from, on a device that doesn't hold your identity (BLG-1426). */
-const addFromWords = (holder?: string): string =>
-  `New devices join from ${holder ?? 'the Beluga you set up first'}: open Settings › Your Computers › Add a Computer… there. Once added, they work from here too.`;
+/** Whether this device adds new ones (an older daemon says only `self`), and why not, in its words. */
+const addsOf = (owner?: { self?: boolean; adds?: boolean; why?: string }): { here: boolean; why?: string } => {
+  const here = owner?.adds ?? owner?.self !== false;
+  return { here, ...(!here && owner?.why ? { why: owner.why } : {}) };
+};
 
 /** Add a Computer: the guided steps (machines/AddDevice.tsx, BLG-1404), opened from here. */
-function AddComputer({ onAdded, addsHere, holder }: { onAdded: () => void; addsHere: boolean; holder?: string }) {
+function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere: boolean; why?: string | undefined }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<string | undefined>();
   if (!addsHere)
     return (
       <div className={c.head}>
-        <div className={c.headText}>{addFromWords(holder)}</div>
+        <div className={c.headText}>{why ?? 'New devices join from the Beluga you set up first: open Settings › Your Computers › Add a Computer… there. Once added, they work from here too.'}</div>
       </div>
     );
   return (
