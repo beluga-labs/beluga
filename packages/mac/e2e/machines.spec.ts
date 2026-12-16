@@ -178,6 +178,8 @@ test('a computer’s worktree lists under its project, tagged, and search finds 
   await expect(remote.getByRole('img', { name: 'AWS' })).toBeVisible();
   // This Mac's own webhook-retries is still its own row.
   await expect(sidebar.getByRole('button', { name: 'webhook-retries', exact: true })).toBeVisible();
+  // It says what it waits on there, as a row of this Mac's does (BLG-1434).
+  await expect(remote).toHaveAttribute('data-signal-row', /^(needs|unread|working|idle)$/);
   await page.screenshot({ path: path.join(SHOTS, 'blg-785-sidebar.png') });
 
   await sidebar.getByRole('textbox', { name: 'Search chats and messages' }).fill('webhook');

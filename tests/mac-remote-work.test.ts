@@ -31,7 +31,7 @@ const sources: RemoteSource[] = [
 
 describe('every computer in the sidebar', () => {
   it('lists a computer’s worktrees and chats under the project of the same name, never its main folder', () => {
-    const rows = remoteWorkIn('bob-api', sources);
+    const rows = remoteWorkIn({ name: 'bob-api' }, sources);
     expect(rows.map((r) => `${r.item.name}@${r.machine.name}${r.offline ? ' (offline)' : ''}`)).toEqual(['retries@build-box', 'How do deploys work?@build-box', 'old-branch@Mac mini at home (offline)']);
   });
 
@@ -39,12 +39,48 @@ describe('every computer in the sidebar', () => {
     const chats = { id: 'chats', name: 'Chats', workspaces: [{ id: 'c9', name: 'Plan the week', kind: 'chat' as const }] };
     const withChats: RemoteSource[] = [{ machine: box, snapshot: { ...snap, projects: [...snap.projects, chats] }, live: true, at: NOW }];
     expect(remoteChats(withChats).map((t) => t.item.name)).toEqual(['Plan the week']);
-    expect(remoteWorkIn('Chats', withChats)).toEqual([]);
-    expect(remoteOnlyProjects(new Set(['bob-api']), withChats).map((t) => t.item.name)).toEqual(['scraper']);
+    expect(remoteWorkIn({ name: 'Chats' }, withChats)).toEqual([]);
+    expect(remoteOnlyProjects([{ name: 'bob-api' }], withChats).map((t) => t.item.name)).toEqual(['scraper']);
   });
 
   it('a computer’s projects this Mac doesn’t have show on their own', () => {
-    expect(remoteOnlyProjects(new Set(['bob-api']), sources).map((t) => `${t.item.name}@${t.machine.name}`)).toEqual(['scraper@build-box']);
+    expect(remoteOnlyProjects([{ name: 'bob-api' }], sources).map((t) => `${t.item.name}@${t.machine.name}`)).toEqual(['scraper@build-box']);
+  });
+});
+
+describe('matched by repository (BLG-1434)', () => {
+  const clone: RemoteSource[] = [
+    {
+      machine: box,
+      live: true,
+      at: NOW,
+      snapshot: {
+        ...snap,
+        projects: [
+          { id: 'p1', name: 'bob-api-2', origin: 'git@github.com:bob/api.git', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] },
+          { id: 'p2', name: 'bob-api', origin: 'https://github.com/someone/else', workspaces: [{ id: 'w2', name: 'theirs', kind: 'worktree' }] },
+          { id: 'p3', name: 'notes', workspaces: [{ id: 'w3', name: 'draft', kind: 'chat' }] },
+        ],
+      },
+    },
+  ];
+  const local = { name: 'bob-api', origin: 'https://github.com/Bob/api' };
+
+  it('a clone in a folder of another name goes under the project with the same origin, not one that only shares its name', () => {
+    expect(remoteWorkIn(local, clone).map((t) => t.item.name)).toEqual(['retries']);
+    expect(remoteOnlyProjects([local], clone).map((t) => t.item.name)).toEqual(['bob-api', 'notes']);
+  });
+
+  it('without an origin on either side it goes by name', () => {
+    expect(remoteWorkIn({ name: 'notes', origin: 'git@github.com:me/notes.git' }, clone).map((t) => t.item.name)).toEqual(['draft']);
+    expect(remoteWorkIn({ name: 'bob-api-2' }, clone).map((t) => t.item.name)).toEqual(['retries']);
+  });
+
+  it('an older computer’s snapshot without origins takes them from what it says of its projects', () => {
+    const old = { ...box, info: { projects: [{ name: 'bob-api-2', origin: 'https://github.com/bob/api.git' }] } } as unknown as MachineView;
+    const src: RemoteSource[] = [{ machine: old, live: true, at: NOW, snapshot: { ...snap, projects: [{ id: 'p1', name: 'bob-api-2', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] }] } }];
+    expect(remoteWorkIn(local, src).map((t) => t.item.name)).toEqual(['retries']);
+    expect(remoteOnlyProjects([local], src)).toEqual([]);
   });
 });
 

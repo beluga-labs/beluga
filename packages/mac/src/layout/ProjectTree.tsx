@@ -224,7 +224,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const sessions = useCcSessions();
   const origins = useAgentOrigins();
   const remote = useRemoteSources();
-  const elsewhere = useMemo(() => remoteWorkIn(p.name, remote).length > 0, [p.name, remote]);
+  const elsewhere = useMemo(() => remoteWorkIn(p, remote).length > 0, [p, remote]);
   const foldable = useApp((st) => plans.length > 0 || elsewhere || hasRowsInside(st, p, sessions, origins));
   return (
     <div data-chats-folded={fold.folded || undefined}>
@@ -302,7 +302,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
         <>
           {plans.filter((x) => x.id === inPlan).map((x) => <PlanRow key={x.id} plan={x} indent={kids} />)}
           {live.filter((w) => w.id === here && w.kind !== 'main' && !isPlanOwned(state, w.id)).map((w) => <WorkspaceRow key={w.id} ws={w} indent={kids} />)}
-          <RemoteWorkRows name={p.name} indent={kids} onlyHere />
+          <RemoteWorkRows project={p} indent={kids} onlyHere />
         </>
       ) : (
         <>
@@ -320,7 +320,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
           {/* Worktrees made outside Beluga: after Beluga's own, most recent first, each with where it is. */}
           <OutsideWorktrees p={p} indent={kids} />
           {/* The same project's worktrees and chats on your computers, each with its computer (BLG-785). */}
-          <RemoteWorkRows name={p.name} indent={kids} />
+          <RemoteWorkRows project={p} indent={kids} />
           {/* Sub-agents the main folder's conversations started (Claude's helpers, none of your worktrees or chats): behind one row. */}
           {main ? <ProjectAgents p={p} ws={main} indent={kids} /> : null}
           <LaterRows list={later} indent={kids} foldKey={`later:${p.id}`} />
@@ -431,8 +431,9 @@ function useGroupFolds(): void {
 
 export function Projects() {
   const actions = useActions();
-  const names = useApp((st) => st.projects.map((p) => p.name).join('\n'));
-  const localNames = useMemo(() => new Set(names.split('\n')), [names]);
+  // This Mac's projects as your computers' work is matched to them: by origin, else by name (BLG-1434).
+  const keys = useApp((st) => JSON.stringify(st.projects.map((p) => [p.name, p.origin ?? ''])));
+  const locals = useMemo(() => (JSON.parse(keys) as Array<[string, string]>).map(([name, origin]) => ({ name, ...(origin ? { origin } : {}) })), [keys]);
   const { ui } = useBeluga();
   const { entries } = useLayout();
   const arrange = useArrange();
@@ -519,7 +520,7 @@ export function Projects() {
         </div>
       </ActionsContext>
       {/* Your computers' projects this Mac doesn't have (BLG-785). */}
-      <RemoteProjects local={localNames} />
+      <RemoteProjects local={locals} />
       <HiddenProjects />
     </>
   );

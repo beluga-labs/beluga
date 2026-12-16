@@ -47,6 +47,9 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { CallPill } from '../call/CallLayer.js';
 import { AppMenu, hasAppMenuButton } from './AppMenu.js';
 
+/** Chats outside a project: your computers' go here too (BLG-1426). */
+const CHATS_PROJECT = { name: 'Chats' } as const;
+
 /**
  * The sidebar lists conversations: Your Mac, pinned at the top, then yours. Its places (Overview, Work,
  * Sentinel and Files) are a bar in the card at the bottom (PlacesBar.tsx). The rest are a click away:
@@ -179,7 +182,7 @@ export function Sidebar() {
               {/* Put off till later (Remind Me Later): folded at the bottom. */}
               <LaterRows list={laterOf(later, chatsShown)} indent={0} foldKey="later:chats" tall />
               {/* Chats on your other computers, tagged with each (BLG-1426). */}
-              <RemoteWorkRows name="Chats" indent={0} chats />
+              <RemoteWorkRows project={CHATS_PROJECT} indent={0} chats />
               {liveChats.length || chatPlans.length || filter.on ? null : <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />}
             </Section>
             )}
