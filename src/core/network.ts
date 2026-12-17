@@ -154,6 +154,10 @@ export async function startNetwork(opts: NetworkOptions): Promise<NetworkService
   mesh.on('unsent', (conversation, id) => store.dispatch({ type: 'net_unsent', conversation, id }));
   mesh.on('cleared', (conversation) => store.dispatch({ type: 'net_cleared', conversation }));
   mesh.on('reacted', (conversation, id, reactions) => store.dispatch({ type: 'net_reacted', conversation, id, reactions }));
+  // Read on another computer of yours (BLG-1483): its notices here are read too.
+  mesh.on('read', (conversation) => {
+    if (store.getState().inbox.some((n) => !n.read && n.channel === conversation)) store.dispatch({ type: 'notice_read', channel: conversation });
+  });
   const offAction = store.onAction((action) => {
     if (action.type === 'attention') readShown();
   });

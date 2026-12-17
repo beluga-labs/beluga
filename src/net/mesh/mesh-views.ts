@@ -17,8 +17,8 @@ export interface ViewContext {
   readonly link: (peerId: string) => MeshLink | undefined;
   readonly presenceOf: (peerId: string) => Presence | undefined;
   readonly nameOf: (peerId: string) => string;
-  /** Messages from others you've read, per conversation. */
-  readonly readCount: (conversation: string) => number;
+  /** Messages from others not read yet in a conversation (read-marks.ts). */
+  readonly unread: (conversation: string, messages: readonly MessageView[]) => number;
   /** What their Beluga said about itself on its last link (kept while they're away). */
   readonly belugaOf?: (peerId: string) => BelugaInfo | undefined;
   /** Your Macs speak different network versions: who needs to update. */
@@ -61,11 +61,9 @@ export function groupMessageView(ctx: ViewContext, groupId: string, m: ReadMessa
   };
 }
 
-const unread = (ctx: ViewContext, conversation: string, messages: readonly MessageView[]): number => Math.max(0, messages.filter((m) => !m.mine).length - ctx.readCount(conversation));
-
 export function friendView(ctx: ViewContext, f: FriendRecord, messages: readonly MessageView[]): FriendView {
   const last = messages.at(-1);
-  return { ...person(ctx, f.peerId, f.name), addedAt: f.addedAt, unread: unread(ctx, dmConversation(f.peerId), messages), ...(last ? { last } : {}) };
+  return { ...person(ctx, f.peerId, f.name), addedAt: f.addedAt, unread: ctx.unread(dmConversation(f.peerId), messages), ...(last ? { last } : {}) };
 }
 
 export function groupView(ctx: ViewContext, engine: GroupEngine, messages: readonly MessageView[], requests: readonly JoinRequest[]): GroupView | undefined {
@@ -79,7 +77,7 @@ export function groupView(ctx: ViewContext, engine: GroupEngine, messages: reado
     members: [...model.members.values()].map((m) => ({ ...person(ctx, m.card.peerId, m.name), admin: m.admin, self: m.card.peerId === ctx.me, ...(m.card.peerId === ctx.me ? { online: true } : {}) })),
     admin: engine.isAdmin(),
     active,
-    unread: unread(ctx, groupConversation(model.id), messages),
+    unread: ctx.unread(groupConversation(model.id), messages),
     ...(last ? { last } : {}),
     requests: active && engine.isAdmin() ? requests.map((r) => ({ peerId: r.profile.card.peerId, name: r.profile.name, ts: r.ts })) : [],
     createdAt: model.createdAt,
