@@ -86,7 +86,6 @@ export const PARITY_ROWS: readonly MethodRow[] = [
   { name: 'computers_list', method: 'machines.list', params: [], scope: everything, description: 'The owner\'s other computers and their state.' },
   { name: 'computers_devices', method: 'machines.devices', params: [], scope: everything, description: 'Every device that may drive this computer, and the computers it drives.' },
   { name: 'computers_placement', method: 'machines.placement', params: [], scope: everything, description: 'Which computer each project and worktree is on.' },
-  { name: 'computers_always_on_status', method: 'machines.alwaysOn.status', params: [], scope: everything, description: 'Where the owner is on the network: this computer, or the device of theirs that is, and a handover under way.' },
   { name: 'computers_left_behind', method: 'machines.leftBehind', params: ['ipc'], scope: everything, description: 'The computers that an update to app protocol ipc would leave unable to connect.' },
   { name: 'computers_settings_sync', method: 'machines.settingsSync', params: [], scope: everything, description: 'What settings this computer takes from the others.' },
   { name: 'computers_editor', method: 'machines.editor', params: [], scope: everything, description: 'The editor that opens a file on another computer.' },
@@ -98,7 +97,7 @@ export const PARITY_ROWS: readonly MethodRow[] = [
   { name: 'computer_update', method: 'machines.update', params: ['device', 'when'], scope: none, wants: 'update Beluga on your computer {device} ({when})', description: 'Update Beluga on another computer: ask, when-idle or now. A person is asked each time.' },
   { name: 'computer_share_port', method: 'machines.share', params: ['worktree', 'port'], scope: none, wants: `share ${THIS_COMPUTER}'s port {port} with the worktree {worktree} on another computer`, description: `Share ${THIS_COMPUTER}'s localhost port with a worktree on another computer. A person is asked each time.` },
   { name: 'computer_unshare_port', method: 'machines.unshare', params: ['worktree', 'port'], scope: none, wants: 'stop sharing port {port} with the worktree {worktree}', description: 'Stop sharing a localhost port with a worktree on another computer. A person is asked each time.' },
-  { name: 'computer_set_stand_in', method: 'machines.standIn', params: ['device', 'allow'], scope: none, wants: 'set whether your computer {device} is you on the network while your Macs and PCs sleep: {allow}', description: 'Let a computer without the app be the owner on the network while their Macs and PCs sleep (allow true), or no longer (false). A person is asked each time.' },
+  { name: 'computer_set_stand_in', method: 'machines.standIn', params: ['device', 'allow'], scope: none, wants: 'set whether your computer {device} is on your friends network too: {allow}', description: 'Let a computer without the app on the owner\'s friends network as one more of their computers, always on (allow true), or no longer (false). A person is asked each time.' },
   { name: 'computers_settings_sync_clear', method: 'machines.settingsSync.clear', params: [], scope: none, wants: 'stop taking settings from your other computers', description: 'Stop taking settings from the owner\'s other computers. A person is asked each time.' },
 ];
 

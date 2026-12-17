@@ -513,15 +513,21 @@ which one worked (`src/companion/dial.ts`):
   your computers with the same line as the Mac's menu (`src/machines/words.ts`); picking one lists
   its projects and starts the work there. Pictures, files, terminals and merges in a computer's
   conversation stay on that computer for now.
-- **Friends with your Mac closed (BLG-850).** Your Always On runs your friends network, so while
-  the Mac's link is down the phone's People, Chats and chat screens read from the Always On's link,
-  and `network.*` calls (send, read, approve) go there; with the Mac back they go to the Mac again.
-  A friend's new message is a `mentions` nudge on its chat (`newMessages`, `src/companion/push.ts`),
-  told only by the install that runs the network: a Mac that only shows your Always On's network
-  doesn't also tell a phone that links there, so one message is one notification. With Stay
-  connected on, the Always On's link stays open while the app is away, so those nudges notify with
-  the Mac closed. A push token sent on that link is kept there (`phone-push.json`) for Beluga Push.
-  An older phone, linked only to the Mac, hears them from the Mac as before.
+- **Friends with your Mac closed (BLG-850, BLG-1486).** Every Mac or PC of yours runs your friends
+  network, and so does a computer without the app you let on it, so while the Mac's link is down the
+  phone's People, Chats and chat screens read from another of them whose link is open (the one the
+  Mac names `alwaysOn` first, else the first `peer` or `standsIn` computer linked), and `network.*`
+  calls (send, read, approve) go there; with the Mac back they go to the Mac again. A friend's new
+  message is a `mentions` nudge on its chat (`newMessages`, `src/companion/push.ts`). Every computer
+  hears it, so one of them tells your phones (the `phones` duty, `src/companion/launch.ts`), and one
+  message is one notification. The computer that does is the one named `alwaysOn` in the `computers`
+  frame (an older phone follows that name). With Stay connected on, that link stays open while the
+  app is away, so those nudges notify with the Mac closed. A push token sent on a computer's link is
+  kept there (`phone-push.json`) for Beluga Push. An older phone, linked only to the Mac, hears them
+  from the Mac as before.
+- **Pairing a phone on any computer of yours (BLG-1486).** A phone's certificate is signed with your
+  account's key, so any computer of yours that keeps a copy of it pairs one; a computer without a copy
+  says where to pair instead.
 
 ## When it can't connect
 

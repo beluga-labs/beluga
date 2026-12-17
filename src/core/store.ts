@@ -413,6 +413,8 @@ export interface Prefs {
   readonly othersRunHere: boolean;
   /** Your Devices Keep the Same .env Files and Variables (BLG-1418): synced, on by default. */
   readonly sameEnvOnDevices: boolean;
+  /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id: synced. */
+  readonly standbyComputers: readonly string[];
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -972,6 +974,7 @@ export const DEFAULT_PREFS: Prefs = {
   awakeWhileWorking: true,
   othersRunHere: true,
   sameEnvOnDevices: true,
+  standbyComputers: [],
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
@@ -1607,7 +1610,6 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'net_call_notes':
     case 'net_missed_calls':
     case 'net_off':
-    case 'net_mirror':
       return { ...state, ...reduceNetwork(state, action) };
     case 'support':
       return { ...state, support: action.support };

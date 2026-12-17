@@ -84,7 +84,7 @@ class Sends {
     );
     for (const s of this.list) this.watchTopic(s.where);
     store.subscribe('linked', () => this.onLinked());
-    // Your Always On linked (BLG-850): a chat message waiting for your Mac can go there.
+    // Another computer of yours linked (BLG-850, BLG-1486): a chat message waiting for your Mac can go there.
     store.subscribe('computers', () => {
       if (store.friendsOn()) for (const s of this.list) if (s.state === 'waiting' && s.where.startsWith('chat:')) this.run(s.id);
       // A computer that came back takes what waited on this phone for it (with your Mac away too).
@@ -168,7 +168,7 @@ class Sends {
   private async run(id: string): Promise<void> {
     const s = this.get(id);
     if (!s || s.parked) return;
-    // A chat with your Mac away goes through your Always On, which runs your friends network (BLG-850).
+    // A chat with your Mac away goes through another computer of yours: each runs your friends network (BLG-850, BLG-1486).
     const on = s.on ?? (s.where.startsWith('chat:') && !store.linked ? store.friendsOn() : undefined);
     // On a computer: over its own link now, else it waits in your Mac's outbox for it (BLG-1432).
     if (on && !store.linkedTo(on)) return this.park(id, on);

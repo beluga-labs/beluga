@@ -29,7 +29,7 @@ import { gateNetwork, leaveNetwork, networkEnabled, networkSwitch, networkSwitch
 import { AccountEngine, attachAccount, signedOutAtStart } from '../account/engine.js';
 import { DemoAccounts } from '../account/demo.js';
 import { placeSignedIn } from '../account/second-device.js';
-import { enrolHere, readLeaseOnce, thisComputerName, thisDeviceKey } from '../account/lease-read.js';
+import { enrolHere, readLeaseOnce, readWhereOnce, thisComputerName, thisDeviceKey } from '../account/lease-read.js';
 import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
@@ -303,8 +303,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   // The Mac app's first launch: fetch Claude Code now, so it's usually there before the first message (BLG-384).
   if (!demo && config.agent && !belugaEnv('CLAUDE_PATH')) void claudeCodeReady().catch(() => {});
   // Your own key, kept between runs: friends recognize you, and the trust they gave you comes back.
-  // Rooms sign as you even after your identity moved to your Always On (BLG-846: this Mac's standby copy, never its stand-in key);
-  // who this install is on the network can move there and back (BLG-796): the parts that follow it read `you`.
+  // Rooms sign as your account on every computer of yours (BLG-846: its copy of the account's key, never a key of its own);
+  // a sign-in or a copy's choice swaps identity.json while Beluga runs: the parts that follow it read `you`.
   // Signed out (BLG-1345): a one-off key nobody knows, never saved, and nothing of the account starts.
   const signedOut = signedOutAtStart(belugaHome());
   const oneOff = signedOut ? generateIdentity() : undefined;
@@ -455,7 +455,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     if (!demo) stopAwake = keepAwakeWhileWorking(store);
     // Signed out (BLG-1345): the switch exists but starts off; signing in turns it on.
     const startNetwork = (): void => {
-      stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn') }, signedOut ? { network: false } : saved).stop;
+      // Every computer of yours runs it with the account's key (BLG-1486); an older Beluga of yours that still holds the lease keeps the account's old address.
+      stopNetwork = networkSwitch({ session, store, identity: you.identity, name: saved.displayName ?? config.name, dir: belugaHome(), demo: Boolean(demo), warn: (text) => session.system(text, 'warn'), readLease: readLeaseOnce }, signedOut ? { network: false } : saved).stop;
     };
     const startCompanion = (): void => {
       stopCompanion = launchCompanion({ session, store, identity: you.identity, you, terminals, demo: Boolean(demo), log: (line) => console.warn(line) });
@@ -564,8 +565,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
           log: (line) => console.warn(line),
           here: thisComputerName(),
           // Live elsewhere, a file makes this one more device of yours (BLG-1347): it enrols itself as a peer
-          // (machines/enrol-self.ts, BLG-1335) and shows your network through the holder, never a second you.
-          placeFromFile: (identity, roster) => placeSignedIn({ readLease: readLeaseOnce, enrol: enrolHere(belugaHome()), selfDevice: () => thisDeviceKey(belugaHome()) }, identity, roster),
+          // (machines/enrol-self.ts, BLG-1335) and runs your network as one more of your computers (BLG-1486).
+          placeFromFile: (identity, roster) => placeSignedIn({ readLease: readLeaseOnce, readWhere: readWhereOnce, enrol: enrolHere(belugaHome()), selfDevice: () => thisDeviceKey(belugaHome()) }, identity, roster),
         }),
       );
     }

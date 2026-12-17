@@ -146,7 +146,8 @@ and on your other devices as soon as they hear.
 
 If you can already `ssh` into the server, you can skip all of this: Settings › Your Computers ›
 Add a Computer… › Over SSH installs Beluga there, starts it and pairs it in one step. Everything a
-computer of yours does (Run New Work On, Runs on, .env files, ports, moving work, Always On):
+computer of yours does (Run New Work On, Runs on, .env files, ports, moving work, being on your
+friends network):
 [docs/machines.md](machines.md).
 
 ### A computer of yours, or a browser

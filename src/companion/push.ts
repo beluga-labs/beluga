@@ -21,8 +21,8 @@ export interface Nudge {
   /** Only for a phone linked with the app in the background (Stay connected), never pushed: the Mac's own "finished" notices. */
   readonly away?: boolean;
   /**
-   * From your friends network (a message, a request to join): told by the install that runs it,
-   * your Always On when you have one, never also by a Mac that only shows it (BLG-850).
+   * From your friends network (a message, a request to join): every computer of yours hears it, and
+   * one of them tells your phones (BLG-850, BLG-1486).
    */
   readonly friends?: boolean;
 }

@@ -195,13 +195,14 @@ export class DeviceSet {
 
   /**
    * The phones this install paired (devices.json): they join the set; one that went is forgotten.
-   * Phones paired on another install that held your identity (before it became, or stopped being,
-   * your Always On) stay as they are.
+   * Phones paired on another install of yours stay as they are. Any install that signs devices in
+   * (holding your identity, or keeping a copy of it, BLG-1486) pairs phones, so one that only keeps a
+   * copy counts only its own as ever: the others' are never its to forget.
    */
   setPhones(phones: readonly DeviceCert[]): void {
-    if (!this.holdsIdentity) return;
+    if (!this.signs) return;
     const mine = phones.filter((p) => p.owner === this.owner().peerId && verifyCert(p) && roleOf(p) === 'phone');
-    const here = this.state.phonesHere;
+    const here = this.state.phonesHere ?? (this.holdsIdentity ? undefined : []);
     const ours = (c: DeviceCert): boolean => here === undefined || here.includes(c.device);
     const current = this.devices().filter((c) => roleOf(c) === 'phone');
     // A phone paired again has a newer certificate for the same key: it's replaced, not forgotten.
@@ -209,7 +210,7 @@ export class DeviceSet {
     const fresh = mine.filter((p) => this.holds(p) && !current.some((c) => c.device === p.device && c.issuedAt === p.issuedAt));
     const replaced = current.some((c) => ours(c) && !mine.some((p) => p.device === c.device && p.issuedAt === c.issuedAt));
     const nextHere = mine.map((p) => p.device).sort();
-    const hereChanged = here !== undefined && nextHere.join() !== [...here].sort().join();
+    const hereChanged = here !== undefined && (this.state.phonesHere === undefined || nextHere.join() !== [...here].sort().join());
     if (!gone.length && !fresh.length && !replaced) {
       if (!hereChanged) return;
       this.state = { ...this.state, phonesHere: nextHere };
@@ -222,23 +223,13 @@ export class DeviceSet {
     this.resign([...this.devices().filter((c) => roleOf(c) !== 'phone'), ...elsewhere.filter((c) => this.holds(c)), ...mine.filter((p) => this.holds(p))]);
   }
 
-  // ---- your identity moving between installs (BLG-796, always-on.ts)
+  // ---- your identity arriving on, or leaving, an install (before BLG-1486; enrol-self.ts still pins it)
 
   /**
-   * Your identity is leaving this install: whose set this is stays pinned (the owner it had), and the
-   * phones paired here are remembered as this install's, so a later return knows them from the others.
+   * Whose set this is stays pinned (the owner it has now), and the phones paired here are remembered
+   * as this install's, so they're told from the phones of your other computers (enrol-self.ts).
    */
   release(phonesHere: readonly string[]): void {
-    this.state = { ...this.state, owner: this.owner(), phonesHere: [...phonesHere].sort() };
-    writeJson(this.opts.file, this.state);
-  }
-
-  /**
-   * Your identity is arriving here: first the newest set the giver knew (signed by your identity, so
-   * merged before this install holds it), and phones are this install's own from now on.
-   */
-  takeOver(devset: Pick<DeviceSetSync, 'roster' | 'forgotten'>, phonesHere: readonly string[]): void {
-    this.merge(devset);
     this.state = { ...this.state, owner: this.owner(), phonesHere: [...phonesHere].sort() };
     writeJson(this.opts.file, this.state);
   }

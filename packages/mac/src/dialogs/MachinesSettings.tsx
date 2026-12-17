@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { AlwaysOnView } from '@beluga/machines/always-on.js';
 import type { HereLook, MachineView } from '@beluga/machines/machines.js';
 import type { Placement } from '@beluga/machines/placement.js';
 import type { SettingsSyncView } from '@beluga/machines/sync.js';
@@ -38,9 +37,10 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
  * themselves (BLG-805): a conflict is said under Your Settings, and your secrets go to a computer
  * only after you said Keep My Secrets in Sync for it (•••).
  *
- * You on the network moves by itself (BLG-1440): nothing to pick here. One quiet line says where you
- * are when it isn't this device. A computer without the app is asked once, when it's added, whether
- * it may be you while your Macs and PCs sleep; its ••• changes that later.
+ * Every Mac and PC of yours is on your friends network as itself (BLG-1486): they're listed as equals,
+ * with nothing to pick. A computer without the app is asked once, when it's added, whether it may be
+ * one of your computers on the network too (always on, so friends reach you while your Macs and PCs
+ * sleep); its ••• (Be Me While My Devices Sleep) changes that later.
  *
  * Your other Macs and PCs with the app (peers, BLG-1338) are listed as what they are, with the same
  * row as a computer less Update It (an app updates itself). On a device with peers, one switch says
@@ -58,7 +58,6 @@ export function MachinesSettings() {
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
-  const [you, setYou] = useState<AlwaysOnView | undefined>();
   // Any Mac or PC of yours with a copy of your identity adds devices (BLG-1430); one without says why and where to go.
   const [adds, setAdds] = useState<{ here: boolean; why?: string }>({ here: true });
   // One round at a time: a slow daemon's answers are waited for, not asked for again behind them.
@@ -66,7 +65,6 @@ export function MachinesSettings() {
     () =>
       oneAtATime(() =>
         Promise.all([
-          client.call('machines.alwaysOn.status').then((v) => setYou(v as AlwaysOnView), () => undefined),
           client.call('machines.list').then((list) => setMachines(list as readonly MachineView[]), () => setMachines([])),
           client.call('machines.placement').then((p) => setPlacement(p as Placement), () => undefined),
           client.call('machines.settingsSync').then((v) => setSync(v as SettingsSyncView), () => undefined),
@@ -98,7 +96,6 @@ export function MachinesSettings() {
       <Group title="Your computers">
         <AddComputer onAdded={refresh} addsHere={adds.here} why={adds.why} />
         {machines?.length ? <HereComputer here={here} /> : null}
-        <WhereYouAre you={you} />
         {machines?.some((m) => m.peer) ? (
           <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'Your Macs and PCs with the app keep each project’s .env files and your variables in step, with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
             <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
@@ -128,7 +125,7 @@ function CopiedHere({ here }: { here: string }) {
     void client.call('machines.copy.keepHere').then(
       (v) => {
         setCopy(v as CopyView);
-        setSaid(`${here} is you on the network now.`);
+        setSaid(`${here} is yours again, as it was before the copy.`);
       },
       (err: unknown) => setSaid(err instanceof Error ? err.message : String(err)),
     );
@@ -223,17 +220,6 @@ function YourSettings({ sync, onClear }: { sync: SettingsSyncView | undefined; o
   );
 }
 
-/** Where you are on the network (BLG-1440): one quiet line, only while it isn't this device. It moves by itself. */
-function WhereYouAre({ you }: { you: AlwaysOnView | undefined }) {
-  if (!you || (you.here && !you.busy)) return null;
-  const line = you.busy ?? `You’re on the network from ${you.name ?? 'another device of yours'} now: friends reach you there, and ${thisComputer()} shows everything through your link.`;
-  return (
-    <div className={s.note} data-testid="where-you-are">
-      {line}
-    </div>
-  );
-}
-
 /** Where to add a device from, on a device that doesn't hold your identity (BLG-1426). */
 /** Whether this device adds new ones (an older daemon says only `self`), and why not, in its words. */
 const addsOf = (owner?: { self?: boolean; adds?: boolean; why?: string }): { here: boolean; why?: string } => {
@@ -268,7 +254,7 @@ function AddComputer({ onAdded, addsHere, why }: { onAdded: () => void; addsHere
           onAdded={(name, added) => {
             setSaid(`Added ${name}.`);
             setOpen(false);
-            // A computer without the app is asked once whether it may be you while your Macs and PCs sleep (BLG-1440).
+            // A computer without the app is asked once whether it may be one of your computers on the network too (BLG-1440).
             if (added?.id && !added.peer) setStandIn(added);
             onAdded();
           }}
@@ -354,7 +340,7 @@ function HereComputer({ here }: { here: string }) {
   );
 }
 
-/** Asked once when a computer without the app is added (BLG-1440): may it be you while your Macs and PCs sleep? */
+/** Asked once when a computer without the app is added (BLG-1440): may it be one of your computers on your friends network too? */
 function AskStandIn({ machine, onDone }: { machine: MachineView; onDone: () => void }) {
   const { client } = useBeluga();
   const [said, setSaid] = useState<string | undefined>();
@@ -364,8 +350,8 @@ function AskStandIn({ machine, onDone }: { machine: MachineView; onDone: () => v
   };
   return (
     <div className={c.add} data-testid="stand-in-ask">
-      <div className={c.headText}>Let {machine.name} be you on the network while your Macs and PCs sleep?</div>
-      <div className={c.kind}>Friends then reach you while they’re closed. A copy of your identity, friends and chats goes to {machine.name} over your end-to-end link. As soon as one of your devices is awake, it is you again by itself.</div>
+      <div className={c.headText}>Let {machine.name} be one of your computers on your friends network?</div>
+      <div className={c.kind}>It’s always on, so friends reach you while your Macs and PCs sleep. A copy of your account’s key goes to {machine.name} over your end-to-end link, and your friends and chats follow it there.</div>
       {said ? <div className={s.note}>{said}</div> : null}
       <div className={c.addRow}>
         <Button variant="quiet" onClick={() => answer(false)}>
@@ -430,10 +416,10 @@ function Computer({ machine, onChange }: { machine: MachineView; onChange: () =>
       setSaid(on ? `Your secrets now follow you to ${machine.name}.` : `Your secrets no longer go to ${machine.name}; the ones there stay.`);
       onChange();
     }, fail);
-  // Be you while your devices sleep (BLG-1440): asked when it was added, changed here.
+  // One of your computers on your friends network too (BLG-1440/1486): asked when it was added, changed here.
   const standIn = (allow: boolean): void =>
     void client.call('machines.standIn', machine.id, allow).then(() => {
-      setSaid(allow ? `${machine.name} is you on the network while your Macs and PCs sleep.` : `${machine.name} is no longer you while your devices sleep; its copy of your identity goes.`);
+      setSaid(allow ? `${machine.name} is on your friends network too, so friends reach you while your Macs and PCs sleep.` : `${machine.name} leaves your friends network; its copy of your account’s key goes.`);
       onChange();
     }, fail);
   const forget = (): void =>

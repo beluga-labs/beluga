@@ -755,7 +755,6 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'apps.message': { refused: MCP_APP },
   'apps.context': { refused: MCP_APP },
   'files.readRange': 'gated',
-  'machines.alwaysOn.status': 'covered',
   'machines.standIn': 'gated',
   'machines.outbox': { refused: OUTBOX },
   'machines.outbox.add': { refused: PHONE_SCREEN },

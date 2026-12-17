@@ -155,10 +155,8 @@ export const MACHINE_API = {
   'machines.settingsSync': { args: z.tuple([]) },
   // Clear the conflicts Settings says (Got It).
   'machines.settingsSync.clear': { args: z.tuple([]) },
-  // Let a computer without the app be you on the network while your Macs and PCs sleep (BLG-1440), or no longer → where you are now.
+  // Let a computer without the app on your friends network as one more of your computers (Be Me While My Devices Sleep, BLG-1440/1486), or no longer → that computer.
   'machines.standIn': { args: z.tuple([deviceId, z.boolean()]) },
-  // Where you are on the network: this install, or the device of yours that is (its id and name), and a handover under way.
-  'machines.alwaysOn.status': { args: z.tuple([]) },
   // Keep running when the app quits (BLG-1329): on for a computer of yours, off for your app Mac unless you say → on, why, your choice.
   'machines.keepRunning': { args: z.tuple([]) },
   // Settings › Your Computers › Keep Running When You Quit: on, off (stops fully when you quit), or as Beluga decides → the same.

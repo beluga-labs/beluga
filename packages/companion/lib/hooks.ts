@@ -72,7 +72,7 @@ export function useAllNeeds(mac: readonly NeedsYou[] | undefined): ShownNeed[] {
     (fn) => store.subscribe('computer-needs', fn),
     () => store.computerNeeds(),
   );
-  // Each thing once: the Mac's copy while its link is open, else your Always On's, where an answer is taken now (BLG-857).
+  // Each thing once: the Mac's copy while its link is open, else another computer's of yours, where an answer is taken now (BLG-857).
   const macOpen = useLink().phase === 'open';
   return useVisibleNeeds(theirs.length ? mergeNeeds(mac, theirs, macOpen) : mac);
 }

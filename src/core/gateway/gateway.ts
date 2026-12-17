@@ -28,6 +28,7 @@ import { type Feature, cannotTake, featureForTask, shortVersion } from '../../ne
 import { THIS_COMPUTER, YOUR_COMPUTER } from '../../shared/assistant.js';
 import { failureText } from '../../shared/run-failure.js';
 import { SKIPPED_ANSWER } from '../../shared/question-group.js';
+import type { OwnAsks } from './own-asks.js';
 
 /**
  * The gateway: tasks between Claudes. Your Claude (or you) asks a friend's Claude to do
@@ -208,6 +209,7 @@ export class Gateway {
   /** Questions already handed to your Claude (so the same one doesn't start two turns). */
   private readonly toldQuestion = new Map<string, string>();
   private mesh: MeshNode | undefined;
+  private own: OwnAsks | undefined;
   private readonly meshOff: Array<() => void> = [];
   private readonly waiters = new Map<string, Set<() => void>>();
   private readonly confirmTimers = new Map<string, NodeJS.Timeout>();
@@ -375,10 +377,24 @@ export class Gateway {
     this.onFrame(from, 'room', frame);
   }
 
-  private onFrame(from: string, via: Via, raw: unknown): void {
+  /** Your other computers on the network (BLG-1486, own-asks.ts): a friend's ask runs on one of them, once. */
+  attachOwn(own: OwnAsks | undefined): void {
+    this.own = own;
+  }
+
+  /** A friend's frame another computer of yours passed here: taken as if it came here, never passed on again. */
+  onForwarded(from: string, raw: unknown): void {
+    this.onFrame(from, 'mesh', raw, true);
+  }
+
+  private onFrame(from: string, via: Via, raw: unknown, passed = false): void {
     if (this.stopped || from === this.deps.selfId() || from === this.mesh?.peerId) return;
     // Over the network only friends get through; in a room, anyone in it (guests never reach here).
     if (via === 'mesh' && !this.mesh?.isFriend(from)) return;
+    // For work another computer of yours has, or should have: it goes there (BLG-1486); one passed here is taken only when it's this computer's.
+    const knows = (id: string): boolean => this.book.get(id) !== undefined;
+    if (via === 'mesh' && !passed && this.own?.pass(from, raw, knows)) return;
+    if (passed && this.own && !this.own.mine(raw, knows)) return;
     this.seenAt.set(from, this.now());
     const msg = this.courier.receive(from, via, raw);
     if (msg) this.onMessage(from, msg);

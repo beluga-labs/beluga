@@ -26,25 +26,24 @@ import { idleWhenWatched } from './push.js';
 import { attachCompanion, detachCompanion } from './registry.js';
 import type { ConvOutput } from './views.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
-import { needSentinel } from '../core/sentinel/registry.js';
-import { DEMO_ALWAYS_ON, demoMachines } from '../machines/demo.js';
+import { needSentinel, sentinelOf } from '../core/sentinel/registry.js';
+import { OwnWork, attachOwnWork } from '../machines/own-work.js';
+import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
+import { hex } from './device-crypto.js';
+import { demoMachines } from '../machines/demo.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
 import type { SetupAsk } from '../machines/setup-model.js';
 import { ComputerUpdater, psHere, updateRunner } from '../machines/versions.js';
 import { AppUpdateBridge } from '../machines/app-update.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
-import { Machines } from '../machines/machines.js';
+import { Machines, PHONES_DUTY } from '../machines/machines.js';
 import { SettingsSync } from '../machines/sync.js';
 import { attachMachines, detachMachines, screenDoorOf } from '../machines/registry.js';
-import { AlwaysOn, attachAlwaysOn, detachAlwaysOn } from '../machines/always-on.js';
-import { FriendsLink, attachFriendsLink, detachFriendsLink } from '../machines/friends.js';
-import { LeaseKeeper, dhtLeaseBoard } from '../machines/lease.js';
-import { gateNetwork } from '../core/network.js';
 import { type SwappableIdentity, swappableIdentity } from '../core/identity.js';
-import { networkSummaryOf, networkSwitchOf } from '../core/network.js';
-import { pinCompanionSeed } from './host.js';
+import { networkEnabled, networkSwitchOf, watchNetwork } from '../core/network.js';
 import { maybeStatsOf } from '../core/stats/counter.js';
+import type { Mesh } from '../net/mesh/mesh.js';
 
 /**
  * Start the phone companion for the daemon (the Mac app's Beluga): the device book in
@@ -156,7 +155,7 @@ export interface CompanionLaunch {
   readonly session: Session;
   readonly store: Store;
   readonly identity: Identity;
-  /** Your identity as it moves to your Always On and back (BLG-796); `identity` reads through it. */
+  /** identity.json as this run reads it, swapped by a sign-in (core/identity.ts); `identity` reads through it. */
   readonly you?: SwappableIdentity;
   readonly demo: boolean;
   readonly log?: (line: string) => void;
@@ -176,6 +175,37 @@ export function dhtFromEnv(env: NodeJS.ProcessEnv = process.env): { dht?: { boot
   if (!raw) return {};
   const bootstrap = raw.split(',').map((a) => /^\s*([\w.-]+):(\d+)\s*$/.exec(a)).filter((m): m is RegExpExecArray => Boolean(m)).map((m) => ({ host: m[1]!, port: Number(m[2]) }));
   return bootstrap.length ? { dht: { bootstrap, host: '127.0.0.1' } } : {};
+}
+
+/** How often this computer says again what it has, to your other computers (only when it changed). */
+const OWN_SAY_MS = 15_000;
+
+/** Your other computers hear what this one has, and one-runner work is decided over it (machines/own-work.ts). → stop. */
+function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): () => void {
+  const own = new OwnWork({
+    port: { self: mesh.deviceAddress, duties: mesh.duties, send: (channel, payload, to) => mesh.sendOwn(channel, payload, to) },
+    here: () => ({
+      dev,
+      projects: store.getState().projects.map((p) => p.name).slice(0, 500),
+      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && (x.trigger.kind === 'schedule' || x.trigger.kind === 'once')).map((x) => x.id).slice(0, 500),
+      linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
+    }),
+    runOn: () => store.getState().prefs.runOn,
+  });
+  const heard = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void own.heard(e.from, e.channel, e.payload);
+  const sibling = (e: { readonly address: string; readonly up: boolean }): void => own.sibling(e.address, e.up);
+  mesh.on('own', heard);
+  mesh.on('sibling', sibling);
+  for (const link of mesh.siblingLinks()) own.sibling(link.address, true);
+  const timer = setInterval(() => own.announce(), OWN_SAY_MS);
+  timer.unref();
+  attachOwnWork(session, own);
+  return () => {
+    clearInterval(timer);
+    mesh.off('own', heard);
+    mesh.off('sibling', sibling);
+    attachOwnWork(session, undefined);
+  };
 }
 
 export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
@@ -221,11 +251,21 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         on: () => opts.store.getState().prefs.sameEnvOnDevices !== false,
         ...(opts.log ? { log: opts.log } : {}),
       });
-  // Make Always On (BLG-796): your identity and friends network move to one of your computers and back.
-  let alwaysOn: AlwaysOn | undefined;
-  let friends: FriendsLink | undefined;
-  let lease: LeaseKeeper | undefined;
   const you = opts.you ?? swappableIdentity(opts.identity);
+  // Your friends network here (BLG-1486): every computer of yours runs it; this one hears it come and go.
+  let mesh: Mesh | undefined;
+  // This computer got or lost its copy of your account's key: the network starts again, with it or without.
+  const restartNetwork = (joined: boolean): void => {
+    const sw = networkSwitchOf(opts.session);
+    if (!sw) return;
+    // Joined as one more computer of yours: your network runs here too.
+    if (joined && !networkEnabled(loadSettings())) saveSettings({ network: true });
+    const on = networkEnabled(loadSettings());
+    void sw
+      .set(false)
+      .then(() => (on ? sw.set(true) : undefined))
+      .catch((err: unknown) => opts.log?.(`network: ${err instanceof Error ? err.message : String(err)}`));
+  };
   const machines = new Machines({
     dir,
     identity: you.identity,
@@ -264,18 +304,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     ...(opts.demo ? { demo: () => demoMachines(opts.store.getState(), Date.now(), oneYouNow()), demoUpdate: (id: string) => demoUpdate(id) } : {}),
     // An app of yours forwarding this computer's dev servers to itself, or sharing its own ports here (BLG-802/804).
     tunnels: (socket) => void serveTunnels(socket, { name: macName, ...(opts.log ? { log: opts.log } : {}) }),
-    alwaysOn: {
-      serve: (socket, cert, hello) => (alwaysOn ? alwaysOn.serve(socket, cert, hello) : socket.close(1013, 'Beluga is starting')),
-      at: () => alwaysOn?.at(),
-      net: () => {
-        const summary = networkSummaryOf(opts.session);
-        return summary?.enabled ? { ...summary, enabled: true as const, friends: [...summary.friends], groups: [...summary.groups], invitations: [...summary.invitations], pendingJoins: [...summary.pendingJoins] } : undefined;
-      },
-      // Between polls the friends link mirrors it live; this only fills in while that link is down.
-      mirror: (net) => {
-        if (!friends?.live) opts.store.dispatch({ type: 'net_summary', summary: net as unknown as NetworkSummary });
-      },
-    },
+    // Be Me While My Devices Sleep: a synced setting, so every device of yours agrees (BLG-1440).
+    setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
+    keyChanged: ({ joined }) => restartNetwork(joined),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -311,11 +342,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   host = new CompanionHost({
     identity: you.identity,
     seedFile,
-    // A phone's certificate is signed by your identity: while your Always On holds it, phones pair there.
-    cannotPair: () => {
-      const at = opts.demo ? undefined : alwaysOn?.view();
-      return at && !at.here ? `${at.name ?? 'Another device of yours'} is you on the network now, so it holds your identity: pair the phone from there.` : undefined;
-    },
+    // A phone's certificate is signed by your account's key: any computer of yours that keeps it pairs one (BLG-1486).
+    signer: () => (opts.demo ? you.identity : machines.set.signer()),
+    cannotPair: () => (opts.demo || machines.set.signer() ? undefined : `${macName()} doesn’t keep a copy of your account’s key, so it can’t sign a phone in: pair the phone from one of your Macs or PCs with the app.`),
     store: opts.store,
     devices,
     call: (clientId, method, args) => dispatchCall(opts.session, clientId, method, args),
@@ -352,88 +381,73 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     lan: !opts.demo,
     ...(opts.log ? { log: opts.log } : {}),
     machines,
-    // Your Always On runs your friends network: it tells your phones what comes in, not this Mac too (BLG-850).
-    tellsFriends: () => !alwaysOn?.at(),
+    // Every computer of yours hears what friends say: one of them tells your phones (BLG-850, BLG-1486).
+    tellsFriends: () => mesh?.duties.holds(PHONES_DUTY) ?? true,
   });
-  alwaysOn = new AlwaysOn({
-    dir,
-    machines,
-    you,
-    network: () => networkSwitchOf(opts.session),
-    settings: { load: loadSettings, save: (patch) => void saveSettings(patch) },
-    pinAddress: (identity) => pinCompanionSeed(seedFile, identity),
-    phones: () => devices.all().map((r) => r.cert.device),
-    onChange: () => {
-      host?.machinesChanged();
-      friends?.check();
-    },
-    // Trust levels arriving with your identity count at once (the gateway reads Ask Me For from disk each time).
-    settingsChanged: () => opts.store.dispatch({ type: 'remembered', people: loadSettings().people }),
-    ...(opts.demo ? { demo: { start: { ...DEMO_ALWAYS_ON }, name: (id) => machines.list().find((m) => m.id === id)?.name } } : {}),
-    ...(opts.log ? { log: opts.log } : {}),
-  });
-  attachAlwaysOn(opts.session, alwaysOn);
-  // Friends through your Always On (BLG-797): its network shown and used from here, over your own link.
-  if (!opts.demo) {
-    friends = new FriendsLink({
-      machines,
-      at: () => alwaysOn?.at(),
-      store: opts.store,
-      intents: opts.session.intents,
-      version: installedVersion(),
-      file: path.join(dir, 'friends-mirror.json'),
-      ...(opts.log ? { log: opts.log } : {}),
-    });
-    attachFriendsLink(opts.session, friends);
-    // Never two of you, never none (BLG-799): the lease on the DHT, renewed by whichever install is you.
-    const ao = alwaysOn;
-    const addressHere = (): string | undefined => {
-      try {
-        return host?.address();
-      } catch {
-        return undefined;
-      }
-    };
-    lease = new LeaseKeeper({
-      host: ao,
-      board: dhtLeaseBoard(() => host!.dhtNode()),
-      // Where it's dialed too (BLG-1335): an install with only your identity finds the holder from the lease.
-      self: () => {
-        const address = addressHere();
-        return { id: machines.runOnDevice().id, name: macName(), ...(address ? { address } : {}) };
-      },
-      heard: (id) => machines.lastHeard(id),
-      reachable: (id) => machines.reach(id),
-      ...(opts.log ? { log: opts.log } : {}),
-    });
-    const keeper = lease;
-    gateNetwork(opts.session, () => keeper.mayRun());
-  }
+  // Your friends network here (BLG-1486): your account's list of computers rides every sync with your other
+  // devices, a forget here reaches the network, and one computer of yours tells your phones what friends say.
+  // Work only one computer of yours does (own-work.ts): a scheduled sentinel kept on several, a friend's ask.
+  let offOwn = (): void => undefined;
+  const offNetwork = opts.demo
+    ? () => undefined
+    : watchNetwork(opts.session, (service) => {
+        offOwn();
+        mesh = service?.mesh;
+        machines.net = mesh;
+        if (!mesh) return;
+        mesh.duties.offer(PHONES_DUTY);
+        offOwn = startOwnWork(opts.session, opts.store, mesh, hex(machines.keys.device.publicKey));
+        machines.syncAll();
+        host?.machinesChanged();
+      });
+  // A computer without the app that you no longer let on your network drops its copy of your key (the synced setting reached it).
+  let standbyWas = JSON.stringify(opts.store.getState().prefs.standbyComputers ?? []);
+  const offStandby = opts.demo
+    ? () => undefined
+    : opts.store.subscribe(() => {
+        const now = JSON.stringify(opts.store.getState().prefs.standbyComputers ?? []);
+        if (now === standbyWas) return;
+        standbyWas = now;
+        machines.dropKeyIfNotAllowed();
+        host?.machinesChanged();
+      });
+  // Where this computer is dialed, for a computer of yours that signs in with only your account file (where.ts).
+  const sayWhere = async (): Promise<void> => {
+    const signer = machines.set.signer();
+    if (opts.demo || !signer || !machines.isApp() || !host) return;
+    let address: string;
+    try {
+      address = host.address();
+    } catch {
+      return;
+    }
+    const relay = host.relayUrl();
+    const node = await host.dhtNode();
+    await writeWhere(node, signer, { holder: machines.runOnDevice().id, name: macName().slice(0, 64) || 'Computer', at: Date.now(), address, relays: relay ? [relay] : [] });
+  };
+  const whereTimer = opts.demo ? undefined : setInterval(() => void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`)), WHERE_EVERY_MS);
+  whereTimer?.unref();
   attachCompanion(opts.session, host);
   attachMachines(opts.session, machines);
   void host
     .start()
     .then(() => {
       machines.start();
-      alwaysOn?.start();
-      friends?.start();
-      lease?.start();
+      void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
   // A phone on this Mac's USB: set up by itself, or what to switch on said in Settings › Phone (BLG-190).
   if (!opts.demo) host.watchCable();
   return async () => {
-    // A peer of yours that runs your network hands it to another peer before it goes (BLG-1337): seconds, not the 10-minute wait.
-    await alwaysOn?.release().catch(() => undefined);
+    clearInterval(whereTimer);
+    offNetwork();
+    offOwn();
+    offStandby();
+    machines.net = undefined;
     outputs.stop();
     forwarder.stop();
     detachCompanion(opts.session);
     detachMachines(opts.session);
-    detachAlwaysOn(opts.session);
-    alwaysOn?.stop();
-    detachFriendsLink(opts.session);
-    friends?.stop();
-    lease?.stop();
     await machines.stop();
     await host?.stop();
     host = undefined;

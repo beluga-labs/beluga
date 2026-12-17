@@ -23,8 +23,8 @@ import type { DeviceSet } from './controllers.js';
  * in the app, and your identity signs this computer in and hands it your device set.
  *
  * An install that runs the app (BLG-1336) says so: it joins as a peer, which your other devices
- * drive and which drives them, and keeps your identity as its standby copy. Your network stays on
- * the app that added it, and this install shows it through that one.
+ * drive and which drives them, and keeps a copy of your identity. With it, it runs your friends
+ * network as one more computer of yours (BLG-1486); the first sync hands each the other's address there.
  */
 
 const WINDOWS_EXES = ['Beluga.exe', 'beluga-mac.exe'] as const;
@@ -89,7 +89,7 @@ export interface ComputerPairingOptions {
   readonly onJoined?: (app: Extract<MachinePair, { t: 'mp_hello' }>) => void;
   /** This install runs the app (hasScreen): it offers to join as a peer. */
   readonly screen?: () => boolean;
-  /** It joined as a peer: your identity to keep as the standby copy, and the app that added it (which runs your network). */
+  /** It joined as a peer: your identity to keep as this computer's copy, and the app that added it. */
   readonly onPeer?: (standby: Identity, adder: DeviceCert) => void;
   readonly ttlMs?: number;
   readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };

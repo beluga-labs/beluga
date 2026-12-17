@@ -98,11 +98,10 @@ The daemon's own big files never hold the thread: the board and the team's copy 
 the tasks a change touched to a journal (`core/journal-file.ts`), and the outboxes and the plans are
 written in the background (`JsonFile` in `net/mesh/files.ts`).
 
-**Delivered, then Seen** (BLG-798). A direct message is Delivered once the install that is them on the network
-(their Mac, or their Always On) acks it with `dm_ack`. `dm_seen { id }` says their messages up to that one were on
+**Delivered, then Seen** (BLG-798). A direct message is Delivered once any of their computers on the network
+acks it with `dm_ack`. `dm_seen { id }` says their messages up to that one were on
 a screen of theirs: a conversation visible in a Beluga window in front, or opened on their phone (`network.read`),
-said by whichever install runs their network, never by an Always On on its own (it has no screens; your Mac's
-attention reaches it through your link). Once per newest message, only while linked, and not at all when Say
+said only from a screen of theirs, never by a computer of theirs on its own. Once per newest message, only while linked, and not at all when Say
 When You've Seen a Message is off (`readReceipts`, a setting that follows you to every device). An older Beluga
 ignores the frame and never sends it, so its messages stay Delivered. Seen is kept as a `{ seen }` line in the DM log.
 
@@ -399,8 +398,8 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
 
 - **Warned first.** The join sheet says how many friends this computer has and what happens to them,
   before anything changes (`machines.pair.status` › `ownFriends`).
-- **Parked, never deleted.** Every path that puts another identity in place (`always-on.ts` install and
-  stand-in, `enrol-self.ts`) first copies the old `identity.json`, its network files and folders, and its
+- **Parked, never deleted.** Every path that puts another identity in place (`enrol-self.ts`, and before
+  BLG-1486 the Always On handover) first copies the old `identity.json`, its network files and folders, and its
   trust levels (`people`) to `~/.beluga/moved/<old peer id>/` (`machines/identity-park.ts`).
 - **Brought in.** When this computer next runs the network as the account, `takeInMoves` adds the old
   identity's friends to the account's, folds each chat in (`dms/<friend>.jsonl`, old id swapped for the
@@ -444,11 +443,10 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
 - A join request reaches the admin whose invitation was used, not every admin.
 - Groups you didn't ask for are only fetched from friends (an admin adding you directly) and
   from the admin whose invite you used; at most 500 groups and 100 people per group.
-- Exactly one of you on the network: the install that holds your identity runs it, this Mac or the
-  computer you made your Always On (below), never both. Your other devices (apps, computers,
-  phones) show your network through their link to it. A second Beluga process with the same
-  `~/.beluga` doesn't start the network, and the lease stands this Mac in only while your Always
-  On is down. How your computers fit together: [docs/machines.md](machines.md).
+- One of you on the network, on every computer of yours: each Mac or PC of yours runs it with your
+  account's key, at an address of its own (below). Friends see one person. A second Beluga process
+  with the same `~/.beluga` doesn't start the network (`network.lock`). How your computers fit
+  together: [docs/machines.md](machines.md).
 
 ## Your computers on the network (BLG-1482)
 
@@ -489,7 +487,48 @@ messages itself, and sends yours itself. There is no main computer and no handov
   the earlier claim keeps it. Message delivery and the network itself never wait on a duty.
 - **Forgetting a computer** adds it to `gone` and signs the list again: your other computers and your
   friends drop its links and send it nothing new. The computer itself, once it hears, leaves the
-  network until it is paired again (`devices.json` notes it, so it never signs itself back in).
+  network until it is paired again (`account-devices.json` notes it, so it never signs itself back in).
+
+### Starting it on each computer
+
+Code: `src/machines/net-start.ts` (with which key and as which computer), `src/core/network.ts`
+(starting it), `src/net/mesh/devices.ts` and `device-book.ts` (your account's list of computers),
+`duties.ts` (work that needs one runner), `src/machines/own-work.ts` and `src/core/gateway/own-asks.ts`
+(sentinels and friends' asks). BLG-1482, BLG-1486.
+
+- Every computer of yours runs the friends network itself. The key is always your account's:
+  `identity.json` on the computer that held it before, this computer's copy of it
+  (`identity-standby.json`) on the others. A computer with only a key of its own (a stand-in left from
+  before, or none kept) stays off: online it would be a new person to friends (BLG-1471).
+- Each one listens at an address of its own, made from its device seed (`device-key.json`, through a
+  key derivation of its own). Your account's key signs a list of your computers' addresses
+  (`account-devices.json`), each entry proven by that computer's own address key too. Friends keep the
+  newest list and link to every computer in it, so a message reaches each one, and each keeps the same
+  friends, chats and reads, synced between them over the network.
+- A new computer's address reaches the rest on the first sync of your device set: every sync between
+  your devices carries the list both ways (`netDevices`, `src/machines/machines.ts`). Forgetting a
+  computer in Your Computers forgets it in the list too; the forgotten computer hears it, leaves the
+  network and says so.
+- A Mac or PC with the app is one of your computers on the network as soon as it has your key. A
+  computer without the app joins it only when you allow it (**Be Me While My Devices Sleep**, the synced
+  `standbyComputers`): an app of yours then gives it a copy of your key over your end-to-end device link
+  (`standby` in the sync), and turning it off drops the copy there.
+- One computer keeps the account's old address open, for friends on a Beluga from before BLG-1482 (the
+  `door` duty). While a computer of yours on an older Beluga still renews the lease of before
+  (`src/machines/lease.ts`, read only now), it listens there itself, so no new computer takes the door
+  until that lease goes stale.
+- Where a computer of yours is dialed (`src/machines/where.ts`): each Mac or PC of yours writes a small
+  DHT record every 5 minutes under a key only your identity derives (`beluga-where-v1`, never the
+  lease's), so a computer signed in with only your account file finds one of yours to sync with.
+- Work that needs one runner uses a duty, with a quiet takeover when its computer goes: a scheduled
+  sentinel kept on more than one computer (`sentinels`), a friend's ask (`asks`: it goes to the computer
+  with the named project, else the one Run New Work On names, else the duty's holder, passed on over the
+  channel between your computers, and each ask runs once), and telling your phones what friends say
+  (`phones`). Never your identity and never delivering a message: every computer does those.
+- From before (BLG-796 to BLG-1440): Always On, its handover, the lease, the replicas and the friends
+  mirror are gone. Once the network runs on a computer with the account's key, the files only they used
+  (`always-on.json`, `standin-settings.json`, `friends-mirror.json`, `always-on-standby/`,
+  `always-on-incoming/`) are cleared; keys never are.
 
 ## Chats: channels, files and agents
 

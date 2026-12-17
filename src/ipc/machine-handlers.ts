@@ -5,7 +5,6 @@ import { placeNewWork } from '../machines/placement.js';
 import { chosenAgent } from '../core/settings.js';
 import { machinesOf, needMachines } from '../machines/registry.js';
 import type { Machines } from '../machines/machines.js';
-import { needAlwaysOn } from '../machines/always-on.js';
 import { keepRunningDeps, keepRunningStatus, setKeepRunning } from '../machines/keep-running.js';
 import { serviceEnv } from '../cli/service.js';
 import { copyViewOf, hardwareMarkHere, keepHere } from '../machines/copy-check.js';
@@ -168,8 +167,7 @@ export const MACHINE_HANDLERS = {
   'machines.secrets': (s, id, on) => needMachines(s).keepSecrets(id, on),
   'machines.settingsSync': (s) => needMachines(s).settingsSync(),
   'machines.settingsSync.clear': (s) => needMachines(s).clearSettingsConflicts(),
-  'machines.standIn': (s, id, allow) => needAlwaysOn(s).allowStandIn(id, allow),
-  'machines.alwaysOn.status': (s) => needAlwaysOn(s).view(),
+  'machines.standIn': (s, id, allow) => needMachines(s).allowStandIn(id, allow),
   'machines.outbox': (s, id, channel) => needMachines(s).outbox.list(id, channel),
   'machines.outbox.add': (s, id, call) => leaveForMachine(needMachines(s), id, call.method, call.args),
   'machines.outbox.cancel': (s, id) => needMachines(s).outbox.cancel(id),
