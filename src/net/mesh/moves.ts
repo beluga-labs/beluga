@@ -63,13 +63,7 @@ export function checkMove(raw: unknown): string | undefined {
  */
 export function mergeDmLog(src: string, dst: string, swap: Readonly<Record<string, string>>): number {
   if (!existsSync(src)) return 0;
-  const renamed = readLines(src).map((line) => {
-    if (!line || typeof line !== 'object') return line;
-    const l = line as Record<string, unknown>;
-    const from = typeof l.from === 'string' ? (swap[l.from] ?? l.from) : l.from;
-    const to = typeof l.to === 'string' ? (swap[l.to] ?? l.to) : l.to;
-    return 'from' in l || 'to' in l ? { ...l, from, to } : l;
-  });
+  const renamed = readLines(src).map((line) => swapIds(line, swap));
   const theirs = readLines(dst);
   const known = new Set(theirs.map((l) => JSON.stringify(l)));
   writeLines(dst, [...renamed.filter((l) => !known.has(JSON.stringify(l))), ...theirs]);
@@ -77,7 +71,16 @@ export function mergeDmLog(src: string, dst: string, swap: Readonly<Record<strin
   return renamed.length;
 }
 
-export const dmLogOf = (dir: string, peerId: string): string => path.join(dir, 'dms', `${safeName(peerId)}.jsonl`);
+/** One direct-message line with each id in `swap` replaced in its `from` and `to`: a new object, or the same line when nothing changes. */
+export function swapIds(line: unknown, swap: Readonly<Record<string, string>>): unknown {
+  if (!line || typeof line !== 'object') return line;
+  const l = line as Record<string, unknown>;
+  const from = typeof l.from === 'string' ? (swap[l.from] ?? l.from) : l.from;
+  const to = typeof l.to === 'string' ? (swap[l.to] ?? l.to) : l.to;
+  return from === l.from && to === l.to ? l : { ...l, from, to };
+}
+
+export const dmLogOf =(dir: string, peerId: string): string => path.join(dir, 'dms', `${safeName(peerId)}.jsonl`);
 
 /** What a Mac does with a move notice: `full` (the old id is a friend: one friend on the new id), `fold` (the old id isn't a friend any more: fold only what's still kept under it), or `ack` (nothing left to do). */
 export type MovePlan = { readonly act: 'full' | 'fold' | 'ack'; readonly notice: MoveNotice } | { readonly act: 'refuse'; readonly why: string };

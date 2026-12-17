@@ -20,6 +20,7 @@ import { readIdentityFile } from './identity-load.js';
 
 export const MOVED_DIR = 'moved';
 const STATE_FILE = 'move.json';
+export const PEOPLE_FILE = 'people.json';
 
 const MoveState = z.object({
   v: z.literal(1),
@@ -31,10 +32,11 @@ const MoveState = z.object({
 });
 type MoveState = z.infer<typeof MoveState>;
 
-const PEOPLE_FILE = 'people.json';
-
 const movedRoot = (dir: string): string => path.join(dir, MOVED_DIR);
-const parkedAt = (dir: string, peerId: string): string => path.join(movedRoot(dir), peerId.replace(/[^\w-]/g, '_'));
+export const parkedAt = (dir: string, peerId: string): string => path.join(movedRoot(dir), peerId.replace(/[^\w-]/g, '_'));
+
+/** An identity parked whole already (its identity file is written last). */
+export const isParkedMove = (dir: string, peerId: string): boolean => existsSync(path.join(parkedAt(dir, peerId), IDENTITY_FILE));
 
 /**
  * Keep this install's identity and its network files before `next` takes its place. Copies only:
@@ -44,17 +46,22 @@ const parkedAt = (dir: string, peerId: string): string => path.join(movedRoot(di
 export function parkIdentity(dir: string, next: string): Identity | undefined {
   const current = readIdentityFile(path.join(dir, IDENTITY_FILE));
   if (!current || current.peerId === next) return undefined;
+  if (isParkedMove(dir, current.peerId)) return current;
   const to = parkedAt(dir, current.peerId);
-  if (existsSync(path.join(to, IDENTITY_FILE))) return current;
-  mkdirSync(to, { recursive: true, mode: 0o700 });
-  for (const f of NETWORK_FILES) if (existsSync(path.join(dir, f))) cpSync(path.join(dir, f), path.join(to, f));
-  for (const d of NETWORK_DIRS) if (existsSync(path.join(dir, d))) cpSync(path.join(dir, d), path.join(to, d), { recursive: true });
+  copyNetwork(dir, to);
   // Your trust levels as the old identity had them (settings.json's `people`).
   const people = (readJson(path.join(dir, 'settings.json')) as { people?: unknown } | undefined)?.people;
   if (people && typeof people === 'object') writeJson(path.join(to, PEOPLE_FILE), people);
   // Last: an identity file there means the copy is whole.
   saveIdentity(path.join(to, IDENTITY_FILE), current);
   return current;
+}
+
+/** Copy the friends network's files and folders of `from` (a ~/.beluga, or a kept account's) into `to`. */
+export function copyNetwork(from: string, to: string): void {
+  mkdirSync(to, { recursive: true, mode: 0o700 });
+  for (const f of NETWORK_FILES) if (existsSync(path.join(from, f))) cpSync(path.join(from, f), path.join(to, f));
+  for (const d of NETWORK_DIRS) if (existsSync(path.join(from, d))) cpSync(path.join(from, d), path.join(to, d), { recursive: true });
 }
 
 /** What the network says for one parked identity: who to tell, signed with the old key. */

@@ -22,6 +22,8 @@ import { readAlwaysOn } from './always-on-state.js';
 
 export const IDENTITY_FILE = 'identity.json';
 export const STANDBY_IDENTITY = 'identity-standby.json';
+/** The identity this install had before it joined your account (enrol-self.ts). */
+export const BEFORE_ENROL_IDENTITY = 'identity-before-enrol.json';
 
 /** Whose set this install is in (device-set.json), when it says. */
 const ownerOf = (dir: string): string | undefined => {

@@ -582,6 +582,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.friends.accept` | ✓ Add a Friend sheet › Have a code or link? (pasted from the clipboard; `beluga://add…` links open it) |
 | `network.friends.cancelInvite` | ✓ Add a Friend sheet › Cancel Invitation; replacing a group link |
 | `network.friends.remove` | ✓ right-click a friend › Remove… (alert); the conversation’s ⋯ |
+| `network.friends.olderChats` | ✓ the conversation’s ⋯ › Merge an Older Chat… (the list in its sheet) |
+| `network.friends.mergeChat` | ✓ the conversation’s ⋯ › Merge an Older Chat… › Merge (one confirm sheet) |
 | `network.dm.send` | ✓ the conversation’s message box; Send Again on an undelivered one |
 | `network.dm.history` | ✓ Show Earlier Messages |
 | `network.groups.list` | ✓ sidebar Groups (unread, join requests) |
