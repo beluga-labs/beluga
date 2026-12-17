@@ -25,6 +25,7 @@ import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
 import { openFolderInFinder } from './files.js';
 import { filesWsOf, showPanelTab } from './panel.js';
+import { leaveStarts } from '../machines/starts.js';
 
 export interface Actions {
   /** Do what a clicked row, button or card means (the shared actions, some done this window's way). */
@@ -156,6 +157,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
       if (action.type === 'ws' && (action.action === 'merge' || action.action === 'merge_claude') && mergeNeedsWarning(client.store.getState(), action.id)) return runPlanAction(client.store.getState(), action.id, 'merge_anyway', actions.run, action.action);
       // Starting Claude or changing git says what it will do first, however it was asked for.
       if (action.type === 'ws' && asksBeforeWork(action.action)) return askBeforeWork(action.id, action.action);
+      // New work always opens a fresh page: a start still on its way keeps going in its own row.
+      if (action.type === 'new_worktree' || action.type === 'new_chat') leaveStarts();
       runUiActionWith(uiCtx, action);
     },
     pick: (menu, index, confirmed = false) => {
