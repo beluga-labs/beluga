@@ -10,7 +10,7 @@ import { sessionMethods } from './adapters/session-methods.js';
 import { withDiscovery } from './adapters/tools/discover.js';
 import { fileTools } from './adapters/tools/files.js';
 import { peopleTools } from './adapters/tools/people.js';
-import { ALL_METHOD_ROWS, methodTools } from './adapters/tools/method-rows.js';
+import { ALL_METHOD_ROWS, methodTools, rowsHere } from './adapters/tools/method-rows.js';
 import { sessionReads } from './adapters/session-reads.js';
 import { controlTools } from './adapters/tools/control.js';
 import { readTools } from './adapters/tools/read.js';
@@ -38,7 +38,7 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
   const chats = sessionControl(deps.session, { runCap: (id) => LIMITS[service.grants.list().find((g) => g.id === id)?.route ?? 'remote'].runs });
   const methods = sessionMethods(deps.session);
   const chatControl = controlTools(reads, chats);
-  const others = [...stateTools(sessionState(deps.session), chats), ...workspaceTools(reads, sessionWorkspace(deps.session), chats), ...peerTools(sessionPeers(deps.session)), ...methodTools(ALL_METHOD_ROWS, reads, methods, chats.startedBy), ...fileTools(reads, sessionFiles(deps.session), methods), ...peopleTools(methods)];
+  const others = [...stateTools(sessionState(deps.session), chats), ...workspaceTools(reads, sessionWorkspace(deps.session), chats), ...peerTools(sessionPeers(deps.session)), ...methodTools(rowsHere(ALL_METHOD_ROWS), reads, methods, chats.startedBy), ...fileTools(reads, sessionFiles(deps.session), methods), ...peopleTools(methods)];
   const service = new ExternalService({
     ...(deps.log ? { log: deps.log } : {}),
     tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others),

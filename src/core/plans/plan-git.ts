@@ -46,6 +46,8 @@ export interface PlanGit {
   notIn?(projectId: string, into: string, branches: readonly string[]): Promise<string[]>;
   /** Of `branches`, those with no branch of that name here (deleted outside Beluga): nothing of them to merge. */
   gone?(projectId: string, branches: readonly string[]): Promise<string[]>;
+  /** The commit a branch is at (a milestone's check names it). Undefined: no such branch, or not git. */
+  headOf?(projectId: string, branch: string): Promise<string | undefined>;
   /**
    * Where origin isn't GitHub (cnb.cool, GitLab, Gitee, a company server): the plan's branch pushed to
    * it, with where to open its merge request. Undefined: nothing to push to (no origin, or GitHub,
@@ -75,6 +77,7 @@ export function planGitOf(controller: WorkspaceController): PlanGit {
       for (const b of branches) if (!(await tryGit(at, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]))) out.push(b);
       return out;
     },
+    headOf: async (projectId, branch) => (await tryGit(root(projectId), ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]))?.trim() || undefined,
     publish: async (projectId, branch) => {
       const at = root(projectId);
       const origin = await otherOrigin(at);
