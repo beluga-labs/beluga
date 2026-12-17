@@ -50,6 +50,10 @@ describe('commandKey', () => {
     expect(commandKey('npm run -s typecheck; npm test', dir)).toBe(commandKey('npx tsc --noEmit; npx vitest run', dir));
     // A chained script, or a cd to another package, keeps its npm name.
     expect(commandKey('npm run build', dir)).toBe('npm run build');
+    // npm runs a pre script too, and --prefix runs another package's script.
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', pretest: 'npm run build', typecheck: 'tsc --noEmit' } }));
+    expect(commandKey('npm test', dir)).toBe('npm test');
+    expect(commandKey('npm run typecheck --prefix packages/mac', dir)).toBe('npm run typecheck --prefix packages/mac');
     expect(commandKey('cd packages/mac && npm test', dir)).toBe('npm test');
   });
 });
