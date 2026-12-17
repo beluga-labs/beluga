@@ -67,6 +67,8 @@ const MAX_SYNC_BYTES = 1024 * 1024;
 const MAX_LINK_BYTES = 8 * 1024 * 1024;
 /** How often the app asks each computer what it has free (BLG-778), and how long one unheard from still counts as online. */
 const POLL_MS = 30_000;
+/** A computer without the app you let on your network is given your account's key again this often (it keeps one copy). */
+const KEY_AGAIN_MS = 10 * 60_000;
 /** Adding a device found nearby, and its pairing can't be reached (it is not the CLI's code, so no `beluga pair` here). */
 const NEARBY_NOT_ANSWERING = 'That device isn’t answering. Check I Already Use Beluga is still open on it, then try again.';
 const ONLINE_GRACE = 2.5;
@@ -261,8 +263,8 @@ export class Machines {
   private retry?: NodeJS.Timeout;
   private poller?: NodeJS.Timeout;
   private readonly live = new Map<string, Live>();
-  /** Computers without the app given your account's key in this run (BLG-1486): once each, unless they say they lost it. */
-  private readonly keyGiven = new Set<string>();
+  /** When each computer without the app you let on your network was last given your account's key (BLG-1486): again every few minutes. */
+  private readonly keyGiven = new Map<string, number>();
   /** Your friends network here while it runs (companion/launch.ts sets it). */
   net?: MachinesNet;
   private stopped = false;
@@ -525,10 +527,11 @@ export class Machines {
       if (!this.admit(cert.link)) return socket.close(4010, 'This device was forgotten');
       this.learn(cert, frame.reach);
       this.learnOthers(cert, frame.others);
-      this.takeStandby(cert, frame.standby);
       this.takeNetDevices(cert, frame.netDevices);
       this.takeMe(cert, frame.me);
       this.takeSettings(cert, frame);
+      // After the settings: the same sync may be what lets this computer on your network.
+      this.takeStandby(cert, frame.standby);
       await this.takeEnv(cert, frame);
       if (!socket.isOpen) return;
       // An app of yours asking what this computer has free hears it too (BLG-778).
@@ -1146,7 +1149,7 @@ export class Machines {
     const sent = Date.now();
     const answer = await exchange(socket, JSON.stringify(ask));
     if (!answer) return false;
-    if (key) this.keyGiven.add(deviceId(r.cert));
+    if (key) this.keyGiven.set(deviceId(r.cert), Date.now());
     if (info) this.live.set(deviceId(r.cert), { at: Date.now(), ok: true, rttMs: Date.now() - sent, ...(answer.info ? { info: answer.info } : {}) });
     this.keepLook(deviceId(r.cert), answer.info);
     this.takeMe(r.cert, answer.me);
@@ -1226,10 +1229,10 @@ export class Machines {
     this.keepStandby(standby, adder);
   }
 
-  /** Your account's key for `cert`'s computer, when it is one without the app you let on your network and hasn't had it from here this run. */
+  /** Your account's key for `cert`'s computer, when it is one without the app you let on your network and hasn't had it from here lately. */
   private keyFor(cert: DeviceCert): string | undefined {
     const id = deviceId(cert);
-    if (kindOf(cert) !== 'computer' || !this.set.holds(cert) || !this.standsIn(id) || this.keyGiven.has(id)) return undefined;
+    if (kindOf(cert) !== 'computer' || !this.set.holds(cert) || !this.standsIn(id) || Date.now() - (this.keyGiven.get(id) ?? Number.NEGATIVE_INFINITY) < KEY_AGAIN_MS) return undefined;
     const signer = this.set.signer();
     return signer ? identityPem(signer) : undefined;
   }
