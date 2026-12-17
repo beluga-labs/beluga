@@ -13,7 +13,9 @@ beluga mcp on
 beluga mcp url
 ```
 
-This gives the local URL, `http://127.0.0.1:7778/mcp`. Only programs on this computer reach it.
+This gives the local URL, `http://127.0.0.1:7778/mcp`. Only programs on this computer reach it. `BELUGA_EXTERNAL_PORT` in Beluga's environment moves it to another port: then use the URL that `beluga mcp url` prints.
+
+When Beluga is not running, `beluga mcp on` and `off` (with or without a route) save the choice for the next start. The other commands need Beluga running: open the app, or run `beluga up`.
 
 For an agent on another computer, open an HTTPS route. Plain http off this computer is refused.
 
@@ -46,7 +48,7 @@ For an agent outside this computer, add `--remote`:
 beluga mcp pair --remote --level trusted --project my-project
 ```
 
-The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
+You can also make a code in **Settings › External agents › Make a Code**. The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
 
 A remote agent gets `full` only by your explicit choice for that one code:
 
@@ -129,6 +131,8 @@ A client that only speaks stdio runs the bridge. It takes the token from its env
 claude mcp add beluga -e BELUGA_MCP_TOKEN=<token> -- beluga mcp stdio
 ```
 
+The bridge uses the local URL. Set `BELUGA_MCP_URL` to the URL that `beluga mcp url` prints when Beluga's port is not 7778. A script may write its requests and close stdin: the bridge answers them before it stops. A refused call says why and what to do: a wrong or revoked token, a pause, or Beluga not running.
+
 A script calls the URL with the token in its environment:
 
 ```sh
@@ -166,7 +170,14 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 
-**`start_task`** replies without the wrapper too, when the task's worktree is made and its first message has gone in:
+**`start_task`** starts a task from a board by its `key`, like `BOB-12`. `task_list` with `project` lists a project's tasks. To make a new one, call `task_create` with `project`, `title` and `goal`: its reply names the key. Reach both through `beluga_call`. A first task looks like this:
+
+```json
+{ "tool": "task_create", "arguments": { "project": "my-project", "title": "Say hello", "goal": "Reply with the word hello." } }
+{ "tool": "start_task", "arguments": { "key": "BOB-12" } }
+```
+
+`start_task` replies without the wrapper too, when the task's worktree is made and its first message has gone in:
 
 ```json
 { "chatId": "<chat id>", "runId": "<run id>", "delivery": "started" }
@@ -214,10 +225,20 @@ With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` 
 beluga mcp agents
 ```
 
-**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
+**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
 
 - **Stop** ends what the agent has going. Its grant stays.
-- **Pause all agents** refuses every agent and keeps their grants.
+- **Pause all agents** refuses every agent, stops what they had going (as **Stop all**), and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
+
+The command line does the same:
+
+```sh
+beluga mcp stop <id>      # or --all
+beluga mcp pause          # beluga mcp unpause lets them in again
+beluga mcp activity --agent <id> --kind refused --limit 50
+```
+
+`activity` shows the newest 20 records unless you give `--limit` (1 to 500). `--kind` is `allowed`, `asked` or `refused`. `beluga mcp --help` lists every command and flag.
 
 ## Limits
 
@@ -296,7 +317,7 @@ Full Autopilot (`plans.setFullAuto`, `session.setAutopilot`) stays refused: it a
 
 ## When a call waits for you
 
-A call that needs your card waits at most 50 seconds. A client gives up sooner than a card ends (claude.ai after about 2 minutes, a card after 5), so Beluga then answers `waiting_for_owner`: nothing ran, and the client can tell its user. Your card stays open. When the client calls again with the same arguments, it gets your answer. One answer runs one call, and an answer that no call comes back for is dropped after 10 minutes. A tool never runs for a client that has left.
+A call that needs your card waits at most 50 seconds. A client gives up sooner than a card ends (claude.ai after about 2 minutes, a card after 5), so Beluga then answers `waiting_for_owner`: nothing ran, and the client can tell its user. Your card stays open. When the client calls again with the same arguments, it gets your answer. One answer runs one call, and an answer that no call comes back for is dropped after 10 minutes. A tool never runs for a client that has left. An agent has at most 3 cards waiting at once: a call past that shows no card and gets `rate_limited`, so it waits for your answers and calls again.
 
 ## Remove an agent
 

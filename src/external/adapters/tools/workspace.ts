@@ -39,7 +39,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   const projectOf = (name: unknown) => reads.projects().find((p) => p.id === name || p.name === name);
   const projectTarget = (name: unknown, grant: Grant): Resolved => {
     const project = projectOf(name);
-    return project ? { target: `project:${project.id}`, inScope: has(grant, project.id) } : { denial: 'not_found', message: 'No such project.' };
+    return project ? { target: `project:${project.id}`, inScope: has(grant, project.id) } : { denial: 'not_found', message: 'No such project. beluga_project_list lists the ones this agent reaches.' };
   };
   const worktreeTarget = (ref: unknown, grant: Grant, wants: 'open' | 'archived', merging = false): Resolved => {
     const found = port.worktree(String(ref));
@@ -171,6 +171,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
       resolve: (args, grant) => projectTarget(args.project, grant),
       run: async (args, grant) => {
         const by = agent(grant);
+        // Before the plan is made: an agent that cannot run here leaves no plan behind.
+        for (const pick of [args.agent, args.planner, args.checker] as Array<{ runtime?: string } | undefined>) if (pick?.runtime) await control.checkReady?.(pick.runtime);
         // createForAgent takes only the sheet's picks from these.
         const made = await port.startPlan(projectOf(args.project)!.id, args.goal as string, by, args as AgentPlanOptions);
         if (!args.plan) return { plan: made.id };
@@ -219,7 +221,11 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         const force = args.force === true;
         // Again, now: a card can wait for minutes, and the agent may have gone on since the caller looked.
         if (!force && busyAt(reads, args.worktree)) return { merged: false, ...BUSY };
-        const result = await port.merge(String(args.worktree), force || args.handleConflicts === true, force);
+        const result = await port.merge(String(args.worktree), force || args.handleConflicts === true, force).catch((err: unknown) => {
+          // The app's words say what is wrong; an agent also needs the tool that fixes it (B2-131).
+          const why = err instanceof Error ? err.message : String(err);
+          throw /uncommitted changes/.test(why) ? new ToolRefusal('invalid_request', `${why} worktree_commit commits them, or merge_worktree with force: true commits them and merges.`) : err;
+        });
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
       },
