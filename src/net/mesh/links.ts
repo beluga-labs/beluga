@@ -102,6 +102,8 @@ interface DialState {
   timer?: NodeJS.Timeout;
   /** When to try upgrading a relayed link to a direct one next. */
   upgradeAt?: number;
+  /** Dialed (or held back once) since it was first wanted. */
+  tried?: boolean;
 }
 
 export class LinkManager {
@@ -110,6 +112,8 @@ export class LinkManager {
   private readonly dials = new Map<string, DialState>();
   /** Links that lost to another one to the same endpoint, each until it closes (see RETIRE_MS). */
   private readonly retiring = new Map<MeshLink, NodeJS.Timeout>();
+  /** Door links let go (`letGo`): heard out until they close, never kept again. */
+  private readonly leaving = new Set<MeshLink>();
   private readonly tunnels: Tunnels;
   private server: Server | undefined;
   private doorServer: Server | undefined;
@@ -217,13 +221,22 @@ export class LinkManager {
     for (const link of [...this.links.values()]) {
       if (!this.opts.contacts.allows(link.peerId) || this.opts.contacts.byAddress(link.address, link.door) !== link.peerId) link.close(CLOSE.notAllowed, 'not known');
       // A door link someone no longer needs (they know this person's computers now): it goes once another link to them is up.
-      else if (link.door && !want.has(link.key) && Date.now() - link.openedAt > this.opts.timing.syncMs * 2 && this.all(link.peerId).some((l) => !l.door)) link.close(CLOSE.duplicate, 'not needed');
+      else if (link.door && !want.has(link.key) && Date.now() - link.openedAt > this.opts.timing.syncMs * 2 && this.all(link.peerId).some((l) => !l.door)) this.letGo(link);
     }
     for (const link of this.retiring.keys()) if (!this.opts.contacts.allows(link.peerId)) link.close(CLOSE.notAllowed, 'not known');
     for (const [key, st] of [...this.dials]) if (!want.has(key)) this.dropDial(st);
     for (const [key, st] of want) {
       const link = this.byKey(key);
-      if (!link && !st.dialing && !st.timer) void this.dial(st);
+      if (!link && !st.dialing && !st.timer && !st.tried && this.mine(st.endpoint.door) > st.endpoint.address) {
+        // Both sides often learn of each other at once (a device list, BLG-1482): the higher address
+        // waits a moment, so the lower one's dial lands first and there's one link, not two to settle.
+        st.tried = true;
+        st.timer = setTimeout(() => {
+          st.timer = undefined;
+          if (!this.byKey(key) && !st.dialing && this.wantedStill(st)) void this.dial(st);
+        }, this.opts.timing.backoffMinMs * (1 + Math.random()));
+        st.timer.unref();
+      } else if (!link && !st.dialing && !st.timer) void this.dial(st);
       // Relayed: now and then, see whether a direct route works now (a direct link replaces it).
       else if (link?.via === 'relay' && !st.dialing && !this.opts.blocked?.(st.peerId) && Date.now() >= (st.upgradeAt ?? 0)) {
         st.upgradeAt = Date.now() + this.opts.timing.backoffMaxMs;
@@ -248,6 +261,8 @@ export class LinkManager {
     for (const st of this.dials.values()) clearTimeout(st.timer);
     this.tunnels.close();
     for (const link of this.links.values()) link.close(CLOSE.quiet, 'bye');
+    for (const link of this.leaving) link.close(CLOSE.quiet, 'bye');
+    this.leaving.clear();
     for (const [link, timer] of this.retiring) {
       clearTimeout(timer);
       link.close(CLOSE.quiet, 'bye');
@@ -305,6 +320,7 @@ export class LinkManager {
 
   private async dial(st: DialState): Promise<void> {
     st.dialing = true;
+    st.tried = true;
     let ok = false;
     try {
       const direct = !this.opts.blocked?.(st.peerId) && (await this.dialDirect(st));
@@ -400,7 +416,7 @@ export class LinkManager {
     const wants = this.opts.wantsFiles;
     const link = new MeshLink(peerId, socket, outgoing, via, this.opts.timing.pingMs, wants ? () => wants(peerId) : undefined, at.address, at.door);
     link.on('message', (msg) => {
-      if (this.links.get(key) !== link) {
+      if (this.links.get(key) !== link && !this.leaving.has(link)) {
         if (!this.retiring.has(link)) return;
         // They send on the one this side is letting go: they kept it (each side picks by its own
         // clock, and on a slow route the two can differ). One side gives way, so both agree.
@@ -449,6 +465,21 @@ export class LinkManager {
     this.opts.onLink(link);
   }
 
+  /**
+   * A door link nobody needs any more: nothing more goes out on it, what the other side sent before it
+   * saw that is still heard, and it closes after RETIRE_MS (as a duplicate does, BLG-728).
+   */
+  private letGo(link: MeshLink): void {
+    if (this.links.get(link.key) !== link) return;
+    this.links.delete(link.key);
+    this.leaving.add(link);
+    const timer = setTimeout(() => {
+      this.leaving.delete(link);
+      link.close(CLOSE.duplicate, 'not needed');
+    }, RETIRE_MS);
+    timer.unref();
+  }
+
   /** Nothing more goes out on it; what comes in is still heard until it closes. */
   private retire(link: MeshLink): void {
     const timer = setTimeout(() => {
@@ -462,6 +493,11 @@ export class LinkManager {
   private lost(key: string, link: MeshLink): void {
     clearTimeout(this.retiring.get(link));
     this.retiring.delete(link);
+    if (this.leaving.delete(link)) {
+      this.tunnels.dropLink(link);
+      this.opts.onUnlink(link.peerId, link, !this.get(link.peerId));
+      return;
+    }
     if (this.links.get(key) !== link) return;
     // The other side kept the one this side was retiring (each side decides by its own clock): go on with that.
     const spare = this.closed ? undefined : [...this.retiring.keys()].find((l) => l.key === key && l.isOpen);

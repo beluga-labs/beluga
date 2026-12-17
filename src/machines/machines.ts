@@ -1364,7 +1364,9 @@ export class Machines {
     if (!them) return socket.close(4010, 'That device isn’t one of yours');
     this.learn(them, frame.reach);
     this.book.update(deviceId(them), { lastSeen: Date.now() });
-    socket.send(JSON.stringify({ ...this.set.syncFrame(), ...this.reachFrame() } satisfies MachineSync));
+    // A copy that just became one of your computers: each network learns the other's address now (BLG-1486).
+    this.takeNetDevices(them, frame.netDevices);
+    socket.send(JSON.stringify({ ...this.set.syncFrame(), ...this.reachFrame(), ...this.netDevicesFor(them) } satisfies MachineSync));
     socket.close(1000);
   }
 

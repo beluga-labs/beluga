@@ -1269,7 +1269,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
    */
   private replyLink(peerId: string, kind: ReplyKind): MeshLink | undefined {
     const heard = this.lastHeard.get(`${kind}:${peerId}`);
-    return heard?.isOpen ? heard : this.links.get(peerId);
+    // A door link is only kept until a link on a computer's own address is up (links.ts): answers don't go on one that's leaving.
+    const leaving = heard?.door === true && this.links.all(peerId).some((l) => !l.door);
+    return heard?.isOpen && !leaving ? heard : this.links.get(peerId);
   }
 
   private heardOn(link: MeshLink, kind: ReplyKind): void {

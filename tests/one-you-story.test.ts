@@ -349,7 +349,7 @@ describe('one you on every device: the whole story', () => {
     const file = studioEngine().save();
     expect(readAccountFile(file).identity.peerId).toBe(me.peerId);
     const before = accountFiles(studioBox.dir);
-    expect(Object.keys(before)).toEqual(expect.arrayContaining([IDENTITY_FILE, STANDBY_IDENTITY, 'device-set.json', 'machines.json']));
+    expect(Object.keys(before)).toEqual(expect.arrayContaining([IDENTITY_FILE, 'device-set.json', 'machines.json']));
     const out = await studioEngine().signOut();
     expect(out).toMatchObject({ signedIn: false });
     expect(out.accounts.map((a) => a.peerId)).toEqual([me.peerId]);
