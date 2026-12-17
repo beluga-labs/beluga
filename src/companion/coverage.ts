@@ -209,6 +209,7 @@ export const PHONE: Record<Method, Side> = {
   'workbench.run': 'mac',
   'workbench.stopRun': 'mac',
   'workbench.runSetup': 'mac',
+  'workbench.setupLog': 'mac',
   'workbench.setScript': 'mac',
   'workbench.shareScripts': 'mac',
   'projects.setNaming': 'mac',

@@ -194,6 +194,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workbench.run': 'covered',
   'workbench.stopRun': 'covered',
   'workbench.runSetup': 'covered',
+  'workbench.setupLog': 'covered',
   'workbench.setScript': 'covered',
   'workbench.shareScripts': 'gated',
   'workbench.setModel': 'covered',

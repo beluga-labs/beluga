@@ -219,6 +219,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workbench.run': 'drive',
   'workbench.stopRun': 'drive',
   'workbench.runSetup': 'drive',
+  'workbench.setupLog': 'drive',
   'workbench.setScript': 'drive',
   'workbench.shareScripts': 'drive',
   'workbench.setModel': 'drive',

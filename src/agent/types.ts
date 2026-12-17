@@ -445,6 +445,8 @@ export interface TaskTools {
 export interface SetupTools {
   readonly brief: string;
   set(command: string, why: string): string;
+  /** How this worktree's setup is going, in words; `wait`: until it ends (or a few minutes pass). */
+  status?(wait: boolean): Promise<string>;
 }
 
 /**

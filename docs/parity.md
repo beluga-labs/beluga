@@ -467,6 +467,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.run` | ✓ |
 | `workbench.stopRun` | ✓ |
 | `workbench.runSetup` | ✓ |
+| `workbench.setupLog` | ✓ the worktree's Setup row in the Inspector expands to its whole log (BLG-1457) |
 | `workbench.setScript` | ✓ |
 | `workbench.shareScripts` | ✓ |
 | `workbench.setModel` | ✓ (the composer's agent picker: a model of the same runtime, for this conversation or new ones; the phone's picker since 1.32) |
