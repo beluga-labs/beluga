@@ -1,5 +1,5 @@
 import { branchRows, shortBranch } from '@beluga/shared/branch-label.js';
-import { PLASTIC_OWN_BRANCH } from '@beluga/shared/copy-choice.js';
+import { PLASTIC_OWN_BRANCH, PLASTIC_PENDING } from '@beluga/shared/copy-choice.js';
 import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import type { Effort } from '@beluga/shared/settings-schema.js';
@@ -25,16 +25,33 @@ export interface WorktreeChoice {
   /** Its own model and effort, picked in its box ('auto': its agent decides); unset: Settings'. Never changes Settings. */
   readonly model?: string;
   readonly effort?: Effort | 'auto';
-  /** Straight to main (BLG-973): its work lands on its base in the main folder as its agent finishes. Unset: your last pick in this project. */
-  readonly land?: boolean;
+  /**
+   * Straight to main (BLG-973): its work lands on its base in the main folder as its agent finishes. Unset: your last pick in this project.
+   * 'pending': a Plastic project's pending changes mode (docs/plastic.md); unset there: the project's setting first.
+   */
+  readonly land?: ThenPick;
   /** An instant or a full copy, picked for this one (BLG-1051). Unset: as the project's setting says. */
   readonly copy?: CopyKind;
   /** A task on the board (its key), picked in the Name field: the worktree starts on it, named after it. */
   readonly task?: string;
 }
 
-/** Whether this new worktree goes straight to main: picked in its box, else your last pick in the project. */
-export const landsOnBase = (choice: WorktreeChoice, projectId: string): boolean => choice.land ?? landChoice(projectId);
+export type ThenPick = boolean | 'pending';
+type ThenProject = { readonly id: string; readonly plastic?: { readonly native?: true; readonly pendingChanges?: true } } | undefined;
+
+/** Where a new worktree's work goes: picked in its box, else the Plastic project's setting (pending changes), else your last pick in the project. */
+export function thenOf(land: ThenPick | undefined, project: ThenProject): Then {
+  const native = Boolean(project?.plastic?.native);
+  if (land === 'pending') return native ? 'pending' : 'branch';
+  if (land === undefined && native && project?.plastic?.pendingChanges) return 'pending';
+  return (land ?? (project ? landChoice(project.id) : false)) ? 'land' : 'branch';
+}
+
+/** What a new worktree is started with for its Then. A Plastic project's always says whether it keeps pending changes, so a pick here wins over the project's setting. */
+export function thenOpts(land: ThenPick | undefined, project: ThenProject): { land?: true; pending?: boolean } {
+  const then = thenOf(land, project);
+  return { ...(then === 'land' ? { land: true as const } : {}), ...(project?.plastic?.native ? { pending: then === 'pending' } : {}) };
+}
 
 /** The branch this new worktree starts from: picked in its box, else your last pick in the project (unset: its default). */
 export const baseOf = (choice: WorktreeChoice, projectId: string): string | undefined => choice.base ?? baseChoice(projectId);
@@ -42,7 +59,7 @@ export const baseOf = (choice: WorktreeChoice, projectId: string): string | unde
 /** The branch it would land on: the base, without its remote ("origin/main" → "main"). */
 export const landTarget = (base: string): string => base.replace(/^origin\//, '') || 'main';
 
-type Then = 'branch' | 'land';
+type Then = 'branch' | 'land' | 'pending';
 
 /** The field's name: it picks what happens each time the agent finishes, not something now. */
 export const WHEN_DONE = 'When done';
@@ -50,12 +67,14 @@ export const WHEN_DONE = 'When done';
 /**
  * What happens to its work each time its agent finishes: it stays on its branch (you ship it), or it
  * goes straight to the base. The same two names as the branch control's land_off / land_on.
+ * A Plastic project also offers Pending changes in the main folder.
  */
 export function thenOptions(into: string, plastic = false): Array<SelectOption<Then>> {
   if (plastic)
     return [
       { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `${PLASTIC_OWN_BRANCH}. Nothing reaches ${into} until you merge it` },
       { value: 'land', label: `Straight to ${shortBranch(into)}`, icon: 'merge', description: `Checked in and merged into ${into}` },
+      { value: 'pending', label: 'Pending changes', icon: 'commit', description: `${PLASTIC_PENDING} on ${into}. You check them in` },
     ];
   return [
     // short: what the button shows (and is sized to), so the row stays one compact line; the menu keeps the full words.
@@ -133,11 +152,11 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
  * Straight to main (BLG-973). The pick is remembered for the project, and the branch control changes
  * it later. Both new-worktree boxes have it (this one and the project's home).
  */
-export function ThenField({ projectId, base, land, onChange }: { projectId: string; base: string; land: boolean | undefined; onChange: (land: boolean) => void }) {
+export function ThenField({ projectId, base, land, onChange }: { projectId: string; base: string; land: ThenPick | undefined; onChange: (land: ThenPick) => void }) {
   const into = landTarget(base);
-  const then: Then = (land ?? landChoice(projectId)) ? 'land' : 'branch';
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
   const plastic = Boolean(project?.plastic?.native);
+  const then = thenOf(land, project);
   return (
     <label className={s.field}>
       <span className={s.fieldLabel}>{WHEN_DONE}</span>
@@ -148,8 +167,9 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
           label={WHEN_DONE}
           value={then}
           onChange={(v) => {
-            rememberLand(projectId, v === 'land');
-            onChange(v === 'land');
+            // Pending changes is the project's own setting (Project Settings): only the other two are remembered here.
+            if (v !== 'pending') rememberLand(projectId, v === 'land');
+            onChange(v === 'pending' ? 'pending' : v === 'land');
           }}
           options={thenOptions(into, plastic)}
           searchable={false}

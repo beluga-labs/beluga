@@ -28,12 +28,14 @@ describe('a branch in a label (B2-110, decision short-branch-label)', () => {
   const wrong = /\/main\b|(^|[^/\w])main\b(?! folder)/;
 
   it('every label of a task that lands on /main/dev says /dev, and the full path is in its hint', () => {
+    const pendingMode = { branch: undefined, plasticTask: { rep: 'r', baseCs: 1, pendingMode: { laid: {} } } };
     const tasks = [
       task({ status: { changed: 2, ahead: 0, behind: 0 } }),
       task({ status: { changed: 0, ahead: 3, behind: 1 } }),
       task({ status: { changed: 0, ahead: 2, behind: 0 } }),
       task({ landOnBase: true, status: { changed: 1, ahead: 1, behind: 0 } }),
       task({ landOnBase: true, status: { changed: 0, ahead: 0, behind: 0 } }),
+      task({ ...pendingMode, status: { changed: 2, ahead: 0, behind: 0, pendingMode: { waiting: 0, inMain: 2 } } }),
     ];
     const labels: string[] = [];
     const hints: string[] = [];
@@ -46,6 +48,7 @@ describe('a branch in a label (B2-110, decision short-branch-label)', () => {
     labels.push(
       addedLine('cached', 'plastic', '/main/dev').text,
       landingWords({ ok: true, landed: 1 } as never, '/main/dev', false, true)!.text,
+      landingWords({ ok: true, landed: 1, pending: true } as never, '/main/dev', true, true)!.text,
       reviewMerge({ plastic: { mainOn: '/main' }, into: '/main/dev', from: '/main/dev/beluga-hud', commitCount: 1, newOnTarget: 0, conflicts: [], uncommitted: 0, folderChanges: [] } as never).confirm,
     );
     expect(labels.filter((l) => wrong.test(l))).toEqual([]);

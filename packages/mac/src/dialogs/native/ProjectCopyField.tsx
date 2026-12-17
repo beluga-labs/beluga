@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { PLASTIC_INSTANT, pickCopy, plasticPick } from '@beluga/shared/copy-choice.js';
+import { PLASTIC_INSTANT, PLASTIC_OWN_BRANCH, PLASTIC_PENDING, pickCopy, plasticPick, plasticWhy } from '@beluga/shared/copy-choice.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { COPY_MODES, COPY_MODE_LABEL, type CopyChoice, type CopyMode, type CopySource } from '@beluga/shared/worktree-copy.js';
 import { Field, Popup, SourceTag } from '../../components/FormSheet.js';
@@ -45,7 +45,7 @@ export interface CopyFields {
  * full copy or an instant copy, with one sentence under it saying what that does for this project
  * and why (its size, how long a full copy takes, the space that's free), worked out as you pick.
  */
-export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true; readonly workedOn?: string }; readonly gitOutside?: true; readonly github?: boolean; readonly sync?: Pick<ProjectSync, 'upstream' | 'branch'> } | undefined, team: boolean): CopyFields {
+export function useCopyField(project: { readonly id: string; readonly plastic?: { readonly native?: true; readonly workedOn?: string; readonly pendingChanges?: true }; readonly gitOutside?: true; readonly github?: boolean; readonly sync?: Pick<ProjectSync, 'upstream' | 'branch'> } | undefined, team: boolean): CopyFields {
   const api = useApi();
   const { client } = useBeluga();
   // A Plastic workspace: its tasks on Plastic, or on git worktrees (git kept in Beluga's folder).
@@ -56,6 +56,9 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
   // A Plastic project's worked-on branch: Current branch (""), or one from the server's list.
   const workedOnNow = project?.plastic?.workedOn ?? CURRENT;
   const [workedOn, setWorkedOn] = useState(workedOnNow);
+  // A Plastic project's tasks: a branch of their own, or pending changes in the main folder (docs/plastic.md).
+  const pendingNow = Boolean(project?.plastic?.pendingChanges);
+  const [pending, setPending] = useState(pendingNow);
   const [serverBranches, setServerBranches] = useState<readonly string[]>([]);
   const id = project?.id;
   const native = Boolean(project?.plastic?.native);
@@ -96,7 +99,7 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
   const facts = w ? [preview?.why.includes(size) ? '' : size, w.ignoredBytes ? `${formatBytes(w.ignoredBytes)} more that git ignores` : '', `${formatBytes(w.freeBytes)} free`].filter(Boolean).join(' · ') : undefined;
   const hint = preview ? (
     <>
-      {preview.why}
+      {plasticWhy(preview.why, pending)}
       {facts ? (
         <>
           <br />
@@ -132,15 +135,29 @@ export function useCopyField(project: { readonly id: string; readonly plastic?: 
           <WorkedOnSelect id="worked-on" current={project?.sync?.branch} branches={serverBranches} value={workedOn} onChange={setWorkedOn} />
         </Field>
       ) : null}
+      {native ? (
+        <Field label="A task’s work" htmlFor="task-then" hint={`${pending ? PLASTIC_PENDING : PLASTIC_OWN_BRANCH}. Open tasks stay as they are.`}>
+          <Popup<'branch' | 'pending'>
+            id="task-then"
+            value={pending ? 'pending' : 'branch'}
+            onChange={(v) => setPending(v === 'pending')}
+            options={[
+              { value: 'branch', label: 'Its own branch', icon: 'branch' },
+              { value: 'pending', label: 'Pending changes', icon: 'commit' },
+            ]}
+          />
+        </Field>
+      ) : null}
     </>
   );
   const failed = (err: unknown): void => toast(client, err instanceof Error ? err.message : String(err), 'error');
   return {
     fields,
-    changed: edited || tasksUse !== useNow || workedOn !== workedOnNow,
+    changed: edited || tasksUse !== useNow || workedOn !== workedOnNow || pending !== pendingNow,
     save: (toTeam) => {
       if (id && tasksUse !== useNow) api.projects.setTasksUse(id, tasksUse).catch(failed);
       if (id && workedOn !== workedOnNow) api.projects.setWorkedOn(id, workedOn || null).catch(failed);
+      if (id && native && pending !== pendingNow) api.projects.setPendingChanges(id, pending).catch(failed);
       if (!id || !choice) return;
       // Saving for the team moves a choice of yours into beluga.json too.
       if (edited || (toTeam && choice.source === 'yours')) void api.projects.setCopy(id, picked, toTeam);

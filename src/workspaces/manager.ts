@@ -2,7 +2,7 @@ import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, changedFiles, landOnto } from './land.js';
-import { type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
+import { type Carried, type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
@@ -41,7 +41,8 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
 import type { Effort } from '../shared/settings-schema.js';
@@ -205,13 +206,18 @@ export class WorkspaceError extends Error {}
 /** One round of status reads over a project's tasks: what every task would ask the same way is asked once (B2-99). */
 interface StatusRound {
   readonly base: BaseReads;
+  readonly main: Map<string, ReturnType<typeof mainChanged>>;
 }
-const newRound = (): StatusRound => ({ base: new Map() });
+const newRound = (): StatusRound => ({ base: new Map(), main: new Map() });
 
 /** Tasks use › Git worktrees, on a computer with no git. */
 export const NO_GIT_FOR_WORKTREES = 'Git isn’t installed on this computer. Install it, then choose Git worktrees again. Tasks keep using Plastic.';
 
 export const TASKS_AT_ONCE = 2;
+/** Rewind Here keeps Beluga's copy of a pending changes task's files for this many of its latest messages. */
+export const POINTS_KEPT = 20;
+/** A name from outside (a task id, a message's request id) as one folder name. */
+const folderName = (id: string): string => id.replace(/[^\w-]/g, '_');
 
 /** A base a caller asked for, when it names a Plastic branch ("/main/art"); a git one (the project's default) is no choice on Plastic. */
 const plasticBase = (base?: string): { base?: string } => (base?.startsWith('/') ? { base } : {});
@@ -1037,11 +1043,21 @@ export class WorkspaceManager {
   }
 
   /** How a Plastic project's main folder stands with Plastic (from `cm status`), shown right away. */
+  /** Whether a Plastic project's new tasks keep their work as pending changes in the main folder (yours only; open tasks stay as they are). */
+  setPendingChanges(projectId: string, on: boolean): void {
+    const project = this.repoProject(projectId);
+    if (!project.plastic?.native) throw new WorkspaceError(`${project.name}’s tasks aren’t Plastic workspaces`);
+    const { pendingChanges: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
+    this.config = { ...this.config, scripts: { ...(this.config.scripts ?? {}), [project.root]: on ? { ...rest, pendingChanges: true as const } : rest } };
+    this.store.saveConfig(this.config);
+    this.projects = this.projects.map((p) => { const { pendingChanges: _was, ...plastic } = p.plastic ?? {}; return p.id === project.id && p.plastic ? { ...p, plastic: { ...(plastic as typeof p.plastic), ...(on ? { pendingChanges: true as const } : {}) } } : p; });
+  }
+
   setPlastic(projectId: string, state: Omit<PlasticLine, 'toCheckIn'>): void {
     const project = this.projects.find((p) => p.id === projectId && p.root);
     if (!project?.plastic) return;
     this.plasticState.set(project.root, state);
-    this.projects = this.projects.map((p) => (p === project ? { ...p, ...(p.plastic!.native && !p.plastic!.workedOn && state.branch ? { base: state.branch } : {}), plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}) } } : p));
+    this.projects = this.projects.map((p) => (p === project ? { ...p, ...(p.plastic!.native && !p.plastic!.workedOn && state.branch ? { base: state.branch } : {}), plastic: { ...state, toCheckIn: p.plastic!.toCheckIn, ...(p.plastic!.native ? { native: true as const } : {}), ...(p.plastic!.workedOn ? { workedOn: p.plastic!.workedOn } : {}), ...(p.plastic!.pendingChanges ? { pendingChanges: true as const } : {}) } } : p));
   }
 
   /** Mark a project as fetching (or record how its last fetch went), shown right away. */
@@ -1195,7 +1211,8 @@ export class WorkspaceManager {
   /** `opts.agent`: the agent it runs (unset: your default). */
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase). */
   /** `opts.copy`: make this one a full or an instant copy (unset: as the project's setting says, see copyChoice). */
-  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
+  /** `opts.askedBy`: another of your devices asked for it (BLG-1340). */
+  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
     if (!project) throw new WorkspaceError('Project not found');
     if (project.plastic?.native) return this.createPlasticTask(project, name, { ...opts, ...(base !== undefined ? { base } : {}) });
@@ -1479,7 +1496,7 @@ export class WorkspaceManager {
    * there; null: none) and `history` (the conversation up to there) in place of the whole of them.
    * `id`: the id it gets (from newWorktreeId: its row shows under it while it's made), else a fresh one.
    */
-  async fork(id: string, name: string, opts: { base?: string; at?: string; atCs?: number; session?: string | null; history?: readonly unknown[]; id?: string; copy?: CopyKind } = {}): Promise<Workspace> {
+  async fork(id: string, name: string, opts: { base?: string; at?: string; atCs?: number; /** A pending changes task: the message whose copy of its files the fork gets (takeForkPoint says how it went). */ atPoint?: string; session?: string | null; history?: readonly unknown[]; id?: string; copy?: CopyKind } = {}): Promise<Workspace> {
     const source = this.require(id);
     if (source.plasticTask) return this.forkPlasticTask(source, name, opts);
     const project = this.projectOf(source);
@@ -1666,11 +1683,18 @@ export class WorkspaceManager {
     const closed = ws.kind === 'worktree' ? await within(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined) : undefined;
     // Its own Compose projects: their volumes (its data) stay while it's archived, and go when it's deleted.
     const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
-    if (ws.plasticTask) {
+    if (ws.plasticTask?.pendingMode) {
+      // Its folder goes; what it put in the main folder stays there, pending. Work that isn't there yet would be lost.
+      const waiting = existsSync(ws.path) ? (await pendingState(this.cm, { root: ws.projectRoot, dir: ws.path, laid: ws.plasticTask.pendingMode.laid, came: ws.plasticTask.pendingMode.came })).waiting : 0;
+      // Continued on another computer: its work went there.
+      if (waiting && !ws.continuedOn) throw new WorkspaceError(`${waiting} change${waiting === 1 ? ' isn’t' : 's aren’t'} in the main folder yet: put ${waiting === 1 ? 'it' : 'them'} there first (Put in the Main Folder), or delete the task to drop ${waiting === 1 ? 'it' : 'them'}`);
+      await closeWorkspace(this.cm, ws.path);
+    } else if (ws.plasticTask) {
       // The changeset its folder is on: with nothing checked in on its branch, where the branch started.
       const at = !keeps && existsSync(ws.path) ? await taskPoint(this.cm, ws.path).catch(() => undefined) : undefined;
       // What came along and is still local goes to the archive as plain files, and comes back with Restore.
       const { left } = await this.carriedIn(ws);
+      if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, this.carriedPack(id));
       // What the owner changed by hand since the last turn is checked in on the task's branch first, so Archive keeps it (the dialog says so).
       if (existsSync(ws.path)) await checkinTask(this.cm, ws.path, `Work in progress: ${ws.name} archived`, left);
       await putAwayTask(this.cm, ws.path, left);
@@ -1699,7 +1723,7 @@ export class WorkspaceManager {
    * too), or another task starts from its branch.
    */
   private keepsBranch(ws: Workspace, pr?: boolean): boolean {
-    if (ws.kind !== 'worktree' || !ws.branch || ws.external || !this.inOwnFolder(ws.path) || pr) return true;
+    if (ws.kind !== 'worktree' || !ws.branch || ws.external || !this.inOwnFolder(ws.path) || pr || ws.plasticTask?.pendingMode) return true;
     if (ws.handedTo || ws.handedFrom || ws.continuedOn || ws.continuedFrom || ws.plasticTask?.from) return true;
     if (ws.plasticReview || ws.prDone || ws.prShipped || ws.mergedHead || ws.mergeWhenReady) return true;
     return this.records.some((r) => r.id !== ws.id && r.projectRoot === ws.projectRoot && (r.base === ws.branch || r.turn?.base === ws.branch));
@@ -1740,7 +1764,7 @@ export class WorkspaceManager {
   async archivePlan(id: string): Promise<ArchivePreview | undefined> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || ws.archived || !existsSync(ws.path)) return undefined;
-    if (ws.plasticTask) return this.plasticArchivePlan(ws);
+    if (ws.plasticTask) return ws.plasticTask.pendingMode ? undefined : this.plasticArchivePlan(ws);
     return previewOf(await planArchive(ws.path, ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}));
   }
 
@@ -1785,6 +1809,7 @@ export class WorkspaceManager {
     if (ws.kind !== 'worktree' || !ws.branch || ws.external || !this.inOwnFolder(ws.path)) return undefined;
     // A Plastic task's changesets stay on its branch, but the task that would merge them goes (B2-85): say which aren't merged.
     if (ws.plasticTask) {
+      if (ws.plasticTask.pendingMode) return undefined;
       const into = this.taskRef(ws).base;
       const sets = await unlandedChangesets(this.cm, existsSync(ws.path) && !ws.archived ? ws.path : ws.projectRoot, ws.branch, ws.plasticTask.merged);
       return sets.length ? { branch: ws.branch, into, unpushed: sets.length, subjects: sets.slice(0, 5).map((c) => c.comment || `cs:${c.id}`), plastic: true } : undefined;
@@ -1889,10 +1914,13 @@ export class WorkspaceManager {
     if (!ws.archived) return undefined;
     let manifest: ArchiveManifest | undefined;
     // Its branch went with the archive (nothing was on it): made again where it started, under its name when that's free.
-    const gone = ws.branch ? ws.branchRemoved : undefined;
+    // A pending changes task (B2-55) has no branch of its own: its folder is on the branch it began from.
+    const pendingMode = Boolean(ws.plasticTask?.pendingMode);
+    const gone = ws.branch && !pendingMode ? ws.branchRemoved : undefined;
     let branch = ws.branch;
     let baseCs: number | undefined;
-    if (ws.plasticTask && ws.branch) {
+    const onBranch = pendingMode ? ws.base : ws.branch;
+    if (ws.plasticTask && onBranch) {
       const open = { dir: ws.path, workspace: ws.plasticTask.workspace, rep: ws.plasticTask.rep, codeOnly: ws.copy === 'lean', timeoutMs: await this.downloadMs(ws.projectRoot, ws.copy === 'lean') };
       if (gone) {
         const made = await remakeBranch(this.cm, { root: ws.projectRoot, branch: ws.branch!, title: ws.name, ...(gone.newest ? {} : { cs: Number(gone.at) }) }).catch((err: unknown) => {
@@ -1907,7 +1935,17 @@ export class WorkspaceManager {
           await this.cm(ws.projectRoot, ['branch', 'delete', `br:${made}`]).catch(() => undefined);
           throw err;
         });
-      } else await reopenTask(this.cm, { ...open, branch: ws.branch });
+      } else await reopenTask(this.cm, { ...open, branch: onBranch });
+      this.layCarriedPack(ws);
+      const pm = ws.plasticTask.pendingMode;
+      if (pm) {
+        // Its folder comes back clean: what it put in the main folder comes in again as its own work. What
+        // can't come in is the owner's from now on; kept in `laid`, its next landing would undo it there.
+        const came = (await this.bringMainPending(ws)) ?? {};
+        const laid = Object.fromEntries(Object.entries(pm.laid).filter(([rel, was]) => came[rel] === was));
+        const owners = Object.fromEntries(Object.entries(came).filter(([rel]) => !(rel in laid)));
+        this.patchRecord(id, { plasticTask: { ...ws.plasticTask, pendingMode: { laid, ...(Object.keys(owners).length ? { came: owners } : {}) } } });
+      }
     } else if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
       if (gone) {
         for (let i = 2; (await g.isCommit(ws.projectRoot, `refs/heads/${branch}`)) || (await this.onRemote(ws.projectRoot, branch!)); i++) branch = `${ws.branch}-${i}`;
@@ -1973,7 +2011,9 @@ export class WorkspaceManager {
       const leftovers = closeLeftovers(ws.path, { deleting: true, ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}) });
       await within<unknown>(leftovers, CLOSE_LEFTOVERS_MS, () => console.warn(`[workspaces] stopping what ${ws.path} runs took over ${CLOSE_LEFTOVERS_MS / 1000} s: deleting it anyway`));
       // A Plastic task: its workspace and folder go, and its branch when nothing was checked in on it.
-      if (ws.plasticTask && ws.branch) await removeTask(this.cm, { root: ws.projectRoot, dir: ws.path, branch: ws.branch });
+      // Pending changes mode: it has no branch; what it put in the main folder stays there.
+      if (ws.plasticTask?.pendingMode) await closeWorkspace(this.cm, ws.path);
+      else if (ws.plasticTask && ws.branch) await removeTask(this.cm, { root: ws.projectRoot, dir: ws.path, branch: ws.branch });
       // Set aside and deleted in the background: a big folder deleted in place froze the Mac (see removeWorktreeKeepingBranch).
       else if (!ws.archived && existsSync(ws.path) && (await isWorktreeOf(ws.projectRoot, ws.path))) await removeWorktreeKeepingBranch(ws.projectRoot, ws.path, !foreign);
       else if (!ws.archived) {
@@ -1988,6 +2028,8 @@ export class WorkspaceManager {
     rmSync(this.store.historyFile(id), { force: true });
     if (ws.kind === 'worktree' && !ws.plasticTask && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
     if (ws.archived) await dropArchive(ws.projectRoot, this.store.archivesDir, id).catch(() => undefined);
+    rmSync(this.carriedPack(id), { recursive: true, force: true });
+    rmSync(this.pointsOf(id), { recursive: true, force: true });
     if (scratch) this.clearChatFolder(ws.path);
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
     else if (ws.kind === 'chat' && existsSync(ws.path)) await dropSent(ws.path, sentFolder(`ws:${ws.id}`, false)).catch(() => undefined);
@@ -2726,7 +2768,7 @@ export class WorkspaceManager {
   private async carriedIn(ws: WorkspaceRecord): Promise<{ readonly left: string[]; readonly own: number }> {
     const live = !ws.archived && existsSync(ws.path);
     if (!ws.carried?.files.length || !live) return { left: [], own: 0 };
-    const dirty: readonly { readonly path: string; readonly from?: string }[] = [...new Set(changedFiles(await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])))].map((p) => ({ path: p }));
+    const dirty: readonly { readonly path: string; readonly from?: string }[] = ws.plasticTask ? await pendingFiles(this.cm, ws.path) : [...new Set(changedFiles(await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])))].map((p) => ({ path: p }));
     const { left, own } = splitCarried(ws.path, ws.carried, dirty);
     return { left, own: own.length };
   }
@@ -2736,6 +2778,40 @@ export class WorkspaceManager {
     if (!status || !ws.carried) return status;
     const now = await this.carriedIn(ws).catch(() => undefined);
     return now?.left.length ? { ...status, changed: now.own, carried: now.left.length } : status;
+  }
+
+  /** Where an archived Plastic task's carried files wait for Restore. */
+  private carriedPack(id: string): string {
+    return path.join(this.store.archivesDir, `${id.replace(/[^\w.-]/g, '_')}-carried`);
+  }
+
+  /**
+   * The carried files bringParentIn set aside, back in the task's folder once nothing else is pending
+   * there (its merge is checked in; `now`: whatever is pending). Archive and Restore keep the pack. → whether they came back.
+   */
+  async layCarriedBack(id: string, now = false): Promise<boolean> {
+    const ws = this.find(id);
+    if (!ws?.carriedAside || ws.archived || !existsSync(ws.path)) return false;
+    const pack = this.carriedPack(id);
+    if (existsSync(pack)) {
+      if (!now && (await pendingFiles(this.cm, ws.path)).length) return false;
+      const deleted = new Set((ws.carried?.files ?? []).filter((c) => !c.hash).map((c) => c.path));
+      layAsideBack(ws.path, pack, ws.carriedAside, deleted);
+      rmSync(pack, { recursive: true, force: true });
+    }
+    this.patchRecord(id, { carriedAside: undefined });
+    await this.readTaskStatus(this.require(id));
+    await this.refresh();
+    return true;
+  }
+
+  /** Restore: the carried files an archive kept go back over the task's folder (a carried delete is deleted again). */
+  private layCarriedPack(ws: WorkspaceRecord): void {
+    const pack = this.carriedPack(ws.id);
+    if (!ws.carried || !existsSync(pack)) return;
+    const files = ws.carried.files.filter((c) => (c.hash ? existsSync(path.join(pack, c.path)) : true)).map((c) => ({ path: c.path, added: 0, removed: 0, state: c.hash ? ('modified' as const) : ('deleted' as const) }));
+    layPending(files, pack, ws.path);
+    rmSync(pack, { recursive: true, force: true });
   }
 
   /**
@@ -2752,7 +2828,9 @@ export class WorkspaceManager {
     if (source.archived || !existsSync(source.path)) throw new WorkspaceError(`${source.name} is archived or its folder is gone: its local changes can’t be read`);
     const from = source.kind === 'main' ? 'the main folder' : source.name;
     const keep = (target: string, files: readonly CarriedFile[]): readonly CarriedFile[] => {
-      if (files.length) this.patchRecord(target, { carried: { from, files } });
+      // What was pending as the folder was made (initialPending) stays on the list beside them.
+      const had = (this.find(target)?.carried?.files ?? []).filter((f) => !files.some((n) => n.path === f.path));
+      if (files.length) this.patchRecord(target, { carried: { from, files: [...had, ...files] } });
       return files;
     };
     const prints = (dir: string, paths: readonly string[]): CarriedFile[] => paths.map((p) => ({ path: p, hash: fingerprint(dir, p) }));
@@ -2821,6 +2899,8 @@ export class WorkspaceManager {
 
   async review(id: string): Promise<g.Review> {
     const ws = this.require(id);
+    // Pending changes mode: nothing is checked in, so the task's work is what its own folder has pending.
+    if (ws.plasticTask?.pendingMode) return { base: ws.base ?? '', commits: [], files: ownChanges(ws.path, await pendingFiles(this.cm, ws.path), ws.plasticTask.pendingMode.came) };
     const review = ws.plasticTask ? await taskReview(this.cm, this.taskRef(ws)) : await g.review(ws.path, ownBase(ws.base ?? this.projectOf(ws).base, ws.landOnBase));
     if (!ws.carried) return review;
     // What came along: still local (left out of commits and check-ins), or the task's own now.
@@ -2838,6 +2918,7 @@ export class WorkspaceManager {
   /** `opts.orAsBeluga`: see git.ts commitAll. */
   async commitAll(id: string, message: string, opts: { readonly orAsBeluga?: boolean } = {}): Promise<boolean> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: check its work in from the main folder (Check In…)`);
     // A Plastic task: checked in to its branch (new files too).
     // What came along and is still as it came stays local (carried.ts).
     const { left } = await this.carriedIn(ws);
@@ -2853,6 +2934,7 @@ export class WorkspaceManager {
    */
   async merge(id: string, task?: string, force = false): Promise<g.MergeResult> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
     // A Plastic task's numbers are cm's last answer: what's pending is asked now (hand edits since count).
     const changed = ws.carried ? (await this.carriedIn(ws)).own : ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
@@ -2886,6 +2968,7 @@ export class WorkspaceManager {
   /** Straight to main on or off for a worktree (see WorkspaceRecord.landOnBase). */
   async setLandOnBase(id: string, on: boolean): Promise<void> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}: it has no branch to merge. Start a new task for Straight to ${shortBranch(ws.base ?? '/main')}`);
     if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase)) throw new WorkspaceError('Only worktrees can go straight to main');
     // Off for one with no branch (B2-164): it gets one at its HEAD first, so its work then stays there.
     if (!on && !ws.branch) {
@@ -2902,8 +2985,13 @@ export class WorkspaceManager {
    * Land a worktree's work on its base in the main folder (Straight to main, workspaces/land.ts):
    * what's left uncommitted is committed first, as `message`.
    */
-  async land(id: string, message: string, task?: string): Promise<LandResult> {
+  async land(id: string, message: string, task?: string, quiet = false): Promise<LandResult> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode && !ws.archived) {
+      // A file that still has the markers Beluga wrote is never put in the main folder.
+      const marked = this.stillMarked(ws);
+      return marked.length ? { ok: false, reason: 'unsolved', files: marked } : this.landPendingTask(this.require(id), quiet);
+    }
     // A Straight to main worktree may have no branch: its work is on a detached HEAD (B2-164).
     if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase) || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
     // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
@@ -2925,6 +3013,7 @@ export class WorkspaceManager {
   /** What merging this worktree would do (see merge-preview.ts). */
   async mergePreview(id: string): Promise<MergePreview> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
     if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
     if (ws.plasticTask) {
       const [head, own] = await Promise.all([headOf(this.cm, ws.projectRoot), ws.carried ? this.carriedIn(ws).then((c) => c.own) : pendingFiles(this.cm, ws.path).then((p) => p.length)]);
@@ -2946,7 +3035,22 @@ export class WorkspaceManager {
   }
 
   /** A Plastic task's numbers, asked of cm now and kept for the refreshes until the next ask (cm failing: the last ones). */
-  private async readTaskStatus(ws: WorkspaceRecord, round?: StatusRound): Promise<g.Status | undefined> {
+  private async readTaskStatus(ws: WorkspaceRecord, round?: StatusRound, sameFolder = false): Promise<g.Status | undefined> {
+    if (ws.plasticTask?.pendingMode && ws.base && !ws.archived && existsSync(ws.path)) {
+      const mode = ws.plasticTask.pendingMode;
+      // shortcut: "behind" isn't counted here (always 0); a message sent brings the folder up to date anyway (settlePending).
+      // The main folder's pending files are the same for each pending changes task of a round: read once (B2-99).
+      let main = round?.main.get(ws.projectRoot);
+      if (round && !main) round.main.set(ws.projectRoot, (main = mainChanged(this.cm, ws.projectRoot)));
+      const known = sameFolder ? this.ownPending.get(ws.id) : undefined;
+      const own = known ? Promise.resolve(known) : mainChanged(this.cm, ws.path).then((files) => (this.ownPending.set(ws.id, files), files));
+      const pending = await pendingState(this.cm, { root: ws.projectRoot, dir: ws.path, laid: mode.laid, came: mode.came, main, own }).then(
+        (s): g.Status => ({ branch: ws.base!, changed: s.changed, ahead: 0, behind: 0, pendingMode: { waiting: s.waiting, inMain: s.inMain }, ...(s.checkedIn || (mode.checkedIn && !s.changed) ? { landed: true as const } : {}) }),
+        () => this.taskStatuses.get(ws.id),
+      );
+      if (pending) this.taskStatuses.set(ws.id, pending);
+      return pending;
+    }
     if (!ws.plasticTask || !ws.branch || !ws.base || ws.archived || !existsSync(ws.path)) return undefined;
     const status = await taskStatus(this.cm, { dir: ws.path, branch: ws.branch, base: ws.base, baseCs: ws.plasticTask.baseCs }, round?.base).then((s) => this.ownStatus(ws, s)).catch(() => this.taskStatuses.get(ws.id));
     if (status) this.taskStatuses.set(ws.id, status);
@@ -3006,14 +3110,14 @@ export class WorkspaceManager {
       }
     }
     const sync: ProjectSync = { branch: on, local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0, ...this.fetchState.get(root) };
-    return { id, name, root, base, workspaces: workspaces.sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), sync, plastic: { ...line, toCheckIn: 0, native: true, ...(workedOn ? { workedOn } : {}) } };
+    return { id, name, root, base, workspaces: workspaces.sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), sync, plastic: { ...line, toCheckIn: 0, native: true, ...(workedOn ? { workedOn } : {}), ...(this.config.scripts?.[root]?.pendingChanges ? { pendingChanges: true as const } : {}) } };
   }
 
   /**
    * Check, for a Plastic project: where its main folder is now, and each task's numbers (one a
    * teammate merged in Plastic shows as landed). → the tasks that landed since the last check, and cm's error.
    */
-  async checkPlastic(projectId: string): Promise<{ readonly landed: readonly string[]; readonly error?: string }> {
+  async checkPlastic(projectId: string, idle?: (wsId: string) => boolean): Promise<{ readonly landed: readonly string[]; readonly error?: string }> {
     const project = this.repoProject(projectId);
     const state = await this.askPlasticHead(project.root);
     this.setPlastic(projectId, state);
@@ -3022,27 +3126,64 @@ export class WorkspaceManager {
     // Each task asks cm four things: two tasks at a time, so a project with many never starts dozens of cm at once.
     // The branch the tasks merge into is asked once for all of them (B2-99).
     const round = newRound();
-    const now = await mapLimit(tasks, TASKS_AT_ONCE, (w) => this.readTaskStatus(w, round));
+    // A pending changes task nobody works in catches up with its branch first: work that reached the branch another way
+    // (a check-in elsewhere, another computer) is then no longer listed as its own pending clash (B2-147).
+    const read = (w: WorkspaceRecord): Promise<g.Status | undefined> =>
+      w.plasticTask?.pendingMode && idle?.(w.id) ? this.settlePending(w.id, round).then(() => this.taskStatuses.get(w.id), () => this.readTaskStatus(w, round)) : this.readTaskStatus(w, round);
+    const now = await mapLimit(tasks, TASKS_AT_ONCE, read);
     const landed = tasks.filter((w, n) => now[n]?.landed && !was.get(w.id)).map((w) => w.id);
     return { landed, ...(state.error ? { error: state.error } : {}) };
   }
 
   /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
-  private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly copy?: CopyKind; readonly base?: string }): Promise<Workspace> {
+  private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string }): Promise<Workspace> {
+    // Pending changes mode: asked for, or the project's default for a task on its worked-on branch (never a plan's task, nor one going straight to main).
+    const noBranch = opts.pendingMode ?? (opts.base === undefined && !opts.landOnBase && this.config.scripts?.[project.root]?.pendingChanges === true);
+    // The main folder is read once, from the start (each cm call is about a second): its head for the branch and the task, and in this mode its pending files, while the workspace is made (B2-69).
     const head = headOf(this.cm, project.root);
-    head.catch(() => undefined);
+    const main = noBranch ? readMainPending(this.cm, project.root, head) : undefined;
+    for (const p of [head, main]) p?.catch(() => undefined);
     const kind = await this.copyKind(project, opts.copy);
     const instant = kind === 'instant' || kind === 'cached';
     const { s, dir, id, workspace, codeOnly } = await this.plasticSlot(project, name, { ...(opts.id ? { id: opts.id } : {}), kind });
     const on = opts.base ?? (await this.workedOn(project, head));
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, head, timeoutMs: await this.downloadMs(project.root, codeOnly), ...(instant ? { instant: this.plasticClone.copy } : {}) }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, on, head, timeoutMs: await this.downloadMs(project.root, codeOnly), ...(instant ? { instant: this.plasticClone.copy } : {}), ...(noBranch ? { noBranch: true } : {}) }).catch((err: unknown) => {
       this.unclaim(project.root, s, dir);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     if (made.notInstant) console.warn(`[plastic] instant copy of ${project.name} not made (${made.notInstant}): making a ${codeOnly ? 'code-only' : 'full'} workspace`);
-    const ws = this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made }, {
-      ...(made.instant ? { copy: 'instant' as const } : {}), ...(await this.copyPlasticEnv(project.root, id, dir)), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
-    return ws;
+    // Read before any agent works there, so none of its edits can be taken for them.
+    const [env, initial] = await Promise.all([this.copyPlasticEnv(project.root, id, dir), noBranch ? undefined : this.initialPending(dir)]);
+    const ws = this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(noBranch ? { noBranch: true } : {}) }, {
+      ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase && !noBranch ? { landOnBase: true } : {}) });
+    if (!noBranch) return ws;
+    const came = await this.bringMainPending(ws, main, { branch: made.branch, changeset: made.baseCs });
+    if (came) this.patchRecord(id, { plasticTask: { ...ws.plasticTask!, pendingMode: { laid: {}, came } } });
+    return this.find(id) ?? ws;
+  }
+
+  /**
+   * What is already pending in a new task's folder (B2-145), kept as files that came along: not the
+   * task's work, so its pending count, Merge and check-ins leave them out while they stay as they were.
+   * Undefined when there are none, or cm can't say (the task then counts everything, as before).
+   */
+  private async initialPending(dir: string): Promise<Carried | undefined> {
+    const files = await pendingFiles(this.cm, dir).catch(() => []);
+    const paths = [...new Set(files.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])]))].filter((p) => p !== CLOAK && p.split('/')[0] !== '.beluga');
+    return paths.length ? { from: 'the folder as it was made', files: paths.map((p) => ({ path: p, hash: fingerprint(dir, p) })) } : undefined;
+  }
+
+  /**
+   * Pending changes mode: the main folder's pending changes into a task's folder that has no work of
+   * its own (bringPending), so the agent works on the files as the owner has them. → each as it came;
+   * undefined when there are none, or they can't be read or are too much to copy (the task then starts as the branch has it).
+   */
+  private async bringMainPending(ws: Pick<Workspace, 'projectRoot' | 'path' | 'name' | 'copy' | 'leftOut'>, main?: Promise<MainPending>, task?: PlasticHead): Promise<Readonly<Record<string, string>> | undefined> {
+    const came = await bringPending(this.cm, { root: ws.projectRoot, dir: ws.path, main, task, ...(ws.copy === 'lean' ? { leftOut: ws.leftOut } : {}) }).catch((err: unknown) => {
+      console.warn(`[plastic] ${ws.name} starts without the main folder's pending changes: ${err instanceof Error ? err.message : String(err)}`);
+      return {};
+    });
+    return Object.keys(came).length ? came : undefined;
   }
 
   /**
@@ -3096,12 +3237,13 @@ export class WorkspaceManager {
     this.claimed.delete(dir);
   }
 
-  private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string }, extra: Partial<WorkspaceRecord> = {}): Workspace {
+  private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string; readonly noBranch?: boolean }, extra: Partial<WorkspaceRecord> = {}): Workspace {
     const { made } = t;
     this.unclaim(project.root, t.name, t.dir);
-    const record: WorkspaceRecord = { id: t.id, projectRoot: project.root, name: t.name, path: t.dir, kind: 'worktree', branch: made.branch, base: made.base, createdAt: Date.now(), plasticTask: { rep: made.rep, baseCs: made.baseCs, workspace: t.workspace, ...(t.from ? { from: t.from } : {}) }, ...(t.codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}), ...extra };
+    // Pending changes mode: no `branch`, so nothing that renames, reviews, merges or deletes a task's branch can reach the worked-on one.
+    const record: WorkspaceRecord = { id: t.id, projectRoot: project.root, name: t.name, path: t.dir, kind: 'worktree', ...(t.noBranch ? {} : { branch: made.branch }), base: made.base, createdAt: Date.now(), plasticTask: { rep: made.rep, baseCs: made.baseCs, workspace: t.workspace, ...(t.from ? { from: t.from } : {}), ...(t.noBranch ? { pendingMode: { laid: {} } } : {}) }, ...(t.codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}), ...extra };
     this.saveRecord(record);
-    const status: g.Status = { branch: made.branch, changed: 0, ahead: 0, behind: 0 };
+    const status: g.Status = { branch: made.branch, changed: 0, ahead: 0, behind: 0, ...(t.noBranch ? { pendingMode: { waiting: 0, inMain: 0 } } : {}) };
     this.taskStatuses.set(t.id, status);
     return this.adopt(project, { ...record, projectId: project.id, external: false, status });
   }
@@ -3275,39 +3417,145 @@ export class WorkspaceManager {
     return marked;
   }
 
+  /** The main folder's pending files changed (a landing, a check-in): the other pending changes tasks' numbers are counted against it, so they are read again. */
+  private async rereadPending(root: string, except: string, round = newRound()): Promise<void> {
+    const others = this.records.filter((r) => r.projectRoot === root && r.id !== except && r.plasticTask?.pendingMode && !r.archived);
+    // Their own folders didn't change: the list of each one's files is the one read last (B2-111).
+    await mapLimit(others, TASKS_AT_ONCE, (r) => this.readTaskStatus(r, round, true));
+  }
+
+  /**
+   * Each pending changes task's own pending files, as `cm status` last listed them in its folder.
+   * A read of the other tasks after a landing or a check-in uses it: only the main folder changed
+   * then, and a `cm status` in each of twenty task folders took 18 s (B2-111).
+   */
+  private readonly ownPending = new Map<string, Awaited<ReturnType<typeof mainChanged>>>();
+
   /** Landings in a Plastic project's main folder, one at a time per project: two tasks never write there at once. */
   private readonly landings = new Map<string, Promise<unknown>>();
+
+  /**
+   * Pending changes mode: put the task's pending files in the main folder (landPending), where they
+   * are pending changes. Nothing is checked in. Refused, with the files named, when the main folder
+   * has other changes in a file (the owner's, or another task's) or the branch moved in one.
+   */
+  private landPendingTask(ws: Workspace, quiet = false): Promise<LandResult> {
+    const run = async (): Promise<LandResult> => {
+      const task = this.find(ws.id)?.plasticTask;
+      if (!task?.pendingMode || !existsSync(ws.path)) return { ok: true, landed: 0, pending: true };
+      const out = await landPending(this.cm, { root: ws.projectRoot, dir: ws.path, laid: task.pendingMode.laid, came: task.pendingMode.came }).catch((err: unknown) => {
+        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      });
+      if (!out.ok) return out;
+      // New work since a check-in: the task isn't done any more.
+      this.patchRecord(ws.id, { plasticTask: { ...task, pendingMode: { laid: out.laid, ...(task.pendingMode.came ? { came: task.pendingMode.came } : {}), ...(task.pendingMode.checkedIn && !out.total ? { checkedIn: true as const } : {}) } } });
+      // `quiet`: a check-in comes next and reads the numbers after it, once.
+      if (quiet) return { ok: true, landed: out.written, pending: true };
+      const round = newRound();
+      await this.readTaskStatus(this.require(ws.id), round);
+      await this.rereadPending(ws.projectRoot, ws.id, round);
+      await this.refresh();
+      return { ok: true, landed: out.written, pending: true };
+    };
+    const next = (this.landings.get(ws.projectRoot) ?? Promise.resolve()).then(run, run);
+    this.landings.set(ws.projectRoot, next.catch(() => undefined));
+    return next;
+  }
+
+  /**
+   * Pending changes mode: check in, from the main folder, the files this task put there (one
+   * changeset, `comment`). What isn't there yet is put there first. The task's folder then starts
+   * again from the branch's newest changeset. → the files checked in and the changeset.
+   * `landed`: the caller put the work there just now (land with `quiet`), so it isn't done twice.
+   */
+  async checkInPending(id: string, comment: string, landed = false): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+    const ws = this.require(id);
+    if (!ws.plasticTask?.pendingMode || ws.archived) throw new WorkspaceError('Only a task that keeps its work as pending changes is checked in from the main folder');
+    if (!comment.trim()) throw new WorkspaceError('A check-in needs a comment');
+    const put: LandResult = landed ? { ok: true, landed: 0, pending: true } : await this.landPendingTask(ws, true);
+    if (!put.ok) throw new WorkspaceError(`Its work isn’t all in the main folder (${put.files.slice(0, 3).join(', ') || put.reason}): put it there first`);
+    const laid = this.require(id).plasticTask?.pendingMode?.laid ?? {};
+    const out = await checkinLaid(this.cm, ws.projectRoot, laid, comment.trim()).catch((err: unknown) => {
+      throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+    });
+    const round = newRound();
+    await this.settlePending(id, round);
+    this.setPlastic(ws.projectId, await this.askPlasticHead(ws.projectRoot));
+    await this.rereadPending(ws.projectRoot, id, round);
+    await this.refresh();
+    return out;
+  }
+
+  /**
+   * Pending changes mode, between turns: once the task's work was checked in from the main folder
+   * (here or in the Plastic client), its folder starts again from the branch's newest changeset
+   * (startAgain). Otherwise it follows the branch when none of its own changes meet incoming ones.
+   */
+  private async settlePending(id: string, round?: StatusRound): Promise<void> {
+    const ws = this.find(id);
+    const task = ws?.plasticTask;
+    if (!ws || !task?.pendingMode || ws.archived || !existsSync(ws.path)) return;
+    // Nothing below changes the main folder's pending files: the round's later reads share this one.
+    let main = round?.main.get(ws.projectRoot);
+    if (round && !main) round.main.set(ws.projectRoot, (main = mainChanged(this.cm, ws.projectRoot)));
+    const state = await pendingState(this.cm, { root: ws.projectRoot, dir: ws.path, laid: task.pendingMode.laid, came: task.pendingMode.came, main });
+    if (state.checkedIn) {
+      const cs = await startAgain(this.cm, { dir: ws.path, codeOnly: ws.copy === 'lean' });
+      // Its folder is clean again: it gets what is pending in the main folder now, as a new task does.
+      const came = await this.bringMainPending(ws);
+      this.patchRecord(id, { plasticTask: { ...task, baseCs: cs ?? task.baseCs, pendingMode: { laid: {}, checkedIn: true, ...(came ? { came } : {}) } } });
+    } else {
+      const moved = await followBranch(this.cm, ws.path);
+      const cs = moved.kind === 'updated' ? (await headOf(this.cm, ws.path).catch(() => undefined))?.changeset : undefined;
+      if (cs !== undefined) this.patchRecord(id, { plasticTask: { ...task, baseCs: cs } });
+    }
+    await this.readTaskStatus(this.require(id), round);
+  }
 
   /**
    * Fork a Plastic task: a new task on a branch under the one it began from, starting at its
    * changeset now (with what's pending copied over, leaving the source untouched) or at `atCs` (a
    * message's restore point), with its Scratch and conversation.
    */
-  private async forkPlasticTask(source: Workspace, name: string, opts: { atCs?: number; session?: string | null; history?: readonly unknown[]; id?: string; copy?: CopyKind }): Promise<Workspace> {
+  private async forkPlasticTask(source: Workspace, name: string, opts: { atCs?: number; atPoint?: string; session?: string | null; history?: readonly unknown[]; id?: string; copy?: CopyKind }): Promise<Workspace> {
     const project = this.projectOf(source);
     const task = source.plasticTask!;
+    if (task.pendingMode && opts.atCs !== undefined) throw new WorkspaceError(`${NO_CHANGESETS}, so no message has a point to fork from: fork the task as it is now`);
     const s = slug(name);
     const dir = this.freeDir(project, s);
     const newId = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId();
     const live = existsSync(source.path);
     const cs = opts.atCs ?? (live ? (await headOf(this.cm, source.path)).changeset : undefined);
     if (cs === undefined || !source.base) throw new WorkspaceError('Couldn’t read which changeset this task is on');
-    const pending = opts.atCs === undefined && live ? await pendingFiles(this.cm, source.path) : [];
+    // A message's copy of a pending changes task's files, when Beluga kept one: those, not the ones it has now.
+    const from = task.pendingMode && opts.atPoint ? this.pointOf(source.id, opts.atPoint) : undefined;
+    const saved = from ? loadPoint(from) : undefined;
+    const point = saved && !saved.tooBig ? saved : undefined;
+    const pending = opts.atCs === undefined && live && !point ? await pendingFiles(this.cm, source.path) : [];
     const codeOnly = await this.plasticCodeOnly(project, opts.copy ?? source.copy);
     const workspace = `beluga-${s}-${newId.replace(/^wt-/, '').slice(0, 6)}`;
-    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, timeoutMs: await this.downloadMs(project.root, codeOnly), from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs } }).catch((err: unknown) => {
+    const made = await createTask(this.cm, { root: project.root, dir, name: `${plasticPrefix(this.branchPrefix(project.root)) || 'beluga-'}${s}`, title: name, workspace, codeOnly, timeoutMs: await this.downloadMs(project.root, codeOnly), ...(task.pendingMode ? { on: source.base, noBranch: true } : { from: { base: source.base, baseCs: task.baseCs, rep: task.rep, cs } }) }).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     layPending(pending, source.path, dir);
+    if (from) this.forkPoints.set(newId, point ? await this.layPointOn(dir, point, pointFile(from), made.baseCs) : { kind: saved ? 'too_big' : 'none' });
     if (live) await copyScratch(source.path, dir);
-    const plasticTask = { rep: made.rep, baseCs: made.baseCs, workspace };
-    return this.recordFork(source, { id: newId, name: s, dir, branch: made.branch, base: made.base, root: project.root, plasticTask, ...(codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}) }, opts);
+    // A fork of a task in pending changes mode is one too: no branch, on the branch's newest changeset, with the pending files laid on it.
+    // What came from the main folder into the source came here with its pending files: still the owner's.
+    const plasticTask = { rep: made.rep, baseCs: made.baseCs, workspace, ...(task.pendingMode ? { pendingMode: { laid: {}, ...(task.pendingMode.came ? { came: task.pendingMode.came } : {}) } } : {}) };
+    return this.recordFork(source, { id: newId, name: s, dir, ...(task.pendingMode ? {} : { branch: made.branch }), base: made.base, root: project.root, plasticTask, ...(codeOnly ? { copy: 'lean' as const, leftOut: [...ART_TYPES] } : {}) }, opts);
   }
 
   /** A message's restore point in a Plastic task (see taskPoint), kept on its record; quiet when cm can't say. */
   async markPoint(id: string, requestId: string): Promise<void> {
     const ws = this.find(id);
     if (!ws?.plasticTask || ws.archived || !existsSync(ws.path)) return;
+    // Pending changes mode has no changesets to go back to: the moment between turns is when its folder catches up instead.
+    // Beluga keeps its own copy of its pending files instead (Rewind Here), once the folder has caught up.
+    if (ws.plasticTask.pendingMode) {
+      await this.settlePending(id);
+      return this.savePendingPoint(id, requestId);
+    }
     const cs = await taskPoint(this.cm, ws.path).catch(() => undefined);
     const task = this.find(id)?.plasticTask;
     if (cs === undefined || !task) return;
@@ -3316,6 +3564,92 @@ export class WorkspaceManager {
     this.patchRecord(id, { plasticTask: { ...task, points } });
   }
 
+  /** Pending changes tasks' files bigger than this in all get no copy at a message (POINT_MAX_BYTES; a test makes it small). */
+  pendingPointMax = POINT_MAX_BYTES;
+
+  /** Where Beluga keeps a pending changes task's copies of its files, one folder per message: its own data folder, never the task's. */
+  private pointsOf(id: string): string {
+    return path.join(this.store.home, 'pending-points', folderName(id));
+  }
+
+  private pointOf(id: string, requestId: string): string {
+    return path.join(this.pointsOf(id), folderName(requestId));
+  }
+
+  /** A pending changes task's files as a message starts, kept for Rewind Here (savePoint); the oldest past POINTS_KEPT go. */
+  private async savePendingPoint(id: string, requestId: string): Promise<void> {
+    const ws = this.find(id);
+    if (!ws?.plasticTask?.pendingMode || ws.archived || !existsSync(ws.path)) return;
+    await savePoint(this.cm, ws.path, this.pointOf(id, requestId), this.pendingPointMax);
+    keepPoints(this.pointsOf(id), folderName(requestId), POINTS_KEPT);
+  }
+
+  /**
+   * Rewind Here on a pending changes task: its folder's pending files back to Beluga's copy from as
+   * that message started (rewindPending). Nothing is checked in. The main folder follows with the
+   * task's next landing, as for a change its agent took back.
+   */
+  async rewindPendingTask(id: string, requestId: string): Promise<PendingRewind> {
+    const ws = this.require(id);
+    if (!ws.plasticTask?.pendingMode || ws.archived || !existsSync(ws.path)) throw new WorkspaceError('Only an open task that keeps its work as pending changes goes back to Beluga’s copy of its files');
+    const out = await rewindPending(this.cm, ws.path, this.pointOf(id, requestId)).catch((err: unknown) => {
+      throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+    });
+    // What Beluga put in the main folder before follows the task back (landPending leaves a file the owner changed since).
+    const laid = out.kind === 'done' && Object.keys(ws.plasticTask.pendingMode.laid).length > 0;
+    const landed = laid ? await this.landPendingTask(this.require(id)).catch(() => undefined) : undefined;
+    await this.readTaskStatus(this.require(id));
+    await this.refresh();
+    return out.kind === 'done' && laid && !landed?.ok ? { ...out, mainKept: true } : out;
+  }
+
+  /** How a fork at a message got a pending changes task's files (fork's `atPoint`), said once. */
+  private readonly forkPoints = new Map<string, PendingRewind>();
+
+  takeForkPoint(id: string): PendingRewind | undefined {
+    const out = this.forkPoints.get(id);
+    this.forkPoints.delete(id);
+    return out;
+  }
+
+  /** A point's files laid on a new task's folder on changeset `cs`: one the branch changed since the point stays as the branch has it. */
+  private async layPointOn(dir: string, point: PendingPoint, read: (rel: string) => Buffer, cs: number): Promise<PendingRewind & { readonly kind: 'done' }> {
+    const moved = await movedBetween(this.cm, dir, point.cs, cs);
+    layPoint(dir, point.files.filter((f) => !moved.has(f.path)), read);
+    return { kind: 'done', left: point.files.filter((f) => moved.has(f.path)).map((f) => f.path) };
+  }
+
+  /**
+   * A pending changes task continued here from another computer (core/worktree-move.ts): a new task
+   * in the mode on `sent.base`, the files sent laid on it. Its folder opens at the branch's newest
+   * changeset, so it is refused when Plastic here doesn't have the one the files were made on, or the
+   * branch changed one of them since. Nothing is checked in.
+   */
+  async takePendingTask(projectId: string, name: string, sent: PendingPoint & { readonly base: string; readonly read: (rel: string) => Buffer }, extra: Partial<WorkspaceRecord> = {}): Promise<Workspace> {
+    const project = this.repoProject(projectId);
+    if (!project.plastic?.native) throw new WorkspaceError('A task with pending changes only continues in a Plastic project');
+    const newest = await branchHead(this.cm, project.root, sent.base).catch(() => undefined);
+    if (newest === undefined || newest < sent.cs) throw new WorkspaceError(`Plastic here has no changeset ${sent.cs} on ${sent.base}, which the task’s files were made on: check this project uses the same Plastic repository, update it, then continue the task here again`);
+    const moved = await movedBetween(this.cm, project.root, sent.cs, newest);
+    const clash = sent.files.filter((f) => moved.has(f.path)).map((f) => f.path);
+    if (clash.length) throw new WorkspaceError(`${clash.slice(0, 3).join(', ')}${clash.length > 3 ? ` and ${clash.length - 3} more` : ''} changed on ${sent.base} since the task’s folder was updated: bring ${sent.base} into the task on the other computer first, then continue it here`);
+    const ws = await this.createPlasticTask(project, name, { pendingMode: true, base: sent.base });
+    try {
+      layPoint(ws.path, sent.files, sent.read);
+    } catch (err) {
+      await this.remove(ws.id).catch(() => undefined);
+      throw new WorkspaceError(`Couldn’t write the task’s files here: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    // What came from the main folder here and the sent work goes over isn't the version the work was made from: never written over there.
+    const task = this.require(ws.id).plasticTask!;
+    const came = Object.fromEntries(Object.entries(task.pendingMode?.came ?? {}).filter(([rel]) => !sent.files.some((f) => f.path === rel)));
+    this.patchRecord(ws.id, { ...extra, plasticTask: { ...task, pendingMode: { laid: {}, ...(Object.keys(came).length ? { came } : {}) } } });
+    await this.readTaskStatus(this.require(ws.id));
+    await this.refresh();
+    return this.require(ws.id);
+  }
+
+  /** The changeset a message in a Plastic task can go back to. */
   plasticPoint(id: string, requestId: string): number | undefined {
     return this.find(id)?.plasticTask?.points?.[requestId];
   }
@@ -3323,6 +3657,7 @@ export class WorkspaceManager {
   /** Rewind a Plastic task to a message's changeset (rewindTask). → the branch what came after went to, if anything did. */
   async rewindPlasticTask(id: string, cs: number): Promise<string | undefined> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is no changeset to go back to: ask your agent to change the files back`);
     if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task goes back by changeset');
     const merged = ws.plasticTask.merged;
     const undone = await rewindTask(this.cm, { dir: ws.path, branch: ws.branch, to: cs, codeOnly: ws.copy === 'lean', leave: (await this.carriedIn(ws)).left, ...(merged !== undefined ? { merged } : {}) }).catch((err: unknown) => {
@@ -3337,7 +3672,9 @@ export class WorkspaceManager {
   async binarySides(id: string): Promise<readonly BinarySides[]> {
     const ws = this.require(id);
     if (!ws.plasticTask) return [];
-    const read = ws.branch
+    const read = ws.plasticTask.pendingMode
+      ? pendingBinarySides(this.cm, { dir: ws.path, rep: ws.plasticTask.rep })
+      : ws.branch
       ? taskBinarySides(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, from: ws.base ?? this.projectOf(ws).base })
       : Promise.resolve([]);
     return read.catch((err: unknown) => {
@@ -3352,12 +3689,34 @@ export class WorkspaceManager {
    */
   async bringParentIn(id: string, keep: KeepSides = {}): Promise<readonly string[]> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode) {
+      // No branch of its own: its folder comes up to the worked-on branch, its pending work merged over it (nothing checked in).
+      const pm = ws.plasticTask.pendingMode;
+      const fail = (err: unknown): never => {
+        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      };
+      const out = await bringIntoPendingTask(this.cm, { dir: ws.path, rep: ws.plasticTask.rep, name: ws.name }, keep).catch(fail);
+      // Then the owner's own pending edits in the files it changed, which Put in the Main Folder refused (B2-148).
+      let refused: unknown;
+      const main = await bringMainEditsIn(this.cm, { root: ws.projectRoot, dir: ws.path, rep: ws.plasticTask.rep, name: ws.name, laid: pm.laid, came: pm.came }).catch((err: unknown) => ((refused = err), { conflicts: [], came: pm.came ?? {} }));
+      const conflicts = [...new Set([...out.conflicts, ...main.conflicts])];
+      const { unsolved: _was, ...rest } = ws.plasticTask;
+      const task = { ...rest, pendingMode: { ...pm, ...(main.came !== pm.came ? { came: main.came } : {}) }, ...(out.baseCs !== undefined ? { baseCs: out.baseCs } : {}), ...(conflicts.length ? { unsolved: conflicts } : {}) };
+      // The folder update is kept even when the main folder's edits can't be merged in.
+      this.patchRecord(id, { plasticTask: task });
+      await this.readTaskStatus({ ...ws, plasticTask: task });
+      await this.refresh();
+      if (refused !== undefined) fail(refused);
+      return conflicts;
+    }
     if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task can bring its branch’s changes in');
     const into = ws.base ?? this.projectOf(ws).base;
-    // shortcut: bringIntoTask undoes every pending change when it can't merge, so it never runs over carried files. Upgrade: set them aside (carriedPack) and lay them back.
+    // Local changes that came along step out while the merge is brought in and checked in (it checks in everything), and come back after (layCarriedBack, B2-147).
     const { left } = await this.carriedIn(ws);
-    if (left.length) throw new WorkspaceError(`${left.length} local change${left.length === 1 ? '' : 's'} that came along ${left.length === 1 ? 'is' : 'are'} still pending in ${ws.name} (${left.slice(0, 3).join(', ')}): check ${left.length === 1 ? 'it' : 'them'} in or undo ${left.length === 1 ? 'it' : 'them'} there first, then bring ${into} in`);
-    const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }, keep).catch((err: unknown) => {
+    if (left.length) this.patchRecord(id, { carriedAside: { ...ws.carriedAside, ...(await setAside(this.cm, ws.path, left, this.carriedPack(id))) } });
+    const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }, keep).catch(async (err: unknown) => {
+      // Nothing to check in: they go back now.
+      await this.layCarriedBack(id, true).catch(() => undefined);
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
     const { unsolved: _before, ...kept } = ws.plasticTask;
@@ -3371,6 +3730,7 @@ export class WorkspaceManager {
   /** A Plastic code review on a task's own branch (no second workspace, no patch): its later check-ins are in it by themselves. */
   async reviewPlasticTask(id: string, title: string): Promise<{ readonly review: PlasticReview; readonly opened: boolean }> {
     const ws = this.require(id);
+    if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is no branch to review: check its work in first`);
     if (!ws.plasticTask || !ws.branch) throw new WorkspaceError('Only a Plastic task can go to a review this way');
     if (ws.plasticReview) return { review: ws.plasticReview, opened: false };
     const reviewId = await reviewTask(this.cm, this.taskRef(ws), title).catch((err: unknown) => {

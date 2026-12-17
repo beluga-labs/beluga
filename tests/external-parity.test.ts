@@ -100,8 +100,8 @@ describe('the external classification table', () => {
   });
 
   it('gives Plastic and project set-up their tools (B2-94)', () => {
-    for (const m of ['projects.devDriveChat'] as const) expect(EXTERNAL_ACCESS[m], m).toBe('gated');
     for (const m of ['projects.plasticToAdd', 'projects.plasticBranches', 'projects.setTasksUse', 'projects.setWorkedOn', 'git.plasticReview', 'projects.devDrivePlan'] as const) expect(EXTERNAL_ACCESS[m], m).toBe('covered');
+    for (const m of ['projects.setPendingChanges', 'projects.devDriveChat'] as const) expect(EXTERNAL_ACCESS[m], m).toBe('gated');
   });
 
   it('decides each API method, and nothing else', () => {

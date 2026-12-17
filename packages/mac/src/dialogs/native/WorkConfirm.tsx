@@ -93,6 +93,14 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       };
     case 'merge_claude': {
       const files = state.conflicts[ws.id]?.length ?? 0;
+      // A pending changes task has no branch and no merge: its folder comes up to the branch, and nothing is checked in.
+      if (ws.plasticTask?.pendingMode)
+        return {
+          title: 'Bring the newest changes into this task?',
+          message: <p>This task’s folder gets the newest {ws.base ?? 'branch'} and keeps its work. Then its work goes to your main folder as pending changes.</p>,
+          confirm: 'Solve Conflict',
+          icon: 'merge',
+        };
       return {
         title: 'Ask your agent to solve the conflict?',
         message: plastic ? (

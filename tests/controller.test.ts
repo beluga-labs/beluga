@@ -269,6 +269,28 @@ describe('WorkspaceController', () => {
     vi.restoreAllMocks();
   });
 
+  it('a Plastic task with carried files: they are set aside for the solve, and come back before the merge (B2-147)', async () => {
+    const ws = (await ctl.newWorktree(projectId(), 'carry'))!;
+    const mgr = ctl.manager;
+    const find = mgr.find.bind(mgr);
+    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' }, carriedAside: { 'Main.cs': 'abc' } } : find(id)) as ReturnType<typeof find>);
+    vi.spyOn(mgr, 'bringParentIn').mockResolvedValue(['a.txt']);
+    const order: string[] = [];
+    vi.spyOn(mgr, 'layCarriedBack').mockImplementation(async () => (order.push('back'), true));
+    vi.spyOn(mgr, 'merge').mockImplementation(async () => (order.push('merge'), { ok: true }));
+    vi.spyOn(mgr, 'markMerged').mockResolvedValue(undefined as never);
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    const before = asked.length;
+    expect(await ctl.askClaudeToMerge(ws.id)).toBeUndefined();
+    expect(asked[before]?.prompt).toMatch(/set aside until this merge is checked in/);
+    const ev = { type: 'agent_event' as const, owner: 'me', requestId: 'c1', requester: 'me', text: '', ts: 1, channel: `ws:${ws.id}` };
+    store.dispatch({ ...ev, event: 'started' });
+    store.dispatch({ ...ev, event: 'done' });
+    await waitFor(() => order.length === 2);
+    expect(order).toEqual(['back', 'merge']);
+    vi.restoreAllMocks();
+  });
+
   it('says in the chat where a merge went: the main folder, or its remote once pushed', async () => {
     const mergedLine = (id: string) => store.getState().log.filter(isMergedItem).filter((l) => l.channel === `ws:${id}`).at(-1);
     const local = (await ctl.newWorktree(projectId(), 'local'))!;
@@ -758,5 +780,20 @@ describe('turns in the main folder (BLG-1068)', () => {
     expect(await ctl.giveTurnBack(second!.id)).toBe(true);
     expect(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main');
     expect(ctl.holdAsk(`ws:${first!.id}`, { go: () => undefined, drop: () => undefined })).toBe(true);
+  });
+});
+
+describe('Check In… in pending changes mode', () => {
+  it('says why the work can’t be put in the main folder, and checks nothing in', async () => {
+    const m = ctl.manager as unknown as Record<string, unknown>;
+    const real = { find: m.find, land: m.land, checkInPending: m.checkInPending };
+    let checkedIn = false;
+    m.find = () => ({ id: 'w1', name: 'task', base: '/main', plasticTask: { pendingMode: { laid: {} } } });
+    m.land = async () => ({ ok: false, reason: 'dirty', files: ['ignore.conf'] });
+    m.checkInPending = async () => ((checkedIn = true), { checkedIn: [] });
+    expect(await ctl.checkInPending('w1', 'Ignore exports')).toBe(false);
+    expect(checkedIn).toBe(false);
+    expect(toasts.at(-1)).toContain('ignore.conf');
+    Object.assign(m, real);
   });
 });

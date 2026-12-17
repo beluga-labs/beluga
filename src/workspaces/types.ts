@@ -26,6 +26,8 @@ export interface PlasticLine {
   readonly native?: true;
   /** The branch new tasks start from and merge into, when one is set (Project Settings); unset: the main folder's. */
   readonly workedOn?: string;
+  /** New tasks keep their work as pending changes in the main folder, when that is set (Project Settings; plastic-pending.ts). */
+  readonly pendingChanges?: true;
 }
 
 /**
@@ -139,6 +141,8 @@ export interface WorkspaceRecord {
   readonly forkedFrom?: string;
   /** Local changes that came along from another workspace as it started (B2-57, carried.ts): never committed or checked in while they are as they came. */
   readonly carried?: Carried;
+  /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. */
+  readonly carriedAside?: Readonly<Record<string, string>>;
   /** Brought in from a Claude Code conversation that ran outside Beluga (its session id, BLG-321). */
   readonly importedSession?: string;
   /** Hashes of env files copied into this worktree at creation, to detect changes later. */
@@ -210,6 +214,13 @@ export interface WorkspaceRecord {
     readonly unsolved?: readonly string[];
     /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
     readonly from?: string;
+    /**
+     * Pending changes mode (plastic-pending.ts): the task has no branch of its own (`branch` is unset,
+     * its folder is on `base`), nothing is checked in, and its work is copied into the main folder as
+     * pending changes when a turn ends. `laid`: what Beluga put there, per path, by hash. `checkedIn`:
+     * that work was checked in from the main folder and nothing new was done since.
+     */
+    readonly pendingMode?: { readonly laid: Readonly<Record<string, string>>; readonly checkedIn?: true; /** The main folder's pending files its folder started with, each as it came (plastic-pending.ts bringPending): the owner's, not its work. */ readonly came?: Readonly<Record<string, string>> };
   };
   /**
    * After its PR merged: archive or delete it once the deploy on merge commit `sha` passes (core/ci/after-deploy.ts).

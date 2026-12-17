@@ -5,11 +5,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type BranchOptions, branchState, pushMainStep } from '../src/core/branch-state.js';
 import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
+import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
+import { sessionControl } from '../src/external/adapters/session-control.js';
 import { type LandResult, changedFiles, landOnto } from '../src/workspaces/land.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
+import { waitFor } from './helpers.js';
 
 /** Straight to main (BLG-973): a worktree's work lands on its base in the main folder, as a straight line. */
 
@@ -305,6 +308,36 @@ describe('the lander', () => {
     return { step, said, asked, lands, solved, lander };
   }
 
+  it('a wait on a pending changes task ends after its files are in the main folder, not when its turn ends (B2-129)', async () => {
+    let state = { log: [card('started')] as LogItem[], selfId: 'me', projects: [], approvals: [], questions: [] };
+    const listeners: Array<() => void> = [];
+    const store = { getState: () => state, subscribe: (l: () => void) => (listeners.push(l), () => undefined), dispatch: () => undefined } as unknown as Store;
+    const main = new Set<string>();
+    let copy!: () => void;
+    const lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } }) as unknown as Workspace,
+      // The copy to the main folder takes a while.
+      land: () => new Promise<LandResult>((done) => (copy = () => (main.add('Jump.cs'), done({ ok: true, landed: 1, pending: true })))),
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+    });
+    const control = sessionControl({ store, workspaces: { landing: (id: string) => lander.busy(id) } } as unknown as Session);
+    // What the main folder holds at the moment the wait would say completed.
+    const waited = waitFor(() => control.run('w1').status === 'completed' && [...main]);
+    state = { ...state, log: [card('done')] };
+    for (const l of listeners) l();
+    // The turn is over, its files are not there yet: still running.
+    expect(control.run('w1')).toMatchObject({ status: 'running', chatBusy: true });
+    expect(control.run('w1', 'r1')).toMatchObject({ status: 'completed', chatBusy: true });
+    copy();
+    expect(await waited).toEqual(['Jump.cs']);
+  });
+
   it('lands when the turn ends, with a merged line in the chat', async () => {
     const t = setup([{ ok: true, landed: 1 }]);
     await t.step([card('done')]);
@@ -333,6 +366,18 @@ describe('the lander', () => {
     await t.step([card('done'), card('done', 'r2')]);
     expect(t.solved).toEqual(['w1']);
     expect(landingWords({ ok: true, landed: 1 }, '/main', false, true)?.text).not.toMatch(/push|Commit/i);
+  });
+
+  it('a pending changes task that is behind in a file it changed is brought up to date by Beluga, once; a second refusal is said (B2-102)', async () => {
+    const behind: LandResult = { ok: false, reason: 'moved', files: ['player.gd'], newer: 'main' };
+    const t = setup([behind, behind], { ...worktree, name: 'speed', branch: undefined, base: '/main', plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } } as unknown as Workspace);
+    await t.step([card('done')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(t.said).toEqual([]);
+    await t.step([card('done'), card('started', 'r2')]);
+    await t.step([card('done'), card('done', 'r2')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(t.said.at(-1)).toMatch(/player\.gd/);
   });
 
   it('a worktree that isn’t Straight to main is left alone', async () => {

@@ -126,7 +126,8 @@ function Actions({ wsId }: { wsId: string }) {
   const quick = (draft = false): void => void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, draft ? { draft: true } : {}), draft ? 'pr_draft' : 'pr'));
   return (
     <div className={s.actions}>
-      {worktree && changed ? (
+      {/* A pending changes task checks nothing in from its own folder: its branch control has Check In… from the main folder. */}
+      {worktree && changed && !ws.plasticTask?.pendingMode ? (
         <Tip label={`${ws.plasticTask ? 'Check in' : 'Commit'} ${changed} changed file${changed === 1 ? '' : 's'}`} keys={shortcutKeys('ws-commit')}>
           <Button size="small" variant="primary" icon="check" onClick={() => run('commit')}>
             {ws.plasticTask ? 'Check In' : 'Commit'}

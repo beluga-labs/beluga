@@ -99,7 +99,7 @@ export function DeleteArchivedAlert({ item, onCancel, onDelete }: { item: Overvi
   const family = useFamilyNotice(w.id, 'delete');
   const branch = w.kind === 'worktree' && w.branch && !w.external;
   // A Plastic task's branch stays with what is checked in: what goes is the task that would merge it (B2-85).
-  const plastic = Boolean(branch && w.plasticTask);
+  const plastic = Boolean(branch && w.plasticTask && !w.plasticTask.pendingMode);
   const { plans, done } = useDeletePlans(plastic ? [w.id] : []);
   const found = plans.get(w.id);
   const lose = found && found !== 'unknown' ? found : undefined;

@@ -191,8 +191,11 @@ export interface PolicyContext {
    * scope (yours): someone else's could rewrite a plan of yours you're about to approve.
    */
   readonly plans?: string;
-  /** A Plastic task's run: the cm commands that move its workspace or branches are Beluga's own (runsTaskCm). */
-  readonly plasticTask?: boolean;
+  /**
+   * A Plastic task's run: the cm commands that move its workspace or branches are Beluga's own (runsTaskCm).
+   * 'pending': pending changes mode (workspaces/plastic-pending.ts), where a check-in is refused too.
+   */
+  readonly plasticTask?: boolean | 'pending';
   /**
    * Someone else's run (scope 'folder'): an edit outside the shared folders asks the owner instead
    * of being refused (Settings › People & access, "Edits outside shared folders"). Never for a guest.
@@ -714,7 +717,7 @@ const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
 function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): Decision {
   // Your own Claude's .env: judged as any file there, then it asks you (decideTool).
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
-  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, false, ctx.cwd) || opensCmWindow(input.command))) return 'deny';
+  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command))) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
@@ -858,6 +861,12 @@ export const SECRET_DECLINED =
   'The machine owner did not allow this. It names a .env file or a credential file. Do not try another way to read that file. If you need a value from a .env file, ask them in chat: ' +
   'they can add it in Settings › Environment (your commands and database views get it without you seeing it).';
 
+/** Why a Plastic task's agent can't run that cm command. */
+export const PLASTIC_PENDING_REASON =
+  'Beluga blocked this: this task checks nothing in. Leave your changes as they are in this folder and end your turn: Beluga puts them in the ' +
+  'owner’s main folder as pending changes, and the owner checks in. You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. ' +
+  'To take a change back, edit the file back.';
+
 /** How a Plastic task's agent sees a file's difference as text (the prompt says the same). */
 export const CM_TEXT_DIFF = '`cm cat <file> | diff - <file>` (what is checked in against the file now), `cm diff cs:<a> cs:<b>` (the files two changesets differ in) and `cm cat <file>#cs:<n>` (the file at a changeset)';
 
@@ -915,7 +924,8 @@ export const declinedReason = (toolName: string, input: Record<string, unknown>,
 
 /** The reason to give Claude for a denied tool call. */
 export function denyReason(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string {
-  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && !runsTaskCm(input.command, false, ctx.cwd) && opensCmWindow(input.command)) return PLASTIC_DIFF_REASON;
+  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && !runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) && opensCmWindow(input.command)) return PLASTIC_DIFF_REASON;
+  if (ctx.plasticTask === 'pending' && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, true, ctx.cwd)) return PLASTIC_PENDING_REASON;
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, false, ctx.cwd)) return PLASTIC_TASK_REASON;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;

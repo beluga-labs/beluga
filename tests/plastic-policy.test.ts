@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
+import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_PENDING_REASON, PLASTIC_TASK_REASON } from '../src/agent/policy.js';
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
 import { isSyncMainCommand, PLASTIC_MAIN_REASON, syncProbes } from '../src/agent/sync-main.js';
 import { type AppState, initialState } from '../src/core/store.js';
@@ -89,8 +89,10 @@ describe('a Plastic task’s agent', () => {
   });
 
   it('may annotate, see locks and file info, diff changesets and undo its own changes, only in its folder (B2-84)', () => {
+    const pending = { ...ctx, plasticTask: 'pending' as const };
     for (const look of ['cm annotate a.cs', 'cm blame "scenes/main level.tscn"', 'cm fileinfo a.cs', 'cm lock list', 'cm lock ls', 'cm diff cs:3 cs:4', 'cm diff br:/main br:/main/t']) {
       expect(bash(look), look).not.toBe('deny');
+      expect(bash(look, pending), look).not.toBe('deny');
     }
     for (const undo of ['cm undo a.cs', 'cm undo -r .', 'cm unco "scenes/main level.tscn"', 'cm undo', 'cm undo /w/task/a.cs', 'cm status && cm undo scenes/a.tscn']) expect(bash(undo), undo).not.toBe('deny');
     for (const out of ['cm undo ../other/a.cs', 'cm undo /w/other/a.cs', 'cm undo a.cs ../b.cs', 'c\\m undo /w/other', '"cm" unco ".."']) {
@@ -99,6 +101,11 @@ describe('a Plastic task’s agent', () => {
     }
     // Locks are Beluga's and the owner's: only the list.
     for (const lock of ['cm lock unlock a.png', 'cm lock a.png']) expect(bash(lock), lock).toBe('deny');
+    // Pending changes mode keeps its extra refusals: no check-in, and no undo (the owner's pending work is in this folder too).
+    for (const no of ['cm checkin --all -c="x"', 'cm ci a.cs', 'cm undo a.cs']) {
+      expect(bash(no, pending), no).toBe('deny');
+      expect(denyReason('Bash', { command: no }, pending), no).toBe(PLASTIC_PENDING_REASON);
+    }
   });
 
   it('judges Claude Code’s PowerShell tool as it judges Bash (B2-84: `cm switch` ran through it on Windows)', () => {
@@ -122,11 +129,12 @@ describe('a Plastic task’s agent', () => {
     expect(PLASTIC_TASK_REASON).toMatch(/Instead/);
     expect(PLASTIC_TASK_REASON).toMatch(/lands/);
     expect(PLASTIC_TASK_REASON).toMatch(/owner labels it/);
-    for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' })]) {
+    for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) {
       expect(prompt).toMatch(/cm annotate/);
       expect(prompt).toMatch(/cm lock list` \(run it before you edit a binary/);
     }
     expect(buildPlasticTaskAppend({ branch: '/main/t', into: '/main' })).toMatch(/cm undo <path>/);
+    expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/cm undo/);
   });
 
   it('never opens Plastic’s diff window: cm diff on a file is refused with the text ways, and the prompt says them (B2-106)', () => {
@@ -134,12 +142,13 @@ describe('a Plastic task’s agent', () => {
     for (const window of ['cm diff ignore.conf', 'cm diff "scenes/main level.tscn"', 'cm diff rev:a.cs#cs:3 rev:a.cs#cs:4', 'cm diff cs:3 cs:4 a.cs', 'cm status && cm diff a.cs', '"C:\\Program Files\\PlasticSCM5\\client\\cm.exe" diff a.cs', 'cm diff']) {
       expect(bash(window), window).toBe('deny');
       expect(denyReason('Bash', { command: window }, ctx), window).toBe(PLASTIC_DIFF_REASON);
+      expect(bash(window, { ...ctx, plasticTask: 'pending' }), window).toBe('deny');
     }
     // Changesets, branches, labels and shelves print text.
     for (const text of ['cm diff cs:3 cs:4', 'cm diff cs:3 cs:4 --format="{status} {path}"', 'cm diff br:/main/dev --repositorypaths', 'cm diff lb:v1 cs:4', 'cm diff sh:2', 'cm cat a.cs | diff - a.cs', 'cm cat a.cs#cs:3', 'echo x; cm diff br:/main']) expect(bash(text), text).not.toBe('deny');
     // The refusal and the prompt give the same commands to use instead.
     expect(PLASTIC_DIFF_REASON).toContain('cm cat <file> | diff - <file>');
-    for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' })]) expect(prompt).toContain('cm cat <file> | diff - <file>');
+    for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) expect(prompt).toContain('cm cat <file> | diff - <file>');
     // A git task is not Plastic's business.
     expect(bash('cm diff a.cs', { ...ctx, plasticTask: false })).not.toBe('deny');
   });
@@ -151,6 +160,7 @@ describe('a Plastic task’s agent', () => {
     expect(text).toMatch(/no worktree isolation/i);
     // Its branch gets the task's name once Beluga names the task (B2-81): the agent must not report that as a surprise.
     expect(text).toMatch(/renames this branch/);
+    expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/renames this branch/);
   });
 });
 
@@ -183,6 +193,10 @@ describe('a Plastic task, in Plastic’s words', () => {
     expect(commit?.label).toBe('Check In');
     const plasticState = { ...state, projects: [{ id: 'p', name: 'game', plastic: { native: true }, workspaces: [] }] } as unknown as AppState;
     expect(workspaceButtons(plasticState, ws({ status: { changed: 0, ahead: 1, behind: 0 } })).find((b) => b.action === 'merge')).toMatchObject({ label: 'Merge', disabled: false });
+    // A pending changes task has no branch: no agent check-in and no merge, live or greyed (B2-102).
+    const pending = workspaceButtons(plasticState, ws({ branch: undefined, plasticTask: { pendingMode: { laid: {} } }, status: { changed: 2, ahead: 0, behind: 0 } })).map((b) => b.action);
+    expect(pending.filter((x) => x === 'commit' || x === 'merge')).toEqual([]);
+    expect(pending).toContain('fork');
     expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0 } }))).toBe(true);
     expect(isReady(state, ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }))).toBe(false);
   });

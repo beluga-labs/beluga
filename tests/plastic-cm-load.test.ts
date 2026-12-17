@@ -4,8 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
 import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
-import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
+import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinMainPaths, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
+import { changedFiles, pendingState } from '../src/workspaces/plastic-pending.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
 import { tarCommand } from '../src/shared/tar.js';
@@ -96,6 +97,15 @@ describe('load on cm', () => {
     // Without a round, each task asks for itself, as before.
     await taskStatus(cm, { dir: path.join(os.tmpdir(), 'none'), branch: '/main/t', base: '/main', baseCs: 60 });
     expect(asked).toHaveLength(2);
+  });
+
+  it('pending changes tasks of one round read the main folder once (B2-99)', async () => {
+    const root = path.join(os.tmpdir(), 'main-none');
+    const asked: string[] = [];
+    const cm: CmRunner = async (dir) => (asked.push(dir), '');
+    const main = changedFiles(cm, root);
+    for (const task of ['a', 'b', 'c']) await pendingState(cm, { root, dir: path.join(os.tmpdir(), task), laid: {}, main });
+    expect(asked.filter((d) => d === root)).toHaveLength(1);
   });
 
   it('Check asks two tasks at a time', async () => {
@@ -201,6 +211,66 @@ describe('a code-only task keeps its art cloaked', () => {
     // A merge into it from its parent isn't its work going out.
     const parent = fakeCm((args) => (args[1] === 'merge' ? '10#br:/main\n' : args[0] === 'find' ? '9\n' : args[0] === 'diff' ? 'C|"a.cs"\n' : ''));
     expect(await rewindTask(parent.cm, { dir: '/p/t', branch: '/main/x', to: 8 })).toBe('/main/x-undone-1');
+  });
+});
+
+describe('checking in named main-folder paths', () => {
+  it('brings the newer changesets first when cm wants them, and never past a file changed on both sides', async () => {
+    const root = tmp();
+    const behind = (incoming: string) => {
+      let tries = 0;
+      return fakeCm((args) => {
+        if (args[0] === 'status') return args.includes('--header') ? '/main@game@example.com (cs:58 - head:59)' : `CH ${path.join(root, 'board', 'c1.md')} False NO_MERGES`;
+        if (args[0] === 'find') return '59\n';
+        if (args[0] === 'diff') return incoming;
+        if (args[0] === 'checkin') {
+          if (tries++ === 0) throw new Error("A merge is needed from changeset 'cs:59' to changeset 'cs:58' in order to checkin.");
+          return "Created changeset cs:60@br:/main@game@example.com (mount:'/')";
+        }
+        return '';
+      });
+    };
+    const clear = behind('src/Game.cs\n');
+    expect((await checkinMainPaths(clear.cm, root, ['board/c1.md'], 'x')).changeset).toBe(60);
+    expect(clear.calls.map((c) => c.args[0]).filter((a) => a === 'checkin' || a === 'update')).toEqual(['checkin', 'update', 'checkin']);
+    const clash = behind('board/c1.md\n');
+    await expect(checkinMainPaths(clash.cm, root, ['board/c1.md'], 'x')).rejects.toThrow(/before this check-in.*board\/c1\.md/s);
+    expect(clash.calls.some((c) => c.args[0] === 'update')).toBe(false);
+  });
+
+  it('checks in only the named paths that are pending, and leaves the rest', async () => {
+    const root = tmp();
+    const { cm, calls } = fakeCm((args) =>
+      args[0] === 'status'
+        ? [`CH ${path.join(root, 'board', 'cards', 'c1.md')} False NO_MERGES`, `PR ${path.join(root, 'board', 'cards', 'c2.md')} False NO_MERGES`, `CH ${path.join(root, 'src', 'Game.cs')} False NO_MERGES`].join('\n')
+        : args[0] === 'checkin' ? 'Created changeset cs:42@br:/main@game@example.com (mount:\'/\')' : '',
+    );
+    const done = await checkinMainPaths(cm, root, ['board/cards/', 'notes/none.md'], 'Before BOB-1');
+    expect(done.checkedIn).toEqual(['board/cards/c1.md', 'board/cards/c2.md']);
+    expect(done.changeset).toBe(42);
+    const checkin = calls.find((c) => c.args[0] === 'checkin')!;
+    expect(checkin.input?.split('\n')).toEqual([path.join(root, 'board', 'cards', 'c1.md'), path.join(root, 'board', 'cards', 'c2.md')]);
+    // Nothing named is pending: no check-in at all.
+    const none = fakeCm((args) => (args[0] === 'status' ? `CH ${path.join(root, 'src', 'Game.cs')} False NO_MERGES` : ''));
+    expect((await checkinMainPaths(none.cm, root, ['board/c1.md'], 'x')).checkedIn).toEqual([]);
+    expect(none.calls.some((c) => c.args[0] === 'checkin')).toBe(false);
+  });
+
+  it('matches a move by its old path and any case, and never takes a cloak file', async () => {
+    const root = tmp();
+    const { cm, calls } = fakeCm((args) =>
+      args[0] === 'status' ? [`MV 100% ${path.join(root, 'board', 'old.md')} ${path.join(root, 'board', 'done', 'old.md')} False NO_MERGES`, `CH ${path.join(root, 'Cards', 'C1.md')} False NO_MERGES`, `CH ${path.join(root, 'cloaked.conf')} False NO_MERGES`].join('\n') : '',
+    );
+    expect((await checkinMainPaths(cm, root, ['board/old.md', 'cards/c1.md'], 'x')).checkedIn).toEqual(['board/done/old.md', 'Cards/C1.md']);
+    expect(calls.find((c) => c.args[0] === 'checkin')!.input).not.toContain('cloaked.conf');
+  });
+
+  it('refuses a path outside the main folder before asking cm anything', async () => {
+    for (const bad of ['../other/x.md', '/etc/x', 'C:/x.md', '.plastic/x', '.Beluga/x', 'cloaked.conf', '']) {
+      const { cm, calls } = fakeCm(() => '');
+      await expect(checkinMainPaths(cm, '/p/root', [bad], 'x')).rejects.toThrow(/Not a path inside|cloaked\.conf/);
+      expect(calls).toHaveLength(0);
+    }
   });
 });
 
