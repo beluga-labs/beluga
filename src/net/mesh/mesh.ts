@@ -11,7 +11,7 @@ import { DmReactions } from './dm-reactions.js';
 import { DmSync, dmKey } from './dm-sync.js';
 import { GROUPS_STORE } from './groups/account-groups.js';
 import { ProfileStamps, ProfileSync } from './profile-sync.js';
-import { ReadMarks } from './read-marks.js';
+import { type Readable, ReadMarks } from './read-marks.js';
 import { type Reaction, type ReactionEvent, reactionChange, reactionsOf } from '../../shared/reactions.js';
 import { reactNote, splitReactions } from './groups/reactions.js';
 import { type BelugaInfo, FIND_FEATURES, type Feature, MESH_FEATURES } from './features.js';
@@ -151,6 +151,10 @@ interface MeshEvents {
   own: [{ readonly from: string; readonly channel: string; readonly payload: unknown }];
 }
 
+/** Channels answered on the link the request came in on (`replyLink`). */
+const REPLY_KINDS = ['gw', 'share', 'team', 'stats', 'file'] as const;
+type ReplyKind = (typeof REPLY_KINDS)[number];
+
 /** The frames chat files travel in. */
 export type FileFrame = Extract<LinkMessage, { t: 'f_get' | 'f_data' | 'f_err' }>;
 
@@ -235,6 +239,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
   readonly account: AccountSync;
   /** Work only one of your computers does at a time (BLG-1482): the door, and what the core adds. */
   readonly duties: Duties;
+  /** The link each person's last frame of a kind came in on (`replyLink`): answers go back on it. */
+  private readonly lastHeard = new Map<string, MeshLink>();
   /** Who comes in at the account's old address (the door): old addresses of everyone known. */
   private byDoor = new Map<string, string>();
 
@@ -366,6 +372,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onUnlink: (peerId, link, last) => {
         if (peerId === this.peerId) return this.siblingDown(link);
         if (!last) return;
+        for (const kind of REPLY_KINDS) this.lastHeard.delete(`${kind}:${peerId}`);
         this.theirPresence.delete(peerId);
         this.theirPresenceAt.delete(peerId);
         this.avatarAsked.delete(peerId);
@@ -770,7 +777,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** Send a chat file frame to someone linked now; false when they're not. */
   sendFile(peerId: string, frame: FileFrame): boolean {
-    const link = this.links.get(peerId);
+    const link = this.replyLink(peerId, 'file');
     if (!link?.isOpen) return false;
     link.send(frame);
     return true;
@@ -848,7 +855,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** Hand a gateway frame to a friend's link; false when they're not linked now. */
   sendGateway(peerId: string, payload: unknown): boolean {
-    const link = this.links.get(peerId);
+    const link = this.replyLink(peerId, 'gw');
     if (!link?.isOpen || !this.friends.has(peerId)) return false;
     link.send({ t: 'gw', p: payload });
     return true;
@@ -856,7 +863,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** Hand a sharing frame to a friend's link; false when they're not linked now. */
   sendShare(peerId: string, payload: unknown): boolean {
-    const link = this.links.get(peerId);
+    const link = this.replyLink(peerId, 'share');
     if (!link?.isOpen || !this.friends.has(peerId)) return false;
     link.send({ t: 'share', p: payload });
     return true;
@@ -900,7 +907,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** Hand a team boards frame to a friend's link; false when they're not linked now. */
   sendTeam(peerId: string, payload: unknown): boolean {
-    const link = this.links.get(peerId);
+    const link = this.replyLink(peerId, 'team');
     if (!link?.isOpen || !this.friends.has(peerId)) return false;
     link.send({ t: 'team', p: payload });
     return true;
@@ -908,7 +915,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** Hand a leaderboard frame to a friend's link; false when they're not linked now. */
   sendStats(peerId: string, payload: unknown): boolean {
-    const link = this.links.get(peerId);
+    const link = this.replyLink(peerId, 'stats');
     if (!link?.isOpen || !this.friends.has(peerId)) return false;
     link.send({ t: 'stats', p: payload });
     return true;
@@ -954,9 +961,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Mark a conversation read (`dm:<peerId>` or `group:<id>`). */
   markRead(conversation: string): void {
     const messages = conversation.startsWith('dm:') ? this.dmMessages(conversation.slice(3)) : conversation.startsWith('group:') ? this.groupMessages(conversation.slice(6)) : [];
-    const before = this.reads.unread(conversation, messages);
-    this.reads.read(conversation, messages);
-    if (before !== this.reads.unread(conversation, messages)) this.emit('change');
+    const readable = this.readables(conversation, messages);
+    const before = this.reads.unread(conversation, readable);
+    this.reads.read(conversation, readable);
+    if (before !== this.reads.unread(conversation, readable)) this.emit('change');
   }
 
   /**
@@ -1079,8 +1087,18 @@ export class Mesh extends EventEmitter<MeshEvents> {
       updateOf: (peerId) => this.mismatched.get(peerId),
       nameOf: (peerId) => this.nameOf(peerId),
       avatarOf: (peerId) => this.avatarOf(peerId),
-      unread: (conversation, messages) => this.reads.unread(conversation, messages),
+      unread: (conversation, messages) => this.reads.unread(conversation, this.readables(conversation, messages)),
     };
+  }
+
+  /**
+   * Messages as read marks see them (read-marks.ts): a group's in its log's order (the same on every
+   * computer of yours), a direct chat's by when they were written.
+   */
+  private readables(conversation: string, messages: readonly MessageView[]): readonly Readable[] {
+    if (!conversation.startsWith('group:')) return messages;
+    const log = this.groups.get(conversation.slice(6))?.log;
+    return messages.map((m) => ({ id: m.id, ts: log?.get(m.id)?.lamport ?? 0, mine: m.mine }));
   }
 
   private file(name: string): string {
@@ -1228,6 +1246,20 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const devices = this.devices.addressesOf(peerId)?.filter((a) => this.byAddress.get(a) === peerId);
     if (devices?.length) return devices.map((address) => ({ address, door: false }));
     return [{ address: profile.card.address, door: true }];
+  }
+
+  /**
+   * Where to answer someone on a channel: the link their last frame on it came in on, while it's open
+   * (a request from one computer of theirs is answered on that computer, not on whichever is best now),
+   * else their best link.
+   */
+  private replyLink(peerId: string, kind: ReplyKind): MeshLink | undefined {
+    const heard = this.lastHeard.get(`${kind}:${peerId}`);
+    return heard?.isOpen ? heard : this.links.get(peerId);
+  }
+
+  private heardOn(link: MeshLink, kind: ReplyKind): void {
+    this.lastHeard.set(`${kind}:${link.peerId}`, link);
   }
 
   /** Send a frame to every computer of someone's this Mac is linked to now (they keep one copy). → how many took it. */
@@ -1399,8 +1431,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // Your computers (BLG-1482): a friend's Mac links to each one it knows of.
     const list = this.devices.mine();
     if (list) link.send({ t: 'devs', l: list });
-    // A new link (a reconnect, a relay swapped for a direct one) asks for a picture still missing afresh.
-    this.avatarAsked.delete(link.peerId);
+    // A new link (a reconnect, a relay swapped for a direct one) asks for a picture still missing afresh:
+    // only a person's first link, not a second computer of theirs coming up beside it.
+    if (this.links.all(link.peerId).length === 1) this.avatarAsked.delete(link.peerId);
     this.sendHello(link);
     this.groups.linkUp(link);
     for (const dm of this.dms.waiting(link.peerId)) link.send(this.dmFrame(dm));
@@ -1587,19 +1620,27 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.dmReacts.delivered(from, msg.id, msg.e, msg.at);
         return;
       case 'gw':
-        if (this.friends.has(from)) this.emit('gateway', from, msg.p);
+        if (!this.friends.has(from)) return;
+        this.heardOn(link, 'gw');
+        this.emit('gateway', from, msg.p);
         return;
       case 'share':
-        if (this.friends.has(from)) this.emit('share', from, msg.p);
+        if (!this.friends.has(from)) return;
+        this.heardOn(link, 'share');
+        this.emit('share', from, msg.p);
         return;
       case 'team':
-        if (this.friends.has(from)) this.emit('team', from, msg.p);
+        if (!this.friends.has(from)) return;
+        this.heardOn(link, 'team');
+        this.emit('team', from, msg.p);
         return;
       case 'call':
         this.emit('call', from, msg.p);
         return;
       case 'stats':
-        if (this.friends.has(from)) this.emit('stats', from, msg.p);
+        if (!this.friends.has(from)) return;
+        this.heardOn(link, 'stats');
+        this.emit('stats', from, msg.p);
         return;
       case 'fr_ask':
       case 'fr_no':
@@ -1616,6 +1657,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       case 'f_get':
       case 'f_data':
       case 'f_err':
+        this.heardOn(link, 'file');
         this.emit('file', from, msg);
         return;
       case 'moved':

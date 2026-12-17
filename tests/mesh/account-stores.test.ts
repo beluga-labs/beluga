@@ -139,6 +139,16 @@ describe('reads on two computers of yours', () => {
     a.take(b.items([conversation]));
     expect(a.versions()).toEqual(b.versions());
     expect(a.unread(conversation, messages)).toBe(0);
+    // Read here: nothing is unread here, whatever order the clocks put them in; one that comes after
+    // still counts, even from a clock that's behind.
+    const skewed = [
+      { id: 'msg-000010', ts: 50, mine: false },
+      { id: 'msg-000011', ts: 45, mine: false },
+    ];
+    const c = new ReadMarks(tmp());
+    c.read(conversation, skewed);
+    expect(c.unread(conversation, skewed)).toBe(0);
+    expect(c.unread(conversation, [...skewed, { id: 'msg-000012', ts: 40, mine: false }])).toBe(1);
     // A message from before the mark that wasn't here yet (deleted, or came late) counts by when it was written.
     expect(unreadAfter({ ts: 30, id: 'msg-000009' }, [...messages, { id: 'msg-000004', ts: 40, mine: false }])).toBe(1);
   });
