@@ -2,6 +2,7 @@ import type { Session } from '../core/session.js';
 import { pushWords } from '../workspaces/push-main.js';
 import { updateWords } from '../shared/update-words.js';
 import { worktreeOf } from './merge.js';
+import { finishWorktree } from '../core/worktree-finish.js';
 import { refuseKeeping } from '../core/threads/family.js';
 import { threadFamily } from '../ui/thread-tree.js';
 import type { PhoneBranchStep } from './protocol.js';
@@ -85,7 +86,13 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       return claude('opening the pull request');
     case 'land': {
       const r = await ws.land(id);
+      if (r?.ok && r.pending) return { ok: true, message: r.landed ? 'In the main folder as pending changes' : 'Nothing new for the main folder' };
       return r?.ok ? { ok: true, message: r.landed ? 'Landed in the main folder' : 'Nothing new to land' } : { ok: false, message: 'Didn’t land: its conversation says why' };
+    }
+    case 'checkin_pending': {
+      // The phone has no comment box for it: the task's name is the comment.
+      const done = await ws.checkInPending(id, ws.manager.find(id)?.name ?? 'Checked in from Beluga');
+      return done ? { ok: true, message: 'Checked in' } : { ok: false, message: 'Not checked in: the computer says why' };
     }
     case 'land_on':
     case 'land_off':
@@ -97,6 +104,11 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       const words = pushWords(await ws.mainSync.push(projectId));
       return { ok: words.ok, message: words.text };
     }
+    case 'finish':
+      // The project's own last step (beluga.json planDone): its tasks move, or its agent is asked.
+      return finishWorktree(s, id);
+    case 'plastic_review':
+      return ws.mainSync.requestReview(id);
     case 'update_main': {
       // After a merge on GitHub: main in the main folder catches up (BLG-1201).
       const projectId = ws.manager.find(id)?.projectId;

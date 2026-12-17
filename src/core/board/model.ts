@@ -273,6 +273,8 @@ export interface LandState {
   readonly files?: readonly string[];
   /** How many times in a row its agent was asked to solve it (a conflict, or the main folder's own changes). The limit is one ask per kind in a row: a second conflict, or a second refusal for the main folder's own changes, stops. */
   readonly tries?: number;
+  /** landed, a Plastic task: what the main folder did after the merge on the server, as merge_worktree's mainFolder. */
+  readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string };
 }
 
 export interface Issue {
@@ -482,6 +484,8 @@ export interface BoardProject {
   readonly repos?: readonly string[];
   /** Its own pipeline; left out: the built-in one. Ignored while the board syncs with a tracker. */
   readonly pipeline?: readonly Stage[];
+  /** A Plastic project's finished tasks go to a Plastic code review instead of merging (left out: they merge). */
+  readonly plasticFinish?: 'review';
 }
 
 /** A board of its own (made in Tasks, covering the repos it names), not one repo's. */

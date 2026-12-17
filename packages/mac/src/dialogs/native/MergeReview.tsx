@@ -1,3 +1,4 @@
+import { shortBranch } from '@beluga/shared/branch-label.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -47,6 +48,31 @@ function usePreview(wsId: string, again: number): { preview?: MergePreview; erro
   return state;
 }
 
+type AgentSays = { verdict: 'ship' | 'hold'; line: string } | null | 'asking';
+
+/** A Plastic task's Merge sheet: the agent's ship or hold on its branch, when you ask (git's sheet has none). */
+function AgentLine({ wsId }: { wsId: string }) {
+  const api = useApi();
+  const [said, setSaid] = useState<AgentSays | undefined>(undefined);
+  const ask = (): void => {
+    setSaid('asking');
+    api.git.agentReview(wsId).then(setSaid, () => setSaid(null));
+  };
+  const tone: CheckTone = said === undefined || said === 'asking' || said === null ? 'info' : said.verdict === 'ship' ? 'ok' : 'block';
+  const text = said === undefined ? 'Your agent can review this branch before you merge.' : said === 'asking' ? 'The agent is reviewing this branch…' : said === null ? 'The agent couldn’t review this branch.' : `The agent says ${said.verdict}: ${said.line}`;
+  return (
+    <li className={cx(s.check, s[tone])} data-check="agent" data-tone={tone}>
+      <Icon name={TONE_ICON[tone]} size={13} className={s.checkIcon} />
+      <span className={s.checkText}>{text}</span>
+      {said === undefined ? (
+        <Button size="small" onClick={ask}>
+          Ask Your Agent to Review
+        </Button>
+      ) : null}
+    </li>
+  );
+}
+
 function Flow({ preview, home }: { preview: MergePreview; home: string }) {
   const folder = home && preview.folder.startsWith(home) ? `~${preview.folder.slice(home.length)}` : preview.folder;
   return (
@@ -62,7 +88,7 @@ function Flow({ preview, home }: { preview: MergePreview; home: string }) {
         <Icon name="arrowRight" size={14} />
       </span>
       <div className={s.end}>
-        <span className={s.endLabel}>Into your main folder</span>
+        <span className={s.endLabel}>{preview.plastic ? 'Into Plastic' : 'Into your main folder'}</span>
         <span className={cx(s.branch, s.target)} title={`${preview.into} in ${folder}`}>
           <Icon name="branch" size={12} />
           <span className={s.branchName}>{preview.into}</span>
@@ -81,7 +107,7 @@ function Commits({ preview }: { preview: MergePreview }) {
   return (
     <section className={s.section} aria-label="What merges">
       <div className={s.summary}>
-        <strong>{plural(preview.commitCount, 'commit')}</strong>
+        <strong>{plural(preview.commitCount, preview.plastic ? 'changeset' : 'commit')}</strong>
         {preview.files ? (
           <>
             <span className={s.dot}>·</span>
@@ -192,12 +218,14 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
     if (kind === 'move') return moveChanges();
     close();
     if (kind === 'commit') askBeforeWork(ws.id, 'commit');
+    // A Plastic task is asked first: a file that isn't text needs a side picked there (B2-108).
+    else if (ws.plasticTask) askBeforeWork(ws.id, 'merge_claude');
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
-  const into = preview?.into ?? 'main';
+  const into = preview?.into ?? ws.base ?? 'main';
   // Switching only goes to the project's default branch, so the button shows when that's where this merges.
   const canSwitch = Boolean(sync?.branch && sync.branch === into);
-  const title = push && sync?.upstream ? `Merge into ${into} and push to ${sync.upstream}` : `Merge into ${into}`;
+  const title = push && sync?.upstream ? `Merge into ${shortBranch(into)} and push to ${sync.upstream}` : `Merge into ${shortBranch(into)}`;
   const body = error ? (
     <p className={s.error}>Couldn’t look at this branch: {error}</p>
   ) : !preview || !review ? (
@@ -219,11 +247,12 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
             />
             {c.fix && (c.fix !== 'switch' || canSwitch) ? (
               <Button size="small" disabled={switching} onClick={() => fix(c.fix!)} data-merge-fix={c.fix}>
-                {c.fix === 'commit' ? 'Commit…' : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${into}`) : c.fix === 'move' ? (switching ? 'Moving…' : 'Move to Worktree') : 'Ask Your Agent…'}
+                {c.fix === 'commit' ? (preview.plastic ? 'Check In…' : 'Commit…') : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${shortBranch(into)}`) : c.fix === 'move' ? (switching ? 'Moving…' : 'Move to Worktree') : 'Ask Your Agent…'}
               </Button>
             ) : null}
           </li>
         ))}
+        {ws.plasticTask ? <AgentLine wsId={ws.id} /> : null}
       </ul>
       {switchError ? (
         <p className={s.error} data-merge-switch-error>
@@ -250,7 +279,9 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
           />
         </div>
       ) : null}
-      {push && sync?.upstream ? (
+      {preview.plastic ? (
+        <p className={s.note}>Your teammates see the merge on {preview.into} in Plastic.</p>
+      ) : push && sync?.upstream ? (
         <p className={s.note} data-merge-push>
           Merges into {into} on {THIS_COMPUTER}, then pushes {into} to {sync.upstream}.
           {waiting ? ` This also pushes ${plural(waiting, 'other commit')} already on ${into}.` : ''} Nothing is forced.

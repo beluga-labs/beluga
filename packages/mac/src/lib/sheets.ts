@@ -80,6 +80,8 @@ export type NativeSheet =
   /** How a running plan runs (its mode), with what a change means from now on. */
   | { readonly kind: 'plan_mode'; readonly planId: string }
   | { readonly kind: 'plan_settings'; readonly planId: string }
+  /** A Plastic task in pending changes mode: the comment for checking in, from the main folder, what it put there. */
+  | { readonly kind: 'checkin_pending'; readonly wsId: string; readonly into: string }
   /** A GitHub step couldn't reach GitHub: why, in plain words, and its fixes (see git-trouble.ts). */
   | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry }
   /** A branch step didn't go (BLG-1428): what it said, and Fix with Your Agent (see lib/step-attempt.ts). */

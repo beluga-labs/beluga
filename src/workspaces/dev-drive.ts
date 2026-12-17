@@ -188,8 +188,8 @@ const same = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): b
  * The workspaces with a run going (by its channel, "ws:<id>") that writes in the project's folder:
  * its main folder, and a git project's worktrees too (their commits land in its .git). A move waits for them, or stops them.
  */
-export const runningIn = (project: Pick<Project, 'root' | 'workspaces'>, busy: ReadonlySet<string>): Project['workspaces'] =>
-  project.workspaces.filter((w) => busy.has(`ws:${w.id}`));
+export const runningIn = (project: Pick<Project, 'root' | 'workspaces' | 'plastic'>, busy: ReadonlySet<string>): Project['workspaces'] =>
+  project.workspaces.filter((w) => busy.has(`ws:${w.id}`) && (w.path === project.root || !project.plastic?.native));
 
 /** A running program, as Windows lists it. */
 export interface Proc {

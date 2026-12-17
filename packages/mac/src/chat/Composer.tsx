@@ -44,7 +44,7 @@ import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
 import { lastMineIn } from './starting-model.js';
-import { type WorktreeChoice, WorktreeDraft, baseOf, landsOnBase } from './WorktreeDraft.js';
+import { type WorktreeChoice, WorktreeDraft, baseOf, thenOpts } from './WorktreeDraft.js';
 import { sendSteerNow, stopClaude } from '../lib/commands.js';
 import { useAttachments } from './use-attachments.js';
 import { useKeyPaste } from './KeyPasteCard.js';
@@ -555,7 +555,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     // Started in the mode the picker shows (Act, Plan First or Plan with Tasks).
     const mode = worktreeMode({ terminal, plan: client.store.getState().planMode.draft === true, tasks: armed });
     // Straight to main (BLG-973): picked here, else as last time in this project.
-    const land = landsOnBase(worktree, projectId) ? { land: true } : {};
+    const land = thenOpts(worktree.land, client.store.getState().projects.find((p) => p.id === projectId));
     // Based on: picked here, else as last time in this project (BLG-1034).
     const base = baseOf(worktree, projectId);
     // Its own model and effort, picked on its page (unset: Settings').

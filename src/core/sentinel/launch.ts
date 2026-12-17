@@ -17,6 +17,7 @@ import { git, status } from '../../workspaces/git.js';
 import { findPr, mergePr } from '../../workspaces/pr.js';
 import type { PullRequest } from '../work-store.js';
 import { runGhCli } from '../issues/gh.js';
+import { runCm } from '../../workspaces/plastic.js';
 import { loadStripeFile } from '../stripe-earnings.js';
 import { openTunnel, waitUntilReachable } from '../../net/tunnel.js';
 import { demoGitHub, demoServices, demoTriggers, seedDemoSentinel } from './demo.js';
@@ -24,6 +25,7 @@ import type { FetchLike, TriggerDeps, WebhookTunnel } from './triggers/types.js'
 import { attachSentinel, detachSentinel } from './registry.js';
 import type { PrLook, PrPlace, SentinelChat, SentinelClaude, SentinelFriends, SentinelGitHub, SentinelPlaces, SentinelWake } from './runner.js';
 import { wakeRefusal } from './wake.js';
+import { plasticDeps, plasticPort } from './plastic-port.js';
 import { Sentinels } from './sentinels.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
@@ -108,6 +110,11 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
   return {
     gh: runGhCli,
     repoOf: async (id) => session.workspaces?.mainSync.githubRepo(id),
+    cm: runCm,
+    plasticOf: (id) => {
+      const p = store.getState().projects.find((x) => x.id === id);
+      return p?.root && p.plastic ? { root: p.root, ...(p.plastic.branch ? { branch: p.plastic.branch } : {}) } : undefined;
+    },
     fetch: globalThis.fetch as unknown as FetchLike,
     stripeKey: (id) => {
       const root = rootOf(id);
@@ -264,7 +271,11 @@ function github(session: Session, store: Store): SentinelGitHub {
   };
   /** Where gh runs for a pull request: its worktree, else the project's main folder. */
   const dirOf = (where: PrPlace): string | undefined => live(where.workspaceId)?.path ?? store.getState().projects.find((p) => p.id === where.projectId)?.root;
-  return {
+  // A Plastic task's run: a Plastic review, its branch's changesets, a merge on the server.
+  const plastic = plasticDeps(session);
+  const onPlastic = plastic ? plasticPort(plastic) : undefined;
+  const isPlastic = (id: string | undefined): boolean => Boolean(id && plastic?.task(id));
+  const gh: SentinelGitHub = {
     openPr: async (workspaceId, opts) => {
       if (!bench) return 'pull requests need the Beluga app';
       const out = await bench.quickPr(workspaceId, opts.draft ? { draft: true } : {});
@@ -300,6 +311,13 @@ function github(session: Session, store: Store): SentinelGitHub {
       await mergePr(dir, pr.number, { method, matchHead: head });
       return true;
     },
+  };
+  if (!onPlastic) return gh;
+  return {
+    openPr: (id, opts) => (isPlastic(id) ? onPlastic.openPr(id, opts) : gh.openPr(id, opts)),
+    look: (where, n) => (isPlastic(where.workspaceId) ? onPlastic.look(where, n) : gh.look(where, n)),
+    review: (where, pr) => (isPlastic(where.workspaceId) ? onPlastic.review(where, pr) : gh.review(where, pr)),
+    merge: (where, pr, method, head) => (isPlastic(where.workspaceId) ? onPlastic.merge(where, pr, method, head) : gh.merge(where, pr, method, head)),
   };
 }
 
