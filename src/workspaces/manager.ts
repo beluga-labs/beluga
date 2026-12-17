@@ -2366,6 +2366,7 @@ export class WorkspaceManager {
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
     const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
     const message = task ? `${task}\n\n${squash}` : squash;
+    // Carried files the branch took (B2-74) are its own: they never stand in the way.
     const taken = await this.takenInMain(ws, target);
     // The main folder's own changes stay, when they're in files the merge doesn't change.
     const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message, taken }), taken);

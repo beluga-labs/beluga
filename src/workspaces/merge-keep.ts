@@ -44,11 +44,11 @@ export type KeptMergeResult = MergeResult & { readonly stash?: string; /** Why i
 /**
  * Run `merge` (git.mergeInto) with the main folder's own changes set aside and put back after,
  * whatever happened. On the wrong branch, or with nothing changed, it just runs.
+ * `taken`: files the branch brings in place of the folder's own (git.mergeInto's `taken`), never in the way.
  */
 export async function mergeKeepingChanges(dir: string, branch: string, target: string | undefined, merge: () => Promise<MergeResult>, taken: readonly string[] = []): Promise<KeptMergeResult> {
   const current = (await tryGit(dir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim();
   // Untracked files the branch adds: git would refuse with a raw error; they're named instead.
-  // Not the ones the task took along (B2-74, `taken`): git.mergeInto sets those aside itself.
   if (!target || current === target) {
     const loose = (await untrackedInTheWay(dir, branch, target ?? 'HEAD').catch(() => [])).filter((f) => !taken.includes(f));
     if (loose.length) return { ok: false, reason: 'dirty', files: loose, untracked: true };
