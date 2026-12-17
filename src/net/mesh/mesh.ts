@@ -16,7 +16,7 @@ import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { readJson, writeJson } from './files.js';
 import { FriendBook, type FriendRecord } from './friends.js';
 import { MoveBeacon } from './move-beacon.js';
-import { type MoveNotice, checkMove, signMove } from './moves.js';
+import { type MoveNotice, planMove, signMove } from './moves.js';
 import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
 import { GroupHub } from './groups/hub.js';
 import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } from './invitations.js';
@@ -172,6 +172,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private closed = false;
   /** Old identities of yours telling their friends where you went (BLG-1477). */
   private readonly beacons: MoveBeacon[] = [];
+  /** The moves this identity announces over its own links too, and who hasn't taken each yet. */
+  private readonly told: Array<{ readonly notice: MoveNotice; readonly waiting: Set<string>; readonly done: (peerId: string) => void }> = [];
   /** Each person's share of this Mac's time for what their Mac sends (BLG-942). */
   private readonly inbound: InboundBudget;
   /** When each person's waiting frames were last noted in the black box. */
@@ -794,40 +796,53 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (this.closed || old.peerId === this.peerId) return;
     const oldKeys = await meshKeys(old);
     const notice = signMove(oldKeys, this.keys, this.myName, Date.now());
-    const beacon = new MoveBeacon({ node: this.node, NoiseStream: this.NoiseStream, timing: this.timing, maxBytes: MAX_FRAME, keys: oldKeys, friends, notice, delivered, log: (line) => blackbox.record('log', line) });
+    const waiting = new Set(friends.map((f) => f.peerId));
+    let beacon: MoveBeacon | undefined;
+    const done = (peerId: string): void => {
+      if (!waiting.delete(peerId)) return;
+      delivered(peerId);
+      beacon?.forget(peerId);
+    };
+    // Also over this identity's own links: a friend who removed the old id never lets the old key in (BLG-1477).
+    this.told.push({ notice, waiting, done });
+    for (const peerId of waiting) this.links.get(peerId)?.send({ t: 'moved', n: notice });
+    beacon = new MoveBeacon({ node: this.node, NoiseStream: this.NoiseStream, timing: this.timing, maxBytes: MAX_FRAME, keys: oldKeys, friends, notice, delivered: done, log: (line) => blackbox.record('log', line) });
     this.beacons.push(beacon);
     await beacon.start();
   }
 
   /**
-   * A friend says their identity moved (BLG-1477), over a link made with their old key. Taken only when
-   * both keys signed it and the link is theirs; then one friend on the new id, with the chat folded in.
+   * A move notice (BLG-1477), over the old id's link (the beacon) or the new id's (the account telling
+   * friends of its new id). planMove decides; a move never adds a friend. The old id still a friend:
+   * one friend on the new id. Removed already: what this Mac still keeps under the old id (its chat,
+   * unread count, trust, team links and rosters) folds into the new id.
    */
   private takeMove(link: MeshLink, raw: unknown): void {
-    const from = link.peerId;
-    const why = checkMove(raw);
-    if (why) return void blackbox.record('log', `moves: refused ${this.nameFor(from)}'s move: ${why}`);
-    const n = raw as MoveNotice;
-    const friend = this.friends.get(from);
-    if (n.from.peerId !== from || (friend && friend.publicKey !== n.from.publicKey)) return void blackbox.record('log', `moves: refused a move for someone else from ${this.nameFor(from)}`);
-    if (n.to.peerId === this.peerId) return;
-    // Already moved here (said again before the ok reached them): just say so again.
-    if (!friend) {
-      if (this.friends.has(n.to.peerId)) link.send({ t: 'moved_ok', to: n.to.peerId });
-      return;
+    const via = link.peerId;
+    const plan = planMove(raw, via, this.peerId, (peerId) => this.friends.get(peerId)?.publicKey);
+    if (plan.act === 'refuse') return void blackbox.record('log', `moves: refused a move from ${this.nameFor(via)}: ${plan.why}`);
+    const { from, to } = plan.notice;
+    if (plan.act !== 'ack') {
+      const name = plan.act === 'full' ? this.friends.move(from.peerId, to).name : this.nameOf(to.peerId);
+      this.dms.movePeer(from.peerId, to.peerId);
+      const was = this.reads[dmConversation(from.peerId)];
+      if (was !== undefined) {
+        const { [dmConversation(from.peerId)]: _old, ...rest } = this.reads;
+        this.reads = { ...rest, [dmConversation(to.peerId)]: was + (this.reads[dmConversation(to.peerId)] ?? 0) };
+        writeJson(this.file('reads.json'), this.reads);
+      }
+      blackbox.record('log', `moves: ${name} moved to another identity; their chat and trust follow`);
+      this.emit('moved', { from: from.peerId, to: to.peerId, name });
     }
-    const record = this.friends.move(from, n.to);
-    this.dms.movePeer(from, n.to.peerId);
-    const was = this.reads[dmConversation(from)];
-    if (was !== undefined) {
-      const { [dmConversation(from)]: _old, ...rest } = this.reads;
-      this.reads = { ...rest, [dmConversation(n.to.peerId)]: was + (this.reads[dmConversation(n.to.peerId)] ?? 0) };
-      writeJson(this.file('reads.json'), this.reads);
-    }
-    link.send({ t: 'moved_ok', to: n.to.peerId });
-    blackbox.record('log', `moves: ${record.name} moved to another identity; their chat and trust follow`);
-    this.emit('moved', { from, to: n.to.peerId, name: record.name });
-    this.contactsChanged();
+    link.send({ t: 'moved_ok', to: to.peerId });
+    if (plan.act === 'full') this.contactsChanged();
+    else if (plan.act === 'fold') this.emit('change');
+  }
+
+  /** A friend's Mac took one of the moves this identity announces (over its own link). */
+  private moveTaken(from: string, to: string): void {
+    if (to !== this.peerId) return;
+    for (const t of this.told) t.done(from);
   }
 
   private async openInvitation(record: InvitationRecord): Promise<void> {
@@ -1037,6 +1052,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     for (const dm of this.dms.waiting(link.peerId)) link.send(dmFrame(dm));
     for (const change of this.dms.pendingChanges(link.peerId)) link.send(changeFrame(change));
     for (const r of this.dmReacts.waiting(link.peerId)) link.send({ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at });
+    for (const t of this.told) if (t.waiting.has(link.peerId)) link.send({ t: 'moved', n: t.notice });
     this.emit('link', link.peerId);
     this.emit('change');
   }
@@ -1159,7 +1175,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.takeMove(link, msg.n);
         return;
       case 'moved_ok':
-        // Only an old identity's beacon (move-beacon.ts) listens for it.
+        this.moveTaken(from, msg.to);
         return;
       case 'dm_seen': {
         if (!this.friends.has(from)) return;

@@ -78,3 +78,32 @@ export function mergeDmLog(src: string, dst: string, swap: Readonly<Record<strin
 }
 
 export const dmLogOf = (dir: string, peerId: string): string => path.join(dir, 'dms', `${safeName(peerId)}.jsonl`);
+
+/** What a Mac does with a move notice: `full` (the old id is a friend: one friend on the new id), `fold` (the old id isn't a friend any more: fold only what's still kept under it), or `ack` (nothing left to do). */
+export type MovePlan = { readonly act: 'full' | 'fold' | 'ack'; readonly notice: MoveNotice } | { readonly act: 'refuse'; readonly why: string };
+
+/**
+ * Decide on a notice that came over a link with `via` (BLG-1477). Either over the old id's link (the
+ * beacon, signed in with the old key) from a friend whose key is `from`'s; or over the new id's link
+ * from a friend who is `to` (the account telling friends of its new id, for those who removed the old
+ * one). The channel never makes a notice true: both signatures and both cards are checked first. A move
+ * never adds a friend.
+ */
+export function planMove(raw: unknown, via: string, self: string, friendKey: (peerId: string) => string | undefined): MovePlan {
+  const why = checkMove(raw);
+  if (why) return { act: 'refuse', why };
+  const notice = raw as MoveNotice;
+  const { from, to } = notice;
+  if (to.peerId === self || from.peerId === self) return { act: 'refuse', why: 'a move about this Mac' };
+  const oldKey = friendKey(from.peerId);
+  if (oldKey !== undefined && oldKey !== from.publicKey) return { act: 'refuse', why: 'the old id is a friend with another key' };
+  if (via === from.peerId) {
+    if (oldKey !== undefined) return { act: 'full', notice };
+    // Taken before (said again before the ok reached them): only say so again.
+    return friendKey(to.peerId) === undefined ? { act: 'refuse', why: 'neither id is a friend' } : { act: 'ack', notice };
+  }
+  if (via !== to.peerId) return { act: 'refuse', why: 'a move for someone else' };
+  const newKey = friendKey(to.peerId);
+  if (newKey !== to.publicKey) return { act: 'refuse', why: 'the new id is not a friend with that key' };
+  return { act: oldKey !== undefined ? 'full' : 'fold', notice };
+}

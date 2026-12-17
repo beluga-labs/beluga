@@ -60,6 +60,13 @@ export class MoveBeacon {
     });
   }
 
+  /** A friend took the move another way (over the new id's link): stop dialing them. */
+  forget(peerId: string): void {
+    if (!this.left.delete(peerId)) return;
+    if (!this.left.size) void this.stop();
+    else if (!this.stopped) this.links.refresh();
+  }
+
   /** Who hasn't taken the move yet. */
   waiting(): readonly string[] {
     return [...this.left.keys()];

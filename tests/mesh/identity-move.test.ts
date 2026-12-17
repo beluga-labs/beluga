@@ -6,7 +6,7 @@ import { generateIdentity, saveIdentity } from '../../src/net/crypto.js';
 import { DmBook } from '../../src/net/mesh/dms.js';
 import { FriendBook } from '../../src/net/mesh/friends.js';
 import { meshKeys } from '../../src/net/mesh/keys.js';
-import { checkMove, signMove } from '../../src/net/mesh/moves.js';
+import { checkMove, planMove, signMove } from '../../src/net/mesh/moves.js';
 import { parkIdentity, takeInMoves } from '../../src/machines/identity-park.js';
 
 const dirs: string[] = [];
@@ -55,6 +55,28 @@ describe('identity moves (BLG-1477)', () => {
     expect(history.map((m) => m.text)).toEqual(['hi from November', 'still there?', 'new Mac']);
     expect(history.every((m) => m.from === next.card.peerId || m.to === next.card.peerId)).toBe(true);
     expect(new DmBook(dir).waiting(next.card.peerId).map((m) => m.text)).toEqual(['still there?']);
+  });
+
+  it('a friend who removed the old id folds its chat into the new id over the new id’s link, and adds nobody', async () => {
+    const [me, old, next, stranger] = await Promise.all([keysOf(), keysOf(), keysOf(), keysOf()]);
+    const dir = tmp();
+    const friends = new FriendBook(path.join(dir, 'friends.json'));
+    const dms = new DmBook(dir);
+    dms.receive({ id: 'from-old-00001', from: old.card.peerId, to: me.card.peerId, text: '865 messages ago', ts: 1 });
+    // Removed the old id, then added the new one.
+    friends.add(next.card, 'Bran');
+    const notice = signMove(old, next, 'Bran', 1_000);
+    const keyOf = (id: string): string | undefined => friends.get(id)?.publicKey;
+
+    expect(planMove(notice, next.card.peerId, me.card.peerId, keyOf).act).toBe('fold');
+    // Over someone else's link, or onto an id that isn't the friend's key: refused.
+    expect(planMove(notice, stranger.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
+    expect(planMove(signMove(old, stranger, 'Bran', 1_000), stranger.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
+    expect(planMove({ ...notice, sig: signMove(stranger, next, 'Bran', 1_000).sig }, next.card.peerId, me.card.peerId, keyOf).act).toBe('refuse');
+
+    dms.movePeer(old.card.peerId, next.card.peerId);
+    expect(new DmBook(dir).history(next.card.peerId).map((m) => [m.text, m.from])).toEqual([['865 messages ago', next.card.peerId]]);
+    expect(new FriendBook(path.join(dir, 'friends.json')).all().map((f) => f.peerId)).toEqual([next.card.peerId]);
   });
 
   it('parks the old identity on a join and brings its friends and chats into the account', async () => {

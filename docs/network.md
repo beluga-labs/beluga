@@ -347,12 +347,18 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
   address and dials each old friend with the old key, on the same DHT node: friends online hear it now,
   friends offline hear it when their Mac dials the old address again. It sends only `moved`, and lets a
   friend go on `moved_ok`; it stops once all of them took it (`move.json` › `delivered`).
+  The account also sends the same notice over its own links to each old friend it is friends with on
+  the new id: a friend who removed the old id never lets the old key in.
 - **Taken.** A friend's Mac takes `moved` only on a link made with the old key, from a friend whose key
   matches `from`, when both cards check and both signatures verify. Then the friend record moves to the
   new id (name and date kept), the chat folds into one (the old log stays as `.moved`), what waits in the
   outbox goes to the new id, and the `moved` event moves the trust level (`core/moves.ts`) and team links,
   offers and roster lines (`TeamBoards.movePeer`). It answers `moved_ok`, and the two Macs link again on
   the new address.
+- **Removed already.** A friend who removed the old id and added the new one gets the notice over the
+  new id's link (`planMove`: the link must be `to`'s, with the key on `to`'s card). Their Mac folds what
+  it still keeps under the old id (the chat, its unread count, trust, team links and rosters) into the
+  new id. A move never adds a friend.
 - **Limits.** Groups still list the old id until its members are added again. When the account's
   network runs on another computer, the move waits until this computer runs it. A friend's Mac from
   before BLG-1477 ignores `moved` and keeps the old id.
