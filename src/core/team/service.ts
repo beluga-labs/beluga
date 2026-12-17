@@ -9,6 +9,7 @@ import type { Action, Store } from '../store.js';
 import { fingerprint, pairKey, repoKey, repoLabel } from './fingerprint.js';
 import type { ProjectTeam, TeamOffer, TeamState } from './model.js';
 import { type TeamMsg, parseTeamFrame } from './protocol.js';
+import { ownIds } from './own-ids.js';
 import { type Member, TeamRosters } from './roster.js';
 import { COMPUTER_WORD } from '../../shared/assistant.js';
 
@@ -161,6 +162,18 @@ export class TeamBoards {
     return this.deps.mesh.peerId;
   }
 
+  private own: ReadonlySet<string> | undefined;
+  /** Every id of mine: now, and the ones I was before on this computer (BLG-1478). */
+  get mine(): ReadonlySet<string> {
+    this.own ??= ownIds(this.deps.dir, this.self);
+    return this.own;
+  }
+
+  /** One of my own ids: never a teammate, and a link to it is ignored. */
+  isMine(peerId: string): boolean {
+    return this.mine.has(peerId);
+  }
+
   /** Add a part (before start). */
   use(part: TeamPart): void {
     this.parts.push(part);
@@ -175,6 +188,7 @@ export class TeamBoards {
 
   async start(): Promise<void> {
     this.load();
+    this.rosters.dropOwn(this.mine, this.self);
     const { mesh, store } = this.deps;
     const onTeam = (from: string, payload: unknown): void => this.onFrame(from, payload);
     const onLink = (peerId: string): void => this.linkUp(peerId);
@@ -190,8 +204,9 @@ export class TeamBoards {
     if (mesh.onLeaving) this.offs.push(mesh.onLeaving(() => this.courier.mailAll()));
     this.courier.start();
     // Teams from before rosters: they start from your own links.
-    for (const link of Object.values(this.links)) this.onRoster(link, link.since);
-    for (const link of Object.values(this.links)) for (const p of this.parts) p.joined?.(link, false);
+    const links = Object.values(this.links).filter((l) => !this.isMine(l.peerId));
+    for (const link of links) this.onRoster(link, link.since);
+    for (const link of links) for (const p of this.parts) p.joined?.(link, false);
     this.publish();
     await this.refreshRepos();
     for (const peer of this.linkedFriends()) this.sendRepos(peer, true);
@@ -210,12 +225,12 @@ export class TeamBoards {
 
   /** Every link (pair of teammates on a project). */
   allLinks(): readonly TeamLink[] {
-    return Object.values(this.links).filter((l) => this.deps.mesh.isFriend(l.peerId));
+    return Object.values(this.links).filter((l) => this.deps.mesh.isFriend(l.peerId) && !this.isMine(l.peerId));
   }
 
   linkById(id: string): TeamLink | undefined {
     const link = this.links[id];
-    return link && this.deps.mesh.isFriend(link.peerId) ? link : undefined;
+    return link && this.deps.mesh.isFriend(link.peerId) && !this.isMine(link.peerId) ? link : undefined;
   }
 
   /** The links of one project. */
@@ -244,7 +259,7 @@ export class TeamBoards {
 
   /** The names of who's on a project's team (not me). */
   teamNames(projectId: string): string[] {
-    return this.rosters.members(projectId, this.self).map((m) => (this.deps.mesh.isFriend(m.peerId) ? this.deps.mesh.nameFor(m.peerId) : m.name));
+    return this.rosters.members(projectId, this.mine).map((m) => (this.deps.mesh.isFriend(m.peerId) ? this.deps.mesh.nameFor(m.peerId) : m.name));
   }
 
   /** Why a teammate's Beluga can't take this (said the cannotTake way), or undefined. */
@@ -353,7 +368,7 @@ export class TeamBoards {
    */
   async befriend(projectId: string, peerId: string): Promise<{ name: string }> {
     const { mesh, store } = this.deps;
-    const member = this.rosters.members(projectId, this.self).find((m) => m.peerId === peerId);
+    const member = this.rosters.members(projectId, this.mine).find((m) => m.peerId === peerId);
     if (!member) throw new Error('They aren’t on this project’s team');
     if (mesh.isFriend(peerId)) throw new Error(`${member.name} is already your friend`);
     if (!mesh.createInvite || !this.linksOf(projectId).length) throw new Error('Turn on talking with friends first');
@@ -428,7 +443,7 @@ export class TeamBoards {
 
   private takeRoster(link: TeamLink, members: readonly Member[]): void {
     const mineSince = this.rosters.of(link.projectId)[this.self]?.since ?? 0;
-    const won = this.rosters.merge(link.projectId, members, this.self);
+    const won = this.rosters.merge(link.projectId, members, this.mine);
     if (!won.length) return;
     // A friend of mine turned out to be on the team: link up with them (findOffers).
     if (won.some((m) => m.on && this.deps.mesh.isFriend(m.peerId))) queueMicrotask(() => this.findOffers());
@@ -511,7 +526,7 @@ export class TeamBoards {
   }
 
   private onFrame(from: string, payload: unknown): void {
-    if (this.stopped || !this.deps.mesh.isFriend(from)) return;
+    if (this.stopped || !this.deps.mesh.isFriend(from) || this.isMine(from)) return;
     const got = this.courier.receive(from, payload);
     if (!got) return;
     const { m } = got;
@@ -572,7 +587,7 @@ export class TeamBoards {
   private findOffers(): void {
     let changed = false;
     for (const [peerId, prints] of this.theirs) {
-      if (!this.deps.mesh.isFriend(peerId)) continue;
+      if (!this.deps.mesh.isFriend(peerId) || this.isMine(peerId)) continue;
       const key = pairKey(this.self, peerId);
       for (const [projectId, repo] of this.repos) {
         if (!prints.has(fingerprint(key, repo.key))) continue;
@@ -719,7 +734,7 @@ export class TeamBoards {
     }
     for (const t of Object.values(teams)) {
       const direct = new Set(t.mates.map((m) => m.peerId));
-      const through = this.rosters.members(t.projectId, this.self).filter((m) => !direct.has(m.peerId));
+      const through = this.rosters.members(t.projectId, this.mine).filter((m) => !direct.has(m.peerId));
       const all = [...t.mates, ...through.map((m) => ({ peerId: m.peerId, name: mesh.isFriend(m.peerId) ? mesh.nameFor(m.peerId) : m.name, since: m.since, indirect: true as const }))].sort((a, b) => a.since - b.since);
       const invitable = this.invitable(t.projectId, new Set(all.map((m) => m.peerId)));
       teams[t.projectId] = { ...t, mates: all, ...(invitable.length ? { invitable } : {}) };
