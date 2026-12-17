@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { parkIdentity } from './identity-park.js';
 import path from 'node:path';
 import { kindOf, roleOf } from '../companion/device-crypto.js';
 import { deviceId } from '../companion/devices.js';
@@ -430,6 +431,8 @@ export class AlwaysOn {
     const end = stagedEnd(dir, stage);
     if (!end) throw new Error('Nothing is staged for that handover');
     const identity = identityFromPem(end.identity);
+    // This computer's own identity, with its friends, is kept before yours takes its place (BLG-1477).
+    parkIdentity(dir, identity.peerId);
     this.opts.pinAddress(you.identity);
     machines.set.takeOver(end.devset, this.opts.phones());
     saveIdentity(path.join(dir, IDENTITY_FILE), identity);
@@ -808,6 +811,8 @@ export class AlwaysOn {
       // Every takeover is for good (BLG-1337, BLG-1440): nothing hands back. A computer without the app
       // that took over is taken back from by the first app of yours that's awake (reclaim).
       const replica = latestReplica(this.opts.dir);
+      // This computer's own identity, with its friends, is kept before yours takes its place (BLG-1477).
+      parkIdentity(this.opts.dir, identity.peerId);
       if (replica) installReplica(this.opts.dir, replica);
       // On the newest trust levels, Ask Me For and policy, as the replica carried them (BLG-848).
       const carried = replica ? stagedEnd(this.opts.dir, replica, STANDBY)?.settings : undefined;

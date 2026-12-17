@@ -101,6 +101,30 @@ export class TeamRosters {
     this.save();
   }
 
+  /**
+   * A teammate's identity moved (BLG-1477): their lines go to the new id, unless one there is newer.
+   * Not one of my ids: they're the same teammate, under their new id. → whether anything changed.
+   */
+  movePeer(from: string, to: string): boolean {
+    let changed = false;
+    const next: Record<string, Roster> = {};
+    for (const [projectId, roster] of Object.entries(this.rosters)) {
+      const old = roster[from];
+      if (!old) {
+        next[projectId] = roster;
+        continue;
+      }
+      changed = true;
+      const { [from]: _gone, ...rest } = roster;
+      const moved: Member = { ...old, peerId: to };
+      next[projectId] = newerMember(moved, rest[to]) ? { ...rest, [to]: { ...moved, since: Math.min(old.since, rest[to]?.since ?? old.since) } } : rest;
+    }
+    if (!changed) return false;
+    this.rosters = next;
+    this.save();
+    return true;
+  }
+
   /** Not on that team any more: forget who was. */
   forget(projectId: string): void {
     if (!this.rosters[projectId]) return;
