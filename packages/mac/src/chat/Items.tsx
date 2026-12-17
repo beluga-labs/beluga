@@ -40,7 +40,7 @@ import { useSteerAbsorb } from './steer-absorb.js';
 import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
 import { useMentionWorld } from './Mention.js';
-import type { TaskView } from '@beluga/core/gateway/model.js';
+import { type TaskView, isFinal } from '@beluga/core/gateway/model.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { continuedWords, stalledChats } from './stalled-chats.js';
@@ -564,7 +564,10 @@ function TurnCard({
     requestAnimationFrame(() => revealTerminal(client.store.getState(), true));
     void client.api.workbench.signInClaude(key, item.channel, how).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   };
-  const hasSteps = item.steps.length > 0 || item.subagents.length > 0;
+  // What it asked other people's Claudes: a finished one is history, kept with the steps (BLG-1461).
+  const openTasks = tasks?.filter((t) => !isFinal(t.state)) ?? [];
+  const doneTasks = tasks?.filter((t) => isFinal(t.state)) ?? [];
+  const hasSteps = item.steps.length > 0 || item.subagents.length > 0 || doneTasks.length > 0;
   // While a step runs, that step is the turn's one "now" row (live dot, its time and the turn's):
   // the working line would only say the same thing again, so it's left out (BLG-1429).
   const ownsLine = working?.id === item.id && !quietWorking;
@@ -620,11 +623,16 @@ function TurnCard({
           {/* Steps open to show what ran and what came back (see steps/AgentSteps.tsx). */}
           <StepsFold folded={folded}>
             <AgentSteps item={item} running={running} part={part} subs={subs} turnSince={ownsLine ? item.ts : undefined} onNow={setStepIsNow} />
+            {doneTasks.map((t) => (
+              <div key={t.id} className={s.turnTask}>
+                <TaskCard task={t} />
+              </div>
+            ))}
           </StepsFold>
           {/* MCP Apps (Settings › Experimental): a UI tool's page, kept in sight when the steps fold. */}
           <McpApps item={item} running={running} />
-          {/* What it asked other people's Claudes, before its answer (which comes last). */}
-          {tasks?.map((t) => (
+          {/* What it still waits on from other people's Claudes, before its answer (which comes last). */}
+          {openTasks.map((t) => (
             <div key={t.id} className={s.turnTask}>
               <TaskCard task={t} />
             </div>
