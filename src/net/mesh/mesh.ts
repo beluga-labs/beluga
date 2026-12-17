@@ -386,8 +386,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
       relay: opts.relay ?? true,
       ...(opts.blocked ? { blocked: opts.blocked } : {}),
       relaysFor: (peerId) => this.relaysFor(peerId),
-      onLink: (link) => this.linkUp(link),
+      onLink: (link) => {
+        this.logLink(link, 'opened');
+        this.linkUp(link);
+      },
       onUnlink: (peerId, link, last) => {
+        this.logLink(link, `closed (${link.closedBecause ?? 'let go'}) after ${Math.round((Date.now() - link.openedAt) / 1000)} s`);
         if (peerId === this.peerId) return this.siblingDown(link);
         if (!last) return;
         for (const kind of REPLY_KINDS) this.lastHeard.delete(`${kind}:${peerId}`);
@@ -1552,6 +1556,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (best && best !== link && this.linkBeluga.has(best)) return;
     if (info) this.theirBeluga.set(link.peerId, info);
     else this.theirBeluga.delete(link.peerId);
+  }
+
+  /** A link opening or closing, in the blackbox (BLG-1491): a friend going on and off can be read back later. */
+  private logLink(link: MeshLink, what: string): void {
+    const who = link.peerId === this.peerId ? 'another computer of yours' : this.nameFor(link.peerId);
+    const how = `${link.via}${link.door ? ', at your old address' : ''}, ${link.outgoing ? 'dialed from here' : 'dialed by them'}`;
+    blackbox.record('log', `link to ${who} ${what} (${how})`);
   }
 
   private sendHello(link: MeshLink): void {

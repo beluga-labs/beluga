@@ -74,7 +74,10 @@ The daemon keeps one Noise link to every friend and group member who is online: 
 (backing off from 1 s to 60 s while they're away) and its firewall accepts only addresses it
 knows. Two Macs dialing each other at once keep the same connection (direct over relayed, then
 the one dialed by the lower address); a reconnection after a restart replaces the stale link
-at once. A relayed link is retried directly now and then and replaced once that works. Each link has a heartbeat (dropped after 3 missed),
+at once. A link the other side closes within 30 s of opening counts as a failed dial (BLG-1491): the
+next redial waits as backoff does, so a friend whose Beluga keeps closing the link isn't redialed every
+second. A link that stayed up longer comes back at once. Each link opening and closing (with why) goes
+to the blackbox log. A relayed link is retried directly now and then and replaced once that works. Each link has a heartbeat (dropped after 3 missed),
 2 MB frames and token-bucket limits on messages and bytes. Messages are versioned JSON (`hello` carries
 `proto: 1`; unknown kinds are ignored): `hello`, `presence`, `dm`/`dm_ack`/`dm_seen`,
 `dm_sum`/`dm_have`/`dm_fill` (a friend fills your gaps, below), `acct` (only between your own computers),

@@ -48,6 +48,14 @@ export const RETIRE_MS = SIMULTANEOUS_MS;
 const REDIAL_SPREAD = 2;
 
 /**
+ * A link that closes sooner than this after it opened counts as a failed dial (BLG-1491): the next
+ * redial backs off as failed dials do. Without it, a friend's Beluga that keeps closing the link
+ * (an older one, say) was redialed every second or two, with a hello, device list, waiting messages
+ * and tunnel tries through every linked friend each time. One that stayed up comes back at once.
+ */
+export const SHORT_LINK_MS = 30_000;
+
+/**
  * A computer this Mac doesn't know yet may prove whose it is (BLG-1490): its account's signed device
  * list, sent as it links. Until then it gets this long, this many frames and bytes, and only this
  * many such connections wait at once, so a stranger can't hold sockets open.
@@ -361,10 +369,13 @@ export class LinkManager {
       st.dialing = false;
     }
     if (this.closed || !this.wantedStill(st)) return;
-    if (ok || this.byKey(endpointKey(st.endpoint))) {
-      st.attempt = 0;
-      return;
-    }
+    // Linked: the backoff is settled when the link goes (`lost`), by how long it stayed up.
+    if (ok || this.byKey(endpointKey(st.endpoint))) return;
+    this.backOff(st);
+  }
+
+  /** Dial again after the next, longer wait (doubling up to the most). */
+  private backOff(st: DialState): void {
     const { backoffMinMs, backoffMaxMs } = this.opts.timing;
     const delay = Math.min(backoffMaxMs, backoffMinMs * 2 ** st.attempt) * (0.75 + Math.random() / 2);
     st.attempt += 1;
@@ -513,7 +524,6 @@ export class LinkManager {
     if (st) {
       clearTimeout(st.timer);
       st.timer = undefined;
-      st.attempt = 0;
     }
     this.opts.onLink(link);
     return true;
@@ -585,15 +595,17 @@ export class LinkManager {
     this.tunnels.dropLink(link);
     this.opts.onUnlink(link.peerId, link, !this.get(link.peerId));
     if (this.closed) return;
+    const st = this.dials.get(key);
+    if (!st || st.timer || st.dialing) return;
+    // Closed soon after it opened (BLG-1491): a failed dial, so the wait grows each time it happens again.
+    if (Date.now() - link.openedAt < SHORT_LINK_MS) return this.backOff(st);
+    st.attempt = 0;
     // Come back soon: the other side may just have restarted. A little later on each side, at
     // random: both dialing at the same moment makes two links again, the race this ends (BLG-1207).
-    const st = this.dials.get(key);
-    if (st && !st.timer && !st.dialing) {
-      st.timer = setTimeout(() => {
-        st.timer = undefined;
-        if (!this.byKey(key) && !st.dialing && this.wantedStill(st)) void this.dial(st);
-      }, this.opts.timing.backoffMinMs * (1 + Math.random() * REDIAL_SPREAD));
-      st.timer.unref();
-    }
+    st.timer = setTimeout(() => {
+      st.timer = undefined;
+      if (!this.byKey(key) && !st.dialing && this.wantedStill(st)) void this.dial(st);
+    }, this.opts.timing.backoffMinMs * (1 + Math.random() * REDIAL_SPREAD));
+    st.timer.unref();
   }
 }

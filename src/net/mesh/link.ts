@@ -5,6 +5,17 @@ import { type LinkMessage, parseLink } from './wire.js';
 /** Why a link was closed (close codes travel in the close frame, see transport.ts). */
 export const CLOSE = { duplicate: 4000, notAllowed: 4001, version: 4002, flooding: 4029, quiet: 4008 } as const;
 
+/** Close codes in words, for the log (1006: the connection dropped or a heartbeat went unanswered). */
+const CLOSE_WORDS: Readonly<Record<number, string>> = {
+  [CLOSE.duplicate]: 'duplicate or not needed',
+  [CLOSE.notAllowed]: 'not known',
+  [CLOSE.version]: 'different protocol version',
+  [CLOSE.flooding]: 'too many messages',
+  [CLOSE.quiet]: 'closed',
+  1000: 'closed',
+  1006: 'dropped',
+};
+
 /** Messages per second a link may carry on average, and in a burst. */
 const RATE = 300;
 const BURST = 1_500;
@@ -74,6 +85,8 @@ export class MeshLink extends EventEmitter<LinkEvents> {
   private heard = Date.now();
   private readonly beat: NodeJS.Timeout;
   private closed = false;
+  /** How it closed (a CLOSE code, or the socket's), once it has. */
+  private closeCode: number | undefined;
 
   constructor(
     readonly peerId: string,
@@ -108,6 +121,12 @@ export class MeshLink extends EventEmitter<LinkEvents> {
 
   get isOpen(): boolean {
     return !this.closed && this.socket.isOpen;
+  }
+
+  /** Why it closed, in a few words, for the log (BLG-1491); undefined while open. */
+  get closedBecause(): string | undefined {
+    if (this.closeCode === undefined) return undefined;
+    return CLOSE_WORDS[this.closeCode] ?? `code ${this.closeCode}`;
   }
 
   send(msg: LinkMessage): void {
@@ -158,6 +177,7 @@ export class MeshLink extends EventEmitter<LinkEvents> {
   private finish(code: number): void {
     if (this.closed) return;
     this.closed = true;
+    this.closeCode = code;
     clearInterval(this.beat);
     this.emit('close', code);
   }
