@@ -130,6 +130,11 @@ interface MeshEvents {
   revoked: [];
   /** A link to another computer of yours came up (`up`) or went. */
   sibling: [{ readonly address: string; readonly up: boolean }];
+  /**
+   * A message from another computer of yours on a channel (`sendOwn`): passing a friend's request to
+   * the computer that has the project, an answer back, … The core checks what each channel carries.
+   */
+  own: [{ readonly from: string; readonly channel: string; readonly payload: unknown }];
 }
 
 /** The frames chat files travel in. */
@@ -145,6 +150,8 @@ const LEAVING_MS = 4_000;
 const HISTORY_PAGE = 50;
 /** The duty of keeping the account's old address open (duties.ts). */
 const DOOR = 'door';
+/** A channel between your own computers (`sendOwn`). */
+const OWN_CHANNEL = /^[a-z][a-z0-9.-]{0,40}$/;
 
 export class Mesh extends EventEmitter<MeshEvents> {
   private readonly friends: FriendBook;
@@ -450,6 +457,17 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Which of someone's computers this Mac is linked to now, each on this computer's own key (addresses; BLG-1482). */
   linkedDevices(peerId: string): string[] {
     return this.links.all(peerId).filter((l) => !l.door).map((l) => l.address);
+  }
+
+  /**
+   * Send a message to another computer of yours (`to`: its address) or to every one linked now (no
+   * `to`), on a channel the core names (BLG-1482). → how many took it (0: none linked).
+   */
+  sendOwn(channel: string, payload: unknown, to?: string): number {
+    if (!OWN_CHANNEL.test(channel)) throw new Error('Not a channel name');
+    const links = to ? [this.links.linkTo(this.peerId, to)].filter((l): l is MeshLink => Boolean(l)) : this.siblingLinks();
+    for (const link of links) link.send({ t: 'acct', p: { k: 'own', c: channel, p: payload } });
+    return links.length;
   }
 
   /** Links to your other computers now (BLG-1482). */
@@ -1313,8 +1331,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
       case 'devs':
         return this.takeOwnList(link, msg.l);
       case 'acct': {
-        const p = msg.p as { k?: unknown; of?: unknown; l?: unknown } | null;
+        const p = msg.p as { k?: unknown; of?: unknown; l?: unknown; c?: unknown; p?: unknown } | null;
         if (p && typeof p === 'object' && p.k === 'duty') return this.duties.heard(link.address, p);
+        if (p && typeof p === 'object' && p.k === 'own') {
+          if (typeof p.c === 'string' && OWN_CHANNEL.test(p.c)) this.emit('own', { from: link.address, channel: p.c, payload: p.p });
+          return;
+        }
         // Another computer of yours learned someone's computers: links here follow.
         // Kept even for someone this computer doesn't know yet (a friend your other computer just added): the list proves whose it is.
         if (p && typeof p === 'object' && p.k === 'devs' && typeof p.of === 'string') {
