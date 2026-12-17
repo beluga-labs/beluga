@@ -78,7 +78,7 @@ async function adminDir(dir: string): Promise<string | undefined> {
  */
 export async function touchedAt(dir: string): Promise<number | undefined> {
   const admin = await adminDir(dir);
-  const files = admin ? [path.join(admin, 'logs', 'HEAD'), path.join(admin, 'index'), path.join(admin, 'HEAD')] : [path.join(dir, '.git')];
+  const files = admin ? [path.join(admin, 'logs', 'HEAD'), path.join(admin, 'index'), path.join(admin, 'HEAD')] : [g.gitEnv(dir).GIT_DIR ?? path.join(dir, '.git')];
   const times = await Promise.all(files.map((f) => stat(f).then((st) => st.mtimeMs, () => 0)));
   const latest = Math.max(0, ...times);
   return latest > 0 ? Math.round(latest) : undefined;
@@ -216,11 +216,14 @@ export function movedLeftover(from: string, to: string): void {
   saveLeftovers();
 }
 
+/** A git worktree or a Plastic task's workspace is there (again): never a leftover to delete. */
+export const isCheckout = (dir: string): boolean => existsSync(path.join(dir, '.git')) || existsSync(path.join(dir, '.plastic'));
+
 /** Try every recorded folder again. → those still there. */
 export async function retryLeftovers(): Promise<string[]> {
   for (const dir of [...leftovers]) {
     // A worktree there again (restored): never Beluga's to delete.
-    if (!SET_ASIDE.test(path.basename(dir)) && existsSync(path.join(dir, '.git'))) leftovers.delete(dir);
+    if (!SET_ASIDE.test(path.basename(dir)) && isCheckout(dir)) leftovers.delete(dir);
     else if (existsSync(dir)) await deleteNow(dir).catch((err: unknown) => console.warn(`[worktrees] ${dir} still can't be deleted:`, (err as Error)?.message ?? err));
     if (!existsSync(dir)) leftovers.delete(dir);
   }

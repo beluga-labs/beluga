@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,13 +29,76 @@ const GIT_ENV: NodeJS.ProcessEnv = { ...process.env, ...GIT_IN_ENGLISH, GIT_TERM
 dropGitLocalEnv(GIT_ENV);
 
 /**
+ * Projects whose git folder is kept outside their folder ("side git", side-git.ts): a Plastic
+ * workspace gets no `.git` of its own. Keyed by root, and by its real path too (a project moved to
+ * a Dev Drive keeps a junction at its old place). Every git run in such a root, or below it, gets
+ * GIT_DIR and GIT_WORK_TREE (gitEnv); its worktrees need nothing, their `.git` file points there.
+ */
+const sideGits = new Map<string, { readonly root: string; readonly gitDir: string }>();
+const caseless = process.platform === 'win32' || process.platform === 'darwin';
+const keyOf = (p: string): string => (caseless ? path.resolve(p).toLowerCase() : path.resolve(p));
+const realOf = (p: string): string | undefined => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The projects with git outside their folder, root → git folder (the store's config.gitDirs). */
+export function setSideGits(dirs: Readonly<Record<string, string>>): void {
+  sideGits.clear();
+  for (const [root, gitDir] of Object.entries(dirs)) {
+    const entry = { root: path.resolve(root), gitDir: path.resolve(gitDir) };
+    sideGits.set(keyOf(root), entry);
+    const real = realOf(root);
+    if (real) sideGits.set(keyOf(real), entry);
+  }
+}
+
+/** The side git `cwd` is in: its root or a folder below it (not one inside a repository of its own there). */
+export function sideGitOf(cwd: string): { readonly root: string; readonly gitDir: string } | undefined {
+  if (!sideGits.size) return undefined;
+  for (const start of [cwd, realOf(cwd)]) {
+    if (!start) continue;
+    for (let dir = path.resolve(start); ; ) {
+      const hit = sideGits.get(keyOf(dir));
+      if (hit) return hit;
+      if (existsSync(path.join(dir, '.git'))) break;
+      const up = path.dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  }
+  return undefined;
+}
+
+/** `dir` is the root of a project with its git outside it. */
+export const isSideGitRoot = (dir: string): boolean => {
+  const side = sideGitOf(dir);
+  return Boolean(side && (keyOf(dir) === keyOf(side.root) || keyOf(realOf(dir) ?? dir) === keyOf(realOf(side.root) ?? side.root)));
+};
+
+/** The project whose side git is `gitDir` (its common folder), if any. */
+export const sideGitRoot = (gitDir: string): string | undefined => [...sideGits.values()].find((e) => keyOf(e.gitDir) === keyOf(gitDir))?.root;
+
+/** What a git run in `cwd` needs besides git's usual environment: GIT_DIR and GIT_WORK_TREE in a side-git project. Every spawn of git passes it (a test checks). */
+export function gitEnv(cwd: string): Record<string, string> {
+  const side = sideGitOf(cwd);
+  return side ? { GIT_DIR: side.gitDir, GIT_WORK_TREE: side.root } : {};
+}
+
+/** git's environment for a run in `cwd`, with `env` over it. */
+const envFor = (cwd: string, env?: Readonly<Record<string, string>>): NodeJS.ProcessEnv => (sideGits.size || env ? { ...GIT_ENV, ...gitEnv(cwd), ...env } : GIT_ENV);
+
+/**
  * Run git in a directory; resolves stdout, rejects with git's own message. `env`: more of git's
  * environment (GIT_INDEX_FILE…). Commands that reach a remote go over SSH where https was found not
  * to work (ssh-routes.ts).
  */
 export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: env ? { ...GIT_ENV, ...env } : GIT_ENV }, (err, stdout, stderr) => {
+    execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
       if (err) reject(new GitError((stderr || err.message).trim()));
       else resolve(stdout);
     });
@@ -52,12 +115,31 @@ export function gitTalk(cwd: string, args: readonly string[], timeoutMs = 120_00
   });
 }
 
+/**
+ * Whether a folder is in something git keeps (a `.git` here or above). Asked before git is started
+ * for a folder that may be a Plastic one: there git is never run, so a computer without git starts
+ * no failing process (B2-98).
+ */
+export function inGit(dir: string): boolean {
+  // A Plastic project whose tasks use git worktrees keeps its git folder beside it (side git).
+  if (sideGitOf(dir)) return true;
+  for (let at = path.resolve(dir); ; ) {
+    if (existsSync(path.join(at, '.git'))) return true;
+    const up = path.dirname(at);
+    if (up === at) return false;
+    at = up;
+  }
+}
+
+/** Whether git can be started here at all (a computer of a team that only uses Plastic may have none). */
+export const gitRuns = (): Promise<boolean> => git(process.cwd(), ['--version'], 10_000).then(() => true, () => false);
+
 export const tryGit = (cwd: string, args: readonly string[]): Promise<string | undefined> => git(cwd, args).then((s) => s, () => undefined);
 
 /** git with `input` on its stdin (a long list of paths, for --stdin); otherwise as git(). */
 export function gitInput(cwd: string, args: readonly string[], input: string, timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile('git', [...args], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: env ? { ...GIT_ENV, ...env } : GIT_ENV }, (err, stdout, stderr) => {
+    const child = execFile('git', [...args], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
       if (err) reject(new GitError((stderr || err.message).trim()));
       else resolve(stdout);
     });
@@ -94,7 +176,12 @@ export function parseWorktreeList(porcelain: string): WorktreeEntry[] {
 }
 
 export async function listWorktrees(repo: string): Promise<WorktreeEntry[]> {
-  return parseWorktreeList(await git(repo, ['worktree', 'list', '--porcelain']));
+  // A project with its git kept outside it: git names the main checkout by that git folder (it isn't called .git).
+  // Said by the project's own folder, or the git folder shows as a worktree of its own (B2-81).
+  return parseWorktreeList(await git(repo, ['worktree', 'list', '--porcelain'])).map((w) => {
+    const root = sideGitRoot(w.path);
+    return root ? { ...w, path: root } : w;
+  });
 }
 
 export async function isGitRepo(dir: string): Promise<boolean> {
@@ -105,7 +192,8 @@ export async function isGitRepo(dir: string): Promise<boolean> {
 export async function mainCheckout(dir: string): Promise<string | undefined> {
   const common = (await tryGit(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']))?.trim();
   const gitDir = common ? fromGit(common) : undefined;
-  return gitDir && path.basename(gitDir) === '.git' ? path.dirname(gitDir) : undefined;
+  if (!gitDir) return undefined;
+  return path.basename(gitDir) === '.git' ? path.dirname(gitDir) : sideGitRoot(gitDir);
 }
 
 /** origin's default branch, e.g. "origin/main"; falls back to a local main/master. */
@@ -466,7 +554,10 @@ const MAX_MARKED = 5_000;
 async function gitDirsOf(dir: string): Promise<{ own: string; common: string } | undefined> {
   const dotGit = path.join(dir, '.git');
   const st = await stat(dotGit).catch(() => undefined);
-  if (!st) return undefined;
+  if (!st) {
+    const side = sideGitOf(dir);
+    return side && isSideGitRoot(dir) ? { own: side.gitDir, common: side.gitDir } : undefined;
+  }
   if (st.isDirectory()) return { own: dotGit, common: dotGit };
   const line = /^gitdir: (.+)$/m.exec(await readFile(dotGit, 'utf8').catch(() => ''))?.[1]?.trim();
   if (!line) return undefined;
@@ -543,6 +634,7 @@ async function countAgainst(dir: string, base: string, shipped: readonly string[
 async function readStatus(dir: string, base?: string, shipped: readonly string[] = []): Promise<Status> {
   // Never take the index lock just to look: a commit (yours or Claude's) may be running.
   // Always asked: files you edit, and new ones, change nothing git's refs or index would show.
+  if (!inGit(dir)) throw new GitError('not a git repository');
   const out = await git(dir, ['--no-optional-locks', 'status', '--porcelain=v1', '-b']);
   const [head = '', ...files] = out.split('\n').filter(Boolean);
   const branch = /^## (?:No commits yet on )?([^.\s]+)/.exec(head)?.[1];
@@ -662,7 +754,8 @@ export interface MergeOpts {
 }
 
 export type MergeResult =
-  | { readonly ok: true }
+  /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it (`clash`: your own changes there stopped it). */
+  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; readonly clash?: true } }
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
@@ -828,7 +921,8 @@ export type CombineResult =
   /** `merging` conflicted: the merge is left in `dir` to fix (conflict markers in `files`). */
   | { readonly ok: false; readonly branch: string; readonly dir: string; readonly merging: string; readonly files: readonly string[] };
 
-const MARKER = /^(<{7}|>{7})( |$)|^={7}$/m;
+/** A conflict marker line (git's, and Beluga's own for Plastic). */
+export const MARKER = /^(<{7}|>{7})( |$)|^={7}$/m;
 
 /**
  * `branch`: the first of `branches` with the others merged in (--no-ff), made in the worktree `dir`

@@ -5,6 +5,7 @@ import { personMentions } from '../person-mentions.js';
 import { teammatesOf } from '../team/model.js';
 import { slugify } from '../../agent/namer.js';
 import { namingFor, taskNameText } from '../../shared/naming.js';
+import { onPlastic } from '../branch-state.js';
 import { isSecretPath } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
@@ -528,9 +529,10 @@ export class BoardWork {
     if (live) throw new Error(`${issue.key} is already being worked on in ${live.name}: open it there`);
     // An external start making its worktree (B2-155) holds the task as a worktree would.
     if (issue.starting?.state === 'preparing' && !opts.preparing) throw new Error(`${issue.key} is being started already: its worktree is being made`);
-    // The project's task name rule, else `{key} {title}`.
-    const rule = namingFor(this.deps.store.getState().prefs, controller.manager?.list?.find((p) => p.id === issue.projectId)).taskName?.value;
-    const name = slugify(taskNameText(rule, issue)).slice(0, 48) || issue.key.toLowerCase();
+    // The project's task name rule, else `{key} {title}` (on Plastic, `{key}`).
+    const project = controller.manager?.list?.find((p) => p.id === issue.projectId);
+    const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;
+    const name = slugify(taskNameText(rule, issue, Boolean(project && onPlastic(project)))).slice(0, 48) || issue.key.toLowerCase();
     const ticket = { projectId: issue.projectId, name, issueId: issue.id };
     this.expecting.push(ticket);
     let ws: Workspace | undefined;
@@ -858,6 +860,8 @@ export class BoardWork {
         return this.opened(event.ws, event.from);
       case 'merged':
         return this.board.worktreeMerged(event.id, event.unpushed);
+      case 'in_review':
+        return this.board.worktreeInReview(event.id);
       case 'land':
         return this.landWent(event.id, event.land);
       case 'archived':
@@ -1061,9 +1065,10 @@ export class BoardWork {
     this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome, ...(detail.trim() ? { said: detail.trim().slice(0, TASK_RUN_SAID_MAX) } : {}) });
   }
 
-  /** Worktrees renamed (a small model named them): tasks titled after them follow. */
+  /** Worktrees renamed (a small model named them): tasks titled after them follow, and a Plastic task's tasks its branch. */
   private renamed(): void {
     for (const ws of this.workspaces()) {
+      if (ws.plasticTask && ws.branch) this.board.worktreeBranch(ws.id, ws.branch);
       const before = this.names.get(ws.id);
       this.names.set(ws.id, ws.name);
       if (before === undefined || before === ws.name) continue;
@@ -1369,9 +1374,11 @@ export interface RunBoard {
  * the way its folder takes main (a Plastic update, or git from its base), then carry on. No brief text.
  */
 /** `done`: blockers that are Done (their work is merged); `other`: ones closed some other way (Canceled): nothing to bring in. */
-export function wakePrompt(key: string, blockers: { readonly done: readonly string[]; readonly other: readonly string[] }, ws: Pick<Workspace, 'turn' | 'base'>, projectBase = 'main'): string {
+export function wakePrompt(key: string, blockers: { readonly done: readonly string[]; readonly other: readonly string[] }, ws: Pick<Workspace, 'plasticTask' | 'turn' | 'base'>, projectBase = 'main'): string {
   const base = (ws.turn?.base ?? ws.base ?? projectBase).replace(/^origin\//, '');
-  const bring = `Bring their work into this branch from ${base}: git fetch, then rebase onto origin/${base} or merge it, as this folder’s instructions say.`;
+  const bring = ws.plasticTask
+    ? 'Bring their changesets into this workspace with a Plastic update (cm update), as this folder’s instructions say.'
+    : `Bring their work into this branch from ${base}: git fetch, then rebase onto origin/${base} or merge it, as this folder’s instructions say.`;
   const all = [...blockers.done, ...blockers.other];
   const merged = blockers.done.length > 0;
   return [

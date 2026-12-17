@@ -5,7 +5,11 @@ import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
+import { CM_TEXT_DIFF } from './policy.js';
 import { SHELL_LIMIT_MS } from './runtime/types.js';
+
+/** A Plastic task: `cm diff` on a file opens a window, so the agent is told the text ways (B2-106). */
+const CM_DIFF_LINE = `\`cm diff\` on a file or a revision opens a window nobody can close, so Beluga refuses it. To see a difference as text: ${CM_TEXT_DIFF}.`;
 
 /** `agent`: the agent this prompt is for ("You are kay's Codex"); default Claude, the runner's. */
 export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AGENT): string {
@@ -202,14 +206,59 @@ export interface CarriedPlace {
   readonly paths: readonly string[];
 }
 
+/** A Plastic project's task (plastic-tasks.ts): its folder is a Plastic workspace on its own branch, and nothing of git's is there. */
+export interface PlasticTaskPlace {
+  /** Its branch ("/main/beluga-jump"). */
+  readonly branch: string;
+  /** What it merges into ("/main"). */
+  readonly into: string;
+  /** Code only: art files of these types aren't in the folder. */
+  readonly leftOut?: readonly string[];
+}
+
+/**
+ * A Plastic task's run: it checks in to its own branch at the end of every turn that changed files,
+ * so teammates (and Merge) always have its work. Only the cm commands a task needs; never git.
+ */
+export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string, carried = false): string {
+  return [
+    '',
+    `You work in a Plastic SCM workspace on a branch of your own, ${task.branch}. There is no git here: never run git.`,
+    'Beluga renames this branch when it names the task: a new last part in `cm status` is the same branch, so say its name as cm prints it and never report the change.',
+    ...(carried
+      ? [
+          'When your turn changed files, check in the files your task needed before you end it, in one changeset with a short comment,',
+          'each by its path: `cm checkin <path> <path> --private --dependencies -c="<what you did>"` (run `cm status` first). Never run',
+          '`cm checkin --all` without paths here: pending changes that are not yours came along (listed below). Never write secrets into files here.',
+        ]
+      : [
+          'When your turn changed files, check them in before you end it, in one changeset with a short comment:',
+          '`cm checkin --all --private -c="<what you did>"` (run `cm status` first). It checks in every change Plastic sees: only what Plastic ignores',
+          'stays out, so never write secrets into files here.',
+        ]),
+    'You may also run cm status, diff, add, mv, rm, find, cat, log, history and ls, and `cm annotate <file>` (who changed each line), `cm fileinfo <file>`,',
+    '`cm lock list` (run it before you edit a binary file) and `cm undo <path>` for a change of yours in this folder that you want back as checked in.',
+    'Beluga refuses every other cm command (switch, update, merge, label, shelve, branches and the rest): it does those.',
+    'Never delete branches, changesets, or files you didn’t make or change for this task.',
+    CM_DIFF_LINE,
+    'If a check-in fails because someone locked a file, stop and say which file.',
+    'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
+    ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
+    landsOn
+      ? `When your turn ends, Beluga merges ${task.branch} into ${landsOn} on the Plastic server. Your last answer says the work is checked in and lands on ${landsOn}.`
+      : `Beluga merges ${task.branch} into ${task.into} when the owner asks. Your last answer says the work is checked in on ${task.branch}, not merged into ${task.into} yet.`,
+  ].join('\n');
+}
+
 /**
  * A worktree's run (not a plan's task: its brief says when to commit): Claude commits what it
  * changed before the turn ends, so the branch is always ready for Create PR (see workspaces/pr.ts).
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string, carried?: CarriedPlace): string {
-  return buildOwnCommitAppend(pr, landsOn) + buildCarriedAppend(carried, false);
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean, task?: PlasticTaskPlace, carried?: CarriedPlace): string {
+  if (task) return buildPlasticTaskAppend(task, landsOn, Boolean(carried?.paths.length)) + buildCarriedAppend(carried, true);
+  return buildOwnCommitAppend(pr, landsOn, plastic) + buildCarriedAppend(carried, false);
 }
 
 /** How many carried paths the instructions name: the rest are counted, and `git status` (or `cm status`) lists them. */
@@ -236,7 +285,7 @@ export function buildCarriedAppend(carried: CarriedPlace | undefined, plasticTas
   ].join('\n');
 }
 
-function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string): string {
+function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, plastic?: boolean): string {
   const lines = [
     '',
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',
@@ -244,12 +293,24 @@ function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string): string {
     'repo uses them). Leave out scratch files, build output and anything secret. If the request says not to run git, don\'t.',
     'Never put git stash and its pop around a long command in one shell call: a stopped call leaves the work stashed. Commit a WIP or use a second worktree.',
   ];
+  // Shared on Plastic SCM: no pull requests; main reaches Plastic when the owner checks it in from Beluga.
+  const checkIn = 'Never run cm or check in to Plastic yourself unless asked: the owner checks main in to Plastic from Beluga.';
   if (!pr && landsOn) {
     return [
       ...lines,
       `This worktree goes straight to ${landsOn}: when your turn ends, Beluga lands your commits on ${landsOn} in the`,
       `owner's main folder (rebased onto it, no pull request; nothing is pushed). Never push, merge, rebase or open`,
       `a pull request yourself unless asked. Your last answer says the work lands on ${landsOn} in the main folder.`,
+      ...(plastic ? [checkIn, `Your last answer also says it is not checked in to Plastic yet.`] : []),
+    ].join('\n');
+  }
+  if (!pr && plastic) {
+    return [
+      ...lines,
+      'This project is shared on Plastic SCM, with no pull requests: the owner merges this branch into main from Beluga.',
+      `Never push, merge or rebase unless asked. ${checkIn}`,
+      'When you committed, your last answer says so in plain words: the work is committed here, on this branch,',
+      'and not merged into main or checked in to Plastic yet.',
     ].join('\n');
   }
   if (!pr) {

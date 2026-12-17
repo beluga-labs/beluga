@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import type { LandState } from './board/model.js';
 import type { LandResult } from '../workspaces/land.js';
 import type { Workspace } from '../workspaces/types.js';
@@ -36,9 +37,12 @@ export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], s
 }
 
 /** What landing says (a toast, and a line in the chat when it couldn't). */
-export function landingWords(result: LandResult, into: string): { readonly text: string; readonly level: 'success' | 'warn' } | undefined {
-  if (result.ok) return result.landed ? { text: `Committed to ${into} in the main folder · not pushed yet`, level: 'success' } : undefined;
+export function landingWords(result: LandResult, into: string, pendingMode = false, plastic = false): { readonly text: string; readonly level: 'success' | 'warn' } | undefined {
   const some = (files: readonly string[]): string => files.slice(0, 3).join(', ') + (files.length > 3 ? '…' : '');
+  // A Plastic task lands on the server: nothing is committed in the main folder, and nothing waits to be pushed.
+  if (result.ok && plastic) return result.landed ? { text: `Checked in and merged into ${shortBranch(into)} on Plastic`, level: 'success' } : undefined;
+  if (result.ok) return result.landed ? { text: `Committed to ${into} in the main folder · not pushed yet`, level: 'success' } : undefined;
+  if (result.reason === 'unsolved') return { text: `Not on ${into} yet: ${some(result.files)} still ${result.files.length === 1 ? 'has' : 'have'} conflict markers. It lands when they are solved and checked in.`, level: 'warn' };
   if (result.reason === 'turn') return { text: `Didn’t land on ${into}: ${result.holder} has the main folder now (turns). Land on ${into} again once it’s given back.`, level: 'warn' };
   if (result.reason === 'wrong_branch') return { text: `Didn’t land on ${into}: the main folder is on ${result.current}. Switch it to ${into}, then Land on ${into} again.`, level: 'warn' };
   if (result.reason === 'dirty') return { text: `Didn’t land on ${into}: you have your own changes in the main folder in ${some(result.files)}. Commit or stash them, then Land on ${into} again.`, level: 'warn' };
@@ -66,6 +70,10 @@ export interface LanderDeps {
   readonly ensureLoaded: (id: string) => void;
   /** It landed: the screens refresh (and listeners hear of it, like a merge). */
   readonly landed: (id: string) => void;
+  /** A Plastic task's conflict: bring the branch it lands on into its folder and ask its agent to solve it (it lands again when that turn ends). */
+  readonly solvePlastic?: (id: string) => Promise<unknown>;
+  /** A turn of yours ended well in this worktree (whether or not anything lands). */
+  readonly turnEnded?: (id: string) => void;
   /**
    * Its task still waits on a blocker or an open criterion (B2-156): why, and its turn's end lands
    * nothing (the board records it). Undefined: it lands. Only a turn's end asks: a person's land never does.
@@ -110,6 +118,7 @@ export class Lander {
     this.lastLog = state.log;
     for (const channel of turnsEnded(prev, state.log, state.selfId)) {
       const ws = this.deps.find(channel.slice(WS.length));
+      if (ws) this.deps.turnEnded?.(ws.id);
       if (!ws?.landOnBase || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
       const why = this.deps.held?.(ws.id);
       if (why) this.sayHeld(ws, why);
@@ -157,13 +166,13 @@ export class Lander {
   /** → whether a conflict went to the task's agent. */
   private say(ws: Workspace, result: LandResult, into: string): boolean {
     const channel = `${WS}${ws.id}`;
-    const words = landingWords(result, into);
+    const words = landingWords(result, into, false, Boolean(ws.plasticTask));
     const tries = (): number => this.tries.get(ws.id) ?? 0;
     const ask = (): number => (this.tries.set(ws.id, tries() + 1), tries());
     const went = (land: LandState): void => this.deps.went?.(ws.id, { ...land, ...((land.state === 'solving' || land.state === 'stopped') && tries() ? { tries: tries() } : {}) });
     const files = result.ok ? [] : result.files;
     // A git main folder with the owner's own changes in its files: its agent merges it in there and keeps them, as merge_worktree with force does. Once in a row.
-    if (!result.ok && result.reason === 'dirty' && this.deps.solveDirty && !this.askedToMerge.has(ws.id)) {
+    if (!result.ok && result.reason === 'dirty' && !ws.plasticTask && this.deps.solveDirty && !this.askedToMerge.has(ws.id)) {
       this.askedToMerge.add(ws.id);
       this.solving.add(ws.id);
       ask();
@@ -185,16 +194,20 @@ export class Lander {
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel, text: mergedText(mark), merged: mark });
       this.deps.landed(ws.id);
-      went({ state: 'landed', ...(words ? { why: words.text } : {}) });
+      went({ state: 'landed', ...(words ? { why: words.text } : {}), ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) });
     }
     if (words) this.deps.toast(words.text, words.level);
     if (result.ok) return false;
+    // Its agent is still solving the conflict (it asked you something): said, and nothing more to do until that turn ends.
+    if (result.reason === 'unsolved') return (went({ state: 'solving', reason: 'unsolved', ...(words ? { why: words.text } : {}), files }), false);
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
     if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
       ask();
       went({ state: 'solving', reason: 'conflict', files });
-      this.deps.askClaude(rebasePrompt(into, result.files), channel);
+      // A Plastic task has no git to rebase with: Beluga brings the branch in, with conflict markers, and its agent solves them.
+      if (ws.plasticTask && this.deps.solvePlastic) void this.deps.solvePlastic(ws.id);
+      else this.deps.askClaude(rebasePrompt(into, result.files), channel);
       return true;
     }
     const text = words?.text ?? `Didn’t land on ${into}`;

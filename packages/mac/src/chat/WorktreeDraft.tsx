@@ -1,3 +1,5 @@
+import { branchRows, shortBranch } from '@beluga/shared/branch-label.js';
+import { PLASTIC_OWN_BRANCH } from '@beluga/shared/copy-choice.js';
 import { THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import type { AgentRef } from '@beluga/protocol.js';
 import type { Effort } from '@beluga/shared/settings-schema.js';
@@ -49,13 +51,24 @@ export const WHEN_DONE = 'When done';
  * What happens to its work each time its agent finishes: it stays on its branch (you ship it), or it
  * goes straight to the base. The same two names as the branch control's land_off / land_on.
  */
-export function thenOptions(into: string): Array<SelectOption<Then>> {
+export function thenOptions(into: string, plastic = false): Array<SelectOption<Then>> {
+  if (plastic)
+    return [
+      { value: 'branch', label: 'Stay on its branch', icon: 'branch', description: `${PLASTIC_OWN_BRANCH}. Nothing reaches ${into} until you merge it` },
+      { value: 'land', label: `Straight to ${shortBranch(into)}`, icon: 'merge', description: `Checked in and merged into ${into}` },
+    ];
   return [
     // short: what the button shows (and is sized to), so the row stays one compact line; the menu keeps the full words.
     { value: 'branch', label: 'Stay on its branch', short: 'On its branch', icon: 'branch', description: `Nothing reaches ${into} until you open a PR or merge it from the branch button` },
     { value: 'land', label: `Straight to ${into} on ${THIS_COMPUTER}`, short: `Straight to ${into}`, icon: 'merge', description: `It still works in its own worktree. Each time it finishes, Beluga commits its work to ${into} in your main folder. No PR. You push when you’re ready` },
   ];
 }
+
+/** The When done field's hover tip, in the words of what the project's tasks are on (git or Plastic). */
+export const thenTip = (plastic = false): string =>
+  plastic
+    ? 'What happens each time the agent finishes. It always works in a workspace of its own'
+    : 'What happens each time the agent finishes. Either way it works in a worktree of its own, never in your main folder. You can change this later from the branch button';
 
 /**
  * The top of the message box for a new worktree: which project, the branch it starts from
@@ -92,7 +105,7 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
       </span>
       <label className={s.field}>
         <span className={s.fieldLabel}>Based on</span>
-        <Tip label="The branch the new one starts from (origin branches are fetched first, so it's the latest)">
+        <Tip label={base.startsWith('/') ? `The branch the new one starts from: ${base}` : "The branch the new one starts from (origin branches are fetched first, so it's the latest)"}>
           <Select className={s.select} size="small" mono label="Based on" value={base} onChange={(b) => {
               rememberBase(projectId, b, fallback);
               onChange({ ...choice, base: b });
@@ -123,10 +136,12 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
 export function ThenField({ projectId, base, land, onChange }: { projectId: string; base: string; land: boolean | undefined; onChange: (land: boolean) => void }) {
   const into = landTarget(base);
   const then: Then = (land ?? landChoice(projectId)) ? 'land' : 'branch';
+  const project = useApp((st) => st.projects.find((p) => p.id === projectId));
+  const plastic = Boolean(project?.plastic?.native);
   return (
     <label className={s.field}>
       <span className={s.fieldLabel}>{WHEN_DONE}</span>
-      <Tip label="What happens each time the agent finishes. Either way it works in a worktree of its own, never in your main folder. You can change this later from the branch button">
+      <Tip label={thenTip(plastic)}>
         <Select
           className={s.select}
           size="small"
@@ -136,7 +151,7 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
             rememberLand(projectId, v === 'land');
             onChange(v === 'land');
           }}
-          options={thenOptions(into)}
+          options={thenOptions(into, plastic)}
           searchable={false}
         />
       </Tip>
@@ -146,5 +161,5 @@ export function ThenField({ projectId, base, land, onChange }: { projectId: stri
 
 /** The branches a worktree can start from, for the Based on pop-up: the default one says so. */
 export function branchOptions(branches: readonly string[], base: string | undefined): Array<SelectOption<string>> {
-  return branches.map((b) => ({ value: b, label: b, ...(b === base ? { badge: 'default' } : {}) }));
+  return branchRows(branches).map((row) => ({ ...row, ...(row.value === base ? { badge: 'default' } : {}) }));
 }

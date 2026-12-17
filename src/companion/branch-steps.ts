@@ -2,6 +2,7 @@ import type { Session } from '../core/session.js';
 import { pushWords } from '../workspaces/push-main.js';
 import { updateWords } from '../shared/update-words.js';
 import { worktreeOf } from './merge.js';
+import { finishWorktree } from '../core/worktree-finish.js';
 import { refuseKeeping } from '../core/threads/family.js';
 import { threadFamily } from '../ui/thread-tree.js';
 import type { PhoneBranchStep } from './protocol.js';
@@ -97,6 +98,11 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       const words = pushWords(await ws.mainSync.push(projectId));
       return { ok: words.ok, message: words.text };
     }
+    case 'finish':
+      // The project's own last step (beluga.json planDone): its tasks move, or its agent is asked.
+      return finishWorktree(s, id);
+    case 'plastic_review':
+      return ws.mainSync.requestReview(id);
     case 'update_main': {
       // After a merge on GitHub: main in the main folder catches up (BLG-1201).
       const projectId = ws.manager.find(id)?.projectId;

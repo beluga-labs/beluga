@@ -3,7 +3,7 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { folderSize, ownSize } from './disk.js';
 import { parseWorktreeList } from './git.js';
-import { deleteFolderInBackground, deleteOrKeepTrying, movedLeftover, removeWorktreeKeepingBranch, renameFolder } from './others.js';
+import { deleteFolderInBackground, deleteOrKeepTrying, isCheckout, movedLeftover, removeWorktreeKeepingBranch, renameFolder } from './others.js';
 import { ArchiveError, LONG_MS, RAW_ARGS, RAW_ENV, assertSettled, fingerprint, git, gitLiteral, ignoredByProject, ignoredIn, pack, snapshot, submoduleOnlyHere, submodulesIn, tryGit, unpackKeeping, untrackedDirs } from './archive-git.js';
 import { type RegenRule, regenRule, remakeSteps } from './regenerable.js';
 import { LEGACY_PROJECT_DIR, PROJECT_DIR, SENT_DIR } from '../shared/scratch-dir.js';
@@ -68,6 +68,10 @@ export interface ArchivePreview {
   readonly keep: readonly string[];
   readonly keepCount: number;
   readonly remake: readonly string[];
+  /** A Plastic task (B2-85): its files not checked in (the first few; they're checked in on its branch first), and how many. */
+  readonly pending?: { readonly files: readonly string[]; readonly count: number };
+  /** A Plastic task: its changesets not merged into `into` yet (the first few comments), and how many. They stay on its branch. */
+  readonly unlanded?: { readonly into: string; readonly comments: readonly string[]; readonly count: number };
 }
 
 export const previewOf = (p: ArchivePlan): ArchivePreview => ({ drop: p.drop.map((d) => ({ path: d.path, what: d.rule.what, bytes: d.bytes })), dropBytes: p.dropBytes, keep: p.keep.slice(0, 20), keepCount: p.keep.length, remake: p.remake });
@@ -499,7 +503,7 @@ export async function sweepArchivedLeftovers(archivesDir: string, inUse: (dir: s
   for (const id of await readdir(archivesDir).catch(() => [] as string[])) {
     if (busy.has(id)) continue;
     const m = readManifest(archivesDir, id);
-    if (!m?.dir || !path.isAbsolute(m.dir) || !existsSync(m.dir) || existsSync(path.join(m.dir, '.git')) || inUse(m.dir)) continue;
+    if (!m?.dir || !path.isAbsolute(m.dir) || !existsSync(m.dir) || isCheckout(m.dir) || inUse(m.dir)) continue;
     out.push(m.dir);
     await deleteOrKeepTrying(m.dir);
   }

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type BranchOptions, branchState, pushMainStep } from '../src/core/branch-state.js';
-import { Lander, turnsEnded } from '../src/core/land-on-base.js';
+import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
 import type { LogItem, Store } from '../src/core/store.js';
 import { type LandResult, changedFiles, landOnto } from '../src/workspaces/land.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -198,6 +198,14 @@ describe('where it stands', () => {
     expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
   });
 
+  it('a landed Plastic task, its changesets still on its branch: no Land Now (B2-79)', () => {
+    const plasticTask = { rep: 'r', workspace: 'w', baseCs: 1 };
+    const landed = at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0, landed: true } }));
+    expect(landed.label).toBe('On main');
+    expect(landed.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
+    expect(at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0 } })).steps[0]?.id).toBe('land');
+  });
+
   describe('main with commits origin doesn’t have', () => {
     const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 3, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
     const pushing = (w: Workspace, s?: ProjectSync, opts?: BranchOptions) => {
@@ -271,12 +279,13 @@ describe('the lander', () => {
     const said: string[] = [];
     const asked: string[] = [];
     const lands: string[] = [];
+    const solved: string[] = [];
     const store = {
       getState: () => state,
       subscribe: (l: () => void) => (listeners.push(l), () => undefined),
       dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')),
     } as unknown as Store;
-    new Lander({
+    const lander = new Lander({
       store,
       find: () => ws,
       land: async (id) => (lands.push(id), results.shift() ?? { ok: true, landed: 0 }),
@@ -286,13 +295,14 @@ describe('the lander', () => {
       askClaude: (prompt) => void asked.push(prompt),
       ensureLoaded: () => undefined,
       landed: () => undefined,
+      solvePlastic: async (id) => void solved.push(id),
     });
     const step = async (log: LogItem[]): Promise<void> => {
       state = { ...state, log };
       for (const l of listeners) l();
       await new Promise((r) => setTimeout(r, 0));
     };
-    return { step, said, asked, lands };
+    return { step, said, asked, lands, solved, lander };
   }
 
   it('lands when the turn ends, with a merged line in the chat', async () => {
@@ -311,6 +321,18 @@ describe('the lander', () => {
     await t.step([card('done'), card('done', 'r2')]);
     expect(t.asked).toHaveLength(1);
     expect(t.said.at(-1)).toContain('Didn’t land on main');
+  });
+
+  it('a Plastic task’s conflict is never a git rebase: Beluga brings the branch in for its agent to solve, once in a row (B2-82)', async () => {
+    const conflict: LandResult = { ok: false, reason: 'conflict', files: ['main.tscn'] };
+    const t = setup([conflict, conflict], { ...worktree, branch: '/main/fix', plasticTask: { rep: 'game@example.com' } } as Workspace);
+    await t.step([card('done')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(t.asked).toEqual([]);
+    await t.step([card('done'), card('started', 'r2')]);
+    await t.step([card('done'), card('done', 'r2')]);
+    expect(t.solved).toEqual(['w1']);
+    expect(landingWords({ ok: true, landed: 1 }, '/main', false, true)?.text).not.toMatch(/push|Commit/i);
   });
 
   it('a worktree that isn’t Straight to main is left alone', async () => {

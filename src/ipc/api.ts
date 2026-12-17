@@ -444,7 +444,12 @@ export const API = {
   // The ports a worktree's processes listen on now (BLG-801): [{ port, pid, name (vite, next…), host }].
   'workspaces.ports': args(id),
   'workspaces.askClaudeToReview': args(id),
-  'workspaces.askClaudeToMerge': args(id),
+  // `keep`: a Plastic task's files that aren't text and changed on both sides, each with the side to keep (workspaces.binarySides lists them).
+  'workspaces.askClaudeToMerge': { args: z.tuple([id]).rest(z.record(z.string().min(1).max(2000), z.enum(['task', 'branch']))) },
+  // A Plastic task's files that aren't text, changed in it and on the branch it merges into: → [{ file, task: { size, at }, branch: { size, at } }].
+  'workspaces.binarySides': args(id),
+  // The project's own last step for this worktree (beluga.json planDone): move its tasks, or ask its agent.
+  'workspaces.finish': args(id),
   // A branch step failed (BLG-1428): its agent finds out why and fixes it, in its chat. (step's label, what went wrong)
   'workspaces.fixFailedStep': args(id, z.string().min(1).max(120), z.string().max(2000)),
   'workspaces.compact': args(id, opt(z.string().max(2000))),
@@ -610,12 +615,20 @@ export const API = {
   'projects.icon': args(id),
   'projects.setIcon': args(id, opt(path)),
   'projects.add': args(path),
+  // A Plastic workspace with no git yet: adding it reads it once, so the Add projects row says "Getting ready…".
+  'projects.plasticToAdd': args(path),
+  // A Plastic workspace's branch now and the server's branches, newest first (the Add projects row's picker, before it's added).
+  'projects.plasticBranches': args(path),
+  /** A Plastic project's worked-on branch: new tasks start from it and merge into it (null: the main folder's branch). */
+  'projects.setWorkedOn': args(id, z.string().min(1).max(250).nullish()),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).
   'projects.origin': args(id),
   /** How the project's new worktrees are made, and why in words (BLG-1051). */
   'projects.copyChoice': args(id),
   /** How they're made from now on: yours, or the team's in beluga.json (`team`). Automatic clears it. */
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
+  /** A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder. */
+  'projects.setTasksUse': args(id, z.enum(['plastic', 'git'])),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */
   'projects.openDevDrive': args(id),
   /** What’s a Dev Drive? › Do It with Your PC (BLG-1069): a new Your PC chat that makes a Dev Drive and moves the project onto it, with you. → its chat id. */
