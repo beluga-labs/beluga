@@ -11,6 +11,7 @@ import { belugaEnv } from './beluga-env.js';
 import { installedVersion } from './version.js';
 import { localMentions } from './team/mentions.js';
 import { networkElsewhere } from '../machines/always-on-state.js';
+import { notTheAccount } from '../machines/identity-load.js';
 import { belugaHome } from './home.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
 
@@ -239,7 +240,8 @@ function launch(host: NetworkHost): Launch {
   const name = host.name.trim().slice(0, 64) || 'Beluga';
   // Your Always On is you on the network: this install never is at the same time (BLG-796).
   const elsewhere = host.demo ? undefined : networkElsewhere(host.dir);
-  const allowed = elsewhere || host.demo ? Promise.resolve(elsewhere) : gated(host.session);
+  // Only your account's key goes online: a computer's own key would be a new person to friends (BLG-1471).
+  const allowed = elsewhere || host.demo ? Promise.resolve(elsewhere) : gated(host.session).then((why) => why ?? notTheAccount(host.dir, host.identity.peerId));
   const ready = allowed.then((why) => (why ? Promise.reject(new Error(why)) : host.demo ? import('./network-demo.js').then((m) => m.startDemoNetwork(host.store, name)) : startNetwork({ store: host.store, identity: host.identity, name, dir: host.dir })))
     .then((service) => {
       if (stopped) {

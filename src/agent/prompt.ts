@@ -212,7 +212,7 @@ export function mergedPrLine(m: MergedPr): string {
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string, carried?: CarriedPlace, merged?: MergedPr): string {
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr, carried?: CarriedPlace): string {
   return buildOwnCommitAppend(pr, landsOn, merged) + buildCarriedAppend(carried, false);
 }
 

@@ -115,6 +115,8 @@ interface MeshEvents {
 export type FileFrame = Extract<LinkMessage, { t: 'f_get' | 'f_data' | 'f_err' }>;
 
 const MAX_FRAME = 2 * 1024 * 1024;
+/** A picture asked for that didn't come is asked for again on a hello after this long. */
+const AVATAR_ASK_AGAIN_MS = 30_000;
 /** How long a friend request sent over the network lasts (its invitation's link). */
 const ASK_TTL_MS = 24 * 60 * 60_000;
 /** How long leaving waits for the mailbox before it goes anyway. */
@@ -138,8 +140,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private readonly theirPresenceAt = new Map<string, number>();
   private readonly helloNames = new Map<string, string>();
   private readonly avatars: AvatarBook;
-  /** The picture asked of each person on this link (asked again on their next link if it didn't come). */
-  private readonly avatarAsked = new Map<string, string>();
+  /**
+   * The picture asked of each person, and when. Asked again on their next link, or on a later hello
+   * once AVATAR_ASK_AGAIN_MS passed without it: an answer lost to a link that dropped (a friend
+   * switching networks) never leaves their letter up for good (BLG-1469).
+   */
+  private readonly avatarAsked = new Map<string, { readonly sha: string; readonly at: number }>();
   /** What each person's Beluga said about itself on its last link (kept while they're away). */
   private readonly theirBeluga = new Map<string, BelugaInfo>();
   /** People whose Mac speaks another network version, and who needs to update. */
@@ -809,6 +815,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return sha && this.avatars.has(sha) ? sha : undefined;
   }
 
+  /** Whether to ask someone for the picture they said is theirs: missing here, and not asked lately. */
+  private shouldAskAvatar(peerId: string, sha: string): boolean {
+    if (this.avatars.has(sha)) return false;
+    const asked = this.avatarAsked.get(peerId);
+    return !asked || asked.sha !== sha || Date.now() - asked.at >= (this.timing.avatarAskAgainMs ?? AVATAR_ASK_AGAIN_MS);
+  }
+
   /** Set your profile picture (undefined takes it away): everyone linked hears at once, and fetches it once. → its checksum. */
   setAvatar(bytes: Uint8Array | undefined): string | undefined {
     const sha = this.avatars.setMine(bytes);
@@ -965,6 +978,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   private linkUp(link: MeshLink): void {
+    // A new link (a reconnect, a relay swapped for a direct one) asks for a picture still missing afresh.
+    this.avatarAsked.delete(link.peerId);
     this.sendHello(link);
     this.groups.linkUp(link);
     for (const dm of this.dms.waiting(link.peerId)) link.send(dmFrame(dm));
@@ -997,8 +1012,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.avatars.announce(from, msg.avatar);
         // A friend request that waited for them goes now that their Mac said what it takes (BLG-1080).
         void this.asks.flush(from).catch((err: unknown) => blackbox.record('error', `a waiting friend request to ${this.nameFor(from)} didn't go: ${err instanceof Error ? err.message : String(err)}`));
-        if (msg.avatar && !this.avatars.has(msg.avatar) && this.avatarAsked.get(from) !== msg.avatar) {
-          this.avatarAsked.set(from, msg.avatar);
+        if (msg.avatar && this.shouldAskAvatar(from, msg.avatar)) {
+          this.avatarAsked.set(from, { sha: msg.avatar, at: Date.now() });
           link.send({ t: 'av_get', sha: msg.avatar });
         }
         this.emit('change');

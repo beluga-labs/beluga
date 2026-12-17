@@ -2348,8 +2348,7 @@ export class WorkspaceManager {
 
   /**
    * Merge a worktree's branch into the project's main checkout. `force` (git only): its uncommitted
-   * changes are committed first. The main folder's own uncommitted changes never stop it unless they clash
-   * (merge-keep.ts and mergeInto).
+   * changes are committed first. The main folder's own uncommitted changes never stop it unless they clash (mergeInto).
    */
   async merge(id: string, task?: string, force = false): Promise<KeptMergeResult> {
     const ws = this.require(id);
@@ -2365,7 +2364,7 @@ export class WorkspaceManager {
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
     const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
     const message = task ? `${task}\n\n${squash}` : squash;
-    // Files that came along and are still as they came in the main folder: the branch's version replaces them (B2-74).
+    // Carried files the branch took (B2-74) are its own: they never stand in the way.
     const taken = await this.takenInMain(ws, target);
     // The main folder's own changes stay, when they're in files the merge doesn't change.
     const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message, taken }), taken);
