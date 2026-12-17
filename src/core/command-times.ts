@@ -32,20 +32,24 @@ export const MAX_SAMPLES = 5;
  * once a month keeps its history, and old runs go only when the command changed (DRIFT).
  */
 export const FORGET_AFTER_MS = 180 * 24 * 60 * 60 * 1000;
+/** A command that ran only once (most are one-off chains) is forgotten sooner. */
+export const FORGET_ONE_RUN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * Two newest runs that agree with each other and are this far (either way) from an older run say
  * the command changed: that older run goes. One odd run alone (a cold cache) changes nothing.
  */
 const DRIFT = 2;
-/** Commands kept per project (the least recently run go). */
-const MAX_COMMANDS = 150;
+/** Commands kept per project (commands run once go first, then the least recently run). */
+export const MAX_COMMANDS = 60;
+/** Commands kept in all, across projects: the file stays a few hundred KB at most. */
+export const MAX_TOTAL = 300;
 /** Projects kept (the least recently used go). */
-const MAX_PROJECTS = 60;
+const MAX_PROJECTS = 20;
 /** Times this far apart (slowest over fastest) are too unsteady to promise anything. */
 const MAX_SPREAD = 4;
 const SAVE_DELAY_MS = 3_000;
 /** The longest command form kept. */
-const MAX_KEY = 400;
+const MAX_KEY = 300;
 
 export interface Sample {
   /** When it ended. */
@@ -93,7 +97,7 @@ function sleepOf(part: string): number {
 /** A string in a script longer than this is text (an edit's words), not an argument: it doesn't count. */
 const SCRIPT_TEXT = 40;
 /** Words kept per command for finding similar ones. */
-const MAX_WORDS = 60;
+const MAX_WORDS = 40;
 /** How alike two commands' words must be (shared over all) to share an estimate. */
 const SIMILAR = 0.75;
 
@@ -411,9 +415,10 @@ export class CommandTimes {
     const project = this.projectFor(cwd);
     const now = this.now();
     const old = this.book[project];
-    const runs: Array<readonly [string, number]> = [[shape.key, ms]];
-    if (shape.slowPart) runs.push([shape.slowPart, ms]);
-    else if (old && shape.parts.length > 1) {
+    // Quick steps around one slow part (`<edit script>; tests`): kept under that part only. The
+    // whole chain is a one-off, and its estimate comes from the part anyway.
+    const runs: Array<readonly [string, number]> = [[shape.slowPart ?? shape.key, ms]];
+    if (!shape.slowPart && old && shape.parts.length > 1) {
       const known = shape.parts.map((p) => old.commands[p] && estimateOf(old.commands[p]!.samples, now));
       const unknown = shape.parts.filter((_, i) => !known[i]);
       if (unknown.length === 1) runs.push([unknown[0]!, ms - known.reduce((sum, e) => sum + (e?.ms ?? 0), 0)]);
@@ -424,9 +429,7 @@ export class CommandTimes {
       if (samples) updates[key] = { samples, words: shape.words[key] ?? keyWords(key) };
     }
     if (!Object.keys(updates).length) return;
-    const live = Object.fromEntries(Object.entries({ ...old?.commands, ...updates }).filter(([, e]) => now - (e.samples.at(-1)?.at ?? 0) <= FORGET_AFTER_MS));
-    const commands = lastN(live, MAX_COMMANDS, (e) => e.samples.at(-1)?.at ?? 0);
-    this.book = lastN({ ...this.book, [project]: { usedAt: now, commands } }, MAX_PROJECTS, (p) => p.usedAt);
+    this.book = trimBook({ ...this.book, [project]: { usedAt: now, commands: { ...old?.commands, ...updates } } }, now);
     this.saveSoon();
   }
 
@@ -451,7 +454,7 @@ export class CommandTimes {
     if (!file || !existsSync(file)) return {};
     try {
       const data = JSON.parse(readFileSync(file, 'utf8')) as { projects?: unknown };
-      return data && typeof data.projects === 'object' && data.projects ? cleanBook(data.projects as Record<string, unknown>) : {};
+      return data && typeof data.projects === 'object' && data.projects ? trimBook(cleanBook(data.projects as Record<string, unknown>), this.now()) : {};
     } catch {
       return {};
     }
@@ -514,6 +517,36 @@ function sumOf(parts: readonly CommandEstimate[]): CommandEstimate | undefined {
   if (!parts.length) return undefined;
   if (parts.length === 1) return parts[0];
   return parts.reduce((a, b) => ({ ms: a.ms + b.ms, runs: Math.min(a.runs, b.runs), lowMs: a.lowMs + b.lowMs, highMs: a.highMs + b.highMs }));
+}
+
+/** When a command last ran. */
+const lastAt = (e: Entry): number => e.samples.at(-1)?.at ?? 0;
+
+/** Whether a command is still worth keeping: run recently enough (sooner gone when it ran only once). */
+function alive(e: Entry, now: number): boolean {
+  return now - lastAt(e) <= (e.samples.length > 1 ? FORGET_AFTER_MS : FORGET_ONE_RUN_AFTER_MS);
+}
+
+/** Which commands stay first when there are too many: those run more than once, then the most recent. */
+const keepRank = (e: Entry): number => (e.samples.length > 1 ? 1e15 : 0) + lastAt(e);
+
+/**
+ * The book within its limits: forgotten commands out, at most MAX_COMMANDS per project and
+ * MAX_TOTAL in all (one-off commands go first, the oldest of them first), at most MAX_PROJECTS.
+ */
+export function trimBook(book: Book, now: number): Book {
+  const projects = lastN(book, MAX_PROJECTS, (p) => p.usedAt);
+  const perProject = Object.entries(projects).map(([name, p]) => {
+    const live = Object.fromEntries(Object.entries(p.commands).filter(([, e]) => alive(e, now)));
+    return [name, p, lastN(live, MAX_COMMANDS, keepRank)] as const;
+  });
+  const all = perProject.flatMap(([name, , commands]) => Object.entries(commands).map(([key, e]) => ({ id: `${name}\u0000${key}`, e })));
+  const kept = new Set(all.sort((a, b) => keepRank(b.e) - keepRank(a.e)).slice(0, MAX_TOTAL).map((x) => x.id));
+  return Object.fromEntries(
+    perProject
+      .map(([name, p, commands]) => [name, { usedAt: p.usedAt, commands: Object.fromEntries(Object.entries(commands).filter(([key]) => kept.has(`${name}\u0000${key}`))) }] as const)
+      .filter(([, p]) => Object.keys(p.commands).length > 0),
+  );
 }
 
 /** The `n` entries with the highest `rank`. */
