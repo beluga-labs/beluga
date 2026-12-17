@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { CommandEstimate, StepRecord } from '../shared/steps.js';
+import { type FileTimes, type TestRun, cleanFiles, fileTimesOf, filesEstimate, testRunOf, trimFiles, withFileRun } from './test-file-times.js';
 
 /**
  * How long slow commands took in a project, so the next run of the same command can show a bar
@@ -68,6 +69,8 @@ interface Entry {
 interface Project {
   readonly usedAt: number;
   readonly commands: Readonly<Record<string, Entry>>;
+  /** How long each test file takes here (test-file-times.ts). */
+  readonly files?: FileTimes;
 }
 
 type Book = Readonly<Record<string, Project>>;
@@ -234,8 +237,12 @@ function npmScripts(dir: string): Readonly<Record<string, string>> {
  */
 function sameWork(step: string, scriptsDir: string | undefined): string {
   const named = scriptsDir ? NPM_SCRIPT.exec(step) : null;
-  const name = named ? (named[2] ?? (named[3] === 't' ? 'test' : named[3]!)) : undefined;
-  const script = name ? npmScripts(scriptsDir!)[name]?.trim() : undefined;
+  // `--prefix` and workspaces run another package.json's script.
+  const elsewhere = named && /(?:^|\s)(?:--prefix|-C|-w|--workspaces?)(?:[\s=]|$)/.test(named[4] ?? '');
+  const name = named && !elsewhere ? (named[2] ?? (named[3] === 't' ? 'test' : named[3]!)) : undefined;
+  const all = name ? npmScripts(scriptsDir!) : {};
+  // npm also runs `pre<name>` and `post<name>`: then the script is more than its command.
+  const script = name && !all[`pre${name}`] && !all[`post${name}`] ? all[name]?.trim().replace(/^(?:[A-Z_][A-Z0-9_]*=\S*\s+)+/, '') : undefined;
   const resolved = named && script && SIMPLE_SCRIPT.test(script) ? `${named[1]}${script}${named[4] ?? ''}` : step;
   return resolved.replace(RUNNER, '$1');
 }
@@ -261,6 +268,8 @@ export interface CommandShape {
   readonly sleepMs: number;
   /** The kind of work it does (`group:e2e:1`), when every slow part is a known kind (groupOf). */
   readonly group?: string;
+  /** The test files it runs, when its one work step is a Vitest or Playwright run in its own folder. */
+  readonly test?: TestRun;
 }
 
 // ---- Kinds of work ----
@@ -394,7 +403,10 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
   const workKey = work && work !== key ? work : undefined;
   const words = Object.fromEntries([key, ...parts, ...(workKey ? [workKey] : [])].map((k) => [k, keyWords(k, scripts)]));
   const group = waits ? undefined : groupOf(parts.length ? parts : QUICK.test(key) ? [] : [key]);
-  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}), ...(workKey ? { work: workKey } : {}), ...(group ? { group } : {}) };
+  // Test files are read with numbers and quotes as typed (`e2e/a.spec.ts`, not the key's `e#e`).
+  const workSteps = steps.filter((p) => isWork(finish(p)));
+  const test = scriptsDir && !waits && workSteps.length === 1 ? testRunOf(workSteps[0]!.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)] ?? '')) : undefined;
+  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}), ...(workKey ? { work: workKey } : {}), ...(group ? { group } : {}), ...(test ? { test } : {}) };
 }
 
 /** A shell separator between steps. */
@@ -537,7 +549,7 @@ export class CommandTimes {
     }
     const estimate = this.given.get(record.id);
     this.given.delete(record.id);
-    if (timedRun(record)) this.record(cwd, record.input?.command, record.durationMs!);
+    if (timedRun(record)) this.record(cwd, record.input?.command, record.durationMs!, record.output);
     return estimate ? { ...record, estimate } : record;
   }
 
@@ -551,14 +563,16 @@ export class CommandTimes {
     const commands = this.book[this.projectFor(cwd)]?.commands ?? {};
     const now = this.now();
     const of = (key: string): CommandEstimate | undefined => exactOrSimilar(commands, key, shape.words[key] ?? [], now);
-    return withSleep(of(shape.key) ?? (shape.work ? of(shape.work) : undefined) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)) ?? groupEstimate(commands, shape.group, now), shape.sleepMs);
+    const files = (): CommandEstimate | undefined => testFilesEstimate(this.book[this.projectFor(cwd)]?.files, shape.test);
+    return withSleep(of(shape.key) ?? (shape.work ? of(shape.work) : undefined) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)) ?? files() ?? groupEstimate(commands, shape.group, now), shape.sleepMs);
   }
 
   /**
    * One run: kept under the command, and under its one slow part when quick steps were around it.
-   * In a chain where every part but one has a usual time, what's left is that part's time.
+   * In a chain where every part but one has a usual time, what's left is that part's time. A test
+   * run whose output lists every file also teaches each file's time (any run, quick ones too).
    */
-  record(cwd: string, command: unknown, totalMs: number): void {
+  record(cwd: string, command: unknown, totalMs: number, output?: string): void {
     const shape = commandShape(command, cwd);
     if (!shape || shape.waits) return;
     // What the command did besides sleeping: the sleep is added back, exactly, to the next estimate.
@@ -584,8 +598,10 @@ export class CommandTimes {
       const samples = withRun(old?.commands[shape.group]?.samples ?? [], ms, now, false);
       if (samples) updates[shape.group] = { samples };
     }
-    if (!Object.keys(updates).length) return;
-    this.book = trimBook({ ...this.book, [project]: { usedAt: now, commands: { ...old?.commands, ...updates } } }, now);
+    const perFile = shape.test && output ? fileTimesOf(shape.test.runner, output) : undefined;
+    const files = perFile ? withFileRun(old?.files ?? {}, shape.test!.runner, perFile, ms, now, shape.test!.filters.length === 0) : old?.files;
+    if (!Object.keys(updates).length && files === old?.files) return;
+    this.book = trimBook({ ...this.book, [project]: { usedAt: now, commands: { ...old?.commands, ...updates }, ...(files ? { files } : {}) } }, now);
     this.saveSoon();
   }
 
@@ -672,10 +688,17 @@ function groupEstimate(commands: Readonly<Record<string, Entry>>, group: string 
   return estimate ? { ...estimate, group: groupWords(group) } : undefined;
 }
 
+/** A run of some test files: the sum of their usual times, as a range (files run side by side, so it moves). */
+function testFilesEstimate(files: FileTimes | undefined, test: TestRun | undefined): CommandEstimate | undefined {
+  const est = files && test ? filesEstimate(files, test) : undefined;
+  if (!est || est.ms < SHOW_MIN_MS) return undefined;
+  return { ms: est.ms, runs: est.runs, lowMs: est.lowMs, highMs: est.highMs, files: est.files };
+}
+
 /** An estimate with a known sleep added; a sleep alone is an estimate once it is long enough to show. */
 function withSleep(rest: CommandEstimate | undefined, sleepMs: number): CommandEstimate | undefined {
   if (!sleepMs) return rest;
-  if (rest) return { ms: rest.ms + sleepMs, runs: rest.runs, lowMs: rest.lowMs + sleepMs, highMs: rest.highMs + sleepMs, sleepMs };
+  if (rest) return { ...rest, ms: rest.ms + sleepMs, lowMs: rest.lowMs + sleepMs, highMs: rest.highMs + sleepMs, sleepMs };
   return sleepMs >= SHOW_MIN_MS ? { ms: sleepMs, runs: 0, lowMs: sleepMs, highMs: sleepMs, sleepMs } : undefined;
 }
 
@@ -711,8 +734,12 @@ export function trimBook(book: Book, now: number): Book {
   const kept = new Set(all.sort((a, b) => keepRank(b.e) - keepRank(a.e)).slice(0, MAX_TOTAL).map((x) => x.id));
   return Object.fromEntries(
     perProject
-      .map(([name, p, commands]) => [name, { usedAt: p.usedAt, commands: Object.fromEntries(Object.entries(commands).filter(([key]) => kept.has(`${name}\u0000${key}`))) }] as const)
-      .filter(([, p]) => Object.keys(p.commands).length > 0),
+      .map(([name, p, commands]) => {
+        const files = p.files ? trimFiles(p.files, now - FORGET_AFTER_MS) : {};
+        const keptCommands = Object.fromEntries(Object.entries(commands).filter(([key]) => kept.has(`${name}\u0000${key}`)));
+        return [name, { usedAt: p.usedAt, commands: keptCommands, ...(Object.keys(files).length ? { files } : {}) }] as const;
+      })
+      .filter(([, p]) => Object.keys(p.commands).length > 0 || p.files),
   );
 }
 
@@ -731,7 +758,7 @@ function lastN<T>(all: Readonly<Record<string, T>>, n: number, rank: (v: T) => n
 function cleanBook(raw: Readonly<Record<string, unknown>>): Book {
   const out: Record<string, Project> = {};
   for (const [project, p] of Object.entries(raw)) {
-    const v = p as { usedAt?: unknown; commands?: unknown };
+    const v = p as { usedAt?: unknown; commands?: unknown; files?: unknown };
     if (!v || typeof v.usedAt !== 'number' || !v.commands || typeof v.commands !== 'object') continue;
     const commands: Record<string, Entry> = {};
     for (const [key, e] of Object.entries(v.commands as Record<string, unknown>)) {
@@ -744,7 +771,8 @@ function cleanBook(raw: Readonly<Record<string, unknown>>): Book {
       const okWords = Array.isArray(words) ? words.filter((w): w is string => typeof w === 'string').slice(0, MAX_WORDS) : undefined;
       if (ok.length) commands[key] = okWords?.length ? { samples: ok, words: okWords } : { samples: ok };
     }
-    out[project] = { usedAt: v.usedAt, commands };
+    const files = cleanFiles(v.files);
+    out[project] = { usedAt: v.usedAt, commands, ...(Object.keys(files).length ? { files } : {}) };
   }
   return out;
 }
