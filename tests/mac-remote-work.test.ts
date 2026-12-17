@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, remoteTasks, remoteWorkIn } from '../packages/mac/src/machines/remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
 import { matchRemoteChats, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
 
 /**
@@ -81,6 +81,24 @@ describe('matched by repository (BLG-1434)', () => {
     const src: RemoteSource[] = [{ machine: old, live: true, at: NOW, snapshot: { ...snap, projects: [{ id: 'p1', name: 'bob-api-2', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] }] } }];
     expect(remoteWorkIn(local, src).map((t) => t.item.name)).toEqual(['retries']);
     expect(remoteOnlyProjects([local], src)).toEqual([]);
+  });
+});
+
+describe('every task on every computer (BLG-1468)', () => {
+  it('a computer sends all its tasks but the archived, keeping the newest past the limit', () => {
+    const issue = (n: number, archived = false) => ({ id: `t${n}`, key: `BOB-${n}`, title: `Task ${n}`, status: 'todo', projectId: 'p1', ...(archived ? { archivedAt: 1 } : {}) }) as unknown as Parameters<typeof tasksOf>[0][number];
+    const many = [issue(0, true), ...Array.from({ length: TASK_LIMIT + 5 }, (_, i) => issue(i + 1))];
+    const sent = tasksOf(many);
+    expect(sent).toHaveLength(TASK_LIMIT);
+    expect(sent.some((t) => t.id === 't0')).toBe(false);
+    expect(sent.at(-1)!.id).toBe(`t${TASK_LIMIT + 5}`);
+  });
+
+  it('tasks match this Mac’s project by origin, and one this Mac has itself isn’t listed twice', () => {
+    const src: RemoteSource[] = [{ machine: box, live: true, at: NOW, snapshot: { ...snap, projects: [{ id: 'p1', name: 'bob-api-2', origin: 'git@github.com:bob/api.git', workspaces: [] }], tasks: [snap.tasks[0]!, { id: 't2', key: 'BOB-10', title: 'Mine too', status: 'todo', projectId: 'p1' }] } }];
+    const local = [{ name: 'bob-api', origin: 'https://github.com/bob/api' }];
+    expect(remoteTasksIn(local, src, new Set(['t2'])).map((t) => [t.item.key, t.item.project])).toEqual([['BOB-9', 'bob-api-2']]);
+    expect(remoteTasksIn([{ name: 'bob-api' }], src)).toEqual([]);
   });
 });
 
