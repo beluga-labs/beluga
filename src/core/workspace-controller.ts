@@ -2209,6 +2209,7 @@ export class WorkspaceController {
       const push = Boolean(opts.push && upstream);
       const remote = push ? ` Pushing it to ${upstream}…` : upstream ? ` Nothing is pushed: Push ${into} is on the branch button when you’re ready.` : '';
       this.deps.toast(`Merged ${ws.branch} into ${into} in the main folder.${remote}`, 'success');
+      if ('stash' in result && result.stash) this.deps.toast(`Your own changes in the main folder didn’t go back cleanly. They’re safe in the stash “${result.stash}”.`, 'warn');
       // What its remote must have for its task to be Done (BLG-1391).
       const waiting = await this.unpushedMark(id);
       const pushed = push ? await this.mainSync.push(ws.projectId) : undefined;
@@ -2227,7 +2228,7 @@ export class WorkspaceController {
       return result;
     }
     if (result.reason === 'dirty') {
-      this.deps.toast(`The main folder has uncommitted changes (${result.files.slice(0, 3).join(', ')}). Commit or stash them first.`, 'warn');
+      this.deps.toast(`The main folder has uncommitted changes in files this merge changes too (${result.files.slice(0, 3).join(', ')}). Move them to a worktree, or commit them, first.`, 'warn');
       return result;
     }
     this.deps.toast(`Merge conflict in ${result.files.length} file(s). Click "Solve merge conflict" to let your agent handle it.`, 'warn');

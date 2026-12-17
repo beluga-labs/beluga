@@ -257,11 +257,13 @@ describe('WorkspaceController', () => {
   it('merges cleanly, refuses a dirty main folder, forks, archives, restores and deletes', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'clean'))!;
     writeFileSync(path.join(ws.path, 'b.txt'), 'b\n');
-    await ctl.commit(ws.id);
-    // An untracked file doesn't stand in the way; an uncommitted edit to a tracked one does.
-    writeFileSync(path.join(repo, 'scratch.txt'), 'x');
-    const tracked = path.join(repo, sh(repo, 'ls-files').split('\n')[0]!);
+    const file = sh(repo, 'ls-files').split('\n')[0]!;
+    const tracked = path.join(repo, file);
     const original = readFileSync(tracked, 'utf8');
+    writeFileSync(path.join(ws.path, file), `${original}from the worktree\n`);
+    await ctl.commit(ws.id);
+    // An untracked file doesn't stand in the way; an uncommitted edit to a file the merge changes does.
+    writeFileSync(path.join(repo, 'scratch.txt'), 'x');
     writeFileSync(tracked, `${original}edited\n`);
     await ctl.merge(ws.id);
     expect(toasts.some((t) => t.includes('uncommitted changes'))).toBe(true);

@@ -317,11 +317,11 @@ export interface Stashed {
   readonly message: string;
 }
 
-/** Stash everything uncommitted (untracked files too); undefined when there was nothing to stash. */
-export async function stashPush(dir: string, label: string): Promise<Stashed | undefined> {
+/** Stash everything uncommitted (untracked files too, unless `tracked` only); undefined when there was nothing to stash. */
+export async function stashPush(dir: string, label: string, opts: { readonly tracked?: boolean } = {}): Promise<Stashed | undefined> {
   const message = `beluga: ${label} (${new Date().toISOString().slice(0, 16).replace('T', ' ')} ${randomUUID().slice(0, 6)})`;
   const before = (await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'refs/stash']))?.trim();
-  await git(dir, ['stash', 'push', '--include-untracked', '-m', message]);
+  await git(dir, ['stash', 'push', ...(opts.tracked ? [] : ['--include-untracked']), '-m', message]);
   const after = (await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'refs/stash']))?.trim();
   if (!after || after === before) return undefined;
   // Find ours by its message: another worktree may have stashed at the same moment.

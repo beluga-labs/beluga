@@ -13,8 +13,8 @@ export interface MergeCheck {
   readonly id: string;
   readonly tone: CheckTone;
   readonly text: string;
-  /** What fixes it from here: commit this worktree's changes, let Claude merge and resolve, or put the main folder back on the target branch. */
-  readonly fix?: 'commit' | 'claude' | 'switch';
+  /** What fixes it from here: commit this worktree's changes, let Claude merge and resolve, put the main folder back on the target branch, or move its changes to a worktree. */
+  readonly fix?: 'commit' | 'claude' | 'switch' | 'move';
 }
 
 export interface MergeReview {
@@ -40,7 +40,12 @@ export function reviewMerge(p: MergePreview): MergeReview {
     const clean = !p.folderChanges.length;
     checks.push({ id: 'branch', tone: 'block', text: `Your main folder ${where}, not ${p.into}. ${clean ? `Switch it to ${p.into} to merge.` : `Switch it back to ${p.into} first.`}`, ...(clean ? { fix: 'switch' as const } : {}) });
   }
-  if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'block', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). Commit or stash them there first.` });
+  if (p.folderChanges.length) {
+    // None in a file the merge changes: the merge sets them aside and puts them back.
+    if (onTarget && p.folderOverlap && !p.folderOverlap.length) checks.push({ id: 'dirty', tone: 'info', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). The merge doesn’t touch those files, so they stay as they are.` });
+    else if (p.folderOverlap?.length) checks.push({ id: 'dirty', tone: 'block', text: `Your main folder has uncommitted changes in files this merge changes too (${listed(p.folderOverlap)}). Move them to a worktree first.`, fix: 'move' });
+    else checks.push({ id: 'dirty', tone: 'block', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). Move them to a worktree first.`, fix: 'move' });
+  }
   if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', text: `${plural(p.conflicts.length, 'file')} would conflict: ${listed(p.conflicts)}. Claude can merge it and resolve them.`, fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
   if (onTarget && !p.folderChanges.length) checks.push({ id: 'folder', tone: 'ok', text: `Your main folder is on ${p.into}, with no uncommitted changes` });

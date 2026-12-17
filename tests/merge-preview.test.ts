@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mergeInto } from '../src/workspaces/git.js';
+import { changesInTheWay, mergeKeepingChanges } from '../src/workspaces/merge-keep.js';
 import { mergePreview, parseCommits, parseShortstat } from '../src/workspaces/merge-preview.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString();
@@ -55,6 +57,30 @@ describe('before merging a worktree', () => {
     expect(p.uncommitted).toBe(3);
     expect(sh(dir, 'rev-parse', 'HEAD')).toBe(before);
     expect(sh(dir, 'status', '--porcelain')).toBe(' M a.txt\n?? notes.md\n');
+  });
+
+  it('merges past changes in files the merge leaves alone, keeping them; refuses ones it would touch', async () => {
+    const dir = repo();
+    commit(dir, 'notes.md', 'v1\n', 'Add notes');
+    sh(dir, 'checkout', '-q', '-b', 'klaud/n');
+    commit(dir, 'notes.md', 'v2\n', 'Edit notes');
+    sh(dir, 'checkout', '-q', '-b', 'klaud/b', 'main');
+    commit(dir, 'b.txt', 'two\n', 'Add b');
+    sh(dir, 'checkout', '-q', 'main');
+    writeFileSync(path.join(dir, 'notes.md'), 'my draft\n');
+    const p = await mergePreview({ folder: dir, from: 'klaud/b', into: 'main', uncommitted: 0 });
+    expect(p.folderOverlap).toEqual([]);
+    const result = await mergeKeepingChanges(dir, 'klaud/b', 'main', () => mergeInto(dir, 'klaud/b', 'main', { squash: 'Add b (squashed)' }));
+    expect(result).toEqual({ ok: true });
+    expect(sh(dir, 'log', '-1', '--format=%s').trim()).toBe('Add b (squashed)');
+    expect(readFileSync(path.join(dir, 'notes.md'), 'utf8')).toBe('my draft\n');
+    expect(sh(dir, 'stash', 'list')).toBe('');
+
+    expect(await changesInTheWay(dir, 'klaud/n', 'main')).toEqual(['notes.md']);
+    const before = sh(dir, 'rev-parse', 'HEAD');
+    expect(await mergeKeepingChanges(dir, 'klaud/n', 'main', () => mergeInto(dir, 'klaud/n', 'main'))).toEqual({ ok: false, reason: 'dirty', files: ['notes.md'] });
+    expect(sh(dir, 'rev-parse', 'HEAD')).toBe(before);
+    expect(readFileSync(path.join(dir, 'notes.md'), 'utf8')).toBe('my draft\n');
   });
 
   it('notices the main folder is on another branch', async () => {

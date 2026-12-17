@@ -25,6 +25,11 @@ describe('the merge checks', () => {
     };
     expect(blocked({ uncommitted: 2 })[0]).toMatchObject({ id: 'uncommitted', fix: 'commit' });
     expect(blocked({ folderChanges: ['a', 'b', 'c', 'd'] })[0]!.text).toContain('a, b, c and 1 more');
+    expect(blocked({ folderChanges: ['a', 'b'], folderOverlap: ['b'] })[0]).toMatchObject({ id: 'dirty', fix: 'move', text: expect.stringContaining('changes too (b)') });
+    // Changes the merge doesn't touch stay as they are: no reason to stop.
+    const kept = reviewMerge({ ...ready, folderChanges: ['a'], folderOverlap: [] });
+    expect(kept.canMerge).toBe(true);
+    expect(kept.checks.find((c) => c.id === 'dirty')?.tone).toBe('info');
     expect(blocked({ folderOn: 'experiment' })[0]!.text).toContain('on experiment, not main');
     expect(blocked({ conflicts: ['x.ts'] })[0]).toMatchObject({ id: 'conflicts', fix: 'claude' });
     expect(blocked({ commitCount: 0 })[0]!.id).toBe('nothing');
