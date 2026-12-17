@@ -118,6 +118,8 @@ class MachineScreen {
   private readonly inflight = new Map<string, string>();
   /** files.readRange calls sent, by id: what to keep their answer as. */
   private readonly ranges = new Map<string, RangeAsk>();
+  /** The screen's ping ids sent on this link, oldest first (BLG-1467): one link loses no frames, so its pongs come in order, id or not. */
+  private readonly pings: string[] = [];
   /** This app's own calls (call()), by id. */
   private readonly own = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private ownSeq = 0;
@@ -196,6 +198,10 @@ class MachineScreen {
       if (this.attention) this.link?.send(this.attention);
       return;
     }
+    if (frame.t === 'pong' && this.pings.length) {
+      this.toScreen(encodeFrame({ t: 'pong', id: this.pings.shift() }));
+      return;
+    }
     if (frame.t === 'result') {
       const own = this.own.get(frame.id);
       if (own) {
@@ -259,6 +265,12 @@ class MachineScreen {
       if (frame.t === 'call' && this.opts.outbox && WAITS.has(frame.method) && !frame.id.startsWith(OWN_CALL)) return this.wait(frame, this.opts.outbox);
       if (frame.t === 'call') this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
       return;
+    }
+    if (frame.t === 'ping') {
+      if (!frame.id) return link.send(text);
+      this.pings.push(frame.id);
+      // Without its id: a computer on an older Beluga answers a bare pong, and this door adds the id back.
+      return link.send(encodeFrame({ t: 'ping' }));
     }
     if (frame.t === 'call') {
       // A screen's id can't pass for one of this app's own.
@@ -328,6 +340,8 @@ class MachineScreen {
     if (this.link !== socket) return;
     this.link = undefined;
     this.ranges.clear();
+    // Pings on the dropped link get no pong: the screen sees them wait, and they can't answer later ones.
+    this.pings.length = 0;
     for (const id of this.inflight.keys()) this.toScreen(encodeFrame({ t: 'result', id, ok: false, error: `The link to ${this.name} dropped before it answered; try again` }));
     this.inflight.clear();
     this.failOwn(`The link to ${this.name} dropped before it answered`);

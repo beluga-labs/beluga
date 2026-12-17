@@ -285,6 +285,28 @@ describe('driving a computer from the app', () => {
     expect(devices.length).toBeGreaterThan(0);
   }, 120_000);
 
+  it('a ping lost to a dropped link never takes the pong of a later one (BLG-1467)', async () => {
+    const app = await install('MacBook', { backoffMs: [1_500, 200] });
+    const mini = await install('mini');
+    const id = await join(app, mini);
+    const screen = await screenOn(app, id);
+    expect(await screen.ping()).toBeGreaterThanOrEqual(0);
+    mini.machines.closeLinks(app.machines.set.self()!.device);
+    await waitFor(() => mini.server.clients.size === 0, 10_000);
+    // Sent while the link is down: it gets no pong, ever.
+    let lostAnswered = false;
+    void screen.ping().then(() => (lostAnswered = true));
+    await waitFor(() => mini.server.clients.size === 1, 20_000);
+    for (let i = 0; i < 100; i++) {
+      if (await screen.call('machines.devices').then(() => true, () => false)) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    // Back: the next ping is answered by its own pong, not taken by the lost one.
+    const next = await Promise.race([screen.ping(), new Promise<'none'>((r) => setTimeout(() => r('none'), 5_000))]);
+    expect(next).not.toBe('none');
+    expect(lostAnswered).toBe(false);
+  }, 120_000);
+
   it('forgetting cuts the link at once, either way', async () => {
     const app = await install('MacBook');
     const mini = await install('mini');
