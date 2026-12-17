@@ -568,11 +568,6 @@
   color: var(--text-3);
   font-size: 0.85rem;
 }
-.askedMark {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-3);
-}
 
 /* Adding a new device of yours (BLG-1398): the code it shows, and the pictures to pick from. */
 .joinCode {
