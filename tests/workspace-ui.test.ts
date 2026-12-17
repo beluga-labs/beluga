@@ -55,8 +55,10 @@ describe('sub-agent tracking', () => {
     const t = new SubAgentTracker();
     expect(t.task({ subtype: 'task_started', task_id: 'f1', tool_use_id: 'bash1', description: 'Download the packages', is_backgrounded: false })).toEqual([]);
     expect(t.task({ subtype: 'task_progress', task_id: 'f1', description: 'half way' })).toEqual([]);
-    expect(t.task({ subtype: 'task_updated', task_id: 'f1', patch: { is_backgrounded: true } })).toEqual([{ id: 'f1', phase: 'start', title: 'Download the packages', kind: 'background' }]);
-    expect(t.task({ subtype: 'task_notification', task_id: 'f1', status: 'completed' })).toEqual([{ id: 'f1', phase: 'done', failed: false }]);
+    // Its row is the call's: it takes the place of the command's step.
+    expect(t.task({ subtype: 'task_updated', task_id: 'f1', patch: { is_backgrounded: true } })).toEqual([{ id: 'bash1', phase: 'start', title: 'Download the packages', kind: 'background' }]);
+    expect(t.task({ subtype: 'task_progress', task_id: 'f1', description: 'done soon' })).toEqual([{ id: 'bash1', phase: 'step', step: 'done soon' }]);
+    expect(t.task({ subtype: 'task_notification', task_id: 'f1', status: 'completed' })).toEqual([{ id: 'bash1', phase: 'done', failed: false }]);
     // Finished in the foreground: never a row of its own.
     t.task({ subtype: 'task_started', task_id: 'f2', description: 'npm test', is_backgrounded: false });
     expect(t.task({ subtype: 'task_updated', task_id: 'f2', patch: { status: 'completed' } })).toEqual([]);
