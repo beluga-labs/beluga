@@ -368,6 +368,14 @@ describe('the lander', () => {
     expect(landingWords({ ok: true, landed: 1 }, '/main', false, true)?.text).not.toMatch(/push|Commit/i);
   });
 
+  it('a land called directly says a first Plastic conflict went to its agent, and a second does not (B2-131)', async () => {
+    const conflict: LandResult = { ok: false, reason: 'conflict', files: ['main.tscn'] };
+    const t = setup([conflict, conflict], { ...worktree, branch: '/main/fix', plasticTask: { rep: 'game@example.com' } } as Workspace);
+    expect(await t.lander.land('w1')).toMatchObject({ reason: 'conflict', solving: true });
+    expect(t.solved).toEqual(['w1']);
+    expect(await t.lander.land('w1')).not.toHaveProperty('solving');
+  });
+
   it('a pending changes task that is behind in a file it changed is brought up to date by Beluga, once; a second refusal is said (B2-102)', async () => {
     const behind: LandResult = { ok: false, reason: 'moved', files: ['player.gd'], newer: 'main' };
     const t = setup([behind, behind], { ...worktree, name: 'speed', branch: undefined, base: '/main', plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } } as unknown as Workspace);
@@ -378,6 +386,16 @@ describe('the lander', () => {
     await t.step([card('done'), card('done', 'r2')]);
     expect(t.solved).toEqual(['w1']);
     expect(t.said.at(-1)).toMatch(/player\.gd/);
+  });
+
+  it('Put in the Main Folder over the owner’s own edits goes to the solve once, and says so to the caller (B2-148)', async () => {
+    const dirty: LandResult = { ok: false, reason: 'dirty', files: ['player.gd'] };
+    const t = setup([dirty, dirty], { ...worktree, name: 'speed', branch: undefined, base: '/main', plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } } as unknown as Workspace);
+    expect(await t.lander.land('w1')).toMatchObject({ reason: 'dirty', solving: true });
+    expect(t.solved).toEqual(['w1']);
+    // A second refusal in a row is said, not solved again.
+    expect(await t.lander.land('w1')).not.toHaveProperty('solving');
+    expect(t.solved).toEqual(['w1']);
   });
 
   it('a worktree that isn’t Straight to main is left alone', async () => {

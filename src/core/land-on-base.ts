@@ -163,8 +163,8 @@ export class Lander {
     this.landing.add(id);
     try {
       const result = await this.deps.land(id, titleOfBranch(ws.branch ?? ws.name));
-      this.say(ws, result, into);
-      return result;
+      // Said to the caller too: an agent that landed it must not start the same solve again (B2-131).
+      return this.say(ws, result, into) && !result.ok && (result.reason === 'conflict' || result.reason === 'dirty' || result.reason === 'moved') ? { ...result, solving: true } : result;
     } catch (err) {
       const why = `Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`;
       this.deps.toast(why, 'error');

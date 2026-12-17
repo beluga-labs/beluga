@@ -10,9 +10,9 @@ export type LandResult =
   /** `landed`: the commits that are on the base now (0: there was nothing to land). */
   | { readonly ok: true; readonly landed: number; /** A Plastic task in pending changes mode: `landed` files are pending changes in the main folder, nothing is checked in. */ readonly pending?: true; /** A Plastic task's merge on the server: what the main folder did after it, as merge_worktree says (B2-160). */ readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string } }
   /** Pending changes mode: these files changed on the branch between the task's folder and the main folder; `newer` is ahead. */
-  | { readonly ok: false; readonly reason: 'moved'; readonly files: readonly string[]; readonly newer: 'main' | 'task' }
+  | { readonly ok: false; readonly reason: 'moved'; readonly files: readonly string[]; readonly newer: 'main' | 'task'; /** Beluga brought the branch into the task's folder, and it lands again when that solve ends. */ readonly solving?: true }
   /** `dirty`: the main folder's own changes are in files the work changes (or would be overwritten by it). */
-  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
+  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[]; /** The conflict went to the task's agent, and it lands again when that turn ends. */ readonly solving?: true }
   /** A Plastic task whose conflict is being solved: these files still have the conflict markers Beluga wrote, so nothing is checked in or merged. */
   | { readonly ok: false; readonly reason: 'unsolved'; readonly files: readonly string[] }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string }

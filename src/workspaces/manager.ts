@@ -41,7 +41,7 @@ import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './githu
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
 import { ALREADY_EXISTS, CM_MISSING, type CmRunner, type PlasticLine, type PlasticReview, isPlasticWorkspace, reviewBranchName, runCm, toCheckIn } from './plastic.js';
-import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
+import { ART_TYPES, type ArtWeight, type BaseReads, type BinarySides, type KeepSides, pendingBinarySides, taskBinarySides, unlandedChangesets, CLOAK, diffPaths, downloadMs, followBranch, ON_CHANGESET, onChangeset, startBranch, type TaskRef, branchHasReview, branchHead, renameTaskBranch, branchOnServer, mapLimit, branchWithSpace, serverBranches, bringIntoTask, setAside, layAsideBack, bringIntoPendingTask, checkinMainPaths, checkinTask, closeWorkspace, updateMainFolder, combineOnPlastic, createTask, type FolderCloner, headOf, type PlasticHead, ignoreScratch, layPending, mergeComment, mergeTask, openOnBranch, parentBranch, pendingFiles, plasticIdentity, putAwayTask, dropEmptyBranch, remakeBranch, StartGone, removeTask, reopenTask, repOfIdentity, repoGuid, reviewTask, rewindTask, shareableBranch, taskFileDiff, taskMergePreview, taskPoint, taskReview, taskStatus, userIgnoreConf, weighArt } from './plastic-tasks.js';
 import { type MainPending, NO_CHANGESETS, POINT_MAX_BYTES, type PendingPoint, type PendingRewind, bringMainEditsIn, bringPending, changedFiles as mainChanged, checkinLaid, keepPoints, landPending, layPoint, loadPoint, movedBetween, ownChanges, pendingState, pointFile, readMainPending, rewindPending, savePoint, startAgain } from './plastic-pending.js';
 import { plasticPrefix } from '../shared/naming.js';
 import { repoKey, sameRepo } from '../shared/repo-key.js';
@@ -443,6 +443,27 @@ export class WorkspaceManager {
     const on = await startBranch(this.cm, project.root, head);
     if (!on) throw new WorkspaceError(ON_CHANGESET);
     return on;
+  }
+
+  /**
+   * Check in only the named paths in a Plastic project's main folder (checkinMainPaths), so a task
+   * started next branches from them. Refused when the main folder isn't on the branch tasks start from.
+   */
+  async checkinMain(projectId: string, paths: readonly string[], comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> {
+    const project = this.repoProject(projectId);
+    if (!project.plastic?.native) throw new WorkspaceError(`${project.name} isn’t a Plastic project: checkinPaths is for Plastic main folders`);
+    const head = await headOf(this.cm, project.root);
+    if (!head.branch) throw new WorkspaceError(onChangeset(head, await startBranch(this.cm, project.root, head)));
+    const on = await this.workedOn(project);
+    if (on !== head.branch) throw new WorkspaceError(`The main folder is on ${head.branch}, but tasks start from ${on}: check those files in on ${on} in Plastic instead`);
+    // Behind its branch (a merge since the last update): update first, your changes kept, so the check-in lands on the head.
+    if (!head.atHead) {
+      const updated = await updateMainFolder(this.cm, project.root);
+      if (updated.kind === 'failed') throw new WorkspaceError(`Couldn’t update the main folder before the check-in: ${updated.message}`);
+    }
+    return checkinMainPaths(this.cm, project.root, paths, comment).catch((err: unknown) => {
+      throw new WorkspaceError(`Couldn’t check in ${paths.join(', ')}: ${err instanceof Error ? err.message : String(err)}`);
+    });
   }
 
   /** Set the branch a Plastic project's new tasks start from and merge into (null: the main folder's). Open tasks keep theirs. */
@@ -2817,11 +2838,12 @@ export class WorkspaceManager {
   /**
    * What starting a task with a workspace's local changes would bring (start_task's `localChanges`),
    * read before anything is made. `sourceId`: a workspace of the project (unset: its main folder).
-   * Git: any worktree or the main folder. Throws why it can't: a source it
+   * Git: any worktree or the main folder. Plastic: the main folder, on the branch tasks start from
+   * and at its head, so its files are laid over the same revisions. Throws why it can't: a source it
    * can't read, too large, or changes that don't apply where the task starts.
    * → `lay`: brings them into the new task `targetId` and keeps the list on its record; `drop`: forgets what was prepared.
    */
-  async prepareCarry(projectId: string, sourceId?: string): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
+  async prepareCarry(projectId: string, sourceId?: string, pendingMode?: boolean): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
     const project = this.repoProject(projectId);
     const source = sourceId === undefined ? project.workspaces.find((w) => w.kind === 'main') : project.workspaces.find((w) => w.id === sourceId);
     if (!source || (source.kind !== 'main' && source.kind !== 'worktree')) throw new WorkspaceError('No such workspace in this project to take local changes from');
@@ -2834,6 +2856,54 @@ export class WorkspaceManager {
       return files;
     };
     const prints = (dir: string, paths: readonly string[]): CarriedFile[] => paths.map((p) => ({ path: p, hash: fingerprint(dir, p) }));
+
+    if (project.plastic?.native) {
+      // Pending changes mode (B2-55) starts with the main folder's pending changes by itself (bringPending): there is nothing to ask for.
+      // `pendingMode`: asked for this task; unset, the project's default for new tasks (as createPlasticTask reads it).
+      if (pendingMode ?? this.config.scripts?.[project.root]?.pendingChanges === true) throw new WorkspaceError('A task that keeps its work as pending changes in the main folder starts with the main folder’s pending changes already: leave localChanges out');
+      const [head, on] = await Promise.all([headOf(this.cm, project.root), this.workedOn(project)]).catch((err: unknown) => {
+        throw new WorkspaceError(`Couldn’t read the main folder: ${err instanceof Error ? err.message : String(err)}`);
+      });
+      if (source.kind === 'main') {
+        if (head.branch !== on) throw new WorkspaceError(`The main folder is on ${head.branch ?? 'a changeset'}, but tasks start from ${on}: its pending changes can’t come along`);
+        if (head.atHead === false) throw new WorkspaceError(`The main folder is behind ${on}: update it first, so its pending changes are laid over the same files`);
+      }
+      const all = (await pendingFiles(this.cm, source.path).catch((err: unknown) => {
+        throw new WorkspaceError(`Couldn’t read what is pending in ${from}: ${err instanceof Error ? err.message : String(err)}`);
+      })).filter((f) => f.path !== CLOAK);
+      const pending = all.filter((f) => carriable(f.path));
+      const paths = [...new Set(pending.flatMap((f) => [f.path, ...(f.from && carriable(f.from) ? [f.from] : [])]))];
+      // From another task (B2-102): its files are whole files over its own changeset. One that differs
+      // between there and where the new task starts would bring, or undo, a change that isn't pending.
+      if (source.kind === 'worktree' && paths.length) {
+        const differ = await Promise.all([headOf(this.cm, source.path), branchHead(this.cm, project.root, on)])
+          .then(async ([at, start]) => (at.changeset === undefined || start === undefined || at.changeset === start ? [] : diffPaths(await this.cm(project.root, ['diff', `cs:${at.changeset}`, `cs:${start}`, '--format={path}']))))
+          .catch((err: unknown) => {
+            throw new WorkspaceError(`Couldn’t compare ${from} with ${on}: ${err instanceof Error ? err.message : String(err)}`);
+          });
+        const off = paths.filter((p) => differ.includes(p));
+        if (off.length) throw new WorkspaceError(`${off.slice(0, 3).join(', ')}${off.length > 3 ? ` and ${off.length - 3} more` : ''} ${off.length === 1 ? 'is' : 'are'} not the same in ${from} and on ${on}, so ${from}’s pending changes can’t be laid over ${on}: fork ${from} instead, or check its work in and merge it first`);
+      }
+      try {
+        checkCarrySize(source.path, paths);
+      } catch (err) {
+        throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+      }
+      return {
+        from,
+        paths,
+        skipped: all.filter((f) => !carriable(f.path)).map((f) => f.path),
+        lay: async (targetId) => {
+          const target = this.require(targetId);
+          layPending(pending, source.path, target.path);
+          const files = keep(targetId, prints(target.path, paths));
+          await this.readTaskStatus(this.require(targetId));
+          await this.refresh();
+          return files;
+        },
+        drop: async () => undefined,
+      };
+    }
 
     const operation = await sync.operationIn(source.path);
     if (operation) throw new WorkspaceError(`A ${operation} is in progress in ${from}. Finish or abort it first.`);

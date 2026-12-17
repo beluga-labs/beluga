@@ -15,6 +15,7 @@ How Beluga works with a project shared on Plastic SCM instead of GitHub (updated
 - [Plans](#plans)
 - [Code reviews](#code-reviews)
 - [Sharing](#sharing)
+- [External agents](#external-agents)
 - [Git worktrees (the opt-in)](#git-worktrees-the-opt-in)
 - [On a computer with no git](#on-a-computer-with-no-git)
 - [Limits](#limits)
@@ -95,6 +96,20 @@ Renaming a task renames its branch too (`cm branch rename br:<task> <new last le
 - The task's numbers come from cm: pending files (`cm status`), changesets on its branch (ahead), changesets on `P` since it started (behind). It counts as merged when its branch has changesets and `cm diff --integration` lists nothing, so a teammate's merge in Plastic shows here too. Check asks two tasks at a time (four cm calls each), and a branch's head is one `cm find changeset … order by changesetid desc limit 1`.
 - The Changes tab joins what is checked in (`cm diff br:<task>` with counts from `cm patch`) and what is pending.
 
+### Pending changes that come along (B2-57)
+
+An external agent's `start_task` with `localChanges` starts the task with what is pending in the main folder, or in another task with `from` (`prepareCarry` in `src/workspaces/manager.ts`, the rules in `src/workspaces/carried.ts`). No git is involved. Another task's pending files come along only while each of them is the same file where the new task starts (`cm diff` between the two changesets); else it is refused with the files named, and the answer says to fork that task.
+
+- The task is made as usual. The main folder's pending files are then copied over its workspace with `layPending`, as a fork does: new and changed files copied, a delete deleted, a move as "delete the old path, copy the new one". They are pending in the task. Nothing is checked in for them, and the main folder is not touched.
+- Never a secret (`isDenied`), `.beluga/`, the cloak file, or what Plastic ignores. The result lists the secrets it left behind.
+- It is refused before the task is made when the main folder is not on the branch tasks start from, when it is behind that branch (update it first, so the files are laid over the same revisions), over 500 files or 200 MB, or when cm can't read the folder. It is also refused for a task that would keep its work as pending changes (asked for with `then: pending`, or the project's default when `then` is left out): such a task starts with the main folder's pending changes by itself (see [Pending changes mode](#pending-changes-mode)), so there is nothing to ask for.
+- The task's record keeps each carried path with its content's hash (`carried`). A carried file is "still local" while it is pending and its content is as it came.
+- The agent is told the list. It checks in only the files its task needs, by path (`cm checkin <path> … --private --dependencies`), never `--all` alone.
+- Beluga's own check-ins (end of turn, hand-off, Straight to main, rewind) name the task's own pending paths and leave the still-local carried ones out. A carried file the task changed is the task's own from then on and goes in whole. The Changes tab marks it "came along, taken".
+- The task's numbers count only its own pending files. The carried ones show as "came along". Merge and the merge preview do not count them.
+- Archive is not refused for them: they are kept as plain files beside the archive and laid back by Restore. Delete removes the task's copies, and the confirmation says how many; the main folder still has its own.
+- Bringing the parent branch in (a merge conflict) is refused while carried files are still pending, because its undo would take them away: check them in or undo them first.
+
 ### Merging
 
 - **Preview:** `cm merge br:<task> --to=br:<P>` without `--merge`. A file both sides changed counts as a conflict only when the same lines changed (Beluga's own 3-way merge on `cm cat` of base, ours and theirs). It reads the first 50 such files, 3 at a time; past them, the merge itself still stops on a real conflict.
@@ -117,7 +132,7 @@ Update from Plastic on the project's home runs `cm update` in the main folder wi
 
 ### Archive and delete
 
-Archive deletes the task's workspace. Files of the task's own that are still pending (a change you made by hand after the last turn) are checked in on its branch first, as "Work in progress: <task> archived". A branch with work on it stays. Delete removes the workspace, and the branch too when it has no changesets; its confirmation says how many pending files go with the folder.
+Archive deletes the task's workspace. Files of the task's own that are still pending (a change you made by hand after the last turn) are checked in on its branch first, as "Work in progress: <task> archived"; ones that came along are kept beside the archive (see "Pending changes that come along"). A branch with work on it stays. Delete removes the workspace, and the branch too when it has no changesets; its confirmation says how many pending files go with the folder.
 
 Before it acts (B2-85), Archive lists the task's pending files (`cm status`) and its changesets not merged into the branch it lands on (`cm find changeset` after the last one Beluga merged, none when `cm diff --integration` is empty). It asks cm only when the task's numbers show something, and keeps the answer while those numbers stay the same; a task with nothing to lose lists nothing. Delete of a task with changesets not merged names them, and says they stay on the branch in Plastic while the task, its folder and the conversation go (`deletePlan`, `unlandedChangesets` in `src/workspaces/plastic-tasks.ts`). A pending changes task has neither list.
 
@@ -236,6 +251,14 @@ Only one folder per branch: cm refuses a check-in from a folder that's behind, s
 
 The code: `src/workspaces/plastic-tasks.ts` (identity, `openOnBranch`, `branchOnServer`, `branchHead`), `src/core/friend-share/plastic-pack.ts` (the pending pack), and the Plastic branches in `remote-work.ts`, `worktree-move.ts`, `plans/move-git.ts`, `friend-share/fork.ts` and `friend-share/service.ts`. Tests: `tests/plastic-share.test.ts`, and the main path in `tests/plastic-native-project.test.ts` (no git, no gh).
 
+## External agents
+
+An agent that drives Beluga through the MCP server works a Plastic project with tools named for Plastic (`plastic_status`, `plastic_changes`, `plastic_checkin`, `plastic_land`, `plastic_update_main` and others) beside the shared ones (`start_task`, `merge_worktree`). None runs git. A check-in or a merge shows you a card at every level, and the tools named for git are refused with the name of the Plastic tool. The list, the cards and the refusals are in [external-agents.md](external-agents.md#plastic-projects). The code: `src/external/adapters/tools/plastic.ts` and `session-plastic.ts`. Tests: `tests/external-plastic.test.ts`.
+
+Pending changes mode is there too: `start_task` and `start_worktree` take `pendingChanges`, `plastic_status` lists the task's work that is pending in the main folder, and `plastic_checkin` with no paths checks it in (`workspaces.checkInPending`) after a card that lists the paths. The tools that merge a branch are refused for such a task with the tools to use.
+
+Merging a Plastic task never asks git for a commit: its merged changeset is kept on the task (`plasticTask.merged`).
+
 ## Git worktrees (the opt-in)
 
 Git for a Plastic workspace is kept outside it, in Beluga's folder (`src/workspaces/side-git.ts`). Adding the project writes no `.git`, no `.gitignore` and no `ignore.conf` line into the workspace, so nothing waits to be checked in. A chat in the main folder makes `.beluga/scratch/` there for its screenshots and logs; Plastic lists it as private until `.beluga` is in `ignore.conf`.
@@ -265,7 +288,7 @@ The agent's own program may still ask git about a folder (Claude Code does, as a
 
 ## Limits
 
-- Not compatible with a project kept on Plastic (no git remote): pull requests, and what goes with them on GitHub. Each control is shown greyed with the reason "Needs a project on GitHub", never hidden: **Create PR** (the task's ••• menu, its right-click menu and the Changes tab), **Open on GitHub** (the project's menu), the **GitHub** button on the project page, **PR titles** and **Open a pull request** (When a plan is ready) in Project Settings, and a sentinel's **Open a pull request** and **Merge if acceptable** steps (Add a Step). The reasons live in one place, `EXTRAS` and `extraWhy` in `src/shared/copy-choice.ts`; the engine refuses a pull request there with the same words (`src/core/workbench.ts`). Everything else is meant to work on Plastic.
+- Not compatible with a project kept on Plastic (no git remote): pull requests, and what goes with them on GitHub. Each control is shown greyed with the reason "Needs a project on GitHub", never hidden: **Create PR** (the task's ••• menu, its right-click menu and the Changes tab), **Open on GitHub** (the project's menu), the **GitHub** button on the project page, **PR titles** and **Open a pull request** (When a plan is ready) in Project Settings, and a sentinel's **Open a pull request** and **Merge if acceptable** steps (Add a Step). The reasons live in one place, `EXTRAS` and `extraWhy` in `src/shared/copy-choice.ts`; the engine refuses a pull request there with the same words (`src/core/workbench.ts`), and so does an external agent's `pr_*`, `ci_*` or `issue_*` tool. Everything else is meant to work on Plastic.
 - Instant copy with caches is not a separate choice in Plastic mode: Instant copy already brings what Plastic ignores.
 - Turns in the main folder is not offered in Plastic mode yet. Plastic can do it (`cm switch`, a shelve for your pending changes), so it is a gap to close, not a limit of Plastic.
 - Pending changes mode: a file both you and the task changed is never merged by Beluga; it is refused and named. A task's "behind" count is always 0. A landing hashes every pending file, so a task with much pending art lands slowly. Files are matched by name as cm prints them, so a file renamed only by letter case counts as two files. A fork starts from the branch's newest changeset, not the changeset its source is on.
