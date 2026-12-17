@@ -10,16 +10,22 @@ API), `src/core/network-store.ts` (the shared state's `network`).
 
 ## Your address
 
-Everything is derived from your identity (`~/.beluga/identity.json`) with HKDF, so it is the same
-on every run:
+Your **account** has a card, derived from your identity (`~/.beluga/identity.json`) with HKDF, so it is
+the same on every run and on every computer of yours:
 
-- the **address**: an Ed25519 Noise key pair your Mac listens on in the Hyperswarm DHT;
+- the **account address**: an Ed25519 Noise key, the address friends knew you by before BLG-1482 and
+  the one on your card;
 - the **box key**: an X25519 key that group keys are sealed to;
-- your **card**: peer id, identity key, address and box key, signed by your identity key. A card
-  is checked wherever it's learned (pairing, group entries, the friends file).
+- your **card**: peer id, identity key, account address and box key, signed by your identity key. A
+  card is checked wherever it's learned (pairing, group entries, the friends file).
 
-Unlike a room's per-run key, the address is stable on purpose (friends find you by it), so DHT
-observers can tell when that address is online.
+Each **computer** of yours also has an address of its own (BLG-1482), made from that computer's own
+seed (`~/.beluga/device-key.json`), never from the account key. That is where it listens, so two of
+your computers are never at one address. Which addresses are yours is in your device list (see
+[Your computers on the network](#your-computers-on-the-network-blg-1482)).
+
+The addresses are stable on purpose (friends find you by them), so DHT observers can tell when each
+one is online.
 
 ## Adding a friend
 
@@ -386,58 +392,46 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
   `~/.beluga` doesn't start the network, and the lease stands this Mac in only while your Always
   On is down. How your computers fit together: [docs/machines.md](machines.md).
 
-## Your Always On
+## Your computers on the network (BLG-1482)
 
-Code: `src/machines/always-on.ts` (the handover), `always-on-bundle.ts` (what moves, staged and checked),
-`always-on-state.ts` (`~/.beluga/always-on.json`: where you are), `src/core/identity.ts` (the identity the
-device set, the companion and the network read through). Settings › Your Computers › a computer › ••• ›
-Be Me While My Devices Sleep, asked once when a computer without the app is added (BLG-796, BLG-1440).
-Nobody picks an Always On any more: the handover below runs by itself (`reclaim`, `release`, the lease).
+Code: `src/net/mesh/devices.ts` (the device list), `device-book.ts` (where it's kept), `links.ts`
+(links per computer), `account-sync.ts` (your computers keeping each other in step), `duties.ts`
+(work for exactly one computer).
 
-- One of your computers can be you on the network. After one confirmation your identity, your friends
-  network's files (friends, invitations, DMs and their outbox, reactions, read marks, presence, groups
-  and their logs, avatars) and the settings that are you to friends (name, trust levels, Ask Me For,
-  what friends may ask, the mailbox) travel there over your own end-to-end device link. Friends see the
-  same peer id, name, groups and chats: nothing for them to redo.
-- Two steps, so there is never two of you and never none: the giver stops its network and sends; the
-  taker stages everything, checks each file's SHA-256 and that the identity is the one its device set
-  belongs to, and says ready; only then does the giver note where you are, wipe its copy and say commit,
-  and the taker installs it and starts the network. A link that drops before commit changes nothing; one
-  that drops after it leaves the staging, and the giver says commit again until it lands.
-- The install that gave it keeps a stand-in key of its own, never starts the network itself while
-  `always-on.json` names another device, and shows your network through the link (your Always On says
-  its friends, groups and invitations in each poll). Every device certificate stays valid; each install
-  pins its companion address (`companion-seed.json`) before its identity changes, so phones and computers
-  reach it as before. New phones and computers are signed in where your identity is.
-- Only your account's key ever goes online (BLG-1471): when `device-set.json` names an owner, the
-  network refuses to start with any other key, whatever `always-on.json` says. A stand-in or a peer's
-  device key online would be a second, new you to friends, under that computer's own name and with
-  none of your friends, so their messages and requests would go to the other one.
-- Make This Mac Always On brings it back the same way; moving it to another computer goes through this
-  Mac (back here, not started, then on). Rooms keep the key they joined with until Beluga restarts.
-- Friends through it (`src/machines/friends.ts`, BLG-797): this Mac's daemon keeps a client link of its
-  own to the Always On and mirrors its network into this Mac's state (`net_mirror`, then each `net_*`
-  action), so People, chats, groups, calls and the phone work as before and notify as before. Every
-  `network.*` and `calls.*` call is forwarded there (the Friends switch too). What this Mac's screens show
-  is said there, so those conversations are read. Friends' requests run there under the same trust levels;
-  the ones waiting on you show here as `ao:<id>` and the first answer from any device counts. Call
-  signals come back to the window in the call: audio and video stay on this Mac. The last mirror is kept
-  in `friends-mirror.json`, so messages that came while this Mac was closed are news when it opens.
-- Never two of you, never none (`src/machines/lease.ts`, BLG-799, BLG-1440): whichever install is you
-  renews a lease every 15 seconds, a DHT mutable record under a key only your identity derives
-  (`beluga-lease-v1`). An install calls a lease stale by its own clock: 45 seconds since it last saw the
-  sequence number move (or written over 10 minutes ago by the writer's clock), so devices whose clocks
-  disagree never take over from a holder that is up. Every other device of yours keeps your identity's
-  standby copy (`identity-standby.json`) and a replica of the network files (never the identity),
-  refreshed every 10 minutes. Once the holder hasn't answered, its lease is stale (or the DHT can't be
-  read) and one last try over the link fails, the next device takes over for good: devices with the app
-  first, in turns two renewals apart; a computer without the app you allowed (the synced
-  `standbyComputers`) only after all of them. The holder feeds such a computer your identity and a
-  replica over the `standby` op every 10 minutes; it can't dial your Macs, so the first app of yours
-  that's awake takes you back (`give` with `standby`: it keeps its copy), and names itself in the lease
-  in the same round. A holder that finds a fresher lease of another install stops at once, and an
-  install that was you asks the lease before its network starts, so it never comes back as a second you.
-  A stand-in from before BLG-1440 (marked in `always-on.json`) still hands back, merged, the old way.
+Your account works like a mail account: open it on any computer and it is all there. Every computer
+of yours with the app is a full peer on the network: it links to your friends itself, gets their
+messages itself, and sends yours itself. There is no main computer and no handover.
+
+- **The device list.** Your account's key signs a list of your computers' addresses. Every entry is
+  also signed by that computer's own address key, so an account can't claim another person's
+  computer. The list has a number (`seq`) that only grows. It also keeps every computer you forgot,
+  with when (`gone`): an entry counts only if it was signed in after its forget. Any computer of yours
+  can sign the list (each holds your account key). Two lists signed apart are merged (every computer
+  either knows, every forget either knows) and signed again with the next number.
+- **Friends link to every computer.** Your list goes to each friend after the hello (`devs`), and
+  again when it changes. A friend's Mac checks it, keeps the newest, and links to each computer in it.
+  A direct message, an edit, a reaction, Seen and an agent's progress go on every link, and each
+  computer keeps one copy (messages have one id). The friend's outbox keeps a message until one
+  computer of yours acknowledged it. You are online while any computer of yours is.
+- **Your computers link to each other**, directly or through a friend's Mac (a tunnel names which
+  computer, `a`; the friend passes only ciphertext). They keep each other in step store by store
+  (friends, messages, reads, groups, profile, team-ups, shares): one digest per store, then a digest
+  per bucket of keys, then the versions in the buckets that differ, then only the items that differ
+  (`acct` frames). Every store merges the same in any order and any number of times, so two
+  computers that meet end with everything either had, with no friend online. A change made on one
+  goes to the others linked at once.
+- **The account's old address (the door).** A friend on an older Beluga only knows your account
+  address. One computer of yours keeps it open (the `door` duty) and talks to that friend; your other
+  computers' messages to them go through it (their outbox syncs to it). Friends on a newer Beluga
+  only use it until they have your list.
+- **Work for exactly one computer** (`duties.ts`): the door, scheduled sentinels, answering a friend's
+  ask. Among your computers linked to each other, one holds each duty: one with the app before a
+  server, then the lowest address. When its link goes (it sleeps, quits, drops), the next one takes it
+  within a round. Two computers that lost each other may both hold a duty while apart; when they meet,
+  the earlier claim keeps it. Message delivery and the network itself never wait on a duty.
+- **Forgetting a computer** adds it to `gone` and signs the list again: your other computers and your
+  friends drop its links and send it nothing new. The computer itself, once it hears, leaves the
+  network until it is paired again (`devices.json` notes it, so it never signs itself back in).
 
 ## Chats: channels, files and agents
 

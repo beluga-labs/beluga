@@ -355,9 +355,9 @@ kept as tightly as who may open a terminal on it.
 One you on every device: your Macs and PCs with the app, your computers and your phone, and your
 account as a file (see [Your computers](machines.md) and the [accounts guide](guide/accounts.md)).
 
-- **Where your identity is kept.** One install runs your friends network at a time: the one that
-  holds the lease. Every peer of yours keeps a standby copy of your identity in
-  `~/.beluga/identity-standby.json`, readable only by you, so that it can take over. With it, any
+- **Where your identity is kept.** Every Mac or PC of yours with the app runs your friends network
+  itself (BLG-1482). A peer keeps your identity in `~/.beluga/identity-standby.json`, readable only by
+  you. With it, any
   Mac or PC of yours adds a new device too: it signs that device in itself, and your other devices
   take the set it signed (BLG-1430). A standby copy is never sent anywhere, except over your
   end-to-end link to the next holder in a handover, or to a new Mac or PC of yours once you
@@ -367,8 +367,8 @@ account as a file (see [Your computers](machines.md) and the [accounts guide](gu
   computer's hardware id with the one kept in `device-hardware.json`. A copy stays offline (no
   friends network, no phone link) until you choose: Make It One of My Devices gives it its own device
   key and address, and your network stays where it runs. Signing in with an account file where your
-  account already runs makes this device one more peer, never a second holder. An install that finds
-  a fresher lease than its own stops being you at once.
+  account already runs makes this device one more peer. Each computer is on the network at an
+  address of its own, so two of them never fight over one.
 - **Asked work says who asked, and nobody can fake it.** When a device of yours starts work on
   another, the host notes the asker from the link's certificate. A call can't name another asker.
   That work's questions and approvals go to the asker while it is around.
@@ -386,6 +386,31 @@ account as a file (see [Your computers](machines.md) and the [accounts guide](gu
   `~/.beluga/accounts/<peer id>/` on this device. Nothing of it is deleted or sent, and signing in
   brings it back as it was. While signed out, Beluga runs on a one-off key that is never saved, and
   starts nothing of the account. **Forget This Account…** deletes a parked account from this device.
+
+## One account on many computers (BLG-1482)
+
+Every computer of an account is its own peer on the network, under a device list the account's key
+signs (`net/mesh/devices.ts`; how it travels is in `docs/network.md`):
+
+- **Nobody adds a computer to your account.** A list counts only when your identity key signed it, its
+  key hashes to your peer id, and it's the key a friend already knows for you. Every entry is signed
+  by that computer's own address key too, so no account can list someone else's computer and have
+  that person's links taken for it. Friends' cards and lists are taken in order, and an address that
+  is already someone's is never given to another.
+- **No replays, no going back.** A friend keeps the list with the highest `seq`. An older list, one
+  replayed, or a newer one that drops a forget it already knows, is refused. A list changed after
+  signing is refused.
+- **A forgotten computer gets nothing new.** Once a computer is in `gone`, friends and your other
+  computers close its links, refuse it at their firewall and send it nothing. The limit: every app
+  computer of yours holds your account key (that's what lets any of them sign a list), so a computer
+  stolen with its key could sign itself back in under a new address. For a lost or stolen computer,
+  move to a new identity as well (see Identity moves below).
+- **Between your own computers only.** `acct` frames (keeping each other in step, duties, the channel
+  between your computers) are taken only on a link whose other end is a live computer in your own
+  list. A friend's link never carries them, and each store checks what it merges.
+- **Relays and friends see ciphertext.** A friend's Mac that carries a tunnel between two of your
+  computers passes Noise frames it can't read or change; the two computers check each other's address
+  key end to end.
 
 ## Identity moves (BLG-1477)
 
