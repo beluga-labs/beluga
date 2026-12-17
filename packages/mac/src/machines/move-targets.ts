@@ -5,7 +5,7 @@ import { sameRepo } from '@beluga/shared/repo-key.js';
 import { useBeluga } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
 import { switchPlaces } from './runs-on-model.js';
-import { clientOf, projectReadyOn, reachNow } from './start-there.js';
+import { clientOf, plasticReady, projectReadyOn, reachNow } from './start-there.js';
 import { useMachines } from './use-machines.js';
 
 /**
@@ -78,6 +78,12 @@ export function useMoveTargets(): MoveTargets {
     held: places.flatMap((p) => (p.held ? [{ machine: p.machine, why: p.held }] : [])),
     reach: async (t, runtime) => (t.machine && t.asleep ? at(await reachNow(home, t.machine, runtime)) : t),
     clientFor: async (t) => (t.machine ? clientOf(t.machine, { home, windowUi: ui.windowStore }) : home),
-    projectOn: (t, to, project, say) => (t.machine ? projectReadyOn(to, t.machine, project, () => say(`Getting ${project.name} ready on ${t.place.name}…`)) : projectHere(home, project)),
+    projectOn: async (t, to, project, say) => {
+      if (!t.machine) return projectHere(home, project);
+      // A Plastic project: made there on the branch it's on where it comes from, code only when it is there.
+      const from = project.origin?.startsWith('plastic:') ? client.store.getState().projects.find((p) => p.name === project.name && p.root) : undefined;
+      const plastic = from ? await plasticReady(client, from.id) : undefined;
+      return projectReadyOn(to, t.machine, { ...project, ...(plastic ? { plastic } : {}) }, () => say(`Getting ${project.name} ready on ${t.place.name}…`));
+    },
   };
 }

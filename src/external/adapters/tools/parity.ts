@@ -38,6 +38,7 @@ export const PARITY_ROWS: readonly MethodRow[] = [
 
   // ---- a worktree's steps
   { name: 'plastic_review', method: 'git.plasticReview', params: ['chat'], scope: chat, writes: true, description: 'Request or update a Plastic code review: the task is checked in to its own child branch, with a code review on it in Plastic.' },
+  { name: 'plastic_agent_review', method: 'git.agentReview', params: ['chat'], scope: chat, writes: true, description: 'Ask an agent whether a Plastic task\'s branch should ship: { verdict: ship or hold, line }, or null when it could not tell.' },
   { name: 'worktree_fork_carry', method: 'sharing.forkCarry', params: ['chat', 'picks'], scope: chat, description: 'What forks of a worktree would bring besides its commits, Scratch and conversation: git-ignored paths and their size. picks tries a choice without keeping it.' },
   { name: 'worktree_fill_in', method: 'workspaces.fillIn', params: ['chat'], scope: chat, writes: true, description: 'Give a code-only worktree the folders it left out.' },
   { name: 'worktree_take_turn', method: 'workspaces.takeTurn', params: ['chat'], scope: chat, writes: true, description: 'Turns in the main folder: this task gets the main folder now, and whoever had it parks their work. Returns whether it did.' },

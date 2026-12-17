@@ -604,6 +604,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'git.githubRepo': 'covered',
   'git.log': 'covered',
   'git.mergePreview': 'covered',
+  'git.agentReview': 'covered',
   'git.commit': 'covered',
   'git.filters': 'covered',
   'git.worktreeAt': 'covered',

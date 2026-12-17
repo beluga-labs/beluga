@@ -196,11 +196,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.shareWithFriend` | ✓ project ••• › Share with… (pick friends and a role) · `/invite @friend` in a project or worktree · a team project's conversation ••• › Share with Team ▸ (a teammate, or Everyone on the Team: that one worktree, live) |
 | `sharing.unshareFriend` | ✓ Share with… › No access · a team project's conversation ••• › Stop Sharing (or untick a teammate under Share with Team ▸) |
 | `sharing.leaveProject` | ✓ a shared project's ••• › Leave Project |
-| `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole) |
+| `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole). A Plastic project: a Plastic workspace from its server, on its owner's branch (code only when theirs is) — see [plastic.md](plastic.md#sharing) |
 | `sharing.scratch` | ✓ a friend's worktree's Scratch tab |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
-| `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac |
-| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork |
+| `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
+| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset, with what isn't checked in yet |
 | `sharing.forkCarry` | ✓ a worktree's Share › When someone forks it › What Forks Bring… (what git ignores, the secret-looking files in a pick, the files that would go, size and warnings) |
 | `sharing.setForkCarry` | ✓ What Forks Bring › Save |
 | `invites.create` | ✓ |
@@ -211,7 +211,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `invites.change` | ✓ |
 | `invites.remove` | ✓ |
 | `remote.requestWorktree` | ✓ |
-| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … |
+| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … (a Plastic task: checked in, they take over its branch, yours is archived) |
 | `remote.canHandOff` | ✓ the Share sheet, when someone is picked in Send a Copy: who can't take it and why |
 | `remote.handoffNote` | ✓ the Share sheet's ••• › Write a Handoff Note: in the chat and as `.beluga/scratch/HANDOFF.md` |
 | `diff.load` | ✓ |
@@ -296,7 +296,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
 | `machines.alwaysOn.status` | ✓ Settings › Your Computers: one quiet line saying where you are on the network, only while it isn’t this device, and a move under way |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
-| `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788) |
+| `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
 | `machines.ready.install` | ✓ the same: Install Them, after what's missing there is named |
 | `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |
@@ -408,7 +408,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
-| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one) |
+| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one). A Plastic task: its branch from the server |
 | `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived once the new one is there (Continued on … in its details) |
 | `workspaces.moveUndo` | ✓ a worktree's ⋯ › Continue On ▸: a new one whose move didn't finish is archived again |
 | `workspaces.restore` | ✓ a branch the archive removed is made again where it started (`-2` when the name was taken; the branch button shows the new name); a Plastic changeset that is gone: the error says so, and Restore again starts from the newest (B2-58) |
@@ -553,7 +553,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.setTasksUse` | ✓ Project Settings › General: Tasks use, Plastic or Git worktrees (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.plasticBranches` | ✓ Add projects: a Plastic folder's row asks which branch its tasks work on before it's added (Current branch, or one from the server) — see [plastic.md](plastic.md) |
 | `projects.setWorkedOn` | ✓ Project Settings › General: Worked on branch, and the Add projects row's ••• (Plastic projects only) — see [plastic.md](plastic.md) |
-| `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
+| `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788); a Plastic project answers its identity (`plastic:<rep>`) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |
 | `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git; a Plastic workspace (no cm, or by choice) gets git kept in Beluga's folder |
 | `projects.suggest` | ✓ "On this Mac" in the Add projects sheet |
@@ -717,7 +717,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the sync sheet’s Sync Now (the Linear or Jira pill in the Tasks bar opens the sheet) |
 | `board.syncAuto` | ✓ the sync sheet › Autosync |
 | `sentinel.create` | ✓ New Sentinel (⌘N on the list, ⌘K › New Sentinel…, the empty list's New Sentinel and Try a Recipe): a recipe from the list (Nightly tests makes its Fix the nightly failure too, after it), Build It Yourself, or Describe It (then `sentinel.ask`); it starts paused · the agent's `sentinel_create` in any of your chats |
-| `sentinel.update` | ✓ a sentinel's page: changes save at once (When, Steps with every kind's fields — an Ask Your Agent step's Agent pop-up picks the agent and model, BLG-497 —, Properties, whose Agent sets every agent step's; unticking the merge step's Ask Me Before Merging asks first) · the agent's `sentinel_update` (a change to what it can do pauses it) |
+| `sentinel.update` | ✓ a sentinel's page: changes save at once (When, Steps with every kind's fields; on a project kept on Plastic, Add a Step greys Open a pull request and Merge if acceptable: Needs a project on GitHub — an Ask Your Agent step's Agent pop-up picks the agent and model, BLG-497 —, Properties, whose Agent sets every agent step's; unticking the merge step's Ask Me Before Merging asks first) · the agent's `sentinel_update` (a change to what it can do pauses it) |
 | `sentinel.remove` | ✓ a sentinel's ⋯ and right-click › Delete… (confirms) · the agent's `sentinel_remove` (always asks your approval, even when your agent never asks otherwise: the card in the conversation and the phone's needs-you) |
 | `sentinel.runDelete` | ✓ a run's ••• › Delete Chat… and Delete Run… (each confirms; not while it runs) · the agent's `sentinel_delete_runs` (by ids, how they ended or before when; always asks your approval) (BLG-577); a conversation with threads is archived with them, and nothing is deleted |
 | `sentinel.duplicate` | ✓ a sentinel's ⋯ (its page) and its row's ⋯ and right-click › Duplicate (the copy starts paused) |
@@ -885,11 +885,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.syncForkWithClaude` | ✓ “Your fork and the original conflict” › Let Your Agent Handle It: a worktree where your agent merges the original in and opens a PR into the fork |
 | `git.github` | ✓ the GitHub row on a project's home: GitHub ↗, Private/Public, people, open PRs, stars (through gh, cached an hour; Connect GitHub when gh isn't set up) |
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
-| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘5), as a graph |
-| `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs |
+| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘5), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first; a path keeps those that touched it (`cm history`) |
+| `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs. A Plastic changeset: `cm diff cs:N` and `cm patch cs:N`, binaries not shown |
 | `git.mergePreview` | ✓ the toolbar's Merge into main: where it goes, the commits and files, and checks (conflicts, uncommitted work, the main folder's branch) before you confirm. A Plastic-mode task: `cm merge` without `--merge`, and both branches named when the main folder moved |
-| `git.filters` | ✓ History's Branch and Author pop-ups |
-| `git.worktreeAt` | ✓ a commit in History › Start a Worktree Here |
+| `git.agentReview` | ✓ a Plastic-mode task's Merge sheet: the agent's ship-or-hold line on its branch when you ask for it (Beluga writes the change to a patch file; the agent reads it with no shell), kept until the branch gets a new changeset. Git's Merge sheet has none. The phone: not yet |
+| `git.filters` | ✓ History's Branch and Author pop-ups. Plastic: the server's branches, no tags and no Path box |
+| `git.worktreeAt` | ✓ a commit in History › Start a Worktree Here. Plastic: a task under the changeset's branch, at that changeset |
 | `web.link` | ✓ Settings › Advanced › Web access: turning on Open Beluga in a browser, and New Link (a one-time join link, 10 minutes, as a QR with Copy, under the address picked in Reached from; opens the web port first when it's closed); `beluga web` prints one |
 | `web.sessions.list` | ✓ Settings › Advanced › Web access: the browsers let in (name, let in, last seen) and whether the port is open; `beluga web sessions` |
 | `web.sessions.revoke` | ✓ a browser's Remove in Settings › Advanced › Web access (its sockets close at once, its page locks); `beluga web revoke <id or name>` |

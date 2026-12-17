@@ -47,6 +47,31 @@ function usePreview(wsId: string, again: number): { preview?: MergePreview; erro
   return state;
 }
 
+type AgentSays = { verdict: 'ship' | 'hold'; line: string } | null | 'asking';
+
+/** A Plastic task's Merge sheet: the agent's ship or hold on its branch, when you ask (git's sheet has none). */
+function AgentLine({ wsId }: { wsId: string }) {
+  const api = useApi();
+  const [said, setSaid] = useState<AgentSays | undefined>(undefined);
+  const ask = (): void => {
+    setSaid('asking');
+    api.git.agentReview(wsId).then(setSaid, () => setSaid(null));
+  };
+  const tone: CheckTone = said === undefined || said === 'asking' || said === null ? 'info' : said.verdict === 'ship' ? 'ok' : 'block';
+  const text = said === undefined ? 'Your agent can review this branch before you merge.' : said === 'asking' ? 'The agent is reviewing this branch…' : said === null ? 'The agent couldn’t review this branch.' : `The agent says ${said.verdict}: ${said.line}`;
+  return (
+    <li className={cx(s.check, s[tone])} data-check="agent" data-tone={tone}>
+      <Icon name={TONE_ICON[tone]} size={13} className={s.checkIcon} />
+      <span className={s.checkText}>{text}</span>
+      {said === undefined ? (
+        <Button size="small" onClick={ask}>
+          Ask Your Agent to Review
+        </Button>
+      ) : null}
+    </li>
+  );
+}
+
 function Flow({ preview, home }: { preview: MergePreview; home: string }) {
   const folder = home && preview.folder.startsWith(home) ? `~${preview.folder.slice(home.length)}` : preview.folder;
   return (
@@ -180,6 +205,7 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
             ) : null}
           </li>
         ))}
+        {ws.plasticTask ? <AgentLine wsId={ws.id} /> : null}
       </ul>
       {switchError ? (
         <p className={s.error} data-merge-switch-error>

@@ -642,6 +642,7 @@ export const PHONE: Record<Method, Side> = {
   'git.githubRepo': 'mac',
   'git.log': 'mac',
   'git.mergePreview': 'mac',
+  'git.agentReview': 'mac',
   'git.commit': 'mac',
   'git.filters': 'mac',
   'git.worktreeAt': 'mac',
@@ -846,6 +847,7 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.runGet': 'phone',
   'sentinel.decide': 'phone',
   'sentinel.create': 'mac',
+  // A Plastic trigger adds no method: the phone shows its sentence (scheduleSentence) and its runs like any event's.
   'sentinel.update': 'mac',
   'sentinel.remove': 'mac',
   'sentinel.runDelete': 'mac',

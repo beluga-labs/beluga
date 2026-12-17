@@ -1,4 +1,5 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +48,10 @@ const { reviewMerge } = await import('../src/workspaces/merge-review.js');
 const { Board } = await import('../src/core/board/board.js');
 const { BoardWork } = await import('../src/core/board/work.js');
 const { Store, initialState } = await import('../src/core/store.js');
+const { worktreeMover } = await import('../src/core/worktree-move.js');
+const { continueOn } = await import('../src/machines/move.js');
+const { API } = await import('../src/ipc/api.js');
+const { packFork, placeFork, unpackFork } = await import('../src/core/friend-share/fork.js');
 const { WorkspaceController } = await import('../src/core/workspace-controller.js');
 const { ShareService } = await import('../src/core/shares.js');
 type WorkspaceController = import('../src/core/workspace-controller.js').WorkspaceController;
@@ -75,7 +80,7 @@ describe('a Plastic-mode project (no git)', () => {
     expect(isPlasticProject(path.join(base, 'none'))).toBe(false);
   });
 
-  it('is added, makes a task on a child branch, merges it on the server, its board task is Done', async () => {
+  it('is added, makes a task on a child branch, merges it on the server, its board task is Done, and its tasks go to a laptop or a friend', async () => {
     ran.length = 0;
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-native-')));
     dirs.push(base);
@@ -175,6 +180,56 @@ describe('a Plastic-mode project (no git)', () => {
     expect(mgr.plasticPoint(task.id, 'req-1')).toBe(7);
     await expect(mgr.rewindPlasticTask(task.id, 7)).rejects.toThrow(/merged already/);
     expect(calls.some((c) => c.cwd === task.path && c.args[0] === 'changeset')).toBe(false);
+
+    // The same project on a laptop, found by its repository, never by git.
+    const laptopRoot = path.join(base, 'laptop', 'game');
+    mkdirSync(path.join(laptopRoot, '.plastic'), { recursive: true });
+    const there = fakeCm((args) => {
+      if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:9 - head)\n`;
+      if (args[0] === 'status') return 'STATUS 9 game\n';
+      if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+      if (args[0] === 'find' && args[1] === 'branch') return '/main/beluga-try-another-way\n';
+      if (args[0] === 'find') return '8\n';
+      return '';
+    });
+    const laptopStore = new WorkspaceStore(path.join(base, 'laptop-home'));
+    laptopStore.saveConfig({ roots: [], projects: [], hidden: [] });
+    const laptop = new WorkspaceManager(laptopStore);
+    laptop.cm = there.cm;
+    laptop.plasticIgnore = path.join(base, 'laptop-ignore.conf');
+    laptop.addProject(laptopRoot);
+    await laptop.refresh();
+    const there1 = () => laptop.list.find((p) => p.root === laptopRoot)!;
+    expect(await mgr.remoteOf(project().id)).toBe(`plastic:${REP}`);
+    expect((await laptop.projectForRemote(`plastic:${REP}`))?.id).toBe(there1().id);
+
+    // Continue On: the fork goes to the laptop on its own branch, from the server; the desk's folder is archived after.
+    const mover = (m: InstanceType<typeof WorkspaceManager>) => {
+      const s = new Store(initialState('room'));
+      const publish = (): void => void s.dispatch({ type: 'projects', projects: m.list });
+      publish();
+      const controller = { manager: m, refresh: async () => (await m.refresh(), publish()), archive: async (id: string) => (await m.archive(id), publish(), true) } as unknown as WorkspaceController;
+      const w = worktreeMover(s, controller);
+      const fns: Record<string, (...a: unknown[]) => unknown> = { 'workspaces.moveCheck': w.check, 'workspaces.movePack': w.packOut, 'workspaces.moveChunk': w.chunk, 'workspaces.moveReceive': w.receive, 'workspaces.moveLand': w.landIn, 'workspaces.moveDone': w.done, 'workspaces.moveUndo': w.undo } as never;
+      return { call: async (method: string, ...args: unknown[]) => fns[method]!.apply(w, API[method as keyof typeof API].args.parse(args) as unknown[]) };
+    };
+    const moved = await continueOn({ from: mover(mgr), to: mover(laptop), workspaceId: forked.id, fromPlace: { name: 'desk' }, toPlace: { name: 'laptop' }, projectThere: async () => there1().id, sleep: async () => undefined });
+    // It began at cs:7 on the desk, though the laptop's folder opens at cs:9: "behind" counts from 7.
+    expect(laptop.find(moved)).toMatchObject({ branch: '/main/beluga-try-another-way', continuedFrom: 'desk', plasticTask: { rep: REP, baseCs: 7 } });
+    expect(there.calls.some((c) => c.args[0] === 'branch')).toBe(false);
+    expect(mgr.find(forked.id)?.archived).toBe(true);
+
+    // A friend's fork of the task: their pending work as a pack, their task on a new branch at its changeset.
+    const out = path.join(base, 'outbox');
+    const packed = await packFork({ id: 'f1', dir: task.path, name: task.name, branch: task.branch!, history: [], have: [], out, plastic: { cm, rep: REP, base: '/main', baseCs: 7, cs: 8 } });
+    const got = await unpackFork(await readFile(path.join(out, packed.file)), path.join(base, 'unpacked'));
+    const friendFork = await laptop.plasticTaskFrom(there1().id, 'Their take', { branch: got.meta.branch, ...got.meta.plastic! });
+    await placeFork(friendFork.path, got, 'kay');
+    expect(there.calls.find((c) => c.args[0] === 'branch')!.args).toContain('--changeset=cs:8');
+    // Run here: their task's newest changeset, on a branch of yours, found again next time.
+    const helping = await laptop.plasticTaskFrom(there1().id, 'Help', { branch: '/main/beluga-jump-higher' });
+    expect(helping.plasticTask).toMatchObject({ from: '/main/beluga-jump-higher' });
+    expect(there.calls.filter((c) => c.args[0] === 'branch').at(-1)!.args).toContain('--changeset=cs:8');
 
     expect(ran).toEqual([]);
     expect(readdirSync(root).sort()).toEqual(['.plastic', 'Main.cs']);
@@ -283,6 +338,7 @@ describe('a Plastic-mode project (no git)', () => {
     header = `cs:7@${REP} (head:8)\n`;
     const task = await mgr.createWorktree(project().id, 'X');
     expect(task).toMatchObject({ branch: '/main/dev/beluga-x', base: '/main/dev' });
+    expect(await mgr.planBranchOnPlastic(project().id, 'plan/ship')).toEqual({ made: true, branch: '/main/dev/beluga-plan-ship' });
 
     // The setting changes: the open task keeps its branch, and the merge sheet names both.
     await mgr.setWorkedOn(project().id, '/main/release');
@@ -366,14 +422,15 @@ describe('a Plastic-mode project (no git)', () => {
     reviewed.add('/main/beluga-taken-2');
     expect(await mgr.renameByUser(task.id, 'Later')).toEqual({ name: 'later', branch: '/main/beluga-taken-2', branchKept: 'plastic' });
 
-    // Beluga's own review, and one with a task started under it.
+    // Beluga's own review, a task handed over, and one with a task started under it.
     const mine = await mgr.createWorktree(project().id, 'mine');
     mgr.setPlasticReview(mine.id, { id: 3, branch: mine.branch!, head: '', status: 'Under review', checkedAt: 0 });
+    const theirs = await mgr.createWorktreeOn(project().id, 'theirs', '/main/beluga-theirs', { handedFrom: 'kay' });
     const parent = await mgr.createWorktree(project().id, 'parent');
     await mgr.createWorktree(project().id, 'child', parent.branch);
     const before = renames().length;
     // The same name asked for three tasks: each shows its own (B2-107).
-    for (const [n, ws] of [mine, parent].entries()) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: n ? `other-${n + 1}` : 'other', branch: ws.branch, branchKept: 'plastic' });
+    for (const [n, ws] of [mine, theirs, parent].entries()) expect(await mgr.renameByUser(ws.id, 'Other')).toMatchObject({ name: n ? `other-${n + 1}` : 'other', branch: ws.branch, branchKept: 'plastic' });
     expect(renames().length).toBe(before);
     expect(ran).toEqual([]);
   });
@@ -412,6 +469,13 @@ describe('a Plastic-mode project (no git)', () => {
     expect(await land).toMatchObject({ ok: true, landed: 1 });
     expect(calls.filter((c) => c.args[0] === 'merge').every((c) => c.args[1] === `br:${renamed}`)).toBe(true);
     expect(calls.some((c) => c.args[0] === 'merge')).toBe(true);
+  });
+
+  it('a plan’s branch asked for again by its own name is that branch, not a second one (B2-99)', async () => {
+    const { mgr, project, calls } = await plasticProject(() => undefined);
+    const first = await mgr.planBranchOnPlastic(project().id, 'plan/hud');
+    expect((await mgr.planBranchOnPlastic(project().id, first.branch)).branch).toBe(first.branch);
+    expect(new Set(calls.filter((c) => c.args[0] === 'branch' && c.args[1] === 'create').map((c) => c.args[2]))).toEqual(new Set([`br:${first.branch}`]));
   });
 
   it('Tasks use › Git worktrees is refused while a Plastic task is left, and says when it is in the Archive (B2-81)', async () => {
@@ -520,6 +584,9 @@ describe('a Plastic-mode project (no git)', () => {
     const walks = (): number => calls.filter((c) => c.args.includes('--ignored')).length;
     await ctl.checkEnv(project().id);
     expect(walks()).toBe(1);
+    // A friend's task you don't fully trust: their changeset comes without your env files.
+    const theirs = await mgr.plasticTaskFrom(project().id, 'Theirs', { branch: '/main/beluga-theirs', base: '/main', cs: 3 }, {}, false);
+    expect(existsSync(path.join(theirs.path, '.env'))).toBe(false);
 
     // A check a while later asks again and follows the same list: a file Plastic ignores now comes in, the other still never does.
     ignored.push('.envrc');

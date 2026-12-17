@@ -2,11 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { FORK_UNREADABLE, unpackFork } from '../src/core/friend-share/fork.js';
 import { type CmRunner, cmRunner, dropReviewWorkspace, reviewIdOf, utf8ConsoleLine, inRealFolder } from '../src/workspaces/plastic.js';
 import { PENDING_CONFLICTS, PREVIEW_FILES, branchHead, checkinTask, createTask, mapLimit, mergeTask, pendingFiles, rewindTask, taskFileDiff, taskMergePreview, taskStatus, weighArt, type BaseReads } from '../src/workspaces/plastic-tasks.js';
 import { TASKS_AT_ONCE } from '../src/workspaces/manager.js';
 import { fakeCm } from './fake-cm.js';
 import { waitFor } from './helpers.js';
+import { tarCommand } from '../src/shared/tar.js';
 
 /** Plastic tasks go easy on cm, read its output strictly, and keep a code-only task's art cloaked. */
 
@@ -210,6 +212,17 @@ describe('leftovers and older Beluga', () => {
     await dropReviewWorkspace(dir, cm);
     expect(calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['workspace delete']);
     expect(existsSync(dir)).toBe(false);
+  });
+
+  it('a fork pack this Beluga can’t read says to update Beluga', async () => {
+    const base = tmp();
+    const src = path.join(base, 'src');
+    mkdirSync(src);
+    // A newer Beluga's pack: no commit, and a start this one doesn't know.
+    writeFileSync(path.join(src, 'meta.json'), JSON.stringify({ v: 1, id: 'f1', name: 'x', branch: '/main/x', changed: 0, scratch: 0, perforce: { cl: 3 } }));
+    const { execFileSync } = await import('node:child_process');
+    execFileSync(tarCommand(), ['-czf', path.join(base, 'fork.tgz'), '-C', src, 'meta.json']);
+    await expect(unpackFork(readFileSync(path.join(base, 'fork.tgz')), path.join(base, 'out'))).rejects.toThrow(FORK_UNREADABLE);
   });
 });
 

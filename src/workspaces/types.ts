@@ -208,6 +208,8 @@ export interface WorkspaceRecord {
     readonly merged?: number;
     /** Files Beluga wrote conflict markers in (bringParentIn): nothing lands or merges while one still has them. */
     readonly unsolved?: readonly string[];
+    /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
+    readonly from?: string;
   };
   /**
    * After its PR merged: archive or delete it once the deploy on merge commit `sha` passes (core/ci/after-deploy.ts).

@@ -6,13 +6,15 @@ import { fakeCm, verb } from './fake-cm.js';
 
 /**
  * B2-85: a Plastic task gets what a git worktree has. Archive lists its files not checked in and its changesets not merged
- * (one cm read each, kept while its numbers stay the same); Delete names the changesets the task would leave unmerged.
+ * (one cm read each, kept while its numbers stay the same); Delete names the changesets the task would leave unmerged;
+ * History finds the changesets that touched a path.
  */
 
 vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
 
 const { WorkspaceManager } = await import('../src/workspaces/manager.js');
 const { WorkspaceStore } = await import('../src/workspaces/store.js');
+const { plasticLog } = await import('../src/workspaces/history-plastic.js');
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -118,5 +120,28 @@ describe('deleting an archived Plastic task', () => {
 
     server.merged.add(task.branch!);
     expect(await mgr.deletePlan(task.id)).toBeUndefined();
+  });
+});
+
+describe('History on Plastic', () => {
+  it('a path shows only the changesets that touched it, on the chosen branch, and an unknown path says how to type one', async () => {
+    const { cm, calls } = fakeCm((args) => {
+      if (args[0] === 'history') {
+        if (args[1] !== 'scripts/player.gd') throw new Error(`The item ${args[1]} does not exist in the workspace.`);
+        return '1\n7\n60\n7\n';
+      }
+      if (args[0] === 'find') return `60#2026-12-01T10:00:00#a@example.com#/main#59#Speed B${END}\n1#2026-11-01T10:00:00#a@example.com#/main#0#Skeleton${END}`;
+      return '';
+    });
+    const at = { dir: '/w/game', root: '/w/game' };
+    const page = await plasticLog(cm, at, { path: './scripts\\player.gd/', branch: '/main' });
+    expect(page.commits.map((c) => c.hash)).toEqual(['60', '1']);
+    expect(calls.find((c) => c.args[0] === 'history')!.args[1]).toBe('scripts/player.gd');
+    const query = calls.find((c) => c.args[0] === 'find')!.args[2]!;
+    expect(query).toMatch(/^where \(changesetid=60 or changesetid=7 or changesetid=1\) and branch='\/main' order by/);
+
+    await expect(plasticLog(cm, at, { path: 'nothere.gd' })).rejects.toThrow(/no file or folder nothere\.gd here/);
+    // Never an option in cm's arguments.
+    await expect(plasticLog(cm, at, { path: '--help' })).rejects.toThrow(/no file or folder/);
   });
 });

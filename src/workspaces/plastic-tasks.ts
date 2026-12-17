@@ -3,13 +3,14 @@ import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { mergeThree, unifiedDiff } from '../shared/text-merge.js';
-import { type ChangedFile, type MergeResult, type Review, type Status } from './git.js';
+import { type ChangedFile, type CombineResult, MARKER, type MergeResult, type Review, type Status } from './git.js';
 import { type CloneResult, leaveOut } from './clone-tree.js';
+import { isPlasticProject } from './discovery.js';
 import { type CarriedFile, fingerprint } from './carried.js';
 import type { MergeCommit, MergePreview } from './merge-preview.js';
 import { shortBranch } from '../shared/branch-label.js';
 import type { UpdateOutcome } from './sync.js';
-import { ALREADY_EXISTS, type CmRunner, checkedInAs, cmPaths, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
+import { ALREADY_EXISTS, CM_TOO_MUCH, type CmRunner, checkedInAs, cmPaths, parseStatusHeader, repSpecOf, reviewBranchName, reviewIdOf, within } from './plastic.js';
 
 /** `fn` over `items`, at most `n` at once, the results in `items`' order. */
 export async function mapLimit<T, R>(items: readonly T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -60,6 +61,39 @@ export async function headOf(cm: CmRunner, dir: string): Promise<PlasticHead> {
   const rep = repSpecOf(out);
   return { ...parseStatusHeader(out), ...(rep ? { rep } : {}) };
 }
+
+/**
+ * A Plastic project's identity, where a git project's origin URL stands: "plastic:<repository
+ * spec>" ("plastic:Cloud Repositories/game@team@unity"). Another computer, or a friend's, finds the
+ * same project by it.
+ */
+const IDENTITY = 'plastic:';
+export const plasticIdentity = (rep: string): string => `${IDENTITY}${rep}`;
+/** A Plastic-mode folder's identity (cm status --header); undefined for any other folder, so callers fall back to git. */
+export async function identityAt(cm: CmRunner, root: string): Promise<string | undefined> {
+  if (!isPlasticProject(root)) return undefined;
+  const rep = (await headOf(cm, root).catch(() => ({}) as PlasticHead)).rep;
+  return rep ? plasticIdentity(rep) : undefined;
+}
+
+/**
+ * The repository's GUID on its server (`cm repo list`): the same for every seat and server alias,
+ * so friends match on it whatever their client calls the server. Undefined when cm can't say.
+ */
+export async function repoGuid(cm: CmRunner, dir: string, rep: string): Promise<string | undefined> {
+  const at = rep.indexOf('@');
+  if (at < 0) return undefined;
+  const name = rep.slice(0, at).toLowerCase();
+  const out = await cm(dir, ['repo', 'list', rep.slice(at + 1), '--format={1}|{4}']).catch(() => '');
+  for (const line of out.split(/\r?\n/)) {
+    const [n, guid] = line.trim().split('|');
+    if (n?.toLowerCase() === name && guid && /^[0-9a-f-]{36}$/i.test(guid)) return guid.toLowerCase();
+  }
+  return undefined;
+}
+
+/** The repository spec in an identity; undefined for a git URL. */
+export const repOfIdentity = (remote: string | undefined): string | undefined => (remote?.startsWith(IDENTITY) ? remote.slice(IDENTITY.length) || undefined : undefined);
 
 /**
  * A Plastic branch name Beluga can use and send to another computer: "/main/beluga-x", "/main/art
@@ -796,6 +830,11 @@ export async function taskMergePreview(cm: CmRunner, t: TaskRef & { readonly int
   };
 }
 
+/** Where the agent's review reads a task's change, in its folder (`.beluga` is never checked in). */
+export const REVIEW_PATCH = path.join('.beluga', 'review', 'change.patch');
+/** The most of a change the agent reviews (binaries left out); over it, the review is a hold. */
+export const PATCH_CAP = 1_500_000;
+
 /** A patch with each binary file's part cut to its header (cm writes their bytes raw). */
 export function withoutBinaries(patch: string): string {
   return patch
@@ -808,6 +847,31 @@ export function withoutBinaries(patch: string): string {
       return part.includes('\0') || /^GIT binary patch$/m.test(part) ? `${head.trimEnd()}\n(a binary file: not shown)\n` : part;
     })
     .join('');
+}
+
+/** `cm patch` with no diff.exe on PATH (a Windows computer without Git for Windows). */
+export const NO_DIFF_TOOL = 'Plastic found no diff tool to write a task’s changes as a patch. Install Git for Windows (it brings diff.exe), or put a diff.exe on PATH, then ask again.';
+
+/**
+ * The task branch's own change (`cm patch --integration`: what merging it brings, like a pull
+ * request's diff) written to REVIEW_PATCH in its folder, binaries left out. → the file, or
+ * `tooBig` over PATCH_CAP (the file is then removed).
+ */
+export async function writeTaskPatch(cm: CmRunner, dir: string, branch: string): Promise<{ readonly file: string } | { readonly tooBig: true }> {
+  const file = path.join(dir, REVIEW_PATCH);
+  // Read from cm's output, never its --output file: cm writes binaries raw, and past CM_OUTPUT_CAP it is stopped.
+  // shortcut: binaries count toward that cap, so a task with more art than it is too big even if its code is small; patch only its text files if that bites.
+  const raw = await cm(dir, ['patch', `br:${branch}`, '--integration']).catch((err: unknown) => {
+    if (err instanceof Error && err.message === CM_TOO_MUCH) return undefined;
+    throw err;
+  });
+  // cm has no diff of its own: with none on PATH it prints where to get one and exits 0. That is no patch to review (B2-98).
+  if (raw !== undefined && /^\s*Diff not found/i.test(raw)) throw new Error(NO_DIFF_TOOL);
+  const text = raw === undefined ? undefined : withoutBinaries(raw);
+  if (text === undefined || Buffer.byteLength(text) > PATCH_CAP) return (rmSync(file, { force: true }), { tooBig: true });
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return { file };
 }
 
 /**
@@ -941,6 +1005,43 @@ export async function bringIntoTask(cm: CmRunner, t: Pick<TaskRef, 'dir' | 'bran
 
 /** The paths `cm diff cs:a cs:b --format={path}` lists, as the workspace names them ("assets/a b.png"). */
 export const diffPaths = (out: string): string[] => out.split(/\r?\n/).map((l) => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '')).filter(Boolean);
+
+/**
+ * Merge `branches` into `branch` on the server, one merge-to each (one that's in already brings
+ * nothing). A conflict is brought into a full workspace on `branch` at `dir` (a cloaked one may not
+ * carry the merged branch's art into the merge), with Beluga's own
+ * markers (bringIntoTask), and left there to fix. Safe to run again: once no markers are left, it's
+ * checked in (Plastic records the merge) and the rest go on. Both sides changing a file that isn't
+ * text throws: the Plastic client merges those. The workspace goes once they're all in.
+ */
+export async function combineOnPlastic(cm: CmRunner, o: { readonly root: string; readonly dir: string; readonly workspace: string; readonly branch: string; readonly branches: readonly string[] }): Promise<CombineResult> {
+  const note = `${o.dir}.merging`;
+  const open = (): boolean => existsSync(path.join(o.dir, '.plastic'));
+  if (open()) {
+    const merging = existsSync(note) ? readFileSync(note, 'utf8').trim() : 'a branch';
+    const pending = await pendingFiles(cm, o.dir);
+    const marked = pending.filter((f) => f.state !== 'deleted' && MARKER.test(existsSync(path.join(o.dir, f.path)) ? readFileSync(path.join(o.dir, f.path), 'utf8') : '')).map((f) => f.path);
+    if (marked.length) return { ok: false, branch: o.branch, dir: o.dir, merging, files: marked, plastic: true };
+    if (pending.length) await checkinTask(cm, o.dir, mergeComment(merging, o.branch));
+  }
+  let rep: string | undefined;
+  for (const b of o.branches) {
+    if ((await mergeTask(cm, { dir: o.root, branch: b, into: o.branch, comment: mergeComment(b, o.branch) })).ok) continue;
+    rep ??= (await headOf(cm, o.root)).rep;
+    if (!rep) throw new Error('Couldn’t read the Plastic repository from cm status');
+    if (open()) await cm(o.dir, ['update']);
+    else await openWorkspace(cm, { dir: o.dir, name: o.workspace, rep, branch: o.branch, codeOnly: false });
+    const out = await bringIntoTask(cm, { dir: o.dir, branch: o.branch, rep, from: b });
+    if (out.conflicts.length) {
+      writeFileSync(note, b);
+      return { ok: false, branch: o.branch, dir: o.dir, merging: b, files: out.conflicts, plastic: true };
+    }
+    await checkinTask(cm, o.dir, mergeComment(b, o.branch));
+  }
+  if (open()) await closeWorkspace(cm, o.dir);
+  rmSync(note, { force: true });
+  return { ok: true, branch: o.branch };
+}
 
 /** cm 11's `cm update` reaching a file you changed that also changed on the server: it waits there for good. */
 export const NOT_MERGED = /^Not merged file/m;

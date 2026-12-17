@@ -919,7 +919,7 @@ export async function neededBranches(repo: string, branches: readonly string[], 
 export type CombineResult =
   | { readonly ok: true; readonly branch: string }
   /** `merging` conflicted: the merge is left in `dir` to fix (conflict markers in `files`). */
-  | { readonly ok: false; readonly branch: string; readonly dir: string; readonly merging: string; readonly files: readonly string[] };
+  | { readonly ok: false; readonly branch: string; readonly dir: string; readonly merging: string; readonly files: readonly string[]; /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */ readonly plastic?: true };
 
 /** A conflict marker line (git's, and Beluga's own for Plastic). */
 export const MARKER = /^(<{7}|>{7})( |$)|^={7}$/m;
