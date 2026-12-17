@@ -68,6 +68,8 @@ export function reviewMerge(p: MergePreview): MergeReview {
     else if (p.folderOverlap?.length) checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderOverlap, 'Your main folder has uncommitted changes in files this merge changes too (', '). Move them to a worktree first.'), fix: 'move' });
     else checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). Move them to a worktree first.'), fix: 'move' });
   }
+  // Git refuses to overwrite files it doesn't track: the merge would stop with nothing done.
+  if (onTarget && p.folderUntracked?.length) checks.push({ id: 'untracked', tone: 'block', ...naming('folder', p.folderUntracked, 'Your main folder has files git doesn’t track that this merge adds (', '). Delete or move them there first, or your agent can.'), fix: 'claude' });
   if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', ...naming('worktree', p.conflicts, `${plural(p.conflicts.length, 'file')} would conflict: `, '. Claude can merge it and resolve them.'), fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
   if (onTarget && !p.folderChanges.length) checks.push({ id: 'folder', tone: 'ok', text: `Your main folder is on ${p.into}, with no uncommitted changes` });

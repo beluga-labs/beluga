@@ -11,7 +11,7 @@ import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { goToCode } from '../../lib/go-to-code.js';
 import { type CheckTone, type MergeCheck, fileName, reviewMerge } from '../../lib/merge-review.js';
 import { askBeforeWork } from '../../lib/work-confirm.js';
-import { whileBusy } from '../../lib/ws-busy.js';
+import { attemptStep } from '../../lib/step-attempt.js';
 import { timeAgo } from '../../views/history/history-model.js';
 import s from './merge-review.module.css';
 
@@ -151,10 +151,11 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
   const go = (): void => {
     if (!review?.canMerge) return;
     close();
-    // The branch button says Working… until it's done; a toast says how it went, and then the button offers the push.
-    void whileBusy(ws.id, async () => {
+    // The branch button says Working… until it's done. One that doesn't go says why, with Fix with
+    // Your Agent (attemptStep): the Mac draws no toasts, so a failed merge used to look like nothing.
+    void attemptStep(client, ws.id, { id: 'merge', label: push ? 'Merge and Push' : 'Merge' }, async () => {
       if (keepVars && ownVars.length) await api.env.carryWorktree(ws.id).catch(() => 0);
-      await api.workspaces.merge(ws.id, push ? { push: true } : undefined);
+      return api.workspaces.merge(ws.id, push ? { push: true } : undefined);
     });
   };
   const switchBack = (): void => {

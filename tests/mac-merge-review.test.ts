@@ -62,4 +62,12 @@ describe('the merge checks', () => {
     expect(c.files).toMatchObject({ in: 'worktree', paths: ['packages/companion/components/Voice.tsx', 'a/b.ts', 'c.ts'] });
     expect(`${c.files!.before}${c.files!.paths.map((p) => p.split('/').pop()).join(', ')}${c.files!.after}`).toBe(c.text);
   });
+
+  it('stops on untracked files in the main folder that the merge adds, with your agent to fix it', () => {
+    const r = reviewMerge({ ...ready, folderUntracked: ['packages/mailbox/package-lock.json'] });
+    expect(r.canMerge).toBe(false);
+    const c = r.checks.find((x) => x.id === 'untracked')!;
+    expect(c).toMatchObject({ tone: 'block', fix: 'claude' });
+    expect(c.text).toBe('Your main folder has files git doesn’t track that this merge adds (package-lock.json). Delete or move them there first, or your agent can.');
+  });
 });

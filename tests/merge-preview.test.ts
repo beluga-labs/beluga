@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mergeInto } from '../src/workspaces/git.js';
-import { changesInTheWay, mergeKeepingChanges } from '../src/workspaces/merge-keep.js';
+import { changesInTheWay, mergeKeepingChanges, untrackedInTheWay } from '../src/workspaces/merge-keep.js';
 import { mergePreview, parseCommits, parseShortstat } from '../src/workspaces/merge-preview.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString();
@@ -98,5 +98,23 @@ describe('before merging a worktree', () => {
     expect(parseShortstat(' 1 file changed, 1 deletion(-)\n')).toEqual({ files: 1, insertions: 0, deletions: 1 });
     expect(parseShortstat('')).toEqual({ files: 0, insertions: 0, deletions: 0 });
     expect(parseCommits('abc\x1fFix it\x1fAda\x1f1700000000\n')).toEqual([{ hash: 'abc', subject: 'Fix it', author: 'Ada', when: 1700000000 }]);
+  });
+
+  it('names untracked files the branch adds, and the merge stops with them named instead of a raw git error', async () => {
+    const dir = repo();
+    sh(dir, 'checkout', '-q', '-b', 'klaud/lock');
+    commit(dir, 'lock.json', 'from the branch\n', 'Add a lockfile');
+    sh(dir, 'checkout', '-q', 'main');
+    // An install made the same file in the main folder; another untracked file isn't in the way.
+    writeFileSync(path.join(dir, 'lock.json'), 'made here\n');
+    writeFileSync(path.join(dir, 'notes.md'), 'draft\n');
+    expect(await untrackedInTheWay(dir, 'klaud/lock', 'main')).toEqual(['lock.json']);
+    const p = await mergePreview({ folder: dir, from: 'klaud/lock', into: 'main', uncommitted: 0 });
+    expect(p.folderUntracked).toEqual(['lock.json']);
+    const before = sh(dir, 'rev-parse', 'HEAD');
+    const result = await mergeKeepingChanges(dir, 'klaud/lock', 'main', () => mergeInto(dir, 'klaud/lock', 'main'));
+    expect(result).toEqual({ ok: false, reason: 'dirty', files: ['lock.json'], untracked: true });
+    expect(sh(dir, 'rev-parse', 'HEAD')).toBe(before);
+    expect(readFileSync(path.join(dir, 'lock.json'), 'utf8')).toBe('made here\n');
   });
 });

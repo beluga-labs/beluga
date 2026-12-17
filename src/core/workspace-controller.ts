@@ -34,6 +34,7 @@ import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, scanEnvFiles } from '../workspaces/env.js';
 import type { DeleteLoss, DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
 import { type MergeResult, git, onRemote } from '../workspaces/git.js';
+import type { KeptMergeResult } from '../workspaces/merge-keep.js';
 import { HAND_MERGE_GRACE_MS, handMergeDue } from './hand-merge.js';
 import { failedStepPrompt } from '../shared/step-failure.js';
 import { type PushMainOutcome, pushWords } from '../workspaces/push-main.js';
@@ -2211,7 +2212,7 @@ export class WorkspaceController {
   /** Merge into the main folder; on conflicts, hand the job to Claude. */
   /** Merge a worktree into its main folder. → how it went (undefined: it couldn't be tried; a toast says why). */
   /** `push`: once merged, main goes to its remote too (Push main: never forced; its own toast says how it went). */
-  async merge(id: string, opts: { readonly push?: boolean } = {}): Promise<MergeResult | undefined> {
+  async merge(id: string, opts: { readonly push?: boolean } = {}): Promise<KeptMergeResult | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
     const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id));
@@ -2241,6 +2242,11 @@ export class WorkspaceController {
     if (result.reason === 'wrong_branch') {
       this.deps.toast(`The main folder is on ${result.current}, not ${result.expected}. Switch it to ${result.expected} first.`, 'warn');
       return result;
+    }
+    if (result.reason === 'dirty' && result.untracked) {
+      const message = `The main folder has files git doesn’t track that this merge adds (${result.files.slice(0, 3).join(', ')}), and git won’t overwrite them. Delete or move them there, then merge again.`;
+      this.deps.toast(message, 'warn');
+      return { ...result, message };
     }
     if (result.reason === 'dirty') {
       this.deps.toast(`The main folder has uncommitted changes in files this merge changes too (${result.files.slice(0, 3).join(', ')}). Move them to a worktree, or commit them, first.`, 'warn');
@@ -2429,7 +2435,8 @@ export class WorkspaceController {
     this.open(id);
     this.deps.askClaude(
       `Merge branch ${ws.branch} into the main checkout at ${project?.root ?? ws.projectRoot}. ` +
-        `Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list}`,
+        `Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list} ` +
+        `If git refuses because untracked files in the main checkout would be overwritten: compare each with the branch's version; one that is the same or a generated file (a lockfile an install made) can go; ask the user before you delete anything else.`,
       `${WS_PREFIX}${id}`,
     );
   }
