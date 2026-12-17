@@ -252,6 +252,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sync.unlink` | ✓ the sync card's ••• › Stop Syncing (the files here stay) |
 | `sync.pause` | ✓ the sync card's ••• › Pause Syncing / Resume Syncing |
 | `sync.now` | ✓ the sync card's Sync Now button |
+| `sync.shares` | — not on a screen yet: your account's shares and which of your computers keep each (BLG-1485) |
+| `sync.keepHere` | — not on a screen yet: keep one of your synced shares on this computer too (BLG-1485) |
+| `sync.leaveHere` | — not on a screen yet: stop keeping a share on this computer, your other computers keep it (BLG-1485) |
 | `companion.pair.start` | ✓ the sidebar footer's phone mark › Pair a Phone…: a one-time pairing (QR and code, 10 minutes, one phone) |
 | `companion.pair.approve` | ✓ the Phone popover's “Pair Kayra's Pixel 9?” with the four-picture fingerprint › Pair |
 | `companion.pair.cancel` | ✓ the Phone popover's Cancel while a pairing is open (a waiting phone hears no) |

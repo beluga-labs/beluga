@@ -55,6 +55,12 @@ remove its files, and link it to a folder on their own Mac (`src/core/sync/`).
   These abilities are announced in `fs_tree_result.caps`, so an older Mac never receives them.
 - `fs_synced` (BLG-1375) carries only a folder digest. It goes from a friend to the owner, only for
   a folder shared with them by name, so the owner can see who has the latest version.
+- Your own computers (BLG-1485): a synced share kept on several of them is kept the same between
+  them over the channel between your computers (`share.own`), which only computers of your account
+  can use. A computer answers another only about a synced share the ledger says both keep, with the
+  same path rules as a friend's write. A friend's request passed to another computer of yours
+  (`share.relay`) is checked again there (shared with them by name, and kept there) before it is
+  answered. Which computers keep a share, and where, never goes to a friend.
 - `fs_tree`, `fs_put`, `fs_op` and `fs_chunks` are replay-guarded like `fs_fetch`. External agents can't call
   the Files page's methods (`files.listLocal`, `sync.*`); they are your own screens' only.
 
