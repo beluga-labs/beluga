@@ -148,9 +148,15 @@ export function installTrouble(way: Pick<InstallWay, 'words'>, output: string, c
 
 const GH_DEVICE = 'https://github.com/login/device';
 
-/** gh's device sign-in as it prints it ("First copy your one-time code: 8FF6-8DD1") → the link and code; none until it has said the code. */
+/**
+ * gh's device sign-in as it prints it → the link and code; none until it has said the code.
+ * Older gh: "First copy your one-time code: 8FF6-8DD1". gh 2.108+: "One-time code (8FF6-8DD1) copied to clipboard".
+ * A later rewording still works once gh has printed the device link: the code is then the one XXXX-XXXX on a code line.
+ */
 export function ghDeviceCode(output: string): SetupSignIn | undefined {
-  const code = /one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i.exec(output)?.[1];
+  const labelled = /one-time code\W*([A-Z0-9]{4}-[A-Z0-9]{4})\b/i.exec(output)?.[1];
+  const loose = /\/login\/device\b/.test(output) ? /code\b[^\n]*?\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/i.exec(output)?.[1] : undefined;
+  const code = labelled ?? loose;
   if (!code) return undefined;
   const url = /(https:\/\/[^\s]+\/login\/device)\b/.exec(output)?.[1] ?? GH_DEVICE;
   return { url, code: code.toUpperCase() };

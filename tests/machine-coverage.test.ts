@@ -75,6 +75,8 @@ describe('the table of what your app may do on a computer', () => {
         // Sending this Mac's files to a computer is your app's own (BLG-793).
         'machines.upload.send',
         'machines.upload.check',
+        'machines.upload.walk',
+        'machines.upload.folder',
         'machines.download.copy',
         'machines.download.preview',
         'machines.download.fetch',

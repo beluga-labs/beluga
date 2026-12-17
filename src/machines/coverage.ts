@@ -219,6 +219,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workbench.run': 'drive',
   'workbench.stopRun': 'drive',
   'workbench.runSetup': 'drive',
+  'workbench.setupLog': 'drive',
   'workbench.setScript': 'drive',
   'workbench.shareScripts': 'drive',
   'workbench.setModel': 'drive',
@@ -759,6 +760,10 @@ export const MACHINE: Record<Method, MachineSide> = {
   // Refused: it reads this computer's files to send them to another computer of yours; your app on this computer does that itself.
   'machines.upload.send': 'refuse',
   'machines.upload.check': 'refuse',
+  'machines.upload.walk': 'refuse',
+  'machines.upload.folder': 'refuse',
+  // Your app's folder for a chat there (BLG-1436): the files it sent, put together in its uploads.
+  'machines.upload.place': 'drive',
   // A file there for your app's Download (BLG-794).
   'machines.download.piece': 'drive',
   // A small preview of a picture there, for a chat on your app's screen (BLG-1424).

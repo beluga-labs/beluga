@@ -4,6 +4,7 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { useMachine } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
 import { type HeldTarget, type MoveTarget, useMoveTargets } from './move-targets.js';
+import { carryImages } from './carry-images.js';
 import { onMachine } from './pane-model.js';
 import { noteStarted } from './started.js';
 
@@ -108,7 +109,10 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
     actions.run({ type: 'view', view: t.machine ? onMachine(t.machine.id, page) : page });
     // Its agent there gets the conversation with this message (carryFrom). It moved either way:
     // a message that didn't go waits in the box there.
-    await to.call('session.submit', text, { channel: `ws:${made}` }).catch(() => putBack(text));
+    // Pictures pasted where it was go with it (carry-images.ts).
+    await carryImages(where.fromClient, to, text)
+      .then((carried) => to.call('session.submit', carried, { channel: `ws:${made}` }))
+      .catch(() => putBack(text));
   };
 
   return {

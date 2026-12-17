@@ -10,6 +10,7 @@ import { createBoardToolDefs, BOARD_TOOL_NAMES } from '../src/agent/board-tools.
 import { decideTool } from '../src/agent/policy.js';
 import type { AskedFrom } from '../src/shared/chat-work.js';
 import type { TaskRunMark } from '../src/shared/task-run-notice.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 /** The board at work: worktrees open tasks, pull requests move them, Claude keeps them true. */
 
@@ -616,6 +617,7 @@ describe('a chat that starts tasks hears when each one ends or asks', () => {
     // Not a task's run: the coordinating chat's own turn, a friend's turn, a progress event.
     event('ws:wc', 'done', 'I started both.');
     event(`ws:${wa}`, 'done', 'Their turn.', 'p-bob');
+    await tick();
     store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r-x', requester: 'p-me', event: 'started', text: '', ts: 1, channel: `ws:${wa}` } as never);
     await tick();
 
@@ -631,6 +633,24 @@ describe('a chat that starts tasks hears when each one ends or asks', () => {
     expect(told[0]![0]).toContain('Alpha is built and tested.');
     expect(told[1]![0]).toContain('Which colour?');
     again.stop();
+  });
+
+  it('a message steered into the task’s run does not wake the chat as if the run ended; the run’s own end does', async () => {
+    const { store, board, work, open, asked } = setup();
+    open(ws('wc', 'api', 'coordinate'));
+    const t = board.create({ projectId: 'api', title: 'Alpha' }, work.me());
+    await work.forRun('ws:wc', 'p-me')!.tools!.start(t.key);
+    const channel = `ws:${board.need(t.key).worktrees[0]!}`;
+    asked.length = 0;
+    const event = (requestId: string, ev: 'started' | 'done', text = ''): void => store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event: ev, text, ts: 1, channel });
+    event('run', 'started');
+    event('steer', 'started');
+    event('steer', 'done', STEERED_IN);
+    await tick();
+    expect(asked).toEqual([]);
+    event('run', 'done', 'Alpha is built.');
+    await tick();
+    expect(asked.map(([, to]) => to)).toEqual(['ws:wc']);
   });
 
   it('an archived starting chat is not woken, and a task nobody started with task_start tells no one', async () => {

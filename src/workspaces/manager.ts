@@ -3,6 +3,8 @@ import { azureRepoOf } from './azure.js';
 import { type LandResult, changedFiles, landOnto } from './land.js';
 import { type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
+import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
+import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { systemOpen } from '../core/os-open.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -2333,16 +2335,24 @@ export class WorkspaceManager {
    * Merge a worktree's branch into the project's main checkout. `force` (git only): its uncommitted
    * changes are committed first. The main folder's own uncommitted changes never stop it unless they clash (mergeInto).
    */
-  async merge(id: string, task?: string, force = false): Promise<g.MergeResult> {
+  async merge(id: string, task?: string, force = false): Promise<KeptMergeResult> {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
+    const branch = ws.branch;
+    if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
     const changed = ws.carried ? (await this.carriedIn(ws)).own : (ws.status?.changed ?? 0);
     if (changed > 0 && force) await g.commitAll(ws.path, task ?? `Work in ${ws.name}`, { leave: (await this.carriedIn(ws)).left });
     else if (changed > 0) throw new WorkspaceError(`${ws.name} has uncommitted changes. Commit them first.`);
     const target = this.mergeTarget(ws);
+    // Main here behind where the branch started (BLG-1470): brought up first, so the squash holds only this worktree's work.
+    const caught = await catchUpForMerge(ws.projectRoot, branch, ws.base ?? this.projectOf(ws).base);
+    if (caught.kind === 'blocked') throw new WorkspaceError(caught.message);
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
-    const squash = await squashMessage(ws.projectRoot, ws.branch, target ?? 'HEAD');
-    const result = await g.mergeInto(ws.projectRoot, ws.branch, target, { squash: task ? `${task}\n\n${squash}` : squash, taken: await this.takenInMain(ws, target) });
+    const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
+    const message = task ? `${task}\n\n${squash}` : squash;
+    // Carried files the branch took (B2-74) are its own: they never stand in the way.
+    const taken = await this.takenInMain(ws, target);
+    // The main folder's own changes stay, when they're in files the merge doesn't change.
+    const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message, taken }), taken);
     await this.refresh();
     return result;
   }

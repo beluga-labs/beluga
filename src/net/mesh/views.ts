@@ -55,6 +55,8 @@ export interface ChatRequest {
   /** The task, as a request to that Claude on its owner's Mac ("Send me your desktop wallpaper"). */
   readonly ask: string;
   readonly needs?: ReadonlyArray<'project' | 'shell' | 'files' | 'screen' | 'device'>;
+  /** The answerer's repo it runs in, by name there: the one a task it names runs in (BLG-1454). Older Macs drop it. */
+  readonly project?: string;
 }
 
 /** A Claude's answer in a chat: to message `for`, and what it would take as a real request (the asker's Mac offers to send it). */
