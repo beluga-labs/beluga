@@ -18,10 +18,9 @@ import { Composer, QueueTray } from '../../components/Composer';
 import { AgentChips, Prose } from '../../components/Conv';
 import { Options } from '../../components/Options';
 import { QuickReactions, ReactionChips } from '../../components/Reactions';
-import { OutputGrid, OutputsTopic, TurnOutputs } from '../../components/Outputs';
+import { FilesSheet, OutputsTopic, TurnOutputs } from '../../components/Outputs';
 import { DeleteMacChat, MacChatsSheet, newMacChat } from '../../components/MacChats';
 import { Header, Screen, useScrolled } from '../../components/Screen';
-import { Sheet } from '../../components/Sheet';
 import { EditPromptSheet } from '../../components/EditPrompt';
 import { AgentPickerSheet } from '../../components/AgentPicker';
 import { agentMark, markIcon, markOfName, runtimeMark } from '../../components/AgentMark';
@@ -319,25 +318,7 @@ function Conversation() {
           />
         </KeyboardLift>
         <SubAgentSheet topic={topic} turn={agent ? c?.turns.find((t) => t.subagents?.some((a) => a.id === agent.id))?.id : undefined} agent={liveAgent} onClose={() => setAgent(undefined)} />
-        <Sheet
-          visible={outputsOpen}
-          onDismiss={() => setOutputsOpen(false)}
-          header={
-            <View style={{ paddingHorizontal: 20, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <IconBadge Icon={Images} tone="sky" size={32} />
-              <View style={{ flex: 1 }}>
-                <T v="title" style={{ fontSize: 20 }}>
-                  Outputs
-                </T>
-                <T v="caption">Screenshots, logs, reports and scratch files from this worktree</T>
-              </View>
-            </View>
-          }
-        >
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}>
-            <OutputGrid items={all} cols={3} />
-          </ScrollView>
-        </Sheet>
+        <FilesSheet items={all} visible={outputsOpen} onClose={() => setOutputsOpen(false)} title="Files" sub={`${all.length} from this ${hasFolder ? 'worktree' : 'chat'}: screenshots, logs, reports and scratch files`} />
         {c?.mergeable ? <MergeSheet topic={topic} visible={mergeOpen} onClose={() => setMergeOpen(false)} /> : null}
         <EditPromptSheet turn={editing} onClose={() => setEditing(undefined)} />
         <ThreadsSheet threadFamily={c?.threadFamily} visible={threadsOpen} onClose={() => setThreadsOpen(false)} />
@@ -623,7 +604,7 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips }: { t: 
       ) : null}
       {outs.length ? (
         <Animated.View entering={FadeIn}>
-          <TurnOutputs items={outs} />
+          <TurnOutputs items={outs} words={t.prose.text} />
         </Animated.View>
       ) : null}
       {t.status === 'failed' || t.status === 'stopped' ? (
