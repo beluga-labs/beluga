@@ -4,7 +4,7 @@ import type { Duplex } from 'node:stream';
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
-import { type OpenRelay, dialMac } from '../companion/dial.js';
+import { DialError, type OpenRelay, dialMac } from '../companion/dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
 import type { RelayRoute } from '../companion/relay.js';
@@ -62,6 +62,8 @@ const MAX_SYNC_BYTES = 1024 * 1024;
 const MAX_LINK_BYTES = 8 * 1024 * 1024;
 /** How often the app asks each computer what it has free (BLG-778), and how long one unheard from still counts as online. */
 const POLL_MS = 30_000;
+/** Adding a device found nearby, and its pairing can't be reached (it is not the CLI's code, so no `beluga pair` here). */
+const NEARBY_NOT_ANSWERING = 'That device isn’t answering. Check I Already Use Beluga is still open on it, then try again.';
 const ONLINE_GRACE = 2.5;
 /** How long a computer just added is still looked for, not offline, before it first answers (BLG-1409). */
 const JUST_ADDED_MS = 2 * 60_000;
@@ -649,8 +651,16 @@ export class Machines {
   async nearbyAdd(id: string): Promise<ComputerOffer> {
     const link = this.nearby.linkOf(id);
     if (!link) throw new Error('That device isn’t nearby any more. Open I Already Use Beluga on it again.');
-    const offer = await this.joinStart(link);
-    return { ...offer, choices: pictureChoices(offer.fingerprint) };
+    try {
+      const offer = await this.joinStart(link);
+      return { ...offer, choices: pictureChoices(offer.fingerprint) };
+    } catch (err) {
+      if (!(err instanceof DialError)) throw err;
+      // What was tried and what the DHT said, so the next "isn't answering" says why.
+      const r = err.report;
+      this.opts.log?.(`machines: couldn't reach a device nearby: ${r.tried.map((t) => `${t.way} ${t.outcome}`).join(', ') || 'nothing tried'}; dht ${r.dht}, found ${r.found}`);
+      throw new Error(NEARBY_NOT_ANSWERING);
+    }
   }
 
   pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean; adds: boolean; why?: string } } {

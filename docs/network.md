@@ -512,11 +512,19 @@ its card shows under that answer. Only for your own ask that called that agent i
 under 10 minutes old, each once (`~/.beluga/chat-requests.json`). One that couldn't go (their Mac doesn't
 take requests) tells you why and keeps an **Ask on Berca's Mac** button.
 
+**Tasks you name come along (BLG-1454).** When your ask names a task on their board ("@FLY-42", or
+just "FLY-42"), their agent reads its title, status, repo and brief before your message
+(`src/core/chat/named-tasks.ts`, up to three). Only a task you already know: not private, not archived,
+and on a repo they're teamed on with someone in the chat, or made by or given to someone in it. So a
+task from a team you have since left still reads, and nobody reads their other tasks by guessing keys.
+A request their answer sends about it carries that task's repo (`claude.request.project`, which older
+Macs drop), so it runs in that project, with its board as their trust allows, not in a scratch folder.
+
 Who may call your agent: you always; others as **Settings › People & access › Who can ask your agent in
 chats** says (`chatClaude`: friends in the chat (default), people you trust, only you; someone in a channel
 who isn't your friend needs your trust either way), never someone you blocked; 20 asks per person an hour
 and 60 from everyone together, two answers at a time, 20 waiting. Chat text and files can't open or close
-the prompt's own sections (`<chat>`, `<message>`, `<file>` in them are defused). An ask older than 10 minutes when
+the prompt's own sections (`<chat>`, `<message>`, `<file>`, `<task>` in them are defused). An ask older than 10 minutes when
 it reaches you (you were offline) isn't answered, and each is answered once (`~/.beluga/chat-claude.json`).
 If your agent can't answer, you get a notification; the others just see it stop.
 

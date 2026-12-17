@@ -3,11 +3,13 @@ import { agentName } from '../shared/agent-label.js';
 import { TASK_RUN_ID, type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
 import { isExternalRequester } from './trust.js';
 import { type AssistantChats, NO_ASSISTANT_CHATS, activeAssistantChannel, assistantChannel } from '../shared/assistant.js';
+import { STEERED_IN } from '../shared/claude-notices.js';
 import type { ConnectionStatus } from '../net/peer-client.js';
 import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './settings.js';
 import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
+import { type MergeHowMethod, mergedHowText } from '../shared/merge-how.js';
 import type { NamingRules } from '../shared/naming.js';
 import { AUTOPILOT_WAIT_DEFAULT } from '../shared/autopilot-wait.js';
 import type { Review } from '../workspaces/git.js';
@@ -72,6 +74,16 @@ export type AgentItemStatus = AgentEventKind | 'interrupted';
 /** A card whose run is still going: waiting its turn or for approval, or working. */
 export const isRunning = (status: AgentItemStatus): boolean =>
   status === 'started' || status === 'text' || status === 'tool' || status === 'sub' || status === 'awaiting_approval' || status === 'queued';
+
+/**
+ * Whether a card's end (done or error, already in `log`) means the agent in `channel` stopped work.
+ * Not when a message steered in was only read by the turn that runs (STEERED_IN), nor while another
+ * card there still runs: that run's own end says it then. Reports of "finished" wait for this.
+ */
+export function workEnded(log: readonly LogItem[], channel: string, requestId: string, text: string): boolean {
+  if (text === STEERED_IN) return false;
+  return !log.some((l) => l.type === 'agent' && l.channel === channel && l.requestId !== requestId && isRunning(l.status));
+}
 
 /** A card that says it's running but has no live run behind it any more: interrupted, its sub-agents done. */
 export function settleRun(item: LogItem): LogItem {
@@ -188,10 +200,17 @@ export interface MergedMark {
   readonly into: string;
   readonly number?: number;
   readonly url?: string;
+  /** How the PR merged, when GitHub said (BLG-1451): a rebase or squash writes new commits, so the hashes on `into` differ. */
+  readonly method?: MergeHowMethod;
+  /** How many of the PR's commits went in. */
+  readonly commits?: number;
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
-export const mergedText = (m: MergedMark): string => `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+export const mergedText = (m: MergedMark): string => {
+  const how = mergedHowText(m);
+  return `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}${how ? ` (${how})` : ''}.`;
+};
 
 /**
  * How the deploy after a worktree's merge ended, said in its chat (core/ci/after-deploy.ts): drawn as

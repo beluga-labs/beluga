@@ -12,6 +12,13 @@ test.use({ demoScene: 'one-you' });
 const SHOTS = path.join(import.meta.dirname, '../../../.beluga/scratch/two-computers');
 const PC = 'de30a1c0ffee0004';
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
+
+/** The worktree the MacBook Air asked for, in bob-api: unfolded when the project is folded. */
+async function askedRow(page: Page) {
+  const row = sidebar(page).getByText('fix-login-redirect').first();
+  if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: 'bob-api' }).first().click({ position: { x: 60, y: 10 } });
+  return row;
+}
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
 
 async function both(page: Page, name: string): Promise<void> {
@@ -42,7 +49,8 @@ async function yourComputers(page: Page) {
 test('the sidebar shows work your other devices asked for', async ({ page }) => {
   await page.goto('/');
   await settleCopy(page);
-  await expect(sidebar(page).getByText('For Your Other Devices').first()).toBeVisible({ timeout: 30_000 });
+  await askedRow(page);
+  await expect(sidebar(page).getByLabel('For MacBook Air').first()).toBeVisible({ timeout: 30_000 });
   await both(page, '01-sidebar');
 });
 
@@ -77,8 +85,7 @@ test('work another device asked for opens to watch, and a message waits for a sl
   test.setTimeout(90_000);
   await page.goto('/');
   await settleCopy(page);
-  const section = sidebar(page).locator('section', { hasText: 'For Your Other Devices' }).first();
-  await section.getByText('fix-login-redirect').first().click();
+  await (await askedRow(page)).click();
   await expect(page.getByRole('status', { name: 'Work for MacBook Air' })).toBeVisible();
   await both(page, '06-asked-watching');
 });

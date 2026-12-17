@@ -180,6 +180,19 @@ async function here<T extends Loadable>(api: Api, image: T, size: ImageSize): Pr
   }
 }
 
+/**
+ * The image's file on this Mac, for Open: a picture a chat on another computer names by its path
+ * there is first copied here (the same copy the lightbox shows). Undefined for one that's not a file.
+ */
+export async function fileHere(api: Api, image: Loadable): Promise<{ client?: SocketClient; path: string } | undefined> {
+  if (!image.local) return undefined;
+  const { machineOfApi } = await import('../machines/pane-clients.js');
+  const on = machineOfApi(api);
+  if (!on) return { path: image.local };
+  const kept = await on.home.call('machines.download.copy', on.id, image.local);
+  return { client: on.home, path: kept.path };
+}
+
 /** The image as a URL this window can show (fetched on first use, then kept a while): `thumb` for a message, `full` for the lightbox. */
 export function loadImage(api: Api, image: Loadable, size: ImageSize = 'full'): Promise<string> {
   return here(api, image, size).then(({ api: from, image: what }) => keyOf(from, what).then(({ key, at }) => load(from, what, size, key, at).url));
@@ -269,14 +282,20 @@ export function pendingImage(n: number, owner: string, file: string, label: stri
 interface Lightbox {
   readonly images: readonly ChatImage[];
   readonly index: number;
+  /**
+   * The computer the images are of: the client of the page that opened them. The lightbox draws at
+   * the window's root, where useApi() is this Mac's, so a picture a chat on another computer names
+   * by its path there is read from that computer, not looked for on this Mac.
+   */
+  readonly from?: SocketClient;
 }
 
 let open: Lightbox | undefined;
 const listeners = new Set<() => void>();
 const emit = (): void => listeners.forEach((l) => l());
 
-export function openLightbox(images: readonly ChatImage[], index = 0): void {
-  open = { images, index: Math.max(0, Math.min(index, images.length - 1)) };
+export function openLightbox(images: readonly ChatImage[], index = 0, from?: SocketClient): void {
+  open = { images, index: Math.max(0, Math.min(index, images.length - 1)), ...(from ? { from } : {}) };
   emit();
 }
 

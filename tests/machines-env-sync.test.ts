@@ -64,7 +64,8 @@ describe('env files between your devices with the app', () => {
     await sync(studio, pc);
     expect(readFileSync(path.join(pc.root, '.env'), 'utf8')).toBe(`API_KEY=${SECRET}\n`);
     expect(readFileSync(path.join(pc.root, 'apps', 'web', '.env.local'), 'utf8')).toBe('PORT=3000\n');
-    expect(statSync(path.join(pc.root, '.env')).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes.
+    if (process.platform !== 'win32') expect(statSync(path.join(pc.root, '.env')).mode & 0o777).toBe(0o600);
 
     // Changed on the PC: the Studio takes it, and keeps a copy of what it replaced.
     await new Promise((r) => setTimeout(r, 5));
