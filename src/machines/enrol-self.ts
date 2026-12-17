@@ -11,7 +11,7 @@ import { whereabouts, writeAlwaysOn } from './always-on-state.js';
 import { MachineBook } from './book.js';
 import { DeviceSet } from './controllers.js';
 import { loadDeviceKeys } from './device-key.js';
-import { IDENTITY_FILE, STANDBY_IDENTITY, readIdentityFile } from './identity-load.js';
+import { BEFORE_ENROL_IDENTITY, IDENTITY_FILE, STANDBY_IDENTITY, readIdentityFile } from './identity-load.js';
 import { TAKEOVER_MS, type Lease } from './lease.js';
 import type { MachinePlatform } from './machines.js';
 
@@ -120,7 +120,7 @@ export async function enrolSelf(opts: EnrolSelfOptions): Promise<EnrolSelfResult
     // You on the network from here: identity.json is yours (one that was another stays beside it).
     const file = path.join(dir, IDENTITY_FILE);
     const current = readIdentityFile(file);
-    if (current && current.peerId !== identity.peerId) saveIdentity(path.join(dir, 'identity-before-enrol.json'), current);
+    if (current && current.peerId !== identity.peerId) saveIdentity(path.join(dir, BEFORE_ENROL_IDENTITY), current);
     if (current?.peerId !== identity.peerId) saveIdentity(file, identity);
   }
 

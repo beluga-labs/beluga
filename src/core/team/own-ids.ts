@@ -3,7 +3,7 @@ import path from 'node:path';
 import { listAccounts } from '../../account/store.js';
 import { ACCOUNTS_DIR } from '../../account/paths.js';
 import { MOVED_DIR } from '../../machines/identity-park.js';
-import { IDENTITY_FILE, STANDBY_IDENTITY, accountOwnerOf, readIdentityFile } from '../../machines/identity-load.js';
+import { BEFORE_ENROL_IDENTITY, IDENTITY_FILE, STANDBY_IDENTITY, accountOwnerOf, readIdentityFile } from '../../machines/identity-load.js';
 
 /**
  * Every peer id that is this user (BLG-1478), so a team never lists you as your own teammate.
@@ -13,7 +13,7 @@ import { IDENTITY_FILE, STANDBY_IDENTITY, accountOwnerOf, readIdentityFile } fro
  * identities that moved to this account (~/.beluga/moved/<peer id>/, BLG-1477).
  */
 
-export const BEFORE_ENROL_IDENTITY = 'identity-before-enrol.json';
+export { BEFORE_ENROL_IDENTITY };
 
 const PEER_ID = /^[A-Za-z0-9_-]{8,64}$/;
 

@@ -16,6 +16,7 @@ import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { readJson, writeJson } from './files.js';
 import { FriendBook, type FriendRecord } from './friends.js';
 import { MoveBeacon } from './move-beacon.js';
+import { olderChatIds } from './older-chats.js';
 import { type MoveNotice, planMove, signMove } from './moves.js';
 import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
 import { GroupHub } from './groups/hub.js';
@@ -28,7 +29,7 @@ import { type ViewContext, dmView, friendView, groupMessageView, groupView, invi
 import { PairingHost, pairWith } from './pairing.js';
 import { ONLINE, current, loadPresence, savePresence, shown } from './presence.js';
 import { type Entry, NameSchema, type Profile } from './schemas.js';
-import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type Presence, dmConversation, groupConversation } from './views.js';
+import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type OlderChatView, type Presence, dmConversation, groupConversation } from './views.js';
 import { type LinkMessage, PROTO } from './wire.js';
 import { isLate } from '../patient-timer.js';
 import { blackbox } from '../../core/blackbox/recorder.js';
@@ -403,6 +404,45 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.dms.forget(peerId);
     this.dmReacts.forget(peerId);
     this.contactsChanged();
+  }
+
+  /**
+   * Chats kept under ids that are no longer friends (BLG-1480): an old identity of a friend whose
+   * signed move never came. Newest first.
+   */
+  olderChats(): OlderChatView[] {
+    return olderChatIds(this.opts.dir)
+      .filter((peerId) => peerId !== this.peerId && !this.friends.has(peerId))
+      .flatMap((peerId): OlderChatView[] => {
+        const messages = this.dms.history(peerId);
+        const last = messages.at(-1);
+        if (!last) return [];
+        const theirs = messages.filter((m) => m.from !== this.peerId).length;
+        const name = this.nameOf(peerId);
+        return [{
+          peerId,
+          ...(name !== 'someone' ? { name } : {}),
+          messages: messages.length,
+          last: { text: last.text.slice(0, 140), ts: last.ts, mine: last.from === this.peerId },
+          unread: Math.max(0, theirs - (this.reads[dmConversation(peerId)] ?? 0)),
+        }];
+      })
+      .sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0));
+  }
+
+  /**
+   * Fold an older chat into a friend by hand (BLG-1480), when no signed move can come: its messages,
+   * unread count, trust and team links go to `to`, on this Mac only. Never adds a friend, sends nothing.
+   */
+  mergeOlderChat(from: string, to: string): void {
+    const friend = this.friends.get(to);
+    if (!friend) throw new Error('You can only merge a chat into a friend');
+    if (from === to || from === this.peerId) throw new Error('That chat can’t be merged');
+    if (this.friends.has(from)) throw new Error('That chat is with a friend: remove them first');
+    if (!this.dms.history(from).length) throw new Error('There is no older chat with that id');
+    this.foldPeer(from, to, friend.name);
+    blackbox.record('log', `moves: an older chat was merged into ${friend.name}'s, by hand`);
+    this.emit('change');
   }
 
   // ---- direct messages
@@ -824,19 +864,27 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const { from, to } = plan.notice;
     if (plan.act !== 'ack') {
       const name = plan.act === 'full' ? this.friends.move(from.peerId, to).name : this.nameOf(to.peerId);
-      this.dms.movePeer(from.peerId, to.peerId);
-      const was = this.reads[dmConversation(from.peerId)];
-      if (was !== undefined) {
-        const { [dmConversation(from.peerId)]: _old, ...rest } = this.reads;
-        this.reads = { ...rest, [dmConversation(to.peerId)]: was + (this.reads[dmConversation(to.peerId)] ?? 0) };
-        writeJson(this.file('reads.json'), this.reads);
-      }
+      this.foldPeer(from.peerId, to.peerId, name);
       blackbox.record('log', `moves: ${name} moved to another identity; their chat and trust follow`);
-      this.emit('moved', { from: from.peerId, to: to.peerId, name });
     }
     link.send({ t: 'moved_ok', to: to.peerId });
     if (plan.act === 'full') this.contactsChanged();
     else if (plan.act === 'fold') this.emit('change');
+  }
+
+  /**
+   * What this Mac keeps under `from` (chat, unread count) goes to `to`; then 'moved' takes trust and
+   * team links along (core/moves.ts, core/team/launch.ts). Nothing is sent to anyone.
+   */
+  private foldPeer(from: string, to: string, name: string): void {
+    this.dms.movePeer(from, to);
+    const was = this.reads[dmConversation(from)];
+    if (was !== undefined) {
+      const { [dmConversation(from)]: _old, ...rest } = this.reads;
+      this.reads = { ...rest, [dmConversation(to)]: was + (this.reads[dmConversation(to)] ?? 0) };
+      writeJson(this.file('reads.json'), this.reads);
+    }
+    this.emit('moved', { from, to, name });
   }
 
   /** A friend's Mac took one of the moves this identity announces (over its own link). */

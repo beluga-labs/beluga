@@ -6,6 +6,7 @@ import { DEFAULT_MAILBOX_URL, type MailboxOptions } from '../net/mesh/mailbox.js
 import { Mesh } from '../net/mesh/mesh.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { type PendingMove, takeInMoves } from '../machines/identity-park.js';
+import { parkPreFix } from '../machines/identity-prefix.js';
 import { Settings } from '../shared/settings-schema.js';
 import type { Timing } from '../net/mesh/links.js';
 import type { Store } from './store.js';
@@ -106,6 +107,13 @@ export async function startNetwork(opts: NetworkOptions): Promise<NetworkService
   let moves: PendingMove[] = [];
   try {
     const mailbox = opts.mailbox ?? mailboxOptions(loadSettings());
+    // Joined before moves existed (BLG-1480): an old identity still on disk is parked now, as a join would have.
+    try {
+      const parked = parkPreFix(opts.dir, opts.identity.peerId);
+      if (parked.length) blackbox.record('log', `moves: ${parked.length} older identity of this computer found; its friends are told it moved`);
+    } catch (err) {
+      blackbox.record('error', `moves: couldn't look for an older identity: ${err instanceof Error ? err.message : String(err)}`);
+    }
     // An old identity of this computer's that moved to this one (BLG-1477): its friends come along.
     moves = takeInMoves(opts.dir, opts.identity.peerId, { add: (levels) => keepTrust(opts.dir, levels) });
     mesh = await Mesh.start({ identity: opts.identity, name: opts.name, dir: opts.dir, app: installedVersion(), ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}), ...(opts.timing ? { timing: opts.timing } : {}), ...(mailbox ? { mailbox } : {}) });
