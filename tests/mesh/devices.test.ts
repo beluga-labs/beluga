@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateIdentity } from '../../src/net/crypto.js';
 import { deviceEntry, deviceKeyPair, mayReplace, mergeDevices, signDeviceList, verifyDeviceList } from '../../src/net/mesh/devices.js';
 import { dmConversation } from '../../src/net/mesh/views.js';
-import { type Crowd, befriend, crowd, settle } from './helpers.js';
+import { type Crowd, type Person, befriend, crowd, settle } from './helpers.js';
 
 /**
  * One person, many computers (BLG-1482): every computer of an account is a peer of its own on the
@@ -53,7 +53,41 @@ afterAll(async () => {
   await net?.close();
 });
 
+/** A friend's Mac acting as a Beluga from before BLG-1482: it never says its computers, and ignores yours. */
+function older(p: Person): void {
+  const mesh = p.mesh as unknown as { devices: { mine: () => undefined; addressesOf: () => undefined }; takeTheirList: () => void; contactsChanged: () => void };
+  mesh.devices.mine = () => undefined;
+  mesh.devices.addressesOf = () => undefined;
+  mesh.takeTheirList = () => undefined;
+  mesh.contactsChanged();
+}
+
 describe('one person on two computers (BLG-1482)', () => {
+  it('a friend on an older Beluga reaches the person through one computer, and both computers have the chat', async () => {
+    const old = await net.add('old');
+    older(old);
+    const dan = await net.add('dan');
+    const invite = await dan.mesh.createInvite();
+    await old.mesh.accept(invite.link);
+    const oldId = old.identity.peerId;
+    const danId = dan.identity.peerId;
+    await settle(() => old.friend(danId)?.online && dan.friend(oldId)?.online);
+    const studio = await net.addDevice(dan, 'dan-studio');
+    await settle(() => studio.mesh.isFriend(oldId) && studio.mesh.siblingLinks().length);
+    await settle(() => dan.mesh.duties.holds('door') !== studio.mesh.duties.holds('door'));
+
+    // The older Mac talks to whichever computer keeps the old address; both of Dan's have its message.
+    const hi = old.mesh.sendDm(danId, 'still on the old version');
+    await settle(() => [dan, studio].every((p) => p.mesh.dmHistory(oldId).some((m) => m.id === hi.id)));
+
+    // Dan answers from the computer without the old address: it goes through the other one, once.
+    const away = dan.mesh.duties.holds('door') ? studio : dan;
+    const answer = away.mesh.sendDm(oldId, 'got it');
+    await settle(() => old.mesh.dmHistory(danId).some((m) => m.id === answer.id));
+    await settle(() => away.mesh.dmHistory(oldId).find((m) => m.id === answer.id)?.status === 'delivered');
+    expect(old.mesh.dmHistory(danId).filter((m) => m.id === answer.id)).toHaveLength(1);
+  }, 90_000);
+
   it('a friend links to both; both get the message; the old address stays open on one; a forgotten computer is cut off', async () => {
     const kayra = await net.add('kayra');
     const bran = await net.add('bran');
