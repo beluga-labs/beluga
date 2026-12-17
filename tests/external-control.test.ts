@@ -27,6 +27,7 @@ import { ExternalService } from '../src/external/service.js';
 import type { Session } from '../src/core/session.js';
 import type { BodyOf } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
 const EXT = 'ext:abc123abc123';
@@ -178,7 +179,7 @@ describe('send modes and their delivery', () => {
 
 const chat = (over: Partial<ChatRef> & Pick<ChatRef, 'id'>): ChatRef => ({ kind: 'project', title: over.id, projectId: 'p1', projectName: 'api', status: 'idle', createdBy: 'you', creationSource: 'beluga', ...over });
 const CHATS = [chat({ id: 'c1' }), chat({ id: 'mine' }), chat({ id: 'old', status: 'archived' }), chat({ id: 'c3', projectId: 'p2' }), chat({ id: 'dm:bob', kind: 'dm', projectId: undefined } as ChatRef)];
-const reads: ChatRead = { projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'web' }], chats: () => CHATS, history: () => [], steps: () => undefined, needs: () => [], runtimes: async () => [] };
+const reads: ChatRead = { projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'web' }], chats: () => CHATS, watch: () => ({ tasks: [], chats: [] }), history: () => [], steps: () => undefined, needs: () => [], runtimes: async () => [] };
 
 describe('the tools', () => {
   let dir: string;
@@ -639,6 +640,18 @@ describe('approvals stay a person\'s', () => {
     expect(port.run('c').pendingApproval).toBeUndefined();
   });
 
+  it('B2-158: a wait on a message read mid-turn runs until that turn ends, and gives its answer', () => {
+    const store = new Store(initialState('room', 'ask'));
+    const event = (requestId: string, event: 'started' | 'done', text = '') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: EXT, event, text, ts: 1, channel: 'ws:c' });
+    event('r1', 'started');
+    event('r2', 'done', STEERED_IN);
+    const port = sessionControl({ store } as unknown as Session);
+    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'running', hasPendingQuestion: false });
+    expect(port.run('c')).toMatchObject({ runId: 'r2', status: 'running' });
+    event('r1', 'done', 'Both done.');
+    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'completed', hasPendingQuestion: false, text: 'Both done.' });
+  });
+
   it('a chat whose turn ended is still running while a thread under it works, and a wait on that turn says the chat is busy', () => {
     const store = new Store(initialState('room', 'ask'));
     const event = (requestId: string, event: 'started' | 'done', channel: string) => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: EXT, event, text: 'the answer', ts: 1, channel });
@@ -855,6 +868,7 @@ describe('a late yes', () => {
     beluga_chat_read: [{ chat: 'c1' }],
     beluga_chat_search: [{ query: 'plantedword' }],
     beluga_chat_wait: [{ chat: 'c1', timeoutMs: 0 }],
+    beluga_watch: [{ timeoutMs: 0 }],
     beluga_chat_launch: [
       { project: 'api', message: 'go', workspaceStrategy: 'root' },
       { project: 'api', message: 'go', workspaceStrategy: 'worktree' },
@@ -872,9 +886,9 @@ describe('a late yes', () => {
   const asks = (name: ChatTool, args: Record<string, unknown>): boolean => decide({ operation: TOOL_ACCESS[name], level: 'ask', inScope: true }).outcome !== 'allow' || args.chat === 'c1';
   const CHAT_DATA = 'plantedword in a chat';
 
-  it('covers each of the 12 tools, and the ones the table says ask', () => {
+  it('covers each of the 13 tools, and the ones the table says ask', () => {
     expect(Object.keys(CALLS).sort()).toEqual([...CHAT_TOOLS].sort());
-    expect(CHAT_TOOLS).toHaveLength(12);
+    expect(CHAT_TOOLS).toHaveLength(13);
     expect(CHAT_TOOLS.filter((name) => !asks(name, {}))).toEqual(['beluga_chat_interrupt']);
   });
 

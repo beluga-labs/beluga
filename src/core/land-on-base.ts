@@ -1,3 +1,4 @@
+import type { LandState } from './board/model.js';
 import type { LandResult } from '../workspaces/land.js';
 import type { Workspace } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
@@ -65,13 +66,33 @@ export interface LanderDeps {
   readonly ensureLoaded: (id: string) => void;
   /** It landed: the screens refresh (and listeners hear of it, like a merge). */
   readonly landed: (id: string) => void;
+  /**
+   * Its task still waits on a blocker or an open criterion (B2-156): why, and its turn's end lands
+   * nothing (the board records it). Undefined: it lands. Only a turn's end asks: a person's land never does.
+   */
+  readonly held?: (id: string) => string | undefined;
+  /** Commit what's left in its worktree (as `message`), as a land would, without landing it: held work stays committed. */
+  readonly keep?: (id: string, message: string) => Promise<unknown>;
+  /**
+   * A git main folder has the owner's own changes in files it changes: its agent merges it in and
+   * keeps them (WorkspaceController.askClaudeToMerge, as merge_worktree with force). → why it couldn't be asked.
+   */
+  readonly solveDirty?: (id: string, files: readonly string[]) => Promise<string | undefined>;
+  /** How a land went, kept on its task (B2-160). */
+  readonly went?: (id: string, land: LandState) => void;
 }
 
 export class Lander {
   private lastLog: readonly LogItem[];
   private readonly landing = new Set<string>();
+  /** Worktrees whose conflict Beluga is handing to their agent: no turn is queued yet. */
+  private readonly solving = new Set<string>();
   /** Worktrees whose agent was asked to rebase after a conflict: a second conflict in a row stops there. */
   private readonly askedToRebase = new Set<string>();
+  /** Worktrees whose agent was asked to merge into a main folder with the owner's own changes: a second such refusal in a row stops there. */
+  private readonly askedToMerge = new Set<string>();
+  /** How many times in a row its agent was asked to solve a land (said in its task's land state; the limit is 1). */
+  private readonly tries = new Map<string, number>();
   private readonly unsubscribe: () => void;
 
   constructor(private readonly deps: LanderDeps) {
@@ -89,8 +110,25 @@ export class Lander {
     this.lastLog = state.log;
     for (const channel of turnsEnded(prev, state.log, state.selfId)) {
       const ws = this.deps.find(channel.slice(WS.length));
-      if (ws?.landOnBase && ws.kind === 'worktree' && !ws.archived && !this.deps.hasPr(ws.id)) void this.land(ws.id);
+      if (!ws?.landOnBase || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
+      const why = this.deps.held?.(ws.id);
+      if (why) this.sayHeld(ws, why);
+      else void this.land(ws.id);
     }
+  }
+
+  /** Its work stays committed in its worktree: a plain line in its chat says why, so the phone shows it too. */
+  private sayHeld(ws: Workspace, why: string): void {
+    const into = this.deps.target(ws) ?? 'main';
+    // A git worktree with no branch (B2-164) commits on its detached HEAD: the folder (and an archive's snapshot) keeps it.
+    if (ws.branch || ws.landOnBase) void this.deps.keep?.(ws.id, titleOfBranch(ws.branch ?? ws.name)).catch(() => undefined);
+    this.deps.ensureLoaded(ws.id);
+    this.deps.store.dispatch({ type: 'system', channel: `${WS}${ws.id}`, text: `Not landed on ${into} yet: ${why}. Its work stays in this worktree and lands at the end of a turn once nothing is open.` });
+  }
+
+  /** Its work is going to the main folder now (from its turn's end), or the main folder's own changes are going to its agent: the chat isn't over yet (B2-129). */
+  busy(id: string): boolean {
+    return this.landing.has(id) || this.solving.has(id);
   }
 
   /**
@@ -107,33 +145,62 @@ export class Lander {
       this.say(ws, result, into);
       return result;
     } catch (err) {
-      this.deps.toast(`Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      const why = `Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`;
+      this.deps.toast(why, 'error');
+      this.deps.went?.(id, { state: 'stopped', reason: 'error', why });
       return undefined;
     } finally {
       this.landing.delete(id);
     }
   }
 
-  private say(ws: Workspace, result: LandResult, into: string): void {
+  /** → whether a conflict went to the task's agent. */
+  private say(ws: Workspace, result: LandResult, into: string): boolean {
     const channel = `${WS}${ws.id}`;
     const words = landingWords(result, into);
+    const tries = (): number => this.tries.get(ws.id) ?? 0;
+    const ask = (): number => (this.tries.set(ws.id, tries() + 1), tries());
+    const went = (land: LandState): void => this.deps.went?.(ws.id, { ...land, ...((land.state === 'solving' || land.state === 'stopped') && tries() ? { tries: tries() } : {}) });
+    const files = result.ok ? [] : result.files;
+    // A git main folder with the owner's own changes in its files: its agent merges it in there and keeps them, as merge_worktree with force does. Once in a row.
+    if (!result.ok && result.reason === 'dirty' && this.deps.solveDirty && !this.askedToMerge.has(ws.id)) {
+      this.askedToMerge.add(ws.id);
+      this.solving.add(ws.id);
+      ask();
+      went({ state: 'solving', reason: 'dirty', files });
+      void this.deps
+        .solveDirty(ws.id, files)
+        .then((why) => why && went({ state: 'stopped', reason: 'dirty', why, files }))
+        .finally(() => this.solving.delete(ws.id));
+      return true;
+    }
     if (result.ok) {
+      // Its agent merged it into the main folder itself (above): nothing is left to land, and that was its landing.
+      const merged = result.landed > 0 || this.askedToMerge.has(ws.id);
       this.askedToRebase.delete(ws.id);
-      if (!result.landed) return;
+      this.askedToMerge.delete(ws.id);
+      this.tries.delete(ws.id);
+      if (!merged) return false;
       this.deps.ensureLoaded(ws.id);
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel, text: mergedText(mark), merged: mark });
       this.deps.landed(ws.id);
+      went({ state: 'landed', ...(words ? { why: words.text } : {}) });
     }
     if (words) this.deps.toast(words.text, words.level);
-    if (result.ok) return;
+    if (result.ok) return false;
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
     if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
       this.askedToRebase.add(ws.id);
+      ask();
+      went({ state: 'solving', reason: 'conflict', files });
       this.deps.askClaude(rebasePrompt(into, result.files), channel);
-      return;
+      return true;
     }
+    const text = words?.text ?? `Didn’t land on ${into}`;
     this.deps.ensureLoaded(ws.id);
-    this.deps.store.dispatch({ type: 'system', channel, text: words?.text ?? `Didn’t land on ${into}`, level: 'warn' });
+    this.deps.store.dispatch({ type: 'system', channel, text, level: 'warn' });
+    went({ state: 'stopped', reason: result.reason, why: text, files });
+    return false;
   }
 }

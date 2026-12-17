@@ -31,6 +31,13 @@ const BUSY = { reason: 'busy', message: 'An agent still works in this worktree: 
 const busyAt = (reads: ChatRead, ref: unknown): boolean => reads.chats().find((c) => c.id === ref)?.status === 'running';
 const PHONE_ACTS = ['phone_tap', 'phone_swipe', 'phone_type', 'phone_key', 'phone_scroll', 'phone_open', 'phone_install', 'phone_setup_link', 'phone_shell', 'phone_logcat', 'phone_push', 'phone_pull', 'phone_macro_save', 'phone_macro_list', 'phone_macro_run', 'phone_macro_delete'] as const;
 
+/** merge_worktree's answer, with the task's open blockers named when it has some (B2-156): a person may merge anyway. */
+export function noteBlockers<T>(port: Pick<WorkspacePort, 'openBlockers'>, id: string, out: T): T | (T & { readonly openBlockers: readonly string[]; readonly blockersNote: string }) {
+  const open = port.openBlockers?.(id) ?? [];
+  if (!open.length || !out || typeof out !== 'object') return out;
+  return { ...out, openBlockers: open, blockersNote: `Its task still waits on ${open.join(', ')}: ${open.length === 1 ? 'it is' : 'they are'} not Done. A merge you ask for is never held for them.` };
+}
+
 export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: ChatControl): ExternalToolDef[] {
   const agent = (grant: Grant): AgentId => ({ id: grant.id, name: grant.name });
   const has = (grant: Grant, projectId: string): boolean => reachesProject(grant, projectId);
@@ -88,17 +95,24 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
   return [
     {
       name: 'list_work',
-      description: 'The projects this agent reaches, with their worktrees and chats: id, title, branch, status (idle, running or archived).',
+      description: 'The projects this agent reaches, with their worktrees and chats: id, title, branch, status (idle, running or archived). starting lists tasks start_task is still preparing (making the worktree, its agent not started yet) and tasks whose start failed, with why.',
       inputSchema: {},
       resolve: () => nothing,
-      run: (_args, grant) => ({
-        notice: DATA_NOTICE,
-        projects: reads.projects().filter((p) => has(grant, p.id)).map((p) => ({
-          id: p.id,
-          name: p.name,
-          work: reads.chats().filter((c) => c.projectId === p.id && chatInScope(c, grant)).map((c) => ({ id: c.id, title: untrusted(c.title, NAME_MAX), status: c.status, ...(c.branch ? { branch: c.branch } : {}) })),
-        })),
-      }),
+      run: (_args, grant) => {
+        const starts = port.starts();
+        return {
+          notice: DATA_NOTICE,
+          projects: reads.projects().filter((p) => has(grant, p.id)).map((p) => {
+            const starting = starts.filter((s) => s.projectId === p.id).map(({ projectId: _, ...s }) => s);
+            return {
+              id: p.id,
+              name: p.name,
+              work: reads.chats().filter((c) => c.projectId === p.id && chatInScope(c, grant)).map((c) => ({ id: c.id, title: untrusted(c.title, NAME_MAX), status: c.status, ...(c.branch ? { branch: c.branch } : {}) })),
+              ...(starting.length ? { starting } : {}),
+            };
+          }),
+        };
+      },
     },
     {
       name: 'start_worktree',
@@ -124,17 +138,21 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'start_task',
-      description: 'Start a task from the board: a worktree of its own, with an agent carrying it through as this agent. The result acknowledges the start: use beluga_chat_wait for how it ends.',
+      description: 'Start a task from the board: a worktree of its own, with an agent carrying it through as this agent. The result acknowledges the start (chatId, runId): use beluga_chat_wait for how it ends. While Beluga makes the worktree, task_get and list_work show the task preparing, and a second start_task for it is refused. A start that fails shows on the task with why, and nothing half-made is left. With wait: false (beluga_capabilities lists startAsync) it answers as soon as the start is accepted, with state preparing and no chatId: task_get shows its chat once its agent starts.',
       inputSchema: {
         key: z.string().min(2).max(40).describe('The task\'s key, like BOB-12.'),
         localChanges: z.boolean().optional().describe('The task\'s folder starts with a workspace\'s local changes: what is not committed there. They arrive as local changes, never as a commit, and the workspace they come from is not touched. The task commits only the ones its own work needs. The result lists them in carried.'),
         from: z.string().max(300).optional().describe('With localChanges: the workspace they come from, by its id from list_work. Left out: the project\'s main folder.'),
         then: z.enum(['branch', 'land']).optional().describe('Where the task\'s work goes, as the new task form\'s Then. branch: a branch of its own, merged when its owner likes. land: Straight to main, its work lands on the branch it began from each time its agent finishes (a person is asked). Left out: as the project is set.'),
+        wait: z.boolean().optional().describe('false: answer as soon as the start is accepted, with state preparing, while Beluga makes the worktree (startAsync). Left out or true: answer once the worktree is made and its first message went in, with chatId and runId.'),
         ...PICK_SHAPE,
       },
       resolve: (args, grant) => {
         const task = port.task(String(args.key));
         if (!task) return { denial: 'not_found', message: 'No such task.' };
+        // Said before any card: one worktree per task at a time.
+        if (task.workingIn) return { denial: 'invalid_request', message: `${task.key} is already being worked on in chat ${task.workingIn}. Send there with beluga_chat_send, or archive_worktree it to start the task again.` };
+        if (task.starting?.state === 'preparing') return { denial: 'invalid_request', message: `${task.key} is being started already: Beluga is making its worktree. task_get ${task.key} shows its chat once its agent starts.` };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };
         const resolved = { target: `task:${task.key}`, inScope: has(grant, task.projectId) };
@@ -151,8 +169,37 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         // Before the worktree is made, on the agent the task names: a wrong model leaves nothing behind.
         const task = port.task(String(args.key));
         if (Object.keys(pick).length) await control.checkPick(pick, task?.runtime, { project: task?.projectId });
-        const { chatId, message, carried } = await port.startTask(String(args.key), by, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
-        return { chatId, ...(carried ? { carried } : {}), ...(await control.send({ ...pick, by, chatId, message, mode: 'auto' })) };
+        const key = task?.key ?? String(args.key);
+        // The task shows preparing while the worktree is made and its first message goes (B2-155). With
+        // wait: false it answers once the start is accepted, and the rest goes on in the background; left
+        // out, it answers after, as before. Past the agent's cap of runs at once, no worktree is made: its
+        // place is held until the run is in.
+        const waits = args.wait !== false;
+        return new Promise((answer, refuse) => {
+          let answered = false;
+          const reply = (value: unknown): void => {
+            answered = true;
+            answer(value);
+          };
+          const start = async (): Promise<void> => {
+            const { ready, carried } = await port.startTask(String(args.key), by, args.localChanges ? { ...(args.from !== undefined ? { from: String(args.from) } : {}) } : undefined, args.then as TaskThen | undefined);
+            const said = { ...(carried ? { carried } : {}) };
+            if (!waits) reply({ key, state: 'preparing', ...said, note: `task_get ${key} or list_work shows it preparing, then its chat (Worktree) once its agent starts, or why it failed.` });
+            let chatId: string | undefined;
+            try {
+              const made = await ready;
+              chatId = made.chatId;
+              const sent = await control.send({ ...pick, by, chatId, message: made.message, mode: 'auto', ...(control.withRoom ? { held: true } : {}) });
+              await port.startSettled(key);
+              if (waits) reply({ chatId, ...said, ...sent });
+            } catch (err) {
+              chatId ??= (err as { chatId?: string }).chatId;
+              await port.startSettled(key, { why: err instanceof Error ? err.message : String(err), ...(chatId ? { chatId } : {}) });
+              if (waits) throw err;
+            }
+          };
+          (control.withRoom ? control.withRoom(by, start) : start()).catch((err: unknown) => (answered ? undefined : refuse(err)));
+        });
       },
     },
     {
@@ -203,7 +250,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
     },
     {
       name: 'merge_worktree',
-      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. With force (off unless set), it always ends up in the main folder: a conflict of any size, and a git main folder with uncommitted changes (dirty), go to that agent the same way, and it keeps those changes.',
+      description: 'Merge a worktree\'s branch into its project\'s main folder. Never while its agent works: with a turn queued or running there, a card or a question waiting, or a thread under it at work, the result is merged: false with reason busy, nothing is merged and no person is asked. That is not a failure: wait (beluga_chat_wait) and call again. A person is asked, once per project if they choose Always (an agent on this computer, at every level). The result says merged, or why not: busy, dirty, conflict or wrong_branch. With handleConflicts, a conflict goes to the worktree\'s agent: it resolves it in its chat, asking the other task\'s agent where it can, and the merge follows; the result then says resolving, and beluga_chat_wait says how it ends. With force (off unless set), it always ends up in the main folder: a conflict of any size, and a git main folder with uncommitted changes (dirty), go to that agent the same way, and it keeps those changes. When its task still waits on open blockers, the result names them (openBlockers, blockersNote); they never stop a merge you ask for. A task that lands on its own (Straight to main) waits for them by itself.',
       inputSchema: {
         worktree: z.string().max(300).describe('Its id, from list_work.'),
         handleConflicts: z.boolean().optional().describe('On a conflict, ask the worktree\'s agent to resolve it and finish the merge, instead of only reporting it.'),
@@ -217,7 +264,8 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         if (busyAt(reads, args.worktree)) return { ...at, settled: { merged: false, ...BUSY } };
         return { ...at, ...(args.handleConflicts ? { detail: `${at.detail} On a conflict, its agent resolves it and the merge follows.` } : {}) };
       },
-      run: async (args) => {
+      // A person's merge is never held (B2-156): its answer only notes the task's open blockers.
+      run: async (args) => noteBlockers(port, String(args.worktree), await (async () => {
         const force = args.force === true;
         // Again, now: a card can wait for minutes, and the agent may have gone on since the caller looked.
         if (!force && busyAt(reads, args.worktree)) return { merged: false, ...BUSY };
@@ -228,7 +276,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         });
         if (!result) throw new Error('Beluga could not merge it.');
         return result;
-      },
+      })()),
     },
     ...adapt(macDefs, runMac, [
       { name: 'screenshot', resolve: () => ({ ...nothing, detail: `It can show other apps on ${THIS_COMPUTER}.` }) },

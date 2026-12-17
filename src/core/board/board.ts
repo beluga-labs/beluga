@@ -37,6 +37,7 @@ import {
   MAX_PROJECT_CONTEXT,
   PRIORITIES,
   PRIORITY_INFO,
+  type LandState,
   type Priority,
   type Proof,
   SECTION_INFO,
@@ -218,6 +219,7 @@ const SavedIssue = z
   })
   .passthrough();
 
+const STOPPED_STARTING = 'Beluga stopped before its worktree was ready. Start it again.';
 const short = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
 const oneLine = (text: string, max: number): string => text.replace(/\s+/g, ' ').trim().slice(0, max);
 const cleanLabels = (labels: readonly string[]): string[] => [...new Set(labels.map((l) => oneLine(l, 32).toLowerCase()).filter(Boolean))].slice(0, MAX_LABELS);
@@ -667,6 +669,17 @@ export class Board {
   }
 
   /**
+   * How its own land went (B2-160; undefined: forget it). A change moves updatedAt, so outside
+   * watchers hear of it. A new reason to hold it is a line in its activity (B2-156).
+   */
+  setLand(ref: string, land: LandState | undefined): Issue {
+    const issue = this.need(ref);
+    if (JSON.stringify(issue.land) === JSON.stringify(land)) return issue;
+    const held = land?.state === 'held' && (issue.land?.state !== 'held' || issue.land.why !== land.why);
+    return this.change(issue, { land }, held ? [this.entry({ kind: 'beluga' }, 'note', `kept its work in its worktree, not landed yet: ${land.why}`)] : []);
+  }
+
+  /**
    * Every criterion ticked or explained now: no longer held; a pull request that waited moves it to
    * In Review, and work that already merged (see landed) moves it to Done.
    */
@@ -881,6 +894,24 @@ export class Board {
     const issue = this.need(ref);
     const settled = this.change(issue, { worktreeGone: undefined }, []);
     return next === 'keep' ? settled : this.update(settled.id, { status: next }, by);
+  }
+
+  /**
+   * An external start was accepted (B2-155): the task shows preparing until its agent starts. One at
+   * a time: a second start while one prepares is refused.
+   */
+  startPreparing(ref: string): Issue {
+    const issue = this.need(ref);
+    if (issue.starting?.state === 'preparing') throw new Error(`${issue.key} is being started already: its worktree is being made`);
+    return this.change(issue, { starting: { state: 'preparing', at: this.now() } }, [], false);
+  }
+
+  /** That start is over: its agent started, or it was refused (no why: nothing shows), or it failed (why, said on the task). */
+  startSettled(ref: string, why?: string): Issue {
+    const issue = this.need(ref);
+    if (why === undefined) return issue.starting ? this.change(issue, { starting: undefined }, [], false) : issue;
+    const text = oneLine(why, 500);
+    return this.change(issue, { starting: { state: 'failed', at: this.now(), why: text, reason: 'error' } }, [this.entry({ kind: 'beluga' }, 'worktree', `couldn’t start: ${text}`)]);
   }
 
   /** The worktree's branch was renamed (a Plastic task's, with the task): its tasks follow, so a plan merges it by its new name. */
@@ -1614,7 +1645,9 @@ export class Board {
       if (!r.success) dropped.push(item);
       if (!r.success) return [];
       // A draft cut short by a restart: the first line stays the title.
-      const { drafting: _, ...issue } = r.data as unknown as Issue;
+      const { drafting: _, ...loaded } = r.data as unknown as Issue;
+      // A start cut short by a restart (B2-155): it failed, said on the task, not preparing forever.
+      const issue = loaded.starting?.state === 'preparing' ? { ...loaded, starting: { state: 'failed' as const, at: loaded.starting.at, why: STOPPED_STARTING, reason: 'interrupted' as const } } : loaded;
       return [(issue.assignee ? { ...issue, assignee: personOf(issue.assignee as AnyAssignee) } : issue) as Issue];
     });
     // Tasks that don't read any more are kept beside it, not lost.
