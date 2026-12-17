@@ -78,6 +78,16 @@ A request to someone in your channel who's offline waits on your Mac (`waiting-a
 goes straight to them over your own link the next time both Macs are online: it's never stored on, or
 passed through, a third Mac.
 
+## Your own computers, through a friend
+
+Two computers of one account keep each other in step over a Noise link of their own, made with each
+computer's own address key (BLG-1482, BLG-1483). When they can't reach each other directly, a friend's
+Mac linked to both carries a tunnel between them: inside, the two computers run their own Noise
+handshake, so the friend sees only ciphertext (and that the two talk, and how much). A computer that
+was off also catches up a chat from the friend's copy: the friend hands back what it has, and a message
+handed back as yours counts only with your account's signature on it, so a friend can't put words in
+your mouth on your other computer.
+
 ## NAT traversal limits
 
 Hole-punching works on most home and mobile networks. It fails when **both** sides are behind

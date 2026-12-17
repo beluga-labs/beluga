@@ -6,14 +6,18 @@ import type { BootstrapNode } from 'hyperdht';
 import type { Identity } from '../crypto.js';
 import { AvatarBook } from './avatars.js';
 import { type Dm, DmBook, type DmChange } from './dms.js';
+import { DmFill, signDm, signEdit } from './dm-fill.js';
 import { DmReactions } from './dm-reactions.js';
+import { DmSync, dmKey } from './dm-sync.js';
+import { GROUPS_STORE } from './groups/account-groups.js';
+import { ProfileStamps, ProfileSync } from './profile-sync.js';
+import { ReadMarks } from './read-marks.js';
 import { type Reaction, type ReactionEvent, reactionChange, reactionsOf } from '../../shared/reactions.js';
 import { reactNote, splitReactions } from './groups/reactions.js';
 import { type BelugaInfo, FIND_FEATURES, type Feature, MESH_FEATURES } from './features.js';
 import { type FriendAsk, FriendAsks } from './friend-asks.js';
 import { WaitingAsks } from './waiting-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
-import { readJson, writeJson } from './files.js';
 import { FriendBook, type FriendRecord } from './friends.js';
 import { MoveBeacon } from './move-beacon.js';
 import { olderChatIds } from './older-chats.js';
@@ -57,7 +61,13 @@ export interface LiveProgress {
  * offline, and tells people your status.
  *
  * Files under `dir` (normally ~/.beluga): friends.json, invitations.json, outbox.json, dms/,
- * groups/, avatars/, presence.json, reads.json. Keys never leave this process; what screens see is views.ts.
+ * groups/, avatars/, presence.json, profile.json, reads.json, read-marks.json. Keys never leave this
+ * process; what screens see is views.ts.
+ *
+ * Every computer of your account is a full peer (BLG-1482, BLG-1483): your friends, your direct
+ * messages, what you've read, your groups and who you are to friends (name, status, picture) are
+ * the same on each, kept in step between them with no server (account-sync.ts), and a computer
+ * that was away catches up from a friend too (dm-fill.ts).
  */
 
 export interface MeshOptions {
@@ -128,6 +138,10 @@ interface MeshEvents {
   devices: [];
   /** Another computer of yours forgot this one: it stays off the network until it's paired again (BLG-1482). */
   revoked: [];
+  /** You read a conversation on another computer of yours (BLG-1483): its notices are read here too. */
+  read: [string];
+  /** Your name changed on another computer of yours (BLG-1483): this one goes by it too. */
+  renamed: [string];
   /** A link to another computer of yours came up (`up`) or went. */
   sibling: [{ readonly address: string; readonly up: boolean }];
   /**
@@ -182,7 +196,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private readonly mismatched = new Map<string, 'them' | 'you'>();
   /** What else this Mac does now (the gateway adds its tasks while it listens). */
   private readonly offered = new Set<Feature>();
-  private reads: Record<string, number>;
+  /** What you've read, per conversation, the same on all your computers (BLG-1483). */
+  private readonly reads: ReadMarks;
+  /** When your name, status and picture were set (BLG-1483): your computers keep the latest. */
+  private readonly stamps: ProfileStamps;
+  /** Catching up a thread from a friend's copy (BLG-1483). */
+  private readonly fill: DmFill;
   /** The newest message of each friend's that this Mac said Seen for (BLG-798): said once per message. */
   private readonly seenSaid = new Map<string, string>();
   private allowed = new Map<string, Profile>();
@@ -244,7 +263,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
         for (const link of this.siblingLinks()) link.send({ t: 'acct', p: frame });
       },
     });
-    this.myName = opts.name;
+    this.stamps = new ProfileStamps(opts.dir);
+    // Your name is your account's (BLG-1483): the one your computers agreed on, unless you renamed here while it was off.
+    this.myName = this.stamps.startName(opts.name).name;
     this.timing = { ...DEFAULT_TIMING, ...opts.timing };
     this.inbound = new InboundBudget({
       ...opts.inbound,
@@ -265,8 +286,17 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.dmReacts = new DmReactions(opts.dir);
     this.avatars = new AvatarBook(path.join(opts.dir, 'avatars'));
     this.presence = loadPresence(this.file('presence.json'));
-    const reads = readJson(this.file('reads.json'));
-    this.reads = reads && typeof reads === 'object' ? Object.fromEntries(Object.entries(reads).filter(([, v]) => typeof v === 'number' && Number.isInteger(v) && v >= 0)) : {};
+    // When it was set, as kept (a status from before BLG-1483 counts from now, as it always did).
+    this.presenceAt = this.stamps.presenceAt ?? this.presenceAt;
+    this.stamps.setPresenceAt(this.presenceAt);
+    this.reads = new ReadMarks(opts.dir);
+    this.reads.host = {
+      onRead: (conversation) => {
+        this.emit('read', conversation);
+        this.emit('change');
+      },
+      changed: (conversations) => this.account.changed(this.reads.name, conversations),
+    };
     this.groups = new GroupHub({
       keys,
       dir: path.join(opts.dir, 'groups'),
@@ -274,9 +304,22 @@ export class Mesh extends EventEmitter<MeshEvents> {
       linkOf: (peerId) => this.links.get(peerId),
       linked: () => this.links.linked(),
       onChange: () => this.contactsChanged(),
-      trusted: (peerId) => this.friends.has(peerId),
+      // Your other computers put you in groups too (BLG-1483).
+      trusted: (peerId) => this.friends.has(peerId) || peerId === this.peerId,
       onMessages: (groupId, entries) => this.groupEntries(groupId, entries),
+      onIndex: (groupId) => this.account.changed(GROUPS_STORE, [groupId]),
     });
+    this.fill = new DmFill({
+      me: keys.identity.peerId,
+      myKey: keys.identity.publicKey,
+      dms: this.dms,
+      took: (peerId, dms) => {
+        for (const dm of dms.slice(-50)) this.emit('message', this.dmViewOf(peerId, dm));
+        this.dmChanged(peerId, dms.map((d) => d.id));
+        this.emit('change');
+      },
+    });
+    this.keepInStep();
     this.asks = new FriendAsks({
       send: (peerId, frame) => {
         const link = this.links.get(peerId);
@@ -552,14 +595,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
         const messages = this.dms.history(peerId);
         const last = messages.at(-1);
         if (!last) return [];
-        const theirs = messages.filter((m) => m.from !== this.peerId).length;
         const name = this.nameOf(peerId);
         return [{
           peerId,
           ...(name !== 'someone' ? { name } : {}),
           messages: messages.length,
           last: { text: last.text.slice(0, 140), ts: last.ts, mine: last.from === this.peerId },
-          unread: Math.max(0, theirs - (this.reads[dmConversation(peerId)] ?? 0)),
+          unread: this.reads.unread(dmConversation(peerId), messages.map((m) => ({ id: m.id, ts: m.ts, mine: m.from === this.peerId }))),
         }];
       })
       .sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0));
@@ -586,7 +628,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!this.friends.has(peerId)) throw new Error('You can only message friends');
     checkMessage(text, extras, MAX_TEXT);
     const dm = this.dms.compose(this.peerId, peerId, text, extras);
-    this.sendAll(peerId, dmFrame(dm));
+    this.sendAll(peerId, this.dmFrame(dm));
+    this.dmChanged(peerId, [dm.id]);
     const view = this.dmViewOf(peerId, dm);
     this.emit('message', view);
     this.emit('change');
@@ -596,11 +639,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Delete a message (`dm:` only): here, or (`everyone`, your own) on their Mac too. */
   deleteMessage(conversation: string, id: string, everyone = false): void {
     const peerId = this.dmPeer(conversation);
-    const mine = this.dms.find(peerId, id)?.from === this.peerId;
-    const before = this.dmMessages(peerId);
     const change = this.dms.delete(peerId, id, everyone);
-    if (change) this.sendAll(peerId, changeFrame(change));
-    if (!mine) this.unread(conversation, before, id);
+    if (change) this.sendAll(peerId, this.changeFrame(change));
+    this.dmChanged(peerId, [id]);
     this.emit('unsent', conversation, id);
     this.emit('change');
   }
@@ -611,7 +652,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const was = this.dms.find(peerId, id);
     checkMessage(text, was?.x, MAX_TEXT);
     const { dm, change } = this.dms.edit(peerId, id, text);
-    this.sendAll(peerId, changeFrame(change));
+    this.sendAll(peerId, this.changeFrame(change));
+    this.dmChanged(peerId, [id]);
     const view = this.dmViewOf(peerId, dm);
     this.emit('message', view);
     this.emit('change');
@@ -632,6 +674,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const change = reactionChange(target.reactions, { id, emoji, me: this.peerId, ...(on !== undefined ? { on } : {}), at: this.dmReacts.nextAt(peerId, id, emoji, this.peerId) });
     const chips = this.dmReacts.mine(peerId, change);
     this.sendAll(peerId, { t: 'dm_react', id, e: change.emoji, on: change.on, at: change.at });
+    this.dmChanged(peerId, [id]);
     this.emit('reacted', conversation, id, chips);
     return chips;
   }
@@ -648,10 +691,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   clearConversation(conversation: string): void {
     const peerId = this.dmPeer(conversation);
     this.dms.clear(peerId);
-    if (this.reads[conversation]) {
-      this.reads = { ...this.reads, [conversation]: 0 };
-      writeJson(this.file('reads.json'), this.reads);
-    }
+    this.reads.cleared(conversation);
+    // Cleared on all your computers (they compare, and drop what was written by then).
+    this.account.changed('dms');
     this.emit('cleared', conversation);
     this.emit('change');
   }
@@ -763,12 +805,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Delete a group you left (or were removed from) from this Mac; the others keep theirs. */
   deleteGroup(groupId: string): void {
     this.groups.forget(groupId);
-    const conversation = groupConversation(groupId);
-    if (conversation in this.reads) {
-      const { [conversation]: _gone, ...rest } = this.reads;
-      this.reads = rest;
-      writeJson(this.file('reads.json'), this.reads);
-    }
+    this.reads.drop(groupConversation(groupId));
     this.contactsChanged();
   }
 
@@ -903,6 +940,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   setPresence(next: Presence): Presence {
     this.presence = savePresence(this.file('presence.json'), next);
     this.presenceChanged();
+    this.account.changed('profile', ['presence']);
     this.broadcastPresence();
     this.scheduleUntil();
     this.emit('change');
@@ -916,11 +954,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Mark a conversation read (`dm:<peerId>` or `group:<id>`). */
   markRead(conversation: string): void {
     const messages = conversation.startsWith('dm:') ? this.dmMessages(conversation.slice(3)) : conversation.startsWith('group:') ? this.groupMessages(conversation.slice(6)) : [];
-    const count = messages.filter((m) => !m.mine).length;
-    if (this.reads[conversation] === count) return;
-    this.reads = { ...this.reads, [conversation]: count };
-    writeJson(this.file('reads.json'), this.reads);
-    this.emit('change');
+    const before = this.reads.unread(conversation, messages);
+    this.reads.read(conversation, messages);
+    if (before !== this.reads.unread(conversation, messages)) this.emit('change');
   }
 
   /**
@@ -1014,12 +1050,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
    */
   private foldPeer(from: string, to: string, name: string): void {
     this.dms.movePeer(from, to);
-    const was = this.reads[dmConversation(from)];
-    if (was !== undefined) {
-      const { [dmConversation(from)]: _old, ...rest } = this.reads;
-      this.reads = { ...rest, [dmConversation(to)]: was + (this.reads[dmConversation(to)] ?? 0) };
-      writeJson(this.file('reads.json'), this.reads);
-    }
+    this.reads.move(dmConversation(from), dmConversation(to));
     this.emit('moved', { from, to, name });
   }
 
@@ -1048,7 +1079,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       updateOf: (peerId) => this.mismatched.get(peerId),
       nameOf: (peerId) => this.nameOf(peerId),
       avatarOf: (peerId) => this.avatarOf(peerId),
-      readCount: (conversation) => this.reads[conversation] ?? 0,
+      unread: (conversation, messages) => this.reads.unread(conversation, messages),
     };
   }
 
@@ -1076,6 +1107,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Set your profile picture (undefined takes it away): everyone linked hears at once, and fetches it once. → its checksum. */
   setAvatar(bytes: Uint8Array | undefined): string | undefined {
     const sha = this.avatars.setMine(bytes);
+    this.stamps.setAvatarAt(Math.max(Date.now(), this.stamps.avatarAt + 1));
+    this.account.changed('profile', ['avatar']);
     if (!this.closed) for (const link of this.links.linked()) this.sendHello(link);
     this.emit('change');
     return sha;
@@ -1098,16 +1131,6 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const peerId = conversation.startsWith('dm:') ? conversation.slice(3) : '';
     if (!this.friends.has(peerId)) throw new Error('No such conversation');
     return peerId;
-  }
-
-  /** A message from them went: it no longer counts as read (`before`: the conversation as it was). */
-  private unread(conversation: string, before: readonly MessageView[], id: string): void {
-    const theirs = before.filter((m) => !m.mine);
-    const at = theirs.findIndex((m) => m.id === id);
-    const read = this.reads[conversation] ?? 0;
-    if (at < 0 || at >= read) return;
-    this.reads = { ...this.reads, [conversation]: read - 1 };
-    writeJson(this.file('reads.json'), this.reads);
   }
 
   private dmMessages(peerId: string): MessageView[] {
@@ -1214,6 +1237,89 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return links.length;
   }
 
+  /**
+   * A direct message of yours as it goes over the link, with your account's signature on what it
+   * says (BLG-1483): your friend's Beluga keeps it, and hands the message back to a computer of yours
+   * that missed it.
+   */
+  private dmFrame(dm: { id: string; from: string; to: string; text: string; ts: number; x?: ChatExtras }): LinkMessage {
+    const sig = signDm(this.keys.identity, dm);
+    return { t: 'dm', id: dm.id, text: dm.text.trim() ? dm.text : wireNote(dm.x) || dm.text, ts: dm.ts, ...(dm.x ? { x: dm.x } : {}), sig };
+  }
+
+  private changeFrame(c: DmChange): LinkMessage {
+    return { t: 'dm_change', id: c.id, at: c.at, ...(c.text !== undefined ? { text: c.text, sig: signEdit(this.keys.identity, c.id, c.at, c.text) } : {}) };
+  }
+
+  /** Messages of a direct thread changed here: on to your other computers linked now (BLG-1483). */
+  private dmChanged(peerId: string, ids: readonly string[]): void {
+    if (ids.length) this.account.changed('dms', ids.map((id) => dmKey(peerId, id)));
+  }
+
+  /**
+   * What your computers keep in step (BLG-1483), besides friends: direct messages, what you've
+   * read, which groups you're in, and who you are to friends.
+   */
+  private keepInStep(): void {
+    this.account.add(
+      new DmSync(this.dms, this.dmReacts, {
+        me: this.peerId,
+        friends: () => this.friends.all().map((f) => f.peerId),
+        isFriend: (peerId) => this.friends.has(peerId),
+        message: (peerId, dm) => this.emit('message', this.dmViewOf(peerId, dm)),
+        unsent: (peerId, id) => this.emit('unsent', dmConversation(peerId), id),
+        reacted: (peerId, id) => this.emit('reacted', dmConversation(peerId), id, this.dmReacts.of(peerId, id)),
+        changed: (keys) => {
+          this.account.changed('dms', keys);
+          this.emit('change');
+        },
+      }),
+    );
+    this.account.add(this.reads);
+    this.account.add({ name: GROUPS_STORE, versions: () => this.groups.indexVersions(), items: (ids) => this.groups.indexItems(ids), take: (items) => this.groups.takeIndex(items) });
+    this.account.add(
+      new ProfileSync({
+        name: () => ({ name: this.myName, at: this.stamps.nameAt }),
+        setName: (name, at) => {
+          this.myName = name;
+          this.stamps.setName(name, at);
+          this.profileTaken('name');
+          this.emit('renamed', name);
+        },
+        presence: () => ({ presence: this.presence, at: this.presenceAt }),
+        setPresence: (presence, at) => {
+          this.presence = savePresence(this.file('presence.json'), presence);
+          this.presenceAt = at;
+          this.stamps.setPresenceAt(at);
+          this.scheduleUntil();
+          this.profileTaken('presence');
+        },
+        avatar: () => ({ ...(this.avatars.mine ? { sha: this.avatars.mine } : {}), at: this.stamps.avatarAt }),
+        avatarBytes: (sha) => this.avatars.read(sha)?.bytes,
+        setAvatar: (bytes, at) => {
+          try {
+            this.avatars.setMine(bytes);
+          } catch {
+            return false;
+          }
+          this.stamps.setAvatarAt(at);
+          this.profileTaken('avatar');
+          return true;
+        },
+      }),
+    );
+  }
+
+  /** Another computer of yours set your name, status or picture: friends linked here hear it, and your other computers. */
+  private profileTaken(part: 'name' | 'presence' | 'avatar'): void {
+    this.account.changed('profile', [part]);
+    if (!this.closed) {
+      if (part === 'presence') this.broadcastPresence();
+      else for (const link of this.links.linked()) if (link.peerId !== this.peerId) this.sendHello(link);
+    }
+    this.emit('change');
+  }
+
   /** Friends as another computer of yours has them (BLG-1482): one removed there is removed here, with its chat. */
   private takeFriends(items: readonly unknown[]): void {
     const taken = this.friends.take(items);
@@ -1278,6 +1384,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const name = NameSchema.parse(raw);
     if (name === this.myName) return;
     this.myName = name;
+    this.stamps.setName(name, Math.max(Date.now(), this.stamps.nameAt + 1), name);
+    this.account.changed('profile', ['name']);
     if (!this.closed) for (const link of this.links.linked()) this.sendHello(link);
     this.emit('change');
   }
@@ -1295,8 +1403,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.avatarAsked.delete(link.peerId);
     this.sendHello(link);
     this.groups.linkUp(link);
-    for (const dm of this.dms.waiting(link.peerId)) link.send(dmFrame(dm));
-    for (const change of this.dms.pendingChanges(link.peerId)) link.send(changeFrame(change));
+    for (const dm of this.dms.waiting(link.peerId)) link.send(this.dmFrame(dm));
+    for (const change of this.dms.pendingChanges(link.peerId)) link.send(this.changeFrame(change));
     for (const r of this.dmReacts.waiting(link.peerId)) link.send({ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at });
     for (const t of this.told) if (t.waiting.has(link.peerId)) link.send({ t: 'moved', n: t.notice });
     // What waits for a person goes when they come online (BLG-1482: their first computer, not each one; a frame for
@@ -1415,6 +1523,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
           this.avatarAsked.set(from, { sha: msg.avatar, at: Date.now() });
           link.send({ t: 'av_get', sha: msg.avatar });
         }
+        // The thread you share, compared once on this link: either side gets what it missed (BLG-1483).
+        if (this.friends.has(from) && msg.can?.includes('dm.fill')) this.fill.start(link);
         this.emit('change');
         return;
       case 'av_get': {
@@ -1434,35 +1544,41 @@ export class Mesh extends EventEmitter<MeshEvents> {
         const x = parseExtras(msg.x);
         if (!msg.text.trim() && !x?.files?.length && !x?.ask) return;
         const text = x && msg.text === wireNote(x) ? '' : msg.text;
-        const dm = { id: msg.id, from, to: this.peerId, text, ts: msg.ts, ...(x ? { x } : {}) };
+        const dm = { id: msg.id, from, to: this.peerId, text, ts: msg.ts, ...(x ? { x } : {}), ...(msg.sig ? { sig: msg.sig } : {}) };
         if (this.dms.receive(dm)) {
+          this.dmChanged(from, [dm.id]);
           this.emit('message', this.dmViewOf(from, dm));
           this.emit('change');
         }
         link.send({ t: 'dm_ack', id: msg.id });
         return;
       }
+      case 'dm_sum':
+      case 'dm_have':
+      case 'dm_fill':
+        if (this.friends.has(from)) this.fill.handle(link, msg);
+        return;
       case 'dm_change': {
         if (!this.friends.has(from)) return;
         const conversation = dmConversation(from);
-        const before = msg.text === undefined ? this.dmMessages(from) : [];
-        const now = this.dms.changed(from, { id: msg.id, at: msg.at, ...(msg.text !== undefined ? { text: msg.text } : {}) });
+        const now = this.dms.changed(from, { id: msg.id, at: msg.at, ...(msg.text !== undefined ? { text: msg.text } : {}), ...(msg.sig ? { sig: msg.sig } : {}) });
         if (now) this.emit('message', this.dmViewOf(from, now));
-        else if (now === undefined) {
-          this.unread(conversation, before, msg.id);
-          this.emit('unsent', conversation, msg.id);
+        else if (now === undefined) this.emit('unsent', conversation, msg.id);
+        if (now !== null) {
+          this.dmChanged(from, [msg.id]);
+          this.emit('change');
         }
-        if (now !== null) this.emit('change');
         link.send({ t: 'dm_change_ack', id: msg.id, at: msg.at });
         return;
       }
       case 'dm_change_ack':
-        this.dms.changeDelivered(from, msg.id, msg.at);
+        if (this.dms.changeDelivered(from, msg.id, msg.at)) this.dmChanged(from, [msg.id]);
         return;
       case 'dm_react': {
         if (!this.friends.has(from)) return;
         // Kept even before its message is here (it may come later, from the mailbox); the frame's emoji was checked (wire.ts).
         const changed = this.dmReacts.theirs(from, { id: msg.id, emoji: msg.e, by: from, on: msg.on, at: msg.at });
+        if (changed) this.dmChanged(from, [msg.id]);
         if (changed && this.dms.find(from, msg.id)) this.emit('reacted', dmConversation(from), msg.id, this.dmReacts.of(from, msg.id));
         link.send({ t: 'dm_react_ack', id: msg.id, e: msg.e, at: msg.at });
         return;
@@ -1512,12 +1628,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
         if (!this.friends.has(from)) return;
         const seen = this.dms.seenBy(from, msg.id);
         for (const dm of seen) this.emit('message', this.dmViewOf(from, dm));
-        if (seen.length) this.emit('change');
+        if (seen.length) {
+          this.dmChanged(from, seen.map((d) => d.id));
+          this.emit('change');
+        }
         return;
       }
       case 'dm_ack': {
         const dm = this.dms.delivered(from, msg.id);
         if (dm) {
+          this.dmChanged(from, [dm.id]);
           this.emit('message', this.dmViewOf(from, dm));
           this.emit('change');
         }
@@ -1535,6 +1655,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** This Mac's status changed: later than anything said before (two changes in one millisecond too). */
   private presenceChanged(): void {
     this.presenceAt = Math.max(Date.now(), this.presenceAt + 1);
+    this.stamps.setPresenceAt(this.presenceAt);
   }
 
   /**
@@ -1560,6 +1681,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       if (this.presence.until !== until) return;
       this.presence = savePresence(this.file('presence.json'), ONLINE);
       this.presenceChanged();
+      this.account.changed('profile', ['presence']);
       this.broadcastPresence();
       this.emit('change');
     }, Math.max(0, until - Date.now()));
@@ -1576,7 +1698,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.groups.tick();
     this.duties.tick();
     this.account.tick();
-    for (const dm of this.dms.expire()) this.emit('message', this.dmViewOf(dm.to, dm));
+    for (const dm of this.dms.expire()) {
+      this.dmChanged(dm.to, [dm.id]);
+      this.emit('message', this.dmViewOf(dm.to, dm));
+    }
     this.noteSlowLinks(now);
     this.resendWaiting(now);
     this.links.refresh();
@@ -1592,8 +1717,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // Waiting one sync (30 s) first: its receipt is normally back within a second.
     const after = this.timing.syncMs;
     for (const link of this.links.linked()) {
-      for (const dm of this.dms.waiting(link.peerId)) if (now - dm.ts >= after) link.send(dmFrame(dm));
-      for (const change of this.dms.pendingChanges(link.peerId)) if (now - change.at >= after) link.send(changeFrame(change));
+      for (const dm of this.dms.waiting(link.peerId)) if (now - dm.ts >= after) link.send(this.dmFrame(dm));
+      for (const change of this.dms.pendingChanges(link.peerId)) if (now - change.at >= after) link.send(this.changeFrame(change));
       for (const re of this.dmReacts.waiting(link.peerId)) if (now - re.at >= after) link.send({ t: 'dm_react', id: re.id, e: re.e, on: re.on, at: re.at });
     }
   }
@@ -1615,10 +1740,6 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 }
 
-/** A direct message as it goes over the link. */
-const dmFrame = (dm: { id: string; text: string; ts: number; x?: ChatExtras }): LinkMessage => ({ t: 'dm', id: dm.id, text: dm.text.trim() ? dm.text : wireNote(dm.x) || dm.text, ts: dm.ts, ...(dm.x ? { x: dm.x } : {}) });
-
-const changeFrame = (c: DmChange): LinkMessage => ({ t: 'dm_change', id: c.id, at: c.at, ...(c.text !== undefined ? { text: c.text } : {}) });
 
 /** A page of a conversation: the `limit` messages before `before` (default: the latest). */
 function page(messages: readonly MessageView[], opts: { before?: number; limit?: number }): MessageView[] {

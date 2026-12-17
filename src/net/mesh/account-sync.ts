@@ -198,9 +198,12 @@ export class AccountSync {
     const wanted = new Set(buckets);
     const v: Record<string, string> = {};
     let n = 0;
+    let bytes = 0;
     for (const [key, version] of this.digests(name).versions) {
       if (!wanted.has(bucketOf(key))) continue;
-      if (++n > MAX_KEYS) break;
+      // Within a frame's limit (a store with many keys, BLG-1483): what's left out is sent as missing, and merged once.
+      bytes += key.length + version.length + 6;
+      if (++n > MAX_KEYS || bytes > FRAME_BYTES * 3) break;
       v[key] = version;
     }
     this.opts.send(peer, { k: 'keys', s: name, b: [...wanted], v, ask });

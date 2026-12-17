@@ -77,6 +77,7 @@ the one dialed by the lower address); a reconnection after a restart replaces th
 at once. A relayed link is retried directly now and then and replaced once that works. Each link has a heartbeat (dropped after 3 missed),
 2 MB frames and token-bucket limits on messages and bytes. Messages are versioned JSON (`hello` carries
 `proto: 1`; unknown kinds are ignored): `hello`, `presence`, `dm`/`dm_ack`/`dm_seen`,
+`dm_sum`/`dm_have`/`dm_fill` (a friend fills your gaps, below), `acct` (only between your own computers),
 `av_get`/`av_data` (profile pictures), `g_heads`/`g_sync`/`g_entries`, `tun_open`/`tun_in`/`tun_data`/`tun_close`, `gw` (the gateway), `share`
 (sharing with friends), `team` (team boards: friends on the same GitHub repository, see docs/tasks-and-plans.md phase 3).
 
@@ -160,11 +161,15 @@ chain and number as associated data. Headers are signed, bodies encrypted. Whene
 group changes, each member starts a new chain at their next message, sealed only for the people
 in it now: someone removed can't read what's sent after, and someone added can't read what came
 before. Keys never leave the daemon; the shared state and the API only carry views.
+Each computer of yours sends on chains it made itself (`~/.beluga/groups/chains.json`, BLG-1483):
+a chain counts its message numbers on from its own last one, so two computers on one chain would
+use a number, and its key, twice. A chain another computer of yours made is read, never sent on.
 
 ## Offline
 
 Direct messages to an offline friend wait in your outbox (`~/.beluga/outbox.json`, 7 days) and
-are sent when a link comes up; the receiver acknowledges and de-duplicates. Group entries are
+are sent when a link comes up; the receiver acknowledges and de-duplicates. With several computers,
+the message waits in the outbox of each, and whichever meets your friend first hands it over. Group entries are
 held by every member, so you catch up from whoever is online.
 
 ### The mailbox (BLG-272)
@@ -197,7 +202,8 @@ Cloudflare Worker (`packages/mailbox`, rules in `src/net/mailbox/handler.ts`, cl
 
 ## Presence
 
-`{ state: online | away | dnd | offline, note?, until? }`, sent on link up and on change.
+`{ state: online | away | dnd | offline, note?, until? }`, sent on link up and on change. It's your
+account's, the same on all your computers (BLG-1483).
 Choosing `offline` means appear offline: links stay up and messages arrive, but others see a
 plain `offline`. A status with `until` reverts to online by itself. Idle detection is the
 screen's job (`network.presence.set`): the Mac app sets Away after 10 minutes without input (the
@@ -227,6 +233,48 @@ sends `hello` again). A friend's record follows the name in their `hello` (`Frie
 a name that reads the same as another friend's (case, spaces and punctuation aside): that one is
 ignored, so nobody takes on a friend's name. Agents find a friend by name or by its handle
 ("safalevent" finds "Safa Levent").
+
+## Your computers keep the same network (BLG-1483)
+
+Every computer of your account is a full peer (BLG-1482): each one holds everything, and none is
+the main one. They keep each other in step with no server: two that meet compare a digest of each
+store, find what either is missing and fill it in (`account-sync.ts`, `acct` frames). It works the
+same whether they meet directly or through a friend's Mac, and whether a friend was online
+meanwhile or not. A change made on one goes to the others linked at that moment.
+
+- **Direct messages** (`dms`, `dm-sync.ts`). One key per message, so a thread of thousands costs
+  little to compare. Both directions, your own sent from another computer too, with their status
+  (delivered and seen only go up), edits (the later one wins), deletes (they stay deleted, on every
+  computer) and reactions (the newest per emoji and person wins). A message of yours not delivered
+  yet waits in each computer's outbox, and an edit or delete their Mac hasn't confirmed waits on
+  each, until one of them hears it arrived. Clearing a chat clears what was written by then on all
+  of them. New lines in the DM log (`sn`, `cack`, `clr`, a message's `sig`) are ones an older Beluga skips.
+- **What you've read** (`reads`, `read-marks.ts`, `~/.beluga/read-marks.json`). A mark per
+  conversation: the newest message read. It only moves forward, so reading on one computer reads on
+  all, and a notice about that chat is read everywhere too. The unread count is worked out from the
+  mark on each computer; `reads.json` still keeps the count. Seen still goes to your friend once,
+  from the screen that showed it.
+- **Your groups** (`groups`, `groups/account-groups.ts`). Which groups you're in, and which you
+  deleted. A computer that learns of a group asks the other computer, or anyone in it, for the log,
+  as any member would (`g_sync`). One you deleted goes from the others too, once their log has heard
+  you left (the removal travels with it).
+- **Who you are** (`profile`, `profile-sync.ts`, `~/.beluga/profile.json`). Your name, status and
+  picture are the account's: set on one computer, every computer shows the same, and so does every
+  friend. The latest one set wins. Renaming in a computer's settings while its network was off counts
+  as a change made then.
+
+**A friend fills your gaps** (`dm-fill.ts`). When a computer of yours links to a friend's, the two
+compare the thread they share over the last 30 days (at most 2,000 messages): a digest first
+(`dm_sum`), the ids when it differs (`dm_have`), then each sends what the other lacks (`dm_fill`).
+So a computer that was off while you talked catches up from the friend, with none of your other
+computers on. Your friend's own messages need nothing more (they come over their link). A message
+handed back as yours counts only with your account's signature on it: every `dm` (and every edit)
+you send carries one (`sig`), and your friend's Beluga keeps it with the message. An older Beluga
+sends no signature and doesn't take part (`dm.fill` in `can`).
+
+**Through a friend.** Two computers of yours that can't link directly link through a friend's Mac
+linked to both (relaying, above): the tunnel names which computer (`a`), and the friend only passes
+ciphertext along.
 
 ## The leaderboard (BLG-904)
 
