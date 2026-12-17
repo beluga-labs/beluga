@@ -58,14 +58,15 @@ export function reviewMerge(p: MergePreview): MergeReview {
   if (!onTarget) {
     // A detached HEAD reads "HEAD" from git: say what it means instead.
     const where = p.folderOn === 'HEAD' ? 'isn’t on a branch (a detached HEAD)' : `is on ${p.folderOn}`;
-    // Clean: one click switches it back. Changes there: the dirty check below asks for those first.
+    // Clean: one click switches it back. Changes there: switching waits until they're committed or stashed.
     const clean = !p.folderChanges.length;
     checks.push({ id: 'branch', tone: 'block', text: `Your main folder ${where}, not ${p.into}. ${clean ? `Switch it to ${p.into} to merge.` : `Switch it back to ${p.into} first.`}`, ...(clean ? { fix: 'switch' as const } : {}) });
   }
   if (p.folderChanges.length) {
     // None in a file the merge changes: the merge sets them aside and puts them back.
     if (onTarget && p.folderOverlap && !p.folderOverlap.length) checks.push({ id: 'dirty', tone: 'info', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). The merge doesn’t touch those files, so they stay as they are.') });
-    else if (p.folderOverlap?.length) checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderOverlap, 'Your main folder has uncommitted changes in files this merge changes too (', '). Move them to a worktree first.'), fix: 'move' });
+    // Some in files the merge changes too: git merges them line by line, and when they clash nothing is merged (B2-70).
+    else if (onTarget && p.folderOverlap?.length) checks.push({ id: 'dirty', tone: 'info', ...naming('folder', p.folderOverlap, 'Your main folder has uncommitted changes in files this merge changes too (', '). They stay as they are. If they clash with this work, nothing is merged: move them to a worktree then.'), fix: 'move' });
     else checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). Move them to a worktree first.'), fix: 'move' });
   }
   // Git refuses to overwrite files it doesn't track: the merge would stop with nothing done.

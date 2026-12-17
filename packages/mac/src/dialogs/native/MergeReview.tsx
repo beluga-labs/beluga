@@ -151,9 +151,9 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
   const go = (): void => {
     if (!review?.canMerge) return;
     close();
-    // The branch button says Working… until it's done. One that doesn't go says why, with Fix with
-    // Your Agent (attemptStep): the Mac draws no toasts, so a failed merge used to look like nothing.
-    void attemptStep(client, ws.id, { id: 'merge', label: push ? 'Merge and Push' : 'Merge' }, async () => {
+    // The branch button says Working… until it's done. One that doesn't go (it clashes with your changes, conflicts) says why,
+    // with Fix with Your Agent (attemptStep): the Mac draws no toasts, so a failed merge used to look like nothing.
+    void attemptStep(client, ws.id, { id: push ? 'merge_push' : 'merge', label: push ? 'Merge and Push' : 'Merge' }, async () => {
       if (keepVars && ownVars.length) await api.env.carryWorktree(ws.id).catch(() => 0);
       return api.workspaces.merge(ws.id, push ? { push: true } : undefined);
     });

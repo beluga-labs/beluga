@@ -60,8 +60,10 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       needBench().fixChecks(id);
       return claude('fixing the checks');
     case 'merge_claude':
-      ws.askClaudeToMerge(id, s.store.getState().conflicts[id] ?? []);
-      return claude('finishing the merge');
+    {
+      const why = await ws.askClaudeToMerge(id, s.store.getState().conflicts[id] ?? []);
+      return why ? { ok: false, message: `Your agent wasn’t asked: ${why}` } : claude('finishing the merge');
+    }
     case 'review_claude':
       ws.askClaudeToReview(id);
       return claude('reviewing the branch');
@@ -108,7 +110,7 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
     case 'archive': {
       refuseKeeping(children);
       const done = await ws.archive(id);
-      return done ? { ok: true, message: `${name}${withThreads ? ' and its threads are' : ' is'} archived: ${withThreads ? 'their branches and conversations are' : 'its branch and conversation are'} kept` } : { ok: false, message: `Couldn’t archive ${name}: see ${YOUR_COMPUTER}` };
+      return done ? { ok: true, message: `${name}${withThreads ? ' and its threads are' : ' is'} archived: ${withThreads ? 'their work and conversations are' : 'its work and conversation are'} kept` } : { ok: false, message: `Couldn’t archive ${name}: see ${YOUR_COMPUTER}` };
     }
     case 'delete':
       // A phone from before this rule never said that the threads go: it must not delete them.

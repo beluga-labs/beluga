@@ -33,11 +33,12 @@ import { lossWords } from '../shared/threads.js';
 import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, scanEnvFiles } from '../workspaces/env.js';
 import type { DeleteLoss, DeletePlan, Project, PullHead, RenameResult, Workspace } from '../workspaces/types.js';
-import { type MergeResult, git, onRemote } from '../workspaces/git.js';
+import { type MergeResult, git, onRemote, tryGit } from '../workspaces/git.js';
 import type { KeptMergeResult } from '../workspaces/merge-keep.js';
 import { HAND_MERGE_GRACE_MS, handMergeDue } from './hand-merge.js';
 import { failedStepPrompt } from '../shared/step-failure.js';
 import { type PushMainOutcome, pushWords } from '../workspaces/push-main.js';
+import { issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
@@ -237,7 +238,7 @@ const lossText = ({ name, loss }: UntoldLoss): string => `${name} (${loss ? loss
 
 /** What the archive did, in words. */
 export function archivedText(m: ArchiveManifest | undefined): string {
-  if (!m) return 'Archived. The branch and conversation are kept; restore it any time.';
+  if (!m) return 'Archived. The conversation is kept; restore it any time.';
   const freed = m.freedBytes ? ` Freed ${formatBytes(m.freedBytes)} of dependencies, builds and caches (made again when you restore it).` : '';
   const size = m.leftoverBytes ? `${formatBytes(m.leftoverBytes)} of its folder is` : 'Some of its folder is';
   const left = m.leftover ? ` ${size} still on disk at ${m.dir}: a program is still using it. Beluga deletes it once that program closes.` : '';
@@ -286,6 +287,7 @@ export class WorkspaceController {
   private readonly removing = new Map<string, Promise<boolean>>();
   /** Archives running now, by workspace id: it shows as archived already, so Restore can come before it's done. */
   private readonly archiving = new Map<string, Promise<boolean>>();
+  private archivesResumed = false;
   /** As the manager starts (setOwnsHandmade). */
   private threadsOn = false;
   /** Deletes running now, by workspace id, their threads' too. */
@@ -464,6 +466,11 @@ export class WorkspaceController {
   async refresh(): Promise<void> {
     try {
       const projects = await this.deps.manager.refresh();
+      // Archives a quit cut short (B2-62) are finished once, at the first listing: each shows as archived from the start.
+      if (!this.archivesResumed) {
+        this.archivesResumed = true;
+        for (const id of this.deps.manager.archivesLeft) void this.archive(id, false, { quiet: true }).catch(() => undefined);
+      }
       const members = this.deps.store.getState().members;
       for (const p of projects) {
         for (const w of p.workspaces) {
@@ -1762,6 +1769,8 @@ export class WorkspaceController {
     this.going(id);
     const phase = (p?: ArchivePhase): void => void this.deps.store.dispatch({ type: 'archiving', id, ...(p ? { phase: p } : {}) });
     let manifest: ArchiveManifest | undefined;
+    /** What became of its branch, when that's worth a line (removed, or couldn't be). */
+    const said: string[] = [];
     const answers = this.answersIn(id);
     await this.endRunsIn(id, 'Stopped: its worktree was archived');
     const done = await this.inLane(ws?.projectRoot || ws?.path || id, () =>
@@ -1771,7 +1780,7 @@ export class WorkspaceController {
           try {
             // Holding the main folder (turns): it goes to the next in line, or back to you, first.
             await this.deps.manager.leaveTurn(id);
-            manifest = await this.deps.manager.archive(id, phase);
+            manifest = await this.deps.manager.archive(id, phase, { pr: Boolean(this.deps.store.getState().prs[id]), say: (line) => void said.push(line) });
           } finally {
             phase();
           }
@@ -1786,7 +1795,7 @@ export class WorkspaceController {
     this.deps.intend({ type: 'close_tab', id });
     // The rows its views fetched go (they're fetched again if it comes back); their scripts stay.
     forgetViews(answers, 'archived');
-    const also = [await this.removeAgentWorktrees(agents), await this.removeHandmade(id, quiet)];
+    const also = [...said, await this.removeAgentWorktrees(agents), await this.removeHandmade(id, quiet)];
     this.emit({ kind: 'archived', id });
     return { manifest, also };
   }
@@ -2019,6 +2028,8 @@ export class WorkspaceController {
       }),
     );
     if (!done) return false;
+    const now = this.deps.manager.find(id)?.branch;
+    if (ws?.branchRemoved && now && now !== ws.branch) this.deps.toast(`Its branch is ${now} now: ${ws.branch} was taken meanwhile.`, 'info');
     // Back: its threads link to it again, and what they saved for it follows (thread delivery).
     for (const child of this.threadsOf(id)) {
       if (!child.thread?.parentGone) continue;
@@ -2210,13 +2221,19 @@ export class WorkspaceController {
     }
   }
 
+  /** The board task a worktree ships, for its merge message: "MP2-8 Its title". */
+  private taskLabel(id: string): string | undefined {
+    const issue = issueForWorkspace(this.deps.store.getState().board, id);
+    return issue && `${issue.key} ${issue.title}`;
+  }
+
   /** Merge into the main folder; on conflicts, hand the job to Claude. */
   /** Merge a worktree into its main folder. → how it went (undefined: it couldn't be tried; a toast says why). */
   /** `push`: once merged, main goes to its remote too (Push main: never forced; its own toast says how it went). */
   async merge(id: string, opts: { readonly push?: boolean } = {}): Promise<KeptMergeResult | undefined> {
     const ws = this.deps.manager.find(id);
     if (!ws) return undefined;
-    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id));
+    const result = await this.act("Couldn't merge", () => this.deps.manager.merge(id, this.taskLabel(id)));
     if (!result) return undefined;
     this.deps.store.dispatch({ type: 'conflicts', id, files: !result.ok && result.reason === 'conflict' ? result.files : [] });
     if (result.ok) {
@@ -2250,7 +2267,7 @@ export class WorkspaceController {
       return { ...result, message };
     }
     if (result.reason === 'dirty') {
-      this.deps.toast(`The main folder has uncommitted changes in files this merge changes too (${result.files.slice(0, 3).join(', ')}). Move them to a worktree, or commit them, first.`, 'warn');
+      this.deps.toast(`Not merged: your uncommitted changes in the main folder clash with this work (${result.files.slice(0, 3).join(', ')}). Your changes are as they were. Move them to a worktree, or commit them, then merge again.`, 'warn');
       return result;
     }
     this.deps.toast(`Merge conflict in ${result.files.length} file(s). Click "Solve merge conflict" to let your agent handle it.`, 'warn');
@@ -2265,7 +2282,7 @@ export class WorkspaceController {
   /** Straight to main on or off for a worktree: on, what's done so far lands too, unless its agent is working. */
   async setLandOnBase(id: string, on: boolean): Promise<void> {
     const done = await this.act("Couldn't change it", async () => {
-      this.deps.manager.setLandOnBase(id, on);
+      await this.deps.manager.setLandOnBase(id, on);
       return true;
     });
     if (!done) return;
@@ -2428,18 +2445,26 @@ export class WorkspaceController {
     return true;
   }
 
-  askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? []): void {
+  /** Solve merge conflict: its agent resolves them and the merge follows. → undefined when it was asked, else why not (a toast said it). */
+  async askClaudeToMerge(id: string, conflicts: readonly string[] = this.deps.store.getState().conflicts[id] ?? []): Promise<string | undefined> {
     const ws = this.deps.manager.find(id);
-    if (!ws?.branch) return;
+    // Straight to main with no branch (B2-164): its agent merges the commit its folder is on.
+    const branch = ws?.branch ?? (ws?.landOnBase ? (await tryGit(ws.path, ['rev-parse', 'HEAD']))?.trim() : undefined);
+    if (!ws || !branch) {
+      const why = 'It has no branch to merge.';
+      this.deps.toast(`Couldn’t ask your agent: ${why}`, 'warn');
+      return why;
+    }
     const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
     const list = conflicts.length ? ` Conflicting files: ${conflicts.join(', ')}.` : '';
     this.open(id);
     this.deps.askClaude(
-      `Merge branch ${ws.branch} into the main checkout at ${project?.root ?? ws.projectRoot}. ` +
+      `Merge branch ${branch} into the main checkout at ${project?.root ?? ws.projectRoot}. ` +
         `Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list} ` +
         `If git refuses because untracked files in the main checkout would be overwritten: compare each with the branch's version; one that is the same or a generated file (a lockfile an install made) can go; ask the user before you delete anything else.`,
       `${WS_PREFIX}${id}`,
     );
+    return undefined;
   }
 
   /**

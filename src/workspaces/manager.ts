@@ -636,6 +636,8 @@ export class WorkspaceManager {
           workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
+        // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
+        else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
       }
       await this.followPullHeads(root, workspaces);
       const withStatus = await Promise.all(
@@ -930,13 +932,14 @@ export class WorkspaceManager {
     const from = base ?? project.base;
     const s = slug(name);
     const dir = this.freeDir(project, s);
-    const branch = await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
+    // Straight to its base (B2-164): no branch of its own, a detached HEAD at the base; each land puts it on the base itself.
+    const branch = opts.landOnBase ? undefined : await this.freeBranch(project.root, `${this.branchPrefix(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    const made = await this.makeWorktree(project, { dir, add: branch ? ['-b', branch, dir, from] : ['--detach', dir, from], ...(branch ? { newBranch: branch } : {}), from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
     this.saveRecord(record);
     const status = await g.status(dir, from).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
@@ -1306,12 +1309,36 @@ export class WorkspaceManager {
   /**
    * Archive smartly: everything of yours in the worktree is kept (uncommitted changes, new files,
    * .env and other ignored files of yours), dependencies, builds and caches are thrown away, and
-   * the folder goes. Its branch and conversation stay; `restore` brings it all back.
+   * the folder goes. Its conversation stays, and its branch when anything is on it; `restore` brings it all back.
+   * A branch with nothing on it (B2-58: no commit or changeset of its own, nothing uncommitted, asked
+   * of git or the Plastic server now) goes too, and `restore` makes it again where it started.
+   * `pr`: whether it has a pull request (unset: not known). `say`: a line about its branch, for who archived it.
    */
-  async archive(id: string, onPhase?: (phase: ArchivePhase) => void): Promise<ArchiveManifest | undefined> {
+  async archive(id: string, onPhase?: (phase: ArchivePhase) => void, opts: { readonly pr?: boolean; readonly say?: (line: string) => void } = {}): Promise<ArchiveManifest | undefined> {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
+    const resume = Boolean(ws.archiving);
+    // Saved before the slow work (B2-62): a quit meanwhile leaves the mark, and the next start finishes it.
+    this.patchRecord(id, { archiving: true });
+    try {
+      return await this.archiveMarked(ws, resume, onPhase, opts);
+    } catch (err) {
+      this.patchRecord(id, { archiving: undefined });
+      throw err;
+    }
+  }
+
+  /** Archives a quit cut short: marked, and never finished. */
+  get archivesLeft(): string[] {
+    return this.records.filter((r) => r.archiving && !r.archived).map((r) => r.id);
+  }
+
+  private async archiveMarked(ws: Workspace, resume: boolean, onPhase?: (phase: ArchivePhase) => void, opts: { readonly pr?: boolean; readonly say?: (line: string) => void } = {}): Promise<ArchiveManifest | undefined> {
+    const id = ws.id;
     let manifest: ArchiveManifest | undefined;
+    const keeps = this.keepsBranch(ws, opts.pr);
+    /** Where its removed branch started. */
+    let gone: string | undefined;
     // What it has running (test runs, servers, Docker containers) goes first: nothing keeps running for a folder that's gone.
     // Capped like Delete's: a stuck ps, lsof or Docker never holds the archive.
     const closed = ws.kind === 'worktree' ? await within(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined) : undefined;
@@ -1319,12 +1346,59 @@ export class WorkspaceManager {
     const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
     if (ws.kind === 'worktree') {
       // Deleted by hand already: nothing to keep; forget it in git.
-      if (!existsSync(ws.path)) await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
-      else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
+      if (!existsSync(ws.path)) {
+        await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
+        if (resume) manifest = readManifest(this.store.archivesDir, id);
+      } else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, resume, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
+      if (manifest && !keeps && (await this.dropGitBranch(ws, manifest, opts).catch(() => false))) gone = manifest.head;
     }
-    this.patchRecord(id, { archived: true, ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    if (gone) opts.say?.(`Its branch ${ws.branch} had nothing on it, so it’s removed. Restore makes it again.`);
+    this.patchRecord(id, { archived: true, archiving: undefined, ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
     await this.refresh();
     return manifest;
+  }
+
+  /**
+   * Whether an archive leaves its branch alone whatever is on it: not a worktree of ours, it has a pull
+   * request or a review, it came from or went to another computer or person (the branch may be theirs
+   * too), or another task starts from its branch.
+   */
+  private keepsBranch(ws: Workspace, pr?: boolean): boolean {
+    if (ws.kind !== 'worktree' || !ws.branch || ws.external || !this.inOwnFolder(ws.path) || pr) return true;
+    if (ws.handedTo || ws.handedFrom || ws.continuedOn || ws.continuedFrom) return true;
+    if (ws.prDone || ws.prShipped || ws.mergedHead || ws.mergeWhenReady) return true;
+    return this.records.some((r) => r.id !== ws.id && r.projectRoot === ws.projectRoot && (r.base === ws.branch || r.turn?.base === ws.branch));
+  }
+
+  /**
+   * An archived git worktree's branch goes when nothing is on it, asked of git now: nothing was
+   * uncommitted, it's on the commit it was archived at, it never pointed anywhere else (its reflog;
+   * none: can't tell, it stays) and has no commit its base lacks. On a remote too: only a branch
+   * Beluga named, with no pull request, still at that commit there (a lease), and that goes first;
+   * when it can't, the branch stays here as well. → whether it went.
+   */
+  private async dropGitBranch(ws: Workspace, m: ArchiveManifest, opts: { readonly pr?: boolean; readonly say?: (line: string) => void }): Promise<boolean> {
+    const root = ws.projectRoot;
+    const branch = ws.branch!;
+    const ref = `refs/heads/${branch}`;
+    if (!m.clean || !m.head || m.branch !== branch) return false;
+    const moves = (await g.tryGit(root, ['reflog', 'show', '--format=%H', ref]))?.split('\n').map((l) => l.trim()).filter(Boolean) ?? [];
+    if (!moves.length || moves.some((sha) => sha !== m.head)) return false;
+    if ((await g.tryGit(root, ['rev-parse', '--verify', '--quiet', ref]))?.trim() !== m.head) return false;
+    if ((await g.tryGit(root, ['rev-list', '--count', `${ws.base ?? (await this.baseOf(root))}..${ref}`]))?.trim() !== '0') return false;
+    const there = (await g.git(root, ['for-each-ref', '--format=%(refname:lstrip=2) %(objectname)', `refs/remotes/*/${branch}`])).split('\n').filter(Boolean);
+    for (const line of there) {
+      const [name, sha] = line.trim().split(' ');
+      const remote = name!.slice(0, name!.length - branch.length - 1);
+      if (opts.pr !== false || sha !== m.head || !isOwnBranch(branch, ws.name, this.branchPrefix(root))) return false;
+      const went = await g.git(root, ['push', `--force-with-lease=${branch}:${m.head}`, remote, `:${ref}`], 30_000).then(() => true, () => false);
+      if (!went) {
+        opts.say?.(`Its branch ${branch} couldn’t be removed from ${remote}, so the branch stays.`);
+        return false;
+      }
+    }
+    await g.deleteBranch(root, branch);
+    return true;
   }
 
   /** What archiving (or freeing space in) a worktree would throw away and keep. */
@@ -1441,15 +1515,23 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (!ws.archived) return undefined;
     let manifest: ArchiveManifest | undefined;
+    // Its branch went with the archive (nothing was on it): made again where it started, under its name when that's free.
+    const gone = ws.branch ? ws.branchRemoved : undefined;
+    let branch = ws.branch;
     if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
-      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir });
+      if (gone) {
+        for (let i = 2; (await g.isCommit(ws.projectRoot, `refs/heads/${branch}`)) || (await this.onRemote(ws.projectRoot, branch!)); i++) branch = `${ws.branch}-${i}`;
+      }
+      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(gone && branch ? { remake: branch } : {}) });
+      // As `git worktree add -b` from a remote branch set it when the worktree was made.
+      if (gone && ws.base && (await g.isCommit(ws.projectRoot, `refs/remotes/${ws.base}`))) await g.tryGit(ws.projectRoot, ['branch', `--set-upstream-to=${ws.base}`, branch!]);
     } else if (ws.kind === 'worktree' && ws.branch) {
       mkdirSync(path.dirname(ws.path), { recursive: true });
       await g.git(ws.projectRoot, ['worktree', 'add', ws.path, ws.branch], g.CHECKOUT_TIMEOUT);
     }
     // Back from its branch alone (or an archive from before env files were kept): the main folder's env files again.
     if (ws.kind === 'worktree') await copyEnvFiles(ws.projectRoot, ws.path);
-    this.patchRecord(id, { archived: false, archive: undefined });
+    this.patchRecord(id, { archived: false, archive: undefined, branchRemoved: undefined, ...(branch !== ws.branch ? { branch } : {}) });
     await this.refresh();
     return manifest;
   }
@@ -2141,7 +2223,7 @@ export class WorkspaceManager {
   }
 
   /** Merge a worktree's branch into the project's main checkout. */
-  async merge(id: string): Promise<KeptMergeResult> {
+  async merge(id: string, task?: string): Promise<KeptMergeResult> {
     const ws = this.require(id);
     const branch = ws.branch;
     if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
@@ -2150,18 +2232,27 @@ export class WorkspaceManager {
     // Main here behind where the branch started (BLG-1470): brought up first, so the squash holds only this worktree's work.
     const caught = await catchUpForMerge(ws.projectRoot, branch, ws.base ?? this.projectOf(ws).base);
     if (caught.kind === 'blocked') throw new WorkspaceError(caught.message);
-    // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge.
+    // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
     const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
+    const message = task ? `${task}\n\n${squash}` : squash;
     // The main folder's own changes stay, when they're in files the merge doesn't change.
-    const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash }));
+    const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message }));
     await this.refresh();
     return result;
   }
 
   /** Straight to main on or off for a worktree (see WorkspaceRecord.landOnBase). */
-  setLandOnBase(id: string, on: boolean): void {
+  async setLandOnBase(id: string, on: boolean): Promise<void> {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can go straight to main');
+    if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase)) throw new WorkspaceError('Only worktrees can go straight to main');
+    // Off for one with no branch (B2-164): it gets one at its HEAD first, so its work then stays there.
+    if (!on && !ws.branch) {
+      if (ws.archived || !existsSync(ws.path)) throw new WorkspaceError('Restore it first: its work gets a branch in its folder');
+      const branch = await this.freeBranch(ws.projectRoot, `${this.branchPrefix(ws.projectRoot)}${ws.name}`);
+      await g.git(ws.path, ['switch', '-c', branch]);
+      this.patchRecord(id, { branch, landOnBase: undefined });
+      return this.refresh().then(() => undefined);
+    }
     this.patchRecord(id, { landOnBase: on || undefined });
   }
 
@@ -2171,12 +2262,13 @@ export class WorkspaceManager {
    */
   async land(id: string, message: string): Promise<LandResult> {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
+    // A Straight to main worktree may have no branch: its work is on a detached HEAD (B2-164).
+    if (ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase) || ws.archived) throw new WorkspaceError('Only worktrees can land on main');
     // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
     const holder = this.turns.of(ws.projectRoot).holder;
     if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
     await g.commitAll(ws.path, message);
-    const result = await landOnto(ws.projectRoot, ws.path, ws.branch, this.mergeTarget(ws));
+    const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws));
     await this.refresh();
     return result;
   }

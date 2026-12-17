@@ -70,17 +70,18 @@ export async function merge(s: Session, book: MergeBook, topic: string): Promise
         ? { phase: 'conflicts', at, conflicts: named(result.files) }
         : result.reason === 'wrong_branch'
           ? { phase: 'blocked', at, why: `Your main folder is on ${result.current}, not ${result.expected}. Switch it back first.` }
-          : { phase: 'blocked', at, why: `Your main folder has uncommitted changes in files this merge changes too (${named(result.files).slice(0, 3).join(', ')}). Move them to a worktree on ${YOUR_COMPUTER} first.` };
+          : { phase: 'blocked', at, why: `Your main folder has uncommitted changes that clash with this merge (${named(result.files).slice(0, 3).join(', ')}). Nothing was merged. Move them to a worktree on ${YOUR_COMPUTER} first.` };
   book.set(id, done);
   return done;
 }
 
 /** Claude merges it in that worktree's conversation and resolves the conflicts (Solve merge conflict). */
-export function resolve(s: Session, book: MergeBook, topic: string): MergeView {
+export async function resolve(s: Session, book: MergeBook, topic: string): Promise<MergeView> {
   const id = worktreeOf(s, topic);
   const files = s.store.getState().conflicts[id] ?? book.get(id)?.conflicts ?? [];
-  s.workspaces!.askClaudeToMerge(id, files);
-  const view: MergeView = { phase: 'resolving', at: Date.now(), ...(files.length ? { conflicts: named(files) } : {}) };
+  // A Plastic task's agent can't always be asked (it is working, or Plastic can't bring the branch in): the phone says why (B2-78).
+  const why = await s.workspaces!.askClaudeToMerge(id, files);
+  const view: MergeView = why ? { phase: 'blocked', at: Date.now(), why: clip(`Your agent wasn’t asked: ${why}`, 500) } : { phase: 'resolving', at: Date.now(), ...(files.length ? { conflicts: named(files) } : {}) };
   book.set(id, view);
   return view;
 }
