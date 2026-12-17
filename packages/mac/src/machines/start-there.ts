@@ -10,6 +10,7 @@ import { useActions } from '../lib/actions.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
 import { runsOnFor } from '../chat/RunsOn.js';
 import { runtimeIn } from '../chat/my-agent.js';
+import { carryImages } from './carry-images.js';
 import { ensureMachine, machineClientOf } from './pane-clients.js';
 import { onMachine, paneOf, sameView } from './pane-model.js';
 import { currentMachines, refreshMachines } from './use-machines.js';
@@ -159,11 +160,12 @@ export async function projectReadyOn(client: SocketClient, machine: MachineView,
   return run.projectId;
 }
 
-/** Make it with the computer's client → its page there. */
-async function make(client: SocketClient, projectId: string | undefined, what: WorkToStart): Promise<View> {
+/** Make it with the computer's client → its page there. Pictures pasted on this Mac go there first (carry-images.ts). */
+async function make(home: SocketClient, client: SocketClient, projectId: string | undefined, what: WorkToStart): Promise<View> {
   switch (what.kind) {
     case 'worktree': {
-      const id = (await client.call('workspaces.startWorktree', projectId!, what.text, what.opts as never)) as string | undefined;
+      const text = await carryImages(home, client, what.text);
+      const id = (await client.call('workspaces.startWorktree', projectId!, text, what.opts as never)) as string | undefined;
       if (!id) throw new Error('The worktree wasn’t made there');
       return { kind: 'workspace', id, tab: 'chat' };
     }
@@ -171,8 +173,9 @@ async function make(client: SocketClient, projectId: string | undefined, what: W
       // In the project there, or (none) in the computer's own chats, outside any project.
       const space = projectId ?? 'chats';
       const before = new Set(client.store.getState().projects.flatMap((p) => p.workspaces.map((w) => w.id)));
-      const [, , , opts] = chatStartArgs(space, what.text, what.pick);
-      await (opts ? client.call('workspaces.startChat', space, what.text, null, opts) : client.call('workspaces.startChat', space, what.text));
+      const text = await carryImages(home, client, what.text);
+      const [, , , opts] = chatStartArgs(space, text, what.pick);
+      await (opts ? client.call('workspaces.startChat', space, text, null, opts) : client.call('workspaces.startChat', space, text));
       // The computer shows its new chat on the screen that asked; else the chat that wasn't there before.
       const shown = client.store.getState().view;
       if (shown.kind === 'workspace' && !before.has(shown.id)) return shown;
@@ -214,7 +217,7 @@ async function sendQueued(client: SocketClient, home: SocketClient, page: View, 
   }
   for (const text of queued) {
     try {
-      await client.call('session.submit', text, { channel: `ws:${page.id}` });
+      await client.call('session.submit', await carryImages(home, client, text), { channel: `ws:${page.id}` });
     } catch (err) {
       toast(home, `Couldn’t send a waiting message: ${err instanceof Error ? err.message : String(err)}`, 'error');
       return;
@@ -242,7 +245,7 @@ export async function startThere(d: StartDeps, machine: MachineView, project: { 
     patchStart(id, { client });
     const projectId = project ? await projectOn(id, client, machine, project, d) : undefined;
     patchStart(id, { phase: 'starting' });
-    const page = await make(client, projectId, what);
+    const page = await make(d.home, client, projectId, what);
     if (page.kind === 'workspace') noteStarted(machine.id, `ws:${page.id}`);
     const now = startOf(id);
     const queued = now?.queued ?? [];

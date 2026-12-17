@@ -8,7 +8,7 @@ import { namingFor, taskNameText } from '../../shared/naming.js';
 import { isSecretPath } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
-import { type Action, type LogItem, type Store, busyChannels } from '../store.js';
+import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import type { WorkspaceController, WorktreeEvent } from '../workspace-controller.js';
 import { Board, type IssuePatch, type NewIssue } from './board.js';
@@ -907,6 +907,8 @@ export class BoardWork {
       case 'agent_event': {
         const end = action.owner === this.deps.selfId() ? threadEndOf(action.event, action.text) : undefined;
         if (!end) return;
+        // A message steered into the run ends only its own card: the starter hears when the run ends.
+        if (action.channel && !workEnded(this.deps.store.getState().log, action.channel, action.requestId, action.text)) return;
         if (action.channel) this.approvalTold.delete(action.channel);
         this.tellStarter(action.channel, end.state === 'done' ? 'done' : end.state === 'failed' ? 'failed' : 'stopped', end.summary);
         return;

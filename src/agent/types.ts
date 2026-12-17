@@ -1,3 +1,4 @@
+import type { MergeHowMethod } from '../shared/merge-how.js';
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { CarriedPlace } from './prompt.js';
@@ -446,6 +447,8 @@ export interface TaskTools {
 export interface SetupTools {
   readonly brief: string;
   set(command: string, why: string): string;
+  /** How this worktree's setup is going, in words; `wait`: until it ends (or a few minutes pass). */
+  status?(wait: boolean): Promise<string>;
 }
 
 /**
@@ -601,6 +604,8 @@ export interface AgentPlace {
   readonly shipped?: { readonly number: number; readonly url?: string; readonly into: string };
   /** Its pull request is open (BLG-840): the run pushes its commits there (see prompt.ts buildCommitAppend). */
   readonly openPr?: OpenPr;
+  /** Its pull request merged and nothing was opened since (BLG-1451): where and how, so Claude never guesses. */
+  readonly mergedPr?: MergedPr;
   /** Straight to main (no open PR): when its turn ends, Beluga lands its commits on this branch in the main folder. */
   readonly landsOn?: string;
   /** Local changes that came along as it started (B2-57): named to the agent, which commits or checks in only what its task needs. */
@@ -635,6 +640,14 @@ export interface OpenPr {
   readonly push: boolean;
   /** Someone's fork's pull request, checked out here (BLG-756): nothing here can push to it. */
   readonly fork?: boolean;
+}
+
+/** A worktree's merged pull request, for its run (BLG-1451). `method` unset: GitHub didn't say. */
+export interface MergedPr {
+  readonly number: number;
+  readonly into: string;
+  readonly method?: MergeHowMethod;
+  readonly commits?: number;
 }
 
 export interface SubAgentEvent {

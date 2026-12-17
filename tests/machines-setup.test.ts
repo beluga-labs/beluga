@@ -13,6 +13,13 @@ describe('Set Up, as data', () => {
   it('reads gh’s code and Claude’s link off what they print', () => {
     expect(ghDeviceCode('! First copy your one-')).toBeUndefined();
     expect(ghDeviceCode(GH_OUT)).toEqual({ url: 'https://github.com/login/device', code: '8FF6-8DD1' });
+    // gh 2.108 (seen on Windows) says it another way.
+    const newer = '\n! One-time code (0507-DDCD) copied to clipboard\nOpen this URL to continue in your web browser: https://github.com/login/device\n';
+    expect(ghDeviceCode(newer)).toEqual({ url: 'https://github.com/login/device', code: '0507-DDCD' });
+    expect(ghDeviceCode('! One-time code (0507-DD')).toBeUndefined();
+    // A wording gh hasn't used yet, once it has printed the device link.
+    expect(ghDeviceCode('Your code is ABCD-1234\nGo to https://github.com/login/device\n')?.code).toBe('ABCD-1234');
+    expect(ghDeviceCode('Your code is ABCD-1234\n')).toBeUndefined();
     expect(claudeSignInLink(CLAUDE_OUT)).toEqual({ url: CLAUDE_URL, paste: true });
   });
 

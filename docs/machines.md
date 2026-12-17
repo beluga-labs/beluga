@@ -143,10 +143,9 @@ From a terminal: `beluga computers make-mine` or `beluga computers start-fresh`.
 When your MacBook starts a worktree on your Mac mini, the work belongs to the MacBook.
 
 - **On the MacBook**, the work shows as usual, and its questions and approvals ring there.
-- **On the Mac mini**, it is under **For Your Other Devices** in the sidebar, marked **For MacBook**.
-  Its conversation is watch-only. It doesn't ring there while the MacBook is around.
-- **Take Over Here** makes it the Mac mini's own work: it goes back to its project, with the message
-  box, and its questions ring on the Mac mini.
+- **On the Mac mini**, it is in its project in the sidebar (a chat is in Chats), with a laptop mark
+  that says **For MacBook**. Its conversation is watch-only. It doesn't ring there while the MacBook is around.
+- **Take Over Here** makes it the Mac mini's own work: the mark goes, the message box comes back, and its questions ring on the Mac mini.
 - If the MacBook is gone for 15 minutes, the Mac mini rings for that work itself, so nothing waits
   where nobody sees it.
 
@@ -322,6 +321,15 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
 
 ## Moving work
 
+- **Move to This Mac** (BLG-1466). A worktree that runs on another computer of yours shows one line
+  above its message box: **Runs on Lenovo**, and that you drive it from here. Work you started on
+  that computer itself shows there too; there is nothing to take over, because it is already yours.
+  **Move to This Mac** moves it here, as **Continue On ▸ This Mac** does.
+- **Move When It's Back.** The move needs that computer on: its changes not committed and its
+  conversation are only there. While it's offline, the line says so (**Runs on Lenovo, which is
+  offline, seen 2 h ago**) and offers **Move When It's Back**. The move then waits on this Mac, even
+  after you quit the app, and starts by itself once the computer answers. **Cancel** takes it back.
+  If the move fails, the line says why, with **Try Again**, and the worktree stays where it was.
 - **A worktree's Runs on chip** (beside the model, in a worktree that has started) and its
   **⋯ › Continue On ▸** move it to another of your computers (or back to This Mac) with its branch,
   its changes not committed (they arrive not committed, as they were), its `.beluga/scratch` folder

@@ -15,6 +15,7 @@ import { Settings } from './dialogs/Settings.js';
 import type { SettingsPane } from './lib/beluga.js';
 import { useRemoteWork } from './machines/use-remote.js';
 import { useRemoteAttentionWatch } from './machines/remote-attention.js';
+import { useMoveHereRunner } from './machines/RunsThere.js';
 import { Workbench } from './layout/Workbench.js';
 import { WindowControls } from './layout/WindowControls.js';
 import { useActions } from './lib/actions.js';
@@ -190,6 +191,8 @@ export function App() {
   useRemoteWork(client, ui);
   // One bell for every computer (BLG-790): what waits on each, for the bell, Needs You and the Dock.
   useRemoteAttentionWatch(client);
+  // Move to This Mac waits for a computer that's off, and starts once it answers (BLG-1466).
+  useMoveHereRunner(client, ui.windowStore);
   // Speaking instead of typing: the talk shortcut, ↩ and esc while listening (Settings › Voice).
   useDictationSetup(client);
   useRememberProject();

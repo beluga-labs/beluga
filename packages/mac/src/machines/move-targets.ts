@@ -48,7 +48,7 @@ export interface MoveTargets {
 }
 
 /** A project on This Mac: the one with the same origin, else the same name. */
-async function projectHere(home: SocketClient, project: { readonly name: string; readonly origin?: string }): Promise<string> {
+export async function projectHere(home: SocketClient, project: { readonly name: string; readonly origin?: string }): Promise<string> {
   const mine = home.store.getState().projects.filter((p) => p.root && !p.error);
   if (project.origin) {
     for (const p of mine) {

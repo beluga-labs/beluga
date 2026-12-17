@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXTERNAL_ACCESS, type ExternalAccess, REFUSAL_KIND } from '../src/external/coverage.js';
 import { type Method, METHODS } from '../src/ipc/api.js';
+import { ALL_METHOD_ROWS, rowsHere } from '../src/external/adapters/tools/method-rows.js';
 
 const entries = Object.entries(EXTERNAL_ACCESS) as ReadonlyArray<readonly [Method, ExternalAccess]>;
 const refusals = entries.flatMap(([m, a]) => (typeof a === 'object' ? [[m, a.refused] as const] : []));
@@ -70,6 +71,9 @@ const NOT_YET: readonly Method[] = [
   'machines.upload.check',
   'machines.upload.put',
   'machines.upload.send',
+  'machines.upload.walk',
+  'machines.upload.folder',
+  'machines.upload.place',
   'plans.moveCheck',
   'plans.moveChunk',
   'plans.moveDone',
@@ -102,6 +106,13 @@ describe('the external classification table', () => {
   it('gives Plastic and project set-up their tools (B2-94)', () => {
     for (const m of ['projects.devDrivePlan'] as const) expect(EXTERNAL_ACCESS[m], m).toBe('covered');
     for (const m of ['projects.devDriveChat'] as const) expect(EXTERNAL_ACCESS[m], m).toBe('gated');
+  });
+
+  it('lists the Dev Drive tools only on Windows', () => {
+    const names = (platform: NodeJS.Platform) => rowsHere(ALL_METHOD_ROWS, platform).map((r) => r.name).filter((n) => n.includes('dev_drive'));
+    expect(names('win32')).toHaveLength(4);
+    expect(names('darwin')).toEqual([]);
+    expect(names('linux')).toEqual([]);
   });
 
   it('decides each API method, and nothing else', () => {

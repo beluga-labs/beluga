@@ -32,20 +32,24 @@ export const MAX_SAMPLES = 5;
  * once a month keeps its history, and old runs go only when the command changed (DRIFT).
  */
 export const FORGET_AFTER_MS = 180 * 24 * 60 * 60 * 1000;
+/** A command that ran only once (most are one-off chains) is forgotten sooner. */
+export const FORGET_ONE_RUN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * Two newest runs that agree with each other and are this far (either way) from an older run say
  * the command changed: that older run goes. One odd run alone (a cold cache) changes nothing.
  */
 const DRIFT = 2;
-/** Commands kept per project (the least recently run go). */
-const MAX_COMMANDS = 150;
+/** Commands kept per project (commands run once go first, then the least recently run). */
+export const MAX_COMMANDS = 60;
+/** Commands kept in all, across projects: the file stays a few hundred KB at most. */
+export const MAX_TOTAL = 300;
 /** Projects kept (the least recently used go). */
-const MAX_PROJECTS = 60;
+const MAX_PROJECTS = 20;
 /** Times this far apart (slowest over fastest) are too unsteady to promise anything. */
 const MAX_SPREAD = 4;
 const SAVE_DELAY_MS = 3_000;
 /** The longest command form kept. */
-const MAX_KEY = 400;
+const MAX_KEY = 300;
 
 export interface Sample {
   /** When it ended. */
@@ -93,7 +97,7 @@ function sleepOf(part: string): number {
 /** A string in a script longer than this is text (an edit's words), not an argument: it doesn't count. */
 const SCRIPT_TEXT = 40;
 /** Words kept per command for finding similar ones. */
-const MAX_WORDS = 60;
+const MAX_WORDS = 40;
 /** How alike two commands' words must be (shared over all) to share an estimate. */
 const SIMILAR = 0.75;
 
@@ -207,6 +211,76 @@ export interface CommandShape {
   readonly waits: boolean;
   /** What its plain `sleep N` steps wait in all (0: none). */
   readonly sleepMs: number;
+  /** The kind of work it does (`group:e2e:1`), when every slow part is a known kind (groupOf). */
+  readonly group?: string;
+}
+
+// ---- Kinds of work ----
+
+/**
+ * The kind of work one slow step does, by the tool it runs, with what changes its time much (how
+ * many e2e specs, all tests or some). Commands of one kind take alike times on a quiet computer;
+ * how busy the computer is changes them more (a 20 s spec takes 3 min next to ten other runs), so
+ * a kind gives a range, never a bar (BLG-1449).
+ */
+function kindOf(part: string): string | undefined {
+  const p = part.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, 'Q').replace(/^\(+|\)+$/g, '').trim();
+  const e2e = /(?:\bnpm run (?:-s )?e[2#]e\b(?:\s+--)?|\bplaywright test\b)(.*)$/.exec(p);
+  if (e2e) {
+    const words = e2e[1]!.trim().split(/\s+/).filter(Boolean);
+    let specs = 0;
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i]!;
+      if (w.startsWith('-')) {
+        if (!w.includes('=') && /^(?:-g|--grep|--project|--reporter|--workers|--retries|-j)$/.test(w)) i++;
+        continue;
+      }
+      specs++;
+    }
+    return `e2e:${specs === 0 ? 'all' : specs === 1 ? '1' : specs <= 3 ? '2-3' : '4+'}`;
+  }
+  const vitest = /\bvitest run\b(.*)$/.exec(p);
+  if (vitest) return vitest[1]!.trim().split(/\s+/).some((w) => w && !w.startsWith('-')) ? 'vitest:some' : 'vitest:all';
+  if (/^npm (?:run )?test\b/.test(p)) return 'vitest:all';
+  if (/\btsc\b.*--noEmit|\bnpm run (?:-s )?typecheck\b/.test(p)) return 'typecheck';
+  if (/^(?:npm ci|npm install|pnpm install|yarn install)\b/.test(p)) return 'install';
+  if (/^cargo (?:build|check|test)\b/.test(p)) return 'cargo';
+  return undefined;
+}
+
+/** How a kind reads in the chat: "e2e, 1 spec", "typecheck, then vitest on some files". */
+export function groupWords(group: string): string {
+  const one: Readonly<Record<string, string>> = {
+    'e2e:1': 'e2e, 1 spec',
+    'e2e:2-3': 'e2e, 2 to 3 specs',
+    'e2e:4+': 'e2e, 4 specs or more',
+    'e2e:all': 'all e2e tests',
+    'vitest:some': 'vitest on some files',
+    'vitest:all': 'all vitest tests',
+    typecheck: 'typecheck',
+    install: 'install',
+    cargo: 'cargo',
+  };
+  return group
+    .replace(/^group:/, '')
+    .split('+')
+    .map((k) => one[k] ?? k)
+    .join(', then ');
+}
+
+/** The kind of a command's slow steps, or undefined when one of them is no known kind (it could be anything). */
+function groupOf(steps: readonly string[]): string | undefined {
+  const kinds: string[] = [];
+  for (const step of steps) {
+    // Steps that only move around or read output (`(cd packages/mac`, `grep -c failed log`) aren't work.
+    const bare = step.replace(/^\(+\s*/, '');
+    if (!bare || QUICK.test(bare) || FILTERS.test(bare)) continue;
+    const kind = kindOf(step);
+    if (!kind) return undefined;
+    if (!kinds.includes(kind)) kinds.push(kind);
+  }
+  // In a set order: `vitest; typecheck` is the same work as `typecheck; vitest`.
+  return kinds.length ? `group:${[...kinds].sort().join('+')}` : undefined;
 }
 
 /**
@@ -274,7 +348,8 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
   const sleepMs = waits ? 0 : steps.reduce((sum, p) => sum + sleepOf(p), 0);
   const slowPart = parts.length === 1 && parts[0] !== key ? parts[0] : undefined;
   const words = Object.fromEntries([key, ...parts].map((k) => [k, keyWords(k, scripts)]));
-  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}) };
+  const group = waits ? undefined : groupOf(parts.length ? parts : QUICK.test(key) ? [] : [key]);
+  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}), ...(group ? { group } : {}) };
 }
 
 /** The project a folder belongs to: a worktree's main checkout, else the git root, else the folder. */
@@ -314,13 +389,17 @@ export function estimateOf(samples: readonly Sample[], now: number): CommandEsti
   return { ms, runs: recent.length, lowMs: low, highMs: high };
 }
 
-/** The samples after one more run: kept when it's slow enough to count. */
-export function withRun(samples: readonly Sample[], ms: number, at: number): readonly Sample[] | undefined {
+/**
+ * The samples after one more run: kept when it's slow enough to count. A kind of work (`drift`
+ * false) keeps its spread: its runs differ by nature, not because the command changed.
+ */
+export function withRun(samples: readonly Sample[], ms: number, at: number, drift = true): readonly Sample[] | undefined {
   const known = samples.length > 0;
   if (ms < (known ? SAMPLE_MIN_MS : TRACK_MIN_MS)) return undefined;
   const last = samples.at(-1);
   const kept = last && at - last.at > FORGET_AFTER_MS ? [] : samples;
-  return withoutDrift([...kept, { at, ms: Math.round(ms) }]).slice(-MAX_SAMPLES);
+  const next = [...kept, { at, ms: Math.round(ms) }];
+  return (drift ? withoutDrift(next) : next).slice(-MAX_SAMPLES);
 }
 
 /** The runs without the older ones the two newest (when they agree) show to be from before a change. */
@@ -396,7 +475,7 @@ export class CommandTimes {
     const commands = this.book[this.projectFor(cwd)]?.commands ?? {};
     const now = this.now();
     const of = (key: string): CommandEstimate | undefined => exactOrSimilar(commands, key, shape.words[key] ?? [], now);
-    return withSleep(of(shape.key) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)), shape.sleepMs);
+    return withSleep(of(shape.key) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)) ?? groupEstimate(commands, shape.group, now), shape.sleepMs);
   }
 
   /**
@@ -411,9 +490,10 @@ export class CommandTimes {
     const project = this.projectFor(cwd);
     const now = this.now();
     const old = this.book[project];
-    const runs: Array<readonly [string, number]> = [[shape.key, ms]];
-    if (shape.slowPart) runs.push([shape.slowPart, ms]);
-    else if (old && shape.parts.length > 1) {
+    // Quick steps around one slow part (`<edit script>; tests`): kept under that part only. The
+    // whole chain is a one-off, and its estimate comes from the part anyway.
+    const runs: Array<readonly [string, number]> = [[shape.slowPart ?? shape.key, ms]];
+    if (!shape.slowPart && old && shape.parts.length > 1) {
       const known = shape.parts.map((p) => old.commands[p] && estimateOf(old.commands[p]!.samples, now));
       const unknown = shape.parts.filter((_, i) => !known[i]);
       if (unknown.length === 1) runs.push([unknown[0]!, ms - known.reduce((sum, e) => sum + (e?.ms ?? 0), 0)]);
@@ -423,10 +503,13 @@ export class CommandTimes {
       const samples = withRun(old?.commands[key]?.samples ?? [], time, now);
       if (samples) updates[key] = { samples, words: shape.words[key] ?? keyWords(key) };
     }
+    // Its kind too: the range a command never seen whole gets (groupEstimate).
+    if (shape.group) {
+      const samples = withRun(old?.commands[shape.group]?.samples ?? [], ms, now, false);
+      if (samples) updates[shape.group] = { samples };
+    }
     if (!Object.keys(updates).length) return;
-    const live = Object.fromEntries(Object.entries({ ...old?.commands, ...updates }).filter(([, e]) => now - (e.samples.at(-1)?.at ?? 0) <= FORGET_AFTER_MS));
-    const commands = lastN(live, MAX_COMMANDS, (e) => e.samples.at(-1)?.at ?? 0);
-    this.book = lastN({ ...this.book, [project]: { usedAt: now, commands } }, MAX_PROJECTS, (p) => p.usedAt);
+    this.book = trimBook({ ...this.book, [project]: { usedAt: now, commands: { ...old?.commands, ...updates } } }, now);
     this.saveSoon();
   }
 
@@ -451,7 +534,7 @@ export class CommandTimes {
     if (!file || !existsSync(file)) return {};
     try {
       const data = JSON.parse(readFileSync(file, 'utf8')) as { projects?: unknown };
-      return data && typeof data.projects === 'object' && data.projects ? cleanBook(data.projects as Record<string, unknown>) : {};
+      return data && typeof data.projects === 'object' && data.projects ? trimBook(cleanBook(data.projects as Record<string, unknown>), this.now()) : {};
     } catch {
       return {};
     }
@@ -491,7 +574,7 @@ function exactOrSimilar(commands: Readonly<Record<string, Entry>>, key: string, 
   const program = programOf(key);
   let best: { readonly score: number; readonly at: number; readonly estimate: CommandEstimate } | undefined;
   for (const [other, entry] of Object.entries(commands)) {
-    if (programOf(other) !== program) continue;
+    if (programOf(other) !== program || other.startsWith('group:')) continue;
     const score = likeness(entry.words ?? keyWords(other), mine);
     if (score < SIMILAR || (best && score < best.score)) continue;
     const at = entry.samples.at(-1)?.at ?? 0;
@@ -500,6 +583,17 @@ function exactOrSimilar(commands: Readonly<Record<string, Entry>>, key: string, 
     if (estimate) best = { score, at, estimate };
   }
   return best?.estimate;
+}
+
+/** Runs of a kind needed before it gives a range: one or two say little about a whole kind. */
+const GROUP_MIN_RUNS = 3;
+
+/** The range a kind of work usually takes here (low to high of its recent runs), when its runs agree enough. */
+function groupEstimate(commands: Readonly<Record<string, Entry>>, group: string | undefined, now: number): CommandEstimate | undefined {
+  const entry = group ? commands[group] : undefined;
+  if (!group || !entry || entry.samples.length < GROUP_MIN_RUNS) return undefined;
+  const estimate = estimateOf(entry.samples, now);
+  return estimate ? { ...estimate, group: groupWords(group) } : undefined;
 }
 
 /** An estimate with a known sleep added; a sleep alone is an estimate once it is long enough to show. */
@@ -514,6 +608,36 @@ function sumOf(parts: readonly CommandEstimate[]): CommandEstimate | undefined {
   if (!parts.length) return undefined;
   if (parts.length === 1) return parts[0];
   return parts.reduce((a, b) => ({ ms: a.ms + b.ms, runs: Math.min(a.runs, b.runs), lowMs: a.lowMs + b.lowMs, highMs: a.highMs + b.highMs }));
+}
+
+/** When a command last ran. */
+const lastAt = (e: Entry): number => e.samples.at(-1)?.at ?? 0;
+
+/** Whether a command is still worth keeping: run recently enough (sooner gone when it ran only once). */
+function alive(e: Entry, now: number): boolean {
+  return now - lastAt(e) <= (e.samples.length > 1 ? FORGET_AFTER_MS : FORGET_ONE_RUN_AFTER_MS);
+}
+
+/** Which commands stay first when there are too many: those run more than once, then the most recent. */
+const keepRank = (e: Entry): number => (e.samples.length > 1 ? 1e15 : 0) + lastAt(e);
+
+/**
+ * The book within its limits: forgotten commands out, at most MAX_COMMANDS per project and
+ * MAX_TOTAL in all (one-off commands go first, the oldest of them first), at most MAX_PROJECTS.
+ */
+export function trimBook(book: Book, now: number): Book {
+  const projects = lastN(book, MAX_PROJECTS, (p) => p.usedAt);
+  const perProject = Object.entries(projects).map(([name, p]) => {
+    const live = Object.fromEntries(Object.entries(p.commands).filter(([, e]) => alive(e, now)));
+    return [name, p, lastN(live, MAX_COMMANDS, keepRank)] as const;
+  });
+  const all = perProject.flatMap(([name, , commands]) => Object.entries(commands).map(([key, e]) => ({ id: `${name}\u0000${key}`, e })));
+  const kept = new Set(all.sort((a, b) => keepRank(b.e) - keepRank(a.e)).slice(0, MAX_TOTAL).map((x) => x.id));
+  return Object.fromEntries(
+    perProject
+      .map(([name, p, commands]) => [name, { usedAt: p.usedAt, commands: Object.fromEntries(Object.entries(commands).filter(([key]) => kept.has(`${name}\u0000${key}`))) }] as const)
+      .filter(([, p]) => Object.keys(p.commands).length > 0),
+  );
 }
 
 /** The `n` entries with the highest `rank`. */

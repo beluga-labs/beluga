@@ -342,6 +342,7 @@ export const HANDLERS = {
   'workbench.run': (s, wsId) => started(bench(s)?.run(wsId)),
   'workbench.stopRun': (s, wsId) => bench(s)?.stopRun(wsId),
   'workbench.runSetup': (s, wsId) => bench(s)?.runSetup(wsId),
+  'workbench.setupLog': (s, wsId) => bench(s)?.setupLog(wsId) ?? Promise.resolve(undefined),
   'workbench.setScript': (s, projectId, kind, command, team) => bench(s)?.setScript(projectId, kind, command, team),
   'workbench.shareScripts': (s, projectId) => bench(s)?.shareScripts(projectId),
   'workbench.setAgent': (s, channel, agent, mode) => s.workbench?.setAgent(channel, agent ?? undefined, mode) ?? false,

@@ -144,7 +144,7 @@ describe('what the task’s agent is told', () => {
   const carried = { from: 'the main folder', paths: ['a.txt', 'sub/new.txt'] };
 
   it('names the carried files and says to commit only what its task needs', () => {
-    const git = buildCommitAppend(undefined, undefined, carried);
+    const git = buildCommitAppend(undefined, undefined, undefined, carried);
     expect(git).toContain('- a.txt');
     expect(git).toContain('- sub/new.txt');
     expect(git).toMatch(/commit only the files your task needs/);
