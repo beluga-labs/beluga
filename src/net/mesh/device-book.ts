@@ -6,7 +6,7 @@ import { readJson, writeJson } from './files.js';
 
 /**
  * Who is on which computers (BLG-1482), as this Mac keeps it:
- *  - devices.json: your own account's list (devices.ts), with this computer in it, and whether this
+ *  - account-devices.json: your own account's list (devices.ts), with this computer in it, and whether this
  *    computer was forgotten (then it never signs itself back in: only pairing it again does);
  *  - device-lists.json: the newest list of each person you know (friends, people in your groups).
  */
@@ -176,7 +176,8 @@ export class DeviceBook {
   }
 
   private get mineFile(): string {
-    return `${this.dir}/devices.json`;
+    // Not devices.json: that is the companion's list of your phones, in the same folder.
+    return `${this.dir}/account-devices.json`;
   }
 
   private get listsFile(): string {

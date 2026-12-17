@@ -7,7 +7,7 @@ import { Store, initialState } from '../../src/core/store.js';
 import { type RelayPort, TeamSatellite } from '../../src/core/team/account.js';
 import type { TeamMsg } from '../../src/core/team/protocol.js';
 import { TeamBoards, type TeamMesh } from '../../src/core/team/service.js';
-import { networkFiles } from '../../src/machines/always-on-bundle.js';
+import { networkFiles } from '../../src/machines/network-files.js';
 import type { Project } from '../../src/workspaces/types.js';
 
 /**

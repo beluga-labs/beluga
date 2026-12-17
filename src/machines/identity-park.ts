@@ -5,7 +5,7 @@ import { type Identity, saveIdentity } from '../net/crypto.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { FriendBook, type FriendRecord } from '../net/mesh/friends.js';
 import { dmLogOf, mergeDmLog } from '../net/mesh/moves.js';
-import { IDENTITY_FILE, NETWORK_DIRS, NETWORK_FILES } from './always-on-bundle.js';
+import { IDENTITY_FILE, NETWORK_DIRS, NETWORK_FILES } from './network-files.js';
 import { readIdentityFile } from './identity-load.js';
 
 /**

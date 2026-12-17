@@ -104,7 +104,7 @@ type Saving = { resolve: (uri: string) => void; reject: (e: Error) => void };
 
 const APP = 'beluga-companion/0.16.0';
 
-/** Your friends' screens: what your Always On has while your Mac is away (BLG-850). */
+/** Your friends' screens: what another computer of yours has while your Mac is away (BLG-850, BLG-1486). */
 export const isFriendsTopic = (topic: string): boolean => topic === 'people' || topic === 'chats' || topic.startsWith('chat:');
 const PLATFORM: 'android' | 'ios' = Platform.OS === 'ios' ? 'ios' : 'android';
 
@@ -239,7 +239,7 @@ class Store {
           this.emit('computer-needs');
           this.emit('computer-homes');
         }
-        // Your Always On's friends views stand in for the Mac's while it's away (BLG-850): their screens re-read.
+        // Another computer's friends views stand in for the Mac's while it's away (BLG-850): their screens re-read.
         const topic = key.slice(key.indexOf('|') + 1) as Topic;
         if (isFriendsTopic(topic)) this.emit(`view:${topic}`);
       },
@@ -334,23 +334,25 @@ class Store {
     return placeNeeds(on, this.computerName(on), items);
   }
 
-  // ---- friends with your Mac closed (BLG-850): your Always On has them
+  // ---- friends with your Mac closed (BLG-850, BLG-1486): every Mac or PC of yours has them
 
   /**
-   * The computer that is you on the network, when it's one of your computers: the one your Mac
-   * named, else, with your Mac away, a computer allowed to be you while your Macs sleep whose link
-   * is open (BLG-1440: it took over after your Mac last said).
+   * The computer your friends come from with your Mac away. Every Mac or PC of yours runs your friends
+   * network (BLG-1486), and so does a computer without the app you let on it (standsIn): the one your
+   * Mac named (it tells your phones what friends say) while its link is open, else the first of the
+   * others whose link is open. With your Mac here: the one it named, kept linked for when it goes.
    */
   private alwaysOnId(): string | undefined {
     const states = this.computerLinks?.states() ?? [];
     const named = states.find((s) => s.computer.alwaysOn)?.computer.id;
-    if (named || this.state.phase === 'open') return named;
-    return states.find((s) => s.computer.standsIn && this.linkedTo(s.computer.id))?.computer.id;
+    if (this.state.phase === 'open') return named;
+    if (named && this.linkedTo(named)) return named;
+    return states.find((s) => (s.computer.peer || s.computer.standsIn) && this.linkedTo(s.computer.id))?.computer.id ?? named;
   }
 
   /**
-   * Where your friends are reached now: your Mac while it answers, else your Always On while its
-   * link is open (it runs your network); none: your Mac (its kept views, or waiting for it).
+   * Where your friends are reached now: your Mac while it answers, else a computer of yours on your
+   * friends network while its link is open; none: your Mac (its kept views, or waiting for it).
    */
   friendsOn(): string | undefined {
     if (this.state.phase === 'open') return undefined;
@@ -358,7 +360,7 @@ class Store {
     return id && this.linkedTo(id) ? id : undefined;
   }
 
-  /** Where the friends views come from may have changed: their screens re-read, and your Always On hears what's on them. */
+  /** Where the friends views come from may have changed: their screens re-read, and that computer hears what's on them. */
   private friendsMoved(): void {
     const id = this.alwaysOnId();
     if (id) this.computerWork?.opened(id);
@@ -599,7 +601,7 @@ class Store {
     this.stayingAway = true;
     this.active = false;
     this.awayAt ??= Date.now();
-    // Your Always On stays linked too: with your Mac closed, your friends' messages and requests notify from there (BLG-850).
+    // A computer with your friends stays linked too: with your Mac closed, your friends' messages and requests notify from there (BLG-850).
     this.computerLinks?.stayAway(this.alwaysOnId());
     if (this.state.phase === 'open') {
       this.transport?.send({ t: 'focus', on: false });
@@ -928,7 +930,7 @@ class Store {
 
   view<T>(topic: Topic): CachedView<T> | undefined {
     const mine = this.views.get(topic) as CachedView<T> | undefined;
-    // With your Mac away, your friends come from your Always On (BLG-850): its view, or its kept one when newer.
+    // With your Mac away, your friends come from another computer of yours (BLG-850): its view, or its kept one when newer.
     const ao = isFriendsTopic(topic) && this.state.phase !== 'open' ? this.alwaysOnId() : undefined;
     const theirs = ao ? this.computerWork?.view<T>(ao, topic) : undefined;
     return theirs && (!mine || this.linkedTo(ao!) || theirs.at > mine.at) ? theirs : mine;
@@ -1002,7 +1004,7 @@ class Store {
 
   /** Make a call; while your Mac is away it waits in the outbox (and resolves `undefined`). */
   call<T = unknown>(c: Call, opts: { queue?: boolean; /** One of your computers: on its own link, never queued (BLG-810). */ on?: string } = {}): Promise<T | undefined> {
-    // Your friends network with your Mac away: on your Always On's link (BLG-850).
+    // Your friends network with your Mac away: on the link of another computer of yours (BLG-850, BLG-1486).
     const on = opts.on ?? (c.method.startsWith('network.') ? this.friendsOn() : undefined);
     if (on) return this.computerWork ? this.computerWork.call<T>(on, c.method, c.args) : Promise.reject(new Error('That computer is away.'));
     if (this.state.phase !== 'open' || !this.transport) {

@@ -284,7 +284,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.secrets` | ✓ Settings › Your Computers › a computer › ••• › Keep My Secrets in Sync With… (asked once for it) / Stop Syncing My Secrets |
 | `machines.settingsSync` | ✓ Settings › Your Computers › Your Settings: they follow you to every computer, and a conflict is said |
 | `machines.settingsSync.clear` | ✓ Settings › Your Computers › Your Settings › a conflict's Got It |
-| `machines.standIn` | ✓ Settings › Your Computers › Add a Computer… asks once for a computer without the app ("Let it be you on the network while your Macs and PCs sleep?"), and a computer › ••• › Be Me While My Devices Sleep |
+| `machines.standIn` | ✓ Settings › Your Computers › Add a Computer… asks once for a computer without the app ("Let it be one of your computers on your friends network?"), and a computer › ••• › Be Me While My Devices Sleep |
 | `machines.outbox` | ✓ a conversation on a computer that's offline: each message you sent shows as Waiting for <computer> above the box |
 | `machines.outbox.add` | – the phone's New Task on a computer it can't reach: it waits in this Mac's outbox and goes when the computer is back (1.71) |
 | `machines.outbox.cancel` | ✓ a waiting message's Cancel; on the phone, Home › Waiting to Send › Cancel (1.69) |
@@ -294,7 +294,6 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh`; on the phone, its Needs You item (1.69) |
 | `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
-| `machines.alwaysOn.status` | ✓ Settings › Your Computers: one quiet line saying where you are on the network, only while it isn’t this device, and a move under way |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |

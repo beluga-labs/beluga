@@ -4,8 +4,8 @@ import type { MachineInfo } from './info.js';
 import type { MachineView } from './machines.js';
 
 /**
- * The demo's computers (BLG-779), for the e2e tests and GIFs: a Mac mini at home that is your
- * Always On, and a server on AWS. Their figures sway a little over time, as real ones do. The AWS
+ * The demo's computers (BLG-779), for the e2e tests and GIFs: a Mac mini at home that is on your
+ * friends network too, and a server on AWS. Their figures sway a little over time, as real ones do. The AWS
  * server runs one of the demo's own worktrees (bob-api's webhook-retries), so opening it from there
  * streams exactly as a local demo worktree does.
  */
@@ -33,11 +33,11 @@ function pcWork(state: Pick<DomainState, 'projects'> & Partial<Pick<DomainState,
   return api && plan && home ? [{ project: api.name, worktree: home.name, channel: plan.home }] : [];
 }
 
-/** The demo's Mac mini: its Always On to begin with (BLG-796). */
-export const DEMO_ALWAYS_ON = { id: 'de30a1c0ffee0001', name: 'Mac mini at home' } as const;
+/** The demo's Mac mini: a computer without the app that is on your friends network too (BLG-1486). */
+export const DEMO_MAC_MINI = { id: 'de30a1c0ffee0001', name: 'Mac mini at home' } as const;
 
 /** The demo's computers' ids (the demo daemon serves their pages itself). */
-const DEMO_IDS: ReadonlySet<string> = new Set([DEMO_ALWAYS_ON.id, 'de30a1c0ffee0002', 'de30a1c0ffee0004']);
+const DEMO_IDS: ReadonlySet<string> = new Set([DEMO_MAC_MINI.id, 'de30a1c0ffee0002', 'de30a1c0ffee0004']);
 /** The demo's build-box (a computer on AWS). */
 export const DEMO_BUILD_BOX = 'de30a1c0ffee0002';
 
@@ -138,8 +138,8 @@ export function demoMachines(state: Pick<DomainState, 'projects'> & Partial<Pick
   const work = awsWork(state);
   const all: MachineView[] = [
     {
-      id: DEMO_ALWAYS_ON.id,
-      name: DEMO_ALWAYS_ON.name,
+      id: DEMO_MAC_MINI.id,
+      name: DEMO_MAC_MINI.name,
       platform: 'macos',
       version: '0.6.2',
       pairedAt: now - 21 * 24 * HOUR,
@@ -147,7 +147,7 @@ export function demoMachines(state: Pick<DomainState, 'projects'> & Partial<Pick
       status: 'online',
       skew: 'same',
       rttMs: Math.round(wave(now, 14, 26, 90_000)),
-      alwaysOn: true,
+      standsIn: true,
       kind: 'mac-mini',
       info: {
         at: now - 4_000,

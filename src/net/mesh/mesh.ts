@@ -84,6 +84,8 @@ export interface MeshOptions {
    * has the app. Left out: a seed made from the identity (one computer only: tests, a mesh on its own).
    */
   readonly device?: { readonly seed: Uint8Array; readonly dev?: string; readonly app?: boolean };
+  /** False: this computer doesn't offer to keep the account's old address open until the core says (an older Beluga of yours may still hold it, BLG-1486). */
+  readonly door?: boolean;
 }
 
 /** What using an invitation got you. */
@@ -386,7 +388,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       if (duty !== DOOR) return;
       void mesh.links.setDoor(held).catch((err: unknown) => blackbox.record('error', `the account's old address didn't ${held ? 'open' : 'close'} here: ${err instanceof Error ? err.message : String(err)}`));
     });
-    if (!mesh.devices.revoked) mesh.duties.offer(DOOR);
+    if (!mesh.devices.revoked && opts.door !== false) mesh.duties.offer(DOOR);
     mesh.ticker = setInterval(() => mesh.tick(), mesh.timing.syncMs);
     mesh.ticker.unref();
     mesh.scheduleUntil();

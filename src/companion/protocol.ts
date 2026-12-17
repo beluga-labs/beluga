@@ -1643,9 +1643,12 @@ export const PhoneComputer = z.object({
   relays: z.array(RelayUrl).max(4),
   /** When your Mac last heard from it. */
   lastSeen: ts.optional(),
-  /** It is you on the network now (BLG-796; a computer without the app, while your devices sleep: BLG-1440). */
+  /**
+   * BLG-796: older phones reach your friends here while your Mac is away. Since BLG-1486 every computer
+   * of yours with the app runs your friends network; this names the one that tells your phones.
+   */
   alwaysOn: z.boolean().optional(),
-  /** BLG-1440: it may be you on the network while your Macs and PCs sleep. */
+  /** BLG-1440: a computer without the app that is on your friends network too (BLG-1486). */
   standsIn: z.literal(true).optional(),
   /** 1.69 (BLG-1352): another Mac or PC of yours with the app (a peer): it drives your other devices and is driven by them. */
   peer: z.literal(true).optional(),
