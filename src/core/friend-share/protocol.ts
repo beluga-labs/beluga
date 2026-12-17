@@ -94,7 +94,10 @@ export const ShareMsg = z.discriminatedUnion('k', [
   }),
   z.object({ k: z.literal('history_request'), ws: id, before: z.number().int().min(0) }),
   z.object({ k: z.literal('body'), b: z.unknown(), as: peerId.optional() }),
-  /** `at`: when the owner's Mac said it (BLG-1367), so one that arrives late can't undo a newer one. */
+  /**
+   * `at`: when the owner said it (BLG-1367), so one that arrives late can't undo a newer one. Since
+   * BLG-1485 it's the owner's ledger's time for the share, the same from each of their computers.
+   */
   z.object({ k: z.literal('folder'), name: z.string().regex(/^[\w.-]{1,64}$/), label: text(200), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional(), at: z.number().int().min(0).optional() }),
 ]);
 export type ShareMsg = z.infer<typeof ShareMsg>;

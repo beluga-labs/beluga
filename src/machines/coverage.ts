@@ -142,6 +142,9 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sync.unlink': 'drive',
   'sync.pause': 'drive',
   'sync.now': 'drive',
+  'sync.shares': 'drive',
+  'sync.keepHere': 'drive',
+  'sync.leaveHere': 'drive',
   // ---- workspaces
   'workspaces.open': 'drive',
   'workspaces.load': 'drive',

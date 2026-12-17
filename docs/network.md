@@ -1160,6 +1160,43 @@ read-only unless you shared it read and write; a share you give the whole room n
 their project), folders in Files, one of the places in the sidebar's bottom card. Room shares still work for the
 room's people, in the same places.
 
+**A share is yours, not one computer's (BLG-1485).** The folders you share belong to your account. A ledger of them
+(`core/sync/ledger.ts`, saved in `~/.beluga/sync/share-ledger.json`) is kept the same on all your computers by the
+account sync (store `shares`). Each share has an id, given once when it's made (from its folder's name, never one
+used before), its name for people, read-only or synced, whether your agent may edit it, and who sees it. Only your
+own computers also see which of them keep it, and in which folder; that part never goes to a friend. Each computer
+shares the ones the ledger places on it. Stop Sharing on any of your computers stops it on all of them. Each entry is
+last-writer-wins, and a stopped share stays stopped, so the computers agree whatever order they hear things in.
+
+- Friends get one `folder` message per share, the same from every computer of yours. Its `at` is the ledger's time
+  for that share, not one computer's clock, so a friend keeps the newest whichever computer said it. The same time
+  again is the same state, and is simply taken again.
+- A friend's request (`fs_list`, `fs_read`, `fs_fetch`, `fs_search`, a sync's `fs_tree`/`fs_put`/`fs_op`/`fs_chunks`,
+  and `fs_synced`) reaches whichever computer of yours their Mac picked. If that computer doesn't keep the share, it
+  passes the request to one that does, over the channel between your computers (`share.relay`), and hands the answer
+  back over its own link. A friend's Mac, an older one too, sees nothing different. A synced share kept on several
+  computers is answered by the first of them that's up (by address), so a friend's link sees one folder. When none
+  of them is up, the friend hears at once that it's offline. Who may open what follows the ledger, so every computer
+  of yours answers the same.
+- A change in a synced folder goes to the friends it's shared with as `fs_changed`. A computer of yours that isn't
+  linked to a friend asks one of your computers that is to tell them.
+- A synced share can be kept on more than one of your computers (`sync.keepHere` keeps it in a folder of this one,
+  `sync.leaveHere` stops, and `sync.shares` lists your shares and which computers keep each). Those computers keep it
+  the same with the engine friends' links use, run between them over the channel `share.own`: for each pair, the
+  computer whose address sorts first runs the link, with a base of its own for that pair. Between your computers,
+  files are told apart only by their content ids, never by another computer's clock. A friend's change written on one
+  computer reaches the others: its folder's watcher says `changed`, and their links run. A conflict copy names the
+  person and the computer, like `notes (Kayra's conflict on Studio 2026-12-17 15.40).md`.
+- Shares from before keep the name friends know them by. The first time, each folder in `shared-folders.json` becomes
+  a share whose id is the name it had (its folder's name, numbered in the order Beluga shared them again), so a
+  friend's link to it and its base go on as before. `shared-folders.json` is still written, in case you go back to an
+  older Beluga.
+- Known limits: two computers that each shared a folder of the same name before this keep, when they first meet, one
+  of them under that name (the one whose address sorts first), and the other gets a new name, which its friends see
+  as a new folder. While two computers of yours are still catching up with each other, a friend's link that reaches
+  first one and then the other can move a file back and forth for a run; nothing is lost (removed files go to the
+  Trash).
+
 **Never dropped** (`courier.ts`). Messages, requests to an agent, its questions and answers, the project's state and the
 steps of a run that matter (queued, started, waiting for approval, done, failed, declined) wait in
 `~/.beluga/share-outbox.json` until the friend's Mac acknowledges them: sent again every 20 s while you're linked, at

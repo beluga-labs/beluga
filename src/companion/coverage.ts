@@ -682,6 +682,9 @@ export const PHONE: Record<Method, Side> = {
   'sync.unlink': 'mac',
   'sync.pause': 'mac',
   'sync.now': 'mac',
+  'sync.shares': 'mac',
+  'sync.keepHere': 'mac',
+  'sync.leaveHere': 'mac',
 
   // ---- the phone itself: pairing and removing are done on the Mac
   'companion.pair.start': 'mac',

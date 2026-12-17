@@ -1,4 +1,5 @@
 import type { BodyInput } from '../../protocol.js';
+import { computerName } from '../computer-name.js';
 import type { RoomFiles } from '../room-files.js';
 import type { ShareService } from '../shares.js';
 import { type Store, peerName } from '../store.js';
@@ -34,6 +35,7 @@ export function createFolderSync(parts: SyncSessionParts): { sync: FolderSync; l
     selfName: () => store.getState().self?.name ?? 'This Mac',
     nameOf: (id) => peerName(store.getState(), id),
     folders: () => knownFolders(store.getState(), parts.selfId()),
+    computerName,
     ...(parts.trash ? { trash: parts.trash } : {}),
     watch: parts.watch ?? Boolean(parts.dir),
   });
