@@ -406,6 +406,8 @@ export interface Prefs {
   readonly tunnel: Settings['tunnel'];
   /** Keep the Mac awake while a phone is paired (companion/awake.ts). */
   readonly keepAwake: Settings['keepAwake'];
+  /** Keep the computer awake while an agent works (core/awake-while-working.ts). */
+  readonly awakeWhileWorking: boolean;
   /** Let My Other Devices Run Work Here (BLG-1338): this device's own say, never synced. */
   readonly othersRunHere: boolean;
   /** Your Devices Keep the Same .env Files and Variables (BLG-1418): synced, on by default. */
@@ -954,6 +956,7 @@ export const DEFAULT_PREFS: Prefs = {
   mouse: true,
   tunnel: 'auto',
   keepAwake: 'off',
+  awakeWhileWorking: true,
   othersRunHere: true,
   sameEnvOnDevices: true,
   runOn: 'here',
