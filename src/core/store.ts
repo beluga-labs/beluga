@@ -8,6 +8,7 @@ import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './
 import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
+import { type MergeHowMethod, mergedHowText } from '../shared/merge-how.js';
 import type { NamingRules } from '../shared/naming.js';
 import { AUTOPILOT_WAIT_DEFAULT } from '../shared/autopilot-wait.js';
 import type { Review } from '../workspaces/git.js';
@@ -188,10 +189,17 @@ export interface MergedMark {
   readonly into: string;
   readonly number?: number;
   readonly url?: string;
+  /** How the PR merged, when GitHub said (BLG-1451): a rebase or squash writes new commits, so the hashes on `into` differ. */
+  readonly method?: MergeHowMethod;
+  /** How many of the PR's commits went in. */
+  readonly commits?: number;
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
-export const mergedText = (m: MergedMark): string => `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+export const mergedText = (m: MergedMark): string => {
+  const how = mergedHowText(m);
+  return `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}${how ? ` (${how})` : ''}.`;
+};
 
 /**
  * How the deploy after a worktree's merge ended, said in its chat (core/ci/after-deploy.ts): drawn as

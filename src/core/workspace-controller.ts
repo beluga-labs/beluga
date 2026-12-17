@@ -18,7 +18,7 @@ import { cleanPlanTitle, slugify } from '../agent/namer.js';
 import { SESSION_RUNTIME_DEFAULT, carrySession, resumeFor } from '../agent/session-carry.js';
 import { sessionBefore } from '../agent/runtime/claude/session-rewind.js';
 import { promptRef, restoreSnapshot, snapshot, snapshotAt } from '../workspaces/snapshots.js';
-import type { AgentPlace, OpenPr } from '../agent/types.js';
+import type { AgentPlace, MergedPr, OpenPr } from '../agent/types.js';
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { resetDraftMode } from './draft-mode.js';
@@ -950,6 +950,7 @@ export class WorkspaceController {
       // Code only (BLG-1063): what it leaves out, and where that is.
       ...(ws.kind === 'worktree' && ws.copy === 'lean' && ws.leftOut?.length ? { lean: { folders: ws.leftOut, main: ws.projectRoot } } : {}),
       ...this.openPrOf(ws),
+      ...this.mergedPrOf(ws),
       ...this.landsOnOf(ws),
       ...this.prTitleRuleOf(ws),
       ...(syncMain ? { syncMain } : {}),
@@ -974,6 +975,20 @@ export class WorkspaceController {
     if (ws.kind !== 'worktree' || ws.askOnly || !ws.branch || pr?.state !== 'OPEN') return {};
     const fork = pullOfBranch(ws.path, ws.branch) !== undefined;
     return { openPr: { number: pr.number, url: pr.url, branch: ws.branch, push: state.prefs.pushToPr !== false, ...(fork ? { fork: true } : {}) } };
+  }
+
+  /**
+   * A worktree's merged pull request (BLG-1451): where and how it went in, from its merged line in the
+   * chat, so its agent says the facts (a rebase writes new hashes) instead of guessing from git.
+   */
+  private mergedPrOf(ws: Workspace): { mergedPr?: MergedPr } {
+    const state = this.deps.store.getState();
+    const pr = state.prs[ws.id];
+    if (ws.kind !== 'worktree' || ws.askOnly || pr?.state !== 'MERGED') return {};
+    const channel = `${WS_PREFIX}${ws.id}`;
+    const line = [...state.log].reverse().find((l) => l.channel === channel && l.type === 'system' && l.merged?.number === pr.number);
+    const mark = line?.type === 'system' ? line.merged : undefined;
+    return { mergedPr: { number: pr.number, into: mark?.into ?? 'its base', ...(mark?.method ? { method: mark.method } : {}), ...(mark?.commits !== undefined ? { commits: mark.commits } : {}) } };
   }
 
   /** Straight to main, with no open pull request: the branch its work lands on (see core/land-on-base.ts). */

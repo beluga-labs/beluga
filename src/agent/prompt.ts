@@ -1,6 +1,6 @@
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
-import type { AgentRunInput, OpenPr } from './types.js';
+import type { AgentRunInput, MergedPr, OpenPr } from './types.js';
 import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
@@ -188,12 +188,25 @@ export function buildShellAppend(setup: ShellSetup): string {
 }
 
 /**
+ * Where and how a worktree's pull request merged (BLG-1451). A rebase or a squash writes new commits on
+ * the base, so this branch's hashes aren't there: said as fact, so Claude never guesses the method.
+ */
+export function mergedPrLine(m: MergedPr): string {
+  const where = `This branch's pull request #${m.number} already merged into ${m.into}`;
+  const n = m.commits === undefined ? 'its commits' : m.commits === 1 ? 'its commit' : `its ${m.commits} commits`;
+  if (m.method === 'rebase') return `${where}, rebased: GitHub wrote ${n} again, so their hashes there differ from this branch's (same changes).`;
+  if (m.method === 'squash') return `${where}, squashed: ${n} became one new commit there, so this branch's hashes aren't on it.`;
+  if (m.method === 'merge') return `${where} with a merge commit: this branch's commits are there with the same hashes.`;
+  return `${where}. How (rebase, squash or merge commit) isn't known: check with \`gh pr view ${m.number} --json commits,mergeCommit\` before you say.`;
+}
+
+/**
  * A worktree's run (not a plan's task: its brief says when to commit): Claude commits what it
  * changed before the turn ends, so the branch is always ready for Create PR (see workspaces/pr.ts).
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string): string {
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr): string {
   const lines = [
     '',
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',
@@ -206,6 +219,15 @@ export function buildCommitAppend(pr?: OpenPr, landsOn?: string): string {
       `This worktree goes straight to ${landsOn}: when your turn ends, Beluga lands your commits on ${landsOn} in the`,
       `owner's main folder (rebased onto it, no pull request; nothing is pushed). Never push, merge, rebase or open`,
       `a pull request yourself unless asked. Your last answer says the work lands on ${landsOn} in the main folder.`,
+    ].join('\n');
+  }
+  if (!pr && merged) {
+    return [
+      ...lines,
+      'Never push, merge, rebase or open a pull request unless asked: the owner does that from Beluga.',
+      mergedPrLine(merged),
+      `New work here goes in a new pull request, never #${merged.number}. When you committed, your last answer says so in plain words:`,
+      'the work is committed here, on this branch, and not on a pull request yet.',
     ].join('\n');
   }
   if (!pr) {

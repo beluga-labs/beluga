@@ -20,7 +20,7 @@ import { worktreeOrigin } from '../workspaces/origin.js';
 import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
-import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
+import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, customPrPrompt, deleteRemoteBranch, ensurePrPromptFile, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, resetPrPrompt, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, prsWithoutGh, runningRunIds } from './branch-state.js';
 import { azureRepoOf } from '../workspaces/azure.js';
@@ -117,6 +117,8 @@ export interface WorkbenchDeps {
   /** Push and open a pull request without Claude (tests stand in for gh). */
   readonly createPr?: typeof createPr;
   readonly mergeToBase?: typeof mergeToBase;
+  /** How a merged PR went in, from GitHub (injected in tests; see pr.ts mergeHow). */
+  readonly mergeHow?: typeof mergeHow;
   readonly pushForPr?: typeof pushForPr;
   readonly pushToFork?: typeof pushToFork;
   /** Re-run a workflow run's failed jobs (tests stand in for gh). */
@@ -683,7 +685,8 @@ export class Workbench {
         const files = result.files.slice(0, 3).join(', ') + (result.files.length > 3 ? '…' : '');
         return warn(`${branch} conflicts with origin/${base} (${files}): nothing was pushed. Create a PR, or ask your agent to bring ${base} in first`);
       }
-      this.sayMerged(id, { into: base });
+      // Pushed to origin: said with the remote's name, so it never reads as main in the main folder.
+      this.sayMerged(id, { into: `origin/${base}` });
       await this.manager.markMerged(id);
       void this.refreshPrs(id);
       // Then main in the main folder (BLG-1201): merged everywhere in one go. When it can't fast-forward,
@@ -908,6 +911,23 @@ export class Workbench {
   private sayMerged(id: string, mark: MergedMark): void {
     this.deps.controller.ensureLoaded(id);
     this.deps.store.dispatch({ type: 'system', channel: `ws:${id}`, text: mergedText(mark), merged: mark });
+  }
+
+  /**
+   * A PR merged: its line says where (origin/<base>, GitHub's copy) and how (BLG-1451). A rebase or a
+   * squash writes new commits, so the hashes on the base differ from the branch's: said here, nobody guesses.
+   */
+  private async sayPrMerged(ws: Workspace, pr: PullRequest): Promise<void> {
+    const how = this.onCnb(ws) ? undefined : await (this.deps.mergeHow ?? mergeHow)(ws.path, pr.number).catch(() => undefined);
+    this.sayMerged(ws.id, { into: `origin/${this.prBase(ws)}`, number: pr.number, url: pr.url, ...(how ? { method: how.method, commits: how.commits } : {}) });
+  }
+
+  /** Lines still being worked out (sayPrMerged): a look at the PRs ends once they're said. */
+  private readonly saying = new Set<Promise<void>>();
+  private track(said: Promise<void>): void {
+    this.saying.add(said);
+    const done = (): void => void this.saying.delete(said);
+    void said.then(done, done);
   }
 
   /**
@@ -1434,6 +1454,7 @@ export class Workbench {
     const quiet = !this.prsSeeded && !only;
     for (const ws of list) this.pushed(ws);
     await this.lookUpPrs(list, quiet);
+    await Promise.all([...this.saying]);
     if (!only) {
       this.prsSeeded = true;
       await this.runQueuedPolls();
@@ -1571,7 +1592,7 @@ export class Workbench {
     const lastAt = (key ? state.triage[key]?.lastAt : undefined) ?? lastLogAt(state.log, `ws:${ws.id}`);
     if (pr && mergedLineDue(pr, before, quiet, this.manager.find(ws.id)?.mergeSaid, lastAt)) {
       this.manager.setMergeSaid(ws.id, pr.number);
-      this.sayMerged(ws.id, { into: this.prBase(ws), number: pr.number, url: pr.url });
+      this.track(this.sayPrMerged(ws, pr));
     }
     if (!pr || quiet) return;
     const asked = this.prAsked.delete(ws.id);
