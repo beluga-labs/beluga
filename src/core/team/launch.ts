@@ -71,6 +71,17 @@ export function launchTeam(host: TeamHost): () => void {
       ...(service ? { onFriendAsk: (ask: Parameters<typeof keepFriendOffer>[1]) => keepFriendOffer({ store, notify: host.notify }, ask, service.mesh) } : {}),
     });
     for (const part of host.parts(team)) team.use(part);
+    // A teammate's identity moved (BLG-1477): their links and roster lines follow them. On the hub
+    // only: your other computers take the new ids with the hub's next state (BLG-1476).
+    if (service) {
+      const onMoved = (m: { readonly from: string; readonly to: string }): void => team.movePeer(m.from, m.to);
+      service.mesh.on('moved', onMoved);
+      const stop = team.stop.bind(team);
+      team.stop = () => {
+        service.mesh.off('moved', onMoved);
+        stop();
+      };
+    }
     current = team;
     services.set(session, team);
     void team.start();

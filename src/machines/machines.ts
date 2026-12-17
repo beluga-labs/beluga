@@ -17,6 +17,7 @@ import { type ComputerOffer, joinComputer, nodeOpenRelay } from './enroll.js';
 import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
+import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
@@ -672,13 +673,16 @@ export class Machines {
     }
   }
 
-  pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean; adds: boolean; why?: string } } {
+  pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean; adds: boolean; why?: string }; ownFriends?: number } {
     const open = this.pairing.info();
     const last = this.pairing.last();
     const owner = this.set.owner();
     // The demo has no screen check: there it adds whenever it signs.
     const adds = this.opts.demo ? this.set.signs : this.addsHere();
-    return { ...(open ? { open } : {}), ...(last ? { last } : {}), owner: { peerId: owner.peerId, self: this.set.holdsIdentity, adds, ...(adds ? {} : { why: this.cantAddWords() }) } };
+    // Friends of this computer's own identity (BLG-1477): joining warns that they follow you to the account.
+    const friends = (readJson(path.join(this.opts.dir, 'friends.json')) as { friends?: unknown } | undefined)?.friends;
+    const ownFriends = open && Array.isArray(friends) ? friends.length : 0;
+    return { ...(open ? { open } : {}), ...(last ? { last } : {}), owner: { peerId: owner.peerId, self: this.set.holdsIdentity, adds, ...(adds ? {} : { why: this.cantAddWords() }) }, ...(ownFriends ? { ownFriends } : {}) };
   }
 
   pairCancel(): Promise<void> {

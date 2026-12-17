@@ -257,7 +257,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `companion.pair.cancel` | ✓ the Phone popover's Cancel while a pairing is open (a waiting phone hears no) |
 | `companion.devices.remove` | ✓ the Phone popover › a phone › Remove (its link drops at once, its key is refused from then on) |
 | `machines.pair.start` | – on the computer: `beluga pair --computer` prints its link, code and QR (one app, 10 minutes, BLG-774) |
-| `machines.pair.status` | – on the computer: `beluga pair --computer` follows it (the app waiting, its four pictures, joined) |
+| `machines.pair.status` | – on the computer: `beluga pair --computer` follows it (the app waiting, its four pictures, joined); the join sheet warns from its `ownFriends` that this computer's own friends move with you (BLG-1477) |
 | `machines.pair.cancel` | – on the computer: Ctrl+C in `beluga pair --computer` |
 | `machines.pair.allow` | ✓ on the new device: the welcome's I Already Use Beluga › Allow, after the four pictures (BLG-1398) |
 | `machines.pair.decline` | ✓ on the new device: the welcome's I Already Use Beluga › Not Me |
