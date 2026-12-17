@@ -1,7 +1,7 @@
 import { useComputerWords } from '../lib/hooks';
 import { Mic, Square } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, FadeIn, FadeOut, interpolate, interpolateColor, LinearTransition, type SharedValue, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { VOICE_MODELS, voiceSize } from '../../../src/shared/voice-models';
 import type { Phrase, VoiceSession, VoiceView } from '../lib/voice-session';
@@ -24,7 +24,7 @@ const ROSE = (): string => (scheme === 'dark' ? alpha(ink.rose, 0.28) : tint.ros
 export function VoiceButton({ voice, size = 44, onPress }: { readonly voice: VoiceSession; readonly size?: number; readonly onPress: () => void }) {
   const w = useComputerWords();
   const phase = voice.view.phase;
-  const on = useDerivedValue(() => withSpring(phase === 'listening' ? 1 : 0, spring.bouncy), [phase]);
+  const on = useDerivedValue(() => withSpring(phase === 'listening' ? 1 : 0, spring.bouncy), Platform.OS === 'web' ? [phase] : undefined);
   const busy = phase === 'getting' || phase === 'writing';
   // Worked out here, not in the worklet: a plain JS function called on the UI thread crashes the app.
   const rose = ROSE();
