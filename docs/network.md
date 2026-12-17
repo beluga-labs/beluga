@@ -374,6 +374,10 @@ Nobody picks an Always On any more: the handover below runs by itself (`reclaim`
   its friends, groups and invitations in each poll). Every device certificate stays valid; each install
   pins its companion address (`companion-seed.json`) before its identity changes, so phones and computers
   reach it as before. New phones and computers are signed in where your identity is.
+- Only your account's key ever goes online (BLG-1471): when `device-set.json` names an owner, the
+  network refuses to start with any other key, whatever `always-on.json` says. A stand-in or a peer's
+  device key online would be a second, new you to friends, under that computer's own name and with
+  none of your friends, so their messages and requests would go to the other one.
 - Make This Mac Always On brings it back the same way; moving it to another computer goes through this
   Mac (back here, not started, then on). Rooms keep the key they joined with until Beluga restarts.
 - Friends through it (`src/machines/friends.ts`, BLG-797): this Mac's daemon keeps a client link of its
