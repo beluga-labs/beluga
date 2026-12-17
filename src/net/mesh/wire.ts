@@ -69,9 +69,12 @@ export const LinkMessage = z.discriminatedUnion('t', [
   /** Send me what I'm missing (these are my newest entries). */
   z.object({ t: z.literal('g_sync'), group: groupId, heads: z.array(hex64).max(64) }),
   z.object({ t: z.literal('g_entries'), group: groupId, entries: z.array(z.unknown()).max(500), more: z.boolean().optional() }),
-  /** Relaying: open a tunnel to someone through you; bytes inside are Noise-encrypted end to end. */
-  z.object({ t: z.literal('tun_open'), tid, to: PeerIdSchema }),
-  z.object({ t: z.literal('tun_in'), tid, from: PeerIdSchema }),
+  /**
+   * Relaying: open a tunnel to someone through you; bytes inside are Noise-encrypted end to end.
+   * `a` (BLG-1482): which of their computers (its address); a Mac from before it leaves it out.
+   */
+  z.object({ t: z.literal('tun_open'), tid, to: PeerIdSchema, a: hex64.optional() }),
+  z.object({ t: z.literal('tun_in'), tid, from: PeerIdSchema, a: hex64.optional() }),
   /** `o`: the sender picked this tunnel id (each side of a hop numbers its own tunnels). */
   z.object({ t: z.literal('tun_data'), tid, o: z.boolean(), d: z.string().max(90_000) }),
   z.object({ t: z.literal('tun_close'), tid, o: z.boolean(), reason: z.string().max(200).optional() }),
@@ -102,6 +105,13 @@ export const LinkMessage = z.discriminatedUnion('t', [
    */
   z.object({ t: z.literal('moved'), n: z.unknown() }),
   z.object({ t: z.literal('moved_ok'), to: PeerIdSchema }),
+  /**
+   * BLG-1482: the account's computers, signed by its key (devices.ts): sent after the hello, and again
+   * when it changes. A friend keeps the newest and links to each one. Older Macs ignore it.
+   */
+  z.object({ t: z.literal('devs'), l: z.unknown() }),
+  /** BLG-1482: between computers of one account only: keeping each other in step (account-sync.ts) and who does what (duties.ts). */
+  z.object({ t: z.literal('acct'), p: z.unknown() }),
 ]);
 export type LinkMessage = z.infer<typeof LinkMessage>;
 

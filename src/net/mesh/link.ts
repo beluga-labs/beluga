@@ -84,6 +84,10 @@ export class MeshLink extends EventEmitter<LinkEvents> {
     pingMs: number,
     /** Are you pulling a file from them now? (their pieces get the file allowance) */
     private readonly wantsFiles: () => boolean = () => false,
+    /** Which of their computers this is: its address on the network (BLG-1482). */
+    readonly address = '',
+    /** This side is on the account's old address (the door, links.ts). */
+    readonly door = false,
   ) {
     super();
     socket.on('message', (text) => this.onText(text));
@@ -95,6 +99,11 @@ export class MeshLink extends EventEmitter<LinkEvents> {
       else socket.ping();
     }, pingMs);
     this.beat.unref();
+  }
+
+  /** The endpoint this link is to (links.ts `endpointKey`). */
+  get key(): string {
+    return `${this.door ? 'd' : 'n'}:${this.address}`;
   }
 
   get isOpen(): boolean {

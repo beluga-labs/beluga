@@ -1,0 +1,96 @@
+import { randomBytes } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateIdentity } from '../../src/net/crypto.js';
+import { deviceEntry, deviceKeyPair, mayReplace, mergeDevices, signDeviceList, verifyDeviceList } from '../../src/net/mesh/devices.js';
+import { dmConversation } from '../../src/net/mesh/views.js';
+import { type Crowd, befriend, crowd, settle } from './helpers.js';
+
+/**
+ * One person, many computers (BLG-1482): every computer of an account is a peer of its own on the
+ * network, under a device list the account's key signs. A friend links to each one; nobody can add
+ * a computer to someone else's account, replay an older list, or bring back a forgotten computer.
+ */
+
+describe('an account’s device list', () => {
+  it('is refused when forged, claims an address that is not its own, or goes back', async () => {
+    const bran = generateIdentity();
+    const mallory = generateIdentity();
+    const mac = await deviceKeyPair(randomBytes(32));
+    const mini = await deviceKeyPair(randomBytes(32));
+    const carols = await deviceKeyPair(randomBytes(32));
+    const one = signDeviceList(bran, { seq: 1, devices: [deviceEntry(bran.peerId, mac, 1)], gone: [] });
+    expect(verifyDeviceList(one, { peerId: bran.peerId, key: bran.publicKey })).toBeDefined();
+
+    // Signed by someone else, or passed off as Bran's: refused.
+    const forged = { ...signDeviceList(mallory, { seq: 2, devices: [deviceEntry(mallory.peerId, mini, 1)], gone: [] }), owner: bran.peerId, key: bran.publicKey };
+    expect(verifyDeviceList(forged, { peerId: bran.peerId })).toBeUndefined();
+    expect(verifyDeviceList(signDeviceList(mallory, { seq: 2, devices: [], gone: [] }), { peerId: bran.peerId })).toBeUndefined();
+    // An account can't list another person's computer: the address never agreed to be its.
+    const stolen = { ...deviceEntry(mallory.peerId, carols, 1) };
+    expect(verifyDeviceList(signDeviceList(mallory, { seq: 1, devices: [stolen], gone: [] }))).toBeDefined();
+    expect(verifyDeviceList(signDeviceList(bran, { seq: 3, devices: [stolen], gone: [] }))).toBeUndefined();
+    // Changed after signing: refused.
+    expect(verifyDeviceList({ ...one, seq: 9 })).toBeUndefined();
+
+    // Forgetting the Mac mini: a later list may not bring it back without signing it in again, nor may an older one replace it.
+    const two = signDeviceList(bran, { seq: 2, devices: [deviceEntry(bran.peerId, mac, 1), deviceEntry(bran.peerId, mini, 2)], gone: [] });
+    const forgot = signDeviceList(bran, { seq: 3, ...mergeDevices(two, { devices: [], gone: [{ addr: mini.publicKey.toString('hex'), at: 5 }] }) });
+    expect(forgot.devices.map((e) => e.addr)).toEqual([mac.publicKey.toString('hex')]);
+    expect(mayReplace(two, forgot)).toBe(false);
+    const sneaky = signDeviceList(bran, { seq: 4, devices: two.devices, gone: [] });
+    expect(mayReplace(sneaky, forgot)).toBe(false);
+    const paired = signDeviceList(bran, { seq: 4, ...mergeDevices(forgot, { devices: [deviceEntry(bran.peerId, mini, 6)], gone: [] }) });
+    expect(mayReplace(paired, forgot)).toBe(true);
+    expect(paired.devices).toHaveLength(2);
+  });
+});
+
+let net: Crowd;
+beforeAll(async () => {
+  net = await crowd();
+}, 30_000);
+afterAll(async () => {
+  await net?.close();
+});
+
+describe('one person on two computers (BLG-1482)', () => {
+  it('a friend links to both; both get the message; the old address stays open on one; a forgotten computer is cut off', async () => {
+    const kayra = await net.add('kayra');
+    const bran = await net.add('bran');
+    await befriend(kayra, bran);
+    const mini = await net.addDevice(bran, 'bran-mini');
+    const branId = bran.identity.peerId;
+    const kayraId = kayra.identity.peerId;
+
+    // The Mac mini learns Bran's friends from his MacBook, and Kayra's Mac links to both of his computers.
+    await settle(() => mini.mesh.isFriend(kayraId));
+    await settle(() => kayra.mesh.linkedDevices(branId).length === 2);
+    await settle(() => mini.mesh.linkedDevices(kayraId).length === 1);
+    expect(new Set(kayra.mesh.linkedDevices(branId))).toEqual(new Set([bran.mesh.deviceAddress, mini.mesh.deviceAddress]));
+
+    // Exactly one of his computers keeps his old address open, for friends on an older Beluga.
+    await settle(() => bran.mesh.duties.holds('door') !== mini.mesh.duties.holds('door'));
+
+    // A message to Bran reaches both his computers, once each.
+    const sent = kayra.mesh.sendDm(branId, 'on both?');
+    await settle(() => bran.mesh.conversation(dmConversation(kayraId)).some((m) => m.id === sent.id) && mini.mesh.conversation(dmConversation(kayraId)).some((m) => m.id === sent.id));
+    expect(mini.mesh.conversation(dmConversation(kayraId)).filter((m) => m.id === sent.id)).toHaveLength(1);
+    await settle(() => kayra.mesh.conversation(dmConversation(branId)).find((m) => m.id === sent.id)?.status === 'delivered');
+
+    // The one that kept the old address goes to sleep: the other takes it over by itself.
+    const [holder, other] = bran.mesh.duties.holds('door') ? [bran, mini] : [mini, bran];
+    await holder.stop();
+    await settle(() => other.mesh.duties.holds('door'));
+    await holder.start();
+    await settle(() => kayra.mesh.linkedDevices(branId).length === 2);
+    await settle(() => bran.mesh.duties.holds('door') !== mini.mesh.duties.holds('door'));
+
+    // Bran forgets the Mac mini on his MacBook: it hears, leaves, and Kayra's Mac stops talking to it.
+    let revoked = false;
+    mini.mesh.on('revoked', () => (revoked = true));
+    expect(bran.mesh.forgetAddress(mini.mesh.deviceAddress)).toBe(true);
+    await settle(() => revoked);
+    await settle(() => kayra.mesh.linkedDevices(branId).length === 1);
+    expect(kayra.mesh.linkedDevices(branId)).toEqual([bran.mesh.deviceAddress]);
+  }, 90_000);
+});

@@ -64,7 +64,7 @@ function mac(peerId: 'x' | 'y'): Mac {
     node: {} as never,
     NoiseStream: {} as never,
     keyPair: { publicKey: Buffer.from(ADDRESS[peerId]!, 'hex'), secretKey: Buffer.alloc(64) } as never,
-    contacts: { byAddress: () => other, addressOf: (p) => ADDRESS[p], wanted: () => [], allows: (p) => p === other },
+    contacts: { byAddress: () => other, endpointsOf: (p) => (ADDRESS[p] ? [{ address: ADDRESS[p]!, door: false }] : []), wanted: () => [], allows: (p) => p === other },
     timing: DEFAULT_TIMING,
     maxBytes: 1 << 20,
     relay: false,

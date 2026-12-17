@@ -24,7 +24,11 @@ import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } fro
 import { type MeshKeys, meshKeys, proveOwnership } from './keys.js';
 import { type MailChannel, Mailbox, type MailboxOptions } from './mailbox.js';
 import { CLOSE, type MeshLink } from './link.js';
-import { type Contacts, DEFAULT_TIMING, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
+import { type Contacts, DEFAULT_TIMING, type Endpoint, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
+import { AccountSync } from './account-sync.js';
+import { DeviceBook } from './device-book.js';
+import { deviceKeyPair, fallbackSeed } from './devices.js';
+import { Duties } from './duties.js';
 import { type ViewContext, dmView, friendView, groupMessageView, groupView, invitationView } from './mesh-views.js';
 import { PairingHost, pairWith } from './pairing.js';
 import { ONLINE, current, loadPresence, savePresence, shown } from './presence.js';
@@ -74,6 +78,12 @@ export interface MeshOptions {
   readonly mailbox?: MailboxOptions;
   /** How much of this Mac's time each person's frames may take (inbound-budget.ts; tests tune it). */
   readonly inbound?: BudgetOptions;
+  /**
+   * This computer as one of your account's (BLG-1482): its own seed (its address on the network
+   * comes from it, never from the account key), its device key in your device set, and whether it
+   * has the app. Left out: a seed made from the identity (one computer only: tests, a mesh on its own).
+   */
+  readonly device?: { readonly seed: Uint8Array; readonly dev?: string; readonly app?: boolean };
 }
 
 /** What using an invitation got you. */
@@ -100,7 +110,7 @@ interface MeshEvents {
   call: [string, unknown];
   /** A leaderboard frame from a friend (core/leaderboard checks it): their day sums. */
   stats: [string, unknown];
-  /** A link to someone came up (what waited for them can go now). */
+  /** Someone came online: a first link to one of their computers (what waited for them can go now). */
   link: [string];
   /** Someone's Claude started or stopped answering message `for` in a conversation. */
   live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef; readonly step?: string; readonly steps?: number }];
@@ -114,6 +124,12 @@ interface MeshEvents {
   friendAskSent: [{ readonly peerId: string; readonly expiresAt: number }];
   /** A friend's identity moved to another (BLG-1477): their record and chat are on `to` now; trust and team links follow. */
   moved: [{ readonly from: string; readonly to: string; readonly name: string }];
+  /** Your account's computers changed (one added or forgotten, BLG-1482). */
+  devices: [];
+  /** Another computer of yours forgot this one: it stays off the network until it's paired again (BLG-1482). */
+  revoked: [];
+  /** A link to another computer of yours came up (`up`) or went. */
+  sibling: [{ readonly address: string; readonly up: boolean }];
 }
 
 /** The frames chat files travel in. */
@@ -127,6 +143,8 @@ const ASK_TTL_MS = 24 * 60 * 60_000;
 /** How long leaving waits for the mailbox before it goes anyway. */
 const LEAVING_MS = 4_000;
 const HISTORY_PAGE = 50;
+/** The duty of keeping the account's old address open (duties.ts). */
+const DOOR = 'door';
 
 export class Mesh extends EventEmitter<MeshEvents> {
   private readonly friends: FriendBook;
@@ -185,6 +203,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private filesFrom: (peerId: string) => boolean = () => false;
   /** Friend requests over the network: asking, finding friends of friends, passing on (BLG-1041, BLG-1042). */
   readonly asks: FriendAsks;
+  /** Which computers are whose (BLG-1482): yours, and each person's you know. */
+  private readonly devices: DeviceBook;
+  /** Keeping your computers in step with each other (BLG-1482): stores register here. */
+  readonly account: AccountSync;
+  /** Work only one of your computers does at a time (BLG-1482): the door, and what the core adds. */
+  readonly duties: Duties;
+  /** Who comes in at the account's old address (the door): old addresses of everyone known. */
+  private byDoor = new Map<string, string>();
 
   /** The name you go by on the network (rename changes it). */
   private myName: string;
@@ -194,8 +220,23 @@ export class Mesh extends EventEmitter<MeshEvents> {
     private readonly keys: MeshKeys,
     private readonly node: DHT,
     private readonly NoiseStream: LinkManagerOptions['NoiseStream'],
+    deviceKeys: { readonly publicKey: Buffer; readonly secretKey: Buffer },
   ) {
     super();
+    this.devices = new DeviceBook(opts.dir, keys.identity, deviceKeys, opts.device?.dev);
+    this.account = new AccountSync({
+      send: (peer, frame) => this.links.byKey(peer)?.send({ t: 'acct', p: frame }),
+      onError: (store, err) => blackbox.record('error', `your computers' ${store} didn't merge: ${err instanceof Error ? err.message : String(err)}`),
+    });
+    this.duties = new Duties({
+      self: deviceKeys.publicKey.toString('hex'),
+      app: opts.device?.app ?? true,
+      hasSiblings: () => this.devices.siblings().length > 0,
+      settleMs: Math.max(({ ...DEFAULT_TIMING, ...opts.timing }).syncMs * 2, 300),
+      broadcast: (frame) => {
+        for (const link of this.siblingLinks()) link.send({ t: 'acct', p: frame });
+      },
+    });
     this.myName = opts.name;
     this.timing = { ...DEFAULT_TIMING, ...opts.timing };
     this.inbound = new InboundBudget({
@@ -210,6 +251,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onError: (err) => blackbox.record('error', `a frame from a linked computer failed: ${err instanceof Error ? err.message : String(err)}`),
     });
     this.friends = new FriendBook(path.join(opts.dir, 'friends.json'));
+    // Your friends are the same on all your computers (BLG-1482).
+    this.account.add({ name: 'friends', versions: () => this.friends.versions(), items: (keys) => this.friends.items(keys), take: (items) => this.takeFriends(items) });
     this.invitations = new InvitationBook(path.join(opts.dir, 'invitations.json'));
     this.dms = new DmBook(opts.dir);
     this.dmReacts = new DmReactions(opts.dir);
@@ -253,15 +296,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onSent: (peerId, expiresAt) => this.emit('friendAskSent', { peerId, expiresAt }),
     }, new WaitingAsks(this.file('friend-asks-waiting.json')));
     const contacts: Contacts = {
-      byAddress: (address) => this.byAddress.get(address),
-      addressOf: (peerId) => this.allowed.get(peerId)?.card.address,
-      wanted: () => [...this.wanted.keys()],
-      allows: (peerId) => this.allowed.has(peerId),
+      byAddress: (address, door) => (door ? this.byDoor : this.byAddress).get(address),
+      endpointsOf: (peerId) => this.endpointsOf(peerId),
+      wanted: () => this.wantedIds(),
+      allows: (peerId) => this.allowed.has(peerId) || (peerId === this.peerId && this.devices.siblings().length > 0 && !this.devices.revoked),
     };
     this.links = new LinkManager({
       node,
       NoiseStream,
-      keyPair: keys.keyPair,
+      keyPair: deviceKeys,
+      doorKeyPair: keys.keyPair,
       contacts,
       timing: this.timing,
       maxBytes: MAX_FRAME,
@@ -269,7 +313,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
       ...(opts.blocked ? { blocked: opts.blocked } : {}),
       relaysFor: (peerId) => this.relaysFor(peerId),
       onLink: (link) => this.linkUp(link),
-      onUnlink: (peerId) => {
+      onUnlink: (peerId, link, last) => {
+        if (peerId === this.peerId) return this.siblingDown(link);
+        if (!last) return;
         this.theirPresence.delete(peerId);
         this.theirPresenceAt.delete(peerId);
         this.avatarAsked.delete(peerId);
@@ -291,6 +337,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         if (record.kind === 'group') return this.groups.decideJoin(record, profile);
         if (record.for && record.for !== profile.card.peerId) return { ok: false, reason: 'That invitation was for someone else' };
         this.friends.add(profile.card, profile.name);
+        this.account.changed('friends', [profile.card.peerId]);
         this.contactsChanged();
         return { ok: true, kind: 'friend' };
       },
@@ -313,17 +360,26 @@ export class Mesh extends EventEmitter<MeshEvents> {
   static async start(opts: MeshOptions): Promise<Mesh> {
     NameSchema.parse(opts.name);
     const keys = await meshKeys(opts.identity);
+    const device = await deviceKeyPair(opts.device?.seed ?? fallbackSeed(opts.identity));
     // Native networking code loads only when the network is turned on (as in p2p.ts).
     const [DHTClass, NoiseStream] = await Promise.all([import('hyperdht').then((m) => m.default), import('@hyperswarm/secret-stream').then((m) => m.default)]);
-    const node = new DHTClass({ keyPair: keys.keyPair, ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}) });
-    const mesh = new Mesh(opts, keys, node, NoiseStream);
+    const node = new DHTClass({ keyPair: device, ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}) });
+    const mesh = new Mesh(opts, keys, node, NoiseStream, device);
     try {
+      mesh.devices.ensureSelf();
+      mesh.rebuildContacts();
       await mesh.links.listen();
       await Promise.all(mesh.invitations.all().map((r) => mesh.pairing.listen(r)));
     } catch (err) {
       await mesh.close();
       throw err;
     }
+    // The account's old address: kept open by one computer of yours, for friends on an older Beluga (BLG-1482).
+    mesh.duties.onChange((duty, held) => {
+      if (duty !== DOOR) return;
+      void mesh.links.setDoor(held).catch((err: unknown) => blackbox.record('error', `the account's old address didn't ${held ? 'open' : 'close'} here: ${err instanceof Error ? err.message : String(err)}`));
+    });
+    if (!mesh.devices.revoked) mesh.duties.offer(DOOR);
     mesh.ticker = setInterval(() => mesh.tick(), mesh.timing.syncMs);
     mesh.ticker.unref();
     mesh.scheduleUntil();
@@ -337,9 +393,68 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return this.keys.identity.peerId;
   }
 
-  /** Your network address (hex public key): where friends' Macs find yours. */
+  /** Your account's address since before BLG-1482 (hex public key): on your card, and the door for friends on an older Beluga. */
   get address(): string {
     return this.keys.card.address;
+  }
+
+  /** This computer's own address on the network (BLG-1482). */
+  get deviceAddress(): string {
+    return this.links.address;
+  }
+
+  /** Your account's computers on the network, this one first (addresses; BLG-1482). */
+  ownDevices(): { readonly address: string; readonly self: boolean; readonly linked: boolean }[] {
+    const siblings = this.devices.siblings();
+    return [{ address: this.deviceAddress, self: true, linked: true }, ...siblings.map((address) => ({ address, self: false, linked: Boolean(this.links.linkTo(this.peerId, address)) }))];
+  }
+
+  /** This computer was forgotten by another computer of yours (BLG-1482). */
+  get revoked(): boolean {
+    return this.devices.revoked;
+  }
+
+  /** Your account's list of computers, as signed now (to hand to a computer of yours joining: machines/join.ts). */
+  ownDeviceList(): unknown {
+    return this.devices.mine();
+  }
+
+  /**
+   * A list of your account's computers from another computer of yours (a pairing, a machines sync):
+   * merged with this one's, and every computer of yours and every friend hears. → whether it changed.
+   */
+  takeOwnDevices(raw: unknown): boolean {
+    const taken = this.devices.takeMine(raw);
+    if (taken.revoked) {
+      this.revokedHere();
+      return true;
+    }
+    if (taken.changed) this.devicesChanged();
+    return taken.changed;
+  }
+
+  /** Forget one of your computers by its device key (your device set forgot it): everyone who hears stops talking to it. */
+  forgetDevice(dev: string): boolean {
+    if (!this.devices.forgetDevice(dev)) return false;
+    this.devicesChanged();
+    return true;
+  }
+
+  /** Forget one of your computers by its address. */
+  forgetAddress(address: string): boolean {
+    if (!this.devices.forget(address)) return false;
+    this.devicesChanged();
+    return true;
+  }
+
+  /** Which of someone's computers this Mac is linked to now, each on this computer's own key (addresses; BLG-1482). */
+  linkedDevices(peerId: string): string[] {
+    return this.links.all(peerId).filter((l) => !l.door).map((l) => l.address);
+  }
+
+  /** Links to your other computers now (BLG-1482). */
+  siblingLinks(): MeshLink[] {
+    return this.links.all(this.peerId);
   }
 
   get profile(): Profile {
@@ -390,6 +505,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (opts.from && !result.proven) throw new Error(`${result.profile.name}'s Beluga is too old to accept requests over the network. Ask them to update Beluga, or use a link they send you`);
     if (result.kind === 'friend') {
       this.friends.add(result.profile.card, result.profile.name);
+      this.account.changed('friends', [result.profile.card.peerId]);
       this.contactsChanged();
       return { kind: 'friend', peerId: result.profile.card.peerId, name: result.profile.name };
     }
@@ -403,6 +519,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!this.friends.remove(peerId)) throw new Error('Not a friend');
     this.dms.forget(peerId);
     this.dmReacts.forget(peerId);
+    this.account.changed('friends', [peerId]);
     this.contactsChanged();
   }
 
@@ -451,7 +568,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!this.friends.has(peerId)) throw new Error('You can only message friends');
     checkMessage(text, extras, MAX_TEXT);
     const dm = this.dms.compose(this.peerId, peerId, text, extras);
-    this.links.get(peerId)?.send(dmFrame(dm));
+    this.sendAll(peerId, dmFrame(dm));
     const view = this.dmViewOf(peerId, dm);
     this.emit('message', view);
     this.emit('change');
@@ -464,7 +581,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const mine = this.dms.find(peerId, id)?.from === this.peerId;
     const before = this.dmMessages(peerId);
     const change = this.dms.delete(peerId, id, everyone);
-    if (change) this.links.get(peerId)?.send(changeFrame(change));
+    if (change) this.sendAll(peerId, changeFrame(change));
     if (!mine) this.unread(conversation, before, id);
     this.emit('unsent', conversation, id);
     this.emit('change');
@@ -476,7 +593,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const was = this.dms.find(peerId, id);
     checkMessage(text, was?.x, MAX_TEXT);
     const { dm, change } = this.dms.edit(peerId, id, text);
-    this.links.get(peerId)?.send(changeFrame(change));
+    this.sendAll(peerId, changeFrame(change));
     const view = this.dmViewOf(peerId, dm);
     this.emit('message', view);
     this.emit('change');
@@ -496,7 +613,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const peerId = conversation.slice(3);
     const change = reactionChange(target.reactions, { id, emoji, me: this.peerId, ...(on !== undefined ? { on } : {}), at: this.dmReacts.nextAt(peerId, id, emoji, this.peerId) });
     const chips = this.dmReacts.mine(peerId, change);
-    this.links.get(peerId)?.send({ t: 'dm_react', id, e: change.emoji, on: change.on, at: change.at });
+    this.sendAll(peerId, { t: 'dm_react', id, e: change.emoji, on: change.on, at: change.at });
     this.emit('reacted', conversation, id, chips);
     return chips;
   }
@@ -583,7 +700,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const g = conversation.startsWith('group:') ? conversation.slice(6) : undefined;
     const step = state === 'thinking' ? progress.step?.slice(0, LIVE_STEP_MAX) : undefined;
     const n = state === 'thinking' ? progress.steps : undefined;
-    for (const peerId of this.peopleIn(conversation)) this.links.get(peerId)?.send({ t: 'live', ...(g ? { g } : {}), for: id, state, ...(agent ? { agent } : {}), ...(step ? { step } : {}), ...(n ? { n } : {}) });
+    for (const peerId of this.peopleIn(conversation)) this.sendAll(peerId, { t: 'live', ...(g ? { g } : {}), for: id, state, ...(agent ? { agent } : {}), ...(step ? { step } : {}), ...(n ? { n } : {}) });
   }
 
   /** Say who you're pulling chat files from (their pieces get the file allowance on the link). */
@@ -796,10 +913,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!conversation.startsWith('dm:')) return;
     const peerId = conversation.slice(3);
     const newest = [...this.dms.history(peerId)].reverse().find((m) => m.from === peerId);
-    const link = this.links.get(peerId);
-    if (!newest || !link || this.seenSaid.get(peerId) === newest.id) return;
+    if (!newest || !this.links.get(peerId) || this.seenSaid.get(peerId) === newest.id) return;
     this.seenSaid.set(peerId, newest.id);
-    link.send({ t: 'dm_seen', id: newest.id });
+    this.sendAll(peerId, { t: 'dm_seen', id: newest.id });
   }
 
   /** The latest messages of every conversation (for a screen's first draw). */
@@ -814,6 +930,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (this.closed) return;
     await this.leaving();
     this.closed = true;
+    this.duties.close();
     this.inbound.stop();
     clearInterval(this.ticker);
     clearTimeout(this.untilTimer);
@@ -864,6 +981,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const { from, to } = plan.notice;
     if (plan.act !== 'ack') {
       const name = plan.act === 'full' ? this.friends.move(from.peerId, to).name : this.nameOf(to.peerId);
+      if (plan.act === 'full') this.account.changed('friends', [from.peerId, to.peerId]);
       this.foldPeer(from.peerId, to.peerId, name);
       blackbox.record('log', `moves: ${name} moved to another identity; their chat and trust follow`);
     }
@@ -1025,21 +1143,79 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const wanted = new Map<string, Profile>();
     const allowed = new Map<string, Profile>();
     const byAddress = new Map<string, string>();
-    // One address, one person: friends first, so a card naming someone else's address can't take it over.
+    const byDoor = new Map<string, string>();
+    const mine = new Set([this.deviceAddress, this.address]);
+    // Your other computers come in on this computer's own address (BLG-1482), never at the door.
+    if (!this.devices.revoked) for (const a of this.devices.siblings()) byAddress.set(a, this.peerId);
+    // One address, one person: friends first, so a card or a list naming someone else's address can't take it over.
     const admit = (profile: Profile, want: boolean): void => {
       const { peerId, address } = profile.card;
-      if (peerId === this.peerId || address === this.address || allowed.has(peerId)) return;
-      if (byAddress.has(address)) return;
-      byAddress.set(address, peerId);
+      if (peerId === this.peerId || mine.has(address) || allowed.has(peerId)) return;
+      if (byDoor.has(address) || byAddress.has(address)) return;
+      byDoor.set(address, peerId);
       allowed.set(peerId, profile);
       if (want) wanted.set(peerId, profile);
+      for (const a of this.devices.addressesOf(peerId) ?? []) if (!mine.has(a) && !byAddress.has(a) && !byDoor.has(a)) byAddress.set(a, peerId);
     };
-    for (const f of this.friends.all()) admit({ card: f.card, name: f.name }, true);
-    for (const p of fromGroups.wanted.values()) admit(p, true);
-    for (const p of fromGroups.allowed.values()) admit(p, false);
+    if (!this.devices.revoked) {
+      for (const f of this.friends.all()) admit({ card: f.card, name: f.name }, true);
+      for (const p of fromGroups.wanted.values()) admit(p, true);
+      for (const p of fromGroups.allowed.values()) admit(p, false);
+    }
     this.wanted = wanted;
     this.allowed = allowed;
     this.byAddress = byAddress;
+    this.byDoor = byDoor;
+  }
+
+  /** Everyone to stay linked with: the people wanted, and your other computers. */
+  private wantedIds(): string[] {
+    const ids = [...this.wanted.keys()];
+    if (!this.devices.revoked && this.devices.siblings().length) ids.push(this.peerId);
+    return ids;
+  }
+
+  /**
+   * Where to dial someone (BLG-1482): each of their computers when their Beluga said which; else
+   * their account's old address, from the door (a Beluga from before it, or one not heard from yet).
+   * Your own: each of your other computers.
+   */
+  private endpointsOf(peerId: string): Endpoint[] {
+    if (peerId === this.peerId) return this.devices.revoked ? [] : this.devices.siblings().map((address) => ({ address, door: false }));
+    const profile = this.allowed.get(peerId);
+    if (!profile) return [];
+    const devices = this.devices.addressesOf(peerId)?.filter((a) => this.byAddress.get(a) === peerId);
+    if (devices?.length) return devices.map((address) => ({ address, door: false }));
+    return [{ address: profile.card.address, door: true }];
+  }
+
+  /** Send a frame to every computer of someone's this Mac is linked to now (they keep one copy). → how many took it. */
+  private sendAll(peerId: string, frame: LinkMessage): number {
+    const links = this.links.all(peerId);
+    for (const link of links) link.send(frame);
+    return links.length;
+  }
+
+  /** Friends as another computer of yours has them (BLG-1482): one removed there is removed here, with its chat. */
+  private takeFriends(items: readonly unknown[]): void {
+    const taken = this.friends.take(items);
+    for (const peerId of taken.removed) {
+      this.dms.forget(peerId);
+      this.dmReacts.forget(peerId);
+    }
+    const all = [...taken.added, ...taken.removed, ...taken.changed];
+    if (!all.length) return;
+    // On to your other computers linked here, at once.
+    this.account.changed('friends', all);
+    this.contactsChanged();
+  }
+
+  /** Your account's computers changed here: everyone linked hears the new list, and links follow it. */
+  private devicesChanged(): void {
+    const list = this.devices.mine();
+    if (list) for (const link of this.links.linked()) link.send({ t: 'devs', l: list });
+    this.contactsChanged();
+    this.emit('devices');
   }
 
   private contactsChanged(): void {
@@ -1093,6 +1269,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   private linkUp(link: MeshLink): void {
+    if (link.peerId === this.peerId) return this.siblingUp(link);
+    // Your computers (BLG-1482): a friend's Mac links to each one it knows of.
+    const list = this.devices.mine();
+    if (list) link.send({ t: 'devs', l: list });
     // A new link (a reconnect, a relay swapped for a direct one) asks for a picture still missing afresh.
     this.avatarAsked.delete(link.peerId);
     this.sendHello(link);
@@ -1101,14 +1281,92 @@ export class Mesh extends EventEmitter<MeshEvents> {
     for (const change of this.dms.pendingChanges(link.peerId)) link.send(changeFrame(change));
     for (const r of this.dmReacts.waiting(link.peerId)) link.send({ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at });
     for (const t of this.told) if (t.waiting.has(link.peerId)) link.send({ t: 'moved', n: t.notice });
-    this.emit('link', link.peerId);
+    // What waits for a person goes when they come online (BLG-1482: their first computer, not each one; a frame for
+    // all of them is sent on every link above).
+    if (this.links.all(link.peerId).length === 1) this.emit('link', link.peerId);
     this.emit('change');
+  }
+
+  /** A link to another computer of yours came up: your device lists, duties and stores meet (BLG-1482). */
+  private siblingUp(link: MeshLink): void {
+    const list = this.devices.mine();
+    if (list) link.send({ t: 'devs', l: list });
+    // What you know of other people's computers, so this one links to them too.
+    for (const [peerId, theirs] of this.devices.all()) link.send({ t: 'acct', p: { k: 'devs', of: peerId, l: theirs } });
+    this.groups.linkUp(link);
+    this.duties.linked(link.address);
+    this.account.peerUp(link.key);
+    this.emit('sibling', { address: link.address, up: true });
+    this.emit('change');
+  }
+
+  private siblingDown(link: MeshLink): void {
+    this.account.peerDown(link.key);
+    this.duties.unlinked(link.address);
+    this.emit('sibling', { address: link.address, up: false });
+    this.emit('change');
+  }
+
+  /** A frame from another computer of yours: only what computers of one account say to each other. */
+  private fromSibling(link: MeshLink, msg: LinkMessage): void {
+    switch (msg.t) {
+      case 'devs':
+        return this.takeOwnList(link, msg.l);
+      case 'acct': {
+        const p = msg.p as { k?: unknown; of?: unknown; l?: unknown } | null;
+        if (p && typeof p === 'object' && p.k === 'duty') return this.duties.heard(link.address, p);
+        // Another computer of yours learned someone's computers: links here follow.
+        // Kept even for someone this computer doesn't know yet (a friend your other computer just added): the list proves whose it is.
+        if (p && typeof p === 'object' && p.k === 'devs' && typeof p.of === 'string') {
+          if (this.devices.takeTheirs(p.of, this.allowed.get(p.of)?.card.publicKey, p.l)) this.contactsChanged();
+          return;
+        }
+        return this.account.handle(link.key, msg.p);
+      }
+      default:
+    }
+  }
+
+  /** Your account's list from another computer of yours. */
+  private takeOwnList(link: MeshLink, raw: unknown): void {
+    const taken = this.devices.takeMine(raw);
+    if (taken.revoked) return this.revokedHere();
+    if (taken.changed) this.devicesChanged();
+    else if (taken.behind) {
+      const list = this.devices.mine();
+      if (list) link.send({ t: 'devs', l: list });
+    }
+  }
+
+  /** Another computer of yours forgot this one: off the network until it's paired again. */
+  private revokedHere(): void {
+    blackbox.record('log', 'devices: another computer of yours forgot this one: it leaves the network until it is added again');
+    this.duties.close();
+    void this.links.setDoor(false);
+    this.contactsChanged();
+    this.emit('revoked');
+  }
+
+  /** A friend's (or a group member's) computers, from a link of theirs. */
+  private takeTheirList(from: string, raw: unknown): void {
+    const profile = this.allowed.get(from);
+    if (!profile || !this.devices.takeTheirs(from, profile.card.publicKey, raw)) return;
+    const list = this.devices.listOf(from);
+    // Your other computers link to them too.
+    if (list) for (const link of this.siblingLinks()) link.send({ t: 'acct', p: { k: 'devs', of: from, l: list } });
+    this.contactsChanged();
   }
 
   private onMessage(link: MeshLink, msg: LinkMessage): void {
     if (this.groups.handle(link, msg)) return;
+    if (link.peerId === this.peerId) return this.fromSibling(link, msg);
     const from = link.peerId;
     switch (msg.t) {
+      case 'devs':
+        this.takeTheirList(from, msg.l);
+        return;
+      case 'acct':
+        return;
       case 'hello':
         if (Math.floor(msg.proto) !== PROTO) {
           // Said on their card rather than looking offline (they redial, and are told the same).
@@ -1123,7 +1381,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
         else this.theirBeluga.delete(from);
         // The name they go by now: people in your groups show it, and a friend's record follows it (BLG-1229).
         this.helloNames.set(from, msg.name);
-        if (this.friends.rename(from, msg.name)) this.contactsChanged();
+        if (this.friends.rename(from, msg.name)) {
+          this.account.changed('friends', [from]);
+          this.contactsChanged();
+        }
         this.takePresence(from, msg.presence, msg.pat);
         this.avatars.announce(from, msg.avatar);
         // A friend request that waited for them goes now that their Mac said what it takes (BLG-1080).
@@ -1291,6 +1552,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.lastTick = now;
     if (this.mailbox && (woke || (now - this.mailCheckedAt >= this.mailbox.checkMs && this.friends.all().some((f) => !this.isLinked(f.peerId))))) void this.checkMail();
     this.groups.tick();
+    this.duties.tick();
+    this.account.tick();
     for (const dm of this.dms.expire()) this.emit('message', this.dmViewOf(dm.to, dm));
     this.noteSlowLinks(now);
     this.resendWaiting(now);
