@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { AlarmClock, Check, Folder, Inbox, Laptop, Plus, Search, SquarePen, Sun, X } from 'lucide-react-native';
+import { Folder, Inbox, Laptop, Plus, Search, SquarePen, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -8,105 +8,141 @@ import { AgentMarkIcon, agentMark } from '../../components/AgentMark';
 import { AgentDots, NotOnPrChip, StepTicker, convHref, notOnPrWords, statusIcon } from '../../components/Conv';
 import { ComputersWork } from '../../components/Computers';
 import { MacChatsSheet, newMacChat } from '../../components/MacChats';
-import { type Option, Options } from '../../components/Options';
+import { Options } from '../../components/Options';
 import { ProjectMark } from '../../components/ProjectMark';
 import { Header, Screen, useScrolled } from '../../components/Screen';
+import { Segments } from '../../components/Segments';
+import { RemindSheet, SwipeRow, TRIAGE_LOOK, triage, useMoves, useSwiped } from '../../components/Triage';
 import { Card, FoldHead, Hairline, IconBadge, Press, T, haptic } from '../../components/ui';
 import { ago, useComputerWords, useFolded, useSupports, useView } from '../../lib/hooks';
-import { type Call, calls } from '../../lib/link/calls';
 import type { ConvSummary, HomeView, WorkView } from '../../lib/link/protocol';
-import { store } from '../../lib/store';
 import { nestRows } from '../../lib/thread-rows';
-import { categorySections, settledWords, triageOptions, whenWords } from '../../lib/triage';
-import { remindPresets } from '../../../../src/shared/remind';
-import { color, TAB_BAR_H } from '../../lib/theme';
+import { CATEGORY_TABS, type CategoryKey, inboxSections, movedCategory, settledWords, SWIPES, type TriageOption, triageOptions, whenWords } from '../../lib/triage';
+import { color, elevation, TAB_BAR_H } from '../../lib/theme';
 
 type Project = WorkView['projects'][number];
 
-/** A filter chip: everything, what needs you, what works, or one project. */
-type Filter = { readonly kind: 'all' } | { readonly kind: 'needs' } | { readonly kind: 'working' } | { readonly kind: 'project'; readonly id: string };
-
 const CHILD_INDENT = 18;
-/** Your Mac's chats shown at the top before "All N" opens the rest. */
+/** Your Mac's chats shown at the top of the Inbox before "All N" opens the rest. */
 const MAC_ROWS = 3;
 
-/** The folded lists under the Inbox, in order. */
-const FOLDED_SECTIONS = [
-  { key: 'working', label: 'Working' },
-  { key: 'snoozed', label: 'Later' },
-  { key: 'settled', label: 'Settled' },
-] as const;
-
 /**
- * Chats: every conversation with your agents, like a messages inbox. Your Mac's own chats on top,
- * then a search and filter chips, then the projects' chats (by project, or the Mac's Inbox,
- * Working, Later and Settled when it sorts them). A long-press settles or snoozes a chat.
+ * Chats: every conversation with your agents, sorted the way you work through them (BLG-1446).
+ * Inbox · Working · Later · Settled on top, as the Mac sorts them; the Inbox split into what needs
+ * you, what's new and the rest, your Mac's chats first. Swipe a chat left to settle it, right for
+ * Later (each with Undo); a long-press offers the same. A search looks through all of them. An older
+ * Mac without categories: by project, as before.
  */
 export default function Chats() {
   const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const insets = useSafeAreaInsets();
   const fold = useFolded('work');
-  // Listed here is open, as these start folded.
-  const opened = useFolded('work-categories');
   const [sheet, setSheet] = useState<ConvSummary | undefined>();
   const [snoozing, setSnoozing] = useState<ConvSummary | undefined>();
   const [macOpen, setMacOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>({ kind: 'all' });
+  const [tab, setTab] = useState<CategoryKey>('active');
+  const [project, setProject] = useState<string | undefined>();
   const work = useView<WorkView>('work');
   const home = useView<HomeView>('home');
   const canSort = useSupports('triage');
   const many = useSupports('macChats');
+  const moves = useMoves();
   const projects = work?.data.projects ?? [];
-  const sections = canSort && work?.data.categories ? categorySections(projects, work.data.inboxNewChats) : undefined;
+  const sorted = Boolean(canSort && work?.data.categories);
   const macChats = home?.data.macChats?.length ? home.data.macChats : home?.data.assistant ? [home.data.assistant] : [];
-  const all = useMemo(() => projects.flatMap((p) => p.conversations), [projects]);
+  // Every chat with what you just did to it applied, so a swipe moves its row at once.
+  const all = useMemo(() => projects.flatMap((p) => p.conversations).map((c) => ({ ...c, category: movedCategory(c, moves) })), [projects, moves]);
   const q = query.trim().toLowerCase();
-  // A search or a chip shows one flat list, newest first; "All" with no search keeps the groups.
-  const flat = q || filter.kind !== 'all' ? all.filter((c) => matches(c, q) && passes(c, filter)).sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)) : undefined;
-  const needsCount = all.filter((c) => c.needsYou).length;
-  const workingCount = all.filter((c) => c.status === 'working').length;
+  const inProject = (c: ConvSummary) => !project || c.projectId === project || projectOf(c) === project;
+  const of = (k: CategoryKey) => all.filter((c) => (c.category ?? 'active') === k && inProject(c));
+  const counts = { active: of('active').length, working: of('working').length, snoozed: of('snoozed').length, settled: of('settled').length };
+  const found = q ? all.filter((c) => matches(c, q)).sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)) : undefined;
 
-  const rows = (list: readonly ConvSummary[], showProject = false) => (
-    <Card style={{ marginHorizontal: 16, marginTop: 6, overflow: 'hidden' }}>
-      {nestRows(list).map(({ conv: c, depth }, i) => (
-        <View key={c.topic} style={{ paddingLeft: depth * CHILD_INDENT }}>
-          {i ? <Hairline style={{ marginLeft: 58 }} /> : null}
-          <ChatRow c={c} showProject={showProject} onLongPress={sections && triageOptions(c).length ? () => setSheet(c) : undefined} />
-        </View>
-      ))}
-    </Card>
+  const row = (c: ConvSummary, i: number, depth: number, opts: { project?: boolean; mac?: boolean } = {}) => {
+    const swipe = !opts.mac && sorted && c.category ? SWIPES[c.category] : {};
+    return (
+      <View key={c.topic}>
+        {i ? <Hairline style={{ marginLeft: 58 + depth * CHILD_INDENT }} /> : null}
+        <SwipeRow left={swipe.left} right={swipe.right} onLeft={() => swipe.left && act(c, swipe.left)} onRight={() => swipe.right && act(c, swipe.right)}>
+          <View style={{ paddingLeft: depth * CHILD_INDENT, backgroundColor: elevation.card.surface }}>
+            <ChatRow c={c} showProject={opts.project ?? false} mac={opts.mac ?? false} onLongPress={opts.mac ? (many ? () => setMacOpen(true) : undefined) : sorted && triageOptions(c).length ? () => setSheet(c) : undefined} />
+          </View>
+        </SwipeRow>
+      </View>
+    );
+  };
+  const act = (c: ConvSummary, how: TriageOption) => (how === 'snooze' ? setSnoozing(c) : triage(c, how));
+  const list = (chats: readonly ConvSummary[], opts: { project?: boolean } = {}) => (
+    <Card style={{ marginHorizontal: 16, overflow: 'hidden' }}>{nestRows(chats).map(({ conv, depth }, i) => row(conv, i, depth, opts))}</Card>
   );
-  // A group that is not a project (asked of friends, the room) has nothing to start: empty, it doesn't show.
-  const special = (p: Project) => p.id === 'asked' || p.id === 'room';
-  const project = (p: Project) => (special(p) && !p.conversations.length ? null : (
-    <View key={p.id}>
-      <FoldHead
-        folded={fold.folded(p.id)}
-        onToggle={() => fold.toggle(p.id)}
-        lead={special(p) ? <Folder color={color.text3} size={18} /> : <ProjectMark name={p.name} icon={p.icon} size={22} />}
-        label={p.name}
-        {...(p.conversations.length ? { count: p.conversations.length } : {})}
-      />
-      {fold.folded(p.id) ? null : p.conversations.length ? (
-        rows(p.conversations)
-      ) : (
-        <Card style={{ marginHorizontal: 16, marginTop: 6 }}>
-          {/* A project with nothing in it yet (just added): one tap to start its first worktree. */}
-          <Press onPress={() => router.push({ pathname: '/ask', params: { text: '', to: `project:${p.id}`, how: 'worktree' } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 }}>
-            <IconBadge Icon={Plus} tone="plain" size={30} />
-            <View style={{ flex: 1 }}>
-              <T v="body" style={{ fontWeight: '500' }}>
-                No chats yet
+  const section = (title: string, chats: readonly ConvSummary[], opts: { project?: boolean; tone?: string } = {}) =>
+    chats.length ? (
+      <View key={title} style={{ gap: 8 }}>
+        <T v="eyebrow" c={opts.tone} style={{ paddingHorizontal: 20 }}>
+          {`${title} · ${chats.length}`}
+        </T>
+        {list(chats, opts)}
+      </View>
+    ) : null;
+
+  // The Inbox: your Mac, then what needs you, what's new, and the rest; a calm line when it's empty.
+  const inbox = () => {
+    const s = inboxSections(of('active'));
+    const empty = !s.needs.length && !s.fresh.length && !s.rest.length;
+    const startable = projects.filter((p) => !special(p) && !p.conversations.length && (!project || p.id === project));
+    return (
+      <>
+        {macChats.length && !project ? (
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 }}>
+              <T v="eyebrow" style={{ flex: 1 }}>
+                {w.Your}
               </T>
-              <T v="caption">Start the first one here</T>
+              {many && macChats.length > MAC_ROWS ? (
+                <Press onPress={() => setMacOpen(true)} hitSlop={8}>
+                  <T v="caption" c={color.info} style={{ fontWeight: '600' }}>{`All ${macChats.length}`}</T>
+                </Press>
+              ) : null}
             </View>
-          </Press>
-        </Card>
-      )}
-    </View>
-  ));
+            <Card style={{ marginHorizontal: 16, overflow: 'hidden' }}>{macChats.slice(0, MAC_ROWS).map((c, i) => row(c, i, 0, { mac: true }))}</Card>
+          </View>
+        ) : null}
+        {section('Needs you', s.needs, { project: !project, tone: color.warn })}
+        {section('New', s.fresh, { project: !project })}
+        {section(s.needs.length || s.fresh.length ? 'Earlier' : 'Chats', s.rest, { project: !project })}
+        {empty ? <Calm title="Inbox zero" text={counts.working ? `Nothing waits on you. ${counts.working} working on their own.` : 'Nothing waits on you.'} /> : null}
+        {startable.length ? (
+          <View style={{ gap: 8 }}>
+            <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
+              Start a chat
+            </T>
+            <Card style={{ marginHorizontal: 16, overflow: 'hidden' }}>
+              {startable.map((p, i) => (
+                <View key={p.id}>
+                  {i ? <Hairline style={{ marginLeft: 58 }} /> : null}
+                  <Press onPress={() => router.push({ pathname: '/ask', params: { text: '', to: `project:${p.id}`, how: 'worktree' } })} accessibilityLabel={`Start a chat in ${p.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 52 }}>
+                    <ProjectMark name={p.name} icon={p.icon} size={30} />
+                    <T v="body" style={{ flex: 1, fontWeight: '500' }} numberOfLines={1}>
+                      {p.name}
+                    </T>
+                    <Plus color={color.text3} size={18} />
+                  </Press>
+                </View>
+              ))}
+            </Card>
+          </View>
+        ) : null}
+        <ComputersWork />
+      </>
+    );
+  };
+  const CALM: Record<Exclude<CategoryKey, 'active'>, { title: string; text: string }> = {
+    working: { title: 'No agent at work', text: 'A chat shows here while its agent runs, then goes back to your inbox.' },
+    snoozed: { title: 'Nothing for later', text: 'Swipe a chat right to be reminded of it at a time you pick.' },
+    settled: { title: 'Nothing settled', text: 'Swipe a chat left once you are done with it. Something new brings it back.' },
+  };
 
   return (
     <Screen>
@@ -122,74 +158,109 @@ export default function Chats() {
           ) : undefined
         }
       />
-      <ScrollView onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 4, paddingBottom: TAB_BAR_H + insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" stickyHeaderIndices={sorted ? [1] : undefined} contentContainerStyle={{ paddingTop: 4, paddingBottom: TAB_BAR_H + insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
         <SearchField value={query} onChange={setQuery} />
-        <FilterChips projects={projects} value={filter} onChange={setFilter} needs={needsCount} working={workingCount} />
-
-        {flat ? (
-          <Animated.View entering={FadeIn.duration(160)} style={{ marginTop: 8 }}>
-            {flat.length ? (
-              rows(flat, filter.kind !== 'project')
-            ) : (
-              <T v="callout" style={{ paddingHorizontal: 20, paddingTop: 24, textAlign: 'center' }}>
-                {q ? `No chat matches “${query.trim()}”.` : filter.kind === 'needs' ? 'Nothing needs you.' : filter.kind === 'working' ? 'No agent is working right now.' : 'No chats in this project yet.'}
-              </T>
-            )}
-          </Animated.View>
+        {/* Inbox · Working · Later · Settled, held under the header while the list scrolls. */}
+        {sorted ? (
+          <View style={{ backgroundColor: color.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, gap: 8, opacity: q ? 0.4 : 1 }} pointerEvents={q ? 'none' : 'auto'}>
+            <Segments value={tab} onChange={(k) => (haptic.tap(), setTab(k))} options={CATEGORY_TABS.map((t) => ({ key: t.key, label: t.label, badge: counts[t.key] }))} />
+            <ProjectChips projects={projects} value={project} onChange={setProject} />
+          </View>
         ) : (
-          <Animated.View entering={FadeIn.duration(160)} style={{ gap: 8, marginTop: 8 }}>
-            {macChats.length ? (
-              <View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 4, minHeight: 32 }}>
-                  <T v="callout" c={color.text} style={{ flex: 1, fontWeight: '600' }}>
-                    {w.Your}
-                  </T>
-                  {many && macChats.length > MAC_ROWS ? (
-                    <Press onPress={() => setMacOpen(true)} hitSlop={8}>
-                      <T v="callout" c={color.info} style={{ fontWeight: '600' }}>
-                        {`All ${macChats.length}`}
-                      </T>
-                    </Press>
-                  ) : null}
-                </View>
-                <Card style={{ marginHorizontal: 16, marginTop: 6, overflow: 'hidden' }}>
-                  {macChats.slice(0, MAC_ROWS).map((c, i) => (
-                    <View key={c.topic}>
-                      {i ? <Hairline style={{ marginLeft: 58 }} /> : null}
-                      <ChatRow c={c} mac onLongPress={many ? () => setMacOpen(true) : undefined} />
-                    </View>
-                  ))}
-                </Card>
-              </View>
-            ) : null}
-            {sections ? (
+          <View />
+        )}
+        <Animated.View key={found ? 'search' : sorted ? tab : 'projects'} entering={FadeIn.duration(160)} style={{ gap: 18, marginTop: 8 }}>
+          {found ? (
+            found.length ? (
+              list(found, { project: true })
+            ) : (
+              <Calm title="No match" text={`No chat matches “${query.trim()}”.`} />
+            )
+          ) : !work ? (
+            <T v="callout" style={{ paddingHorizontal: 20 }}>
+              Loading chats…
+            </T>
+          ) : sorted ? (
+            tab === 'active' ? (
+              inbox()
+            ) : of(tab).length ? (
               <>
-                {sections.active.map(project)}
-                {FOLDED_SECTIONS.map(({ key, label }) =>
-                  sections[key].length ? (
-                    <View key={key}>
-                      <FoldHead folded={!opened.folded(key)} onToggle={() => opened.toggle(key)} label={label} count={sections[key].length} />
-                      {opened.folded(key) ? rows(sections[key], true) : null}
-                    </View>
-                  ) : null,
-                )}
+                {list(of(tab), { project: !project })}
+                <T v="caption" style={{ textAlign: 'center', paddingHorizontal: 32 }}>
+                  {tab === 'working' ? 'Swipe right for Later.' : tab === 'snoozed' ? 'Swipe left to show one now.' : 'Swipe left to put one back in your inbox.'}
+                </T>
               </>
             ) : (
-              projects.map(project)
-            )}
-            {!work ? (
-              <T v="callout" style={{ paddingHorizontal: 20 }}>
-                Loading chats…
-              </T>
-            ) : null}
-            <ComputersWork />
-          </Animated.View>
-        )}
+              <Calm {...CALM[tab]} />
+            )
+          ) : (
+            <>
+              {projects.map((p) =>
+                special(p) && !p.conversations.length ? null : (
+                  <View key={p.id}>
+                    <FoldHead folded={fold.folded(p.id)} onToggle={() => fold.toggle(p.id)} lead={special(p) ? <Folder color={color.text3} size={18} /> : <ProjectMark name={p.name} icon={p.icon} size={22} />} label={p.name} {...(p.conversations.length ? { count: p.conversations.length } : {})} />
+                    {fold.folded(p.id) || !p.conversations.length ? null : <View style={{ marginTop: 6 }}>{list(p.conversations)}</View>}
+                  </View>
+                ),
+              )}
+              <ComputersWork />
+            </>
+          )}
+        </Animated.View>
       </ScrollView>
-      <Options window visible={Boolean(sheet)} onClose={() => setSheet(undefined)} {...(sheet ? { title: sheet.title } : {})} options={sheet ? sheetOptions(sheet, () => setSnoozing(sheet)) : []} />
-      <Options window visible={Boolean(snoozing)} onClose={() => setSnoozing(undefined)} title="Remind me" options={snoozing ? presetOptions(snoozing) : []} />
+      <Options window visible={Boolean(sheet)} onClose={() => setSheet(undefined)} {...(sheet ? { title: sheet.title } : {})} options={sheet ? triageOptions({ category: movedCategory(sheet, moves) }).map((o) => ({ ...TRIAGE_LOOK[o], label: o === 'snooze' ? 'Remind Me Later' : TRIAGE_LOOK[o].label, onPress: () => act(sheet, o) })) : []} />
+      <RemindSheet chat={snoozing} onClose={() => setSnoozing(undefined)} />
       <MacChatsSheet window visible={macOpen} onClose={() => setMacOpen(false)} />
     </Screen>
+  );
+}
+
+/** A group that is not a project (asked of friends, the room). */
+const special = (p: Project) => p.id === 'asked' || p.id === 'room';
+
+/** An empty list says so calmly, and what fills it. */
+function Calm({ title, text }: { readonly title: string; readonly text: string }) {
+  return (
+    <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 40, paddingVertical: 36 }}>
+      <Inbox color={color.text3} size={28} />
+      <T v="heading" style={{ marginTop: 4 }}>
+        {title}
+      </T>
+      <T v="callout" style={{ textAlign: 'center' }}>
+        {text}
+      </T>
+    </View>
+  );
+}
+
+/** One project at a time, or all of them: a tap picks one, a second tap goes back to all. */
+function ProjectChips({ projects, value, onChange }: { readonly projects: readonly Project[]; readonly value: string | undefined; readonly onChange: (id: string | undefined) => void }) {
+  const real = projects.filter((p) => !special(p));
+  if (real.length < 2) return null;
+  const chip = (id: string | undefined, label: string, lead?: React.ReactNode) => {
+    const on = value === id;
+    return (
+      <Press
+        key={id ?? 'all'}
+        onPress={() => (haptic.tap(), onChange(on ? undefined : id))}
+        haptics={false}
+        accessibilityRole="button"
+        accessibilityState={{ selected: on }}
+        accessibilityLabel={label}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: on ? color.primary : color.card, borderWidth: on ? 0 : StyleSheet.hairlineWidth * 2, borderColor: color.hairline }}
+      >
+        {lead}
+        <T v="caption" c={on ? color.onPrimary : color.text} style={{ fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
+          {label}
+        </T>
+      </Press>
+    );
+  };
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, marginHorizontal: -16 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
+      {chip(undefined, 'All projects')}
+      {real.map((p) => chip(p.id, p.name, <ProjectMark name={p.name} icon={p.icon} size={16} />))}
+    </ScrollView>
   );
 }
 
@@ -218,45 +289,6 @@ function SearchField({ value, onChange }: { readonly value: string; readonly onC
   );
 }
 
-/** All · Needs you · Working · each project: one tap narrows the list, a second tap on it goes back to All. */
-function FilterChips({ projects, value, onChange, needs, working }: { readonly projects: readonly Project[]; readonly value: Filter; readonly onChange: (f: Filter) => void; readonly needs: number; readonly working: number }) {
-  const same = (f: Filter) => f.kind === value.kind && (f.kind !== 'project' || (value.kind === 'project' && value.id === f.id));
-  const chip = (key: string, f: Filter, label: string, lead?: React.ReactNode, count?: number) => {
-    const on = same(f);
-    return (
-      <Press
-        key={key}
-        onPress={() => (haptic.tap(), onChange(on && f.kind !== 'all' ? { kind: 'all' } : f))}
-        haptics={false}
-        accessibilityRole="button"
-        accessibilityState={{ selected: on }}
-        accessibilityLabel={count ? `${label}, ${count}` : label}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: on ? color.primary : color.card, borderWidth: on ? 0 : StyleSheet.hairlineWidth * 2, borderColor: color.hairline }}
-      >
-        {lead}
-        <T v="caption" c={on ? color.onPrimary : color.text} style={{ fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
-          {label}
-        </T>
-        {count ? (
-          <T v="caption" c={on ? color.onPrimary : color.text3} style={{ fontWeight: '600', fontSize: 12, fontVariant: ['tabular-nums'] }}>
-            {count}
-          </T>
-        ) : null}
-      </Press>
-    );
-  };
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, marginTop: 10 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 2 }}>
-      {chip('all', { kind: 'all' }, 'All')}
-      {chip('needs', { kind: 'needs' }, 'Needs you', undefined, needs)}
-      {chip('working', { kind: 'working' }, 'Working', undefined, working)}
-      {projects
-        .filter((p) => p.id !== 'asked' && p.id !== 'room')
-        .map((p) => chip(`p:${p.id}`, { kind: 'project', id: p.id }, p.name, <ProjectMark name={p.name} icon={p.icon} size={16} />))}
-    </ScrollView>
-  );
-}
-
 /**
  * One chat, as a messages inbox shows it: what it's doing as an icon, its title (bold while
  * unread), one line under it, the time on the right and what's new under the time.
@@ -267,8 +299,9 @@ function ChatRow({ c, showProject = false, mac = false, onLongPress }: { readonl
   const sub = [...triageWords(c), c.notOnPr ? notOnPrWords(c.notOnPr) : undefined, showProject ? c.project : undefined, c.needsYou ? 'Needs you' : undefined, c.fresh ? `${c.fresh} new ${c.fresh === 1 ? 'output' : 'outputs'}` : undefined].filter(Boolean).join(' · ');
   const line = sub || c.last || (mac ? 'Nothing asked yet' : '');
   const signal = c.notOnPr ? <NotOnPrChip gap={c.notOnPr} /> : c.agents ? <AgentDots count={c.agents} /> : c.unread ? <View accessibilityLabel={`${c.unread} unread`} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color.info }} /> : null;
+  const swiped = useSwiped();
   return (
-    <Press onPress={() => router.push(convHref(c.topic))} {...(onLongPress ? { onLongPress, delayLongPress: 350 } : {})} accessibilityLabel={[c.title, c.needsYou ? 'needs you' : working ? 'working' : undefined, c.unread ? `${c.unread} unread` : undefined].filter(Boolean).join(', ')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 58 }}>
+    <Press onPress={() => !swiped() && router.push(convHref(c.topic))} {...(onLongPress ? { onLongPress, delayLongPress: 350 } : {})} accessibilityLabel={[c.title, c.needsYou ? 'needs you' : working ? 'working' : undefined, c.unread ? `${c.unread} unread` : undefined].filter(Boolean).join(', ')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 58 }}>
       <View>
         <IconBadge Icon={mac ? Laptop : st.Icon} tone={mac ? 'plain' : st.tone} size={30} />
         {c.shared ? <View accessible accessibilityLabel={`Shared with ${c.shared === 1 ? 'one person' : `${c.shared} people`}`} style={{ position: 'absolute', right: -2, bottom: -2, width: 10, height: 10, borderRadius: 5, backgroundColor: color.ok, borderWidth: 2, borderColor: color.card }} /> : null}
@@ -301,7 +334,6 @@ function ChatRow({ c, showProject = false, mac = false, onLongPress }: { readonl
 }
 
 const matches = (c: ConvSummary, q: string): boolean => !q || [c.title, c.project, c.last].some((s) => s?.toLowerCase().includes(q));
-const passes = (c: ConvSummary, f: Filter): boolean => (f.kind === 'needs' ? Boolean(c.needsYou) : f.kind === 'working' ? c.status === 'working' : f.kind === 'project' ? c.projectId === f.id || projectOf(c) === f.id : true);
 /** An older Mac's summary has no project id; the topic's own prefix names it (`conv:<project>.<chat>`). */
 const projectOf = (c: ConvSummary): string | undefined => /^conv:([^.:]+)\./.exec(c.topic)?.[1];
 
@@ -310,22 +342,4 @@ function triageWords(c: ConvSummary): readonly (string | undefined)[] {
   if (c.category === 'snoozed') return [c.snoozedUntil ? `Reminds you ${whenWords(c.snoozedUntil)}` : undefined];
   if (c.category === 'settled') return [settledWords(c.settledWhy)];
   return [c.back ? 'Back' : undefined];
-}
-
-function sheetOptions(c: ConvSummary, snooze: () => void): readonly Option[] {
-  const all: Record<ReturnType<typeof triageOptions>[number], Option> = {
-    settle: { Icon: Check, label: 'Settle', sub: 'Out of your inbox until something new happens', onPress: () => change(calls.settle(c.topic)) },
-    snooze: { Icon: AlarmClock, label: 'Remind Me Later', sub: 'Quiet until a time you pick, then a reminder', onPress: snooze },
-    wake: { Icon: Sun, label: 'Show Again Now', sub: 'Back to your inbox now, no reminder', onPress: () => change(calls.wake(c.topic)) },
-    unsettle: { Icon: Inbox, label: 'Un-settle', sub: 'Back to your inbox', onPress: () => change(calls.unsettle(c.topic)) },
-  };
-  return triageOptions(c).map((o) => all[o]);
-}
-
-const presetOptions = (c: ConvSummary): readonly Option[] => remindPresets(Date.now()).map((p) => ({ Icon: AlarmClock, label: p.label, sub: whenWords(p.at), onPress: () => change(calls.snooze(c.topic, p.at)) }));
-
-/** A category changes only while the Mac can answer: a queued reminder could come before it arrives. */
-function change(call: Call): void {
-  haptic.commit();
-  void store.call(call, { queue: false }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }));
 }

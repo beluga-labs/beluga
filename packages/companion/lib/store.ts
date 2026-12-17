@@ -89,6 +89,8 @@ export interface Toast {
   readonly text: string;
   readonly tone?: 'ok' | 'warn' | 'error' | 'info';
   readonly topic?: Topic;
+  /** One button on the toast (Undo): it runs and the toast goes. */
+  readonly action?: { readonly label: string; readonly run: () => void };
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -1257,7 +1259,8 @@ class Store {
     const toast = { ...t, id: this.seq++ };
     this.toasts = [...this.toasts.slice(-2), toast];
     this.emit('toasts');
-    setTimeout(() => this.dismissToast(toast.id), 3600);
+    // One with a button (Undo) stays longer, to be reached.
+    setTimeout(() => this.dismissToast(toast.id), t.action ? 5500 : 3600);
   }
   dismissToast(id: number): void {
     this.toasts = this.toasts.filter((t) => t.id !== id);

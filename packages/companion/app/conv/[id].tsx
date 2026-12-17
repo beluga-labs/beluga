@@ -11,7 +11,7 @@ import { InlineThing } from '../../components/render/Inline';
 import { chatMentionsAsTitles, parseChatRef } from '../../lib/render';
 import { openOnMac } from '../../lib/mac';
 import { useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Composer, QueueTray } from '../../components/Composer';
@@ -29,11 +29,13 @@ import { ago, useComputer, useComputerWords, useSupports, useView, useVisibleNee
 import { OnComputer, useOn } from '../../lib/scope';
 import { calls } from '../../lib/link/calls';
 import { convAbilities, scoped } from '../../lib/link/scoped';
-import { type ConvView, type HomeView, type OutputView, type SubAgentView, type Topic, type TurnView, isMacTopic } from '../../lib/link/protocol';
+import { type ConvSummary, type ConvView, type HomeView, type WorkView, type OutputView, type SubAgentView, type Topic, type TurnView, isMacTopic } from '../../lib/link/protocol';
 import { type Send as Pending, sends, useSends, whereOf } from '../../lib/sends';
 import { SendStatus } from '../../components/SendStatus';
 import { SubAgentSheet } from '../../components/SubAgents';
 import { ContextBar, JumpToLatest, NeedsDock } from '../../components/ConvChrome';
+import { RemindSheet, TRIAGE_LOOK, triage, useMoves } from '../../components/Triage';
+import { movedCategory, settledWords, triageOptions, whenWords } from '../../lib/triage';
 import { store } from '../../lib/store';
 import { upload } from '../../lib/pick';
 import { color } from '../../lib/theme';
@@ -167,6 +169,14 @@ function Conversation() {
   const canChats = useSupports('macChats');
   const macChats = canChats && can.macChats;
   const home = useView<HomeView>(macChats ? 'home' : undefined);
+  // Where this chat sits in Chats (Inbox, Working, Later, Settled): its ••• settles or snoozes it (BLG-1446).
+  const sorts = useSupports('triage');
+  const work = useView<WorkView>(sorts && !on ? 'work' : undefined);
+  const moves = useMoves();
+  const summary = work?.data.categories ? work.data.projects.flatMap((p) => p.conversations).find((x) => x.topic === topic) : undefined;
+  const filed = summary ? { ...summary, category: movedCategory(summary, moves) } : undefined;
+  const [reminding, setReminding] = useState(false);
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/' as never));
   const chatCount = home?.data.macChats?.length ?? 0;
   const [chatsOpen, setChatsOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -265,6 +275,8 @@ function Conversation() {
                 <PendingTurn s={p} />
               </Animated.View>
             ))}
+            {/* Where this chat stands in Chats, at the end of its messages: done with it, or not now. */}
+            {filed && c && !c.working && !needs.length && !pending.length ? <FiledLine chat={filed} onLater={() => setReminding(true)} onSettled={leave} /> : null}
           </ScrollView>
           <JumpToLatest visible={showJump} fresh={fresh} onPress={jump} />
           </View>
@@ -341,6 +353,7 @@ function Conversation() {
           }
           options={[]}
         />
+        <RemindSheet chat={reminding ? filed : undefined} onClose={() => setReminding(false)} after={leave} />
         <AgentPickerSheet topic={topic} picker={c?.agent} visible={picking} onClose={() => setPicking(false)} />
         <Options
           visible={Boolean(unread)}
@@ -381,6 +394,8 @@ function Conversation() {
           onClose={() => setMenu(false)}
           title={c?.title}
           options={[
+            // Done with it, or not now: first, as in Chats; Settle and Later go back to the list.
+            ...(filed ? triageOptions(filed).map((o) => ({ ...TRIAGE_LOOK[o], label: o === 'snooze' ? 'Remind Me Later' : TRIAGE_LOOK[o].label, onPress: () => (o === 'snooze' ? setReminding(true) : (triage(filed, o), o === 'settle' ? leave() : undefined)) })) : []),
             { Icon: c?.agent ? markIcon(runtimeMark(c.agent.runtime)) : Bot, label: `Agent · ${c?.agent?.label ?? ''}`, sub: 'Pick the agent and model for this conversation', tone: 'lavender', hidden: !can.agentPicker, onPress: () => setPicking(true) },
             { Icon: Plus, label: 'New chat', sub: `A fresh chat with ${w.your}, a new tab there too`, tone: 'sky', hidden: !macChats, onPress: () => newMacChat((h) => router.replace(h as never)) },
             {
@@ -424,6 +439,35 @@ function Conversation() {
 }
 
 /** Your message. Steered into Claude's turn and not read yet: dimmed, with a clock (long-press: Send now, or Cancel from 1.43); else long-press edits it (1.28). */
+/**
+ * The end of a chat that's resting: in the Inbox, "Done with this?" with Settle and Later; in Later,
+ * when it reminds you, with Show now; settled, why, with To inbox. A line in the list, never pinned.
+ */
+function FiledLine({ chat, onLater, onSettled }: { readonly chat: ConvSummary; readonly onLater: () => void; readonly onSettled: () => void }) {
+  const cat = chat.category ?? 'active';
+  if (cat === 'working') return null;
+  const words = cat === 'snoozed' ? (chat.snoozedUntil ? `Later · reminds you ${whenWords(chat.snoozedUntil)}` : 'Later') : cat === 'settled' ? settledWords(chat.settledWhy) : 'Done with this chat?';
+  const actions = cat === 'active' ? (['settle', 'snooze'] as const) : cat === 'snoozed' ? (['wake'] as const) : (['unsettle'] as const);
+  return (
+    <Animated.View entering={FadeIn.duration(200)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 6 }}>
+      <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: color.hairlineStrong }} />
+      <T v="caption">{words}</T>
+      {actions.map((o) => {
+        const look = TRIAGE_LOOK[o];
+        return (
+          <Press key={o} onPress={() => (o === 'snooze' ? onLater() : (triage(chat, o), o === 'settle' ? onSettled() : undefined))} accessibilityLabel={look.label} hitSlop={4} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: color.sunken }}>
+            <look.Icon color={color.text2} size={13} />
+            <T v="caption" c={color.text} style={{ fontWeight: '600' }}>
+              {look.label}
+            </T>
+          </Press>
+        );
+      })}
+      <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: color.hairlineStrong }} />
+    </Animated.View>
+  );
+}
+
 /** A time under your message only where it says something: the last one, or before a long pause. */
 const showTime = (turns: readonly TurnView[], i: number): boolean => {
   const next = turns[i + 1];

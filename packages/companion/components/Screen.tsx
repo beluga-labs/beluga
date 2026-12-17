@@ -213,6 +213,22 @@ export function Toasts() {
               <T v="callout" c={color.text} numberOfLines={2} style={{ flex: 1 }}>
                 {t.text}
               </T>
+              {t.action ? (
+                <Press
+                  onPress={() => {
+                    store.dismissToast(t.id);
+                    t.action!.run();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.action.label}
+                  hitSlop={8}
+                  style={{ height: 32, paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', backgroundColor: color.sunken }}
+                >
+                  <T v="caption" c={color.text} style={{ fontWeight: '700' }}>
+                    {t.action.label}
+                  </T>
+                </Press>
+              ) : null}
             </Card>
           </Press>
         </Animated.View>
