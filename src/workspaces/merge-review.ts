@@ -13,8 +13,8 @@ export interface MergeCheck {
   readonly id: string;
   readonly tone: CheckTone;
   readonly text: string;
-  /** What fixes it from here: commit this worktree's changes, let Claude merge and resolve, or put the main folder back on the target branch. */
-  readonly fix?: 'commit' | 'claude' | 'switch';
+  /** What fixes it from here: commit this worktree's changes, let Claude merge and resolve, put the main folder back on the target branch, or move its changes to a worktree. */
+  readonly fix?: 'commit' | 'claude' | 'switch' | 'move';
   /** The files the text names (by name only), with their paths, so a screen can make each name a link: text is before + names + after. */
   readonly files?: CheckFiles;
 }
@@ -62,7 +62,12 @@ export function reviewMerge(p: MergePreview): MergeReview {
     const clean = !p.folderChanges.length;
     checks.push({ id: 'branch', tone: 'block', text: `Your main folder ${where}, not ${p.into}. ${clean ? `Switch it to ${p.into} to merge.` : `Switch it back to ${p.into} first.`}`, ...(clean ? { fix: 'switch' as const } : {}) });
   }
-  if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). Commit or stash them there first.') });
+  if (p.folderChanges.length) {
+    // None in a file the merge changes: the merge sets them aside and puts them back.
+    if (onTarget && p.folderOverlap && !p.folderOverlap.length) checks.push({ id: 'dirty', tone: 'info', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). The merge doesn’t touch those files, so they stay as they are.') });
+    else if (p.folderOverlap?.length) checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderOverlap, 'Your main folder has uncommitted changes in files this merge changes too (', '). Move them to a worktree first.'), fix: 'move' });
+    else checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). Move them to a worktree first.'), fix: 'move' });
+  }
   if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', ...naming('worktree', p.conflicts, `${plural(p.conflicts.length, 'file')} would conflict: `, '. Claude can merge it and resolve them.'), fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
   if (onTarget && !p.folderChanges.length) checks.push({ id: 'folder', tone: 'ok', text: `Your main folder is on ${p.into}, with no uncommitted changes` });

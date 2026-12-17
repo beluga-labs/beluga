@@ -174,8 +174,21 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
         setAgain((n) => n + 1);
       });
   };
-  const fix = (kind: 'commit' | 'claude' | 'switch'): void => {
+  // The main folder's changes go to a worktree of their own (as the main sync bar's Move to Worktree), then the checks run again.
+  const moveChanges = (): void => {
+    setSwitching(true);
+    setSwitchError(undefined);
+    api.git
+      .moveAndUpdate(ws.projectId)
+      .catch((err: unknown) => setSwitchError(errorText(err)))
+      .finally(() => {
+        setSwitching(false);
+        setAgain((n) => n + 1);
+      });
+  };
+  const fix = (kind: 'commit' | 'claude' | 'switch' | 'move'): void => {
     if (kind === 'switch') return switchBack();
+    if (kind === 'move') return moveChanges();
     close();
     if (kind === 'commit') askBeforeWork(ws.id, 'commit');
     else void api.workspaces.askClaudeToMerge(ws.id);
@@ -205,7 +218,7 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
             />
             {c.fix && (c.fix !== 'switch' || canSwitch) ? (
               <Button size="small" disabled={switching} onClick={() => fix(c.fix!)} data-merge-fix={c.fix}>
-                {c.fix === 'commit' ? 'Commit…' : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${into}`) : 'Ask Your Agent…'}
+                {c.fix === 'commit' ? 'Commit…' : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${into}`) : c.fix === 'move' ? (switching ? 'Moving…' : 'Move to Worktree') : 'Ask Your Agent…'}
               </Button>
             ) : null}
           </li>
