@@ -118,6 +118,8 @@ export interface MessageView extends ChatExtras {
 export interface FriendView extends PersonView {
   readonly addedAt: number;
   readonly unread: number;
+  /** This Mac keeps sealed updates for their computers while one is off (BLG-1482, opt-in). */
+  readonly holdsUpdates?: true;
   readonly last?: MessageView;
 }
 

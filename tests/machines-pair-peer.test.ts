@@ -7,8 +7,7 @@ import { kindOf } from '../src/companion/device-crypto.js';
 import { DeviceBook, deviceId } from '../src/companion/devices.js';
 import { CompanionHost } from '../src/companion/host.js';
 import { Store, initialState } from '../src/core/store.js';
-import { networkElsewhere, whereabouts } from '../src/machines/always-on-state.js';
-import { standbyIdentity } from '../src/machines/identity-load.js';
+import { accountIdentity, standbyIdentity } from '../src/machines/identity-load.js';
 import { hasScreen } from '../src/machines/join.js';
 import { Machines } from '../src/machines/machines.js';
 import { generateIdentity } from '../src/net/crypto.js';
@@ -106,11 +105,10 @@ describe('adding another Mac that has the app', () => {
     expect(studio.machines.set.isPeer).toBe(true);
     expect(air.machines.set.isPeer).toBe(true);
     expect(air.machines.set.owner().peerId).toBe(studio.identity.peerId);
-    // The new one keeps your identity as its standby copy, and shows your network through the one that added it.
+    // The new one keeps a copy of your identity, and runs your network with it as one more computer of yours (BLG-1486).
     expect(standbyIdentity(air.dir)?.peerId).toBe(studio.identity.peerId);
+    expect(accountIdentity(air.dir, air.identity)?.peerId).toBe(studio.identity.peerId);
     const studioId = deviceId(studio.machines.set.self()!);
-    expect(whereabouts(air.dir)).toMatchObject({ here: false, id: studioId, name: 'Studio' });
-    expect(networkElsewhere(air.dir)).toMatch(/Studio/);
 
     // Each lists the other, and each reaches the other over its own link.
     expect(studio.machines.list().map((m) => m.name)).toEqual(['Air']);
@@ -131,7 +129,8 @@ describe('adding another Mac that has the app', () => {
     const self = box.machines.set.self()!;
     expect(kindOf(self)).toBe('computer');
     expect(standbyIdentity(box.dir)).toBeUndefined();
-    expect(networkElsewhere(box.dir)).toBeUndefined();
+    // Not let on your network: it has no key of yours to go online with.
+    expect(accountIdentity(box.dir, box.identity)).toBeUndefined();
     // The one that added it stays a plain app: there is no other peer to drive it.
     expect(studio.machines.set.isPeer).toBe(false);
     expect(box.machines.mayDrive(studio.machines.set.self()!)).toBe(true);
@@ -152,7 +151,6 @@ describe('adding another Mac that has the app', () => {
     expect(mac.machines.set.isPeer).toBe(true);
     expect(standbyIdentity(pc.dir)?.peerId).toBe(mac.identity.peerId);
     const macId = deviceId(mac.machines.set.self()!);
-    expect(whereabouts(pc.dir)).toMatchObject({ here: false, id: macId, name: 'MacBook' });
 
     // Each lists the other in Your Computers, as a peer, and each may start work on the other.
     expect(mac.machines.list()).toMatchObject([{ name: 'DESKTOP', peer: true }]);

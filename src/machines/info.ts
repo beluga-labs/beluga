@@ -90,7 +90,7 @@ export type MachineInfo = z.infer<typeof MachineInfo>;
 
 /** The sync frame between your devices, with an app's ask for what a computer has free and its answer (additive). */
 export const MachineSync = DeviceSetSync.extend({
-  /** `net`: asked of your Always On only (BLG-796; an older computer reads no `net` and would drop the frame). */
+  /** `net`: an older app asks it of its Always On (BLG-796); nothing answers it since BLG-1486. */
   // What a newer computer asks that this one doesn't know is left out, never the whole sync.
   want: listOf(z.enum(['info', 'update', 'net', 'setup']), 4).optional(),
   // Each part on its own: one this side can't read is left out, never the whole sync (the roster with it).
@@ -112,8 +112,17 @@ export const MachineSync = DeviceSetSync.extend({
   me: z.object({ name: z.string().trim().min(1).max(64), icon: z.enum(MACHINE_ICONS).optional().catch(undefined) }).optional().catch(undefined),
   /** Your settings, each with when and where it changed (BLG-805, sync.ts reads it: a part it can't read never holds up the rest). */
   settings: z.unknown().optional(),
-  /** Your identity (PEM), from the app that made this computer a peer (BLG-1409): its standby copy, as a pairing hands it. */
+  /**
+   * Your identity (PEM), from the app that made this computer a peer (BLG-1409), as a pairing hands it; or to a
+   * computer without the app you let on your network (BLG-1486): its copy of your account's key.
+   */
   standby: z.string().max(4000).optional().catch(undefined),
+  /**
+   * Your account's list of computers on the friends network, as the sender's network signed it
+   * (BLG-1486, net/mesh/devices.ts): each side takes the other's, so a computer that just joined is
+   * known to the rest by its address there, and a forget reaches them. Checked by the network itself.
+   */
+  netDevices: z.unknown().optional(),
   /**
    * Where the sender dials your other computers and peers (BLG-1430): a device another one added is found by
    * the rest, not only by the one that added it. Kept only for a device of your set not known here yet; the
@@ -122,8 +131,6 @@ export const MachineSync = DeviceSetSync.extend({
   others: listOf(DeviceReach.pick({ address: true, relays: true }).extend({ device: DeviceReach.shape.device.unwrap() }), 32).optional(),
   /** Your projects' .env files between your devices with the app (BLG-1418, env-sync.ts reads it): never to a computer or a phone. */
   envFiles: z.unknown().optional(),
-  /** Your Always On's friends network as it is now (BLG-796), for your app to show while it doesn't run it: friends, groups, invitations. */
-  net: z.object({ enabled: z.literal(true), friends: z.array(z.unknown()).max(5_000), groups: z.array(z.unknown()).max(5_000), invitations: z.array(z.unknown()).max(500), pendingJoins: z.array(z.unknown()).max(500) }).passthrough().optional(),
 });
 export type MachineSync = z.infer<typeof MachineSync>;
 

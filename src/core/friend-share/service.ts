@@ -30,6 +30,10 @@ import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
 import { HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, historyPageOf } from './protocol.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { ATTACHMENT_SHARE } from '../attachment-share.js';
+import type { SyncStore } from '../../net/mesh/account-sync.js';
+import type { ShareLedger } from '../sync/ledger.js';
+import { OWN_CHANNEL } from '../sync/own.js';
+import { RELAY_CHANNEL, ShareRelay } from './relay.js';
 import { type ForkGrant, levelOf, levelWords, mayFork } from '../../shared/share-levels.js';
 
 /**
@@ -49,6 +53,10 @@ import { type ForkGrant, levelOf, levelWords, mayFork } from '../../shared/share
  * `fork-carry.json` (what git ignores that forks of each of your worktrees bring, carry.ts).
  */
 
+/** A message from another computer of yours (net/mesh/mesh.ts `own`). */
+type OwnMessage = { readonly from: string; readonly channel: string; readonly payload: unknown };
+type SiblingChange = { readonly address: string; readonly up: boolean };
+
 /** What the service needs from the mesh node (net/mesh/mesh.ts); its mailbox comes through ShareMesh. */
 export interface FriendMesh extends Pick<ShareMesh, 'mail' | 'mailAfterMs' | 'onLeaving'> {
   readonly peerId: string;
@@ -58,10 +66,20 @@ export interface FriendMesh extends Pick<ShareMesh, 'mail' | 'mailAfterMs' | 'on
   belugaOf(peerId: string): BelugaInfo | undefined;
   sendShare(peerId: string, payload: unknown): boolean;
   offer(features: readonly Feature[], on: boolean): void;
+  /** Your computers' shared stores, kept in step by digest (BLG-1482): your shares' ledger is one. */
+  readonly account?: { add(store: SyncStore): () => void; changed(name: string, keys?: readonly string[]): void };
+  /** This computer's own address on the network, and a channel to your other computers (BLG-1482). */
+  readonly deviceAddress?: string;
+  sendOwn?(channel: string, payload: unknown, to?: string): number;
+  ownDevices?(): readonly { readonly address: string; readonly self: boolean; readonly linked: boolean }[];
   on(event: 'share', fn: (from: string, payload: unknown) => void): unknown;
   on(event: 'link', fn: (peerId: string) => void): unknown;
+  on(event: 'own', fn: (m: OwnMessage) => void): unknown;
+  on(event: 'sibling', fn: (s: SiblingChange) => void): unknown;
   off(event: 'share', fn: (from: string, payload: unknown) => void): unknown;
   off(event: 'link', fn: (peerId: string) => void): unknown;
+  off(event: 'own', fn: (m: OwnMessage) => void): unknown;
+  off(event: 'sibling', fn: (s: SiblingChange) => void): unknown;
 }
 
 type HistoryItem = { readonly from: string; readonly text: string; readonly ts: number; readonly byAgent: boolean };
@@ -90,6 +108,8 @@ interface FolderGrant {
   readonly writable: boolean;
   readonly sync?: boolean;
   readonly peers: readonly string[];
+  /** When your account's ledger last changed it (BLG-1485): every computer of yours says the same. */
+  readonly at?: number;
 }
 
 /** Room messages that may travel over a friend's link, and only about what you share. */
@@ -176,6 +196,8 @@ export class FriendShares implements FriendSharing {
   private readonly forksWaiting = new Map<string, string>();
   /** What git ignores that forks of each of your worktrees bring (BLG-1017). */
   private readonly carry: CarryPicksStore;
+  /** Friends' requests about a share kept on another computer of yours go there (BLG-1485). */
+  private relay: ShareRelay | undefined;
 
   constructor(private readonly opts: FriendSharesOptions) {
     this.courier = new ShareCourier(opts.mesh, path.join(opts.dir, 'share-outbox.json'), (to, m) => this.acked(to, m));
@@ -215,11 +237,75 @@ export class FriendShares implements FriendSharing {
     this.offs.push(() => mesh.offer(SHARE_FEATURES, false));
     if (mesh.onLeaving) this.offs.push(mesh.onLeaving(() => this.courier.mailAll()));
     this.courier.start();
+    this.wireOwn();
     this.publishGrants();
     this.publishReceived(true);
     this.publishFolders();
     this.resync();
     this.syncFolders();
+  }
+
+  /** Your account's shares: the same ledger on every computer of yours (BLG-1485). */
+  private get ledger(): ShareLedger {
+    return this.opts.session.sync.ledger;
+  }
+
+  /**
+   * Your other computers (BLG-1485): the shares' ledger kept in step with theirs, synced folders
+   * kept the same on the ones that keep them, and friends' requests passed to the one that has it.
+   */
+  private wireOwn(): void {
+    const { mesh, session } = this.opts;
+    const ledger = this.ledger;
+    if (mesh.deviceAddress) ledger.bindSelf(mesh.deviceAddress);
+    if (mesh.account) this.offs.push(mesh.account.add(ledger));
+    this.offs.push(
+      ledger.onChange((keys, remote) => {
+        // Ours go to your other computers at once; one merged from them is compared again with the rest.
+        mesh.account?.changed(ledger.name, remote ? undefined : keys);
+        this.syncFolders();
+      }),
+    );
+    const self = mesh.deviceAddress;
+    if (!self || !mesh.sendOwn) return;
+    const sendOwn = (channel: string, payload: unknown, to?: string): number => mesh.sendOwn?.(channel, payload, to) ?? 0;
+    const linked = (): string[] => (mesh.ownDevices?.() ?? []).filter((d) => !d.self && d.linked).map((d) => d.address);
+    session.sync.own.attach({ self, send: (to, payload) => sendOwn(OWN_CHANNEL, payload, to) > 0, linked });
+    this.relay = new ShareRelay({
+      ledger,
+      linked,
+      sendOwn: (payload, to) => sendOwn(RELAY_CHANNEL, payload, to),
+      placedHere: (share) => session.sync.isPlaced(share),
+      granted: (share, friend) => this.ledgerGrant(share, friend),
+      serve: (friend, body, frameId) => void session.receiveFromFriend(friend, body, frameId),
+      toFriend: (friend, body) => this.courier.send(friend, { k: 'body', b: body }, { reliable: false }),
+    });
+    const onOwn = (m: OwnMessage): void => {
+      if (m.channel === OWN_CHANNEL) void session.sync.own.receive(m.from, m.payload);
+      else if (m.channel === RELAY_CHANNEL) this.relay?.receive(m.from, m.payload);
+    };
+    const onSibling = (s: SiblingChange): void => {
+      if (s.up) session.sync.own.siblingUp(s.address);
+    };
+    mesh.on('own', onOwn);
+    mesh.on('sibling', onSibling);
+    this.offs.push(() => {
+      mesh.off('own', onOwn);
+      mesh.off('sibling', onSibling);
+      session.sync.own.attach(undefined);
+      this.relay = undefined;
+    });
+  }
+
+  /** One of your account's shares, shared with this friend by name (any computer of yours says the same). */
+  private ledgerGrant(share: string, peerId: string): boolean {
+    const s = this.ledger.get(share);
+    return Boolean(s?.private && s.allowed.includes(peerId) && this.opts.mesh.isFriend(peerId));
+  }
+
+  /** Shared with only some people: here, or as your account's ledger has it (kept on another computer). */
+  private isPrivateShare(share: string): boolean {
+    return this.opts.session.shareService.isPrivate(share) || this.ledger.get(share)?.private === true;
   }
 
   stop(): void {
@@ -269,22 +355,38 @@ export class FriendShares implements FriendSharing {
   /**
    * Your folders shared with only some people (Share a Folder's "Only…") go to those of them who are
    * friends over the network too, so no room is needed; stop sharing (or untick them) and it goes.
+   * They're your account's (BLG-1485): every computer of yours tells the same, as the ledger has it,
+   * also of a share it doesn't keep itself, at the ledger's time for it.
    */
   private syncFolders(): void {
     const { mesh } = this.opts;
+    const ledger = this.ledger;
+    const may = (p: string): boolean => mesh.isFriend(p) && !cannotTake('', mesh.belugaOf(p), 'share.folder', mesh.isLinked(p));
     const next: Record<string, FolderGrant> = {};
+    for (const s of ledger.shares()) {
+      const peers = s.private ? s.allowed.filter(may) : [];
+      if (peers.length) next[s.id] = { label: s.label, writable: s.writable, ...(s.sync ? { sync: true } : {}), peers, at: s.at };
+    }
+    // A folder shared here outside the ledger (given when Beluga started): as before, this computer's own.
     for (const share of this.state.myShares) {
       // A one-off pack for one friend (a copy, a fork, a handoff's branch) isn't a folder you share.
-      if (this.isOutbox(share.root)) continue;
-      const peers = share.private ? (share.allowed ?? []).filter((p) => mesh.isFriend(p) && !cannotTake('', mesh.belugaOf(p), 'share.folder', mesh.isLinked(p))) : [];
+      if (ledger.has(share.name) || this.isOutbox(share.root)) continue;
+      const peers = share.private ? (share.allowed ?? []).filter(may) : [];
       if (peers.length) next[share.name] = { label: share.root.split(/[\\/]/).filter(Boolean).pop() ?? share.name, writable: Boolean(share.writable), ...(share.sync ? { sync: true } : {}), peers };
     }
     if (JSON.stringify(next) === JSON.stringify(this.folders)) return;
     for (const [name, g] of Object.entries(next)) {
       const had = this.folders[name];
-      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable || Boolean(had.sync) !== Boolean(g.sync)) this.sendFolder(p, name, g, true);
+      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable || Boolean(had.sync) !== Boolean(g.sync) || had.at !== g.at) this.sendFolder(p, name, g, true);
     }
-    for (const [name, g] of Object.entries(this.folders)) for (const p of g.peers.filter((x) => !next[name]?.peers.includes(x))) this.sendFolder(p, name, g, false);
+    for (const [name, g] of Object.entries(this.folders)) {
+      const share = ledger.all().find((s) => s.id === name);
+      // Only when the ledger took it away (the share stopped, or they were unticked), at its time for that
+      // change; not for what this computer only doesn't know now (their Beluga's features), which another may.
+      const granted = (p: string): boolean => Boolean(share && !share.gone && share.private && share.allowed.includes(p) && mesh.isFriend(p));
+      const gone = g.peers.filter((x) => !next[name]?.peers.includes(x) && !granted(x));
+      for (const p of gone) this.sendFolder(p, name, { ...g, at: share?.at }, false);
+    }
     this.folders = next;
     this.saveOwn();
   }
@@ -297,9 +399,10 @@ export class FriendShares implements FriendSharing {
     for (const [name, g] of Object.entries(this.folders)) if (g.peers.includes(peerId)) this.sendFolder(peerId, name, g, true);
   }
 
+  /** `g.at`: the ledger's time for it, the same from every computer of yours; else this computer's next. */
   private sendFolder(to: string, name: string, g: FolderGrant, active: boolean): void {
-    this.lastFolderAt = Math.max(Date.now(), this.lastFolderAt + 1);
-    const m: ShareMsg = { k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, ...(g.sync ? { sync: true } : {}), active, at: this.lastFolderAt };
+    const at = g.at ?? (this.lastFolderAt = Math.max(Date.now(), this.lastFolderAt + 1));
+    const m: ShareMsg = { k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, ...(g.sync ? { sync: true } : {}), active, at };
     this.courier.send(to, m, { reliable: true, key: `folder:${name}` });
   }
 
@@ -494,6 +597,8 @@ export class FriendShares implements FriendSharing {
   /** Messages about what's shared between you and `to` go over their link (see Session.meshRoute). */
   route(to: string, body: BodyInput): boolean | undefined {
     const { mesh } = this.opts;
+    // The answer to a friend's request another computer of yours passed here goes back through it (BLG-1485).
+    if (this.relay?.answer(to, body)) return true;
     // A folder shared with a friend over the network: its own `folder` message says so (see syncFolders).
     if (body.kind === 'share_offer') return mesh.isFriend(to) && (this.folders[body.name]?.peers.includes(to) || !this.state.peers.some((p) => p.peerId === to)) ? true : undefined;
     if (body.kind === 'ws_handoff' || body.kind === 'ws_handoff_result') return this.routeHandoff(to, body);
@@ -511,6 +616,8 @@ export class FriendShares implements FriendSharing {
     const reliable = body.kind === 'chat' || body.kind === 'chat_react' || body.kind === 'agent_request' || body.kind === 'agent_question' || body.kind === 'agent_answer' || (body.kind === 'agent_event' && KEPT_EVENTS.has(body.event));
     const went = this.courier.send(to, { k: 'body', b: body }, { reliable });
     if (body.kind === 'agent_request' && !went) this.dispatch({ type: 'fshare_delivery', id: body.requestId, state: 'waiting' });
+    // A change in a folder of yours, for a friend this computer isn't linked to: another computer of yours tells them.
+    if (!went && body.kind === 'fs_changed') this.relay?.tellVia(to, body);
     return reliable ? true : went;
   }
 
@@ -617,7 +724,7 @@ export class FriendShares implements FriendSharing {
 
   /** A folder (or a worktree's folder) shared between you and them over the network. */
   private shareBetween(share: string, peerId: string): boolean {
-    if (this.folders[share]?.peers.includes(peerId)) return true;
+    if (this.folders[share]?.peers.includes(peerId) || this.ledgerGrant(share, peerId)) return true;
     if (this.outgoing.get(share) === peerId || this.incoming.get(share) === peerId) return true;
     if (this.friendFolders[keyOf(peerId, share)]) return true;
     const ws = share.startsWith('ws-') ? Object.values(this.sent[peerId] ?? {}).some((s) => s.ws.some((id) => shareNameOf(id) === share)) : false;
@@ -730,15 +837,18 @@ export class FriendShares implements FriendSharing {
     if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff' || body.kind === 'fs_tree' || body.kind === 'fs_put' || body.kind === 'fs_op' || body.kind === 'fs_chunks') {
       if (body.kind === 'ws_diff') {
         if (!mine) return;
-      } else if (!this.sharedWith(body.share, from) || !session.shareService.isPrivate(body.share)) {
+      } else if (!this.sharedWith(body.share, from) || !this.isPrivateShare(body.share)) {
         // Only what's shared with them by name: never a folder you share with a room.
+        return;
+      } else if (this.relay?.forward(from, body, frameId)) {
+        // Kept on another computer of yours (or answered first there): passed there (BLG-1485).
         return;
       }
       this.inbound.add(`${from}:${body.reqId}`);
       if (this.inbound.size > INBOUND_KEPT) this.inbound.delete(this.inbound.values().next().value!);
     }
     // A friend saying they caught up (BLG-1375): only about a folder shared with them by name.
-    if (body.kind === 'fs_synced' && (!this.sharedWith(body.share, from) || !session.shareService.isPrivate(body.share))) return;
+    if (body.kind === 'fs_synced' && (!this.sharedWith(body.share, from) || !this.isPrivateShare(body.share) || this.relay?.forward(from, body, frameId))) return;
     if (RESULTS.has(body.kind) && !this.related(from)) return;
     void session.receiveFromFriend(author, body, frameId);
     // What someone says in your worktree goes on to the others in it.
@@ -1221,7 +1331,8 @@ export class FriendShares implements FriendSharing {
     const key = keyOf(from, m.name);
     // Said before the one already applied (a late copy from their mailbox, a resend): it's out of date.
     if (m.at !== undefined) {
-      if (m.at <= (this.folderAt[key] ?? 0)) return;
+      // The same time again is the same state (each of their computers says it, BLG-1485): taken again, harmlessly.
+      if (m.at < (this.folderAt[key] ?? 0)) return;
       this.folderAt = { ...this.folderAt, [key]: m.at };
     }
     if (m.active) {

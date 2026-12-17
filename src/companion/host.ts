@@ -96,8 +96,10 @@ export interface CompanionHostOptions {
   readonly identity: Identity;
   /** Where this install's companion address is pinned once your identity can move (BLG-796, pinCompanionSeed). */
   readonly seedFile?: string;
-  /** Why a phone can't be paired here now (your identity is on your Always On, BLG-796), or undefined. */
+  /** Why a phone can't be paired here now (this computer keeps no copy of your account's key), or undefined. */
   readonly cannotPair?: () => string | undefined;
+  /** The key a phone's certificate is signed with: your account's (BLG-1486); left out: `identity`. */
+  readonly signer?: () => Identity | undefined;
   readonly store: { getState(): DomainState; subscribe(listener: () => void): () => void; dispatch(action: { type: 'companion'; companion: CompanionSlice['companion'] }): void };
   readonly devices: DeviceBook;
   /** An API call, as a screen's goes (daemon/dispatch.ts); `clientId` is the phone's. */
@@ -154,8 +156,8 @@ export interface CompanionHostOptions {
   /** Your other devices (BLG-774, src/machines): apps and computers of your set come in here too. */
   readonly machines?: MachinesPort;
   /**
-   * This install runs your friends network (BLG-850): no Always On, or it's this one. A Mac that
-   * only shows your Always On's network doesn't also tell a phone that links there what comes in.
+   * This computer tells your phones what friends say (BLG-850): every computer of yours hears it, and
+   * one of them tells (BLG-1486), so a phone linked to several hears it once.
    */
   readonly tellsFriends?: () => boolean;
 }
@@ -197,8 +199,8 @@ const pinnedSeed = (file: string | undefined): Buffer | undefined => {
 
 /**
  * The companion address's key pair: HKDF of your identity's seed, 'companion-v1', or the seed pinned
- * in `seedFile` once your identity moved (BLG-796): the address belongs to the install, so phones and
- * computers reach it as before, and your Always On keeps its own.
+ * in `seedFile` once it was pinned (BLG-796): the address belongs to the install, so phones and
+ * computers reach it as before whatever identity.json holds.
  */
 export async function companionKeyPair(identity: Identity, seedFile?: string): Promise<KeyPair> {
   const DHTClass = (await import('hyperdht')).default;
@@ -570,6 +572,7 @@ export class CompanionHost {
       // A pairing listens as soon as the node is up: not after the companion's own server or the relay.
       node: () => this.readyNode(),
       identity: opts.identity,
+      ...(opts.signer ? { signer: opts.signer } : {}),
       devices: opts.devices,
       address: () => this.address(),
       macName: () => opts.macName(),
@@ -1016,7 +1019,7 @@ export class CompanionHost {
 
   setPush(link: PhoneLink, push: NonNullable<DeviceRecord['push']>): void {
     if (this.opts.devices.get(link.deviceId)) return this.opts.devices.update(link.deviceId, { push });
-    // A phone of your set paired elsewhere: kept by your device set here (your Always On pushes to it).
+    // A phone of your set paired elsewhere: kept by your device set here (this computer may be the one that tells it).
     this.opts.machines?.keepPush?.(link.deviceId, push);
   }
 
@@ -1172,9 +1175,9 @@ export class CompanionHost {
   }
 
   /**
-   * A friends nudge isn't this install's to tell `linked` (BLG-850): your Always On runs your
-   * network, and this phone hears it there (one that links to your computers, or one this would
-   * push to). An older phone linked here still hears it from here.
+   * A friends nudge isn't this install's to tell `linked` (BLG-850, BLG-1486): another computer of
+   * yours tells your phones, and this phone hears it there (one that links to your computers, or one
+   * that would be pushed to). An older phone linked here still hears it from here.
    */
   private leavesFriends(linked: readonly PhoneLink[]): boolean {
     if (this.opts.tellsFriends?.() ?? true) return false;

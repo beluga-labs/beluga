@@ -28,7 +28,7 @@ const Push = DeviceRecord.shape.push.unwrap();
 
 /**
  * Where to push to the phones of your set on this install (BLG-850): a phone paired elsewhere
- * registers its push token with your Always On over its own link, kept here (~/.beluga/phone-push.json,
+ * registers its push token with every computer of yours it links to, kept here (~/.beluga/phone-push.json,
  * 0600; devices.json keeps those of phones paired here). Only phones still in your set.
  */
 export class PhonePushes {

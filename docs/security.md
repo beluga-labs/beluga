@@ -55,6 +55,12 @@ remove its files, and link it to a folder on their own Mac (`src/core/sync/`).
   These abilities are announced in `fs_tree_result.caps`, so an older Mac never receives them.
 - `fs_synced` (BLG-1375) carries only a folder digest. It goes from a friend to the owner, only for
   a folder shared with them by name, so the owner can see who has the latest version.
+- Your own computers (BLG-1485): a synced share kept on several of them is kept the same between
+  them over the channel between your computers (`share.own`), which only computers of your account
+  can use. A computer answers another only about a synced share the ledger says both keep, with the
+  same path rules as a friend's write. A friend's request passed to another computer of yours
+  (`share.relay`) is checked again there (shared with them by name, and kept there) before it is
+  answered. Which computers keep a share, and where, never goes to a friend.
 - `fs_tree`, `fs_put`, `fs_op` and `fs_chunks` are replay-guarded like `fs_fetch`. External agents can't call
   the Files page's methods (`files.listLocal`, `sync.*`); they are your own screens' only.
 
@@ -289,16 +295,23 @@ kept as tightly as who may open a terminal on it.
   it, and everywhere else as the set reaches them; forgets only add up, so an older set can't undo
   one. A device paired again later gets a new certificate. What your Mac kept of a forgotten
   computer (its last state and the files you read) is cleared.
-- **Your identity moves only over your own link.** Between your Macs and PCs it moves by itself,
-  over your own end-to-end link. A computer without the app gets a copy only after you said **Let
-  It** when it was added (or its ••• › Be Me While My Devices Sleep); turned off, its copy goes.
-  Each file is checked (SHA-256) before the hand-over commits, so there's never two of you and never
-  none.
-- **The lease keeps exactly one of you online.** Whichever install is you renews a lease every 15
-  seconds: a record on the DHT under a key only your identity derives. Another device takes over
-  only after the holder hasn't answered and its lease hasn't moved for 45 seconds, timed by its own
-  clock. An install that finds a fresher lease than its own stops being you at once, and one that
-  was you asks the lease before its network starts.
+- **Your account's key travels only over your own link.** A Mac or PC of yours gets a copy when it
+  joins (after the four pictures and Join), over your end-to-end link. A computer without the app
+  gets one only after you said **Let It** when it was added (or its ••• › Be Me While My Devices
+  Sleep); turned off, its copy goes.
+- **Every computer of yours is on the friends network as itself** (BLG-1486). Each runs it with your
+  account's key, never a key of its own, and at an address of its own, made from its own device
+  seed. Your account's key signs the list of those addresses, and each address signs its own entry,
+  so nobody can add a computer to your account, and a list can never bring back a computer you
+  forgot. Forgetting a computer in Your Computers takes it off that list too: friends and your other
+  computers stop talking to it, and it leaves the network.
+- **One runner where one is needed.** A friend's ask runs on one computer of yours (the one with the
+  project, else the one Run New Work On names, else the one that holds the asks duty): another
+  computer that gets it passes it on, unread, over the network's channel between your own computers,
+  which only your computers can open. A scheduled sentinel kept on more than one computer runs on one.
+- **Where a computer of yours is dialed** is a small DHT record under a key only your identity
+  derives (`beluga-where-v1`): its device id, name and companion address, nothing else. Anyone without
+  your key can't find or read it.
 - **Secrets only after the ask.** Your settings follow you to every computer; your own variables
   (Settings › Environment) don't, until you say Keep My Secrets in Sync With … for that computer.
   Then they go over the end-to-end link and never into a log: names and counts only, and a hash of
@@ -355,20 +368,18 @@ kept as tightly as who may open a terminal on it.
 One you on every device: your Macs and PCs with the app, your computers and your phone, and your
 account as a file (see [Your computers](machines.md) and the [accounts guide](guide/accounts.md)).
 
-- **Where your identity is kept.** One install runs your friends network at a time: the one that
-  holds the lease. Every peer of yours keeps a standby copy of your identity in
-  `~/.beluga/identity-standby.json`, readable only by you, so that it can take over. With it, any
-  Mac or PC of yours adds a new device too: it signs that device in itself, and your other devices
-  take the set it signed (BLG-1430). A standby copy is never sent anywhere, except over your
-  end-to-end link to the next holder in a handover, or to a new Mac or PC of yours once you
-  checked its four pictures and pressed Join. A headless computer holds your identity only after
-  you let it be you while your devices sleep.
+- **Where your identity is kept.** Every Mac or PC of yours keeps your account's key: in
+  `~/.beluga/identity.json`, or a copy in `~/.beluga/identity-standby.json`, readable only by you.
+  With it each runs your friends network, signs a phone in, and adds a new device: it signs that
+  device in itself, and your other devices take the set it signed (BLG-1430). A copy is never sent
+  anywhere except over your end-to-end link, to a new Mac or PC of yours once you checked its four
+  pictures and pressed Join. A headless computer keeps one only after you let it on your network.
 - **Never two of you.** Before a copied `~/.beluga` goes online, Beluga compares a hash of this
   computer's hardware id with the one kept in `device-hardware.json`. A copy stays offline (no
   friends network, no phone link) until you choose: Make It One of My Devices gives it its own device
-  key and address, and your network stays where it runs. Signing in with an account file where your
-  account already runs makes this device one more peer, never a second holder. An install that finds
-  a fresher lease than its own stops being you at once.
+  key and address, so it never answers as the computer it was copied from. Signing in with an
+  account file where your account already runs makes this device one more computer of yours, with
+  its own key and address.
 - **Asked work says who asked, and nobody can fake it.** When a device of yours starts work on
   another, the host notes the asker from the link's certificate. A call can't name another asker.
   That work's questions and approvals go to the asker while it is around.
@@ -386,6 +397,31 @@ account as a file (see [Your computers](machines.md) and the [accounts guide](gu
   `~/.beluga/accounts/<peer id>/` on this device. Nothing of it is deleted or sent, and signing in
   brings it back as it was. While signed out, Beluga runs on a one-off key that is never saved, and
   starts nothing of the account. **Forget This Account…** deletes a parked account from this device.
+
+## One account on many computers (BLG-1482)
+
+Every computer of an account is its own peer on the network, under a device list the account's key
+signs (`net/mesh/devices.ts`; how it travels is in `docs/network.md`):
+
+- **Nobody adds a computer to your account.** A list counts only when your identity key signed it, its
+  key hashes to your peer id, and it's the key a friend already knows for you. Every entry is signed
+  by that computer's own address key too, so no account can list someone else's computer and have
+  that person's links taken for it. Friends' cards and lists are taken in order, and an address that
+  is already someone's is never given to another.
+- **No replays, no going back.** A friend keeps the list with the highest `seq`. An older list, one
+  replayed, or a newer one that drops a forget it already knows, is refused. A list changed after
+  signing is refused.
+- **A forgotten computer gets nothing new.** Once a computer is in `gone`, friends and your other
+  computers close its links, refuse it at their firewall and send it nothing. The limit: every app
+  computer of yours holds your account key (that's what lets any of them sign a list), so a computer
+  stolen with its key could sign itself back in under a new address. For a lost or stolen computer,
+  move to a new identity as well (see Identity moves below).
+- **Between your own computers only.** `acct` frames (keeping each other in step, duties, the channel
+  between your computers) are taken only on a link whose other end is a live computer in your own
+  list. A friend's link never carries them, and each store checks what it merges.
+- **Relays and friends see ciphertext.** A friend's Mac that carries a tunnel between two of your
+  computers passes Noise frames it can't read or change; the two computers check each other's address
+  key end to end.
 
 ## Identity moves (BLG-1477)
 

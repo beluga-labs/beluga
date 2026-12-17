@@ -27,6 +27,7 @@ import type { PrLook, PrPlace, SentinelChat, SentinelClaude, SentinelFriends, Se
 import { wakeRefusal } from './wake.js';
 import { plasticDeps, plasticPort } from './plastic-port.js';
 import { Sentinels } from './sentinels.js';
+import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
 
@@ -53,6 +54,8 @@ export function launchSentinel(host: SentinelHost): () => void {
     dir: host.demo ? null : belugaHome(),
     now: () => Date.now() - back,
     selfId: () => session.selfId,
+    // Kept on more than one computer of yours: one of them runs each slot (BLG-1486).
+    scheduledHere: (id) => ownWorkOf(session)?.scheduledHere(id) ?? true,
     claude,
     places: sentinelPlaces(session),
     // A script step's gh works on origin's repository (a fork's own, not the original), as Beluga does.

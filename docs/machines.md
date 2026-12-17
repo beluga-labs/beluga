@@ -115,10 +115,9 @@ drives the others, and the others drive it.
   from then on each lists and drives the other.
 - **Let My Other Devices Run Work Here** is on by default. Turn it off on a Mac, and your other
   devices can't start work there. Their **Runs on** says why.
-- **You on the network moves by itself.** One of your Macs or PCs runs your friends network at a
-  time. When it quits, it gives your network to the device it heard from last, in a few seconds.
-  When it goes away without quitting (it sleeps, or its network goes), another awake device of
-  yours takes over within about a minute. Nobody has to choose (see [Always On](#always-on)).
+- **Each one is you on the network.** Every Mac or PC of yours runs your friends network itself,
+  so friends reach you on whichever is awake, with nothing to hand over and nothing to choose (see
+  [Your friends network on every computer](#your-friends-network-on-every-computer)).
 - **A headless computer only does work.** A Linux server or a Mac mini without the app is driven
   by your apps. It never drives a Mac.
 
@@ -129,7 +128,7 @@ computer whole. Beluga sees that the hardware changed. Before anything goes onli
 copy, so there is never a second you on the network. The copy asks once what it becomes:
 
 - **Make It One of My Devices.** The copy gets its own key and address, and joins your devices as
-  one more Mac. Your friends, chats and network stay where they are. The Mac it came from lists it
+  one more Mac, on your friends network beside your other computers. The Mac it came from lists it
   after their first sync.
 - **Start Fresh.** The copied account goes into a folder in `~/.beluga` (it is kept, not deleted),
   and this computer starts as someone new.
@@ -360,55 +359,79 @@ phones. A change goes at once; a computer that's offline gets it when it's back,
 there meanwhile comes back the same way. The same setting changed in two places while they were
 apart keeps the latest, and **Your Settings** says so, with **Got It**.
 
-## Always On
+## Your friends network on every computer
 
-Nobody picks an Always On. **You on the network** moves by itself to whichever device of yours is
-awake, and there's never two of you and never none.
+Every Mac and PC of yours is you on the network, all at once (BLG-1486). Nothing moves between them
+and nobody picks one: friends see one of you, whichever of your computers is awake.
 
-- **Between your Macs and PCs.** The device that is you renews a small lease every 15 seconds.
-  When it sleeps or drops, the lease stops moving, and after 45 seconds another awake device with
-  the app takes over from its copy of your network: within about a minute. Your devices take turns,
-  so only one does. The one that slept finds the lease when it wakes and shows your network through
-  the new one; it never comes back as a second you.
-- **A computer without the app.** A server or a Mac mini that only does work can be you while all
-  your Macs and PCs sleep. **Add a Computer…** asks once, when it's added: **Let it be you on the
-  network while your Macs and PCs sleep?** Say **Let It**, and the device that is you gives it a copy
-  of your identity, friends and chats over your end-to-end link, again every 10 minutes. Once every
-  device with the app has been quiet for a while, it takes over. As soon as one of your Macs or PCs
-  is awake again, that one is you again by itself, with what came meanwhile, and the computer keeps
-  its copy for the next time. **Not Now** keeps it as a computer that only does work. Its **•••** ›
-  **Be Me While My Devices Sleep** changes your answer; turned off, its copy goes.
-- **Quitting.** A device that quits with no other device awake gives your network to a computer you
-  allowed, at once.
-- **Where you are.** Settings › Your Computers says so in one quiet line, only while it isn't this
-  device.
-- **Delivered and Seen.** A friend's message to you shows **Delivered** as soon as the device that
-  is you has it, and **Seen** once you open it on a Mac or your phone.
-- **Your phone** reaches whichever device is you by itself: People and chats read from it, messages
-  you send go from it, and new messages still notify.
-- **From before.** A computer you made your Always On keeps working: it becomes the computer that is
-  you while your devices sleep, and your Mac is you again the next time it's awake.
+- **Each runs it as itself.** Every computer of yours goes on the network with your account's key,
+  at an address of its own. Your account keeps a signed list of those addresses, and friends link to
+  each one, so a message reaches every computer of yours that's on. Your friends, chats, groups and
+  what you've read stay the same on all of them.
+- **A computer that just joined** is known to the others after their first sync, which carries the
+  list both ways. **Forget** takes a computer off the list too: friends and your other computers stop
+  talking to it, and it leaves the network and says so.
+- **A computer without the app.** A server or a Mac mini that only does work can be one of your
+  computers on the network too, always on, so friends reach you while your Macs and PCs sleep.
+  **Add a Computer…** asks once, when it's added: **Let it be one of your computers on your friends
+  network?** Say **Let It**, and your app gives it a copy of your account's key over your end-to-end
+  link; your friends and chats follow it over the network. **Not Now** keeps it a computer that only
+  does work. Its **•••** › **Be Me While My Devices Sleep** changes your answer; turned off, its copy
+  goes and it leaves the network.
+- **What still has one runner.** A few things must happen once, not on every computer. Your
+  computers that are linked pick one for each, and when that one sleeps or quits, the next one takes
+  over in a moment, with nobody seeing it:
+  - A **sentinel** kept on more than one of your computers runs each scheduled time on one of them.
+    Run Now runs where you ask.
+  - A **friend's ask** runs on the computer that has the project it names, else on the one **Run New
+    Work On** names, else on the one your computers picked. The computer it reached passes it there,
+    and an ask that arrives twice (a resend, the mailbox) still runs once.
+  - **Your phone** is told what friends say by one of your computers, so one message is one
+    notification.
+- **Friends on an older Beluga** reach you at your account's address from before: one of your
+  computers keeps it open for them, and another takes it over when that one goes.
+- **Delivered and Seen.** A friend's message to you shows **Delivered** as soon as one of your
+  computers has it, and **Seen** once you open it on a Mac or your phone.
+- **Your phone** reaches your friends through any of your computers whose link is open: People and
+  chats read from it, messages you send go from it, and new messages still notify.
+- **From before.** Always On and the lease are gone. A computer that was your Always On is simply one
+  of your computers now. While a computer of yours still runs an older Beluga, it keeps your network
+  as it did, and the account's address from before stays with it until it's updated; your updated
+  computers run beside it at their own addresses.
 
 ### Team-ups on all your computers
 
-A team-up belongs to your account, not to one computer (BLG-1476). It works the same whichever
-device is you on the network.
+A team-up belongs to your account, not to one computer (BLG-1484). Every computer of yours with the
+app runs the network and its own team-ups, and talks to your teammates itself. No computer is in
+charge of the others.
 
-- **They move with you.** Your team-ups travel with your network, like friends and chats do
-  (`teams.json`, `team-roster.json`, `team-outbox.json`). Each team-up records which computer has
-  its project, and the project's id there. Team-ups made before this say nothing about a computer:
-  they belong to the computer that kept them, and it writes its own id into them the next time it
-  starts.
-- **The device that is you speaks for all of them.** It finds friends with the same GitHub
-  repository for the projects of every computer of yours it can reach, so a match shows even when
-  the project is on another computer. The same repository on two of your computers is one team-up.
-- **The project's own computer does the work.** The board, plans, knocks and `.env` sharing run on
-  the computer that has the project. That computer keeps a relay link to the device that is you
-  (`src/machines/team-relay.ts`). The device that is you passes a friend's team messages for that
-  project over the link, unread, and sends that computer's answers out as they are. A message waits
-  in the friend's outbox until the project's computer has it, also while that computer sleeps.
-- **Every computer shows the same team.** A project shows its team on each computer that has it.
-  **Team Up**, **Leave Team** and **Remove** on any of them run on the device that is you.
+- **A team-up is per repository.** The same GitHub repository on two of your computers is one
+  team-up and one board. Each computer works on its own project with that repository; a computer
+  without it knows the team-up, and shows nothing for it.
+- **Your computers keep it in step.** Who you teamed up with, offers, Not Now, who left, who's on
+  each team, and what your friends' Macs said they have, stay the same on every computer of yours
+  (the `team` store, `src/core/team/account.ts`). Each repository's board does too (a store per
+  repository, `src/core/team/board-sync.ts`): a task changed on one computer reaches your teammates
+  from it, and your other computers from it as well. Your computers compare when they link up, so
+  one that was asleep catches up.
+- **A friend's message finds the right computer.** A friend's Mac sends to whichever computer of
+  yours it has the best link to. That computer handles finding teammates, teaming up, leaving and
+  the roster itself. A message for a project it doesn't have goes over your own link to a computer
+  of yours that has it (`src/core/team/siblings.ts`), and a knock goes to the computer whose
+  worktree does the task. The friend's Mac keeps the message until a computer that can take it
+  has it, also while that computer sleeps. A request (a knock, an `.env` ask, a review) is handled
+  once, never on two computers.
+- **You're one person to your team.** Your teammates see you once, whichever computers you use. You
+  are working on a task while any computer of yours is. When two tasks get the same number, one
+  computer of yours settles it (the first with the repository by its address), the same one
+  whichever of them sees the clash.
+- **Every computer shows the same team.** **Team Up**, **Leave Team** and **Remove** work on any
+  computer that has the project. An offer or an invite is announced once, by one computer that has
+  the repository.
+- **Team-ups from before.** Team files written while one computer kept every team-up said which
+  computer had each project. When that computer starts, it fills in the repository, and the team's
+  roster and any invite on its way move over to it. Your other computers learn the rest when they
+  link up. Nothing is lost.
 
 ## Your phone without this Mac
 

@@ -98,7 +98,6 @@ const KNOWN = {
   net_live: true,
   net_message: true,
   net_messages: true,
-  net_mirror: true,
   net_missed_calls: true,
   net_off: true,
   net_offer: true,

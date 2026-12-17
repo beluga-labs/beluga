@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, s
 import path from 'node:path';
 import type { SwappableIdentity } from '../core/identity.js';
 import { DeviceRoster } from '../companion/protocol.js';
-import { CARRIED_SETTINGS, IDENTITY_FILE, NETWORK_DIRS, NETWORK_FILES } from '../machines/always-on-bundle.js';
+import { CARRIED_SETTINGS, IDENTITY_FILE, NETWORK_DIRS, NETWORK_FILES } from '../machines/network-files.js';
 import { generateIdentity, type Identity, identityFromPem, saveIdentity } from '../net/crypto.js';
 import { readJson } from '../net/mesh/files.js';
 import type { AccountStatus, SignedIn } from './views.js';
@@ -14,7 +14,7 @@ import { accountInPlace, forgetAccount, importParked, isParked, listAccounts, ma
 
 /**
  * Signing out, in and switching while Beluga runs (BLG-1345). The daemon's parts that are you on
- * the network (the friends network, the companion host with Machines, FriendsLink and the lease,
+ * the network (the friends network, the companion host with Machines,
  * calls) stop, the account's files are parked (store.ts) or restored, the identity is swapped
  * (core/identity.ts), and the parts start again: no restart. Everything else is the device's and goes
  * on: projects, worktrees, runs, the board.

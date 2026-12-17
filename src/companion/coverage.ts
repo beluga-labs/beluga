@@ -337,6 +337,7 @@ export const PHONE: Record<Method, Side> = {
   // Merging an older chat into a friend (BLG-1480) is the Mac's, behind the conversation's ⋯.
   'network.friends.olderChats': 'mac',
   'network.friends.mergeChat': 'mac',
+  'network.friends.holdUpdates': 'mac',
   // Asking someone in your room is the Mac's (the sidebar's Not friends yet); answering a request is a NeedsYou item, on the phone too.
   'network.friends.addFromRoom': 'mac',
   'network.friends.answerOffer': 'phone',
@@ -682,6 +683,9 @@ export const PHONE: Record<Method, Side> = {
   'sync.unlink': 'mac',
   'sync.pause': 'mac',
   'sync.now': 'mac',
+  'sync.shares': 'mac',
+  'sync.keepHere': 'mac',
+  'sync.leaveHere': 'mac',
 
   // ---- the phone itself: pairing and removing are done on the Mac
   'companion.pair.start': 'mac',
@@ -773,7 +777,6 @@ export const PHONE: Record<Method, Side> = {
   'machines.keepRunning': 'mac',
   'machines.keepRunning.set': 'mac',
   'machines.standIn': 'mac',
-  'machines.alwaysOn.status': 'mac',
   'companion.older': 'phone',
   'companion.ask': 'phone',
   'companion.post': 'phone',

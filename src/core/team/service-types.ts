@@ -1,15 +1,24 @@
 import type { BelugaInfo, Feature } from '../../net/mesh/features.js';
+import type { SyncStore } from '../../net/mesh/account-sync.js';
 import type { GitHubRepo } from '../../workspaces/github.js';
 import type { NoticeEvent } from '../notify.js';
 import type { Action, Store } from '../store.js';
-import type { TeamSatellite } from './account.js';
 import type { TeamOffer, TeamState } from './model.js';
 import type { TeamMsg } from './protocol.js';
 
 /** The team service's shapes (service.ts). */
 
+/** A message from another computer of yours (mesh.ts `own`). */
+export interface OwnMessage {
+  /** That computer's address. */
+  readonly from: string;
+  readonly channel: string;
+  readonly payload: unknown;
+}
+
 /** What the service needs from the mesh node (net/mesh/mesh.ts). */
 export interface TeamMesh {
+  /** Your account's id: the same on every computer of yours (friends know you by it). */
   readonly peerId: string;
   isFriend(peerId: string): boolean;
   isLinked(peerId: string): boolean;
@@ -25,10 +34,21 @@ export interface TeamMesh {
   offer(features: readonly Feature[], on: boolean): void;
   /** A one-time friend invitation only `for` can use (a friend request to a teammate, BLG-510). */
   createInvite?(opts: { ttlMs?: number; for?: string }): Promise<{ readonly id: string; readonly link: string; readonly expiresAt: number }>;
+  // ---- your other computers (BLG-1482, BLG-1484). None: this computer is your only one (tests, the demo).
+  /** This computer's own address among your computers. */
+  readonly deviceAddress?: string;
+  /** Keeping stores in step with your other computers (net/mesh/account-sync.ts). */
+  readonly account?: { add(store: SyncStore): () => void; changed(name: string, keys?: readonly string[]): void };
+  /** A message to another computer of yours (`to`: its address) or to every one linked now. → how many took it. */
+  sendOwn?(channel: string, payload: unknown, to?: string): number;
+  /** Your computers, this one first. */
+  ownDevices?(): ReadonlyArray<{ readonly address: string; readonly self: boolean; readonly linked: boolean }>;
   on(event: 'team', fn: (from: string, payload: unknown) => void): unknown;
   on(event: 'link', fn: (peerId: string) => void): unknown;
+  on(event: 'own', fn: (m: OwnMessage) => void): unknown;
   off(event: 'team', fn: (from: string, payload: unknown) => void): unknown;
   off(event: 'link', fn: (peerId: string) => void): unknown;
+  off(event: 'own', fn: (m: OwnMessage) => void): unknown;
 }
 
 export interface TeamDeps {
@@ -45,24 +65,21 @@ export interface TeamDeps {
   /** Someone on a team of yours asked to be friends (BLG-510): shown like a friend request from a room. */
   readonly onFriendAsk?: (ask: { readonly from: string; readonly name: string; readonly link: string; readonly expiresAt: number; readonly via: string }) => void;
   readonly now?: () => number;
-  /** This computer's id among your devices (BLG-1476). None: team-ups are this computer's alone (tests, the demo). */
-  readonly here?: string;
   /**
-   * Another computer of yours is you on the network (BLG-1476): this one runs only its own projects'
-   * parts, and the links, roster and offers are the hub's (account.ts). Its mesh is this too.
+   * This computer's id among your devices (machines/), as team files from before BLG-1484 named
+   * computers: only to read those (team-files.ts). None yet: they wait until it's known.
    */
-  readonly satellite?: TeamSatellite;
+  readonly here?: () => string | undefined;
 }
 
-
-/** One pair of teammates on one project: the id both Macs use for it. */
+/** One pair of teammates on one project of this computer: the id both Macs use for it. */
 export interface TeamLink {
   readonly id: string;
   readonly peerId: string;
-  /** The project, keyed as this computer keys it: its id here, or `<computer>:<id>` on another computer of yours (account.ts, BLG-1476). */
+  /** This computer's project with the team's repository. */
   readonly projectId: string;
-  /** Which computer of yours has the project (none: this one, as links from before said). */
-  readonly machine?: string;
+  /** The repository's key (fingerprint.ts): the same on every computer of yours that has it. */
+  readonly repo: string;
   /** Their project's name on their Mac (their Claude's requests name it). */
   readonly theirProject: string;
   readonly since: number;
@@ -84,6 +101,12 @@ export interface OfferRec {
   readonly auto?: boolean;
 }
 
+/**
+ * Which of your computers takes a friend's message for a project (BLG-1484): this one, another one
+ * (its address), or each of the others (only the one that knows what it's about acts on it).
+ */
+export type TeamRoute = 'here' | 'siblings' | { readonly to: string };
+
 /** What other parts of team boards add to the state, and hear about links (board-sync.ts, plan-share.ts). */
 export interface TeamPart {
   /** A link formed (or was there at start): catch up with that teammate. */
@@ -94,6 +117,10 @@ export interface TeamPart {
   linkUp?(peerId: string): void;
   /** A message this part handles; true when it took it. */
   receive?(from: string, m: TeamMsg): boolean;
+  /** Which computer of yours should take this message (undefined: not this part's, or this one). */
+  route?(from: string, m: TeamMsg, link: TeamLink): TeamRoute | undefined;
+  /** The addresses of your other computers working on a task now (board-sync.ts). */
+  workingOn?(issueId: string): readonly string[];
   /** Its share of the state screens see. */
   view?(): Partial<TeamState>;
   onAction?(action: Action): void;

@@ -35,7 +35,10 @@ export class MoveBeacon {
     for (const f of opts.friends) if (f.peerId !== opts.notice.to.peerId) this.left.set(f.peerId, f);
     const contacts: Contacts = {
       byAddress: (address) => [...this.left.values()].find((f) => f.card.address === address)?.peerId,
-      addressOf: (peerId) => this.left.get(peerId)?.card.address,
+      endpointsOf: (peerId) => {
+        const address = this.left.get(peerId)?.card.address;
+        return address ? [{ address, door: false }] : [];
+      },
       wanted: () => [...this.left.keys()],
       allows: (peerId) => this.left.has(peerId),
     };

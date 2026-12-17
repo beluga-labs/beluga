@@ -117,6 +117,11 @@ export interface SentinelsDeps {
   readonly tz?: string;
   /** How often the clock looks (30 s; 0: only when asked, the tests). */
   readonly tickMs?: number;
+  /**
+   * Whether this computer runs a scheduled sentinel's slot (BLG-1486): one kept on more than one
+   * computer of yours runs on one of them (machines/own-work.ts). Left out: always here.
+   */
+  readonly scheduledHere?: (id: string) => boolean;
   /** The first look after start (10 s). */
   readonly firstTickMs?: number;
   /** After the Mac wakes, due runs wait this long for the network (WAKE_SETTLE_MS; tests: 0). */
@@ -860,6 +865,8 @@ export class Sentinels {
       if (settling && due.kind === 'run') continue;
       const moved: Sentinel = { ...s, lastScheduledAt: due.slot };
       this.replace(moved);
+      // Kept on another computer of yours too, and that one runs this slot: nothing here, not even a missed note.
+      if (this.deps.scheduledHere && !this.deps.scheduledHere(s.id)) continue;
       const sentence = scheduleSentence(s.trigger);
       if (due.kind === 'skip') {
         this.note(moved, 'schedule', { kind: 'schedule', summary: sentence }, `Missed while ${THE_COMPUTER} was asleep or Beluga was closed`, `Skipped: ${THE_COMPUTER} was asleep or Beluga was closed`);

@@ -252,6 +252,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sync.unlink` | ✓ the sync card's ••• › Stop Syncing (the files here stay) |
 | `sync.pause` | ✓ the sync card's ••• › Pause Syncing / Resume Syncing |
 | `sync.now` | ✓ the sync card's Sync Now button |
+| `sync.shares` | — not on a screen yet: your account's shares and which of your computers keep each (BLG-1485) |
+| `sync.keepHere` | — not on a screen yet: keep one of your synced shares on this computer too (BLG-1485) |
+| `sync.leaveHere` | — not on a screen yet: stop keeping a share on this computer, your other computers keep it (BLG-1485) |
 | `companion.pair.start` | ✓ the sidebar footer's phone mark › Pair a Phone…: a one-time pairing (QR and code, 10 minutes, one phone) |
 | `companion.pair.approve` | ✓ the Phone popover's “Pair Kayra's Pixel 9?” with the four-picture fingerprint › Pair |
 | `companion.pair.cancel` | ✓ the Phone popover's Cancel while a pairing is open (a waiting phone hears no) |
@@ -284,7 +287,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.secrets` | ✓ Settings › Your Computers › a computer › ••• › Keep My Secrets in Sync With… (asked once for it) / Stop Syncing My Secrets |
 | `machines.settingsSync` | ✓ Settings › Your Computers › Your Settings: they follow you to every computer, and a conflict is said |
 | `machines.settingsSync.clear` | ✓ Settings › Your Computers › Your Settings › a conflict's Got It |
-| `machines.standIn` | ✓ Settings › Your Computers › Add a Computer… asks once for a computer without the app ("Let it be you on the network while your Macs and PCs sleep?"), and a computer › ••• › Be Me While My Devices Sleep |
+| `machines.standIn` | ✓ Settings › Your Computers › Add a Computer… asks once for a computer without the app ("Let it be one of your computers on your friends network?"), and a computer › ••• › Be Me While My Devices Sleep |
 | `machines.outbox` | ✓ a conversation on a computer that's offline: each message you sent shows as Waiting for <computer> above the box |
 | `machines.outbox.add` | – the phone's New Task on a computer it can't reach: it waits in this Mac's outbox and goes when the computer is back (1.71) |
 | `machines.outbox.cancel` | ✓ a waiting message's Cancel; on the phone, Home › Waiting to Send › Cancel (1.69) |
@@ -294,7 +297,6 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh`; on the phone, its Needs You item (1.69) |
 | `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
-| `machines.alwaysOn.status` | ✓ Settings › Your Computers: one quiet line saying where you are on the network, only while it isn’t this device, and a move under way |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
@@ -592,6 +594,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.friends.remove` | ✓ right-click a friend › Remove… (alert); the conversation’s ⋯ |
 | `network.friends.olderChats` | ✓ the conversation’s ⋯ › Merge an Older Chat… (the list in its sheet) |
 | `network.friends.mergeChat` | ✓ the conversation’s ⋯ › Merge an Older Chat… › Merge (one confirm sheet) |
+| `network.friends.holdUpdates` | ✓ the conversation’s ⋯ › Keep Updates for Their Computers (a switch) |
 | `network.dm.send` | ✓ the conversation’s message box; Send Again on an undelivered one |
 | `network.dm.history` | ✓ Show Earlier Messages |
 | `network.groups.list` | ✓ sidebar Groups (unread, join requests) |

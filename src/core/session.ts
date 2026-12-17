@@ -247,6 +247,8 @@ export class Session {
   /** Messages a screen sent with an id (a plan chat's), and the request each went as: a Retry of one that went doesn't go twice. */
   private readonly sentById = new Map<string, string>();
   private usageTimer?: NodeJS.Timeout;
+  /** Your account's shares changing (here or on another computer of yours, BLG-1485). */
+  private ledgerOff?: () => void;
   private usageFetched = false;
   private readonly usageCheck = coalesce(() => this.readUsage(), () => (this.store.getState().powerSaving ? USAGE_SAVING_GAP_MS : USAGE_MIN_GAP_MS));
   private powerSaver?: PowerSaver;
@@ -458,6 +460,7 @@ export class Session {
       (message) => this.system(message, 'warn'),
     );
     this.opts.client.connect();
+    this.ledgerOff ??= this.sync.ledger.onChange(() => this.applyLedger());
     this.restoreShares();
     this.sync.start();
     this.powerSaver ??= new PowerSaver({ store: this.store });
@@ -502,6 +505,8 @@ export class Session {
     this.peerRun.stop();
     clearInterval(this.projectsTimer);
     this.files.stop();
+    this.ledgerOff?.();
+    this.ledgerOff = undefined;
     await this.sync.stop();
     for (const w of this.agentWaiters.values()) {
       clearTimeout(w.timer);
@@ -1746,20 +1751,39 @@ export class Session {
     if (!existsSync(spec.root)) return opts.quiet ? undefined : this.toast(`${spec.root} doesn't exist`, 'warn');
     const previous = this.opts.shares.configs.find((c) => path.resolve(c.root) === path.resolve(spec.root) && !c.name.startsWith('ws-') && !c.name.startsWith('local-') && c.name !== ATTACHMENT_SHARE);
     // A change of how it's shared, not a stop: those who still see it hear only the new setting (BLG-1367).
-    if (previous) this.unshareFolder(previous.name, true, true, only?.length ? only : undefined);
-    const taken = new Set(this.opts.shares.configs.map((c) => c.name));
-    const name = taken.has(spec.name) ? (Array.from({ length: 98 }, (_, i) => `${spec.name.slice(0, 60)}-${i + 2}`).find((n) => !taken.has(n)) ?? spec.name) : spec.name;
-    const base = { ...spec, name, ...(opts.sync ? { sync: true } : {}) };
-    const config = only?.length ? { ...base, private: true, allowed: [...only] } : base;
-    this.opts.shares.upsert(config);
-    this.sync.rememberShare({ root: spec.root, writable, ...(opts.sync ? { sync: true } : {}), ...(only?.length ? { only: [...only] } : {}) });
-    this.updateProfile({ shares: this.opts.shares.infos });
-    this.publishShares();
-    for (const to of only ?? []) this.send({ kind: 'share_offer', name: config.name, writable: config.writable, active: true, ...(opts.sync ? { sync: true } : {}) }, { to });
+    if (previous && !this.sync.isPlaced(previous.name)) this.unshareFolder(previous.name, true, true, only?.length ? only : undefined);
+    // Your account's share (BLG-1485): the one this folder already is, else a new one. Placing it here follows (applyLedger).
+    const id = this.sync.ledger.idAt(spec.root) ?? (previous && this.sync.ledger.has(previous.name) ? previous.name : undefined);
+    const label = path.basename(spec.root) || spec.name;
+    const shared = { label, sync: Boolean(opts.sync), writable, private: Boolean(only?.length), allowed: [...(only ?? [])] };
+    const name = this.sync.ledger.put(shared, spec.root, this.sync.computerName(), { ...(id ? { id } : {}), taken: (x) => this.opts.shares.configs.some((c) => c.name === x) });
+    this.applyLedger();
     if (opts.quiet) return;
     const state = this.store.getState();
     const who = only?.length ? only.map((id) => peerName(state, id)).join(', ') : 'the room';
-    this.toast(`Sharing ${path.basename(spec.root) || name} with ${who}${opts.sync ? ' (synced: they can add and remove files)' : writable ? ' (your agent may edit it)' : ' (read-only)'}`, 'success');
+    this.toast(`Sharing ${label || name} with ${who}${opts.sync ? ' (synced: they can add and remove files)' : writable ? ' (your agent may edit it)' : ' (read-only)'}`, 'success');
+  }
+
+  /**
+   * Your account's shares placed on this computer, into its ShareService (BLG-1485), after any
+   * change, here or on another computer of yours: who's told and what screens show follow.
+   */
+  private applyLedger(): void {
+    const { added, removed } = this.sync.placeShares();
+    if (!added.length && !removed.length) return;
+    for (const c of removed) {
+      for (const to of c.private ? (c.allowed ?? []) : []) this.send({ kind: 'share_offer', name: c.name, writable: c.writable, active: false }, { to });
+      this.sync.forgetShare(c.root);
+    }
+    for (const { config: c, was } of added) {
+      // Also as an older Beluga keeps it, so going back to one still shares it.
+      this.sync.rememberShare({ root: c.root, writable: c.writable, ...(c.sync ? { sync: true } : {}), ...(c.private && c.allowed?.length ? { only: [...c.allowed] } : {}) });
+      // Those who don't see it any more hear it stopped; those who do, only the new setting (BLG-1367).
+      for (const to of was?.private ? (was.allowed ?? []).filter((x) => !c.allowed?.includes(x)) : []) this.send({ kind: 'share_offer', name: c.name, writable: c.writable, active: false }, { to });
+      for (const to of c.private ? (c.allowed ?? []) : []) this.send({ kind: 'share_offer', name: c.name, writable: c.writable, active: true, ...(c.sync ? { sync: true } : {}) }, { to });
+    }
+    this.updateProfile({ shares: this.opts.shares.infos });
+    this.publishShares();
   }
 
   /**
@@ -1769,6 +1793,13 @@ export class Session {
    */
   unshareFolder(name: string, quiet = false, keep = false, stillFor?: readonly string[]): void {
     const config = this.opts.shares.configs.find((c) => c.name === name);
+    // Your account's share (BLG-1485): it stops on every computer of yours, also one kept only on another.
+    if (!keep && this.sync.ledger.get(name)) {
+      this.sync.ledger.remove(name);
+      this.applyLedger();
+      if (!quiet) this.toast(`Stopped sharing ${this.sync.ledger.all().find((s) => s.id === name)?.label ?? name}`);
+      return;
+    }
     if (!config) return quiet ? undefined : this.toast(`Nothing called ${name} is shared`, 'warn');
     for (const to of config.private ? (config.allowed ?? []) : []) if (!stillFor?.includes(to)) this.send({ kind: 'share_offer', name, writable: config.writable, active: false }, { to });
     this.opts.shares.remove(name);
@@ -1779,12 +1810,15 @@ export class Session {
     if (!quiet) this.toast(`Stopped sharing ${name}`);
   }
 
-  /** The folders you shared before Beluga last quit, shared again (a folder no longer there is skipped). */
+  /**
+   * The folders you share, shared again (a folder no longer there is skipped): the ones your account's
+   * ledger places here (BLG-1485). The first time, the ones you shared before become the ledger's,
+   * each under the name friends know it by.
+   */
   private restoreShares(): void {
-    for (const f of this.sync.savedShares()) {
-      if (this.opts.shares.configs.some((c) => path.resolve(c.root) === path.resolve(f.root))) continue;
-      this.shareFolder(f.root, f.writable, f.only, { ...(f.sync ? { sync: true } : {}), quiet: true });
-    }
+    const taken = new Set(this.opts.shares.configs.map((c) => c.name));
+    this.sync.ledger.migrate(this.sync.savedShares(), taken, () => this.sync.computerName(), existsSync);
+    this.applyLedger();
   }
 
   /** Your shared folders (not workspaces), for the Share menu. */
