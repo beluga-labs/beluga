@@ -19,7 +19,9 @@ import { type LoadedTeams, loadTeams, saveTeams, wasOf } from './team-files.js';
  * - the roster (`m:<repository>|<person>`): who's on each team, last writer wins on `at`.
  * - what each friend's Mac said it has (`t:<friend>`): fingerprints of their repositories.
  * - each computer's repositories (`d:<address>`): so every computer tells friends about all of
- *   them, and knows which other computer to pass a friend's message for a project to.
+ *   them, and knows which other computer to pass a friend's message for a project to. With them, the
+ *   ids that are you on that computer (`ids`, BLG-1489): an identity it had before it joined your
+ *   account is hidden from teams on every computer of yours, not only on that one.
  *
  * Every merge here is a total order (a newer `rev`, then the larger value), so two computers that saw
  * the same things agree whatever order they saw them in, and taking the same item twice does nothing.
@@ -80,7 +82,12 @@ export interface RepoRec {
 export interface DeviceRepos {
   readonly repos: readonly RepoRec[];
   readonly at: number;
+  /** The ids that are you on that computer (own-ids.ts, BLG-1489): never a teammate on any computer of yours. */
+  readonly ids?: readonly string[];
 }
+
+/** Own ids a computer says at most. */
+const MAX_IDS = 50;
 
 export interface TheirRepos {
   readonly prints: readonly string[];
@@ -121,7 +128,7 @@ const Item = z.discriminatedUnion('k', [
   z.object({ k: z.literal('o'), o: OfferSchema }),
   z.object({ k: z.literal('m'), r: z.string().min(1).max(400), m: MemberSchema }),
   z.object({ k: z.literal('t'), p: peer, prints: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(500), at: int }),
-  z.object({ k: z.literal('d'), d: z.string().min(1).max(128), repos: z.array(z.object({ key: z.string().min(1).max(400), label: z.string().max(200) })).max(500), at: int }),
+  z.object({ k: z.literal('d'), d: z.string().min(1).max(128), repos: z.array(z.object({ key: z.string().min(1).max(400), label: z.string().max(200) })).max(500), at: int, ids: z.array(peer).max(MAX_IDS).optional() }),
 ]);
 type Item = z.infer<typeof Item>;
 
@@ -152,6 +159,8 @@ export interface TeamAccountHost {
   readonly changed: (keys: readonly string[]) => void;
   /** Items from another computer of yours were merged. */
   readonly taken: (t: Taken) => void;
+  /** A former id of yours (own-ids.ts, not the one you are now): another computer's roster line about it isn't taken (BLG-1489). */
+  readonly isMine?: (peerId: string) => boolean;
 }
 
 export class TeamAccount {
@@ -249,12 +258,13 @@ export class TeamAccount {
     this.host.changed([`t:${peerId}`]);
   }
 
-  /** This computer's repositories (`address`: its own). → whether they changed. */
-  setDevice(address: string, repos: readonly RepoRec[]): boolean {
+  /** This computer's repositories and own ids (`address`: its own). → whether they changed. */
+  setDevice(address: string, repos: readonly RepoRec[], ids: readonly string[] = []): boolean {
     const sorted = [...repos].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const own = [...new Set(ids)].sort().slice(0, MAX_IDS);
     const had = this.devices.get(address);
-    if (had && canon(had.repos) === canon(sorted)) return false;
-    this.devices.set(address, { repos: sorted, at: this.tick(had?.at) });
+    if (had && canon(had.repos) === canon(sorted) && canon(had.ids ?? []) === canon(own)) return false;
+    this.devices.set(address, { repos: sorted, at: this.tick(had?.at), ...(own.length ? { ids: own } : {}) });
     this.save();
     this.host.changed([`d:${address}`]);
     return true;
@@ -345,7 +355,7 @@ export class TeamAccount {
       for (const m of Object.values(this.rosters.of(key))) yield [`m:${repoTag(key)}|${m.peerId}`, { k: 'm', r: key, m: { ...m } }];
     }
     for (const [p, t] of this.theirs) yield [`t:${p}`, { k: 't', p, prints: [...t.prints], at: t.at }];
-    for (const [d, r] of this.devices) yield [`d:${d}`, { k: 'd', d, repos: r.repos.map((x) => ({ ...x })), at: r.at }];
+    for (const [d, r] of this.devices) yield [`d:${d}`, { k: 'd', d, repos: r.repos.map((x) => ({ ...x })), at: r.at, ...(r.ids?.length ? { ids: [...r.ids] } : {}) }];
   }
 
   /** Items from another computer of yours: each checked, merged in a total order. */
@@ -399,6 +409,7 @@ export class TeamAccount {
           // A roster line of a team-up this computer doesn't have (yet): asked for again once it has it.
           if (!on.has(item.r)) break;
           const m = item.m as Member;
+          if (this.host.isMine?.(m.peerId)) break;
           if (!memberWins(m, this.rosters.of(item.r)[m.peerId])) break;
           this.rosters.set(item.r, m);
           roster.add(item.r);
@@ -414,7 +425,7 @@ export class TeamAccount {
           break;
         }
         case 'd': {
-          const d: DeviceRepos = { repos: item.repos, at: item.at };
+          const d: DeviceRepos = { repos: item.repos, at: item.at, ...(item.ids?.length ? { ids: item.ids } : {}) };
           if (!stampWins(d, this.devices.get(item.d))) break;
           this.devices.set(item.d, d);
           devices = true;

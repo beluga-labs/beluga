@@ -37,6 +37,11 @@ export interface LoadedTeams extends TeamsFile {
 
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+/** A computer's own ids as saved (BLG-1489): only when it said some. */
+const idsOf = (v: unknown): { ids?: string[] } => {
+  const ids = Array.isArray(v) ? v.filter(str) : [];
+  return ids.length ? { ids } : {};
+};
 
 /** teams.json in `dir`, as this version keeps it (files from before read over). */
 export function loadTeams(dir: string): LoadedTeams | undefined {
@@ -57,7 +62,7 @@ function current(saved: Record<string, unknown>): LoadedTeams {
     links: links.map((l) => ({ ...l, theirProject: typeof l.theirProject === 'string' ? l.theirProject : '', since: num(l.since), rev: num(l.rev) })),
     gone,
     offers: offers.map((o) => ({ ...o, at: num(o.at), rev: num(o.rev) })),
-    devices: Object.fromEntries(Object.entries(devices).filter(([, d]) => d && Array.isArray(d.repos)).map(([k, d]) => [k, { repos: d.repos.filter((r) => r && str(r.key)).map((r) => ({ key: r.key, label: typeof r.label === 'string' ? r.label : r.key })), at: num(d.at) }])),
+    devices: Object.fromEntries(Object.entries(devices).filter(([, d]) => d && Array.isArray(d.repos)).map(([k, d]) => [k, { repos: d.repos.filter((r) => r && str(r.key)).map((r) => ({ key: r.key, label: typeof r.label === 'string' ? r.label : r.key })), at: num(d.at), ...idsOf(d.ids) }])),
     pins,
   };
 }

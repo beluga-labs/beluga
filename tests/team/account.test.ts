@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { AccountSync } from '../../src/net/mesh/account-sync.js';
 import { Board } from '../../src/core/board/board.js';
 import { Store, initialState } from '../../src/core/store.js';
+import { generateIdentity, saveIdentity } from '../../src/net/crypto.js';
 import { TeamAccount } from '../../src/core/team/account.js';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
 import { TeamBoards, type TeamMesh } from '../../src/core/team/service.js';
@@ -268,5 +269,38 @@ describe('team-ups on every computer of yours (BLG-1484)', () => {
     await waitFor(() => numbers(ma).every((n) => n > 0) && new Set(numbers(ma)).size === 4 && numbers(ma).join() === numbers(mb).join());
     ma.team.stop();
     mb.team.stop();
+  });
+  it('an id another computer of yours had before it joined your account is never a teammate here either (BLG-1489)', async () => {
+    // B was someone else's Mac (old) before it joined your account; A teamed up with that id back then.
+    const dirB = mkdtempSync(path.join(tmpdir(), 'team-b-'));
+    const old = generateIdentity();
+    saveIdentity(path.join(dirB, 'identity-before-enrol.json'), old);
+    const dirA = mkdtempSync(path.join(tmpdir(), 'team-a-'));
+    const link = (id: string, peerId: string) => ({ id, peerId, repo: API, label: 'acme/api', theirProject: 'api', since: 1, rev: 1 });
+    writeFileSync(path.join(dirA, 'teams.json'), JSON.stringify({ v: 2, links: [link('tl_fri111111', FRIEND), link('tl_old222222', old.peerId)], gone: [], offers: [], devices: {}, pins: {} }));
+    const line = (peerId: string, name: string) => ({ peerId, name, since: 1, on: true, at: 1 });
+    writeFileSync(path.join(dirA, 'team-roster.json'), JSON.stringify({ v: 2, rosters: { [API]: [line(YOU, 'Kay'), line(FRIEND, 'Ata'), line(old.peerId, 'Bran')] } }));
+    const home = new Home();
+    const a = new Computer('a'.repeat(64), home);
+    const b = new Computer('b'.repeat(64), home);
+    a.isFriend = (p) => p === FRIEND || p === old.peerId;
+    const storeA = storeWith([{ id: 'p1', name: 'api' }]);
+    const storeB = storeWith([{ id: 'p2', name: 'web' }]);
+    const teamA = new TeamBoards({ store: storeA, mesh: a, dir: dirA, repoOf: repoOf(storeA) });
+    const teamB = new TeamBoards({ store: storeB, mesh: b, dir: dirB, repoOf: repoOf(storeB) });
+    await teamA.start();
+    await teamB.start();
+    const mates = () => storeA.getState().team.teams['p1']?.mates.map((m) => m.peerId).sort();
+    await waitFor(() => mates()?.length === 2);
+    expect(mates()).toEqual([FRIEND, old.peerId].sort());
+
+    // Linked: B says its ids with its repositories, and A drops the old one from the team, its link and its roster.
+    home.link(a, b);
+    await waitFor(() => mates()?.length === 1);
+    expect(mates()).toEqual([FRIEND]);
+    expect(teamA.allLinks().map((l) => l.peerId)).toEqual([FRIEND]);
+    expect(Object.keys(teamA.rosters.of(API)).sort()).toEqual([YOU, FRIEND].sort());
+    teamA.stop();
+    teamB.stop();
   });
 });

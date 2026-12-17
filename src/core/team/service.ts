@@ -88,7 +88,7 @@ export class TeamBoards {
   constructor(readonly deps: TeamDeps) {
     this.now = deps.now ?? Date.now;
     const { mesh } = deps;
-    this.account = new TeamAccount({ dir: deps.dir, now: this.now, changed: (keys) => mesh.account?.changed('team', keys.length ? keys : undefined), taken: (t) => this.taken(t) });
+    this.account = new TeamAccount({ dir: deps.dir, now: this.now, changed: (keys) => mesh.account?.changed('team', keys.length ? keys : undefined), taken: (t) => this.taken(t), isMine: (p) => p !== this.self && this.isMine(p) });
     this.rosters = this.account.rosters;
     this.computers = new TeamComputers(mesh, this.account.devices);
     this.siblings = new TeamSiblings(mesh, { frame: (from, p) => this.onFrame(from, p, true), ack: (from, p) => this.onAck(from, p, true) });
@@ -113,11 +113,30 @@ export class TeamBoards {
     return this.deps.mesh.deviceAddress;
   }
 
+  private local: ReadonlySet<string> | undefined;
   private own: ReadonlySet<string> | undefined;
-  /** Every id of mine: now, and the ones I was before on this computer (BLG-1478). */
+  /** The ids that are me on this computer's disk (BLG-1478): what it tells your other computers. */
+  private get localIds(): ReadonlySet<string> {
+    this.local ??= ownIds(this.deps.dir, this.self);
+    return this.local;
+  }
+
+  /** Every id of mine: now, the ones I was before on this computer (BLG-1478), and on your other computers (BLG-1489). */
   get mine(): ReadonlySet<string> {
-    this.own ??= ownIds(this.deps.dir, this.self);
+    if (this.own) return this.own;
+    const others = [...this.account.devices].filter(([address]) => address !== this.device && this.computers.isOwn(address)).flatMap(([, d]) => d.ids ?? []);
+    this.own = new Set([...this.localIds, ...others]);
     return this.own;
+  }
+
+  /** Your other computers said their ids: anything about one of them here goes (BLG-1489). → whether there were new ones. */
+  private ownIdsChanged(): boolean {
+    const before = this.own ?? this.localIds;
+    this.own = undefined;
+    const now = this.mine;
+    if ([...now].every((id) => before.has(id))) return false;
+    this.rosters.dropOwn(now, this.self);
+    return true;
   }
 
   /** One of my own ids: never a teammate, and a link to it is ignored. */
@@ -355,6 +374,8 @@ export class TeamBoards {
       this.pruneRosters();
       this.syncParts();
     }
+    // Another computer's old ids are mine too: its links and roster lines about them go here (BLG-1489).
+    if (t.devices && this.ownIdsChanged()) this.syncParts();
     if (t.devices) for (const peer of this.linkedFriends()) this.sendRepos(peer, true);
     if (t.theirs || t.devices || t.roster.length) this.findOffers();
     for (const o of t.offers) this.notice(o);
@@ -866,7 +887,7 @@ export class TeamBoards {
     this.repos = next;
     this.reposReady = true;
     const unique = [...new Map([...next.values()].map((r) => [r.key, r])).values()];
-    const told = this.device ? this.account.setDevice(this.device, unique) : false;
+    const told = this.device ? this.account.setDevice(this.device, unique, [...this.localIds].filter((id) => id !== this.self)) : false;
     this.claim();
     this.syncParts();
     if (!same || told) {
