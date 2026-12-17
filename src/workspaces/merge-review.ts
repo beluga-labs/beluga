@@ -13,8 +13,20 @@ export interface MergeCheck {
   readonly id: string;
   readonly tone: CheckTone;
   readonly text: string;
-  /** What fixes it from here: commit this worktree's changes, let Claude merge and resolve, or put the main folder back on the target branch. */
-  readonly fix?: 'commit' | 'claude' | 'switch';
+  /** What fixes it from here: commit this worktree's changes, let Claude merge and resolve, put the main folder back on the target branch, or move its changes to a worktree. */
+  readonly fix?: 'commit' | 'claude' | 'switch' | 'move';
+  /** The files the text names (by name only), with their paths, so a screen can make each name a link: text is before + names + after. */
+  readonly files?: CheckFiles;
+}
+
+export interface CheckFiles {
+  /** Where the files are: this worktree (they open there) or the main folder. */
+  readonly in: 'worktree' | 'folder';
+  readonly before: string;
+  /** The paths shown, relative to the folder; the text names each by its name only. */
+  readonly paths: readonly string[];
+  /** After the names, starting with " and 2 more" when there are more. */
+  readonly after: string;
 }
 
 export interface MergeReview {
@@ -26,7 +38,17 @@ export interface MergeReview {
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-const listed = (files: readonly string[], max = 3): string => (files.length > max ? `${files.slice(0, max).join(', ')} and ${files.length - max} more` : files.join(', '));
+const SHOWN_FILES = 3;
+
+/** A file by its name: the folders it's in stay out of the sentence. */
+export const fileName = (path: string): string => path.split('/').filter(Boolean).pop() ?? path;
+
+/** A sentence naming some files: up to three by name, then "and N more". */
+function naming(where: CheckFiles['in'], files: readonly string[], before: string, after: string): Pick<MergeCheck, 'text' | 'files'> {
+  const paths = files.slice(0, SHOWN_FILES);
+  const tail = `${files.length > SHOWN_FILES ? ` and ${files.length - SHOWN_FILES} more` : ''}${after}`;
+  return { text: `${before}${paths.map(fileName).join(', ')}${tail}`, files: { in: where, before, paths, after: tail } };
+}
 
 export function reviewMerge(p: MergePreview): MergeReview {
   const checks: MergeCheck[] = [];
@@ -40,8 +62,15 @@ export function reviewMerge(p: MergePreview): MergeReview {
     const clean = !p.folderChanges.length;
     checks.push({ id: 'branch', tone: 'block', text: `Your main folder ${where}, not ${p.into}. ${clean ? `Switch it to ${p.into} to merge.` : `Switch it back to ${p.into} first.`}`, ...(clean ? { fix: 'switch' as const } : {}) });
   }
-  if (p.folderChanges.length) checks.push({ id: 'dirty', tone: 'info', text: `Your main folder has uncommitted changes (${listed(p.folderChanges)}). They stay as they are. If they clash with this work, nothing is merged.` });
-  if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', text: `${plural(p.conflicts.length, 'file')} would conflict: ${listed(p.conflicts)}. Claude can merge it and resolve them.`, fix: 'claude' });
+  if (p.folderChanges.length) {
+    // None in a file the merge changes: the merge sets them aside and puts them back.
+    if (onTarget && p.folderOverlap && !p.folderOverlap.length) checks.push({ id: 'dirty', tone: 'info', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). The merge doesn’t touch those files, so they stay as they are.') });
+    else if (p.folderOverlap?.length) checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderOverlap, 'Your main folder has uncommitted changes in files this merge changes too (', '). Move them to a worktree first.'), fix: 'move' });
+    else checks.push({ id: 'dirty', tone: 'block', ...naming('folder', p.folderChanges, 'Your main folder has uncommitted changes (', '). Move them to a worktree first.'), fix: 'move' });
+  }
+  // Git refuses to overwrite files it doesn't track: the merge would stop with nothing done.
+  if (onTarget && p.folderUntracked?.length) checks.push({ id: 'untracked', tone: 'block', ...naming('folder', p.folderUntracked, 'Your main folder has files git doesn’t track that this merge adds (', '). Delete or move them there first, or your agent can.'), fix: 'claude' });
+  if (p.conflicts?.length) checks.push({ id: 'conflicts', tone: 'block', ...naming('worktree', p.conflicts, `${plural(p.conflicts.length, 'file')} would conflict: `, '. Claude can merge it and resolve them.'), fix: 'claude' });
   else if (p.conflicts && p.commitCount > 0) checks.push({ id: 'conflicts', tone: 'ok', text: 'No conflicts' });
   if (onTarget && !p.folderChanges.length) checks.push({ id: 'folder', tone: 'ok', text: `Your main folder is on ${p.into}, with no uncommitted changes` });
   if (p.newOnTarget > 0) checks.push({ id: 'newer', tone: 'info', text: `${p.into} has ${plural(p.newOnTarget, 'newer commit')} that ${p.from} doesn’t. The merge keeps both.` });

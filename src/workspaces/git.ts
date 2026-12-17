@@ -646,7 +646,8 @@ export interface MergeOpts {
 
 export type MergeResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[] }
+  /** `untracked`: the files are ones git doesn't track in the main folder, which the branch adds (merge-keep.ts). */
+  | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[]; readonly untracked?: boolean }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
 /**

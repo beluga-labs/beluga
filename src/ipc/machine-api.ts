@@ -104,6 +104,13 @@ export const MACHINE_API = {
   'machines.upload.send': { args: z.tuple([deviceId, z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), z.string().min(1).max(4096), z.number().int().min(0), z.object({ env: z.boolean().optional() }).strict().optional()]) },
   // In the app: what becomes of files dropped on a chat on a computer → [{ path, name, verdict: send | ask | refuse, reason? }] (an env file asks first; keys and credential folders are refused).
   'machines.upload.check': { args: z.tuple([z.array(z.string().min(1).max(4096)).min(1).max(64)]) },
+  // A folder dropped or pasted on a chat on a computer (BLG-1436). In the app: a folder on this Mac as the files that go
+  // → { name, files: [{ path, rel, size }], left } (keys, env files, links, .git and node_modules stay; too big throws).
+  'machines.upload.walk': { args: z.tuple([z.string().min(1).max(4096)]) },
+  // In the app: the files of a folder, sent there one by one, put back together as the folder on computer `id` → { path } (there).
+  'machines.upload.folder': { args: z.tuple([deviceId, z.string().min(1).max(200), z.array(z.object({ path: z.string().min(1).max(4096), rel: z.string().min(1).max(1024) }).strict()).min(1).max(500)]) },
+  // On the computer: files your app sent (in its uploads) moved into one new folder there → { path }.
+  'machines.upload.place': { args: z.tuple([z.string().min(1).max(200), z.array(z.object({ path: z.string().min(1).max(4096), rel: z.string().min(1).max(1024) }).strict()).min(1).max(500)]) },
   // Open in Finder and editors, for a computer (BLG-794). On the computer: the piece of a file (its whole path) at `off`, for your app to download → { b64, total, eof }; never a secret.
   'machines.download.piece': { args: z.tuple([z.string().min(1).max(4096), z.number().int().min(0)]) },
   // On a computer: a small preview of a picture there (its whole path), at most `px` on its longest side, for a chat on your app's screen (BLG-1424)

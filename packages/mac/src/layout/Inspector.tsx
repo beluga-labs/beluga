@@ -29,6 +29,7 @@ import s from './Inspector.module.css';
 import { fileManager } from '../lib/os-words.js';
 import { ThreadsSection } from '../threads/ThreadsSection.js';
 import { Panel } from './inspector-parts.js';
+import { SetupField } from './SetupField.js';
 import { ChatSchedules, useAssistantChannel } from '../chat/ChatSchedules.js';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -226,7 +227,7 @@ function WorkspaceDetails({ id }: { id: string }) {
           </Field>
         ) : null}
         {state.disk !== undefined ? <Field label="Disk">{ws.copy && ws.copy !== 'lean' ? `${formatBytes(state.disk)} of its own` : formatBytes(state.disk)}</Field> : null}
-        {setup ? <Field label="Setup">{setup.status === 'running' ? 'Running…' : setup.status === 'done' ? 'Done' : `Failed${setup.detail ? ` (${setup.detail})` : ''}`}</Field> : null}
+        {setup ? <SetupField wsId={ws.id} run={setup} /> : null}
         {ws.handedTo ? <Field label="Handed to">{ws.handedTo}</Field> : null}
         {ws.continuedOn ? <Field label="Continued on">{ws.continuedOn}</Field> : null}
         {ws.continuedFrom ? <Field label="Continued from">{ws.continuedFrom}</Field> : null}

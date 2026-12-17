@@ -85,6 +85,20 @@ function rowOf(state: AppState, w: Workspace, now: number): RemoteWorkspace {
   };
 }
 
+/** How many of a computer's tasks its snapshot carries: far more than anyone keeps open. */
+export const TASK_LIMIT = 2000;
+
+type BoardIssue = AppState['board']['issues'][number];
+
+/**
+ * A computer's tasks for the other computers (BLG-1468): every one not archived, so your computers
+ * see all of each other's. The board keeps its oldest first: past the limit, the newest stay.
+ */
+export function tasksOf(issues: readonly BoardIssue[]): RemoteSnapshot['tasks'] {
+  const open = issues.filter((i) => i.archivedAt === undefined);
+  return open.slice(Math.max(0, open.length - TASK_LIMIT)).map((i) => ({ id: i.id, key: i.key, title: i.title, status: i.status, projectId: i.projectId }));
+}
+
 /** What the lists need of a computer's state (nothing else is kept). A chat's threads stay off them, as on that computer. */
 export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
   const holders = rowHolders(state);
@@ -101,7 +115,7 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
     // Only plans that run there (one moved away is a record there: it's listed where it went, BLG-1447), the newest kept.
     plans: plansHere(state.plans).slice(-LIMIT).map((p) => ({ id: p.id, title: planTitle(p), projectId: filedUnder(p) ?? 'chats', status: planStatus(planView(p, state.board, liveFrom(state))).label, home: p.home })),
     sentinels: state.sentinel.items.slice(0, LIMIT).map((x) => ({ id: x.id, name: x.name, ...(x.projectId ? { projectId: x.projectId } : {}), ...(x.paused ? { paused: true } : {}) })),
-    tasks: state.board.enabled ? state.board.issues.slice(0, LIMIT).map((i) => ({ id: i.id, key: i.key, title: i.title, status: i.status, projectId: i.projectId })) : [],
+    tasks: state.board.enabled ? tasksOf(state.board.issues) : [],
     dashboards: (state.sentinel.dashboards ?? []).slice(0, 50).map((d) => ({ id: d.id, name: d.name })),
   };
 }
@@ -171,7 +185,18 @@ const projectName = (src: RemoteSource, id: string | undefined): string | undefi
 export const remotePlans = (sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.plans ?? []).map((p) => tag(src, { ...p, project: projectName(src, p.projectId) })));
 export const remoteSentinels = (sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.sentinels ?? []).map((x) => tag(src, { ...x, project: projectName(src, x.projectId) })));
 export const remoteTasks = (sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.tasks ?? []).map((t) => tag(src, { ...t, project: projectName(src, t.projectId) })));
-export const remoteDashboards = (sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.dashboards ?? []).map((d) => tag(src, d)));
+/**
+ * A computer's tasks in any of this Mac's projects `locals` (by origin, else by name, as worktrees
+ * are matched; BLG-1468). A task this Mac already has (a teamed one, the same id) isn't listed twice.
+ */
+export function remoteTasksIn(locals: readonly LocalProject[], sources: readonly RemoteSource[], here: ReadonlySet<string> = new Set()) {
+  return sources.flatMap((src) => {
+    const projects = (src.snapshot?.projects ?? []).map((p) => withOrigin(src, p)).filter((p) => locals.some((l) => sameProject(p, l)));
+    const ids = new Map(projects.map((p) => [p.id, p.name] as const));
+    return (src.snapshot?.tasks ?? []).filter((t) => ids.has(t.projectId) && !here.has(t.id)).map((t) => tag(src, { ...t, project: ids.get(t.projectId) }));
+  });
+}
+export const remoteDashboards =(sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.dashboards ?? []).map((d) => tag(src, d)));
 
 /** "build-box", or "build-box · offline, seen 5 min ago". */
 export function whereLine(t: Pick<Tagged<unknown>, 'machine' | 'offline' | 'at'>, now = Date.now()): string {

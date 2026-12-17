@@ -30,7 +30,7 @@ import c from './machines.module.css';
  */
 export function MachineChip({ machine, offline }: { machine: MachineView; offline?: boolean }) {
   return (
-    <span className={cx(c.rowTag, offline && c.rowTagOff)} title={`On ${machine.name}`} data-machine-chip={shortName(machine.name)}>
+    <span className={cx(c.rowTag, offline && c.rowTagOff)} title={`Runs on ${machine.name}: you drive it from here`} data-machine-chip={shortName(machine.name)}>
       <MachineMark machine={machine} size={13} />
     </span>
   );

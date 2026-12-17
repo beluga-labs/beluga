@@ -1,7 +1,6 @@
 import { WorkspaceWithAgents } from './SubAgents.js';
 import { RemoteWorkRows } from '../machines/RemoteRows.js';
 import { StartingRows } from '../machines/StartingRows.js';
-import { isAsked } from '@beluga/shared/asked-by.js';
 import { useEffect, useRef, useState } from 'react';
 import { isPlanOwned } from '@beluga/core/plans/owner.js';
 import { usageFor } from '@beluga/agent/usage.js';
@@ -38,7 +37,6 @@ import { OverviewRow, PlacesBar, useSidebarMode } from './PlacesBar.js';
 import { WorkSidebar } from '../work/WorkSidebar.js';
 import { SentinelSidebar } from '../sentinel/SentinelSidebar.js';
 import { FilesSidebar } from '../views/files-page/FilesSidebar.js';
-import { ForOtherDevices } from '../machines/AskedBy.js';
 import { NoMatchRow, useFilterView } from './ChatFilter.js';
 import { AssistantNav } from './AssistantNav.js';
 import { LaterRows, laterOf, notLater, useLater } from './later-rows.js';
@@ -160,8 +158,8 @@ function ChatsSidebar() {
     const chats = state.projects.find((p) => !p.root);
     return {
       // A plan opened in a chat is that chat's row (as under a project). A thread has no row of its own here: it sits under its chat's row, which stands for it.
-      // A chat another of your devices asked for is under For Your Other Devices, not here as well (BLG-1426).
-      liveChats: chats?.workspaces.filter((w) => !w.archived && !isAsked(w) && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
+      // A chat another of your devices asked for is here too, its row marked with a laptop (BLG-1342).
+      liveChats: chats?.workspaces.filter((w) => !w.archived && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id)) ?? [],
       chatPlans: chats ? projectPlans(state, chats) : [],
       categories: state.prefs.chatCategories,
     };
@@ -220,9 +218,6 @@ function ChatsSidebar() {
             )}
           </>
         )}
-
-        {/* Work your other devices asked for, run here to watch (BLG-1342). */}
-        <ForOtherDevices />
 
         <Section id="projects" title="Projects" action={<ProjectsAddMenu />}>
           <Projects />
