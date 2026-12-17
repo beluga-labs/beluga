@@ -276,6 +276,16 @@ sends no signature and doesn't take part (`dm.fill` in `can`).
 linked to both (relaying, above): the tunnel names which computer (`a`), and the friend only passes
 ciphertext along.
 
+**Sealed updates** (opt-in, `held-updates.ts`). A friend can agree to keep updates for your computers
+(`Mesh.holdUpdatesFor`, kept in their `held.json`); their Mac then says `account.hold` in its hello to
+you only. While a computer of yours is off, what changes on another is sealed to the off one's own box
+key (an X25519 key from its device seed, `box` in its entry of your signed device list), signed by the
+sending computer's address key, numbered, and left with that friend (`held_put`). When the off computer
+links to the friend it asks for what waits for it (`held_get`, only on its own link) and gets each
+update once (`held_data`); it opens only what one of your computers sent it, and drops one it took
+before (`held-io.json`). The friend can't read or change them, and keeps at most 4 MB per account for
+7 days, the oldest going first.
+
 ## The leaderboard (BLG-904)
 
 Being friends means sharing three numbers a day with each other, for Usage › Leaderboard: the

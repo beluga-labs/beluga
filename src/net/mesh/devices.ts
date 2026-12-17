@@ -1,9 +1,9 @@
-import { hkdfSync } from 'node:crypto';
+import { type KeyObject, hkdfSync } from 'node:crypto';
 import type { KeyPair } from 'hyperdht';
 import { z } from 'zod';
 import { type Identity, peerIdFor } from '../crypto.js';
 import { canonical } from './files.js';
-import { signText, signWithAddress, verifyAddress, verifyText } from './keys.js';
+import { signText, signWithAddress, verifyAddress, verifyText, x25519Private, x25519PublicHex } from './keys.js';
 import { PeerIdSchema } from './schemas.js';
 
 /**
@@ -43,6 +43,11 @@ export const DeviceEntrySchema = z.object({
   dev: hex64.optional(),
   /** The address key's signature: this address agreed to be this account's computer. */
   own: b64,
+  /**
+   * Its own box key (X25519, hex; BLG-1483): your other computers seal updates to it that a friend
+   * keeps while it's off (held-updates.ts). Signed with the list; a list from before it has none.
+   */
+  box: hex64.optional(),
 });
 export type DeviceEntry = z.infer<typeof DeviceEntrySchema>;
 
@@ -68,6 +73,12 @@ export async function deviceKeyPair(seed: Uint8Array): Promise<KeyPair> {
   return DHT.keyPair(Buffer.from(hkdfSync('sha256', Buffer.from(seed), Buffer.from('beluga-mesh'), Buffer.from('mesh-device-v1'), 32)));
 }
 
+/** This computer's own box key, from its device seed (never from the account key). */
+export function deviceBox(seed: Uint8Array): { readonly privateKey: KeyObject; readonly box: string } {
+  const privateKey = x25519Private(Buffer.from(hkdfSync('sha256', Buffer.from(seed), Buffer.from('beluga-mesh'), Buffer.from('mesh-device-box-v1'), 32)));
+  return { privateKey, box: x25519PublicHex(privateKey) };
+}
+
 /** A seed for a computer that has none of its own (tests, a mesh started on its own): stable for one identity. */
 export function fallbackSeed(identity: Identity): Buffer {
   const d = identity.privateKey.export({ format: 'jwk' }).d;
@@ -78,9 +89,9 @@ export function fallbackSeed(identity: Identity): Buffer {
 const ownText = (owner: string, addr: string, at: number): string => `${owner}:${addr}:${at}`;
 
 /** This computer's entry, proven by its own address key. */
-export function deviceEntry(owner: string, keyPair: KeyPair, at: number, dev?: string): DeviceEntry {
+export function deviceEntry(owner: string, keyPair: KeyPair, at: number, dev?: string, box?: string): DeviceEntry {
   const addr = keyPair.publicKey.toString('hex');
-  return { addr, at, ...(dev ? { dev } : {}), own: signWithAddress(keyPair, OWN_LABEL, ownText(owner, addr, at)) };
+  return { addr, at, ...(dev ? { dev } : {}), own: signWithAddress(keyPair, OWN_LABEL, ownText(owner, addr, at)), ...(box ? { box } : {}) };
 }
 
 const body = (list: Omit<DeviceList, 'sig'> & { sig?: string }): Omit<DeviceList, 'sig'> => {
@@ -147,7 +158,7 @@ export function mergeDevices(a: Pick<DeviceList, 'devices' | 'gone'>, b: Pick<De
   const devices = new Map<string, DeviceEntry>();
   for (const e of [...a.devices, ...b.devices]) {
     const had = devices.get(e.addr);
-    if (!had || had.at < e.at || (had.at === e.at && !had.dev && e.dev)) devices.set(e.addr, e);
+    if (!had || had.at < e.at || (had.at === e.at && ((!had.dev && e.dev) || (!had.box && e.box)))) devices.set(e.addr, e);
   }
   const keptGone = [...gone.values()].sort((x, y) => y.at - x.at).slice(0, MAX_GONE);
   const all = { gone: keptGone };
@@ -158,6 +169,6 @@ export function mergeDevices(a: Pick<DeviceList, 'devices' | 'gone'>, b: Pick<De
 /** Two lists say the same (ignoring `seq` and the signature). */
 export function sameDevices(a: Pick<DeviceList, 'devices' | 'gone'>, b: Pick<DeviceList, 'devices' | 'gone'>): boolean {
   const key = (l: Pick<DeviceList, 'devices' | 'gone'>): string =>
-    canonical({ d: [...l.devices].map((e) => `${e.addr}:${e.at}:${e.dev ?? ''}`).sort(), g: [...l.gone].map((g) => `${g.addr}:${g.at}`).sort() });
+    canonical({ d: [...l.devices].map((e) => `${e.addr}:${e.at}:${e.dev ?? ''}:${e.box ?? ''}`).sort(), g: [...l.gone].map((g) => `${g.addr}:${g.at}`).sort() });
   return key(a) === key(b);
 }

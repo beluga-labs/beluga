@@ -123,6 +123,15 @@ export const LinkMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('devs'), l: z.unknown() }),
   /** BLG-1482: between computers of one account only: keeping each other in step (account-sync.ts) and who does what (duties.ts). */
   z.object({ t: z.literal('acct'), p: z.unknown() }),
+  /**
+   * BLG-1483, sealed updates (held-updates.ts), only with a friend whose hello said `account.hold`:
+   * leave one for another computer of yours (`u`, sealed to it, signed by the sender); ask for what
+   * waits for this computer (`a`: its address, the one on this link); and get it, handed over once.
+   * Older Macs ignore all three.
+   */
+  z.object({ t: z.literal('held_put'), u: z.unknown() }),
+  z.object({ t: z.literal('held_get'), a: hex64 }),
+  z.object({ t: z.literal('held_data'), l: z.array(z.unknown()).max(64) }),
 ]);
 export type LinkMessage = z.infer<typeof LinkMessage>;
 

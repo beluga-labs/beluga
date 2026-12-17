@@ -53,6 +53,8 @@ export interface AccountSyncOptions {
   readonly send: (peer: string, frame: SyncFrame) => void;
   /** Something went wrong with one store's items (recorded, never thrown). */
   readonly onError?: (store: string, err: unknown) => void;
+  /** A store changed here (`changed`): for a computer of yours that's away (sealed updates, held-updates.ts). */
+  readonly onChange?: (store: string, keys: readonly string[] | undefined) => void;
 }
 
 const bucketOf = (key: string): number => createHash('sha256').update(key).digest()[0]! % BUCKETS;
@@ -124,6 +126,7 @@ export class AccountSync {
    */
   changed(name: string, keys?: readonly string[]): void {
     this.cache.delete(name);
+    if (this.stores.has(name)) this.opts.onChange?.(name, keys);
     const store = this.stores.get(name);
     if (!store || !this.peers.size) return;
     if (!keys?.length) {
@@ -137,6 +140,20 @@ export class AccountSync {
   /** Compare again with everyone (now and then, and after a computer woke up). */
   tick(): void {
     for (const peer of this.peers) for (const name of this.stores.keys()) this.sendSum(peer, name);
+  }
+
+  /** What one store has for these keys (to seal for a computer of yours that's away). */
+  itemsOf(name: string, keys: readonly string[]): unknown[] {
+    const store = this.stores.get(name);
+    return store ? (this.safely(name, () => store.items(keys)) ?? []) : [];
+  }
+
+  /** Items another computer of yours left sealed (held-updates.ts): merged as if they came over a link. */
+  takeItems(name: string, items: readonly unknown[], from: string): void {
+    const store = this.stores.get(name);
+    if (!store || !items.length) return;
+    this.safely(name, () => store.take(items, from));
+    this.cache.delete(name);
   }
 
   /** The digest of one store as it is here (tests, and what a friend's copy is compared with). */

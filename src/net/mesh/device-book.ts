@@ -36,6 +36,8 @@ export class DeviceBook {
     private readonly identity: Identity,
     private readonly keyPair: KeyPair,
     private readonly dev?: string,
+    /** This computer's own box key (BLG-1483), put in its entry. */
+    private readonly box?: string,
   ) {
     const mine = MineFile.safeParse(readJson(this.mineFile));
     const own = mine.success && mine.data.list ? verifyDeviceList(mine.data.list, { peerId: identity.peerId, key: identity.publicKey }) : undefined;
@@ -64,6 +66,13 @@ export class DeviceBook {
     return this.mineList;
   }
 
+  /** Another computer of yours' box key, when its entry has one (BLG-1483). */
+  boxOf(addr: string): string | undefined {
+    const list = this.mineList;
+    const e = list?.devices.find((d) => d.addr === addr);
+    return list && e && live(list, e) ? e.box : undefined;
+  }
+
   /** Your other computers' addresses (live in your list, not this one). */
   siblings(): string[] {
     return this.mineList ? liveAddresses(this.mineList).filter((a) => a !== this.address) : [];
@@ -77,14 +86,14 @@ export class DeviceBook {
     if (this.revokedHere) return false;
     const list = this.mineList;
     const entry = list?.devices.find((e) => e.addr === this.address);
-    if (list && entry && live(list, entry) && (entry.dev ?? '') === (this.dev ?? entry.dev ?? '')) return false;
+    if (list && entry && live(list, entry) && (entry.dev ?? '') === (this.dev ?? entry.dev ?? '') && (entry.box ?? '') === (this.box ?? entry.box ?? '')) return false;
     // Forgotten in a list this computer signed itself (an old one on disk): only pairing again brings it back.
     if (list && entry && !live(list, entry)) {
       this.setRevoked();
       return false;
     }
     const at = Math.max(now, ...(list?.gone.filter((g) => g.addr === this.address).map((g) => g.at + 1) ?? []));
-    const merged = mergeDevices(list ?? { devices: [], gone: [] }, { devices: [deviceEntry(this.identity.peerId, this.keyPair, at, this.dev)], gone: [] });
+    const merged = mergeDevices(list ?? { devices: [], gone: [] }, { devices: [deviceEntry(this.identity.peerId, this.keyPair, at, this.dev, this.box)], gone: [] });
     this.saveMine(signDeviceList(this.identity, { seq: (list?.seq ?? 0) + 1, ...merged }));
     return true;
   }

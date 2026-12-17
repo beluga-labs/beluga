@@ -59,6 +59,8 @@ export const FEATURE_NAMES = {
   'account.devices': 'several computers',
   /** Compares a direct thread with a friend's computer and fills what either lacks (BLG-1483, net/mesh/dm-fill.ts). */
   'dm.fill': 'catching up a chat from a friend',
+  /** Keeps sealed updates between your computers while one is off: said only to a friend this Mac holds them for (BLG-1483, net/mesh/held-updates.ts). */
+  'account.hold': 'keeping updates for your computers',
 } as const;
 
 export type Feature = keyof typeof FEATURE_NAMES;

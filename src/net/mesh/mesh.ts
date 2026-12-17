@@ -31,7 +31,8 @@ import { CLOSE, type MeshLink } from './link.js';
 import { type Contacts, DEFAULT_TIMING, type Endpoint, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
 import { AccountSync } from './account-sync.js';
 import { DeviceBook } from './device-book.js';
-import { deviceKeyPair, fallbackSeed } from './devices.js';
+import { deviceBox, deviceKeyPair, fallbackSeed } from './devices.js';
+import { HeldIo, HeldStore, HeldUpdate, bundles, openUpdate, sealUpdate } from './held-updates.js';
 import { Duties } from './duties.js';
 import { type ViewContext, dmView, friendView, groupMessageView, groupView, invitationView } from './mesh-views.js';
 import { PairingHost, pairWith } from './pairing.js';
@@ -241,6 +242,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
   readonly duties: Duties;
   /** The link each person's last frame of a kind came in on (`replyLink`): answers go back on it. */
   private readonly lastHeard = new Map<string, MeshLink>();
+  /** Sealed updates this Mac keeps for friends who asked (BLG-1483). */
+  private readonly heldStore: HeldStore;
+  /** Sealed updates this computer leaves for, and takes from, your other computers (BLG-1483). */
+  private readonly heldIo: HeldIo;
+  /** Links this computer asked a friend's Mac for its sealed updates on (once each). */
+  private readonly heldAsked = new WeakSet<MeshLink>();
   /** Who comes in at the account's old address (the door): old addresses of everyone known. */
   private byDoor = new Map<string, string>();
 
@@ -252,13 +259,17 @@ export class Mesh extends EventEmitter<MeshEvents> {
     private readonly keys: MeshKeys,
     private readonly node: DHT,
     private readonly NoiseStream: LinkManagerOptions['NoiseStream'],
-    deviceKeys: { readonly publicKey: Buffer; readonly secretKey: Buffer },
+    private readonly deviceKeys: { readonly publicKey: Buffer; readonly secretKey: Buffer },
+    private readonly box: ReturnType<typeof deviceBox>,
   ) {
     super();
-    this.devices = new DeviceBook(opts.dir, keys.identity, deviceKeys, opts.device?.dev);
+    this.devices = new DeviceBook(opts.dir, keys.identity, deviceKeys, opts.device?.dev, box.box);
+    this.heldStore = new HeldStore(opts.dir);
+    this.heldIo = new HeldIo(opts.dir);
     this.account = new AccountSync({
       send: (peer, frame) => this.links.byKey(peer)?.send({ t: 'acct', p: frame }),
       onError: (store, err) => blackbox.record('error', `your computers' ${store} didn't merge: ${err instanceof Error ? err.message : String(err)}`),
+      onChange: (store, keys) => this.noteAway(store, keys),
     });
     this.duties = new Duties({
       self: deviceKeys.publicKey.toString('hex'),
@@ -417,11 +428,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
   static async start(opts: MeshOptions): Promise<Mesh> {
     NameSchema.parse(opts.name);
     const keys = await meshKeys(opts.identity);
-    const device = await deviceKeyPair(opts.device?.seed ?? fallbackSeed(opts.identity));
+    const seed = opts.device?.seed ?? fallbackSeed(opts.identity);
+    const device = await deviceKeyPair(seed);
     // Native networking code loads only when the network is turned on (as in p2p.ts).
     const [DHTClass, NoiseStream] = await Promise.all([import('hyperdht').then((m) => m.default), import('@hyperswarm/secret-stream').then((m) => m.default)]);
     const node = new DHTClass({ keyPair: device, ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}) });
-    const mesh = new Mesh(opts, keys, node, NoiseStream, device);
+    const mesh = new Mesh(opts, keys, node, NoiseStream, device, deviceBox(seed));
     try {
       mesh.devices.ensureSelf();
       mesh.rebuildContacts();
@@ -1352,6 +1364,69 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.emit('change');
   }
 
+  // ---- sealed updates (BLG-1483, opt-in): a friend keeps them for a computer of yours that's off
+
+  /** Keep sealed updates for this friend's computers while one of them is off (or stop): they hear at once. */
+  holdUpdatesFor(peerId: string, on: boolean): void {
+    if (on && !this.friends.has(peerId)) throw new Error('Only for a friend');
+    if (!this.heldStore.setHoldFor(peerId, on) || this.closed) return;
+    for (const link of this.links.all(peerId)) this.sendHello(link);
+    this.emit('change');
+  }
+
+  /** This Mac keeps sealed updates for this friend's computers. */
+  holdsUpdatesFor(peerId: string): boolean {
+    return this.heldStore.holdsFor(peerId);
+  }
+
+  /** A store changed here: noted for each computer of yours that's away and can take sealed updates. */
+  private noteAway(store: string, keys: readonly string[] | undefined): void {
+    if (!keys?.length || !this.heldIo || this.devices.revoked) return;
+    const away = this.devices.siblings().filter((a) => !this.links.linkTo(this.peerId, a) && this.devices.boxOf(a));
+    if (away.length) this.heldIo.note(store, keys, away);
+  }
+
+  /** What changed while computers of yours were away goes, sealed, to the friends linked now who keep it. */
+  private sealForAway(): void {
+    if (!this.heldIo.waiting().size) return;
+    const holders = this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes('account.hold'));
+    if (!holders.length) return;
+    for (const [addr, stores] of [...this.heldIo.waiting()]) {
+      const box = this.devices.boxOf(addr);
+      this.heldIo.clear(addr);
+      if (!box || this.links.linkTo(this.peerId, addr)) continue;
+      for (const [store, keys] of stores) {
+        for (const payload of bundles(store, this.account.itemsOf(store, [...keys]))) {
+          const u = sealUpdate(this.peerId, this.deviceKeys, addr, box, this.heldIo.take(), payload);
+          for (const id of holders) this.links.get(id)?.send({ t: 'held_put', u });
+        }
+      }
+    }
+  }
+
+  private heldFrame(link: MeshLink, msg: Extract<LinkMessage, { t: 'held_put' | 'held_get' | 'held_data' }>): void {
+    const from = link.peerId;
+    if (msg.t === 'held_put') {
+      const u = HeldUpdate.safeParse(msg.u);
+      if (u.success) this.heldStore.put(from, u.data, this.devices.addressesOf(from) ?? []);
+      return;
+    }
+    if (msg.t === 'held_get') {
+      // Only the computer it's for, on its own link.
+      if (!this.heldStore.holdsFor(from) || msg.a !== link.address) return;
+      const list = this.heldStore.takeFor(from, msg.a);
+      for (let i = 0; i < list.length; i += 4) link.send({ t: 'held_data', l: list.slice(i, i + 4) });
+      return;
+    }
+    for (const raw of msg.l) {
+      const u = HeldUpdate.safeParse(raw);
+      if (!u.success) continue;
+      const payload = openUpdate({ owner: this.peerId, me: this.deviceAddress, boxPrivate: this.box.privateKey, box: this.box.box, sibling: (a) => this.devices.siblings().includes(a) }, u.data);
+      if (!payload || !this.heldIo.fresh(u.data.from, u.data.n)) continue;
+      this.account.takeItems(payload.s, payload.items, `held:${u.data.from}`);
+    }
+  }
+
   /** Friends as another computer of yours has them (BLG-1482): one removed there is removed here, with its chat. */
   private takeFriends(items: readonly unknown[]): void {
     const taken = this.friends.take(items);
@@ -1423,7 +1498,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   private sendHello(link: MeshLink): void {
-    link.send({ t: 'hello', proto: PROTO, name: this.myName, presence: shown(this.presence), pat: this.presenceAt, app: this.opts.app ?? 'unknown', can: [...new Set([...MESH_FEATURES, ...this.offered])], ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) });
+    // Keeping sealed updates is said only to the friends this Mac keeps them for (BLG-1483).
+    const hold: Feature[] = this.heldStore.holdsFor(link.peerId) ? ['account.hold'] : [];
+    link.send({ t: 'hello', proto: PROTO, name: this.myName, presence: shown(this.presence), pat: this.presenceAt, app: this.opts.app ?? 'unknown', can: [...new Set([...MESH_FEATURES, ...this.offered, ...hold])], ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) });
   }
 
   private linkUp(link: MeshLink): void {
@@ -1448,6 +1525,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** A link to another computer of yours came up: your device lists, duties and stores meet (BLG-1482). */
   private siblingUp(link: MeshLink): void {
+    // Linked again: it compares for itself, nothing needs sealing for it.
+    this.heldIo.clear(link.address);
     const list = this.devices.mine();
     if (list) link.send({ t: 'devs', l: list });
     // What you know of other people's computers, so this one links to them too.
@@ -1558,6 +1637,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
         }
         // The thread you share, compared once on this link: either side gets what it missed (BLG-1483).
         if (this.friends.has(from) && msg.can?.includes('dm.fill')) this.fill.start(link);
+        // A friend who keeps sealed updates for you: what waits for this computer comes now.
+        if (this.friends.has(from) && msg.can?.includes('account.hold') && !this.heldAsked.has(link)) {
+          this.heldAsked.add(link);
+          link.send({ t: 'held_get', a: this.deviceAddress });
+        }
         this.emit('change');
         return;
       case 'av_get': {
@@ -1590,6 +1674,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
       case 'dm_have':
       case 'dm_fill':
         if (this.friends.has(from)) this.fill.handle(link, msg);
+        return;
+      case 'held_put':
+      case 'held_get':
+      case 'held_data':
+        if (this.friends.has(from)) this.heldFrame(link, msg);
         return;
       case 'dm_change': {
         if (!this.friends.has(from)) return;
@@ -1740,6 +1829,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.groups.tick();
     this.duties.tick();
     this.account.tick();
+    this.sealForAway();
     for (const dm of this.dms.expire()) {
       this.dmChanged(dm.to, [dm.id]);
       this.emit('message', this.dmViewOf(dm.to, dm));
