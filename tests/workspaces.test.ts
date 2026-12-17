@@ -124,22 +124,17 @@ describe('worktree lifecycle', () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'around');
     commitIn(ws.path, 'a.txt', lines('1', 'eight'), 'end of a');
     commitIn(ws.path, 'b.txt', 'b\n', 'b');
-    // The main folder: other lines of a file the merge changes too stop it, and stay as they were (BLG-1452).
-    writeFileSync(path.join(repo, 'a.txt'), lines('one', '8'));
-    await mgr.refresh();
-    expect(await mgr.merge(ws.id)).toEqual({ ok: false, reason: 'dirty', files: ['a.txt'] });
-    expect(readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe(lines('one', '8'));
-    sh(repo, 'checkout', '--', 'a.txt');
-    // Another file staged and a new file go aside and come back.
+    // The main folder: another file staged, other lines of the same file, a new file.
     writeFileSync(path.join(repo, 'README.md'), '# mine\n');
     sh(repo, 'add', 'README.md');
+    writeFileSync(path.join(repo, 'a.txt'), lines('one', '8'));
     writeFileSync(path.join(repo, 'new.txt'), 'n\n');
     await mgr.refresh();
     expect(await mgr.merge(ws.id)).toEqual({ ok: true });
     // Squashed (BLG-1234): one commit on main, with only the worktree's work in it.
     expect(sh(repo, 'log', '-1', '--format=%P').trim().split(' ')).toHaveLength(1);
     expect(sh(repo, 'show', '--format=', '--name-only', 'HEAD').trim().split('\n').sort()).toEqual(['a.txt', 'b.txt']);
-    expect(readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe(lines('1', 'eight'));
+    expect(readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe(lines('one', 'eight'));
     expect(readFileSync(path.join(repo, 'b.txt'), 'utf8')).toBe('b\n');
     expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('# mine\n');
     expect(readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('n\n');

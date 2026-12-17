@@ -25,7 +25,10 @@ describe('the merge checks', () => {
     };
     expect(blocked({ uncommitted: 2 })[0]).toMatchObject({ id: 'uncommitted', fix: 'commit' });
     expect(blocked({ folderChanges: ['a', 'b', 'c', 'd'] })[0]!.text).toContain('a, b, c and 1 more');
-    expect(blocked({ folderChanges: ['a', 'b'], folderOverlap: ['b'] })[0]).toMatchObject({ id: 'dirty', fix: 'move', text: expect.stringContaining('changes too (b)') });
+    // Changes in files the merge changes too: git tries them line by line, so no reason to stop; Move is there if they clash.
+    const tried = reviewMerge({ ...ready, folderChanges: ['a', 'b'], folderOverlap: ['b'] });
+    expect(tried.canMerge).toBe(true);
+    expect(tried.checks.find((c) => c.id === 'dirty')).toMatchObject({ tone: 'info', fix: 'move', text: expect.stringContaining('changes too (b)') });
     // Changes the merge doesn't touch stay as they are: no reason to stop.
     const kept = reviewMerge({ ...ready, folderChanges: ['a'], folderOverlap: [] });
     expect(kept.canMerge).toBe(true);

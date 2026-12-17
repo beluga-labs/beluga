@@ -5,8 +5,9 @@ import { stashApply, stashDrop, stashPush } from './sync.js';
 /**
  * Merging while the main folder has uncommitted changes of your own. When none of them is in a
  * file the merge changes, they can't clash: they're set aside (a stash of tracked files, found
- * again by its hash), the merge runs, and they go straight back. When some are, nothing happens
- * and those files are named (move them to a worktree first).
+ * again by its hash), the merge runs, and they go straight back. When some are, git.mergeInto
+ * tries them line by line (B2-70): edits to other lines of the same file go through, and when they
+ * clash nothing is merged and those files are named (move them to a worktree first).
  */
 
 const nul = (out: string | undefined): string[] => (out ?? '').split('\0').filter(Boolean);
@@ -52,8 +53,8 @@ export async function mergeKeepingChanges(dir: string, branch: string, target: s
     if (loose.length) return { ok: false, reason: 'dirty', files: loose, untracked: true };
   }
   if ((target && current !== target) || !(await trackedChanges(dir)).length) return merge();
-  const inTheWay = await changesInTheWay(dir, branch, target ?? 'HEAD');
-  if (inTheWay.length) return { ok: false, reason: 'dirty', files: inTheWay };
+  // In files the merge changes too: git.mergeInto sets them aside, merges, and puts them back, or undoes it all when they clash.
+  if ((await changesInTheWay(dir, branch, target ?? 'HEAD')).length) return merge();
   const stash = await stashPush(dir, `merging ${branch}`, { tracked: true });
   if (!stash) return merge();
   // Put back whatever happened (a merge that threw is undone already): → false when it clashed.

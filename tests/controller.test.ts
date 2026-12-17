@@ -254,7 +254,7 @@ describe('WorkspaceController', () => {
     expect(sh(repo, 'ls-tree', '--name-only', 'origin/main')).toContain('p.txt');
   });
 
-  it('merges cleanly, refuses own changes in files the merge changes, forks, archives, restores and deletes', async () => {
+  it('merges cleanly around the main folder’s own changes, refuses ones that clash, forks, archives, restores and deletes', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'clean'))!;
     writeFileSync(path.join(ws.path, 'b.txt'), 'b\n');
     const file = sh(repo, 'ls-files').split('\n')[0]!;

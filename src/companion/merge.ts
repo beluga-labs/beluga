@@ -70,7 +70,7 @@ export async function merge(s: Session, book: MergeBook, topic: string): Promise
         ? { phase: 'conflicts', at, conflicts: named(result.files) }
         : result.reason === 'wrong_branch'
           ? { phase: 'blocked', at, why: `Your main folder is on ${result.current}, not ${result.expected}. Switch it back first.` }
-          : { phase: 'blocked', at, why: `Your main folder has uncommitted changes in files this merge changes too (${named(result.files).slice(0, 3).join(', ')}). Move them to a worktree on ${YOUR_COMPUTER} first.` };
+          : { phase: 'blocked', at, why: `Your main folder has uncommitted changes that clash with this merge (${named(result.files).slice(0, 3).join(', ')}). Nothing was merged. Move them to a worktree on ${YOUR_COMPUTER} first.` };
   book.set(id, done);
   return done;
 }
