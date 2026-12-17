@@ -4,7 +4,7 @@ import type { NoticeEvent } from '../notify.js';
 import { type NetworkService, watchNetwork } from '../network.js';
 import { teamRelayOf, watchTeamRelay } from './account.js';
 import type { Store } from '../store.js';
-import { TeamBoards, type TeamPart } from './service.js';
+import { TeamBoards, type TeamDeps, type TeamPart } from './service.js';
 
 /**
  * Team boards for the daemon (core/team/service.ts): whenever the network is on here (this computer is
@@ -31,6 +31,7 @@ export interface TeamHost {
   /** Where its files live; null: memory only (the demo). */
   readonly dir: string | null;
   readonly repoOf: (projectId: string) => Promise<GitHubRepo | undefined>;
+  readonly plasticOf?: TeamDeps['plasticOf'];
   readonly notify: (e: NoticeEvent) => void;
   readonly toast: (text: string, level: 'info' | 'success' | 'warn' | 'error') => void;
   /** The parts for one run of the service (board sync, plans…), made fresh each time the network starts. */
@@ -64,6 +65,7 @@ export function launchTeam(host: TeamHost): () => void {
       mesh: service ? service.mesh : sat!,
       dir: host.dir,
       repoOf: host.repoOf,
+      ...(host.plasticOf ? { plasticOf: host.plasticOf } : {}),
       notify: host.notify,
       toast: host.toast,
       ...(here ? { here } : {}),

@@ -1,3 +1,4 @@
+import { planInto } from '../../shared/plan-done.js';
 import { outsideActingAgent } from '../acting-agent.js';
 import type { AgentRef } from '../../protocol.js';
 import type { CombineResult } from '../../workspaces/git.js';
@@ -586,7 +587,7 @@ export class PlanPilot {
     } else if (!this.recapped.has(after.id)) {
       // The last one: the head Claude writes the recap (and the plan offers its pull request).
       this.recapped.add(after.id);
-      if (after.branch) this.deps.system(after.home, `Every milestone passed: ${after.branch} has all the plan’s work. Open its pull request into main, or merge it here, from the plan’s page.`);
+      if (after.branch) this.deps.system(after.home, after.branch.startsWith('/') ? `Every milestone passed: ${after.branch} has all the plan’s work. Merge it ${planInto(after.branch)} from the plan’s page.` : `Every milestone passed: ${after.branch} has all the plan’s work. Open its pull request into main, or merge it here, from the plan’s page.`);
       this.deps.askClaude(recapPrompt(this.view(after)), after.home, false);
     }
     this.schedule();
@@ -1010,12 +1011,13 @@ export class PlanPilot {
   }
 
   /** A plan's branch in a repo: made from main unless it's there. → whether it was made. */
-  private async ensureBranch(project: string, branch: string): Promise<boolean> {
+  /** `named`: the name it really got (a Plastic branch goes under its parent's). */
+  private async ensureBranch(project: string, branch: string): Promise<{ readonly made: boolean; readonly named?: string | undefined }> {
     const key = `${project}:${branch}`;
-    if (this.branched.has(key)) return false;
-    const { made } = await this.deps.git!.ensureBranch(project, branch);
+    if (this.branched.has(key)) return { made: false };
+    const { made, branch: named } = await this.deps.git!.ensureBranch(project, branch);
     this.branched.add(key);
-    return made;
+    return { made, named };
   }
 
   private projectName(id: string): string {
@@ -1533,16 +1535,16 @@ export class PlanPilot {
     const beluga: Actor = { kind: 'beluga' };
     try {
       const repos = planProjects(plan);
-      const there: Array<{ readonly project: string; readonly made: boolean }> = [];
+      const there: Array<{ readonly project: string; readonly made: boolean; readonly named?: string | undefined }> = [];
       for (const project of repos) {
         try {
-          there.push({ project, made: await this.ensureBranch(project, branch) });
+          there.push({ project, ...(await this.ensureBranch(project, branch)) });
         } catch (err) {
           // Without one, its tasks there start from main, as before plans had branches.
           this.deps.plans.note(plan.id, 'problem', `couldn’t make the plan’s branch ${branch}${this.where(plan, project)}: ${err instanceof Error ? err.message : String(err)}; tasks start from main`, beluga);
         }
       }
-      if (there.length) this.deps.plans.setBranch(plan.id, branch, there.some((t) => t.made), repos.length > 1 ? ` in ${there.map((t) => this.projectName(t.project)).join(', ')}` : '');
+      if (there.length) this.deps.plans.setBranch(plan.id, there.find((t) => t.named)?.named ?? branch, there.some((t) => t.made), repos.length > 1 ? ` in ${there.map((t) => this.projectName(t.project)).join(', ')}` : '');
       else this.noBranch.add(plan.id);
     } finally {
       this.branching.delete(plan.id);
@@ -1677,7 +1679,7 @@ export class PlanPilot {
       const asks = this.fixAsked.get(key)?.asks ?? 0;
       const stuck = asks >= FIXUP_ASKS;
       const was = merge.conflict;
-      const conflict = { at: was?.stuck && stuck ? was.at : Date.now(), dir: res.dir, ...(stoppedIn ? { project: stoppedIn } : {}), merging: res.merging, key: conflictKey, files: res.files, ...(stuck ? { stuck } : {}) };
+      const conflict = { at: was?.stuck && stuck ? was.at : Date.now(), dir: res.dir, ...(stoppedIn ? { project: stoppedIn } : {}), merging: res.merging, key: conflictKey, files: res.files, ...(stuck ? { stuck } : {}), ...(res.plastic ? { plastic: res.plastic } : {}) };
       this.deps.plans.setMerging(planId, milestoneId, { ...merge, conflict });
       this.deps.allowFixup?.(plan.home, res.dir);
       if (!stuck) {
@@ -1881,7 +1883,7 @@ export class PlanPilot {
     if (plan.along?.[project]?.shipped) return;
     // Merged branches get tidied away: one needed again (more milestones) is made again.
     this.branched.delete(`${project}:${plan.branch}`);
-    const text = how === 'pr' ? `merged into main via #${number}` : 'merged into main here, with the plan';
+    const text = how === 'pr' ? `merged into main via #${number}` : `merged ${planInto(plan.branch)}, with the plan`;
     const alone = repos.every((p) => p === project);
     for (const i of this.deps.store.getState().board.issues) if (i.plan?.id === plan.id && i.status === 'in_plan' && (alone || i.projectId === project)) this.deps.work.board.planMoved(i.id, 'done', text);
     const left = repos.filter((p) => p !== project && !plan.along?.[p]?.shipped);
@@ -1890,7 +1892,7 @@ export class PlanPilot {
     this.deps.system(
       plan.home,
       alone
-        ? how === 'pr' ? `The plan’s pull request #${number} was merged: its tasks are Done.` : `${plan.branch} was merged into main here: the plan’s tasks are Done.`
+        ? how === 'pr' ? `The plan’s pull request #${number} was merged: its tasks are Done.` : `${plan.branch} was merged ${planInto(plan.branch)}: the plan’s tasks are Done.`
         : `${how === 'pr' ? `Pull request #${number} in ${name} was merged` : `${plan.branch} was merged into main in ${name}`}: its tasks there are Done.${left.length ? ` Still to merge: ${left.map((p) => this.projectName(p)).join(', ')}.` : ' The plan is in main in every project.'}`,
     );
   }
@@ -1997,10 +1999,20 @@ export class PlanPilot {
     return planMainMerge(plan)?.merge.conflict?.dir ?? Object.values(plan.merging ?? {}).find((m) => m.conflict)?.conflict?.dir ?? Object.values(plan.combining ?? {}).find((c) => c.conflict)?.conflict?.dir;
   }
 
-  /** Merge the plan's branch into main here. */
+  /** Merge the plan's branch into main here, or (a Plastic project whose board says so) ask for a Plastic review of it. */
   async mergeLocal(planId: string): Promise<Plan> {
     this.deps.plans.open(planId);
     const { git, plan, branch } = this.shippable(planId);
+    // A Plastic project's plan (one project only) goes to a Plastic review when its board says so.
+    const sole = planProjects(plan).length === 1 ? planProjects(plan)[0] : undefined;
+    if (git.review && sole && this.deps.store.getState().board.projects[sole]?.plasticFinish === 'review') {
+      const review = await git.review(sole, branch, this.view(plan).body?.title ?? branch);
+      if (review) {
+        this.deps.plans.note(planId, 'passed', `asked for Plastic review #${review.number} of ${branch}: its tasks are Done once it’s merged`, { kind: 'beluga' });
+        this.prSeen(planId, review, sole);
+        return this.deps.plans.need(planId);
+      }
+    }
     // Across repos (BLG-1184): into main in each repo where it isn't yet; one that can't stops
     // there (the ones merged stay merged, and trying again goes on from it).
     const repos = this.atStep(plan, ['local']);

@@ -62,6 +62,8 @@ export interface CommandEstimate {
    * busy the computer is changes these times a lot (BLG-1449).
    */
   readonly group?: string;
+  /** From the recent times of this many test files, added up (BLG-1481): only a range, like a group. */
+  readonly files?: number;
 }
 
 /** One step with what's worth opening it for. */

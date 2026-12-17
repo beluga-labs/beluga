@@ -196,11 +196,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.shareWithFriend` | ✓ project ••• › Share with… (pick friends and a role) · `/invite @friend` in a project or worktree · a team project's conversation ••• › Share with Team ▸ (a teammate, or Everyone on the Team: that one worktree, live) |
 | `sharing.unshareFriend` | ✓ Share with… › No access · a team project's conversation ••• › Stop Sharing (or untick a teammate under Share with Team ▸) |
 | `sharing.leaveProject` | ✓ a shared project's ••• › Leave Project |
-| `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole) |
+| `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole). A Plastic project: a Plastic workspace from its server, on its owner's branch (code only when theirs is) — see [plastic.md](plastic.md#sharing) |
 | `sharing.scratch` | ✓ a friend's worktree's Scratch tab |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
-| `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac |
-| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork |
+| `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
+| `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset, with what isn't checked in yet |
 | `sharing.forkCarry` | ✓ a worktree's Share › When someone forks it › What Forks Bring… (what git ignores, the secret-looking files in a pick, the files that would go, size and warnings) |
 | `sharing.setForkCarry` | ✓ What Forks Bring › Save |
 | `invites.create` | ✓ |
@@ -211,7 +211,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `invites.change` | ✓ |
 | `invites.remove` | ✓ |
 | `remote.requestWorktree` | ✓ |
-| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … |
+| `remote.handoff` | ✓ the Share sheet's Send a Copy… › Send to … (a Plastic task: checked in, they take over its branch, yours is archived) |
 | `remote.canHandOff` | ✓ the Share sheet, when someone is picked in Send a Copy: who can't take it and why |
 | `remote.handoffNote` | ✓ the Share sheet's ••• › Write a Handoff Note: in the chat and as `.beluga/scratch/HANDOFF.md` |
 | `diff.load` | ✓ |
@@ -296,7 +296,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
 | `machines.alwaysOn.status` | ✓ Settings › Your Computers: one quiet line saying where you are on the network, only while it isn’t this device, and a move under way |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
-| `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788) |
+| `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
 | `machines.ready.install` | ✓ the same: Install Them, after what's missing there is named |
 | `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |
@@ -401,32 +401,33 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.newChat` | ✓ |
 | `workspaces.startChat` | ✓ New chat composer: starts on the first message with the selected Act/Plan mode; its title is the message's first 40 characters |
 | `workspaces.startWorktree` | ✓ (→ the new worktree's id; `plan`: its agent plans first; `tasks`: Advanced Planning, its conversation is a draft plan's home (the home composer's new worktree mode menu); `quiet`: the window stays put; `agent`: who works it, from the home composer's Create Worktree ▾ › Start with ▸ (BLG-506); `land`: Straight to main, both new-worktree boxes' When done (BLG-973); `copy`: a full copy, an instant copy or one with caches, both new-worktree boxes' Copy, shown where an instant copy can be made (BLG-1051, BLG-1066). The phone's Ask › a project › Worktree, with Plan first, since 1.5, and its agent chip (1.35); Your Mac's `start_worktree`) |
-| `workspaces.branches` | New worktree › Based on popup |
+| `workspaces.branches` | New worktree › Based on popup (a Plastic project: the server's branches, the worked-on branch first) |
 | `workspaces.takeOver` | work another device of yours asked for (BLG-1340), on the computer that runs it: its conversation's Take Over Here (BLG-1342) makes it this computer's own; on the phone, the conversation's Take Over Here (1.69) |
-| `workspaces.fork` | ✓ (`copy`: an instant or a full copy, else the project's New worktrees setting; an instant fork keeps everything, BLG-1051) |
-| `workspaces.editPrompt` | Edit on your own message (hover, or right-click › Edit Message) › the message opens in place: Rewind Here or New Fork, then ↩ |
+| `workspaces.fork` | ✓ (`copy`: an instant or a full copy, else the project's New worktrees setting; an instant fork keeps everything, BLG-1051). A Plastic task: a new task on a branch at its changeset, with its pending files |
+| `workspaces.editPrompt` | Edit on your own message (hover, or right-click › Edit Message) › the message opens in place: Rewind Here or New Fork, then ↩. A Plastic task goes back to the message's changeset (what came after moves to an `-undone` branch) |
 | `workspaces.continueInWorktree` | Continue in New Worktree… (toolbar and the ask banner) › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name (the chat becomes the worktree) |
-| `workspaces.archive` | ✓ a worktree that did nothing (no commit of its own, nothing uncommitted, no pull request) loses its branch too; the archived row and its sheet say so, and that Restore makes it again (B2-58). The phone's Archive step and the MCP tool `archive_worktree` follow the same rule |
+| `workspaces.archive` | ✓ a worktree that did nothing (no commit or changeset of its own, nothing uncommitted or pending, no pull request or review) loses its branch too, in git and on the Plastic server; the archived row and its sheet say so, and that Restore makes it again (B2-58). The phone's Archive step and the MCP tool `archive_worktree` follow the same rule |
 | `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer), and its Runs on chip with your next message: it waits for its agent's turn to end |
 | `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
-| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one) |
+| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one). A Plastic task: its branch from the server |
 | `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived once the new one is there (Continued on … in its details) |
 | `workspaces.moveUndo` | ✓ a worktree's ⋯ › Continue On ▸: a new one whose move didn't finish is archived again |
-| `workspaces.restore` | ✓ a branch the archive removed is made again where it started (`-2` when the name was taken; the branch button shows the new name) (B2-58) |
-| `workspaces.archivePlan` | ✓ the Archive dialog says how much space it frees |
-| `workspaces.deletePlan` | ✓ the Delete dialog says how many commits were never pushed or merged, and leads with Archive (the phone's Delete step says it too); the Overview's Delete for picked rows names each worktree that would lose some |
+| `workspaces.restore` | ✓ a branch the archive removed is made again where it started (`-2` when the name was taken; the branch button shows the new name); a Plastic changeset that is gone: the error says so, and Restore again starts from the newest (B2-58) |
+| `workspaces.archivePlan` | ✓ the Archive dialog says how much space it frees. A Plastic task: it lists the files checked in on its branch first and the changesets not merged yet (B2-85) |
+| `workspaces.deletePlan` | ✓ the Delete dialog says how many commits were never pushed or merged, and leads with Archive (the phone's Delete step says it too); the Overview's Delete for picked rows names each worktree that would lose some. A Plastic task: the changesets not merged, which stay on its branch while the task goes (B2-85) |
 | `workspaces.deleteLoss` | ✓ each Delete dialog names the threads that would lose work, uncommitted files (an archived one's too) and commits pushed nowhere, or says that Beluga could not check one |
 | `workspaces.leavePreview` | ✓ the Delete and Archive dialogs list what closes with it: servers (their ports open at a click), Docker containers, other processes and terminals |
 | `workspaces.freeSpace` | ✓ Free Up Space on a worktree: clears its dependencies, builds and caches |
 | `workspaces.takeTurn` | ✓ A task waiting for its turn in the main folder: the banner above its message box › Take It Now (BLG-1068) |
 | `workspaces.giveTurnBack` | ✓ The task holding the main folder: the banner above its message box › Give It Back (BLG-1068) |
-| `workspaces.fillIn` | ✓ Inspector › Copy › Bring Them In, on a code-only worktree: the folders it left out come in (BLG-1063) |
+| `workspaces.fillIn` | ✓ Inspector › Copy › Bring Them In, on a code-only worktree: the folders it left out come in (BLG-1063); on a code-only Plastic task, the art comes in |
 | `workspaces.remove` | ✓ also the Overview's picked rows (⌘-click, Shift-click or ⌘A, live or archived), deleted together after one question that names any unpushed commits (⌘⌫ or the bar's Delete…) |
 | `workspaces.commit` | ✓ |
-| `workspaces.merge` | ✓ the merge sheet (Squash and Merge into main…). With `push`: the branch control's Squash, Merge and Push to origin/main…, the same sheet as its confirmation, then Push main (never forced). The phone doesn't offer the push one yet |
-| `workspaces.land` | ✓ Straight to main (BLG-973): the branch control's Land on main Now (a worktree that goes straight to main, with work waiting); the phone's branch step `land` |
+| `workspaces.merge` | ✓ the merge sheet (Squash and Merge into main…). With `push`: the branch control's Squash, Merge and Push to origin/main…, the same sheet as its confirmation, then Push main (never forced). The phone doesn't offer the push one yet. A Plastic-mode task: `cm merge … --to` on the Plastic server, then the main folder updates |
+| `workspaces.land` | ✓ Straight to main (BLG-973): the branch control's Land on main Now (a worktree that goes straight to main, with work waiting); for a Plastic task in pending changes mode, Put in the Main Folder; the phone's branch step `land`. A Plastic task with a branch: what is pending is checked in, then its branch merges on the server (an external agent: `plastic_land`) |
+| `workspaces.checkInPending` | ✓ a Plastic task in pending changes mode: the branch control's Check In… (asks the comment), which checks in from the main folder the files the task put there; the phone's branch step `checkin_pending` (the task's name is the comment); an external agent: `plastic_checkin` on that task — see [plastic.md](plastic.md#pending-changes-mode) |
 | `workspaces.setLandOnBase` | ✓ the branch control's Straight to main (last in its menu, a worktree with work and no PR) and Stay on Its Branch (Work on a Branch for a git worktree made Straight to main, which has no branch until then: B2-164); the phone's branch steps `land_on` / `land_off` |
 | `workspaces.prepareRemoval` | ✓ |
 | `workspaces.applyEnvBack` | ✓ (and Copy to Main Folder on a worktree's env bar; Archive/Delete's “Also remove … there” takes removed keys out too) |
@@ -435,7 +436,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.checkEnv` | ✓ when a project's page or a worktree opens |
 | `workspaces.ports` | – the ports a worktree's servers listen on, for forwarding a computer's to this Mac (the Ports tab is BLG-802) |
 | `workspaces.askClaudeToReview` | ✓ |
-| `workspaces.askClaudeToMerge` | ✓ the MCP tool `merge_worktree` with `handleConflicts` asks for it too, and with `force` also for uncommitted files in the main folder that the merge would overwrite (kept) |
+| `workspaces.askClaudeToMerge` | ✓ a Plastic task merges by itself when the agent's turn ends; the MCP tool `merge_worktree` with `handleConflicts` does the same, and with `force` also for uncommitted files in the main folder that the merge would overwrite (kept); on Plastic, `force` starts an agent's update of a main folder that couldn't follow the merge for its own changed files |
+| `workspaces.binarySides` | Resolve Conflicts… on a Plastic task: each file that isn't text and changed on both sides shows both sides (size, date) with **Keep the task's** and **Keep the branch's**; the picks go with `workspaces.askClaudeToMerge`. Not on the phone |
+| `workspaces.finish` | ✓ the branch control's lead step when Project Settings › When a plan is ready is Move its tasks (Move Task to In Review/Done) or Ask the agent (Ask Your Agent to Finish…); Merge into main here makes Merge into main Here… lead instead of Create PR; the phone's branch step `finish` |
 | `workspaces.fixFailedStep` | ✓ A branch step that didn't go (BLG-1428): the alert says what it said, and Fix with Your Agent asks the worktree's agent in its chat (Push main and Update main go to a sync chat, `git.askClaude`). Mac only: the phone's branch steps answer in words |
 | `workspaces.compact` | ✓ |
 | `workspaces.openInFinder` | ✓ |
@@ -474,7 +477,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.setEffort` | ✓ (the composer's agent picker: Thinking, Auto to Max, for this conversation or new ones) |
 | `workbench.setAgent` | ✓ (the agent picker's other runtimes, grouped Claude › Codex › Local model; a runtime this Mac doesn't run is greyed with why; the phone's picker since 1.32) |
 | `workbench.createPr` | ✓ |
-| `workbench.quickPr` | ✓ the toolbar's Create PR (and Create Draft PR under its chevron; in a fork, Create PR on the original too: pushed to the fork, opened on the repository it was forked from; on someone's fork's pull request that can't be pushed to, Open Your Own PR), the Changes panel's Create PR |
+| `workbench.quickPr` | ✓ the toolbar's Create PR (and Create Draft PR under its chevron; in a fork, Create PR on the original too: pushed to the fork, opened on the repository it was forked from; on someone's fork's pull request that can't be pushed to, Open Your Own PR), the Changes panel's Create PR. On a project kept on Plastic: greyed, “Needs a project on GitHub” (`extraWhy`, docs/plastic.md › Limits) |
 | `workbench.mergeToBase` | ✓ a GitHub trouble card's Try Again after a merge into the base, and the external agents' `pr_merge_to_base` tool. The branch control's chevron no longer lists it (BLG-1234): its one Squash and Merge into main… makes one commit on main in the main folder and pushes nothing; the branch control then leads with the half that's missing (Push main to origin, or Update main on This Mac) |
 | `workbench.gitFix` | ✓ the GitHub trouble card that a failed Create PR, Merge or Update Branch opens (Push over HTTPS, Log In to GitHub, Install GitHub CLI, the SSH steps under •••) |
 | `workbench.signInClaude` | ✓ Sign In on a failed Claude card that says Claude Code isn’t signed in or its sign-in expired: a menu of a Claude subscription, an Anthropic Console account (runs `claude auth login --claudeai` or `--console` in a shell, then Claude continues) or a 3rd-party platform (opens its setup page) |
@@ -541,19 +544,24 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `local.browse` | ✓ in a browser the web port served: the folder picker (Add Project › Choose Folders…, New Project › Change…, Share a Folder, Settings › People & access › Add Folder…; `dialogs/FolderBrowser.tsx`); in the app on Windows too, where its path bar lists the places to jump to: Home, Documents and every disk |
 | `local.openFolder` | ✓ |
 | `local.statFiles` | ✓ ⌘V of file paths attaches the files (⌘⇧V keeps the words) |
-| `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar |
+| `projects.add` | ✓ Add projects sheet, Choose Folders…, drop folders on the sidebar. A Plastic SCM workspace with no git is added with Plastic tasks (no git); its row says how tasks will work — see [plastic.md](plastic.md) |
 | `projects.setPlanDone` | ✓ Project Settings › General: When a Plan Is Ready, saved to beluga.json |
 | `projects.setNaming` | ✓ Project Settings › General: Branch prefix, Worktree names, PR titles and Task worktree names, yours or “Save to beluga.json” (BLG-1033, BLG-1230) |
 | `projects.copyChoice` | ✓ Project Settings › General: New worktrees, the sentence under it (what Automatic does here and why) and the new-worktree box's Instant copy chip (BLG-1051) |
-| `projects.devDriveChat` | ✓ What’s a Dev Drive? › Do It with Your PC: a new Your PC chat that makes the Dev Drive and moves the project with you, step by step (BLG-1069) |
-| `projects.devDrivePlan` | ✓ What’s a Dev Drive?: what Beluga would do on this computer (make one: on which drive, which letter, how big; use the one there is; or why it can’t) |
-| `projects.makeDevDrive` | ✓ What’s a Dev Drive? › Make a Dev Drive: Windows asks for an administrator’s approval once; declined, nothing is changed and the sheet says so |
-| `projects.moveToDevDrive` | ✓ What’s a Dev Drive? › Move *project* to *E:*: copied, checked, a link left at its old place, the old copy to the Recycle Bin (kept when too big for it or changed meanwhile); held while an agent works in the main folder or in a git worktree of it, or a program has the folder open: the sheet names them and Stop Them and Move stops the agents, closes the programs and moves |
-| `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: What’s a Dev Drive? › Open Windows Settings opens Windows Settings › Disks & volumes (BLG-1062) |
+| `projects.devDriveChat` | ✓ Set Up a Dev Drive… › Do It with Your PC: a new Your PC chat that makes the Dev Drive and moves the project with you, step by step (BLG-1069) |
+| `projects.devDrivePlan` | ✓ Set Up a Dev Drive…: what Beluga would do on this computer (make one: on which drive, which letter, how big; use the one there is; or why it can’t) |
+| `projects.makeDevDrive` | ✓ Set Up a Dev Drive… › Make a Dev Drive: Windows asks for an administrator’s approval once; declined, nothing is changed and the sheet says so |
+| `projects.moveToDevDrive` | ✓ Set Up a Dev Drive… › Move *project* to *E:*: copied, checked, a link left at its old place, the old copy to the Recycle Bin (kept when too big for it or changed meanwhile); held while an agent works in the main folder or in a git worktree of it, or a program has the folder open: the sheet names them and Stop Them and Move stops the agents, closes the programs and moves |
+| `projects.openDevDrive` | ✓ Project Settings › New worktrees, on Windows 11 when a Dev Drive would make instant copies: Set Up a Dev Drive… › Open Windows Settings opens Windows Settings › Disks & volumes (BLG-1062) |
 | `projects.setCopy` | ✓ Project Settings › General: New worktrees, Automatic, Full copy, Instant copy or Instant copy with caches, yours or “Save to beluga.json” (BLG-1051, BLG-1066) |
-| `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788) |
+| `projects.plasticToAdd` | ✓ Add projects: a Plastic folder's row says Getting ready… while it's added — see [plastic.md](plastic.md) |
+| `projects.setTasksUse` | ✓ Project Settings › General: Tasks use, Plastic or Git worktrees (Plastic projects only) — see [plastic.md](plastic.md) |
+| `projects.plasticBranches` | ✓ Add projects: a Plastic folder's row asks which branch its tasks work on before it's added (Current branch, or one from the server) — see [plastic.md](plastic.md) |
+| `projects.setWorkedOn` | ✓ Project Settings › General: Worked on branch, and the Add projects row's ••• (Plastic projects only) — see [plastic.md](plastic.md) |
+| `projects.setPendingChanges` | ✓ Project Settings › General: A task's work (Its own branch, or Pending changes; Plastic projects only) — see [plastic.md](plastic.md#pending-changes-mode) |
+| `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788); a Plastic project answers its identity (`plastic:<rep>`) |
 | `projects.addFolder` | ✓ (a dropped folder of projects is watched) |
-| `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git |
+| `projects.initGit` | ✓ Add projects sheet: a plain folder’s row offers Set Up Git; a Plastic workspace (no cm, or by choice) gets git kept in Beluga's folder |
 | `projects.suggest` | ✓ "On this Mac" in the Add projects sheet |
 | `projects.create` | ✓ Add projects sheet › Start new, New Project… in the Projects + menu and the palette |
 | `projects.clone` | ✓ Add projects sheet › Clone, Clone from Git… in the Projects + menu, Clone a project… in the palette: paste a git address (https or ssh); a repository you have already opens instead |
@@ -710,13 +718,14 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `board.removeLabel` | ✓ the New Label sheet: a project label's remove button (under Labels of this project) |
 | `board.setContext` | ✓ Tasks › ⋯ › About This Project… (what the agent reads when it writes a task here; shared with teammates) |
 | `board.setPipeline` | ✓ Tasks › ⋯ › Pipeline… (add, rename, reorder and remove a board's stages; not on a board synced with Linear or Jira) |
+| `board.setFinish` | ✓ Tasks › ⋯ › Pipeline… › Finished tasks (Plastic projects only: Merge into the task's branch, or Request a Plastic review) |
 | `board.syncTeams` | ✓ Tasks › ⋯ › Sync with Linear or Jira… (the sheet checks a Linear key, or Jira's site, email and token, and lists its teams or projects) |
 | `board.syncConnect` | ✓ the Sync with Linear or Jira sheet › Connect (a team or project, Autosync, Also Send Open Tasks) |
 | `board.syncDisconnect` | ✓ the sync sheet › Disconnect… |
 | `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the sync sheet’s Sync Now (the Linear or Jira pill in the Tasks bar opens the sheet) |
 | `board.syncAuto` | ✓ the sync sheet › Autosync |
 | `sentinel.create` | ✓ New Sentinel (⌘N on the list, ⌘K › New Sentinel…, the empty list's New Sentinel and Try a Recipe): a recipe from the list (Nightly tests makes its Fix the nightly failure too, after it), Build It Yourself, or Describe It (then `sentinel.ask`); it starts paused · the agent's `sentinel_create` in any of your chats |
-| `sentinel.update` | ✓ a sentinel's page: changes save at once (When, Steps with every kind's fields — an Ask Your Agent step's Agent pop-up picks the agent and model, BLG-497 —, Properties, whose Agent sets every agent step's; unticking the merge step's Ask Me Before Merging asks first) · the agent's `sentinel_update` (a change to what it can do pauses it) |
+| `sentinel.update` | ✓ a sentinel's page: changes save at once (When, Steps with every kind's fields; on a project kept on Plastic, Add a Step greys Open a pull request and Merge if acceptable: Needs a project on GitHub — an Ask Your Agent step's Agent pop-up picks the agent and model, BLG-497 —, Properties, whose Agent sets every agent step's; unticking the merge step's Ask Me Before Merging asks first) · the agent's `sentinel_update` (a change to what it can do pauses it) |
 | `sentinel.remove` | ✓ a sentinel's ⋯ and right-click › Delete… (confirms) · the agent's `sentinel_remove` (always asks your approval, even when your agent never asks otherwise: the card in the conversation and the phone's needs-you) |
 | `sentinel.runDelete` | ✓ a run's ••• › Delete Chat… and Delete Run… (each confirms; not while it runs) · the agent's `sentinel_delete_runs` (by ids, how they ended or before when; always asks your approval) (BLG-577); a conversation with threads is archived with them, and nothing is deleted |
 | `sentinel.duplicate` | ✓ a sentinel's ⋯ (its page) and its row's ⋯ and right-click › Duplicate (the copy starts paused) |
@@ -871,10 +880,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `apps.message` | ✓ an MCP App posts a message (ui/message): it asks Allow / Allow Always / Decline first (refused while your Claude works there), then shows in the chat as yours with "Sent by the <tool> app" and starts a turn of your Claude there · phone: the message, "Sent by the <tool> app" |
 | `apps.context` | ✓ an MCP App sets what it tells the model (ui/update-model-context): the latest per app, added to your Claude's next turn in that chat as data, never instructions · phone: nothing |
 | `preview.snapshot` | ✓ a live preview's ••• › Save as Picture (a PNG in the worktree's .beluga/scratch/previews); with a phone paired, each preview's newest picture is kept there too, for the phone to show |
-| `git.fetch` | ✓ Fetch on a project's home (“fetched 3 min ago”, or why it couldn't: sign-in needed, offline) |
+| `git.fetch` | ✓ Fetch on a project's home (“fetched 3 min ago”, or why it couldn't: sign-in needed, offline). A Plastic project: Check asks `cm status` (its changeset, newer changesets there); in Plastic mode also each task's numbers, and a task merged in Plastic goes Done |
 | `git.fetchIfStale` | ✓ opening a project's home fetches quietly when the last fetch is a few minutes old (the daemon also fetches every project every ~15 min, or as Settings › Workspaces › Fetch in the background says: slower, or never) |
-| `git.pushMain` | ✓ Push main to origin (BLG-985): a Straight to main worktree's branch control (first when everything's on main and some isn't pushed, else in its menu) and the project home's bar when main has commits origin doesn't; on top of origin's new commits, never forced. The phone's branch step `push_main` |
-| `git.updateMain` | ✓ Update main on a project's home: fetch and fast-forward the default branch; what can't fast-forward asks (changes in the way, or Let Your Agent Handle It). Also a worktree's branch control after it merged on GitHub and main here is behind (Update main on This Mac, BLG-1201; a project id or one of its worktrees'), and the phone's branch step `update_main` |
+| `git.pushMain` | ✓ Push main to origin (BLG-985): a Straight to main worktree's branch control (first when everything's on main and some isn't pushed, else in its menu) and the project home's bar when main has commits origin doesn't; on top of origin's new commits, never forced. The phone's branch step `push_main`. A Plastic project: Check In main to Plastic (`cm checkin` of only the files main's commits changed; also offered after Merge into main) |
+| `git.plasticReview` | ✓ Request Plastic Review: a Plastic project's worktree branch control (in its menu when it has commits; first as Update Plastic Review when commits aren't in the review). Checks the worktree's changes in to its own Plastic child branch and opens `cm codereview` on it; the review's state shows on the branch control. The phone's branch step `plastic_review`. A Plastic-mode task: one `cm codereview` on its own branch, first when its board's Finished tasks is Request a Plastic review. See [plastic.md](plastic.md#code-reviews) |
+| `git.updateMain` | ✓ Update main on a project's home: fetch and fast-forward the default branch; what can't fast-forward asks (changes in the way, or Let Your Agent Handle It). A Plastic project: Update from Plastic (`cm update`, what came in becomes one commit on main; in Plastic mode only `cm update`, refused with pending changes). Also a worktree's branch control after it merged on GitHub and main here is behind (Update main on This Mac, BLG-1201; a project id or one of its worktrees'), and the phone's branch step `update_main` |
 | `git.stashAndUpdate` | ✓ the “changes in the way” alert › Stash and Update (and put them back) |
 | `git.moveAndUpdate` | ✓ the “changes in the way” alert › Move to Worktree |
 | `git.switchToDefault` | ✓ “The main folder is on feat/…” › Switch to main (clean; or Move to Worktree / Bring Them Along) |
@@ -883,11 +893,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.syncForkWithClaude` | ✓ “Your fork and the original conflict” › Let Your Agent Handle It: a worktree where your agent merges the original in and opens a PR into the fork |
 | `git.github` | ✓ the GitHub row on a project's home: GitHub ↗, Private/Public, people, open PRs, stars (through gh, cached an hour; Connect GitHub when gh isn't set up) |
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
-| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘5), as a graph |
-| `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs |
-| `git.mergePreview` | ✓ the toolbar's Merge into main: where it goes, the commits and files, and checks (conflicts, uncommitted work, the main folder's branch) before you confirm |
-| `git.filters` | ✓ History's Branch and Author pop-ups |
-| `git.worktreeAt` | ✓ a commit in History › Start a Worktree Here |
+| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘5), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first; a path keeps those that touched it (`cm history`) |
+| `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs. A Plastic changeset: `cm diff cs:N` and `cm patch cs:N`, binaries not shown |
+| `git.mergePreview` | ✓ the toolbar's Merge into main: where it goes, the commits and files, and checks (conflicts, uncommitted work, the main folder's branch) before you confirm. A Plastic-mode task: `cm merge` without `--merge`, and both branches named when the main folder moved |
+| `git.agentReview` | ✓ a Plastic-mode task's Merge sheet: the agent's ship-or-hold line on its branch when you ask for it (Beluga writes the change to a patch file; the agent reads it with no shell), kept until the branch gets a new changeset. Git's Merge sheet has none. The phone: not yet |
+| `git.filters` | ✓ History's Branch and Author pop-ups. Plastic: the server's branches, no tags and no Path box |
+| `git.worktreeAt` | ✓ a commit in History › Start a Worktree Here. Plastic: a task under the changeset's branch, at that changeset |
 | `web.link` | ✓ Settings › Advanced › Web access: turning on Open Beluga in a browser, and New Link (a one-time join link, 10 minutes, as a QR with Copy, under the address picked in Reached from; opens the web port first when it's closed); `beluga web` prints one |
 | `web.sessions.list` | ✓ Settings › Advanced › Web access: the browsers let in (name, let in, last seen) and whether the port is open; `beluga web sessions` |
 | `web.sessions.revoke` | ✓ a browser's Remove in Settings › Advanced › Web access (its sockets close at once, its page locks); `beluga web revoke <id or name>` |
@@ -969,6 +980,12 @@ The same scenarios run on every runtime (`tests/runtime-conformance.ts`, `npx vi
 | A worktree on Copilot: a run, a command asked about and declined, a new file judged on its path, Beluga's tools over http, plan then approve, resume, /compact, Steer Now, Stop, a side call, a 403 for a model the plan lacks, models (`tests/copilot-flow.test.ts`; the Mac's `packages/mac/e2e/copilot-flow.spec.ts`; live: `npx tsx scripts/live-copilot.ts`, Copilot Free) | n/a | n/a | n/a | pass | n/a | n/a | n/a | n/a | pass | n/a |
 | A worktree on Antigravity: a run, a command asked about and declined, a new file judged on its path, Beluga's instructions in its system prompt, its model, thinking level and mode set as options, Beluga's tools over http, plan then approve, resume, /compact, a side call, a used-up quota, models (`tests/antigravity-flow.test.ts`; live: `npx tsx scripts/live-antigravity.ts`, your Antigravity plan) | n/a | n/a | n/a | n/a | pass | n/a | n/a | n/a | n/a | pass |
 
+## Plastic SCM projects
+
+A project on Plastic SCM uses the same actions: `git.updateMain`, `git.pushMain` and `git.fetch` go to Plastic, and GitHub-only screens say the project has none. The full map of each GitHub flow and its Plastic equivalent is in [plastic.md](plastic.md).
+
+An external agent (the MCP server) reaches a Plastic-mode project through tools of its own, named `plastic_*`: status, changes, changesets, merge preview, check-in, land, the main folder's update and a task at a changeset. They run the same engine paths as the actions above (`git.log`, `git.commit`, `git.mergePreview`, `git.updateMain`, `git.worktreeAt`, `workspaces.land`, and the main folder's check-in) and answer in Plastic's words. The tools named for git are refused there. The list is in [external-agents.md](external-agents.md#plastic-projects).
+
 ## Beyond the shared actions
 
 | What | Where |
@@ -1012,7 +1029,7 @@ The same scenarios run on every runtime (`tests/runtime-conformance.ts`, `npx vi
 | Your own keyboard shortcuts (BLG-289): Settings › Keyboard (Help › Keys and Commands, ⌘/, ⌘K › Keyboard Shortcuts…) lists every shortcut by section; click a key and press the new one, + for another key, × to take one away, ↺ back to its own, Reset All with Undo; a key something else has offers Swap / Use Here / Cancel (↩ / esc), what macOS keeps (⌘Q, ⌘C…) and keys that would type are refused with why; find a shortcut by name or by pressing its keys (and see a key is free). The window, the pages' own keys, the message box, requests, the sidebar, the talk shortcut, the menu bar's accelerators (`set_menu_keys`, off while recording), tooltips and the palette all follow; kept on this Mac (`prefs.shortcuts`) | Mac (`lib/shortcuts-model.ts`, `lib/shortcuts.ts`, `dialogs/KeyboardSettings.tsx`) |
 | Right-click menus: messages (Copy, Copy as Markdown, Quote in Reply, Ask Your Agent About This, Open Image), code blocks, files (Open, Show in Finder, Copy Path, Mention in Chat, Save a Copy…), a path named in chat (Open, Show in Finder, Copy Path), changed files and commits in Diff, search results, Usage rows, notifications | Mac |
 | Save a shared file where you choose (`files.download` with `to`, the Save panel) | Mac |
-| A new worktree's form: Based on (`workspaces.branches`), Name, When done (Stay on its branch or Straight to main), Copy (instant or full, where an instant copy can be made: `projects.copyChoice`), Create Worktree (`workspaces.startWorktree` with `base` / `name` / `land` / `copy`) | Mac |
+| A new worktree's form: Based on (`workspaces.branches`), Name, When done (Stay on its branch or Straight to main; a Plastic project also has Pending changes), Copy (instant or full, where an instant copy can be made: `projects.copyChoice`), Create Worktree (`workspaces.startWorktree` with `base` / `name` / `land` / `pending` / `copy`) | Mac |
 | No standing main conversation per project (BLG-70): a project's conversations are the chats and worktrees you start; the main checkout is the project's home (Update main, Fetch, Merge into main, its terminal), not a conversation. Nothing lists or opens it as one (sidebar, Overview, ⌘K, @mentions, the project menu, notifications, the phone's Work and Open on your Mac go to its home or the chat it became), and the agent never runs in it on its own. Once, at startup, a main conversation from before becomes an ordinary chat in its project with its history, agent session, model and usage, named after its first message (`workspaces/main-migration.ts`; an empty one goes) | both (core: `workspaces/main-migration.ts`, `client/screen.ts` `viewFor`, `core/workspace-controller.ts`; Mac: `lib/project-home.ts` `newChatProject`) |
 | Never change main: every agent run in a project's main folder (the main checkout, or a chat there) is questions only. Edits, writes and shell commands that aren't clearly read-only are denied (`agent/policy.ts` `askOnly`, `agent/read-only.ts`), the agent is told so, and a change request makes it call `continue_in_worktree`: a new worktree from the latest origin, named after the task, and the chat itself becomes that worktree (same conversation and agent session, now in the worktree's folder), and the work goes on there (your own requests move right away; someone else's ask you first) | both (core) |
 | A project's home (`project` view): icon, name, main's branch and how it compares with origin, counts (active / ready to merge / archived, earnings), “What do you want to do in …?” with New Worktree (Based on, Name) or Just Ask, then its worktrees, questions and recently archived (Show All in Overview), and last (with Stripe or RevenueCat connected) its Earnings as one folded row: earned in the last 7 / 30 / 90 days, payments and paying customers (Stripe's), each against the span before, and the last payment; unfolded (both kept), the range, a bar per day, each source's part of it (with both), RevenueCat's MRR, active subscriptions, active trials, new customers and "You keep" with Open RevenueCat, and Stripe's latest payments (All / Refunds / Failed, New for what arrived while shown, Show All, Open Stripe; Earnings… for the sheet). Clicking a project opens it | Mac (`views/ProjectHome.tsx`, `lib/project-home.ts`) |

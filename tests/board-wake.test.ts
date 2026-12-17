@@ -86,6 +86,7 @@ describe('waking a blocked task’s agent when its blockers are Done (B2-154)', 
     const two = { done: ['B2-2'], other: [] };
     expect(wakePrompt('B2-1', two, {}, 'origin/main')).toContain('rebase onto origin/main or merge it');
     expect(wakePrompt('B2-1', two, { base: 'develop' })).toContain('from develop');
+    expect(wakePrompt('B2-1', two, { plasticTask: {} as never })).toContain('Plastic update (cm update)');
   });
 });
 

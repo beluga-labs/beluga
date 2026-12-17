@@ -373,7 +373,7 @@ export function headBrief(view: PlanView): string {
     '  plan_message_task (or the user) gets it going again with what to do instead.',
     '- plan_pause: pause the whole plan (nothing new starts) or resume it, when the user asks.',
     '- plan_gate: record a milestone\'s check yourself (when the user asks you to check it), pass or fail with notes per criterion.',
-    `  Check for real: read the tasks\' briefs, handoffs and proof, and their diffs (git diff ${plan.branch ?? 'main'}...branch).`,
+    `  Check for real: read the tasks\' briefs, handoffs and proof, and their diffs (${diffHow(plan.branch)}).`,
     plan.branch ? `- The plan's work collects on ${plan.branch}: tasks start from it, a passed milestone's branches merge into it, and it reaches main as one pull request at the end${planProjects(plan).length > 1 ? ' in each repo it works in (the branch has the same name in every one)' : ''} (no PR per task or milestone).` : '',
     '- plan_update: change the plan (new tasks to fix what failed, a re-cut). The user approves changes',
     '  unless the plan runs on autopilot.',
@@ -598,7 +598,7 @@ export function checkerBrief(view: PlanView, m: MilestoneView, along: readonly A
     `This conversation checks milestone “${m.milestone.title}” [id ${m.milestone.id}] of the plan “${view.plan.body?.title ?? 'plan'}” in Beluga's Plans.`,
     'You are not the Claude that wrote its code, nor the one running the plan: check what is there, independently.',
     'plan_get shows the plan; plan_gate records your verdict on this milestone. Change no code and commit nothing.',
-    view.plan.branch ? `The plan's work collects on ${view.plan.branch}; diff a task against it (git diff ${view.plan.branch}...branch).` : '',
+    view.plan.branch ? `The plan's work collects on ${view.plan.branch}; diff a task against it (${diffHow(view.plan.branch)}).` : '',
     along.length ? `This milestone also has work in other projects: check each one there too, with that project's own tests and checks (read only):\n${alongLines(along).join('\n')}` : '',
     'Always end a turn with plan_gate, never by asking the user how to go on.',
     WAIT_IN_TURN,
@@ -617,10 +617,14 @@ export function checkNudgePrompt(title: string, cutOff = false): string {
   ].join('\n');
 }
 
+/** How a conflict fix-up ends: Beluga commits the merge (git), or checks it in (Plastic, where cm is off limits too). */
+const fixEnds = (c: { readonly plastic?: boolean }): string =>
+  c.plastic ? "Change nothing else, and don't run git or cm: when no markers are left, Beluga checks the merge in," : "Change nothing else, and don't run git: when no markers are left, Beluga commits the merge,";
+
 /** A task's start couldn't be combined from the branches it builds on: the head Claude fixes the conflict. */
-export function fixupPrompt(key: string, title: string, from: readonly string[], c: { readonly dir: string; readonly merging: string; readonly files: readonly string[] }): string {
+export function fixupPrompt(key: string, title: string, from: readonly string[], c: { readonly dir: string; readonly merging: string; readonly files: readonly string[]; readonly plastic?: boolean }): string {
   return [
-    `${key} “${title}” builds on ${from.join(' and ')}, which aren't merged yet, so Beluga is combining their branches into its start. Merging ${c.merging} conflicted, in a hidden worktree only for this:`,
+    `${key} “${title}” builds on ${from.join(' and ')}, which aren't merged yet, so Beluga is combining their branches into its start. Merging ${c.merging} conflicted, in a hidden ${c.plastic ? 'Plastic workspace' : 'worktree'} only for this:`,
     '',
     c.dir,
     '',
@@ -628,14 +632,14 @@ export function fixupPrompt(key: string, title: string, from: readonly string[],
     ...c.files.map((f) => `- ${f}`),
     '',
     'Fix each conflict there with Read and Edit, by its full path: keep what both tasks meant (read their briefs with task_get if you need to), and remove every conflict marker.',
-    "Change nothing else, and don't run git: when no markers are left, Beluga commits the merge, finishes combining and starts the task by itself. End your turn with one short line.",
+    `${fixEnds(c)} finishes combining and starts the task by itself. End your turn with one short line.`,
   ].join('\n');
 }
 
 /** A passed milestone's merge into the plan's branch conflicted: the head Claude fixes it there. */
-export function mergeFixupPrompt(milestone: string, branch: string, key: string, c: { readonly dir: string; readonly merging: string; readonly files: readonly string[] }): string {
+export function mergeFixupPrompt(milestone: string, branch: string, key: string, c: { readonly dir: string; readonly merging: string; readonly files: readonly string[]; readonly plastic?: boolean }): string {
   return [
-    `Milestone “${milestone}” passed, so Beluga is merging its tasks' branches into the plan's branch ${branch}. Merging ${key} (${c.merging}) conflicted, in a worktree only for this:`,
+    `Milestone “${milestone}” passed, so Beluga is merging its tasks' branches into the plan's branch ${branch}. Merging ${key} (${c.merging}) conflicted, in a ${c.plastic ? 'Plastic workspace' : 'worktree'} only for this:`,
     '',
     c.dir,
     '',
@@ -643,7 +647,7 @@ export function mergeFixupPrompt(milestone: string, branch: string, key: string,
     ...c.files.map((f) => `- ${f}`),
     '',
     'Fix each conflict there with Read and Edit, by its full path: keep what both sides meant (read the tasks\' briefs with task_get if you need to), and remove every conflict marker.',
-    "Change nothing else, and don't run git: when no markers are left, Beluga commits the merge, merges the rest and passes the milestone by itself. End your turn with one short line.",
+    `${fixEnds(c)} merges the rest and passes the milestone by itself. End your turn with one short line.`,
   ].join('\n');
 }
 
@@ -721,11 +725,15 @@ function taskBlock(t: TaskView, i: number, view: PlanView, full: boolean): strin
 
 const FINISHED_WORDS: ReadonlySet<TaskView['state']> = new Set(['review', 'planned', 'done', 'canceled', 'missing']);
 
+/** How to read a task's change against the plan's branch: git's way, or cm's on a Plastic project (its branches start with "/"), where no git is ever asked for (B2-98). */
+export const diffHow = (planBranch: string | undefined): string =>
+  planBranch?.startsWith('/') ? 'cm diff br:<its branch> --integration lists the files, cm patch br:<its branch> --integration shows the lines; never git' : `git diff ${planBranch ?? 'main'}...branch`;
+
 /** How a milestone's Claude works: fast, one task at a time, each one moved along on the board. */
 function milestoneHow(plan: Plan, only: boolean): string[] {
   return [
     'How to work (fast):',
-    '- The briefs, the files they name and `git log -5` are your map. Read only what a task touches; don\'t survey the codebase,',
+    `- The briefs${plan.branch?.startsWith('/') ? ' and the files they name' : ', the files they name and \`git log -5\`'} are your map. Read only what a task touches; don't survey the codebase,`,
     '  don\'t run broad searches "to understand the structure", and don\'t re-read what you read for an earlier task.',
     '- One task at a time, in the order above. For each: task_update with its key and status in_progress; make it work;',
     '  tick its criteria in its brief (task_brief_edit, section acceptance: "- [x]", or "- [ ] … — deferred: why" / "— not done: why");',

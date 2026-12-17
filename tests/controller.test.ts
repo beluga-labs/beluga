@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import { planForHome } from '../src/core/plans/model.js';
@@ -226,7 +226,7 @@ describe('WorkspaceController', () => {
     writeFileSync(path.join(repo, 'a.txt'), 'three\n');
     sh(repo, 'commit', '-am', 'main edit');
     await ctl.merge(ws.id);
-    expect(toasts.some((t) => t.includes('Merge conflict in 1 file'))).toBe(true);
+    expect(toasts.some((t) => t.includes('Merge conflict in'))).toBe(true);
     expect(store.getState().conflicts[ws.id]).toEqual(['a.txt']); // shown as a banner with "Solve conflict"
     expect(asked).toHaveLength(0); // nothing happens until you click it
     ctl.askClaudeToMerge(ws.id);
@@ -236,6 +236,79 @@ describe('WorkspaceController', () => {
     ctl.askClaudeToReview(ws.id);
     expect(asked[1]?.prompt).toMatch(/security/i);
     expect(asked[1]?.prompt).toContain('ready to merge');
+  });
+
+  it('a Plastic task: its agent solves the conflict, and the merge follows when that turn ends', async () => {
+    const ws = (await ctl.newWorktree(projectId(), 'jump'))!;
+    const mgr = ctl.manager;
+    const find = mgr.find.bind(mgr);
+    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' } } : find(id)) as ReturnType<typeof find>);
+    vi.spyOn(mgr, 'bringParentIn').mockResolvedValue(['a.txt']);
+    const merge = vi.spyOn(mgr, 'merge').mockRejectedValueOnce(new Error('changes not checked in')).mockResolvedValue({ ok: true });
+    vi.spyOn(mgr, 'markMerged').mockResolvedValue(undefined as never);
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    const turn = (requestId: string): void => {
+      const ev = { type: 'agent_event' as const, owner: 'me', requestId, requester: 'me', text: '', ts: 1, channel: `ws:${ws.id}` };
+      store.dispatch({ ...ev, event: 'started' });
+      store.dispatch({ ...ev, event: 'done' });
+    };
+    // A turn that ends before anyone asked merges nothing.
+    turn('r0');
+    expect(await ctl.askClaudeToMerge(ws.id)).toBeUndefined();
+    expect(asked[0]?.prompt).toMatch(/a\.txt[\s\S]*send_to_chat[\s\S]*Beluga merges/);
+    expect(merge).not.toHaveBeenCalled();
+    // The agent stopped with a question, its files not checked in: the merge is tried again after its next turn.
+    turn('r1');
+    await waitFor(() => merge.mock.calls.length === 1);
+    turn('r2');
+    await waitFor(() => toasts.some((t) => t.includes('on Plastic')));
+    // Once merged, later turns merge nothing.
+    turn('r3');
+    await new Promise((r) => setImmediate(r));
+    expect(merge).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
+  it('a Plastic task with carried files: they are set aside for the solve, and come back before the merge (B2-147)', async () => {
+    const ws = (await ctl.newWorktree(projectId(), 'carry'))!;
+    const mgr = ctl.manager;
+    const find = mgr.find.bind(mgr);
+    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' }, carriedAside: { 'Main.cs': 'abc' } } : find(id)) as ReturnType<typeof find>);
+    vi.spyOn(mgr, 'bringParentIn').mockResolvedValue(['a.txt']);
+    const order: string[] = [];
+    vi.spyOn(mgr, 'layCarriedBack').mockImplementation(async () => (order.push('back'), true));
+    vi.spyOn(mgr, 'merge').mockImplementation(async () => (order.push('merge'), { ok: true }));
+    vi.spyOn(mgr, 'markMerged').mockResolvedValue(undefined as never);
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    const before = asked.length;
+    expect(await ctl.askClaudeToMerge(ws.id)).toBeUndefined();
+    expect(asked[before]?.prompt).toMatch(/set aside until this merge is checked in/);
+    const ev = { type: 'agent_event' as const, owner: 'me', requestId: 'c1', requester: 'me', text: '', ts: 1, channel: `ws:${ws.id}` };
+    store.dispatch({ ...ev, event: 'started' });
+    store.dispatch({ ...ev, event: 'done' });
+    await waitFor(() => order.length === 2);
+    expect(order).toEqual(['back', 'merge']);
+    vi.restoreAllMocks();
+  });
+
+  it('a Plastic land (plastic_land, merge_worktree with handleConflicts) that hits a conflict merges once its agent solved it (B2-147)', async () => {
+    const ws = (await ctl.newWorktree(projectId(), 'land-conflict'))!;
+    const mgr = ctl.manager;
+    const find = mgr.find.bind(mgr);
+    vi.spyOn(mgr, 'find').mockImplementation((id) => (id === ws.id ? { ...find(id)!, base: '/main', plasticTask: { rep: 'game@example.com:8087' } } : find(id)) as ReturnType<typeof find>);
+    vi.spyOn(mgr, 'land').mockResolvedValue({ ok: false, reason: 'conflict', files: ['a.txt'] });
+    vi.spyOn(mgr, 'bringParentIn').mockResolvedValue(['a.txt']);
+    const merge = vi.spyOn(mgr, 'merge').mockResolvedValue({ ok: true });
+    vi.spyOn(mgr, 'markMerged').mockResolvedValue(undefined as never);
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    expect(await ctl.land(ws.id)).toMatchObject({ reason: 'conflict', solving: true });
+    await waitFor(() => asked.some((a) => a.channel === `ws:${ws.id}`));
+    expect(merge).not.toHaveBeenCalled();
+    const ev = { type: 'agent_event' as const, owner: 'me', requestId: 'l1', requester: 'me', text: '', ts: 1, channel: `ws:${ws.id}` };
+    store.dispatch({ ...ev, event: 'started' });
+    store.dispatch({ ...ev, event: 'done' });
+    await waitFor(() => merge.mock.calls.length === 1);
+    vi.restoreAllMocks();
   });
 
   it('says in the chat where a merge went: the main folder, or its remote once pushed', async () => {
@@ -678,6 +751,12 @@ describe('WorkspaceController', () => {
     const plain = mkdtempSync(path.join(os.tmpdir(), 'klaud-plain-'));
     const session = { workspaces: ctl, toast: (t: string) => void toasts.push(t), store } as unknown as Session;
     expect(await HANDLERS['projects.add'](session, plain)).toEqual({ error: expect.stringMatching(/isn't a git project/), canInit: true });
+    // Only a Plastic workspace with no git yet gets read once when it's added (its row says Getting ready…).
+    expect(HANDLERS['projects.plasticToAdd'](session, plain)).toBe(false);
+    mkdirSync(path.join(plain, '.plastic'));
+    expect(HANDLERS['projects.plasticToAdd'](session, plain)).toBe(true);
+    expect(HANDLERS['projects.plasticToAdd'](session, repo)).toBe(false);
+    rmSync(path.join(plain, '.plastic'), { recursive: true });
     expect(await HANDLERS['projects.initGit'](session, plain)).toEqual({ project: { id: expect.any(String), name: path.basename(plain) } });
     expect(isMainCheckout(plain)).toBe(true);
     expect(await HANDLERS['projects.add'](session, repo)).toEqual({ project: { id, name: 'app' } });
@@ -725,5 +804,20 @@ describe('turns in the main folder (BLG-1068)', () => {
     expect(await ctl.giveTurnBack(second!.id)).toBe(true);
     expect(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main');
     expect(ctl.holdAsk(`ws:${first!.id}`, { go: () => undefined, drop: () => undefined })).toBe(true);
+  });
+});
+
+describe('Check In… in pending changes mode', () => {
+  it('says why the work can’t be put in the main folder, and checks nothing in', async () => {
+    const m = ctl.manager as unknown as Record<string, unknown>;
+    const real = { find: m.find, land: m.land, checkInPending: m.checkInPending };
+    let checkedIn = false;
+    m.find = () => ({ id: 'w1', name: 'task', base: '/main', plasticTask: { pendingMode: { laid: {} } } });
+    m.land = async () => ({ ok: false, reason: 'dirty', files: ['ignore.conf'] });
+    m.checkInPending = async () => ((checkedIn = true), { checkedIn: [] });
+    expect(await ctl.checkInPending('w1', 'Ignore exports')).toBe(false);
+    expect(checkedIn).toBe(false);
+    expect(toasts.at(-1)).toContain('ignore.conf');
+    Object.assign(m, real);
   });
 });

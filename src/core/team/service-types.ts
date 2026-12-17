@@ -38,6 +38,8 @@ export interface TeamDeps {
   readonly dir: string | null;
   /** A project's GitHub repository, from its origin remote. */
   readonly repoOf: (projectId: string) => Promise<GitHubRepo | undefined>;
+  /** A Plastic project's repository as a key and a name (none: not a Plastic project). */
+  readonly plasticOf?: (projectId: string) => Promise<{ readonly key: string; readonly label: string } | undefined>;
   readonly notify?: (e: NoticeEvent) => void;
   readonly toast?: (text: string, level: 'info' | 'success' | 'warn' | 'error') => void;
   /** Someone on a team of yours asked to be friends (BLG-510): shown like a friend request from a room. */

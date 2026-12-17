@@ -691,9 +691,10 @@ export class TeamBoards {
     const rows: RelayProject[] = [];
     for (const p of projects) {
       const repo = await this.deps.repoOf(p.id).catch(() => undefined);
-      if (!repo) continue;
-      next.set(p.id, { key: repoKey(repo), label: repoLabel(repo) });
-      rows.push({ id: p.id, name: p.name.slice(0, 200), key: repoKey(repo).slice(0, 400), label: repoLabel(repo).slice(0, 200) });
+      const found = repo ? { key: repoKey(repo), label: repoLabel(repo) } : await this.deps.plasticOf?.(p.id).catch(() => undefined);
+      if (!found) continue;
+      next.set(p.id, found);
+      rows.push({ id: p.id, name: p.name.slice(0, 200), key: found.key.slice(0, 400), label: found.label.slice(0, 200) });
     }
     if (this.stopped) return;
     if (this.deps.satellite) {
