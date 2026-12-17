@@ -289,16 +289,16 @@ kept as tightly as who may open a terminal on it.
   it, and everywhere else as the set reaches them; forgets only add up, so an older set can't undo
   one. A device paired again later gets a new certificate. What your Mac kept of a forgotten
   computer (its last state and the files you read) is cleared.
-- **Your identity moves only over your own link.** Make Always On… moves your identity and your
-  friends network to one computer, after a confirmation that says so, over your own end-to-end link.
-  Between your peers it moves by itself the same way, when the one that runs your network quits.
+- **Your identity moves only over your own link.** Between your Macs and PCs it moves by itself,
+  over your own end-to-end link. A computer without the app gets a copy only after you said **Let
+  It** when it was added (or its ••• › Be Me While My Devices Sleep); turned off, its copy goes.
   Each file is checked (SHA-256) before the hand-over commits, so there's never two of you and never
   none.
-- **The lease keeps exactly one of you online.** Whichever install is you renews a lease every
-  minute: a record on the DHT under a key only your identity derives. Your Mac stands in only after
-  your Always On hasn't answered for 10 minutes and its lease is 10 minutes stale, and hands back by
-  itself when it answers. An install that finds a fresher lease than its own stops being you at
-  once, and one that was your Always On asks the lease before its network starts.
+- **The lease keeps exactly one of you online.** Whichever install is you renews a lease every 15
+  seconds: a record on the DHT under a key only your identity derives. Another device takes over
+  only after the holder hasn't answered and its lease hasn't moved for 45 seconds, timed by its own
+  clock. An install that finds a fresher lease than its own stops being you at once, and one that
+  was you asks the lease before its network starts.
 - **Secrets only after the ask.** Your settings follow you to every computer; your own variables
   (Settings › Environment) don't, until you say Keep My Secrets in Sync With … for that computer.
   Then they go over the end-to-end link and never into a log: names and counts only, and a hash of
@@ -357,9 +357,12 @@ account as a file (see [Your computers](machines.md) and the [accounts guide](gu
 
 - **Where your identity is kept.** One install runs your friends network at a time: the one that
   holds the lease. Every peer of yours keeps a standby copy of your identity in
-  `~/.beluga/identity-standby.json`, readable only by you, so that it can take over. A standby copy
-  is never sent anywhere, except to the next holder in a handover over your end-to-end link. A
-  headless computer holds your identity only after you made it your Always On.
+  `~/.beluga/identity-standby.json`, readable only by you, so that it can take over. With it, any
+  Mac or PC of yours adds a new device too: it signs that device in itself, and your other devices
+  take the set it signed (BLG-1430). A standby copy is never sent anywhere, except over your
+  end-to-end link to the next holder in a handover, or to a new Mac or PC of yours once you
+  checked its four pictures and pressed Join. A headless computer holds your identity only after
+  you let it be you while your devices sleep.
 - **Never two of you.** Before a copied `~/.beluga` goes online, Beluga compares a hash of this
   computer's hardware id with the one kept in `device-hardware.json`. A copy stays offline (no
   friends network, no phone link) until you choose: Make It One of My Devices gives it its own device
