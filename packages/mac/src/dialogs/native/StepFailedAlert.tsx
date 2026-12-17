@@ -24,7 +24,9 @@ export function StepFailedAlert({ sheet, close }: { sheet: Extract<NativeSheet, 
   };
   const fix = (): void => {
     close();
-    if (MAIN_FOLDER_STEPS.has(sheet.step) && projectId) void api.git.askClaude(projectId, `${sheet.label} failed: ${sheet.error}`.slice(0, 2000));
+    // A merge that conflicts: its agent merges and resolves them (as Solve Merge Conflict does).
+    if (sheet.step === 'merge' && sheet.reason === 'conflict') void api.workspaces.askClaudeToMerge(sheet.wsId);
+    else if (MAIN_FOLDER_STEPS.has(sheet.step) && projectId) void api.git.askClaude(projectId, `${sheet.label} failed: ${sheet.error}`.slice(0, 2000));
     else void api.workspaces.fixFailedStep(sheet.wsId, sheet.label.slice(0, 120), sheet.error.slice(0, 2000));
   };
   return (

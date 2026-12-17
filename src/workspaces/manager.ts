@@ -2,6 +2,7 @@ import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, landOnto } from './land.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
+import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { systemOpen } from '../core/os-open.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -2139,13 +2140,16 @@ export class WorkspaceManager {
   }
 
   /** Merge a worktree's branch into the project's main checkout. */
-  async merge(id: string): Promise<g.MergeResult> {
+  async merge(id: string): Promise<KeptMergeResult> {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree' || !ws.branch) throw new WorkspaceError('Only worktrees can be merged');
+    const branch = ws.branch;
+    if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
     if ((ws.status?.changed ?? 0) > 0) throw new WorkspaceError(`${ws.name} has uncommitted changes. Commit them first.`);
     const target = this.mergeTarget(ws);
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge.
-    const result = await g.mergeInto(ws.projectRoot, ws.branch, target, { squash: await squashMessage(ws.projectRoot, ws.branch, target ?? 'HEAD') });
+    const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
+    // The main folder's own changes stay, when they're in files the merge doesn't change.
+    const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash }));
     await this.refresh();
     return result;
   }

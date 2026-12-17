@@ -486,6 +486,7 @@ export const API = {
   'workbench.run': args(id),
   'workbench.stopRun': args(id),
   'workbench.runSetup': args(id),
+  'workbench.setupLog': args(id),
   'workbench.setScript': args(id, z.enum(['setup', 'run']), z.string().max(2000), opt(bool)),
   'workbench.shareScripts': args(id),
   'workbench.setModel': args(opt(channel), z.string().max(80)),

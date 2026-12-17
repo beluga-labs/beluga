@@ -78,6 +78,15 @@ export function showStart(id: string, from: View): void {
 /** Leave its page: it goes on (or waits, failed) in its row. */
 export const hideStart = (id: string): void => patchStart(id, { shown: false });
 
+/**
+ * You asked for something new (New worktree, New chat): every start's page steps aside, and each
+ * goes on in its own row with its messages. Its page shows again only from its row, never because
+ * the new page looks like the one it was started from (a second New worktree in the same project).
+ */
+export function leaveStarts(): void {
+  if (starts.some((x) => x.shown)) set(starts.map((x) => (x.shown ? { ...x, shown: false } : x)));
+}
+
 /** Add a message while it gets there: it waits here and goes to the new chat as soon as it's made. */
 export function queueOnStart(id: string, text: string): void {
   const s = startOf(id);

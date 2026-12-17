@@ -19,6 +19,7 @@ import { setupWatchOf } from '../machines/setup-registry.js';
 import { runOnHere } from '../machines/run-on.js';
 import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
+import { placeFolder, walkFolder } from '../machines/upload-folders.js';
 import { editorHere } from '../machines/open.js';
 import { PREVIEW_PX, previewHere } from '../machines/previews.js';
 import { execHere } from '../machines/exec.js';
@@ -138,6 +139,9 @@ export const MACHINE_HANDLERS = {
   'machines.upload.put': (s, id, piece) => receivePiece(s, id, piece),
   'machines.upload.send': (s, id, n, file, off, opts) => sendPiece((method, args) => needMachines(s).door.call(id, method, args), n, file, off, opts?.env ? { env: true } : {}),
   'machines.upload.check': (_s, files) => Promise.all(files.map((f) => checkDrop(f))),
+  'machines.upload.walk': (_s, dir) => walkFolder(dir),
+  'machines.upload.folder': async (s, id, name, files) => (await needMachines(s).door.call(id, 'machines.upload.place', [name, files])) as { path: string },
+  'machines.upload.place': (_s, name, files) => placeFolder(name, files),
   'machines.download.piece': (_s, file, off) => readPieceHere(file, off),
   'machines.exec': (s, command, opts) => execHere({ command, ...(opts?.cwd ? { cwd: opts.cwd } : {}), ...(opts?.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }, { store: s.store }),
   'machines.ask': (s, ask) => askHere(ask, askDeps(s)),

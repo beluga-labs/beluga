@@ -7,10 +7,11 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, cx } from '../../components/ui.js';
 import { Checkbox } from '../../components/Alert.js';
-import { useApi, useApp } from '../../lib/beluga.js';
-import { type CheckTone, reviewMerge } from '../../lib/merge-review.js';
+import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { goToCode } from '../../lib/go-to-code.js';
+import { type CheckTone, type MergeCheck, fileName, reviewMerge } from '../../lib/merge-review.js';
 import { askBeforeWork } from '../../lib/work-confirm.js';
-import { whileBusy } from '../../lib/ws-busy.js';
+import { attemptStep } from '../../lib/step-attempt.js';
 import { timeAgo } from '../../views/history/history-model.js';
 import s from './merge-review.module.css';
 
@@ -103,8 +104,35 @@ function Commits({ preview }: { preview: MergePreview }) {
   );
 }
 
+/** A check's sentence; the files it names are links to them when they're in this worktree. */
+function CheckText({ check, open }: { check: MergeCheck; open: (path: string) => void }) {
+  const files = check.files;
+  if (!files) return <span className={s.checkText}>{check.text}</span>;
+  return (
+    <span className={s.checkText}>
+      {files.before}
+      {files.paths.map((path, i) => (
+        <span key={path}>
+          {i ? ', ' : ''}
+          {files.in === 'worktree' ? (
+            <button type="button" className={s.fileLink} title={`Open ${path}`} onClick={() => open(path)} data-merge-file={path}>
+              {fileName(path)}
+            </button>
+          ) : (
+            <span className={s.fileName} title={path}>
+              {fileName(path)}
+            </span>
+          )}
+        </span>
+      ))}
+      {files.after}
+    </span>
+  );
+}
+
 function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; close: () => void; children: (title: ReactNode, body: ReactNode, buttons: ReactNode) => ReactNode }) {
   const api = useApi();
+  const { client } = useBeluga();
   const home = useApp((st) => st.home);
   // Bumped after the main folder switched branch, so the checks run again (the worktree itself didn't change).
   const [again, setAgain] = useState(0);
@@ -123,10 +151,11 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
   const go = (): void => {
     if (!review?.canMerge) return;
     close();
-    // The branch button says Working… until it's done; a toast says how it went, and then the button offers the push.
-    void whileBusy(ws.id, async () => {
+    // The branch button says Working… until it's done. One that doesn't go says why, with Fix with
+    // Your Agent (attemptStep): the Mac draws no toasts, so a failed merge used to look like nothing.
+    void attemptStep(client, ws.id, { id: 'merge', label: push ? 'Merge and Push' : 'Merge' }, async () => {
       if (keepVars && ownVars.length) await api.env.carryWorktree(ws.id).catch(() => 0);
-      await api.workspaces.merge(ws.id, push ? { push: true } : undefined);
+      return api.workspaces.merge(ws.id, push ? { push: true } : undefined);
     });
   };
   const switchBack = (): void => {
@@ -146,8 +175,21 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
         setAgain((n) => n + 1);
       });
   };
-  const fix = (kind: 'commit' | 'claude' | 'switch'): void => {
+  // The main folder's changes go to a worktree of their own (as the main sync bar's Move to Worktree), then the checks run again.
+  const moveChanges = (): void => {
+    setSwitching(true);
+    setSwitchError(undefined);
+    api.git
+      .moveAndUpdate(ws.projectId)
+      .catch((err: unknown) => setSwitchError(errorText(err)))
+      .finally(() => {
+        setSwitching(false);
+        setAgain((n) => n + 1);
+      });
+  };
+  const fix = (kind: 'commit' | 'claude' | 'switch' | 'move'): void => {
     if (kind === 'switch') return switchBack();
+    if (kind === 'move') return moveChanges();
     close();
     if (kind === 'commit') askBeforeWork(ws.id, 'commit');
     else void api.workspaces.askClaudeToMerge(ws.id);
@@ -168,10 +210,16 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
         {review.checks.map((c) => (
           <li key={c.id} className={cx(s.check, s[c.tone])} data-check={c.id} data-tone={c.tone}>
             <Icon name={TONE_ICON[c.tone]} size={13} className={s.checkIcon} />
-            <span className={s.checkText}>{c.text}</span>
+            <CheckText
+              check={c}
+              open={(path) => {
+                close();
+                void goToCode(client, ws.id, path);
+              }}
+            />
             {c.fix && (c.fix !== 'switch' || canSwitch) ? (
               <Button size="small" disabled={switching} onClick={() => fix(c.fix!)} data-merge-fix={c.fix}>
-                {c.fix === 'commit' ? 'Commit…' : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${into}`) : 'Ask Your Agent…'}
+                {c.fix === 'commit' ? 'Commit…' : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${into}`) : c.fix === 'move' ? (switching ? 'Moving…' : 'Move to Worktree') : 'Ask Your Agent…'}
               </Button>
             ) : null}
           </li>

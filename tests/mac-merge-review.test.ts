@@ -25,6 +25,11 @@ describe('the merge checks', () => {
     };
     expect(blocked({ uncommitted: 2 })[0]).toMatchObject({ id: 'uncommitted', fix: 'commit' });
     expect(blocked({ folderChanges: ['a', 'b', 'c', 'd'] })[0]!.text).toContain('a, b, c and 1 more');
+    expect(blocked({ folderChanges: ['a', 'b'], folderOverlap: ['b'] })[0]).toMatchObject({ id: 'dirty', fix: 'move', text: expect.stringContaining('changes too (b)') });
+    // Changes the merge doesn't touch stay as they are: no reason to stop.
+    const kept = reviewMerge({ ...ready, folderChanges: ['a'], folderOverlap: [] });
+    expect(kept.canMerge).toBe(true);
+    expect(kept.checks.find((c) => c.id === 'dirty')?.tone).toBe('info');
     expect(blocked({ folderOn: 'experiment' })[0]!.text).toContain('on experiment, not main');
     expect(blocked({ conflicts: ['x.ts'] })[0]).toMatchObject({ id: 'conflicts', fix: 'claude' });
     expect(blocked({ commitCount: 0 })[0]!.id).toBe('nothing');
@@ -49,5 +54,20 @@ describe('the merge checks', () => {
   it('leaves out the conflict check when git can’t tell', () => {
     const { conflicts: _, ...unknown } = ready;
     expect(reviewMerge(unknown).checks.some((c) => c.id === 'conflicts')).toBe(false);
+  });
+
+  it('names conflicting files by name, keeping their paths to open them', () => {
+    const c = reviewMerge({ ...ready, conflicts: ['packages/companion/components/Voice.tsx', 'a/b.ts', 'c.ts', 'd.ts'] }).checks.find((x) => x.id === 'conflicts')!;
+    expect(c.text).toBe('4 files would conflict: Voice.tsx, b.ts, c.ts and 1 more. Claude can merge it and resolve them.');
+    expect(c.files).toMatchObject({ in: 'worktree', paths: ['packages/companion/components/Voice.tsx', 'a/b.ts', 'c.ts'] });
+    expect(`${c.files!.before}${c.files!.paths.map((p) => p.split('/').pop()).join(', ')}${c.files!.after}`).toBe(c.text);
+  });
+
+  it('stops on untracked files in the main folder that the merge adds, with your agent to fix it', () => {
+    const r = reviewMerge({ ...ready, folderUntracked: ['packages/mailbox/package-lock.json'] });
+    expect(r.canMerge).toBe(false);
+    const c = r.checks.find((x) => x.id === 'untracked')!;
+    expect(c).toMatchObject({ tone: 'block', fix: 'claude' });
+    expect(c.text).toBe('Your main folder has files git doesn’t track that this merge adds (package-lock.json). Delete or move them there first, or your agent can.');
   });
 });
