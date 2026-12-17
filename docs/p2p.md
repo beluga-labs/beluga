@@ -86,7 +86,9 @@ Mac linked to both carries a tunnel between them: inside, the two computers run 
 handshake, so the friend sees only ciphertext (and that the two talk, and how much). A computer that
 was off also catches up a chat from the friend's copy: the friend hands back what it has, and a message
 handed back as yours counts only with your account's signature on it, so a friend can't put words in
-your mouth on your other computer.
+your mouth on your other computer. A friend who agreed to keep sealed updates for your computers holds
+them sealed to the one computer each is for, signed by the one that sent it: it can't read, change or
+replay them, and it learns only that they exist, how big they are, and when.
 
 ## NAT traversal limits
 
