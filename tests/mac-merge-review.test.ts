@@ -50,4 +50,11 @@ describe('the merge checks', () => {
     const { conflicts: _, ...unknown } = ready;
     expect(reviewMerge(unknown).checks.some((c) => c.id === 'conflicts')).toBe(false);
   });
+
+  it('names conflicting files by name, keeping their paths to open them', () => {
+    const c = reviewMerge({ ...ready, conflicts: ['packages/companion/components/Voice.tsx', 'a/b.ts', 'c.ts', 'd.ts'] }).checks.find((x) => x.id === 'conflicts')!;
+    expect(c.text).toBe('4 files would conflict: Voice.tsx, b.ts, c.ts and 1 more. Claude can merge it and resolve them.');
+    expect(c.files).toMatchObject({ in: 'worktree', paths: ['packages/companion/components/Voice.tsx', 'a/b.ts', 'c.ts'] });
+    expect(`${c.files!.before}${c.files!.paths.map((p) => p.split('/').pop()).join(', ')}${c.files!.after}`).toBe(c.text);
+  });
 });

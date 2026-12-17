@@ -7,8 +7,9 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, cx } from '../../components/ui.js';
 import { Checkbox } from '../../components/Alert.js';
-import { useApi, useApp } from '../../lib/beluga.js';
-import { type CheckTone, reviewMerge } from '../../lib/merge-review.js';
+import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { goToCode } from '../../lib/go-to-code.js';
+import { type CheckTone, type MergeCheck, fileName, reviewMerge } from '../../lib/merge-review.js';
 import { askBeforeWork } from '../../lib/work-confirm.js';
 import { whileBusy } from '../../lib/ws-busy.js';
 import { timeAgo } from '../../views/history/history-model.js';
@@ -103,8 +104,35 @@ function Commits({ preview }: { preview: MergePreview }) {
   );
 }
 
+/** A check's sentence; the files it names are links to them when they're in this worktree. */
+function CheckText({ check, open }: { check: MergeCheck; open: (path: string) => void }) {
+  const files = check.files;
+  if (!files) return <span className={s.checkText}>{check.text}</span>;
+  return (
+    <span className={s.checkText}>
+      {files.before}
+      {files.paths.map((path, i) => (
+        <span key={path}>
+          {i ? ', ' : ''}
+          {files.in === 'worktree' ? (
+            <button type="button" className={s.fileLink} title={`Open ${path}`} onClick={() => open(path)} data-merge-file={path}>
+              {fileName(path)}
+            </button>
+          ) : (
+            <span className={s.fileName} title={path}>
+              {fileName(path)}
+            </span>
+          )}
+        </span>
+      ))}
+      {files.after}
+    </span>
+  );
+}
+
 function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; close: () => void; children: (title: ReactNode, body: ReactNode, buttons: ReactNode) => ReactNode }) {
   const api = useApi();
+  const { client } = useBeluga();
   const home = useApp((st) => st.home);
   // Bumped after the main folder switched branch, so the checks run again (the worktree itself didn't change).
   const [again, setAgain] = useState(0);
@@ -168,7 +196,13 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
         {review.checks.map((c) => (
           <li key={c.id} className={cx(s.check, s[c.tone])} data-check={c.id} data-tone={c.tone}>
             <Icon name={TONE_ICON[c.tone]} size={13} className={s.checkIcon} />
-            <span className={s.checkText}>{c.text}</span>
+            <CheckText
+              check={c}
+              open={(path) => {
+                close();
+                void goToCode(client, ws.id, path);
+              }}
+            />
             {c.fix && (c.fix !== 'switch' || canSwitch) ? (
               <Button size="small" disabled={switching} onClick={() => fix(c.fix!)} data-merge-fix={c.fix}>
                 {c.fix === 'commit' ? 'Commit…' : c.fix === 'switch' ? (switching ? 'Switching…' : `Switch to ${into}`) : 'Ask Your Agent…'}
