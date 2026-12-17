@@ -2,6 +2,7 @@ import { assistantOf } from '../../core/assistant/registry.js';
 import { ASSISTANT_TITLE } from '../../shared/assistant.js';
 import { boardOf } from '../../core/board/registry.js';
 import { startPrompt } from '../../core/board/work.js';
+import { issueForWorkspace, openBlockers, worktreeDoing } from '../../core/board/model.js';
 import { plansOf } from '../../core/plans/registry.js';
 import type { Session } from '../../core/session.js';
 import { companionOf } from '../../companion/registry.js';
@@ -22,23 +23,44 @@ export function sessionWorkspace(session: Session): WorkspacePort {
     },
     task: (key) => {
       const issue = board().board.get(key);
-      return issue && !issue.private ? { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}) } : undefined;
+      if (!issue || issue.private) return undefined;
+      const workingIn = worktreeDoing(issue, (id) => { const w = session.workspaces?.manager.find(id); return !!w && !w.archived; });
+      return { key: issue.key, projectId: issue.projectId, ...(issue.agent ? { runtime: issue.agent.runtime } : {}), ...(workingIn ? { workingIn } : {}), ...(issue.starting ? { starting: { state: issue.starting.state, ...(issue.starting.why ? { why: issue.starting.why } : {}) } } : {}) };
     },
     startTask: async (key, by, localChanges, then) => {
       const work = board();
       const issue = work.board.need(key);
-      // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made.
-      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from) : undefined;
-      const chatId = await work.start(key, { quiet: true, by: work.agentActor(by), ...(then === 'land' ? { land: true } : {}) }).catch(async (err: unknown) => {
-        await carry?.drop();
+      // Held first, so a second start meanwhile is refused (B2-155); a refusal below lets it go again.
+      work.board.startPreparing(key);
+      const release = (err: unknown): never => {
+        work.board.startSettled(key);
         throw err;
-      });
-      const ctl = controller();
-      ctl.manager.setStartedBy(chatId, by);
-      if (carry) await carry.lay(chatId);
-      await ctl.refresh();
+      };
+      // Read first: a source it can't read, too much, or changes that don't apply refuse before anything is made.
+      const carry = localChanges ? await controller().manager.prepareCarry(issue.projectId, localChanges.from).catch(release) : undefined;
+      const ready = (async () => {
+        const chatId = await work.start(key, { quiet: true, preparing: true, by: work.agentActor(by), ...(then === 'land' ? { land: true } : {}) }).catch(async (err: unknown) => {
+          await carry?.drop();
+          throw err;
+        });
+        const ctl = controller();
+        ctl.manager.setStartedBy(chatId, by);
+        try {
+          if (carry) await carry.lay(chatId);
+          await ctl.refresh();
+        } catch (err) {
+          throw Object.assign(err instanceof Error ? err : new Error(String(err)), { chatId });
+        }
+        return { chatId, message: startPrompt(work.board.need(key)) };
+      })();
       const carried = carry ? { carried: { from: carry.from, count: carry.paths.length, paths: carry.paths.slice(0, 200), ...(carry.skipped.length ? { skipped: carry.skipped.slice(0, 50) } : {}) } } : {};
-      return { chatId, message: startPrompt(work.board.need(key)), ...carried };
+      return { ready, ...carried };
+    },
+    starts: () => (boardOf(session)?.board.state().issues ?? []).flatMap((i) => (i.starting && !i.private ? [{ key: i.key, projectId: i.projectId, state: i.starting.state, ...(i.starting.why ? { why: i.starting.why } : {}) }] : [])),
+    startSettled: async (key, failed) => {
+      // Nothing half-made stays: archiving keeps a branch only when work is on it, and removes it otherwise.
+      if (failed?.chatId) await controller().archive(failed.chatId, false, { quiet: true }).catch(() => false);
+      board().board.startSettled(key, failed?.why);
     },
     startPlan: async (projectId, goal, by, options) => {
       const plan = await (plansOf(session) ?? missing('Plans')).createForAgent(projectId, goal, by, options);
@@ -66,6 +88,11 @@ export function sessionWorkspace(session: Session): WorkspacePort {
       if (!(result.reason === 'conflict' && (handleConflicts || force)) && !dirty) return out;
       const why = await controller().askClaudeToMerge(id, dirty ? [] : result.files, dirty ? result.files : undefined);
       return why ? { ...out, resolving: false, note: why } : { ...out, resolving: true, note: dirty ? 'Its agent merges it into the main folder in its chat, keeping your uncommitted changes there. Use beluga_chat_wait on it for how it ends.' : 'Its agent resolves the conflicts in its chat, and the merge follows when it finishes. Use beluga_chat_wait on it for how it ends.' };
+    },
+    openBlockers: (id) => {
+      const state = boardOf(session)?.board.state();
+      const task = state && issueForWorkspace(state, id);
+      return task ? openBlockers(state, task).filter((b) => !b.private).map((b) => b.key) : [];
     },
     mac: () => (assistantOf(session) ?? missing(ASSISTANT_TITLE)).tools(),
     phone: () => companionOf(session)?.control.toolsFor()?.tools,

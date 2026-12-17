@@ -64,6 +64,11 @@ export interface AgentRunInput {
    */
   readonly onHarness?: (facts: HarnessFacts) => void;
   /**
+   * The run closed at its time limit with background commands of the main conversation still
+   * running (B2-161): what each was for. Closing the run stops them, so their result never comes.
+   */
+  readonly onShellsStopped?: (jobs: readonly string[]) => void;
+  /**
    * A tool call starts running (its id, epoch ms): after it waited behind the calls before it, and
    * before any approval. Its step starts when the model asked for it. Usage statistics only.
    */
@@ -331,7 +336,8 @@ export interface PlanTools {
   get(): string;
   write(body: import('../core/plans/edit.js').BodyInput): string;
   update(ops: readonly import('../core/plans/edit.js').PlanOp[], reason?: string): string;
-  gate(milestone: string, verdict: 'pass' | 'fail', notes: string): string;
+  /** `checked`: the commit it checked and the worktree it checked in (kept for a re-check after a fail). */
+  gate(milestone: string, verdict: 'pass' | 'fail', notes: string, checked?: { readonly commit?: string; readonly worktree?: string }): string;
   /** The draft's reviewer records what it found (see core/plans/draft-review.ts). */
   review?(findings: readonly import('../core/plans/model.js').ReviewFinding[]): string;
   start(task: string): Promise<string>;

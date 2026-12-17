@@ -102,6 +102,7 @@ import { mayHaveApps } from '../shared/mcp-apps.js';
 import { TASK_RUN_WORDS, type TaskRunMark, oldTaskRunNotice, taskRunText, taskRunTone } from '../shared/task-run-notice.js';
 import type { SetupRun } from '../machines/setup-model.js';
 import { setupNeeds } from './setup-needs.js';
+import { failureText } from '../shared/run-failure.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
 const proseOf = (markdown: string) => withMath(stripCode(markdown));
@@ -582,7 +583,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     who: 'claude',
     name: clip(item.owner === me || !item.owner ? agentName(item.agent) : agentLabel(item.agent, item.ownerName, false), 100),
     agent: item.agent ?? CLAUDE_AGENT,
-    prose: pictures(proseOf(item.text)),
+    // A failed turn's words without the facts the Mac keeps for Show details (shared/run-failure.ts).
+    prose: pictures(proseOf(item.status === 'error' ? failureText(item.text) : item.text)),
     ts: item.ts,
     ...(item.origin ? { origin: { ref: clip(item.origin.ref, 400), title: clip(item.origin.title, 200), agent: clip(item.origin.agent.label, 64), ...(item.origin.sentinel ? { sentinel: clip(item.origin.sentinel.name, 200) } : {}), prose: proseOf(item.prompt ?? '') } } : {}),
     ...(status ? { status } : {}),

@@ -167,6 +167,17 @@ Each reply is one text item that holds JSON. A refusal or a failure sets `isErro
 - `truncated` is `true` when the text was cut (at 60,000 characters).
 - A tool that has nothing to reply gives `{"done": true}` and no wrapper.
 - A tool that returns a picture puts the wrapper in the first item and the picture after it.
+- `task_get` also gives these fields beside `result` (`beluga_capabilities` lists `taskData` in `features`):
+  - `blockedBy`: `[{ "key", "status", "open" }]`, the tasks it waits on. A blocker gives only its key and status, also in a project the agent does not reach.
+  - `criteria`: `[{ "text", "state", "reason" }]`, from the brief's acceptance checklist. `state` is `done` (`- [x]`), `open` (`- [ ]`), or `deferred` / `not_done` (`- [ ] … — deferred: why`, `— not done: why`). `text` and `reason` are marked untrusted.
+  - `land`: how the task's own land (`then: "land"`, see `land` under `start_task`) went last, once it tried. `{ "state", "reason", "why", "files" }`:
+    - `state` is `held` (open blockers or criteria), `solving` (its agent works on it now), `stopped` (it gave up: the owner must act, then the next turn's end or Land tries again) or `landed`.
+    - `reason` is `blockers` or `criteria` (held); `conflict`, `dirty`, `unsolved` or `moved` (solving or stopped); `wrong_branch`, `turn` or `error` (stopped).
+    - `why` is the words the chat shows, for example `it waits on B2-4 (In Progress)`. `why` and each of `files` (at most 50) are marked untrusted. Match on `state` and `reason`, never on `why`.
+    - `tries` (solving or stopped): how many times in a row its agent was asked to solve it. The limit is one ask per kind in a row: one for a conflict, one for your own changes in the main folder (`dirty`). A second refusal of the same kind in a row stops, with `tries` as it was. A land that goes in starts the count again.
+    - Each change of `land` moves the task's `updatedAt`, so a watch on the task hears of it.
+  - `start`: `{ "state": "preparing" }` while a `start_task` makes the worktree, or `{ "state": "failed", "reason", "why" }` when that start failed. `reason` is a code: `interrupted` (a Beluga restart cut the start short) or `error` (anything else). `why` is the text, marked untrusted. Not there otherwise.
+  - `chat`: the task's worktree chat id, whenever that worktree is there and not archived (also after a restart). It is the id `beluga_chat_wait` takes as `chat`.
 
 **The `beluga_*` tools do not use this wrapper.** Their reply is the object itself, with its own fields at the top. A field that holds what people or agents wrote is marked in place as `{"untrusted": true, "text", "truncated"}`, and a `notice` goes with it.
 
@@ -188,6 +199,16 @@ With `localChanges` it also has `carried` (below).
 - `chatId` is the task's new worktree chat. Give it as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
 - `runId` is the first run. `beluga_chat_wait` with it tells you how that run ends.
 - `delivery` is how the message went in: `started`, `queued`, `steered` or `restarted`. It says nothing about how the run ends.
+
+**Answer at once (`wait: false`).** When `beluga_capabilities` lists `startAsync` in `features`, `start_task` accepts `wait: false`. It then replies as soon as the start is accepted, before the worktree is made, with no `chatId` or `runId`. The card and the model check still come before the reply.
+
+```json
+{ "key": "BOB-12", "state": "preparing", "note": "..." }
+```
+
+- While Beluga makes the worktree (with either `wait`), `task_get` gives `start: { "state": "preparing" }`, and `list_work` lists the task under its project's `starting`. A second `start_task` for it is refused.
+- Once its agent starts, `task_get` gives `chat`: the chat id. Give it as `chat` to `beluga_chat_wait`, `beluga_chat_read` and `beluga_chat_send`.
+- When the start fails, `task_get` gives `start: { "state": "failed", "reason", "why" }`, and `list_work` lists it with `state: "failed"` and `why`. Beluga archives a worktree it made for it, so nothing half-made stays. A start that a Beluga restart cut short shows failed too. Call `start_task` again to try once more.
 
 ## When the work is done
 
@@ -213,7 +234,16 @@ A task is done when its agent has stopped working, not when a chat looks quiet. 
 
 With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` while a thread under the chat works.
 
+**Wait for any change.** `beluga_watch` replaces polling `beluga_chat_list`, `beluga_needs_list` and `task_list` on a timer. It returns on the first task or chat change in the projects your grant reaches, or after `timeoutMs` (default 30000, at most 120000). Pass back the `cursor` from each answer, so a change between two calls is in the next answer. An event has only keys, ids and states:
+
+- A task: `key`, `project`, `status`, `updatedAt`. `status: gone` says it left (deleted, made private, or moved out of your reach).
+- A chat: `chat`, `project`, `state` and `lastAt`. `state` is `working`, `waiting` (a card or a question waits on a person), `idle`, `archived` or `gone`. It comes from the whole chat, so `idle` means nothing works there, also when a message that joined a running turn says its own run finished.
+
+`reset: true` says Beluga did not know your cursor (it keeps the last 500). Read the lists again, then go on with the new cursor. `beluga_capabilities` lists the feature `watch`.
+
 **A merge is refused while the agent works.** `merge_worktree` returns `{ "merged": false, "reason": "busy" }`. Beluga checks this when the merge runs, also after a card waited, so there is no gap between your check and the merge. `busy` is not an error: nothing is merged, no card is shown, and it does not count toward a suspension. Treat it as "still running", wait, and call again.
+
+**Open blockers never stop a merge you ask for.** When the worktree's task still waits on open tasks, the result of `merge_worktree` also has `openBlockers` (their keys) and `blockersNote`. The merge itself is as it would be without them.
 
 **A forced merge.** `merge_worktree` with `force: true` merges without a second call. It merges while the agent works, and it commits the worktree's uncommitted changes first. Uncommitted changes in your main folder do not stop it: git keeps them. When the merge would overwrite one of them, the worktree's agent does the merge instead: it sets your changes aside, merges, and puts them back, still uncommitted (`reason: dirty` with `resolving: true`). A conflict goes to the worktree's agent, as with `handleConflicts`. A main folder on another branch still stops it. The card says the merge is forced. Without `force`, nothing of this changes.
 
@@ -293,7 +323,7 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 | `then` | Where the task's work goes |
 | --- | --- |
 | `branch` | A branch of its own. You merge it, or open a pull request, when you like. |
-| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (committed in your main folder, nothing pushed). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. |
+| `land` | Straight to main: each time its agent finishes, its work lands on the branch it began from (committed in your main folder, nothing pushed, and the worktree has no branch of its own: its folder is a detached HEAD on that branch's commit, so `branch` is absent). This merges with no `merge_worktree` call, so it asks you with a card at every level, Full too, with an Always for the project. The card comes once, in `start_task`, before it answers (also with `wait: false`), never when a turn lands. While the task has an open blocker, or an acceptance criterion that is `open` or `not_done`, the turn's work is committed in the worktree and does not land (`landHold` in `features`). The task and its chat say why. When the last open blocker is Done, Canceled, deleted or unlinked, Beluga wakes the agent, and the end of that turn lands it. A conflict goes to the task's agent once in a row (it rebases); a second conflict in a row stops. Your uncommitted changes in the same files (`dirty`) go to the task's agent once in a row, as `merge_worktree` with `force` does: it sets them aside, merges, and puts them back, still uncommitted. A second `dirty` in a row stops. `task_get` gives how each land went as `land`. Do not call `merge_worktree` for these tasks. |
 
 The agent stays a separate name. Its grant goes with each run, so you see the label "Sent by", the strip with Stop, the activity list and the first-use notice. A friend sees the label on each request, also on `ask_agent` and `run_on_peer`, as "kay (via GrokBot)", and the friend's own rules apply. **Stop** and **Revoke** end its runs and its queued messages, and your own runs and other agents' runs go on. Each step reads the level again, so a lower level counts at the next step. No friend limit applies: no turn limit, no time limit and no limit on cards.
 
