@@ -386,3 +386,17 @@ account as a file (see [Your computers](machines.md) and the [accounts guide](gu
   `~/.beluga/accounts/<peer id>/` on this device. Nothing of it is deleted or sent, and signing in
   brings it back as it was. While signed out, Beluga runs on a one-off key that is never saved, and
   starts nothing of the account. **Forget This Account…** deletes a parked account from this device.
+
+## Identity moves (BLG-1477)
+
+A friend's record, chat, trust level and team links move from one peer id to another only on a move
+notice signed by both keys (`net/mesh/moves.ts`, how it travels in `docs/network.md`):
+
+- **The old key signs**, so nobody but the person who held the old identity can move a friend away.
+- **The new key agrees**, so nobody can move a friend onto an id whose holder didn't ask for it.
+- **Both cards must check** (`verifyCard`), and the notice must come on a link made with the old key,
+  from a friend whose stored key is `from`'s. A forged or replayed notice for someone else is refused
+  and noted in the black box. The trust level moves as it was: a move never raises it.
+- The old identity is never deleted: it stays parked in `~/.beluga/moved/<peer id>/` (0700), with its
+  key (0600). A parked id counts as one of your own ids (`core/team/own-ids.ts`), never as a teammate.
+

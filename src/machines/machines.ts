@@ -17,11 +17,13 @@ import { type ComputerOffer, joinComputer, nodeOpenRelay } from './enroll.js';
 import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
+import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
 import { isAlwaysOnHello } from './always-on-bundle.js';
+import { isTeamRelayHello } from '../core/team/account.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
@@ -188,6 +190,8 @@ export interface MachinesOptions {
   readonly icon?: () => MachineIcon | undefined;
   /** On a computer: an app of yours opened a tunnels link (its dev servers, BLG-802; its shared ports, BLG-804). */
   readonly tunnels?: (socket: MessageSocket) => void;
+  /** On the computer that is you: another computer of yours opened its team-ups relay (core/team/account.ts, BLG-1476). */
+  readonly teamRelay?: (socket: MessageSocket, cert: DeviceCert) => void;
   /** In the app: a screen of yours made a worktree on a computer (the .env ask, BLG-800). */
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
   /** Your settings, the same on every device of yours (sync.ts, BLG-805): they ride every sync. */
@@ -491,6 +495,12 @@ export class Machines {
         this.track(cert.device, socket);
         return this.opts.alwaysOn.serve(socket, cert, text);
       }
+      if (!frame && isTeamRelayHello(text)) {
+        clearTimeout(timer);
+        if (!this.opts.teamRelay) return socket.close(4001, 'No team-ups here');
+        this.track(cert.device, socket);
+        return this.opts.teamRelay(socket, cert);
+      }
       if (!frame && isTunnelsHello(text)) {
         clearTimeout(timer);
         if (roleOf(cert) !== 'app' || !this.opts.tunnels) return socket.close(4001, 'No tunnels here');
@@ -663,13 +673,16 @@ export class Machines {
     }
   }
 
-  pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean; adds: boolean; why?: string } } {
+  pairStatus(): { open?: ComputerPairingInfo; last?: ComputerPairingEnd; owner: { peerId: string; self: boolean; adds: boolean; why?: string }; ownFriends?: number } {
     const open = this.pairing.info();
     const last = this.pairing.last();
     const owner = this.set.owner();
     // The demo has no screen check: there it adds whenever it signs.
     const adds = this.opts.demo ? this.set.signs : this.addsHere();
-    return { ...(open ? { open } : {}), ...(last ? { last } : {}), owner: { peerId: owner.peerId, self: this.set.holdsIdentity, adds, ...(adds ? {} : { why: this.cantAddWords() }) } };
+    // Friends of this computer's own identity (BLG-1477): joining warns that they follow you to the account.
+    const friends = (readJson(path.join(this.opts.dir, 'friends.json')) as { friends?: unknown } | undefined)?.friends;
+    const ownFriends = open && Array.isArray(friends) ? friends.length : 0;
+    return { ...(open ? { open } : {}), ...(last ? { last } : {}), owner: { peerId: owner.peerId, self: this.set.holdsIdentity, adds, ...(adds ? {} : { why: this.cantAddWords() }) }, ...(ownFriends ? { ownFriends } : {}) };
   }
 
   pairCancel(): Promise<void> {
