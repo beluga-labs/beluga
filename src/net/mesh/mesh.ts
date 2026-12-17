@@ -1101,6 +1101,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       updateOf: (peerId) => this.mismatched.get(peerId),
       nameOf: (peerId) => this.nameOf(peerId),
       avatarOf: (peerId) => this.avatarOf(peerId),
+      holdsFor: (peerId) => this.holdsUpdatesFor(peerId),
       unread: (conversation, messages) => this.reads.unread(conversation, this.readables(conversation, messages)),
     };
   }

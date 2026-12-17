@@ -354,6 +354,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'network.friends.remove': 'drive',
   'network.friends.olderChats': 'drive',
   'network.friends.mergeChat': 'drive',
+  'network.friends.holdUpdates': 'drive',
   'network.friends.addFromRoom': 'drive',
   'network.friends.answerOffer': 'drive',
   'network.friends.ask': 'drive',

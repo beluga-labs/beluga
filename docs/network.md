@@ -447,6 +447,17 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
   account's key, at an address of its own (below). Friends see one person. A second Beluga process
   with the same `~/.beluga` doesn't start the network (`network.lock`). How your computers fit
   together: [docs/machines.md](machines.md).
+- Several computers of one account (BLG-1482):
+  - Two of your computers that can't reach each other, directly or through a friend, may both run a
+    one-runner duty (a scheduled sentinel) while apart. When they meet, the earlier claim keeps it.
+  - A forgotten computer still holds your account key. If it was stolen, it could sign itself back in
+    under a new address: move to a new identity as well.
+  - A friend's shared plans, project context and `.env` state land on the computer of yours that took
+    them. Only the team board is kept in step between your computers.
+  - Sealed updates a friend keeps for your computers are capped at 4 MB per account and 7 days. Past
+    that, the computer that was away catches up when it meets another computer of yours.
+  - While a computer of yours is still on a Beluga from before BLG-1482, it and the newer ones don't
+    sync with each other. Friends on an older Beluga reach whichever one keeps the old address.
 
 ## Your computers on the network (BLG-1482)
 

@@ -85,7 +85,8 @@ describe('one person on two computers (BLG-1482)', () => {
     await settle(() => kayra.mesh.linkedDevices(branId).length === 2);
     await settle(() => bran.mesh.duties.holds('door') !== mini.mesh.duties.holds('door'));
 
-    // Bran forgets the Mac mini on his MacBook: it hears, leaves, and Kayra's Mac stops talking to it.
+    // Bran forgets the Mac mini on his MacBook (linked to it again): it hears, leaves, and Kayra's Mac stops talking to it.
+    await settle(() => bran.mesh.siblingLinks().length && mini.mesh.siblingLinks().length);
     let revoked = false;
     mini.mesh.on('revoked', () => (revoked = true));
     expect(bran.mesh.forgetAddress(mini.mesh.deviceAddress)).toBe(true);

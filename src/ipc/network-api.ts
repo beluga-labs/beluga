@@ -36,6 +36,8 @@ export const NETWORK_API = {
   'network.friends.olderChats': { args: z.tuple([]) },
   // Fold an older chat (first id) into a friend (second): its messages, unread count, trust and team links, on this Mac only.
   'network.friends.mergeChat': { args: z.tuple([peerId, peerId]) },
+  // Keep sealed updates for this friend's computers while one of them is off (BLG-1482, opt-in), or stop.
+  'network.friends.holdUpdates': { args: z.tuple([peerId, z.boolean()]) },
   // Ask someone in your room to be friends: a one-time invitation only they may use, sent to them over the room: → { name }.
   'network.friends.addFromRoom': { args: z.tuple([peerId]) },
   // Answer a friend request someone in your room sent you (true: accept it, pairing your Macs): → who you're now friends with.

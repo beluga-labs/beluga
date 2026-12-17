@@ -594,6 +594,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.friends.remove` | ✓ right-click a friend › Remove… (alert); the conversation’s ⋯ |
 | `network.friends.olderChats` | ✓ the conversation’s ⋯ › Merge an Older Chat… (the list in its sheet) |
 | `network.friends.mergeChat` | ✓ the conversation’s ⋯ › Merge an Older Chat… › Merge (one confirm sheet) |
+| `network.friends.holdUpdates` | ✓ the conversation’s ⋯ › Keep Updates for Their Computers (a switch) |
 | `network.dm.send` | ✓ the conversation’s message box; Send Again on an undelivered one |
 | `network.dm.history` | ✓ Show Earlier Messages |
 | `network.groups.list` | ✓ sidebar Groups (unread, join requests) |

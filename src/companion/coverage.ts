@@ -337,6 +337,7 @@ export const PHONE: Record<Method, Side> = {
   // Merging an older chat into a friend (BLG-1480) is the Mac's, behind the conversation's ⋯.
   'network.friends.olderChats': 'mac',
   'network.friends.mergeChat': 'mac',
+  'network.friends.holdUpdates': 'mac',
   // Asking someone in your room is the Mac's (the sidebar's Not friends yet); answering a request is a NeedsYou item, on the phone too.
   'network.friends.addFromRoom': 'mac',
   'network.friends.answerOffer': 'phone',

@@ -17,6 +17,7 @@ import { dropLeaseLeftovers, netStart } from '../machines/net-start.js';
 import { hasScreen } from '../machines/join.js';
 import type { Lease } from '../machines/lease.js';
 import { blackbox } from './blackbox/recorder.js';
+import { handleOf } from '../shared/own-name.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
 
 /**
@@ -161,6 +162,16 @@ export async function startNetwork(opts: NetworkOptions): Promise<NetworkService
   mesh.on('unsent', (conversation, id) => store.dispatch({ type: 'net_unsent', conversation, id }));
   mesh.on('cleared', (conversation) => store.dispatch({ type: 'net_cleared', conversation }));
   mesh.on('reacted', (conversation, id, reactions) => store.dispatch({ type: 'net_reacted', conversation, id, reactions }));
+  // Renamed on another computer of yours (BLG-1483): this one keeps the name too, for rooms and its next start.
+  mesh.on('renamed', (shown) => {
+    const name = handleOf(shown);
+    if (!name) return;
+    try {
+      saveSettings({ name, displayName: shown }, path.join(opts.dir, 'settings.json'));
+    } catch (err) {
+      blackbox.record('error', `network: couldn't keep the name from your other computer: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
   // Read on another computer of yours (BLG-1483): its notices here are read too.
   mesh.on('read', (conversation) => {
     if (store.getState().inbox.some((n) => !n.read && n.channel === conversation)) store.dispatch({ type: 'notice_read', channel: conversation });

@@ -82,6 +82,41 @@ describe('your computers keep the same network (BLG-1483)', () => {
     await settle(() => has(mini, K, late.id) && mini.mesh.dmHistory(K).find((m) => m.id === ok.id)?.mine);
   }, 120_000);
 
+  it('with no friend online, two computers that changed apart meet and end with everything either had (BLG-1482)', async () => {
+    const kayra = await net.add('kayra2');
+    const dan = await net.add('dan');
+    await befriend(kayra, dan);
+    const studio = await net.addDevice(dan, 'dan-studio');
+    const K = kayra.identity.peerId;
+    await settle(() => studio.mesh.isFriend(K) && linkedToOwn(studio));
+    const shared = dan.mesh.createGroup('plans', [K]);
+    await settle(() => studio.group(shared.id) && kayra.group(shared.id));
+
+    // Kayra goes offline for good; Dan's two computers each change things while the other sleeps.
+    await kayra.stop();
+    await studio.stop();
+    const queued = dan.mesh.sendDm(K, 'for when you are back');
+    dan.mesh.sendGroup(shared.id, 'written on the laptop');
+    const solo = dan.mesh.createGroup('notes');
+    dan.mesh.setPresence({ state: 'dnd', note: 'focus' });
+    await dan.stop();
+    await studio.start();
+    studio.mesh.sendGroup(shared.id, 'written on the studio');
+    await dan.start();
+
+    // They meet with nobody else online, and each has what the other did.
+    await settle(() => linkedToOwn(dan) && linkedToOwn(studio));
+    await settle(() => studio.mesh.dmHistory(K).find((m) => m.id === queued.id)?.mine);
+    await settle(() => studio.group(solo.id) && studio.mesh.getPresence().state === 'dnd');
+    await settle(() => [dan, studio].every((p) => ['written on the laptop', 'written on the studio'].every((t) => texts(p, shared.id).includes(t))));
+
+    // Kayra comes back: the message that waited reaches her once, and is delivered on both of Dan's computers.
+    await kayra.start();
+    await settle(() => has(kayra, dan.identity.peerId, queued.id) && texts(kayra, shared.id).includes('written on the studio'));
+    await settle(() => [dan, studio].every((p) => p.mesh.dmHistory(K).find((m) => m.id === queued.id)?.status === 'delivered'));
+    expect(kayra.mesh.dmHistory(dan.identity.peerId).filter((m) => m.id === queued.id)).toHaveLength(1);
+  }, 120_000);
+
   it('two computers with no direct route link through a friend’s Mac, and keep in step', async () => {
     let own = '';
     const blocked = (peerId: string): boolean => peerId === own;

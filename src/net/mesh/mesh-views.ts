@@ -25,6 +25,8 @@ export interface ViewContext {
   readonly updateOf?: (peerId: string) => 'them' | 'you' | undefined;
   /** Their profile picture's checksum, once its bytes are here. */
   readonly avatarOf?: (peerId: string) => string | undefined;
+  /** This Mac keeps sealed updates for their computers (BLG-1482). */
+  readonly holdsFor?: (peerId: string) => boolean;
 }
 
 export function person(ctx: ViewContext, peerId: string, name: string): PersonView {
@@ -63,7 +65,7 @@ export function groupMessageView(ctx: ViewContext, groupId: string, m: ReadMessa
 
 export function friendView(ctx: ViewContext, f: FriendRecord, messages: readonly MessageView[]): FriendView {
   const last = messages.at(-1);
-  return { ...person(ctx, f.peerId, f.name), addedAt: f.addedAt, unread: ctx.unread(dmConversation(f.peerId), messages), ...(last ? { last } : {}) };
+  return { ...person(ctx, f.peerId, f.name), addedAt: f.addedAt, unread: ctx.unread(dmConversation(f.peerId), messages), ...(last ? { last } : {}), ...(ctx.holdsFor?.(f.peerId) ? { holdsUpdates: true as const } : {}) };
 }
 
 export function groupView(ctx: ViewContext, engine: GroupEngine, messages: readonly MessageView[], requests: readonly JoinRequest[]): GroupView | undefined {
