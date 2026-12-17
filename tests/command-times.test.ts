@@ -172,6 +172,34 @@ describe('similar commands', () => {
   });
 });
 
+describe('kinds of work', () => {
+  it('sorts commands by the work they do, and leaves anything else out', () => {
+    const g = (c: string) => commandShape(c, '/w')?.group;
+    expect(g('npm run e2e -- e2e/machines.spec.ts --reporter=line ; grep -v WebServer /w/log')).toBe('group:e2e:1');
+    expect(g('npm run e2e -- e2e/a.spec.ts e2e/b.spec.ts -g "Set Up" --project=app')).toBe('group:e2e:2-3');
+    expect(g('npx playwright test --workers=2')).toBe('group:e2e:all');
+    expect(g('npm run typecheck ; (cd packages/mac && npx tsc --noEmit -p . ; npx vitest run tests/machine')).toBe('group:typecheck+vitest:some');
+    expect(g('npx vitest run')).toBe('group:vitest:all');
+    expect(g('./verify.sh')).toBeUndefined();
+    expect(g('npm run e2e -- a.spec.ts ; ./render.sh')).toBeUndefined();
+  });
+
+  it('gives a never-seen command the range of its kind, once the kind has a few runs', () => {
+    const times = new CommandTimes({ now: () => 50 * MIN });
+    times.record('/w', 'npm run e2e -- e2e/a.spec.ts', 1 * MIN);
+    times.record('/w', 'npm run e2e -- e2e/b.spec.ts', 3 * MIN);
+    expect(times.estimate('/w', 'npm run e2e -- e2e/new.spec.ts')).toBeUndefined();
+    times.record('/w', 'npm run e2e -- e2e/c.spec.ts --reporter=line', 2 * MIN);
+    const range = times.estimate('/w', 'npm run e2e -- e2e/new.spec.ts');
+    expect(range).toMatchObject({ lowMs: 1 * MIN, highMs: 3 * MIN, runs: 3, group: 'e2e, 1 spec' });
+    // The command's own runs still win, with a bar.
+    expect(times.estimate('/w', 'npm run e2e -- e2e/b.spec.ts')?.group).toBeUndefined();
+    const eta = commandEta(range!, 30_000);
+    expect(eta).toMatchObject({ bar: false, over: false, words: 'usually 1m00s to 3m00s' });
+    expect(commandEta(range!, 4 * MIN)).toMatchObject({ over: true, words: '1m00s over usual' });
+  });
+});
+
 describe('commandEta', () => {
   it('fills up to the usual time and then says it is over', () => {
     const est = { ms: 2 * MIN, runs: 3, lowMs: 2 * MIN, highMs: 2 * MIN };
