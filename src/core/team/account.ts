@@ -1,432 +1,451 @@
-import { EventEmitter } from 'node:events';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { BelugaInfo, Feature } from '../../net/mesh/features.js';
-import type { ProjectTeam, TeamOffer, TeamState } from './model.js';
-import type { Member } from './roster.js';
+import type { SyncStore } from '../../net/mesh/account-sync.js';
+import { canon } from './crdt.js';
+import type { TeamOffer } from './model.js';
+import { type Member, TeamRosters } from './roster.js';
+import { type LoadedTeams, loadTeams, saveTeams, wasOf } from './team-files.js';
 
 /**
- * Team-ups follow your account across your computers (BLG-1476). One computer of yours runs your
- * friends network at a time (machines/always-on.ts), and it keeps every team-up of yours: the team
- * files (teams.json, team-roster.json, team-outbox.json) travel with the network like friends and
- * chats do. A team link says which computer has its project and that project's id there.
+ * Team-ups belong to your account, and every computer of yours is a full peer in them (BLG-1484).
+ * Each computer that has a repository runs its own team service and talks to teammates directly;
+ * there is no hub. What a team-up is, though, is the account's, and stays the same on every computer
+ * of yours, kept in step by the `team` store (net/mesh/account-sync.ts):
  *
- * The computer that is you (the hub) speaks for the whole account to friends: it finds teammates
- * for the projects of every computer of yours it can reach, forms the links, keeps the roster and
- * holds the courier's outbox. What a team does inside a project (the board, plans, knocks, .env
- * files) runs on the computer that has it (a satellite): the hub passes a friend's frames for that
- * project to it over your own device link, unread, and sends its frames out as they are. Acks find
- * their way back by frame id, so a frame waits in the friend's outbox until the project's own
- * computer took it, even while that computer is asleep.
+ * - links (`l:<id>`): which friend you teamed up with on which repository. Per repository, not per
+ *   project: the same repository on two of your computers is one team-up. A link you left stays
+ *   gone (a tombstone), so a late copy never brings it back.
+ * - offers (`o:<friend>|<repository>`): found, asked, invited, Not Now.
+ * - the roster (`m:<repository>|<person>`): who's on each team, last writer wins on `at`.
+ * - what each friend's Mac said it has (`t:<friend>`): fingerprints of their repositories.
+ * - each computer's repositories (`d:<address>`): so every computer tells friends about all of
+ *   them, and knows which other computer to pass a friend's message for a project to.
  *
- * A project on another computer is keyed `<computer id>:<project id>` on the hub (project ids are a
- * hash of the folder, so two computers often share one); its own computer keys it by its id alone.
- * On disk the hub writes which computer it is, so the next hub reads every key as it meant it.
+ * Every merge here is a total order (a newer `rev`, then the larger value), so two computers that saw
+ * the same things agree whatever order they saw them in, and taking the same item twice does nothing.
+ *
+ * Team-ups from before (BLG-1476) said which computer had the project (`was`: its computer id there
+ * and the project's id) instead of the repository: that computer fills in the repository when it
+ * starts (service.ts `claim`), and everything keyed by the old project key moves over then.
  */
 
-// ---- project keys
+/** A short, fixed-length tag for a repository key (keys on the wire stay short). */
+export const repoTag = (repo: string): string => createHash('sha256').update(repo).digest('hex').slice(0, 16);
 
-/** A project as the computer `here` keys it: its id alone when it's here (or nothing knows computers). */
-export const refOf = (here: string | undefined, machine: string | undefined, projectId: string): string => (!here || !machine || machine === here ? projectId : `${machine}:${projectId}`);
+/** Where a team-up from before BLG-1484 was: a computer of yours ('' this one) and its project id there. */
+export interface Was {
+  readonly machine: string;
+  readonly project: string;
+}
+export const wasKey = (w: Was): string => `@${w.machine}:${w.project}`;
 
-/** Which computer a key is on (`here` for a bare id) and the project's id there. */
-export function splitRef(here: string | undefined, ref: string): { readonly machine: string | undefined; readonly projectId: string } {
-  const i = ref.indexOf(':');
-  return i < 0 ? { machine: here, projectId: ref } : { machine: ref.slice(0, i), projectId: ref.slice(i + 1) };
+/** A team-up as your account keeps it. */
+export interface AcctLink {
+  readonly id: string;
+  readonly peerId: string;
+  /** The repository (fingerprint.ts repoKey). Missing only for a team-up from before, until its computer says. */
+  readonly repo?: string;
+  /** The repository's name ("acme/api"), for your computers that don't have it. */
+  readonly label?: string;
+  readonly was?: Was;
+  readonly theirProject: string;
+  readonly since: number;
+  /** When it last changed (a clock that only goes up: the newer wins). */
+  readonly rev: number;
 }
 
-/** A key written by the computer `writer`, as the computer `here` keys it. */
-export const rebase = (ref: string, writer: string | undefined, here: string | undefined): string => {
-  const { machine, projectId } = splitRef(writer, ref);
-  return refOf(here, machine, projectId);
-};
+export interface AcctOffer {
+  readonly peerId: string;
+  readonly repo?: string;
+  readonly label?: string;
+  readonly was?: Was;
+  readonly state: TeamOffer['state'];
+  readonly at: number;
+  readonly link?: string;
+  readonly theirProject?: string;
+  readonly dismissed?: boolean;
+  readonly team?: readonly string[];
+  readonly auto?: boolean;
+  /** A team-up from before, moved to its repository's key: hidden. */
+  readonly moved?: true;
+  readonly rev: number;
+}
 
-export const isHereRef = (ref: string): boolean => !ref.includes(':');
+export interface RepoRec {
+  readonly key: string;
+  readonly label: string;
+}
 
-// ---- the relay's frames (on a device link between two computers of yours)
+/** One computer's repositories, as it said them last. */
+export interface DeviceRepos {
+  readonly repos: readonly RepoRec[];
+  readonly at: number;
+}
 
-const machineId = z.string().regex(/^[0-9a-f]{16}$/);
+export interface TheirRepos {
+  readonly prints: readonly string[];
+  readonly at: number;
+}
+
+/** The key an offer is kept under. */
+export const offerKey = (o: Pick<AcctOffer, 'peerId' | 'repo' | 'was'>): string => `${o.peerId}|${o.repo ? repoTag(o.repo) : `@${repoTag(o.was ? wasKey(o.was) : '')}`}`;
+
+/** The roster key of a team-up: its repository, or where it was until that's known. */
+export const rosterKey = (l: Pick<AcctLink, 'repo' | 'was'>): string => l.repo ?? (l.was ? wasKey(l.was) : '');
+
+// ---- the store's items (from another computer of yours: checked, then merged)
+
 const peer = z.string().min(1).max(200);
-const projectKey = z.string().min(1).max(120);
-const callId = z.number().int().min(0);
-
-export const RelayProject = z.object({ id: projectKey, name: z.string().max(200), key: z.string().min(1).max(400), label: z.string().max(200) });
-export type RelayProject = z.infer<typeof RelayProject>;
-
-const RelayLink = z.object({ id: z.string().min(1).max(60), peerId: peer, projectId: projectKey, theirProject: z.string().max(200), since: z.number().int().min(0) });
-const RelayMember = z.object({ peerId: peer, name: z.string().max(80), since: z.number().int().min(0), on: z.boolean(), at: z.number().int().min(0), by: z.string().max(80).optional() });
-const RelayFriend = z.object({ peerId: peer, name: z.string().max(200), linked: z.boolean(), beluga: z.object({ version: z.string().max(80), can: z.array(z.string().max(80)).max(200) }).optional() });
-
-/** The hello a satellite opens its link with. */
-export const TEAM_RELAY_HELLO = JSON.stringify({ t: 'team-relay', v: 1 });
-
-/** Computer → hub. */
-export const SatFrame = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('team-relay'), v: z.number().int() }),
-  z.object({ t: z.literal('projects'), list: z.array(RelayProject).max(200) }),
-  z.object({ t: z.literal('out'), to: peer, p: z.unknown() }),
-  z.object({ t: z.literal('mail'), id: callId, to: peer, p: z.unknown() }),
-  z.object({ t: z.literal('call'), id: callId, op: z.enum(['answer', 'leave', 'remove', 'befriend']), projectId: projectKey, peerId: peer.optional(), yes: z.boolean().optional() }),
-]);
-export type SatFrame = z.infer<typeof SatFrame>;
-export type SatCall = Extract<SatFrame, { t: 'call' }>;
-
-/** What a computer of yours needs of the hub's team state: its own links and rosters, and what its screens show. */
-export const HubState = z.object({
-  t: z.literal('state'),
-  self: peer,
-  friends: z.array(RelayFriend).max(5_000),
-  mailAfterMs: z.number().int().min(0).optional(),
-  links: z.array(RelayLink).max(2_000),
-  rosters: z.record(projectKey, z.array(RelayMember).max(200)),
-  // The hub's own view, as it published it for this computer's projects (TeamState's shape, checked there).
-  offers: z.array(z.unknown()).max(2_000),
-  teams: z.record(projectKey, z.unknown()),
-  teamUp: z.record(projectKey, z.unknown()).optional(),
+const int = z.number().int().min(0);
+const WasSchema = z.object({ machine: z.string().max(64), project: z.string().min(1).max(200) });
+const LinkSchema = z.object({ id: z.string().min(1).max(60), peerId: peer, repo: z.string().min(1).max(400).optional(), label: z.string().max(200).optional(), was: WasSchema.optional(), theirProject: z.string().max(200), since: int, rev: int });
+const OfferSchema = z.object({
+  peerId: peer,
+  repo: z.string().min(1).max(400).optional(),
+  label: z.string().max(200).optional(),
+  was: WasSchema.optional(),
+  state: z.enum(['found', 'asked', 'invited']),
+  at: int,
+  link: z.string().min(1).max(60).optional(),
+  theirProject: z.string().max(200).optional(),
+  dismissed: z.boolean().optional(),
+  team: z.array(z.string().max(80)).max(50).optional(),
+  auto: z.boolean().optional(),
+  moved: z.literal(true).optional(),
+  rev: int,
 });
-export type HubState = z.infer<typeof HubState>;
-
-export const HubFrame = z.discriminatedUnion('t', [
-  HubState,
-  z.object({ t: z.literal('in'), from: peer, p: z.unknown() }),
-  z.object({ t: z.literal('up'), peerId: peer }),
-  z.object({ t: z.literal('ret'), id: callId, ok: z.boolean(), value: z.unknown().optional(), error: z.string().max(500).optional() }),
+const MemberSchema = z.object({ peerId: peer, name: z.string().max(80), since: int, on: z.boolean(), at: int, by: z.string().max(80).optional() });
+const Item = z.discriminatedUnion('k', [
+  z.object({ k: z.literal('l'), l: LinkSchema }),
+  z.object({ k: z.literal('x'), id: z.string().min(1).max(60), gone: int }),
+  z.object({ k: z.literal('o'), o: OfferSchema }),
+  z.object({ k: z.literal('m'), r: z.string().min(1).max(400), m: MemberSchema }),
+  z.object({ k: z.literal('t'), p: peer, prints: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(500), at: int }),
+  z.object({ k: z.literal('d'), d: z.string().min(1).max(128), repos: z.array(z.object({ key: z.string().min(1).max(400), label: z.string().max(200) })).max(500), at: int }),
 ]);
-export type HubFrame = z.infer<typeof HubFrame>;
+type Item = z.infer<typeof Item>;
 
-function parse<T>(schema: z.ZodType<T>, text: string): T | undefined {
-  try {
-    const parsed = schema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
+const versionOf = (v: unknown): string => createHash('sha256').update(canon(v)).digest('base64url').slice(0, 16);
+
+/** `x` wins over `y`: the newer rev, then (the same rev from two computers at once) the larger value. */
+const wins = <T extends { readonly rev: number }>(x: T, y: T | undefined): boolean => !y || x.rev > y.rev || (x.rev === y.rev && canon(x) > canon(y));
+/** The roster's order (roster.ts `newerMember`), with a tie broken the same way on every computer. */
+export const memberWins = (x: Member, y: Member | undefined): boolean => !y || x.at > y.at || (x.at === y.at && (x.on !== y.on ? !x.on : canon(x) > canon(y)));
+const stampWins = <T extends { readonly at: number }>(x: T, y: T | undefined): boolean => !y || x.at > y.at || (x.at === y.at && canon(x) > canon(y));
+
+/** Left links remembered (each a tombstone), the newest. */
+const MAX_GONE = 2_000;
+
+/** What changed when items from another computer of yours were taken. */
+export interface Taken {
+  readonly links: boolean;
+  readonly offers: readonly AcctOffer[];
+  readonly roster: readonly string[];
+  readonly theirs: boolean;
+  readonly devices: boolean;
 }
 
-export const isTeamRelayHello = (text: string): boolean => parse(SatFrame, text)?.t === 'team-relay';
-
-/** The link between two computers of yours (a MessageSocket, or a pair in tests). */
-export interface RelayPort {
-  readonly isOpen: boolean;
-  send(text: string): void;
-  on(event: 'message', fn: (text: string) => void): unknown;
-  once(event: 'close', fn: () => void): unknown;
-  close(code?: number, reason?: string): void;
+export interface TeamAccountHost {
+  readonly dir: string | null;
+  readonly now: () => number;
+  /** Tell your other computers these keys changed here. */
+  readonly changed: (keys: readonly string[]) => void;
+  /** Items from another computer of yours were merged. */
+  readonly taken: (t: Taken) => void;
 }
 
-const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 500);
+export class TeamAccount {
+  readonly links = new Map<string, AcctLink>();
+  /** Links left, and when. */
+  readonly gone = new Map<string, number>();
+  readonly offers = new Map<string, AcctOffer>();
+  readonly rosters: TeamRosters;
+  readonly theirs = new Map<string, TheirRepos>();
+  readonly devices = new Map<string, DeviceRepos>();
+  /** Which project of this computer carries a repository's team (when two have it). This computer's own. */
+  readonly pins = new Map<string, string>();
+  /** The teams.json being read was from before BLG-1484 (written again once). */
+  readonly legacy: LoadedTeams['legacy'];
 
-// ---- the hub: the computer that is you
-
-/** What the hub needs of the team service on the computer that is you (service.ts). */
-export interface HubHost {
-  sendTeam(peerId: string, payload: unknown): boolean;
-  mail(peerId: string, payload: unknown): Promise<boolean>;
-  /** What one computer of yours should have now. */
-  stateFor(machine: string): Omit<HubState, 't'>;
-  /** A computer's projects changed (or it came or went). */
-  projectsChanged(): void;
-  /** An action taken on a computer of yours, for one of its projects. */
-  act(machine: string, call: SatCall): Promise<unknown>;
-  log?(line: string): void;
-}
-
-const MAX_RELAYED = 5_000;
-
-export class TeamHub {
-  private readonly sats = new Map<string, { port: RelayPort; sent?: string }>();
-  /** Each computer's projects, as it last said (kept while it's away, so matching stays the same). */
-  private readonly known = new Map<string, readonly RelayProject[]>();
-  /** Frames a computer sent out, by frame id: their acks go back to it. */
-  private readonly relayed = new Map<string, string>();
-
-  constructor(private readonly host: HubHost) {}
-
-  /** A computer of yours opened its relay (its hello is read already). An older link of it goes. */
-  attach(machine: string, port: RelayPort): void {
-    if (!machineId.safeParse(machine).success) return port.close(4001, 'Not a computer of yours');
-    const old = this.sats.get(machine);
-    this.sats.set(machine, { port });
-    old?.port.close(1000, 'A newer link');
-    port.on('message', (text) => void this.take(machine, port, text));
-    port.once('close', () => {
-      if (this.sats.get(machine)?.port === port) this.sats.delete(machine);
-    });
-    this.push(machine);
+  constructor(private readonly host: TeamAccountHost) {
+    this.rosters = new TeamRosters(host.dir);
+    const loaded = host.dir ? loadTeams(host.dir) : undefined;
+    this.legacy = loaded?.legacy;
+    if (loaded) {
+      for (const l of loaded.links) this.links.set(l.id, l);
+      for (const [id, at] of loaded.gone) this.gone.set(id, at);
+      for (const o of loaded.offers) this.offers.set(offerKey(o), o);
+      for (const [d, r] of Object.entries(loaded.devices)) this.devices.set(d, r);
+      for (const [repo, p] of Object.entries(loaded.pins)) this.pins.set(repo, p);
+    }
+    // Rosters keyed by the project keys of before: where each team-up was.
+    if (this.rosters.legacy) this.rosters.rekey((ref) => wasKey(wasOf(ref, loaded?.legacy?.writer ?? '')));
+    if (loaded?.legacy) this.save();
   }
 
-  /** Every computer's projects (the hub's own are not here). */
-  projects(): ReadonlyArray<RelayProject & { readonly machine: string }> {
-    return [...this.known].flatMap(([machine, list]) => list.map((p) => ({ ...p, machine })));
+  /** A clock that only goes up (for `rev`). */
+  tick(prev = 0): number {
+    return Math.max(this.host.now(), prev + 1);
   }
 
-  online(machine: string): boolean {
-    return Boolean(this.sats.get(machine)?.port.isOpen);
+  live(): AcctLink[] {
+    return [...this.links.values()];
   }
 
-  /** A friend's frame for a project on that computer: passed on unread. False: it's away (the friend sends it again). */
-  forward(machine: string, from: string, payload: unknown): boolean {
-    return this.send(machine, { t: 'in', from, p: payload });
+  // ---- changes made here
+
+  putLink(l: Omit<AcctLink, 'rev'>): AcctLink {
+    const had = this.links.get(l.id);
+    const next: AcctLink = { ...l, rev: this.tick(had?.rev) };
+    this.links.set(l.id, next);
+    this.save();
+    this.host.changed([`l:${l.id}`]);
+    return next;
   }
 
-  /** An ack for a frame a computer of yours sent: back to it. */
-  ack(from: string, frameId: string, payload: unknown): boolean {
-    const machine = this.relayed.get(frameId);
-    if (!machine) return false;
-    this.relayed.delete(frameId);
-    this.forward(machine, from, payload);
+  dropLink(id: string): void {
+    if (!this.links.has(id) && this.gone.has(id)) return;
+    this.links.delete(id);
+    this.gone.set(id, this.host.now());
+    this.trimGone();
+    this.save();
+    this.host.changed([`l:${id}`]);
+  }
+
+  /** Set an offer (`undefined` fields drop out). */
+  putOffer(o: Omit<AcctOffer, 'rev'>): AcctOffer {
+    const key = offerKey(o);
+    const next = Object.fromEntries(Object.entries({ ...o, rev: this.tick(this.offers.get(key)?.rev) }).filter(([, v]) => v !== undefined)) as unknown as AcctOffer;
+    this.offers.set(key, next);
+    this.save();
+    this.host.changed([`o:${key}`]);
+    return next;
+  }
+
+  offer(peerId: string, repo: string): AcctOffer | undefined {
+    const o = this.offers.get(offerKey({ peerId, repo }));
+    return o && !o.moved ? o : undefined;
+  }
+
+  /** One roster line set here. → whether it changed. */
+  putMember(key: string, m: Member): boolean {
+    if (!this.rosters.put(key, m)) return false;
+    this.host.changed([`m:${repoTag(key)}|${m.peerId}`]);
     return true;
   }
 
-  /** A friend's link came up: the computers flush what waits for them. */
-  up(peerId: string): void {
-    for (const machine of this.sats.keys()) this.send(machine, { t: 'up', peerId });
+  /** Lines merged here from a teammate (roster.ts). → the lines that won. */
+  mergeMembers(key: string, members: readonly Member[], me: ReadonlySet<string>): readonly Member[] {
+    const won = this.rosters.merge(key, members, me);
+    if (won.length) this.host.changed(won.map((m) => `m:${repoTag(key)}|${m.peerId}`));
+    return won;
   }
 
-  /** Tell each computer (or one) what it should have now; only what changed goes. */
-  push(only?: string): void {
-    for (const [machine, sat] of this.sats) {
-      if (only && machine !== only) continue;
-      const text = JSON.stringify({ t: 'state', ...this.host.stateFor(machine) } satisfies HubState);
-      if (text === sat.sent || !sat.port.isOpen) continue;
-      sat.sent = text;
-      sat.port.send(text);
-    }
+  setTheirs(peerId: string, prints: readonly string[]): void {
+    const sorted = [...new Set(prints)].sort();
+    const had = this.theirs.get(peerId);
+    if (had && canon(had.prints) === canon(sorted)) return;
+    this.theirs.set(peerId, { prints: sorted, at: this.tick(had?.at) });
+    this.host.changed([`t:${peerId}`]);
   }
 
-  stop(): void {
-    for (const sat of this.sats.values()) sat.port.close(1000, 'Your network moved');
-    this.sats.clear();
-  }
-
-  private send(machine: string, frame: HubFrame): boolean {
-    const port = this.sats.get(machine)?.port;
-    if (!port?.isOpen) return false;
-    port.send(JSON.stringify(frame));
+  /** This computer's repositories (`address`: its own). → whether they changed. */
+  setDevice(address: string, repos: readonly RepoRec[]): boolean {
+    const sorted = [...repos].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const had = this.devices.get(address);
+    if (had && canon(had.repos) === canon(sorted)) return false;
+    this.devices.set(address, { repos: sorted, at: this.tick(had?.at) });
+    this.save();
+    this.host.changed([`d:${address}`]);
     return true;
   }
 
-  private async take(machine: string, port: RelayPort, text: string): Promise<void> {
-    const frame = parse(SatFrame, text);
-    if (!frame || this.sats.get(machine)?.port !== port) return;
-    switch (frame.t) {
-      case 'projects':
-        this.known.set(machine, frame.list);
-        return this.host.projectsChanged();
-      case 'out': {
-        const f = (frame.p as { f?: unknown } | null)?.f;
-        if (typeof f === 'string') {
-          this.relayed.set(f, machine);
-          if (this.relayed.size > MAX_RELAYED) this.relayed.delete(this.relayed.keys().next().value!);
-        }
-        this.host.sendTeam(frame.to, frame.p);
-        return;
-      }
-      case 'mail': {
-        const ok = await this.host.mail(frame.to, frame.p).catch(() => false);
-        this.send(machine, { t: 'ret', id: frame.id, ok });
-        return;
-      }
-      case 'call':
-        try {
-          const value = await this.host.act(machine, frame);
-          this.send(machine, { t: 'ret', id: frame.id, ok: true, ...(value === undefined ? {} : { value }) });
-        } catch (err) {
-          this.send(machine, { t: 'ret', id: frame.id, ok: false, error: words(err) });
-        }
-        return;
-      default:
-        return;
+  /** A teammate's identity moved (BLG-1477): their links and offers follow them. → whether anything changed. */
+  movePeer(from: string, to: string): boolean {
+    let changed = false;
+    for (const l of [...this.links.values()]) {
+      if (l.peerId !== from) continue;
+      this.putLink({ ...l, peerId: to });
+      changed = true;
     }
-  }
-}
-
-// ---- a satellite: another computer of yours, with projects of its own
-
-const CALL_MS = 30_000;
-
-/**
- * The team service's mesh on a computer that isn't you on the network now: everything goes through
- * the hub. Friends are who the hub says, linked when the hub is linked to them and this link is up.
- */
-export class TeamSatellite extends EventEmitter {
-  private port: RelayPort | undefined;
-  private state: HubState | undefined;
-  private friends = new Map<string, z.infer<typeof RelayFriend>>();
-  private list: readonly RelayProject[] | undefined;
-  private seq = 0;
-  private readonly waiting = new Map<number, { resolve: (v: { ok: boolean; value?: unknown; error?: string }) => void; timer: NodeJS.Timeout }>();
-
-  constructor(
-    private selfId: string,
-    /** The hub's name, for errors. */
-    private readonly hubName: () => string = () => 'The computer that is you',
-  ) {
-    super();
+    for (const o of [...this.offers.values()]) {
+      if (o.peerId !== from || o.moved) continue;
+      this.putOffer({ ...o, moved: true });
+      this.putOffer({ ...o, peerId: to });
+      changed = true;
+    }
+    if (this.rosters.movePeer(from, to)) changed = true;
+    return changed;
   }
 
-  get peerId(): string {
-    return this.selfId;
+  // ---- team-ups from before BLG-1484
+
+  /**
+   * Team-ups keyed by where they were: this computer fills in the repository of its own projects
+   * (`repos`: project id → repository; `isHere`: a computer id that is this one), and anything still
+   * keyed the old way moves to the repository, whichever computer of yours learned it. Nothing is
+   * lost on the way. → whether roster lines moved (your other computers should compare again).
+   */
+  claim(repos: ReadonlyMap<string, RepoRec>, isHere: (machine: string) => boolean): boolean {
+    for (const l of this.live()) {
+      if (l.repo || !l.was || !isHere(l.was.machine)) continue;
+      const r = repos.get(l.was.project);
+      if (!r) continue;
+      this.pins.set(r.key, l.was.project);
+      this.putLink({ ...l, repo: r.key, label: r.label });
+    }
+    const known = new Map<string, RepoRec>();
+    for (const l of this.live()) if (l.repo && l.was) known.set(wasKey(l.was), { key: l.repo, label: l.label ?? l.repo });
+    for (const o of [...this.offers.values()]) {
+      if (o.repo || o.moved || !o.was) continue;
+      const r = known.get(wasKey(o.was)) ?? (isHere(o.was.machine) ? repos.get(o.was.project) : undefined);
+      if (r) this.moveOffer(o, r);
+    }
+    let moved = false;
+    for (const [from, r] of known) moved = this.rosters.move(from, r.key) || moved;
+    return moved;
   }
 
-  get mailAfterMs(): number | undefined {
-    return this.state?.mailAfterMs;
+  /** An offer from before, keyed by its repository now (the newer of the two stays). */
+  moveOffer(o: AcctOffer, r: RepoRec): void {
+    const cur = this.offer(o.peerId, r.key);
+    this.putOffer({ ...o, moved: true });
+    if (cur && cur.at >= o.at) return;
+    const { was: _was, moved: _moved, ...rest } = o;
+    this.putOffer({ ...rest, repo: r.key, label: r.label });
   }
 
-  /** The link to the hub came up (or went: undefined). */
-  setPort(port: RelayPort | undefined): void {
-    if (port === this.port) return;
-    this.port?.close(1000, 'A newer link');
-    this.port = port;
-    this.settle('The link to it dropped before it answered; try again');
-    if (!port) return;
-    port.on('message', (text) => this.take(port, text));
-    port.once('close', () => {
-      if (this.port !== port) return;
-      this.port = undefined;
-      this.settle('The link to it dropped before it answered; try again');
+  // ---- the store (net/mesh/account-sync.ts)
+
+  store(): SyncStore {
+    return {
+      name: 'team',
+      versions: () => {
+        const out = new Map<string, string>();
+        for (const [key, item] of this.entries()) out.set(key, versionOf(item));
+        return out;
+      },
+      items: (keys) => {
+        const all = new Map(this.entries());
+        return keys.flatMap((k) => (all.has(k) ? [all.get(k)!] : []));
+      },
+      take: (items) => this.take(items),
+    };
+  }
+
+  /** Every item this computer has, by key. */
+  private *entries(): Generator<readonly [string, unknown]> {
+    for (const l of this.links.values()) yield [`l:${l.id}`, { k: 'l', l: { ...l } }];
+    for (const [id, gone] of this.gone) yield [`l:${id}`, { k: 'x', id, gone }];
+    for (const o of this.offers.values()) yield [`o:${offerKey(o)}`, { k: 'o', o }];
+    // Only rosters of a team-up still on: one left is forgotten here, and a copy of it isn't asked for again.
+    const on = new Set(this.live().map(rosterKey));
+    for (const key of this.rosters.keys()) {
+      if (!on.has(key)) continue;
+      for (const m of Object.values(this.rosters.of(key))) yield [`m:${repoTag(key)}|${m.peerId}`, { k: 'm', r: key, m: { ...m } }];
+    }
+    for (const [p, t] of this.theirs) yield [`t:${p}`, { k: 't', p, prints: [...t.prints], at: t.at }];
+    for (const [d, r] of this.devices) yield [`d:${d}`, { k: 'd', d, repos: r.repos.map((x) => ({ ...x })), at: r.at }];
+  }
+
+  /** Items from another computer of yours: each checked, merged in a total order. */
+  take(raw: readonly unknown[]): void {
+    let links = false;
+    let theirs = false;
+    let devices = false;
+    const offers: AcctOffer[] = [];
+    const roster = new Set<string>();
+    const forward: string[] = [];
+    const parsed = raw.flatMap((r) => {
+      const p = Item.safeParse(r);
+      return p.success ? [p.data] : [];
     });
-    if (this.list) port.send(JSON.stringify({ t: 'projects', list: [...this.list] } satisfies SatFrame));
+    // Links first: a roster line in the same batch may be of a team-up that comes with it.
+    const order = (i: Item): number => (i.k === 'l' || i.k === 'x' ? 0 : 1);
+    let on = new Set(this.live().map(rosterKey));
+    let first = true;
+    for (const item of [...parsed].sort((a, b) => order(a) - order(b))) {
+      if (first && order(item) === 1) {
+        first = false;
+        on = new Set(this.live().map(rosterKey));
+      }
+      switch (item.k) {
+        case 'l': {
+          const l = item.l as AcctLink;
+          if (this.gone.has(l.id) || !wins(l, this.links.get(l.id))) break;
+          this.links.set(l.id, l);
+          links = true;
+          forward.push(`l:${l.id}`);
+          break;
+        }
+        case 'x': {
+          if ((this.gone.get(item.id) ?? -1) >= item.gone) break;
+          this.links.delete(item.id);
+          this.gone.set(item.id, Math.max(item.gone, this.gone.get(item.id) ?? 0));
+          links = true;
+          forward.push(`l:${item.id}`);
+          break;
+        }
+        case 'o': {
+          const o = item.o as AcctOffer;
+          const key = offerKey(o);
+          if (!wins(o, this.offers.get(key))) break;
+          this.offers.set(key, o);
+          offers.push(o);
+          forward.push(`o:${key}`);
+          break;
+        }
+        case 'm': {
+          // A roster line of a team-up this computer doesn't have (yet): asked for again once it has it.
+          if (!on.has(item.r)) break;
+          const m = item.m as Member;
+          if (!memberWins(m, this.rosters.of(item.r)[m.peerId])) break;
+          this.rosters.set(item.r, m);
+          roster.add(item.r);
+          forward.push(`m:${repoTag(item.r)}|${m.peerId}`);
+          break;
+        }
+        case 't': {
+          const t: TheirRepos = { prints: item.prints, at: item.at };
+          if (!stampWins(t, this.theirs.get(item.p))) break;
+          this.theirs.set(item.p, t);
+          theirs = true;
+          forward.push(`t:${item.p}`);
+          break;
+        }
+        case 'd': {
+          const d: DeviceRepos = { repos: item.repos, at: item.at };
+          if (!stampWins(d, this.devices.get(item.d))) break;
+          this.devices.set(item.d, d);
+          devices = true;
+          forward.push(`d:${item.d}`);
+          break;
+        }
+        default:
+      }
+    }
+    if (!forward.length) return;
+    this.trimGone();
+    this.save();
+    // On to your other computers linked here (each skips what it has).
+    this.host.changed(forward);
+    // A team-up new here: its roster lines (turned down until now) are compared again.
+    if (links) this.host.changed([]);
+    this.host.taken({ links, offers, roster: [...roster], theirs, devices });
   }
 
-  get live(): boolean {
-    return Boolean(this.port?.isOpen);
+  private trimGone(): void {
+    if (this.gone.size <= MAX_GONE) return;
+    const oldest = [...this.gone].sort((a, b) => a[1] - b[1]).slice(0, this.gone.size - MAX_GONE);
+    for (const [id] of oldest) this.gone.delete(id);
   }
 
-  // TeamMesh
-  isFriend(peerId: string): boolean {
-    return this.friends.has(peerId);
-  }
-  isLinked(peerId: string): boolean {
-    return this.live && Boolean(this.friends.get(peerId)?.linked);
-  }
-  nameFor(peerId: string): string {
-    return this.friends.get(peerId)?.name ?? peerId.slice(0, 8);
-  }
-  belugaOf(peerId: string): BelugaInfo | undefined {
-    return this.friends.get(peerId)?.beluga;
-  }
-  sendTeam(peerId: string, payload: unknown): boolean {
-    if (!this.live) return false;
-    this.port!.send(JSON.stringify({ t: 'out', to: peerId, p: payload } satisfies SatFrame));
-    return this.isLinked(peerId);
-  }
-  async mail(peerId: string, _t: 'team', payload: unknown): Promise<boolean> {
-    const got = await this.ask((id) => ({ t: 'mail', id, to: peerId, p: payload }));
-    return got.ok;
-  }
-  offer(_features: readonly Feature[], _on: boolean): void {
-    // The hub says what your Beluga takes.
-  }
-
-  /** This computer's GitHub projects, for the hub to match with friends'. */
-  projects(list: readonly RelayProject[]): void {
-    if (JSON.stringify(list) === JSON.stringify(this.list)) return;
-    this.list = list;
-    if (this.live) this.port!.send(JSON.stringify({ t: 'projects', list: [...list] } satisfies SatFrame));
-  }
-
-  /** An action for one of this computer's projects: it runs on the hub. */
-  async call(op: SatCall['op'], projectId: string, peerId?: string, yes?: boolean): Promise<unknown> {
-    if (!this.live) throw new Error(`${this.hubName()} keeps your team-ups and can’t be reached right now: try again in a moment`);
-    const got = await this.ask((id) => ({ t: 'call', id, op, projectId, ...(peerId ? { peerId } : {}), ...(yes === undefined ? {} : { yes }) }));
-    if (!got.ok) throw new Error(got.error ?? 'It didn’t work');
-    return got.value;
-  }
-
-  /** What the hub said last. */
-  get last(): HubState | undefined {
-    return this.state;
-  }
-
-  private ask(frame: (id: number) => SatFrame): Promise<{ ok: boolean; value?: unknown; error?: string }> {
-    if (!this.live) return Promise.resolve({ ok: false, error: `${this.hubName()} can’t be reached right now` });
-    const id = ++this.seq;
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(id);
-        resolve({ ok: false, error: `${this.hubName()} didn’t answer in time` });
-      }, CALL_MS);
-      timer.unref?.();
-      this.waiting.set(id, { resolve, timer });
-      this.port!.send(JSON.stringify(frame(id)));
-    });
-  }
-
-  private settle(error: string): void {
-    for (const [id, w] of this.waiting) {
-      clearTimeout(w.timer);
-      w.resolve({ ok: false, error });
-      this.waiting.delete(id);
+  save(): void {
+    if (!this.host.dir) return;
+    try {
+      saveTeams(this.host.dir, { links: this.live(), gone: [...this.gone], offers: [...this.offers.values()], devices: Object.fromEntries(this.devices), pins: Object.fromEntries(this.pins) });
+    } catch {
+      // Best effort: it's in memory, and written again on the next change.
     }
   }
-
-  private take(port: RelayPort, text: string): void {
-    if (port !== this.port) return;
-    const frame = parse(HubFrame, text);
-    if (!frame) return;
-    switch (frame.t) {
-      case 'state': {
-        const before = new Set([...this.friends.values()].filter((f) => f.linked).map((f) => f.peerId));
-        this.state = frame;
-        this.selfId = frame.self;
-        this.friends = new Map(frame.friends.map((f) => [f.peerId, f]));
-        this.emit('state', frame);
-        // Friends linked since: what waits for them goes now.
-        for (const f of frame.friends) if (f.linked && !before.has(f.peerId)) this.emit('link', f.peerId);
-        return;
-      }
-      case 'in':
-        this.emit('team', frame.from, frame.p);
-        return;
-      case 'up':
-        this.emit('link', frame.peerId);
-        return;
-      case 'ret': {
-        const w = this.waiting.get(frame.id);
-        if (!w) return;
-        this.waiting.delete(frame.id);
-        clearTimeout(w.timer);
-        w.resolve({ ok: frame.ok, ...(frame.value === undefined ? {} : { value: frame.value }), ...(frame.error ? { error: frame.error } : {}) });
-        return;
-      }
-      default:
-        return;
-    }
-  }
-}
-
-/** The hub's view for a computer, as its screens take it (checked loosely: it comes from your own computer). */
-export const viewFromHub = (s: HubState): Pick<TeamState, 'offers' | 'teams' | 'teamUp'> => ({
-  offers: s.offers as TeamOffer[],
-  teams: s.teams as Record<string, ProjectTeam>,
-  ...(s.teamUp ? { teamUp: s.teamUp as NonNullable<TeamState['teamUp']> } : {}),
-});
-
-export const membersFromHub = (list: readonly z.infer<typeof RelayMember>[]): Member[] => list.map((m) => ({ ...m }));
-
-// ---- where a session's satellite comes from (machines/team-relay.ts sets it)
-
-/** This computer's part in your account's team-ups, as the device link gives it. */
-export interface TeamRelaySource {
-  /** This computer's id among your devices (none: no device set here). */
-  here(): string | undefined;
-  /** The satellite while another computer of yours is you on the network. */
-  satellite(): TeamSatellite | undefined;
-  onChange(fn: () => void): () => void;
-}
-
-const sources = new WeakMap<object, TeamRelaySource>();
-const sourceWatchers = new WeakMap<object, Set<() => void>>();
-export const teamRelayOf = (session: object): TeamRelaySource | undefined => sources.get(session);
-export function attachTeamRelay(session: object, source: TeamRelaySource | undefined): void {
-  if (source) sources.set(session, source);
-  else sources.delete(session);
-  for (const fn of sourceWatchers.get(session) ?? []) fn();
-}
-/** Called when the source is attached or goes (its own changes are its onChange). */
-export function watchTeamRelay(session: object, fn: () => void): () => void {
-  const set = sourceWatchers.get(session) ?? new Set<() => void>();
-  sourceWatchers.set(session, set);
-  set.add(fn);
-  return () => void set.delete(fn);
 }

@@ -3,7 +3,7 @@ import { MAX_TEAM_ENV_BYTES, MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS, TEAM_ENV_KEP
 import { trustOf } from '../trust.js';
 import type { TeamState } from './model.js';
 import type { TeamMsg } from './protocol.js';
-import type { TeamBoards, TeamLink, TeamPart } from './service.js';
+import type { TeamBoards, TeamLink, TeamPart, TeamRoute } from './service.js';
 import { readTeamEnv, teamPathOk, writeTeamKeys } from './env-files.js';
 import { type Book, type BookEntry, type PeerFiles, bookKey, highest, linkHash, localHash, mineOf, teamStatus, wireFiles } from './env-book.js';
 import { type EnvKept, MAX_PASSED, type ShareRec, loadKept, saveKept } from './env-store.js';
@@ -204,6 +204,12 @@ export class TeamEnv implements TeamPart {
     this.kept = { ...this.kept, passed };
     this.save();
     void this.refresh(link.projectId).catch(fail(this.deps.log));
+  }
+
+  /** What they gave (or said no to) is for the computer of yours that asked (BLG-1484). */
+  route(_from: string, m: TeamMsg): TeamRoute | undefined {
+    if (m.k !== 'env_give' && m.k !== 'env_no') return undefined;
+    return this.asked.has(m.id) ? 'here' : 'siblings';
   }
 
   receive(from: string, m: TeamMsg): boolean {
