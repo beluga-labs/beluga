@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, readdir, rm, stat } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { dropGitLocalEnv } from '../core/git-env.js';
@@ -249,6 +249,8 @@ export interface Status {
   readonly landed?: true;
   /** Commits on neither the base nor any remote (BLG-617): deleting the branch would lose them. Absent: none. */
   readonly unpushed?: number;
+  /** Local changes that came along and are still as they came (B2-57, carried.ts): not counted in `changed`. Absent: none. */
+  readonly carried?: number;
 }
 
 /** Whether a branch's work is in a base, by (HEAD, base) commit: the answer never changes for the same two. */
@@ -559,6 +561,8 @@ export interface ChangedFile {
   readonly added: number;
   readonly removed: number;
   readonly state: 'modified' | 'added' | 'deleted' | 'untracked' | 'renamed';
+  /** It came along as the task started (B2-57). local: still as it came, left out of commits and check-ins. taken: the task changed or committed it, so it is the task's own, whole. */
+  readonly carried?: 'local' | 'taken';
 }
 
 export interface Review {
@@ -628,8 +632,19 @@ export async function withLockRetry(cwd: string, args: readonly string[], tries 
   }
 }
 
-export async function commitAll(dir: string, message: string, opts: { readonly orAsBeluga?: boolean } = {}): Promise<boolean> {
+/** `opts.leave`: paths left out, uncommitted as they are (local changes that came along, carried.ts). */
+export async function commitAll(dir: string, message: string, opts: { readonly orAsBeluga?: boolean; readonly leave?: readonly string[] } = {}): Promise<boolean> {
   await withLockRetry(dir, ['add', '-A']);
+  if (opts.leave?.length) {
+    // From a file: hundreds of paths never fit a Windows command line.
+    const list = path.join(os.tmpdir(), `beluga-leave-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    await writeFile(list, opts.leave.join('\0'));
+    try {
+      await withLockRetry(dir, ['--literal-pathspecs', 'reset', '-q', `--pathspec-from-file=${list}`, '--pathspec-file-nul']);
+    } finally {
+      await rm(list, { force: true });
+    }
+  }
   const staged = (await tryGit(dir, ['--no-optional-locks', 'diff', '--cached', '--name-only']))?.trim();
   if (!staged) return false;
   // A commit Beluga makes for you (moving work to another computer) on a computer with no git
@@ -642,6 +657,8 @@ export async function commitAll(dir: string, message: string, opts: { readonly o
 export interface MergeOpts {
   readonly squash?: string;
   readonly task?: string;
+  /** Uncommitted files of the main folder that `branch` was built on and changed (a carried file its task took): the branch's version takes their place. */
+  readonly taken?: readonly string[];
 }
 
 export type MergeResult =
@@ -658,13 +675,26 @@ export type MergeResult =
  * (`dirty`, with the files that clash).
  * `squash`: its commits become one commit with this message (as GitHub's Squash and Merge), not a merge commit.
  * `task`: without squash, the merge commit's message names the task.
+ * `taken` (B2-74): those changes are in the branch already, so they never clash: they are set aside, and are back only if nothing is merged.
  */
 export async function mergeInto(mainDir: string, branch: string, target?: string, opts: MergeOpts = {}): Promise<MergeResult> {
   if (target) {
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
-  return mergeAround(mainDir, branch, opts);
+  const taken = opts.taken?.length ? await stashPush(mainDir, `in ${branch} already`, { paths: opts.taken }) : undefined;
+  if (!taken) return mergeAround(mainDir, branch, opts);
+  let merged: MergeResult;
+  try {
+    merged = await mergeAround(mainDir, branch, opts);
+  } catch (err) {
+    // If they can't go back either, the stash keeps them: the merge's own reason is the one to say.
+    await reapply(mainDir, taken).catch(() => undefined);
+    throw err;
+  }
+  if (merged.ok) await stashDrop(mainDir, taken.sha);
+  else await reapply(mainDir, taken);
+  return merged;
 }
 
 /** The merge, around the main folder's own uncommitted changes. */

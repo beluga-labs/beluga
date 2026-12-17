@@ -94,8 +94,11 @@ export class WorktreeMover {
     const ws = this.need(id);
     if (this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     const c = await this.check(id);
-    if (c.dirty.length && opts.commit) await commitAll(ws.path, `Work in progress, before continuing on ${opts.to}`, { orAsBeluga: true });
-    const wip = c.dirty.length && !opts.commit ? await packWip(ws.path) : undefined;
+    const message = `Work in progress, before continuing on ${opts.to}`;
+    // Through the manager: what came along as the task started stays out of it (workspaces/carried.ts).
+    if (c.dirty.length && opts.commit) await (ws.carried ? this.deps.controller.manager.commitAll(id, message, { orAsBeluga: true }) : commitAll(ws.path, message, { orAsBeluga: true }));
+    // After a commit too: files that came along stay uncommitted, and go as they are.
+    const wip = c.dirty.length ? await packWip(ws.path) : undefined;
     const scratch = packScratch(ws.path);
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === id))?.root ?? ws.projectRoot;
     const git = await sendBranches(root, [ws.branch!]);

@@ -1,6 +1,7 @@
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
-import { type LandResult, landOnto } from './land.js';
+import { type LandResult, changedFiles, landOnto } from './land.js';
+import { type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
 import { catchUpForMerge } from './merge-catch-up.js';
@@ -561,7 +562,7 @@ export class WorkspaceManager {
     const find = (): Workspace | undefined => this.projects.flatMap((p) => p.workspaces).find((w) => !w.archived && w.kind !== 'chat' && real(w.path) === key);
     const read = find();
     if (!read) return false;
-    const status = await g.status(read.path, statusBase(read), shippedOf(read)).catch(() => undefined);
+    const status = await this.ownStatus(read, await g.status(read.path, statusBase(read), shippedOf(read)).catch(() => undefined));
     if (this.refreshing) return false; // a full refresh started meanwhile: it has the newer reading
     // As it is now (a full refresh may have replaced it meanwhile), not as it was before git ran.
     const ws = find();
@@ -641,7 +642,7 @@ export class WorkspaceManager {
       }
       await this.followPullHeads(root, workspaces);
       const withStatus = await Promise.all(
-        workspaces.map(async (w) => (w.archived || w.kind === 'chat' ? w : { ...w, status: await g.status(w.path, statusBase(w), shippedOf(w)).catch(() => undefined) })),
+        workspaces.map(async (w) => (w.archived || w.kind === 'chat' ? w : { ...w, status: await this.ownStatus(w, await g.status(w.path, statusBase(w), shippedOf(w)).catch(() => undefined)) })),
       );
       // The main checkout's status (just read) says what it's on and how much is uncommitted.
       const mainStatus = withStatus.find((w) => w.kind === 'main')?.status;
@@ -1245,6 +1246,8 @@ export class WorkspaceManager {
       base: made.base,
       createdAt: Date.now(),
       forkedFrom: source.id,
+      // What came along with the source is still not the fork's own work (carried.ts).
+      ...(source.carried ? { carried: source.carried } : {}),
       // A fork of work another device asked for is that device's too (BLG-1340).
       ...(source.askedBy ? { askedBy: source.askedBy } : {}),
       ...(made.copy ? { copy: made.copy, ...(made.copiedAt ? { copiedAt: made.copiedAt } : {}), ...(made.leftOut ? { leftOut: made.leftOut } : {}) } : {}),
@@ -2204,11 +2207,113 @@ export class WorkspaceManager {
     this.patchRecord(id, { sessionId, forkFromSession: undefined, sessionRuntime: runtime && runtime !== 'claude' ? runtime : undefined });
   }
 
+  // ------------------------------------------ local changes that came along (carried.ts, B2-57)
+
+  /** A workspace's carried files that are still local only (`left`), and how many other files it has not committed or checked in (`own`). */
+  private async carriedIn(ws: WorkspaceRecord): Promise<{ readonly left: string[]; readonly own: number }> {
+    const live = !ws.archived && existsSync(ws.path);
+    if (!ws.carried?.files.length || !live) return { left: [], own: 0 };
+    const dirty: readonly { readonly path: string; readonly from?: string }[] = [...new Set(changedFiles(await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])))].map((p) => ({ path: p }));
+    const { left, own } = splitCarried(ws.path, ws.carried, dirty);
+    return { left, own: own.length };
+  }
+
+  /** A task's numbers without what came along: `changed` is its own work, `carried` what is still local only. */
+  private async ownStatus(ws: WorkspaceRecord, status: g.Status | undefined): Promise<g.Status | undefined> {
+    if (!status || !ws.carried) return status;
+    const now = await this.carriedIn(ws).catch(() => undefined);
+    return now?.left.length ? { ...status, changed: now.own, carried: now.left.length } : status;
+  }
+
+  /**
+   * What starting a task with a workspace's local changes would bring (start_task's `localChanges`),
+   * read before anything is made. `sourceId`: a workspace of the project (unset: its main folder).
+   * Git: any worktree or the main folder. Throws why it can't: a source it
+   * can't read, too large, or changes that don't apply where the task starts.
+   * → `lay`: brings them into the new task `targetId` and keeps the list on its record; `drop`: forgets what was prepared.
+   */
+  async prepareCarry(projectId: string, sourceId?: string): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
+    const project = this.repoProject(projectId);
+    const source = sourceId === undefined ? project.workspaces.find((w) => w.kind === 'main') : project.workspaces.find((w) => w.id === sourceId);
+    if (!source || (source.kind !== 'main' && source.kind !== 'worktree')) throw new WorkspaceError('No such workspace in this project to take local changes from');
+    if (source.archived || !existsSync(source.path)) throw new WorkspaceError(`${source.name} is archived or its folder is gone: its local changes can’t be read`);
+    const from = source.kind === 'main' ? 'the main folder' : source.name;
+    const keep = (target: string, files: readonly CarriedFile[]): readonly CarriedFile[] => {
+      if (files.length) this.patchRecord(target, { carried: { from, files } });
+      return files;
+    };
+    const prints = (dir: string, paths: readonly string[]): CarriedFile[] => paths.map((p) => ({ path: p, hash: fingerprint(dir, p) }));
+
+    const operation = await sync.operationIn(source.path);
+    if (operation) throw new WorkspaceError(`A ${operation} is in progress in ${from}. Finish or abort it first.`);
+    const all = changedFiles(await g.git(source.path, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']).catch((err: unknown) => {
+      throw new WorkspaceError(`Couldn’t read ${from}: ${err instanceof Error ? err.message : String(err)}`);
+    }));
+    const paths = [...new Set(all.filter(carriable))];
+    const skipped = [...new Set(all.filter((p) => !carriable(p)))];
+    try {
+      checkCarrySize(source.path, paths);
+    } catch (err) {
+      throw new WorkspaceError(err instanceof Error ? err.message : String(err));
+    }
+    if (!paths.length) return { from, paths, skipped, lay: async () => [], drop: async () => undefined };
+    // The source's work as one patch, taken without touching a file or the index there (a snapshot, as a fork's).
+    const ref = forkRef(`carry-${freshId()}`);
+    const patch = path.join(os.tmpdir(), `beluga-carry-${freshId()}.patch`);
+    const index = `${patch}.index`;
+    const drop = async (): Promise<void> => {
+      rmSync(patch, { force: true });
+      rmSync(index, { force: true });
+      await g.git(source.path, ['update-ref', '-d', ref]).catch(() => undefined);
+    };
+    try {
+      const snap = await snapshot(source.path, ref, 'Beluga: local changes, for a new task');
+      // Never a secret nor Beluga's own folder: left out of the patch by name.
+      await g.git(source.path, ['diff', '--binary', '--no-renames', '--no-ext-diff', '--no-textconv', `--output=${patch}`, `${snap}^`, snap, '--', '.', ...skipped.map((p) => `:(exclude,literal)${p}`)], 120_000);
+      // Where the task starts: the patch must apply there (checked in an index of its own, nothing checked out).
+      const base = (await g.tryGit(project.root, ['rev-parse', '--verify', '--quiet', `${project.base}^{commit}`]))?.trim();
+      if (base) {
+        const env = { GIT_INDEX_FILE: index };
+        await g.git(project.root, ['read-tree', base], 60_000, env);
+        await g.git(project.root, ['apply', '--cached', '--check', patch], 120_000, env).catch((err: unknown) => {
+          throw new WorkspaceError(`The local changes in ${from} don’t apply where the task starts (${project.base}): ${(err instanceof Error ? err.message : String(err)).split('\n').slice(0, 4).join('; ')}`);
+        });
+      }
+    } catch (err) {
+      await drop();
+      throw err instanceof WorkspaceError ? err : new WorkspaceError(`Couldn’t read the local changes in ${from}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return {
+      from,
+      paths,
+      skipped,
+      lay: async (targetId) => {
+        try {
+          const target = this.require(targetId);
+          await g.git(target.path, ['apply', '--whitespace=nowarn', patch], 120_000).catch((err: unknown) => {
+            throw new WorkspaceError(`${target.name} is made, but the local changes from ${from} didn’t apply there: ${err instanceof Error ? err.message : String(err)}`);
+          });
+          const files = keep(targetId, prints(target.path, paths));
+          await this.refresh();
+          return files;
+        } finally {
+          await drop();
+        }
+      },
+      drop,
+    };
+  }
+
   // ---------------------------------------------------------- review & merge
 
   async review(id: string): Promise<g.Review> {
     const ws = this.require(id);
-    return g.review(ws.path, ownBase(ws.base ?? this.projectOf(ws).base, ws.landOnBase));
+    const review = await g.review(ws.path, ownBase(ws.base ?? this.projectOf(ws).base, ws.landOnBase));
+    if (!ws.carried) return review;
+    // What came along: still local (left out of commits and check-ins), or the task's own now.
+    const left = new Set((await this.carriedIn(ws)).left);
+    const came = new Set(ws.carried.files.map((c) => c.path));
+    return { ...review, files: review.files.map((f) => (came.has(f.path) ? { ...f, carried: left.has(f.path) ? ('local' as const) : ('taken' as const) } : f)) };
   }
 
   async fileDiff(id: string, file: string): Promise<string> {
@@ -2216,18 +2321,27 @@ export class WorkspaceManager {
     return g.fileDiff(ws.path, ownBase(ws.base ?? this.projectOf(ws).base, ws.landOnBase), file);
   }
 
-  async commitAll(id: string, message: string): Promise<boolean> {
-    const done = await g.commitAll(this.require(id).path, message);
+  /** `opts.orAsBeluga`: see git.ts commitAll. */
+  async commitAll(id: string, message: string, opts: { readonly orAsBeluga?: boolean } = {}): Promise<boolean> {
+    const ws = this.require(id);
+    // What came along and is still as it came stays local (carried.ts).
+    const { left } = await this.carriedIn(ws);
+    const done = await g.commitAll(ws.path, message, { ...opts, leave: left });
     await this.refresh();
     return done;
   }
 
-  /** Merge a worktree's branch into the project's main checkout. */
-  async merge(id: string, task?: string): Promise<KeptMergeResult> {
+  /**
+   * Merge a worktree's branch into the project's main checkout. `force` (git only): its uncommitted
+   * changes are committed first. The main folder's own uncommitted changes never stop it unless they clash (mergeInto).
+   */
+  async merge(id: string, task?: string, force = false): Promise<KeptMergeResult> {
     const ws = this.require(id);
     const branch = ws.branch;
     if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
-    if ((ws.status?.changed ?? 0) > 0) throw new WorkspaceError(`${ws.name} has uncommitted changes. Commit them first.`);
+    const changed = ws.carried ? (await this.carriedIn(ws)).own : (ws.status?.changed ?? 0);
+    if (changed > 0 && force) await g.commitAll(ws.path, task ?? `Work in ${ws.name}`, { leave: (await this.carriedIn(ws)).left });
+    else if (changed > 0) throw new WorkspaceError(`${ws.name} has uncommitted changes. Commit them first.`);
     const target = this.mergeTarget(ws);
     // Main here behind where the branch started (BLG-1470): brought up first, so the squash holds only this worktree's work.
     const caught = await catchUpForMerge(ws.projectRoot, branch, ws.base ?? this.projectOf(ws).base);
@@ -2235,10 +2349,24 @@ export class WorkspaceManager {
     // Squashed (BLG-1234): one commit on main per worktree, as GitHub's Squash and Merge. A named task titles it (MP2-8).
     const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
     const message = task ? `${task}\n\n${squash}` : squash;
+    // Carried files the branch took (B2-74) are its own: they never stand in the way.
+    const taken = await this.takenInMain(ws, target);
     // The main folder's own changes stay, when they're in files the merge doesn't change.
-    const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message }));
+    const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message, taken }), taken);
     await this.refresh();
     return result;
+  }
+
+  /**
+   * The files that came along which the branch changed, and which the main folder still has
+   * uncommitted exactly as they came (B2-74): the branch's version holds that change, so a merge
+   * replaces it and doesn't clash with it. One changed in the main folder since is a real clash.
+   */
+  private async takenInMain(ws: Workspace, target?: string): Promise<string[]> {
+    if (!ws.carried?.files.length || !ws.branch) return [];
+    const inBranch = new Set((await g.git(ws.projectRoot, ['diff', '--name-only', '-z', `${target ?? 'HEAD'}...${ws.branch}`])).split('\0'));
+    const dirty = new Set(changedFiles(await g.git(ws.projectRoot, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])));
+    return carriedLeft(ws.projectRoot, ws.carried, dirty).filter((f) => inBranch.has(f));
   }
 
   /** Straight to main on or off for a worktree (see WorkspaceRecord.landOnBase). */
@@ -2267,7 +2395,7 @@ export class WorkspaceManager {
     // A task holds the main folder (turns): it's on that task's branch, so nothing lands until it's back.
     const holder = this.turns.of(ws.projectRoot).holder;
     if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
-    await g.commitAll(ws.path, message);
+    await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
     const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws));
     await this.refresh();
     return result;

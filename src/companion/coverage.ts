@@ -174,6 +174,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.checkEnv': 'mac',
   'workspaces.ports': 'mac',
   'workspaces.askClaudeToReview': 'mac',
+  // The MCP tool merge_worktree's `force` (B2-71) uses it too, also for uncommitted main-folder files the merge would overwrite: no new method, and the phone sees its card in Needs you.
   'workspaces.askClaudeToMerge': 'mac',
   'workspaces.fixFailedStep': 'mac',
   'workspaces.compact': 'mac',

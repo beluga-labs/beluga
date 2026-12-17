@@ -9,6 +9,7 @@ import { worktreeMover } from '../src/core/worktree-move.js';
 import { API } from '../src/ipc/api.js';
 import { MoveAsk, type MoveCaller } from '../src/machines/move-plan.js';
 import { continueOn } from '../src/machines/move.js';
+import { commitAll } from '../src/workspaces/git.js';
 import type { Workspace, WorkspaceRecord } from '../src/workspaces/types.js';
 
 /** BLG-808, BLG-1413: Continue On moves a worktree with its branch, its conversation, its changes not committed and its scratch folder. */
@@ -52,6 +53,11 @@ function computer(name: string) {
         return add({ name: wsName, branch, path: dir, ...extra });
       },
       markContinuedOn: (id: string, to: string) => patch(id, { continuedOn: to }),
+      // As the real one: what came along stays out of the commit.
+      commitAll: async (id: string, message: string, opts: { orAsBeluga?: boolean }) => {
+        const w = workspaces.find((x) => x.id === id)!;
+        return commitAll(w.path, message, { ...opts, leave: w.carried?.files.map((f) => f.path) ?? [] });
+      },
     },
     // Archiving takes its folder away (its branch stays), as the real one does.
     archive: async (id: string) => {
@@ -157,6 +163,20 @@ describe('Continue On another computer (BLG-808)', () => {
     const there = b.workspaces.find((w) => w.id === made)!;
     expect(git(there.path, 'show', 'HEAD:parser.ts')).toBe('export const parse = 2;');
     expect(git(there.path, 'log', '-1', '--format=%s')).toMatch(/before continuing on build-box/);
+  });
+
+  it('with commit, files that came along as the task started still go along, not committed (B2-57)', async () => {
+    const a = computer('mac');
+    const b = computer('box');
+    const ws = a.worktree('parser');
+    writeFileSync(path.join(ws.path, 'parser.ts'), 'export const parse = 2;\n');
+    writeFileSync(path.join(ws.path, 'came.ts'), 'export const came = 1;\n');
+    Object.assign(ws, { carried: { from: 'the main folder', files: [{ path: 'came.ts', hash: '' }] } });
+    const made = await go(a, b, ws.id, { commit: true });
+    const there = b.workspaces.find((w) => w.id === made)!;
+    expect(git(there.path, 'show', 'HEAD:parser.ts')).toBe('export const parse = 2;');
+    expect(git(there.path, 'ls-files', 'came.ts')).toBe('');
+    expect(readFileSync(path.join(there.path, 'came.ts'), 'utf8')).toBe('export const came = 1;\n');
   });
 
   it('waits for its agent’s turn when you say so (asked first)', async () => {

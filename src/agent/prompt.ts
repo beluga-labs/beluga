@@ -187,6 +187,12 @@ export function buildShellAppend(setup: ShellSetup): string {
   return ['', ...lead, ...ZSH_STILL].join('\n');
 }
 
+/** Local changes that came along as a task started (workspaces/carried.ts): where from, and their paths. */
+export interface CarriedPlace {
+  readonly from: string;
+  readonly paths: readonly string[];
+}
+
 /**
  * Where and how a worktree's pull request merged (BLG-1451). A rebase or a squash writes new commits on
  * the base, so this branch's hashes aren't there: said as fact, so Claude never guesses the method.
@@ -206,7 +212,35 @@ export function mergedPrLine(m: MergedPr): string {
  * With an open PR (BLG-840) it pushes there too, unless the owner turned that off, so Merge never
  * merges an older version; and its last answer always says where the work is.
  */
-export function buildCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr): string {
+export function buildCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr, carried?: CarriedPlace): string {
+  return buildOwnCommitAppend(pr, landsOn, merged) + buildCarriedAppend(carried, false);
+}
+
+/** How many carried paths the instructions name: the rest are counted, and `git status` (or `cm status`) lists them. */
+const CARRIED_NAMED = 40;
+
+/**
+ * Local changes that came along as the task started (B2-57, workspaces/carried.ts): the agent
+ * commits or checks in only what its task needs. Beluga's own commits leave them out too.
+ */
+export function buildCarriedAppend(carried: CarriedPlace | undefined, plasticTask: boolean): string {
+  if (!carried?.paths.length) return '';
+  const n = carried.paths.length;
+  const [commit, committed, how] = plasticTask
+    ? ['check in', 'checked in', 'Check in your own files by path.']
+    : ['commit', 'committed', 'Stage your own files by path (`git add <path>`): never `git add -A`, `git add .` or `git commit -a` here.'];
+  return [
+    '',
+    `Local changes came along with this folder from ${carried.from}: ${n} file${n === 1 ? '' : 's'} that ${n === 1 ? 'is' : 'are'} not ${committed} and not your work:`,
+    ...carried.paths.slice(0, CARRIED_NAMED).map((p) => `- ${p}`),
+    ...(n > CARRIED_NAMED ? [`- and ${n - CARRIED_NAMED} more`] : []),
+    `Never ${commit} them on their own account: ${commit} only the files your task needs. ${how}`,
+    `A file on this list that your task has to change goes in whole, with the changes it came with: your last answer names each one you ${committed}.`,
+    'Leave the others as they are: never undo, stash, move or delete them. Beluga leaves them out of its own steps too.',
+  ].join('\n');
+}
+
+function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr): string {
   const lines = [
     '',
     'You are on a branch of your own (a git worktree). When your turn changed files, commit them before you',

@@ -1,4 +1,5 @@
 import type { MacTools, PhoneTools } from '../../agent/types.js';
+import type { AgentPlanOptions } from '../../core/plans/work.js';
 import type { AgentId } from './chat-control.js';
 import type { FamilyReads } from './family.js';
 
@@ -16,7 +17,18 @@ export interface WorktreeRef {
   readonly kind: 'worktree' | 'chat';
 }
 
-export type MergeOutcome = { readonly merged: true } | { readonly merged: false; readonly reason: string; readonly files: readonly string[] };
+export type MergeOutcome = { readonly merged: true } | { readonly merged: false; readonly reason: string; readonly files: readonly string[]; /** handleConflicts: its agent was asked to resolve them (the merge follows), or why it wasn't. */ readonly resolving?: boolean; readonly note?: string };
+
+/** What came along with a new task: where from, how many files, their paths (the first 200), and what stayed behind. */
+export interface CarriedResult {
+  readonly from: string;
+  readonly count: number;
+  readonly paths: readonly string[];
+  readonly skipped?: readonly string[];
+}
+
+/** Where a new task's work goes, as the new task form's Then: its own branch, or Straight to main. */
+export type TaskThen = 'branch' | 'land';
 
 export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
   /** A worktree or a chat, archived or not. Never a main folder. */
@@ -24,13 +36,25 @@ export interface WorkspacePort extends Pick<FamilyReads, 'family'> {
   /** A task an agent can see, by its key. */
   /** runtime: the agent the task names to work it, when it names one. */
   task(key: string): { readonly key: string; readonly projectId: string; readonly runtime?: string } | undefined;
-  /** Makes the task's worktree, marked as this agent's. → its chat and what its first message says. */
-  startTask(key: string, by: AgentId): Promise<{ readonly chatId: string; readonly message: string }>;
-  /** A plan with no run: the agent writes its draft. */
-  startPlan(projectId: string, goal: string, by: AgentId): Promise<{ readonly id: string }>;
+  /**
+   * Makes the task's worktree, marked as this agent's. → its chat and what its first message says.
+   * `localChanges`: the task's folder starts with a workspace's local changes (uncommitted), as local
+   * changes; `from`: that workspace's id (unset: the main folder). Refused, with the reason, before
+   * the task is made. → `carried`: what came along, and what was left behind (`skipped`: secrets and
+   * Beluga's own files).
+   * `then`: where the task's work goes, as the new task form's Then; unset, as the project is set.
+   */
+  startTask(key: string, by: AgentId, localChanges?: { readonly from?: string }, then?: TaskThen): Promise<{ readonly chatId: string; readonly message: string; readonly carried?: CarriedResult }>;
+  /** A plan with no run: the agent writes its draft, or sends the goal to its chat. `options`: the New Plan sheet's picks. → the plan and its chat. */
+  startPlan(projectId: string, goal: string, by: AgentId, options?: AgentPlanOptions): Promise<{ readonly id: string; readonly chatId: string }>;
   archive(id: string): Promise<boolean>;
   restore(id: string): Promise<boolean>;
-  merge(id: string): Promise<MergeOutcome | undefined>;
+  /**
+   * `handleConflicts`: on a conflict, the worktree's agent is asked to resolve it, and the merge follows.
+   * `force`: the worktree's uncommitted changes are committed first, and the main folder's own don't stop it.
+   * Where the merge would overwrite one of those, the worktree's agent merges with them set aside and back (B2-71).
+   */
+  merge(id: string, handleConflicts?: boolean, force?: boolean): Promise<MergeOutcome | undefined>;
   mac(): MacTools;
   /** Undefined: no phone is set up. */
   phone(): PhoneTools | undefined;
