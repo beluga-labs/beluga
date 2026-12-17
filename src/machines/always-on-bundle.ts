@@ -20,7 +20,7 @@ import { IDENTITY_FILE } from './identity-load.js';
  * nothing of the network it runs changes until the giver says commit (always-on.ts).
  */
 
-/** Team-ups go with it too (BLG-1476): the links (each saying which computer of yours has its project), who's on each team, and what waits for a teammate. */
+/** Team-ups go with it too: your account's team-ups by repository, who's on each team, and what waits for a teammate (each computer keeps them in step with your others too, BLG-1484). */
 export const TEAM_FILES = ['teams.json', 'team-roster.json', 'team-outbox.json'] as const;
 export const NETWORK_FILES = ['friends.json', 'invitations.json', 'outbox.json', 'dm-changes.json', 'dm-reactions.json', 'reads.json', 'presence.json', ...TEAM_FILES] as const;
 export const NETWORK_DIRS = ['dms', 'groups', 'avatars'] as const;

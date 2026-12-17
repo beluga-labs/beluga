@@ -12,7 +12,9 @@ import { readJson, writeJson } from '../../net/mesh/files.js';
  * whole team (Leave Team). A Mac is the only one who says it's on; one leaving is said by them, or
  * by a teammate they told. A teammate can claim anything about others (teammates are trusted friends).
  *
- * File: `team-roster.json` (each project's members as this Mac knows them).
+ * Kept per repository (BLG-1484), the same on every computer of yours (account.ts keeps it in step).
+ *
+ * File: `team-roster.json` (each team's members as this Mac knows them, by repository).
  */
 
 export interface Member {
@@ -52,6 +54,8 @@ export function mergeRoster(mine: Roster, theirs: readonly Member[], self: Me): 
 
 export class TeamRosters {
   private rosters: Record<string, Roster> = {};
+  /** The file was from before BLG-1484: keyed by project, not by repository (account.ts moves it over). */
+  legacy = false;
 
   constructor(private readonly dir: string | null) {
     this.load();
@@ -101,18 +105,37 @@ export class TeamRosters {
     this.save();
   }
 
-  /** A computer of yours that isn't you on the network now: the roster as the one that is said it (BLG-1476). */
-  replace(projectId: string, members: readonly Member[]): void {
-    this.rosters = { ...this.rosters, [projectId]: Object.fromEntries(members.map((m) => [m.peerId, m])) };
+  /** One line as another computer of yours has it (account.ts decided it's newer). */
+  set(key: string, m: Member): void {
+    this.rosters = { ...this.rosters, [key]: { ...this.of(key), [m.peerId]: m } };
     this.save();
   }
 
-  /** Every project's key written another way (the files came from another computer of yours, BLG-1476). */
-  rekey(fn: (projectId: string) => string): void {
-    const next = Object.fromEntries(Object.entries(this.rosters).map(([p, r]) => [fn(p), r]));
-    if (Object.keys(next).every((k, i) => k === Object.keys(this.rosters)[i])) return;
-    this.rosters = next;
+  /** Every team's key. */
+  keys(): string[] {
+    return Object.keys(this.rosters);
+  }
+
+  /** Every key written another way (a file from before BLG-1484, account.ts). */
+  rekey(fn: (key: string) => string): void {
+    this.legacy = false;
+    this.rosters = Object.fromEntries(Object.entries(this.rosters).map(([p, r]) => [fn(p), r]));
     this.save();
+  }
+
+  /** Move one team's lines to another key (a team-up from before found its repository): the newer line of each wins. */
+  move(from: string, to: string): boolean {
+    const had = this.rosters[from];
+    if (!had || from === to) return false;
+    const next: Record<string, Member> = { ...this.of(to) };
+    for (const m of Object.values(had)) {
+      const cur = next[m.peerId];
+      if (!cur || m.at > cur.at || (m.at === cur.at && !m.on && cur.on)) next[m.peerId] = m;
+    }
+    const { [from]: _gone, ...rest } = this.rosters;
+    this.rosters = { ...rest, [to]: next };
+    this.save();
+    return true;
   }
 
   /**
@@ -149,8 +172,9 @@ export class TeamRosters {
 
   private load(): void {
     if (!this.dir) return;
-    const saved = readJson(path.join(this.dir, 'team-roster.json')) as { rosters?: unknown } | undefined;
+    const saved = readJson(path.join(this.dir, 'team-roster.json')) as { rosters?: unknown; v?: unknown } | undefined;
     if (!saved?.rosters || typeof saved.rosters !== 'object') return;
+    this.legacy = saved.v !== 2;
     for (const [projectId, list] of Object.entries(saved.rosters as Record<string, unknown>)) {
       if (!Array.isArray(list)) continue;
       const ok = (list as Member[]).filter((m) => m && typeof m.peerId === 'string' && typeof m.name === 'string' && typeof m.at === 'number' && typeof m.on === 'boolean');
@@ -161,7 +185,7 @@ export class TeamRosters {
   private save(): void {
     if (!this.dir) return;
     try {
-      writeJson(path.join(this.dir, 'team-roster.json'), { rosters: Object.fromEntries(Object.entries(this.rosters).map(([p, r]) => [p, Object.values(r)])) });
+      writeJson(path.join(this.dir, 'team-roster.json'), { v: 2, rosters: Object.fromEntries(Object.entries(this.rosters).map(([p, r]) => [p, Object.values(r)])) });
     } catch {
       // Best effort: it's in memory, and written again on the next change.
     }

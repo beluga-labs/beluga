@@ -391,24 +391,37 @@ awake, and there's never two of you and never none.
 
 ### Team-ups on all your computers
 
-A team-up belongs to your account, not to one computer (BLG-1476). It works the same whichever
-device is you on the network.
+A team-up belongs to your account, not to one computer (BLG-1484). Every computer of yours with the
+app runs the network and its own team-ups, and talks to your teammates itself. No computer is in
+charge of the others.
 
-- **They move with you.** Your team-ups travel with your network, like friends and chats do
-  (`teams.json`, `team-roster.json`, `team-outbox.json`). Each team-up records which computer has
-  its project, and the project's id there. Team-ups made before this say nothing about a computer:
-  they belong to the computer that kept them, and it writes its own id into them the next time it
-  starts.
-- **The device that is you speaks for all of them.** It finds friends with the same GitHub
-  repository for the projects of every computer of yours it can reach, so a match shows even when
-  the project is on another computer. The same repository on two of your computers is one team-up.
-- **The project's own computer does the work.** The board, plans, knocks and `.env` sharing run on
-  the computer that has the project. That computer keeps a relay link to the device that is you
-  (`src/machines/team-relay.ts`). The device that is you passes a friend's team messages for that
-  project over the link, unread, and sends that computer's answers out as they are. A message waits
-  in the friend's outbox until the project's computer has it, also while that computer sleeps.
-- **Every computer shows the same team.** A project shows its team on each computer that has it.
-  **Team Up**, **Leave Team** and **Remove** on any of them run on the device that is you.
+- **A team-up is per repository.** The same GitHub repository on two of your computers is one
+  team-up and one board. Each computer works on its own project with that repository; a computer
+  without it knows the team-up, and shows nothing for it.
+- **Your computers keep it in step.** Who you teamed up with, offers, Not Now, who left, who's on
+  each team, and what your friends' Macs said they have, stay the same on every computer of yours
+  (the `team` store, `src/core/team/account.ts`). Each repository's board does too (a store per
+  repository, `src/core/team/board-sync.ts`): a task changed on one computer reaches your teammates
+  from it, and your other computers from it as well. Your computers compare when they link up, so
+  one that was asleep catches up.
+- **A friend's message finds the right computer.** A friend's Mac sends to whichever computer of
+  yours it has the best link to. That computer handles finding teammates, teaming up, leaving and
+  the roster itself. A message for a project it doesn't have goes over your own link to a computer
+  of yours that has it (`src/core/team/siblings.ts`), and a knock goes to the computer whose
+  worktree does the task. The friend's Mac keeps the message until a computer that can take it
+  has it, also while that computer sleeps. A request (a knock, an `.env` ask, a review) is handled
+  once, never on two computers.
+- **You're one person to your team.** Your teammates see you once, whichever computers you use. You
+  are working on a task while any computer of yours is. When two tasks get the same number, one
+  computer of yours settles it (the first with the repository by its address), the same one
+  whichever of them sees the clash.
+- **Every computer shows the same team.** **Team Up**, **Leave Team** and **Remove** work on any
+  computer that has the project. An offer or an invite is announced once, by one computer that has
+  the repository.
+- **Team-ups from before.** Team files written while one computer kept every team-up said which
+  computer had each project. When that computer starts, it fills in the repository, and the team's
+  roster and any invite on its way move over to it. Your other computers learn the rest when they
+  link up. Nothing is lost.
 
 ## Your phone without this Mac
 
