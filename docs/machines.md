@@ -389,6 +389,27 @@ awake, and there's never two of you and never none.
 - **From before.** A computer you made your Always On keeps working: it becomes the computer that is
   you while your devices sleep, and your Mac is you again the next time it's awake.
 
+### Team-ups on all your computers
+
+A team-up belongs to your account, not to one computer (BLG-1476). It works the same whichever
+device is you on the network.
+
+- **They move with you.** Your team-ups travel with your network, like friends and chats do
+  (`teams.json`, `team-roster.json`, `team-outbox.json`). Each team-up records which computer has
+  its project, and the project's id there. Team-ups made before this say nothing about a computer:
+  they belong to the computer that kept them, and it writes its own id into them the next time it
+  starts.
+- **The device that is you speaks for all of them.** It finds friends with the same GitHub
+  repository for the projects of every computer of yours it can reach, so a match shows even when
+  the project is on another computer. The same repository on two of your computers is one team-up.
+- **The project's own computer does the work.** The board, plans, knocks and `.env` sharing run on
+  the computer that has the project. That computer keeps a relay link to the device that is you
+  (`src/machines/team-relay.ts`). The device that is you passes a friend's team messages for that
+  project over the link, unread, and sends that computer's answers out as they are. A message waits
+  in the friend's outbox until the project's computer has it, also while that computer sleeps.
+- **Every computer shows the same team.** A project shows its team on each computer that has it.
+  **Team Up**, **Leave Team** and **Remove** on any of them run on the device that is you.
+
 ## Your phone without this Mac
 
 Your phone already knows your computers: this Mac tells it about each one, and the phone reaches

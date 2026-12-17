@@ -101,6 +101,20 @@ export class TeamRosters {
     this.save();
   }
 
+  /** A computer of yours that isn't you on the network now: the roster as the one that is said it (BLG-1476). */
+  replace(projectId: string, members: readonly Member[]): void {
+    this.rosters = { ...this.rosters, [projectId]: Object.fromEntries(members.map((m) => [m.peerId, m])) };
+    this.save();
+  }
+
+  /** Every project's key written another way (the files came from another computer of yours, BLG-1476). */
+  rekey(fn: (projectId: string) => string): void {
+    const next = Object.fromEntries(Object.entries(this.rosters).map(([p, r]) => [fn(p), r]));
+    if (Object.keys(next).every((k, i) => k === Object.keys(this.rosters)[i])) return;
+    this.rosters = next;
+    this.save();
+  }
+
   /** Not on that team any more: forget who was. */
   forget(projectId: string): void {
     if (!this.rosters[projectId]) return;
