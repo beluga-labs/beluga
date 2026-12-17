@@ -626,7 +626,7 @@ export class CommandTimes {
     if (!file || !existsSync(file)) return {};
     try {
       const data = JSON.parse(readFileSync(file, 'utf8')) as { projects?: unknown };
-      return data && typeof data.projects === 'object' && data.projects ? trimBook(cleanBook(data.projects as Record<string, unknown>), this.now()) : {};
+      return data && typeof data.projects === 'object' && data.projects ? trimBook(renamedBook(cleanBook(data.projects as Record<string, unknown>)), this.now()) : {};
     } catch {
       return {};
     }
@@ -751,6 +751,25 @@ function lastN<T>(all: Readonly<Record<string, T>>, n: number, rank: (v: T) => n
     Object.entries(all)
       .sort((a, b) => rank(b[1]) - rank(a[1]))
       .slice(0, n),
+  );
+}
+
+/**
+ * A book kept before commands were named by the work they do (BLG-1481): `npx vitest run` and
+ * `npm test` kept apart are now `vitest run`, so their runs join under that name. Names already
+ * new stay as they are.
+ */
+function renamedBook(book: Book): Book {
+  return Object.fromEntries(
+    Object.entries(book).map(([project, p]) => {
+      const commands: Record<string, Entry> = {};
+      for (const [key, e] of Object.entries(p.commands)) {
+        const name = key.startsWith('group:') ? key : sameWork(key, project).replace(/\s+/g, ' ').trim();
+        const joined = commands[name];
+        commands[name] = joined ? { samples: [...joined.samples, ...e.samples].sort((a, b) => a.at - b.at).slice(-MAX_SAMPLES), words: keyWords(name) } : name === key ? e : { samples: e.samples, words: keyWords(name) };
+      }
+      return [project, { ...p, commands }] as const;
+    }),
   );
 }
 

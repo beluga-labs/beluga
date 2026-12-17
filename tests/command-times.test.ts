@@ -55,6 +55,12 @@ describe('commandKey', () => {
     expect(commandKey('npm test', dir)).toBe('npm test');
     expect(commandKey('npm run typecheck --prefix packages/mac', dir)).toBe('npm run typecheck --prefix packages/mac');
     expect(commandKey('cd packages/mac && npm test', dir)).toBe('npm test');
+    // Times kept under the old names join under the new one.
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
+    const file = path.join(dir, 'times.json');
+    const runs = (at: number): unknown => ({ samples: [{ at, ms: 2 * MIN }] });
+    writeFileSync(file, JSON.stringify({ version: 1, projects: { [dir]: { usedAt: 1, commands: { 'npm test': runs(1), 'npx vitest run': runs(2) } } } }));
+    expect(new CommandTimes({ file, now: () => 5 * MIN }).estimate(dir, 'npm test')).toMatchObject({ ms: 2 * MIN, runs: 2 });
   });
 });
 
