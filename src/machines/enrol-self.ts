@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { parkIdentity } from './identity-park.js';
 import { z } from 'zod';
 import { hex, kindOf, newSeed } from '../companion/device-crypto.js';
 import { deviceId } from '../companion/devices.js';
@@ -82,6 +83,9 @@ export async function enrolSelf(opts: EnrolSelfOptions): Promise<EnrolSelfResult
   if (before.owner().peerId !== identity.peerId || (roster && roster.owner !== identity.peerId)) throw new Error('This Beluga is a computer of someone else’s devices: it can’t become one of yours');
   const was = before.self();
   const oldAddress = hex((await companionKeyPair(identity, path.join(dir, COMPANION_SEED))).publicKey);
+
+  // 0. This computer's own identity, with its friends, kept before yours takes its place (BLG-1477).
+  parkIdentity(dir, identity.peerId);
 
   // 1. Its own keys and address.
   writeJson(path.join(dir, DEVICE_KEY), { v: 1, seed: hex(newSeed()) });

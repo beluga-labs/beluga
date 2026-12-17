@@ -221,6 +221,27 @@ export class TeamBoards {
     this.deps.store.dispatch({ type: 'team_off' });
   }
 
+  /**
+   * A teammate's identity moved (BLG-1477, their old key signed it): their team links, offers and
+   * roster lines go to the new id, so the team carries on with them as it was.
+   */
+  movePeer(from: string, to: string): void {
+    if (from === to || this.isMine(to)) return;
+    let changed = false;
+    this.links = Object.fromEntries(Object.entries(this.links).map(([id, l]) => {
+      if (l.peerId !== from) return [id, l];
+      changed = true;
+      return [id, { ...l, peerId: to }];
+    }));
+    this.offers = Object.fromEntries(Object.values(this.offers).map((o) => {
+      if (o.peerId !== from) return [keyOf(o.peerId, o.projectId), o];
+      changed = true;
+      return [keyOf(to, o.projectId), { ...o, peerId: to }];
+    }));
+    if (changed) this.save();
+    if (this.rosters.movePeer(from, to) || changed) this.publish();
+  }
+
   // ------------------------------------------------------------------ reading
 
   /** Every link (pair of teammates on a project). */

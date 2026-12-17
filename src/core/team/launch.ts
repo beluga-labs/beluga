@@ -44,6 +44,14 @@ export function launchTeam(host: TeamHost): () => void {
     if (!service) return;
     const team = new TeamBoards({ store, mesh: service.mesh, dir: host.dir, repoOf: host.repoOf, notify: host.notify, toast: host.toast, onFriendAsk: (ask) => keepFriendOffer({ store, notify: host.notify }, ask, service.mesh) });
     for (const part of host.parts(team)) team.use(part);
+    // A teammate's identity moved (BLG-1477): their links and roster lines follow them.
+    const onMoved = (m: { readonly from: string; readonly to: string }): void => team.movePeer(m.from, m.to);
+    service.mesh.on('moved', onMoved);
+    const stop = team.stop.bind(team);
+    team.stop = () => {
+      service.mesh.off('moved', onMoved);
+      stop();
+    };
     current = team;
     services.set(session, team);
     void team.start();

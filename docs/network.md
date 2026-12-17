@@ -328,6 +328,35 @@ so the person's peer id is the same in every room (`tests/multi-room.test.ts`).
   refused. To be in two rooms from one Mac, the second one runs in a terminal. Desktop notifications
   from two Belugas don't say which room they came from.
 
+## Identity moves (BLG-1477)
+
+A computer with friends of its own can join another account (I Already Use Beluga, a handover, a
+takeover). Its identity changes, and its friends would keep writing to an id nobody answers.
+
+- **Warned first.** The join sheet says how many friends this computer has and what happens to them,
+  before anything changes (`machines.pair.status` › `ownFriends`).
+- **Parked, never deleted.** Every path that puts another identity in place (`always-on.ts` install and
+  stand-in, `enrol-self.ts`) first copies the old `identity.json`, its network files and folders, and its
+  trust levels (`people`) to `~/.beluga/moved/<old peer id>/` (`machines/identity-park.ts`).
+- **Brought in.** When this computer next runs the network as the account, `takeInMoves` adds the old
+  identity's friends to the account's, folds each chat in (`dms/<friend>.jsonl`, old id swapped for the
+  new one), and keeps trust levels the account has no level for. Once per parked identity (`move.json`).
+- **Told.** The old key signs a move notice and the new key agrees to it (`net/mesh/moves.ts`):
+  `{v:1, from: card, to: card, name, at, sig, agree}`, both over
+  `beluga-move-v1:<from>:<to>:<to address>:<to box>:<at>`. A beacon (`move-beacon.ts`) listens at the old
+  address and dials each old friend with the old key, on the same DHT node: friends online hear it now,
+  friends offline hear it when their Mac dials the old address again. It sends only `moved`, and lets a
+  friend go on `moved_ok`; it stops once all of them took it (`move.json` › `delivered`).
+- **Taken.** A friend's Mac takes `moved` only on a link made with the old key, from a friend whose key
+  matches `from`, when both cards check and both signatures verify. Then the friend record moves to the
+  new id (name and date kept), the chat folds into one (the old log stays as `.moved`), what waits in the
+  outbox goes to the new id, and the `moved` event moves the trust level (`core/moves.ts`) and team links,
+  offers and roster lines (`TeamBoards.movePeer`). It answers `moved_ok`, and the two Macs link again on
+  the new address.
+- **Limits.** Groups still list the old id until its members are added again. When the account's
+  network runs on another computer, the move waits until this computer runs it. A friend's Mac from
+  before BLG-1477 ignores `moved` and keeps the old id.
+
 ## Known limits (phase 1)
 
 - Logs are never compacted; very long-lived groups grow.
