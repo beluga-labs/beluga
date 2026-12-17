@@ -160,7 +160,11 @@ describe('driving a computer from the app', () => {
     const screen = await screenOn(app, id);
     // The worktree's folder on the computer: the shell starts there, not on this Mac.
     const worktree = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-wt-')));
-    cleanup.push(() => rmSync(worktree, { recursive: true, force: true }));
+    // The shell lives in the folder: end it first (Windows won't remove a folder in use).
+    cleanup.push(() => {
+      mini.terminals.closeAll();
+      rmSync(worktree, { recursive: true, force: true });
+    });
     mini.terminals.open('shell:ws1', { cwd: worktree, cols: 80, rows: 24, shell: posixSh() ?? '/bin/sh', args: ['-i'], env: { PS1: '$ ', ENV: '' } });
     const term = screen.attachTerminal('shell:ws1');
     let out = '';
@@ -170,7 +174,8 @@ describe('driving a computer from the app', () => {
     // Input and output: the shell runs in the worktree there.
     let from = out.length;
     term.write('echo "at:$(pwd)"\n');
-    await said(new RegExp(`at:${worktree.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r?\\n`), from);
+    // Git Bash on Windows says /c/Users/…, so match the folder's own name at the end.
+    await said(new RegExp(`at:\\S*[\\\\/]${path.basename(worktree).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r?\\n`), from);
 
     // Resize from here reaches the computer's pty.
     term.resize(101, 33);

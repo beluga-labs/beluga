@@ -119,7 +119,7 @@ describe('waits', () => {
   it('forgets times kept before sleeps and wait loops were left out', () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), 'ct-')), 'times.json');
     const samples = [{ at: 4 * MIN, ms: 4 * MIN }];
-    writeFileSync(file, JSON.stringify({ version: 1, projects: { '/w': { usedAt: 4 * MIN, commands: { 'sleep #; ls <scratch>': { samples }, 'until ls x; do sleep #; done': { samples }, 'npm test': { samples } } } } }));
+    writeFileSync(file, JSON.stringify({ version: 1, projects: { [path.resolve('/w')]: { usedAt: 4 * MIN, commands: { 'sleep #; ls <scratch>': { samples }, 'until ls x; do sleep #; done': { samples }, 'npm test': { samples } } } } }));
     const times = new CommandTimes({ file, now: () => 5 * MIN });
     expect(times.estimate('/w', 'sleep 5; ls .beluga/scratch/a')).toBeUndefined();
     expect(times.estimate('/w', 'npm test')?.ms).toBe(4 * MIN);
