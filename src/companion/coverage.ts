@@ -167,6 +167,8 @@ export const PHONE: Record<Method, Side> = {
   // The phone lands through its branch steps (companion.branchStep: land, land_on, land_off, push_main).
   'workspaces.land': 'mac',
   'workspaces.setLandOnBase': 'mac',
+  // The phone checks a pending-changes task in through its branch step (companion.branchStep: checkin_pending).
+  'workspaces.checkInPending': 'mac',
   'workspaces.prepareRemoval': 'mac',
   'workspaces.applyEnvBack': 'mac',
   'workspaces.keepEnvHere': 'mac',
@@ -176,6 +178,9 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.askClaudeToReview': 'mac',
   // The MCP tool merge_worktree's `force` (B2-71) uses it too, also for uncommitted main-folder files the merge would overwrite: no new method, and the phone sees its card in Needs you.
   'workspaces.askClaudeToMerge': 'mac',
+  'workspaces.binarySides': 'mac',
+  // The phone does it through its branch step `finish` (companion.branchStep).
+  'workspaces.finish': 'mac',
   'workspaces.fixFailedStep': 'mac',
   'workspaces.compact': 'mac',
   'workspaces.openInFinder': 'mac',
@@ -217,6 +222,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.setNaming': 'mac',
   'projects.copyChoice': 'mac',
   'projects.setCopy': 'mac',
+  'projects.setTasksUse': 'mac',
   'projects.openDevDrive': 'mac',
   'projects.devDriveChat': 'mac',
   'projects.devDrivePlan': 'mac',
@@ -294,6 +300,10 @@ export const PHONE: Record<Method, Side> = {
   'projects.icon': 'mac',
   'projects.setIcon': 'mac',
   'projects.add': 'mac',
+  'projects.plasticToAdd': 'mac',
+  'projects.plasticBranches': 'mac',
+  'projects.setWorkedOn': 'mac',
+  'projects.setPendingChanges': 'mac',
   'projects.origin': 'mac',
   'projects.addFolder': 'mac',
   'projects.initGit': 'mac',
@@ -502,6 +512,7 @@ export const PHONE: Record<Method, Side> = {
   'board.createLabel': 'mac',
   'board.setContext': 'mac',
   'board.setPipeline': 'mac',
+  'board.setFinish': 'mac',
   'board.removeLabel': 'mac',
   // Connecting a tracker is a key and settings: the Mac's.
   'board.syncTeams': 'mac',
@@ -621,8 +632,10 @@ export const PHONE: Record<Method, Side> = {
   'git.fetch': 'mac',
   'git.fetchIfStale': 'mac',
   'git.updateMain': 'mac',
-  // The phone pushes main through a Straight to main worktree's branch step (companion.branchStep: push_main).
+  // The phone pushes main through a Straight to main worktree's branch step (companion.branchStep: push_main); on a Plastic project that step checks in to Plastic.
   'git.pushMain': 'mac',
+  // The phone asks for a Plastic review through the worktree's branch step (companion.branchStep: plastic_review).
+  'git.plasticReview': 'mac',
   'git.stashAndUpdate': 'mac',
   'git.moveAndUpdate': 'mac',
   'git.switchToDefault': 'mac',
@@ -633,6 +646,7 @@ export const PHONE: Record<Method, Side> = {
   'git.githubRepo': 'mac',
   'git.log': 'mac',
   'git.mergePreview': 'mac',
+  'git.agentReview': 'mac',
   'git.commit': 'mac',
   'git.filters': 'mac',
   'git.worktreeAt': 'mac',
@@ -840,6 +854,7 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.runGet': 'phone',
   'sentinel.decide': 'phone',
   'sentinel.create': 'mac',
+  // A Plastic trigger adds no method: the phone shows its sentence (scheduleSentence) and its runs like any event's.
   'sentinel.update': 'mac',
   'sentinel.remove': 'mac',
   'sentinel.runDelete': 'mac',

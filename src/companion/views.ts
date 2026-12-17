@@ -22,7 +22,7 @@ import { type Plan, planForHome, planPlaces, planProjects, planSubscriptionProje
 import { autopilotIn } from '../core/autopilot/model.js';
 import { verifyProgress } from '../core/plans/verify-progress.js';
 import { planOwnerOf } from '../core/plans/owner.js';
-import { branchState, notOnPr } from '../core/branch-state.js';
+import { boardOptions, branchState, notOnPr, worktreeTasks } from '../core/branch-state.js';
 import { worktreeSharedWith } from '../ui/worktree-share.js';
 import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
 import { type Dashboard, type Tile, metricOf, outputLook, tileColumns, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
@@ -1038,7 +1038,7 @@ function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<Co
 
 /** The branch's state, the Mac toolbar's own (core/branch-state.ts), in words. */
 function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined {
-  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), pins: state.prefs.branchPins });
+  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), task: worktreeTasks(state.board.issues, ws.id).length > 0, ...boardOptions(state.board, ws), pins: state.prefs.branchPins });
   if (!b) return undefined;
   const url = state.prs[ws.id]?.url;
   // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".

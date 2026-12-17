@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { branchState } from '../src/core/branch-state.js';
+import { branchState, worktreeTasks } from '../src/core/branch-state.js';
+import type { PlanDone } from '../src/shared/plan-done.js';
 import type { PullRequest } from '../src/core/work-store.js';
 import { status } from '../src/workspaces/git.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -73,6 +74,27 @@ describe('branchState', () => {
     expect(at(ws({ status: { changed: 2, ahead: 0, behind: 0 } }))?.steps.map((s) => s.id)).toEqual(['pr', 'pr_claude', 'pr_draft', 'merge', 'commit', 'land_on']);
     const local = at(ws(), undefined, { gh: false })!;
     expect([local.label, local.steps[0]?.id]).toEqual(['Ready to merge', 'merge']);
+  });
+
+  it('a git project’s buttons ignore “When a plan is ready”: that lead button is for Plastic projects only', () => {
+    const lead = (planDone: PlanDone, task = false, gh = true, changed = 0) => {
+      const w = ws({ status: { changed, ahead: 1, behind: 0 } });
+      const b = branchState({ projects: [{ ...project(w), scripts: { planDone } }], gh, prs: {}, conflicts: {} }, w, { task })!;
+      return b.steps.map((s) => s.id);
+    };
+    const before = lead({ do: 'pr' });
+    expect(before[0]).toBe('pr');
+    for (const planDone of [{ do: 'merge' }, { do: 'status', status: 'done' }, { do: 'agent', prompt: 'x' }] as const) {
+      expect(lead(planDone, true)).toEqual(before);
+      expect(lead(planDone, true, false)).toEqual(lead({ do: 'pr' }, true, false));
+      expect(lead(planDone, true, true, 2)).toEqual(lead({ do: 'pr' }, true, true, 2));
+    }
+  });
+
+  it('a worktree’s tasks to move are the unfinished ones it does or carries', () => {
+    const t = (key: string, status: string, over: { worktrees?: string[]; carriedBy?: string } = {}) => ({ key, status, worktrees: over.worktrees ?? [], ...(over.carriedBy ? { carriedBy: over.carriedBy } : {}) });
+    const issues = [t('A', 'in_progress', { worktrees: ['w1'] }), t('B', 'done', { worktrees: ['w1'] }), t('C', 'todo', { carriedBy: 'w1' }), t('D', 'todo', { worktrees: ['w2'] })];
+    expect(worktreeTasks(issues, 'w1').map((i) => i.key)).toEqual(['A', 'C']);
   });
 
   it('nothing for the main folder or an archived worktree', () => {

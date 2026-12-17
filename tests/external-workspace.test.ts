@@ -62,6 +62,8 @@ describe('worktree, merge and phone look tools', () => {
     archive: vi.fn(async () => true),
     restore: vi.fn(async () => true),
     merge: vi.fn(async () => ({ merged: true as const })),
+    // Git projects here: the Plastic ones are in tests/external-plastic.test.ts.
+    plastic: { projectOf: () => undefined, pendingTask: () => undefined },
     mac: () => ({ screenshot: async () => ({ text: 'A shot', image: { data: 'aGk=', mimeType: 'image/png' } }), deviceInfo: async () => 'A Mac' }) as unknown as MacTools,
     phone: () => ({ tap: tapped, status: async () => 'A phone', screenshot: async () => ({ text: 'Phone shot' }), screen: async () => '#1 OK', apps: async () => 'apps', info: async () => 'info', notifications: async () => 'Bank: API_TOKEN=abc123' }) as unknown as PhoneTools,
     phoneOff: () => phoneOff || phoneUse === 'off',
@@ -421,20 +423,31 @@ describe('worktree, merge and phone look tools', () => {
   it('start_task with localChanges names the workspace they come from and lists what came along; left out, it starts as before', async () => {
     const c = await connect();
     await call(c, 'start_task', { key: 'BOB-1' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, undefined]);
     vi.mocked(port.startTask).mockResolvedValueOnce(made({ carried: { from: 'w2', count: 1, paths: ['a.txt'] } }));
     worktrees = { ...worktrees, w2: { id: 'w2', projectId: 'p1', name: 'w2', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 'w2' })).toMatchObject({ chatId: 'w9', delivery: 'started', carried: { from: 'w2', count: 1, paths: ['a.txt'] } });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), { from: 'w2' }, undefined]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }, undefined]);
     await call(c, 'start_task', { key: 'BOB-1', localChanges: true });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)![2]).toEqual({});
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)![3]).toEqual({});
     // `from` alone asks for nothing, and a workspace of another project is not found.
     expect(await call(c, 'start_task', { key: 'BOB-1', from: 'w2' })).toMatchObject({ error: 'invalid_request' });
     worktrees = { ...worktrees, t1: { id: 't1', projectId: 'p2', name: 't1', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 't1' })).toMatchObject({ error: 'not_found' });
-    // The task's own mode is picked per task.
+    // The task's own mode is picked per task: pending changes, or its own branch. Pending changes never starts with the main folder's.
+    // On a git project it is refused before anything is asked or started.
+    const calls = vi.mocked(port.startTask).mock.calls.length;
+    expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending' })).toMatchObject({ error: 'invalid_request' });
+    expect(vi.mocked(port.startTask).mock.calls.length).toBe(calls);
+    const plastic = port.plastic as { projectOf: (id: string) => unknown };
+    const gitOnly = plastic.projectOf;
+    plastic.projectOf = () => ({ id: 'p1', name: 'api' });
+    await call(c, 'start_task', { key: 'BOB-1', then: 'pending' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending']);
+    plastic.projectOf = gitOnly;
     await call(c, 'start_task', { key: 'BOB-1', then: 'branch', localChanges: true });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), {}, 'branch']);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch']);
+    expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending', localChanges: true })).toMatchObject({ error: 'invalid_request' });
     // Straight to main merges with no merge step: a person is asked at full too, and a no starts nothing.
     const started = vi.mocked(port.startTask).mock.calls.length;
     cards = [];
@@ -444,10 +457,44 @@ describe('worktree, merge and phone look tools', () => {
     expect(vi.mocked(port.startTask).mock.calls).toHaveLength(started);
     answer = 'yes';
     await call(c, 'start_task', { key: 'BOB-1', then: 'land' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)![3]).toBe('land');
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)![4]).toBe('land');
     // A refusal says why.
     vi.mocked(port.startTask).mockRejectedValueOnce(new Error('Too large: 900 files have local changes there, and at most 500 come along.'));
     expect(JSON.stringify(await call(c, 'start_task', { key: 'BOB-1', localChanges: true }))).toMatch(/Too large/);
+  });
+
+  it('start_task with checkinPaths asks a person at full too, with an Always for the project, and says what was checked in', async () => {
+    const c = await connect();
+    // A git project has nothing to check in: refused with what to do instead, and no card.
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ error: 'invalid_request', message: expect.stringContaining('localChanges') });
+    expect(cards).toHaveLength(0);
+    const plastic = port.plastic as { projectOf: (id: string) => unknown };
+    const gitOnly = plastic.projectOf;
+    plastic.projectOf = () => ({ root: '/api' });
+    // No paths: start_task runs with no card, as before.
+    await call(c, 'start_task', { key: 'BOB-1' });
+    expect(cards).toHaveLength(0);
+    // A secret file never goes in, as with plastic_checkin: refused before any card.
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md', '.env'] })).toMatchObject({ error: 'capability_denied' });
+    expect(cards).toHaveLength(0);
+    vi.mocked(port.startTask).mockImplementation(async () => made({ checkedIn: { paths: ['board/c1.md'], changeset: 42 } }));
+    answer = 'no';
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ error: 'declined' });
+    expect(port.startTask).toHaveBeenCalledTimes(1);
+    expect(cards[0]).toMatchObject({ once: false, detail: 'board/c1.md' });
+    expect(cards[0]!.title).toMatch(/main folder.*Always: for api/);
+    answer = 'always';
+    expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ chatId: 'w9', checkedIn: { paths: ['board/c1.md'], changeset: 42 } });
+    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined, undefined);
+    // Always holds for the project: the next one has no card.
+    await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c2.md'] });
+    expect(cards).toHaveLength(2);
+    // That Always is for check-ins only: a start straight to main still has its own card, and the other way round.
+    await call(c, 'start_task', { key: 'BOB-1', then: 'land' });
+    expect(cards).toHaveLength(3);
+    vi.mocked(port.startTask).mockReset();
+    vi.mocked(port.startTask).mockImplementation(async () => made());
+    plastic.projectOf = gitOnly;
   });
 
   it('start_task checks a model before the worktree is made and sends it with the task\'s run', async () => {
@@ -676,9 +723,9 @@ describe('what starts for an agent runs nothing as you', () => {
 });
 
 describe('merge_worktree force, in the session adapter (B2-71)', () => {
-  const setup = (result: { ok: false; reason: 'dirty' | 'conflict'; files: string[] }) => {
+  const setup = (result: { ok: false; reason: 'dirty' | 'conflict'; files: string[] }, plasticTask = false) => {
     const askClaudeToMerge = vi.fn(async () => undefined);
-    const session = { workspaces: { merge: async () => result, askClaudeToMerge, manager: { find: () => ({}) } } } as unknown as Session;
+    const session = { workspaces: { merge: async () => result, askClaudeToMerge, manager: { find: () => ({ plasticTask }) } } } as unknown as Session;
     return { port: sessionWorkspace(session), askClaudeToMerge };
   };
 
@@ -697,6 +744,35 @@ describe('merge_worktree force, in the session adapter (B2-71)', () => {
     const dirty = setup({ ok: false, reason: 'dirty', files: ['mine.ts'] });
     expect(await dirty.port.merge('w1', false, true)).toMatchObject({ resolving: true });
     expect(dirty.askClaudeToMerge).toHaveBeenCalledWith('w1', [], ['mine.ts']);
+  });
+
+  it('on: a Plastic task with a dirty folder is only reported (it merges on the server)', async () => {
+    const t = setup({ ok: false, reason: 'dirty', files: ['a.cs'] }, true);
+    expect(await t.port.merge('w1', false, true)).toEqual({ merged: false, reason: 'dirty', files: ['a.cs'] });
+    expect(t.askClaudeToMerge).not.toHaveBeenCalled();
+  });
+
+  it('a Plastic task’s conflict goes to its agent as Resolve Conflicts does, the same askClaudeToMerge (B2-147)', async () => {
+    const t = setup({ ok: false, reason: 'conflict', files: ['Main.cs'] }, true);
+    expect(await t.port.merge('w1', true)).toMatchObject({ merged: false, reason: 'conflict', resolving: true });
+    expect(t.askClaudeToMerge).toHaveBeenCalledWith('w1', ['Main.cs'], undefined);
+  });
+
+  it('on Plastic: a main folder that couldn’t follow the merge for your own changes there goes to an agent, only when forced (B2-76)', async () => {
+    const plastic = (mainFolder: { kind: 'skipped'; message: string; clash?: true }) => {
+      const askClaude = vi.fn(async () => 'c9');
+      const session = { workspaces: { merge: async () => ({ ok: true, mainFolder }), mainSync: { askClaude }, manager: { find: () => ({ projectId: 'p1', plasticTask: {} }) } } } as unknown as Session;
+      return { port: sessionWorkspace(session), askClaude };
+    };
+    const clash = plastic({ kind: 'skipped', message: 'newer versions of a file you changed here (m.txt)', clash: true });
+    expect(await clash.port.merge('w1')).toEqual({ merged: true, mainFolder: { kind: 'skipped', message: expect.stringContaining('m.txt') } });
+    expect(clash.askClaude).not.toHaveBeenCalled();
+    expect(await clash.port.merge('w1', false, true)).toMatchObject({ merged: true, mainFolder: { kind: 'skipped' }, resolving: true, note: expect.stringContaining('c9') });
+    expect(clash.askClaude).toHaveBeenCalledWith('p1', expect.stringContaining('m.txt'));
+    // On an older changeset, or another branch: it stays, forced or not.
+    const behind = plastic({ kind: 'skipped', message: 'The main folder was on cs:7' });
+    expect(await behind.port.merge('w1', false, true)).toEqual({ merged: true, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:7' } });
+    expect(behind.askClaude).not.toHaveBeenCalled();
   });
 
   it('the agent is told which uncommitted files to keep', () => {

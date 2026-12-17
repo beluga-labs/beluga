@@ -1,7 +1,7 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasDevDrives } from '../src/shared/copy-choice.js';
 import { type DevDriveFacts, type DevDrivePlan, type Volume, planDevDrive } from '../src/shared/dev-drive.js';
 import { type Ps, makeDevDrive, makeScript, FolderInUse, moveOnto, movedAside, readVolumes, runningIn, usersOf } from '../src/workspaces/dev-drive.js';
@@ -297,6 +297,11 @@ describe('before a project moves', () => {
     expect(names(runningIn(project, new Set(['ws:w', 'ws:m'])))).toEqual(['game', 'fix-ui']);
   });
 
+  it('a Plastic project’s worktrees are workspaces of their own: only a run in the main folder holds the move', () => {
+    const project = { root: 'C:\\code\\game', plastic: { native: true }, workspaces } as never;
+    expect(names(runningIn(project, new Set(['ws:w', 'ws:m'])))).toEqual(['game']);
+  });
+
   it('the programs that name the folder are found; never Beluga, what started it, or a folder whose name only starts the same', () => {
     const procs = [
       { pid: 1, parent: 0, name: 'explorer.exe', text: 'C:\\Windows\\explorer.exe' },
@@ -307,5 +312,86 @@ describe('before a project moves', () => {
       { pid: 6, parent: 1, name: 'Unity.exe', text: 'Unity.exe -projectPath C:\\code\\game-2' },
     ];
     expect(usersOf('C:\\code\\game', procs, 3)).toEqual([{ kind: 'program', name: 'Code.exe', pid: 4 }, { kind: 'program', name: 'node.exe', pid: 5 }]);
+  });
+});
+
+describe('a moved Plastic project', () => {
+  it('still knows its files: cm names them where they really are, Beluga by the old path', async () => {
+    const { within } = await import('../src/workspaces/plastic.js');
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-devdrive-test-')));
+    try {
+      const root = path.join(base, 'code', 'game');
+      const drive = path.join(base, 'drive');
+      mkdirSync(path.join(root, 'Assets'), { recursive: true });
+      mkdirSync(drive);
+      writeFileSync(path.join(root, 'Assets', 'hero.png'), 'pixels');
+      const { to } = await moveOnto(root, drive, { copy: async (a, b) => cpSync(a, b, { recursive: true }), trash: async (d) => rmSync(d, { recursive: true }), free: () => 500 * GB, binTakes: () => true });
+      const inside = within(root);
+      expect(inside(path.join(to, 'Assets', 'hero.png'))).toBe(path.join('Assets', 'hero.png'));
+      expect(inside(path.join(root, 'Assets', 'hero.png'))).toBe(path.join('Assets', 'hero.png'));
+      expect(inside(path.join(base, 'elsewhere', 'x.png'))).toBeUndefined();
+      expect(inside(to)).toBeUndefined();
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('is the same project after the move: its id, its open task and its own settings (B2-81)', async () => {
+    const { WorkspaceManager } = await import('../src/workspaces/manager.js');
+    const { WorkspaceStore } = await import('../src/workspaces/store.js');
+    const { fakeCm } = await import('./fake-cm.js');
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-devdrive-same-')));
+    const release = vi.spyOn(os, 'release').mockReturnValue('10.0.26100');
+    try {
+      const root = path.join(base, 'code', 'game');
+      mkdirSync(path.join(root, '.plastic'), { recursive: true });
+      writeFileSync(path.join(root, 'Main.cs'), 'class Main {}\n');
+      const { cm } = fakeCm((args) => {
+        if (args[0] === 'status' && args[1] === '--header') return '/main@game@example.com (cs:7 - head)\n';
+        if (args[0] === 'workspace' && args[1] === 'create') mkdirSync(path.join(args[3]!, '.plastic'), { recursive: true });
+        return '';
+      });
+      const store = new WorkspaceStore(path.join(base, 'home'));
+      store.saveConfig({ roots: [], projects: [], hidden: [] });
+      const open = async () => {
+        const mgr = new WorkspaceManager(store, 'win32');
+        mgr.cm = cm;
+        mgr.plasticIgnore = path.join(base, 'ignore.conf');
+        mgr.plasticClone = { ...mgr.plasticClone, can: async () => ({ ok: false }) };
+        await mgr.refresh();
+        return mgr;
+      };
+      let mgr = await open();
+      mgr.addProject(root);
+      await mgr.refresh();
+      const id = mgr.list.find((p) => p.root === root)!.id;
+      const task = await mgr.createWorktree(id, 'before the move');
+      mgr.setCopy(id, 'full');
+      // The move as dev-drive.ts does it: the files on the drive, a link at the old place.
+      const to = path.join(base, 'drive', 'Projects', 'game');
+      mgr.devDrive = {
+        ...mgr.devDrive,
+        volumes: async () => ({ volumes: [vol('C', 'NTFS', 13), vol('E', 'ReFS', 118)], letters: ['C', 'E'] }),
+        move: async (from) => {
+          cpSync(from, to, { recursive: true });
+          rmSync(from, { recursive: true });
+          symlinkSync(to, from, 'junction');
+          return { to };
+        },
+      };
+      expect(await mgr.moveToDevDrive(id)).toEqual({ to });
+      // Now, and after Beluga starts again: one project, at the path it keeps.
+      for (const again of [false, true]) {
+        if (again) mgr = await open();
+        else await mgr.refresh();
+        const projects = mgr.list.filter((p) => p.root);
+        expect(projects.map((p) => [p.id, p.root])).toEqual([[id, root]]);
+        expect(projects[0]!.workspaces.filter((w) => w.kind === 'worktree').map((w) => w.id)).toEqual([task.id]);
+        expect((await mgr.copyChoice(id)).mode).toBe('full');
+      }
+    } finally {
+      release.mockRestore();
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
