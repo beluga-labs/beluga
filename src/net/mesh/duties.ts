@@ -9,7 +9,8 @@ import { z } from 'zod';
  * server and without a vote:
  *
  *  - An owner keeps it while it's linked to the others. Nobody else claims a duty a linked
- *    computer holds.
+ *    computer holds, except that a computer with the app takes it from one without (a server that
+ *    stood in while your Macs slept gives it back when one wakes).
  *  - When nobody linked holds it, the first computer by rank claims it: one with the app before a
  *    computer without (`app`), then the lowest address. Only that one claims, so two never race.
  *  - The owner goes away (it sleeps, quits, drops off): its link goes, and the next by rank claims
@@ -137,18 +138,20 @@ export class Duties {
       const mine = this.held.get(duty);
       const others = [...this.siblings.values()].flatMap((s) => {
         const h = s.frame?.held.find((x) => x.d === duty);
-        return h ? [{ addr: s.addr, since: h.since }] : [];
+        return h && s.frame ? [{ addr: s.addr, since: h.since, app: s.frame.app }] : [];
       });
       if (mine !== undefined) {
-        // Two hold it (they lost each other for a while): the earlier claim keeps it, then the lower address.
-        const beaten = others.some((o) => o.since < mine || (o.since === mine && o.addr < this.opts.self));
+        // A computer with the app goes before one without; between two alike (they lost each other
+        // for a while), the earlier claim keeps it, then the lower address.
+        const beaten = others.some((o) => (o.app && !this.opts.app) || (o.app === this.opts.app && (o.since < mine || (o.since === mine && o.addr < this.opts.self))));
         if (beaten) {
           this.drop(duty);
           changed = true;
         }
         continue;
       }
-      if (others.length) continue;
+      // Held by a computer at least as fit: it keeps it. One without the app gives way to one with it.
+      if (others.some((o) => o.app || !this.opts.app)) continue;
       if (!this.firstFor(duty)) continue;
       if (this.opts.hasSiblings() && this.now() - this.startedAt < (this.opts.settleMs ?? SETTLE_MS)) {
         this.later();
