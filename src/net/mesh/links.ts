@@ -3,7 +3,7 @@ import type { KeyPair, NoiseSocket, Server } from 'hyperdht';
 import { type MessageSocket, fromStream } from '../transport.js';
 import { CLOSE, MeshLink } from './link.js';
 import { type TunnelOptions, Tunnels } from './tunnel.js';
-import type { LinkMessage } from './wire.js';
+import { type LinkMessage, parseLink } from './wire.js';
 
 /**
  * Staying connected to everyone you know: your Mac listens at its address, dials each friend
@@ -47,6 +47,16 @@ export const RETIRE_MS = SIMULTANEOUS_MS;
 /** A lost link is redialed after the shortest backoff, plus up to this many times it at random. */
 const REDIAL_SPREAD = 2;
 
+/**
+ * A computer this Mac doesn't know yet may prove whose it is (BLG-1490): its account's signed device
+ * list, sent as it links. Until then it gets this long, this many frames and bytes, and only this
+ * many such connections wait at once, so a stranger can't hold sockets open.
+ */
+const PROVE_MS = 10_000;
+const MAX_UNPROVEN = 8;
+const MAX_UNPROVEN_FRAMES = 8;
+const MAX_UNPROVEN_BYTES = 256 * 1024;
+
 export const DEFAULT_TIMING: Timing = { dialTimeoutMs: 15_000, backoffMinMs: 1_000, backoffMaxMs: 60_000, pingMs: 10_000, syncMs: 30_000, pairTimeoutMs: 20_000 };
 
 /** One place to reach someone: one of their computers' addresses, from this Mac's own key or its door key. */
@@ -68,6 +78,13 @@ export interface Contacts {
   wanted(): readonly string[];
   /** Someone may link with you (everyone wanted, plus people who may only call in). */
   allows(peerId: string): boolean;
+  /**
+   * A computer at an address nobody named yet sent its account's device list (BLG-1490): whose it is,
+   * when the list is genuine, from someone known, and names that address (the list is kept then).
+   */
+  prove?(address: string, list: unknown): string | undefined;
+  /** Someone's account's old address (their door), dialed from this computer's own key while it doesn't keep yours. */
+  doorOf?(peerId: string): string | undefined;
 }
 
 export interface LinkManagerOptions {
@@ -114,6 +131,8 @@ export class LinkManager {
   private readonly retiring = new Map<MeshLink, NodeJS.Timeout>();
   /** Door links let go (`letGo`): heard out until they close, never kept again. */
   private readonly leaving = new Set<MeshLink>();
+  /** Connections from computers not known yet, waiting for their proof (`probation`). */
+  private readonly unproven = new Set<MessageSocket>();
   private readonly tunnels: Tunnels;
   private server: Server | undefined;
   private doorServer: Server | undefined;
@@ -179,6 +198,8 @@ export class LinkManager {
       for (const link of [...this.links.values()]) if (link.door) link.close(CLOSE.quiet, 'door closed');
       for (const st of [...this.dials.values()]) if (st.endpoint.door) this.dropDial(st);
       await server.close().catch(() => undefined);
+      // Friends whose computers aren't known are dialed from this computer's own key now (BLG-1490).
+      this.refresh();
     }
   }
 
@@ -221,7 +242,7 @@ export class LinkManager {
     for (const link of [...this.links.values()]) {
       if (!this.opts.contacts.allows(link.peerId) || this.opts.contacts.byAddress(link.address, link.door) !== link.peerId) link.close(CLOSE.notAllowed, 'not known');
       // A door link someone no longer needs (they know this person's computers now): it goes once another link to them is up.
-      else if (link.door && !want.has(link.key) && Date.now() - link.openedAt > this.opts.timing.syncMs * 2 && this.all(link.peerId).some((l) => !l.door)) this.letGo(link);
+      else if (this.atDoor(link) && !want.has(link.key) && Date.now() - link.openedAt > this.opts.timing.syncMs * 2 && this.all(link.peerId).some((l) => !this.atDoor(l))) this.letGo(link);
     }
     for (const link of this.retiring.keys()) if (!this.opts.contacts.allows(link.peerId)) link.close(CLOSE.notAllowed, 'not known');
     for (const [key, st] of [...this.dials]) if (!want.has(key)) this.dropDial(st);
@@ -268,6 +289,8 @@ export class LinkManager {
       link.close(CLOSE.quiet, 'bye');
     }
     this.retiring.clear();
+    for (const socket of this.unproven) socket.terminate();
+    this.unproven.clear();
     await Promise.all([this.server?.close().catch(() => undefined), this.doorServer?.close().catch(() => undefined)]);
   }
 
@@ -277,7 +300,9 @@ export class LinkManager {
       {
         firewall: (remote: Buffer) => {
           const peer = contacts.byAddress(remote.toString('hex'), door);
-          return !peer || blocked?.(peer) === true;
+          // Not known yet: it may prove whose computer it is (BLG-1490), while there's room.
+          if (!peer) return !contacts.prove || this.unproven.size >= MAX_UNPROVEN;
+          return blocked?.(peer) === true;
         },
       },
       (stream: NoiseSocket) => this.incoming(stream, door),
@@ -290,9 +315,14 @@ export class LinkManager {
     return link?.isOpen ? link : undefined;
   }
 
+  /** A link on an account's old address: this side's door, or theirs dialed from this computer's own key. */
+  private atDoor(link: MeshLink): boolean {
+    return link.door || (link.outgoing && link.address === this.opts.contacts.doorOf?.(link.peerId));
+  }
+
   private better(a: MeshLink, b: MeshLink): boolean {
     if (a.via !== b.via) return a.via === 'direct';
-    if (a.door !== b.door) return !a.door;
+    if (this.atDoor(a) !== this.atDoor(b)) return !this.atDoor(a);
     return a.openedAt > b.openedAt;
   }
 
@@ -388,7 +418,50 @@ export class LinkManager {
     socket.on('error', () => undefined);
     const address = stream.remotePublicKey.toString('hex');
     const peerId = this.opts.contacts.byAddress(address, door);
-    if (!peerId || this.closed || !this.adopt(socket, peerId, false, 'direct', { address, door })) socket.terminate();
+    if (!peerId) return this.probation(socket, address, door);
+    if (this.closed || !this.adopt(socket, peerId, false, 'direct', { address, door })) socket.terminate();
+  }
+
+  /**
+   * A computer nobody named yet (BLG-1490): a friend's new computer this Mac has no device list for,
+   * say, while an older computer of theirs keeps their old address. Its Beluga sends its account's
+   * list as it links; once that proves whose it is, the link is kept and what came before is heard.
+   * Anything else, or nothing in time, and it's dropped.
+   */
+  private probation(socket: MessageSocket, address: string, door: boolean): void {
+    const prove = this.opts.contacts.prove;
+    if (this.closed || !prove || this.unproven.size >= MAX_UNPROVEN) return socket.terminate();
+    this.unproven.add(socket);
+    const heard: string[] = [];
+    let bytes = 0;
+    const done = (): void => {
+      clearTimeout(timer);
+      this.unproven.delete(socket);
+      socket.off('message', onText);
+      socket.off('close', done);
+    };
+    const timer = setTimeout(() => {
+      done();
+      socket.terminate();
+    }, PROVE_MS);
+    timer.unref();
+    const onText = (text: string): void => {
+      heard.push(text);
+      bytes += text.length;
+      if (heard.length > MAX_UNPROVEN_FRAMES || bytes > MAX_UNPROVEN_BYTES) {
+        done();
+        return socket.terminate();
+      }
+      const msg = parseLink(text);
+      if (msg?.t !== 'devs') return;
+      done();
+      const peerId = this.closed ? undefined : prove(address, msg.l);
+      if (!peerId || this.opts.contacts.byAddress(address, door) !== peerId || !this.adopt(socket, peerId, false, 'direct', { address, door })) return socket.terminate();
+      // The link listens now: it hears what came while this side waited for the proof, in order.
+      for (const t of heard) socket.emit('message', t);
+    };
+    socket.on('message', onText);
+    socket.once('close', done);
   }
 
   /** This side's address on an endpoint's link (its own computer's, or the door's). */

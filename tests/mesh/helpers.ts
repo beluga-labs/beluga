@@ -56,6 +56,8 @@ export interface Crowd {
    * swap their device lists as pairing them does, and find each other from there.
    */
   addDevice(of: Person, name: string, extra?: Partial<MeshOptions>): Promise<Person>;
+  /** Another computer of `of`'s account that never swapped device lists with it (an older Beluga of theirs can't). */
+  addUnpaired(of: Person, name: string, extra?: Partial<MeshOptions>): Promise<Person>;
   close(): Promise<void>;
 }
 
@@ -96,6 +98,7 @@ export async function crowd(): Promise<Crowd> {
       of.mesh.takeOwnDevices(p.mesh.ownDeviceList());
       return p;
     },
+    addUnpaired: (of, name, extra) => add(name, { name: of.name, ...extra }, of.identity),
     close: async () => {
       await Promise.all(people.map((p) => p.mesh.close()));
       await testnet.destroy();

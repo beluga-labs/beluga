@@ -491,6 +491,14 @@ messages itself, and sends yours itself. There is no main computer and no handov
   address. One computer of yours keeps it open (the `door` duty) and talks to that friend; your other
   computers' messages to them go through it (their outbox syncs to it). Friends on a newer Beluga
   only use it until they have your list.
+- **A computer a friend doesn't know yet** (BLG-1490). A computer of yours that doesn't keep the door
+  dials a friend whose computers it doesn't know at the friend's old address, from its own key. The
+  friend's Mac lets an unknown address in for a few seconds (at most 8 at once). In that time, the
+  computer must send your account's signed list, and the list must name its address. If it does,
+  the link stays and the friend keeps the list. If not, the link closes. This way, a friend still
+  reaches your updated computers while an older Beluga of yours holds the door. Without it, the
+  friend would see only that older Beluga, with its version. A friend's version and features come
+  from the computer the friend's links prefer: a computer's own address over the door.
 - **Work for exactly one computer** (`duties.ts`): the door, scheduled sentinels, answering a friend's
   ask. Among your computers linked to each other, one holds each duty: one with the app before a
   server, then the lowest address. When its link goes (it sleeps, quits, drops), the next one takes it

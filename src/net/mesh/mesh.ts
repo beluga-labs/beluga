@@ -31,7 +31,7 @@ import { CLOSE, type MeshLink } from './link.js';
 import { type Contacts, DEFAULT_TIMING, type Endpoint, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
 import { AccountSync } from './account-sync.js';
 import { DeviceBook } from './device-book.js';
-import { deviceBox, deviceKeyPair, fallbackSeed } from './devices.js';
+import { deviceBox, deviceKeyPair, fallbackSeed, liveAddresses, verifyDeviceList } from './devices.js';
 import { HeldIo, HeldStore, HeldUpdate, bundles, openUpdate, sealUpdate } from './held-updates.js';
 import { Duties } from './duties.js';
 import { type ViewContext, dmView, friendView, groupMessageView, groupView, invitationView } from './mesh-views.js';
@@ -198,7 +198,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
    */
   private readonly avatarAsked = new Map<string, { readonly sha: string; readonly at: number }>();
   /** What each person's Beluga said about itself on its last link (kept while they're away). */
+  /** What each person's Beluga said last (kept while they're away). */
   private readonly theirBeluga = new Map<string, BelugaInfo>();
+  /** What each computer of theirs said, by link (BLG-1490): two computers of one account can be on different versions. */
+  private readonly linkBeluga = new WeakMap<MeshLink, BelugaInfo>();
   /** People whose Mac speaks another network version, and who needs to update. */
   private readonly mismatched = new Map<string, 'them' | 'you'>();
   /** What else this Mac does now (the gateway adds its tasks while it listens). */
@@ -347,14 +350,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
         return true;
       },
       canAsk: (peerId) => {
-        const can = this.theirBeluga.get(peerId)?.can;
+        const can = this.belugaOf(peerId)?.can;
         return this.links.get(peerId)?.isOpen === true && (!can || can.includes('friend.ask'));
       },
       reachable: (peerId) => this.wanted.has(peerId),
       isFriend: (peerId) => this.friends.has(peerId),
       friends: () => this.friends.all().map((f) => ({ peerId: f.peerId, name: f.name })),
-      linkedFriendsWith: (feature) => this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes(feature)),
-      findable: (peerId) => this.theirBeluga.get(peerId)?.can.includes(FIND_FEATURES.findable) === true,
+      linkedFriendsWith: (feature) => this.linkedFriends().filter((id) => this.belugaOf(id)?.can.includes(feature)),
+      findable: (peerId) => this.belugaOf(peerId)?.can.includes(FIND_FEATURES.findable) === true,
       nameOf: (peerId) => this.nameFor(peerId),
       selfName: () => this.myName,
       self: keys.identity.peerId,
@@ -365,7 +368,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onSent: (peerId, expiresAt) => this.emit('friendAskSent', { peerId, expiresAt }),
     }, new WaitingAsks(this.file('friend-asks-waiting.json')));
     const contacts: Contacts = {
-      byAddress: (address, door) => (door ? this.byDoor : this.byAddress).get(address),
+      byAddress: (address, door) => this.whoIsAt(address, door),
+      prove: (address, list) => this.proveComputer(address, list),
+      doorOf: (peerId) => (peerId === this.peerId ? undefined : this.allowed.get(peerId)?.card.address),
       endpointsOf: (peerId) => this.endpointsOf(peerId),
       wanted: () => this.wantedIds(),
       allows: (peerId) => this.allowed.has(peerId) || (peerId === this.peerId && this.devices.siblings().length > 0 && !this.devices.revoked),
@@ -1097,7 +1102,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       me: this.peerId,
       link: (peerId) => this.links.get(peerId),
       presenceOf: (peerId) => this.theirPresence.get(peerId),
-      belugaOf: (peerId) => this.theirBeluga.get(peerId),
+      belugaOf: (peerId) => this.belugaOf(peerId),
       updateOf: (peerId) => this.mismatched.get(peerId),
       nameOf: (peerId) => this.nameOf(peerId),
       avatarOf: (peerId) => this.avatarOf(peerId),
@@ -1260,7 +1265,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!profile) return [];
     const devices = this.devices.addressesOf(peerId)?.filter((a) => this.byAddress.get(a) === peerId);
     if (devices?.length) return devices.map((address) => ({ address, door: false }));
-    return [{ address: profile.card.address, door: true }];
+    // Their computers aren't known yet. The computer of yours that keeps your door dials theirs from it;
+    // the others dial it from their own key and prove whose they are (BLG-1490), so none waits on the door.
+    return [{ address: profile.card.address, door: this.links.doorOpen }];
   }
 
   /**
@@ -1394,7 +1401,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** What changed while computers of yours were away goes, sealed, to the friends linked now who keep it. */
   private sealForAway(): void {
     if (!this.heldIo.waiting().size) return;
-    const holders = this.linkedFriends().filter((id) => this.theirBeluga.get(id)?.can.includes('account.hold'));
+    const holders = this.linkedFriends().filter((id) => this.belugaOf(id)?.can.includes('account.hold'));
     if (!holders.length) return;
     for (const [addr, stores] of [...this.heldIo.waiting()]) {
       const box = this.devices.boxOf(addr);
@@ -1488,7 +1495,42 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** What a person's Beluga said about itself (undefined for Macs from before that, or never linked). */
   belugaOf(peerId: string): BelugaInfo | undefined {
+    // The computer links prefer (its own address over the old one), then any linked one, then the last heard.
+    const best = this.links.get(peerId);
+    const linked = best && this.linkBeluga.get(best);
+    if (linked) return linked;
+    for (const link of this.links.all(peerId)) {
+      const info = this.linkBeluga.get(link);
+      if (info) return info;
+    }
     return this.theirBeluga.get(peerId);
+  }
+
+  /**
+   * Who may come in from an address. A friend's computers may also come in at your door, and a
+   * friend's old address on your own (this computer dialed it with its own key, BLG-1490); your
+   * other computers only ever on your own address.
+   */
+  private whoIsAt(address: string, door: boolean): string | undefined {
+    if (!door) return this.byAddress.get(address) ?? this.byDoor.get(address);
+    const own = this.byAddress.get(address);
+    return this.byDoor.get(address) ?? (own === this.peerId ? undefined : own);
+  }
+
+  /**
+   * A computer this Mac has no address for sent its account's device list as it linked (BLG-1490):
+   * a friend's new computer while an older one keeps their old address, or one this Mac never heard
+   * of. Whose it is, when the list is theirs (their key signed it), names that address, and is kept.
+   */
+  private proveComputer(address: string, raw: unknown): string | undefined {
+    const list = verifyDeviceList(raw);
+    if (!list || list.owner === this.peerId || !liveAddresses(list).includes(address)) return undefined;
+    const profile = this.allowed.get(list.owner);
+    if (!profile || profile.card.publicKey !== list.key) return undefined;
+    this.takeTheirList(list.owner, raw);
+    if (this.byAddress.get(address) !== list.owner) return undefined;
+    blackbox.record('log', `${this.nameFor(list.owner)}'s computer ${address.slice(0, 8)} showed its account's list: linked to it too`);
+    return list.owner;
   }
 
   /** You go by another name now (BLG-1229): friends hear it at once, and their Beluga follows it. */
@@ -1500,6 +1542,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.account.changed('profile', ['name']);
     if (!this.closed) for (const link of this.links.linked()) this.sendHello(link);
     this.emit('change');
+  }
+
+  /** What one computer of theirs said about its Beluga; the person's last-heard follows the link links prefer. */
+  private heardBeluga(link: MeshLink, info: BelugaInfo | undefined): void {
+    if (info) this.linkBeluga.set(link, info);
+    else this.linkBeluga.delete(link);
+    const best = this.links.get(link.peerId);
+    if (best && best !== link && this.linkBeluga.has(best)) return;
+    if (info) this.theirBeluga.set(link.peerId, info);
+    else this.theirBeluga.delete(link.peerId);
   }
 
   private sendHello(link: MeshLink): void {
@@ -1618,14 +1670,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
         if (Math.floor(msg.proto) !== PROTO) {
           // Said on their card rather than looking offline (they redial, and are told the same).
           this.mismatched.set(from, Math.floor(msg.proto) > PROTO ? 'you' : 'them');
-          if (msg.app) this.theirBeluga.set(from, { version: msg.app, can: msg.can ?? [] });
+          if (msg.app) this.heardBeluga(link, { version: msg.app, can: msg.can ?? [] });
           this.emit('change');
           link.close(CLOSE.version, 'different protocol version');
           return;
         }
         this.mismatched.delete(from);
-        if (msg.app) this.theirBeluga.set(from, { version: msg.app, can: msg.can ?? [] });
-        else this.theirBeluga.delete(from);
+        if (msg.app) this.heardBeluga(link, { version: msg.app, can: msg.can ?? [] });
+        else this.heardBeluga(link, undefined);
         // The name they go by now: people in your groups show it, and a friend's record follows it (BLG-1229).
         this.helloNames.set(from, msg.name);
         if (this.friends.rename(from, msg.name)) {

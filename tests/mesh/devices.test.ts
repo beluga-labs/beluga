@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { copyFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateIdentity } from '../../src/net/crypto.js';
 import { deviceEntry, deviceKeyPair, mayReplace, mergeDevices, signDeviceList, verifyDeviceList } from '../../src/net/mesh/devices.js';
@@ -127,5 +129,27 @@ describe('one person on two computers (BLG-1482)', () => {
     await settle(() => revoked);
     await settle(() => kayra.mesh.linkedDevices(branId).length === 1);
     expect(kayra.mesh.linkedDevices(branId)).toEqual([bran.mesh.deviceAddress]);
+  }, 90_000);
+
+  it('a computer that leaves the old address to an older Beluga of its account still reaches a friend, and shows its own version (BLG-1490)', async () => {
+    const kayra = await net.add('kayra2', { app: '0.6.2+mac.3.14.1' });
+    const old = await net.add('aaaa', { app: '0.6.2+mac.3.14.0' });
+    older(old);
+    const invite = await kayra.mesh.createInvite();
+    await old.mesh.accept(invite.link);
+    const aaaaId = old.identity.peerId;
+    await settle(() => kayra.friend(aaaaId)?.online && kayra.mesh.belugaOf(aaaaId)?.version === '0.6.2+mac.3.14.0');
+
+    // Their updated Mac: the same account and friends, but it leaves the old address to the older Beluga
+    // (BLG-1486), and Kayra's Mac has never heard of it.
+    const mac = await net.addUnpaired(old, 'aaaa-mac', { app: '0.6.2+mac.3.14.1', door: false });
+    await mac.stop();
+    copyFileSync(path.join(old.dir, 'friends.json'), path.join(mac.dir, 'friends.json'));
+    await mac.start();
+
+    // It dials Kayra from its own key, proves whose it is, and Kayra's Mac links to it on its own address.
+    await settle(() => kayra.mesh.linkedDevices(aaaaId).includes(mac.mesh.deviceAddress));
+    await settle(() => kayra.mesh.belugaOf(aaaaId)?.version === '0.6.2+mac.3.14.1');
+    expect(kayra.friend(aaaaId)?.online).toBe(true);
   }, 90_000);
 });
