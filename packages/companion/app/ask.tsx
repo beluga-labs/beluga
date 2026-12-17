@@ -228,7 +228,7 @@ export default function Ask() {
             <View style={{ paddingHorizontal: 20, paddingTop: 10 }}>
               {voiceActive(voice.view) ? (
                 // While it records, the stage is the field: the blob, and the words landing where they'll stay.
-                <VoiceStage voice={voice} before={text} minHeight={92} />
+                <VoiceStage voice={voice} before={text} minHeight={92} maxHeight={200} />
               ) : (
                 <TextInput
                   autoFocus

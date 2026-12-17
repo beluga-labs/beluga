@@ -268,7 +268,7 @@ export function Composer({
           {recording ? (
             // While it records, the stage is the field: the blob, and the words landing where they'll stay.
             <View style={{ flex: 1, minWidth: 0, paddingLeft: 10 }}>
-              <VoiceStage voice={voice} before={text} box minHeight={fieldHeight(0)} />
+              <VoiceStage voice={voice} before={text} box minHeight={fieldHeight(0)} maxHeight={fieldHeight(Number.POSITIVE_INFINITY) - 8} />
             </View>
           ) : (
             <TextInput
