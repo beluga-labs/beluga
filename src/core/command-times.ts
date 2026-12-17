@@ -12,7 +12,9 @@ import type { CommandEstimate, StepRecord } from '../shared/steps.js';
  * temp file or through a different `| tail` is still the same command. A script given inline (a
  * heredoc, a long `-c "…"`) counts by a hash of its code without comments, spacing or long strings,
  * and a slow command chained after quick steps (`<edit script>; git diff; verify.sh`) is also kept
- * under its own key. A command never seen gets the time of a very similar one (most words shared,
+ * under its own key; with several slow parts, they are kept together without the quick steps
+ * around them. `npx tool` is `tool`, and an npm script (`npm test`) is the command it runs when that
+ * is one simple command. A command never seen gets the time of a very similar one (most words shared,
  * same program), or the sum of its parts' times. A plain `sleep N` in a chain is a known wait: it is
  * taken out of the time kept and added back exactly to the estimate. A wait loop (`until …; do sleep`)
  * ends when something else is done, so it is neither kept nor estimated. Kept on this computer
@@ -78,7 +80,9 @@ const FILTERS = /^(tail|head|grep|egrep|rg|sort|uniq|wc|tee|cat|less|more|cut|aw
  * Steps that take a moment, around the one that is slow (`git diff --stat; kill …; sleep 2;
  * verify.sh`): a compound command is also remembered under the one part that isn't one of these.
  */
-const QUICK = /^(?:cd|pushd|popd|export|unset|set|source|true|false|echo|printf|sleep|kill|pkill|killall|lsof|ps|pgrep|rm|rmdir|mkdir|cp|mv|ln|touch|chmod|ls|pwd|which|date|test|wait|git (?:diff|status|log|show|add|rm|mv|restore|checkout|switch|stash|branch|rev-parse|commit|tag|fetch|config|remote|worktree list))\b|^[.[](?=\s)/;
+const QUICK = /^(?:cd|pushd|popd|export|unset|set|source|true|false|echo|printf|sleep|kill|pkill|killall|lsof|ps|pgrep|rm|rmdir|mkdir|cp|mv|ln|touch|chmod|ls|pwd|which|date|test|wait|git (?:-C \S+ )?(?:diff|status|log|show|add|rm|mv|restore|checkout|switch|stash|branch|rev-parse|commit|tag|fetch|config|remote|worktree list|merge|reset|cherry-pick|apply))\b|^[.[](?=\s)/;
+/** A step that only changes folder: kept in a chain's work (`(cd packages/mac && tsc`), since the work depends on it. */
+const CD = /^\(*\s*(?:cd|pushd)\s/;
 /** A quoted string longer than this (an inline `python -c "…"` script) is kept as a hash of its text. */
 const LONG_QUOTE = 120;
 
@@ -194,6 +198,48 @@ function likeness(a: readonly string[], b: ReadonlySet<string>): number {
   return shared / (new Set(a).size + b.size - shared);
 }
 
+// ---- One work, many names ----
+
+/** A package runner in front of a tool (`npx vitest`, `pnpm exec tsc`): the tool is what runs. */
+const RUNNER = /^(\s*\(*\s*)(?:npx(?:\s+--(?:no|yes))?|pnpm exec|bunx)\s+(?=[a-z@])/;
+/** `npm test`, `npm run typecheck`: an npm script by name, with what follows `--`. */
+const NPM_SCRIPT = /^(\s*\(*\s*)npm\s+(?:(?:run|run-script)\s+(?:(?:-s|--silent)\s+)?([\w:.-]+)|(test|t))(?:\s+--)?(?=\s|$)(.*)$/s;
+/** A script simple enough to stand for its npm name: one command, no chaining, pipes, variables or quotes. */
+const SIMPLE_SCRIPT = /^[\w@./:=,+-]+(?: [\w@./:=,+-]+)*$/;
+
+/** package.json scripts by file, with the time the file changed (read again when it changes). */
+const scriptCache = new Map<string, { readonly mtimeMs: number; readonly scripts: Readonly<Record<string, string>> }>();
+
+/** The scripts in a folder's package.json (none when there is no such file or it can't be read). */
+function npmScripts(dir: string): Readonly<Record<string, string>> {
+  const file = path.join(dir, 'package.json');
+  try {
+    const { mtimeMs } = statSync(file);
+    const hit = scriptCache.get(file);
+    if (hit && hit.mtimeMs === mtimeMs) return hit.scripts;
+    const raw = (JSON.parse(readFileSync(file, 'utf8')) as { scripts?: unknown }).scripts;
+    const scripts = raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
+    if (scriptCache.size > 50) scriptCache.delete(scriptCache.keys().next().value!);
+    scriptCache.set(file, { mtimeMs, scripts });
+    return scripts;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * One step under the name of the work it does: `npx vitest run` is `vitest run`, and `npm test`
+ * is `vitest run` when that is the project's test script. Scripts are read from `scriptsDir`
+ * only (none: npm names stay as they are).
+ */
+function sameWork(step: string, scriptsDir: string | undefined): string {
+  const named = scriptsDir ? NPM_SCRIPT.exec(step) : null;
+  const name = named ? (named[2] ?? (named[3] === 't' ? 'test' : named[3]!)) : undefined;
+  const script = name ? npmScripts(scriptsDir!)[name]?.trim() : undefined;
+  const resolved = named && script && SIMPLE_SCRIPT.test(script) ? `${named[1]}${script}${named[4] ?? ''}` : step;
+  return resolved.replace(RUNNER, '$1');
+}
+
 /** The program a key runs (`pnpm`, `python#`, `./verify.sh`). */
 function programOf(key: string): string {
   return key.split(' ')[0] ?? '';
@@ -203,6 +249,8 @@ function programOf(key: string): string {
 export interface CommandShape {
   readonly key: string;
   readonly slowPart?: string;
+  /** The key of its work steps alone, when quick steps or edit scripts sit around two or more of them. */
+  readonly work?: string;
   /** The keys of its parts that aren't quick steps (for an estimate when the whole was never seen). */
   readonly parts: readonly string[];
   /** The words of the key and of each part, for finding similar commands. */
@@ -303,6 +351,8 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
     .replace(/\\\r?\n/g, ' ')
     .replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q, at: number, all: string) => `\u0000${quoted.push(q.length > LONG_QUOTE ? `'${scriptToken(q.slice(1, -1), langBefore(all.slice(0, at)), scripts)}'` : q) - 1}\u0000`);
   if (cwd) text = text.split(cwd).join('.');
+  // npm scripts are read from the command's own folder: a `cd` elsewhere could point at another package.json.
+  const scriptsDir = cwd && !/(?:^|[\s;&|(])(?:cd|pushd)\s+(?!\.(?:\s|;|&|$))/.test(text) ? cwd : undefined;
   text = text
     .replace(/(^|[;&|\n]\s*)cd\s+\S+\s*(&&|;)\s*/g, '$1')
     .replace(/(^|[;&|\n]\s*)((?:[A-Z_][A-Z0-9_]*=\S*\s+)+)/g, '$1')
@@ -311,10 +361,10 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
     .replace(/<\s*\/dev\/null/g, '');
   // Filter pipes, from the end: what they keep of the output doesn't change how long it runs.
   const split = text.split(/(;|&&|\|\||\n)/).map((part) => {
-    if (/^(;|&&|\|\||\n)$/.test(part)) return part;
+    if (isSep(part)) return part;
     const pipes = part.split(/\|(?!\|)/);
     while (pipes.length > 1 && FILTERS.test(pipes[pipes.length - 1]!.trim())) pipes.pop();
-    return pipes.join('|');
+    return sameWork(pipes.join('|'), scriptsDir);
   });
   const finish = (t: string): string => {
     let out = t.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)] ?? '');
@@ -335,21 +385,47 @@ export function commandShape(command: unknown, cwd?: string): CommandShape | und
   if (!key) return undefined;
   // The parts that do the work: not quick steps, and not inline scripts (an edit script around a
   // slow command is quick; when the script is the whole command, the whole key covers it).
-  const parts = [
-    ...new Set(
-      split
-        .filter((p) => !/^(;|&&|\|\||\n)$/.test(p))
-        .map(finish)
-        .filter((p) => p && !QUICK.test(p) && !/<<script:|'script:/.test(p) && !/^(?:do|done|then|fi|else|esac)\b/.test(p)),
-    ),
-  ];
-  const steps = split.filter((p) => !/^(;|&&|\|\||\n)$/.test(p));
+  const parts = [...new Set(split.filter((p) => !isSep(p)).map(finish).filter(isWork))];
+  const steps = split.filter((p) => !isSep(p));
   const waits = WAIT_LOOP.test(split.join(''));
   const sleepMs = waits ? 0 : steps.reduce((sum, p) => sum + sleepOf(p), 0);
   const slowPart = parts.length === 1 && parts[0] !== key ? parts[0] : undefined;
-  const words = Object.fromEntries([key, ...parts].map((k) => [k, keyWords(k, scripts)]));
+  const work = slowPart || parts.length < 2 ? undefined : workOf(split, finish);
+  const workKey = work && work !== key ? work : undefined;
+  const words = Object.fromEntries([key, ...parts, ...(workKey ? [workKey] : [])].map((k) => [k, keyWords(k, scripts)]));
   const group = waits ? undefined : groupOf(parts.length ? parts : QUICK.test(key) ? [] : [key]);
-  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}), ...(group ? { group } : {}) };
+  return { key, parts: parts.filter((p) => p !== key), words, waits, sleepMs, ...(slowPart ? { slowPart } : {}), ...(workKey ? { work: workKey } : {}), ...(group ? { group } : {}) };
+}
+
+/** A shell separator between steps. */
+function isSep(token: string): boolean {
+  return /^(;|&&|\|\||\n)$/.test(token);
+}
+
+/** A step that does the work: not a quick step, not an inline (edit) script, not a loop or if keyword. */
+function isWork(step: string): boolean {
+  return !!step && !QUICK.test(step) && !/<<script:|'script:/.test(step) && !/^(?:do|done|then|fi|else|esac)\b/.test(step);
+}
+
+/**
+ * A chain with only its work steps and the folder changes they depend on, each with the separator
+ * before it: `<edit script>; git add a; npm run typecheck && (cd mac && tsc` is `tsc --noEmit && (cd mac && tsc`.
+ */
+function workOf(split: readonly string[], finish: (t: string) => string): string | undefined {
+  const kept: string[] = [];
+  let sep = '';
+  for (const token of split) {
+    if (isSep(token)) {
+      sep = token;
+      continue;
+    }
+    const step = finish(token);
+    const bare = step.replace(/^\(+\s*/, '');
+    if (CD.test(step) || (isWork(step) && !FILTERS.test(bare))) kept.push(kept.length ? `${sep === '\n' ? ';' : sep} ${token}` : token);
+  }
+  // A folder change with no work after it says nothing.
+  while (kept.length && CD.test(finish(kept.at(-1)!).replace(/^(;|&&|\|\|)\s*/, ''))) kept.pop();
+  return kept.length ? finish(kept.join('')) : undefined;
 }
 
 /** The project a folder belongs to: a worktree's main checkout, else the git root, else the folder. */
@@ -475,7 +551,7 @@ export class CommandTimes {
     const commands = this.book[this.projectFor(cwd)]?.commands ?? {};
     const now = this.now();
     const of = (key: string): CommandEstimate | undefined => exactOrSimilar(commands, key, shape.words[key] ?? [], now);
-    return withSleep(of(shape.key) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)) ?? groupEstimate(commands, shape.group, now), shape.sleepMs);
+    return withSleep(of(shape.key) ?? (shape.work ? of(shape.work) : undefined) ?? sumOf(shape.parts.map(of).filter((e): e is CommandEstimate => !!e)) ?? groupEstimate(commands, shape.group, now), shape.sleepMs);
   }
 
   /**
@@ -490,9 +566,9 @@ export class CommandTimes {
     const project = this.projectFor(cwd);
     const now = this.now();
     const old = this.book[project];
-    // Quick steps around one slow part (`<edit script>; tests`): kept under that part only. The
-    // whole chain is a one-off, and its estimate comes from the part anyway.
-    const runs: Array<readonly [string, number]> = [[shape.slowPart ?? shape.key, ms]];
+    // Quick steps around the slow part or parts (`<edit script>; tests`): kept under those only. The
+    // whole chain is a one-off, and its estimate comes from them anyway.
+    const runs: Array<readonly [string, number]> = [[shape.slowPart ?? shape.work ?? shape.key, ms]];
     if (!shape.slowPart && old && shape.parts.length > 1) {
       const known = shape.parts.map((p) => old.commands[p] && estimateOf(old.commands[p]!.samples, now));
       const unknown = shape.parts.filter((_, i) => !known[i]);

@@ -32,6 +32,26 @@ describe('commandKey', () => {
     expect(commandShape('npm run build && npm test')?.slowPart).toBeUndefined();
     expect(commandKey(`python3 -c "${'x'.repeat(200)}"`)).not.toBe(commandKey(`python3 -c "${'y'.repeat(200)}"`));
   });
+
+  it('keeps a chain of slow parts without the edit script and quick git steps before them', () => {
+    const work = 'npm run build && (cd packages/mac && tsc --noEmit -p . && vitest run)';
+    const chain = (words: string): string => `python3 - <<'EOF'\nopen('a.md','w').write("${words}")\nEOF\ngit -C $W status --short; git add a.md; git merge --no-edit main; grep -n foo a.md; ${work}`;
+    expect(commandShape(chain('one'), '/w')?.work).toBe(commandKey(work, '/w'));
+    expect(commandShape(chain('two'), '/w')?.work).toBe(commandShape(chain('one'), '/w')?.work);
+    expect(commandShape(work, '/w')?.work).toBeUndefined();
+  });
+
+  it('counts npx tool as tool, and an npm script as the command it runs', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ct-npm-'));
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', typecheck: 'tsc --noEmit', build: 'tsc && vite build' } }));
+    expect(commandKey('npm test', dir)).toBe(commandKey('npx vitest run', dir));
+    expect(commandKey('npm run test', dir)).toBe('vitest run');
+    expect(commandKey('npm test -- tests/a.test.ts', dir)).toBe(commandKey('npx vitest run tests/a.test.ts', dir));
+    expect(commandKey('npm run -s typecheck; npm test', dir)).toBe(commandKey('npx tsc --noEmit; npx vitest run', dir));
+    // A chained script, or a cd to another package, keeps its npm name.
+    expect(commandKey('npm run build', dir)).toBe('npm run build');
+    expect(commandKey('cd packages/mac && npm test', dir)).toBe('npm test');
+  });
 });
 
 describe('estimates', () => {
