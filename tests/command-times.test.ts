@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CommandTimes, commandKey, commandShape, estimateOf, projectOf, withRun } from '../src/core/command-times.js';
+import { CommandTimes, FORGET_ONE_RUN_AFTER_MS, MAX_TOTAL, commandKey, commandShape, estimateOf, projectOf, trimBook, withRun } from '../src/core/command-times.js';
 import { commandEta } from '../src/shared/command-eta.js';
 import type { StepRecord } from '../src/shared/steps.js';
 
@@ -90,6 +90,25 @@ describe('CommandTimes', () => {
     times.record('/w', './verify.sh', 3 * MIN);
     expect(times.estimate('/w', `python3 - <<'EOF'\nprint(2)\nEOF\nrm -rf out; ./verify.sh`)?.runs).toBe(2);
   });
+
+  it('stays small: one-off commands go first, and a chain around one slow part keeps only that part', () => {
+    const times = new CommandTimes({ now: () => 5 * MIN });
+    times.record('/w', `python3 - <<'EOF'\nprint(1)\nEOF\n./verify.sh`, 2 * MIN);
+    expect(times.estimate('/w', `python3 - <<'EOF'\nprint(1)\nEOF\n./verify.sh`)?.ms).toBe(2 * MIN);
+
+    const run = (at: number, ms = 2 * MIN) => ({ at, ms });
+    const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`./once-${i}.sh`, { samples: [run(i)] }]));
+    const book = Object.fromEntries(Array.from({ length: 10 }, (_, p) => [`/p${p}`, { usedAt: p, commands: { ...many, './often.sh': { samples: [run(1), run(2)] } } }]));
+    const trimmed = trimBook(book, 100);
+    const kept = Object.values(trimmed).flatMap((p) => Object.entries(p.commands));
+    expect(kept).toHaveLength(MAX_TOTAL);
+    // Every project's repeated command stays; of the one-offs, the newest stay.
+    expect(kept.filter(([k]) => k === './often.sh')).toHaveLength(10);
+    expect(kept.some(([k]) => k === './once-0.sh')).toBe(false);
+    // A command run once is forgotten after a month; one run twice is not.
+    const later = trimBook(book, FORGET_ONE_RUN_AFTER_MS + 100);
+    expect(Object.values(later).flatMap((p) => Object.keys(p.commands))).toEqual(Array(10).fill('./often.sh'));
+  });
 });
 
 describe('waits', () => {
@@ -150,6 +169,34 @@ describe('similar commands', () => {
     times.record('/w', 'npm run build && npm run e2e', 5 * MIN);
     expect(times.estimate('/w', 'npm run e2e')?.ms).toBe(3 * MIN);
     expect(times.estimate('/w', 'npm run e2e; npm run build')?.ms).toBe(5 * MIN);
+  });
+});
+
+describe('kinds of work', () => {
+  it('sorts commands by the work they do, and leaves anything else out', () => {
+    const g = (c: string) => commandShape(c, '/w')?.group;
+    expect(g('npm run e2e -- e2e/machines.spec.ts --reporter=line ; grep -v WebServer /w/log')).toBe('group:e2e:1');
+    expect(g('npm run e2e -- e2e/a.spec.ts e2e/b.spec.ts -g "Set Up" --project=app')).toBe('group:e2e:2-3');
+    expect(g('npx playwright test --workers=2')).toBe('group:e2e:all');
+    expect(g('npm run typecheck ; (cd packages/mac && npx tsc --noEmit -p . ; npx vitest run tests/machine')).toBe('group:typecheck+vitest:some');
+    expect(g('npx vitest run')).toBe('group:vitest:all');
+    expect(g('./verify.sh')).toBeUndefined();
+    expect(g('npm run e2e -- a.spec.ts ; ./render.sh')).toBeUndefined();
+  });
+
+  it('gives a never-seen command the range of its kind, once the kind has a few runs', () => {
+    const times = new CommandTimes({ now: () => 50 * MIN });
+    times.record('/w', 'npm run e2e -- e2e/a.spec.ts', 1 * MIN);
+    times.record('/w', 'npm run e2e -- e2e/b.spec.ts', 3 * MIN);
+    expect(times.estimate('/w', 'npm run e2e -- e2e/new.spec.ts')).toBeUndefined();
+    times.record('/w', 'npm run e2e -- e2e/c.spec.ts --reporter=line', 2 * MIN);
+    const range = times.estimate('/w', 'npm run e2e -- e2e/new.spec.ts');
+    expect(range).toMatchObject({ lowMs: 1 * MIN, highMs: 3 * MIN, runs: 3, group: 'e2e, 1 spec' });
+    // The command's own runs still win, with a bar.
+    expect(times.estimate('/w', 'npm run e2e -- e2e/b.spec.ts')?.group).toBeUndefined();
+    const eta = commandEta(range!, 30_000);
+    expect(eta).toMatchObject({ bar: false, over: false, words: 'usually 1m00s to 3m00s' });
+    expect(commandEta(range!, 4 * MIN)).toMatchObject({ over: true, words: '1m00s over usual' });
   });
 });
 
