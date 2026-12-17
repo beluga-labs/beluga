@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CommandTimes, commandKey, commandShape, estimateOf, projectOf, withRun } from '../src/core/command-times.js';
+import { CommandTimes, FORGET_ONE_RUN_AFTER_MS, MAX_TOTAL, commandKey, commandShape, estimateOf, projectOf, trimBook, withRun } from '../src/core/command-times.js';
 import { commandEta } from '../src/shared/command-eta.js';
 import type { StepRecord } from '../src/shared/steps.js';
 
@@ -89,6 +89,25 @@ describe('CommandTimes', () => {
     expect(times.estimate('/w', './verify.sh')?.ms).toBe(2 * MIN - 2_000);
     times.record('/w', './verify.sh', 3 * MIN);
     expect(times.estimate('/w', `python3 - <<'EOF'\nprint(2)\nEOF\nrm -rf out; ./verify.sh`)?.runs).toBe(2);
+  });
+
+  it('stays small: one-off commands go first, and a chain around one slow part keeps only that part', () => {
+    const times = new CommandTimes({ now: () => 5 * MIN });
+    times.record('/w', `python3 - <<'EOF'\nprint(1)\nEOF\n./verify.sh`, 2 * MIN);
+    expect(times.estimate('/w', `python3 - <<'EOF'\nprint(1)\nEOF\n./verify.sh`)?.ms).toBe(2 * MIN);
+
+    const run = (at: number, ms = 2 * MIN) => ({ at, ms });
+    const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`./once-${i}.sh`, { samples: [run(i)] }]));
+    const book = Object.fromEntries(Array.from({ length: 10 }, (_, p) => [`/p${p}`, { usedAt: p, commands: { ...many, './often.sh': { samples: [run(1), run(2)] } } }]));
+    const trimmed = trimBook(book, 100);
+    const kept = Object.values(trimmed).flatMap((p) => Object.entries(p.commands));
+    expect(kept).toHaveLength(MAX_TOTAL);
+    // Every project's repeated command stays; of the one-offs, the newest stay.
+    expect(kept.filter(([k]) => k === './often.sh')).toHaveLength(10);
+    expect(kept.some(([k]) => k === './once-0.sh')).toBe(false);
+    // A command run once is forgotten after a month; one run twice is not.
+    const later = trimBook(book, FORGET_ONE_RUN_AFTER_MS + 100);
+    expect(Object.values(later).flatMap((p) => Object.keys(p.commands))).toEqual(Array(10).fill('./often.sh'));
   });
 });
 
