@@ -677,8 +677,9 @@ export class TeamBoardSync implements TeamPart {
   /** A teamed project's board is kept in step with your other computers that have its repository. */
   private ensureStore(projectId: string): void {
     const account = this.team.deps.mesh.account;
+    if (!account) return;
     const repo = this.team.repoOf(projectId);
-    if (!account || !repo) return;
+    if (!repo) return;
     const name = boardStoreName(repo);
     const had = this.stores.get(projectId);
     if (had?.name === name) return;
