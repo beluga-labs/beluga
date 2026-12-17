@@ -286,6 +286,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const buildWith = useBuildWith(channel);
   // Plan with Tasks: this conversation is a plan's home (milestones and tasks, approved onto the board).
   const homePlan = planForHome(state.plans, channel);
+  // A finished plan doesn't hold the conversation: Advanced Planning there makes a new plan (as the daemon does).
+  const livePlan = homePlan && homePlan.status !== 'done' ? homePlan : undefined;
   // Beside its Plan tab, the plan (and the way to its page) is already on screen.
   const planBeside = usePlanBeside();
   // Picked but nothing sent yet: only the box knows. The plan is made with the first message, so
@@ -298,12 +300,12 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // In a chat with no project, with Chat plans on (its plan's tasks say where they run).
   const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => (p.root || state.prefs.chatPlans) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
   // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
-  const armed = !homePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
+  const armed = !livePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
   // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).
-  const planComing = !homePlan && plansComing.waiting(tasksKey);
+  const planComing = !livePlan && plansComing.waiting(tasksKey);
   useEffect(() => {
-    if (homePlan) plansComing.settle(tasksKey);
-  }, [homePlan, tasksKey]);
+    if (livePlan) plansComing.settle(tasksKey);
+  }, [livePlan, tasksKey]);
   const arm = (on: boolean): void => {
     plansComing.settle(tasksKey);
     if (on === armed) return redraw((n) => n + 1);
@@ -327,7 +329,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const leave = (): void => {
       if ((next === 'plan') !== plan) void api.session.setPlanMode(channel, next === 'plan');
     };
-    arm(next === 'tasks' && !homePlan);
+    arm(next === 'tasks' && !livePlan);
     // Leaving a draft plan: an empty one just goes; one with something in it is thrown away only if you say so.
     // (Plan mode waits for it to go: a plan's own conversation has none.)
     if (next !== 'tasks' && drafting && homePlan) {
@@ -944,8 +946,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
               {buildWith.builder ? `; then ${agentName(buildWith.builder)} builds it` : ''}
             </span>
             <span className={s.flex} />
-            {mode === 'tasks' && homePlan ? planBeside ? null : (
-              <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: homePlan.id } })}>
+            {mode === 'tasks' && livePlan ? planBeside ? null : (
+              <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: livePlan.id } })}>
                 Open Plan
               </button>
             ) : planHome ? null : (
@@ -989,7 +991,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             rows={1}
             value={buffer}
             disabled={readOnly}
-            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !homePlan?.body && !homePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
+            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !livePlan?.body && !livePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
             onChange={(e) => {
               const before = buffer;
               set(e.target.value);
