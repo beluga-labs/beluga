@@ -435,8 +435,16 @@ describe('worktree, merge and phone look tools', () => {
     worktrees = { ...worktrees, t1: { id: 't1', projectId: 'p2', name: 't1', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 't1' })).toMatchObject({ error: 'not_found' });
     // The task's own mode is picked per task: pending changes, or its own branch. Pending changes never starts with the main folder's.
+    // On a git project it is refused before anything is asked or started.
+    const calls = vi.mocked(port.startTask).mock.calls.length;
+    expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending' })).toMatchObject({ error: 'invalid_request' });
+    expect(vi.mocked(port.startTask).mock.calls.length).toBe(calls);
+    const plastic = port.plastic as { projectOf: (id: string) => unknown };
+    const gitOnly = plastic.projectOf;
+    plastic.projectOf = () => ({ id: 'p1', name: 'api' });
     await call(c, 'start_task', { key: 'BOB-1', then: 'pending' });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending']);
+    plastic.projectOf = gitOnly;
     await call(c, 'start_task', { key: 'BOB-1', then: 'branch', localChanges: true });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch']);
     expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending', localChanges: true })).toMatchObject({ error: 'invalid_request' });

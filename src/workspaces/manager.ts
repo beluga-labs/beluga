@@ -2370,7 +2370,7 @@ export class WorkspaceManager {
     if (plan.kind !== 'use') throw new WorkspaceError(plan.kind === 'cant' ? plan.why : 'Make the Dev Drive first.');
     const moved = await this.devDrive.move(project.root, plan.drive);
     // From now on its files are at `to`, and it is still the project at its old path: `real` says so (see setKeptPaths).
-    if ('to' in moved) {
+    if ('to' in moved && isPlasticWorkspace(project.root)) {
       this.config = { ...this.config, movedTo: { ...(this.config.movedTo ?? {}), [project.root]: physical(moved.to) } };
       this.store.saveConfig(this.config);
       setKeptPaths(this.config.movedTo ?? {});

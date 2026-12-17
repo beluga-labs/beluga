@@ -222,7 +222,7 @@ function Body({ ws, push, close, children }: { ws: Workspace; push: boolean; clo
     else if (ws.plasticTask) askBeforeWork(ws.id, 'merge_claude');
     else void api.workspaces.askClaudeToMerge(ws.id);
   };
-  const into = preview?.into ?? ws.base ?? 'main';
+  const into = preview?.into ?? (ws.plasticTask ? ws.base : undefined) ?? 'main';
   // Switching only goes to the project's default branch, so the button shows when that's where this merges.
   const canSwitch = Boolean(sync?.branch && sync.branch === into);
   const title = push && sync?.upstream ? `Merge into ${shortBranch(into)} and push to ${sync.upstream}` : `Merge into ${shortBranch(into)}`;

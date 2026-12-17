@@ -165,6 +165,7 @@ export function workspaceTools(reads: ChatRead, port: WorkspacePort, control: Ch
         // Said before any card: one worktree per task at a time.
         if (task.workingIn) return { denial: 'invalid_request', message: `${task.key} is already being worked on in chat ${task.workingIn}. Send there with beluga_chat_send, or archive_worktree it to start the task again.` };
         if (task.starting?.state === 'preparing') return { denial: 'invalid_request', message: `${task.key} is being started already: Beluga is making its worktree. task_get ${task.key} shows its chat once its agent starts.` };
+        if (args.then === 'pending' && !port.plastic.projectOf(task.projectId)) return { denial: 'invalid_request', message: 'then: pending is for a Plastic project in pending changes mode. Leave it out on this project.' };
         if (args.then === 'pending' && args.localChanges) return { denial: 'invalid_request', message: 'A task that keeps its work as pending changes in the main folder starts with the main folder\'s pending changes already. Leave localChanges out.' };
         if (args.from !== undefined && !args.localChanges) return { denial: 'invalid_request', message: 'from names where local changes come from: set localChanges to true with it.' };
         if (args.from !== undefined && port.worktree(String(args.from))?.projectId !== task.projectId) return { denial: 'not_found', message: 'No such workspace in the task\'s project.' };

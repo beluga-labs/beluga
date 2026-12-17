@@ -195,7 +195,9 @@ describe('a task made as an instant copy of the main folder', () => {
 
   it('only a failed read the screen answers itself raises no error toast (B2-81)', () => {
     // The Add projects row adds a Plastic folder on its current branch when the server's branches can't be read.
-    expect([toastsFailure('projects.plasticBranches'), toastsFailure('workspaces.branches'), toastsFailure('projects.moveToDevDrive'), toastsFailure('projects.add')]).toEqual([false, false, false, true]);
+    expect([toastsFailure('projects.plasticBranches'), toastsFailure('projects.moveToDevDrive'), toastsFailure('projects.add')]).toEqual([false, false, true]);
+    // A git project's branch list still says when it fails, as before.
+    expect(toastsFailure('workspaces.branches')).toBe(true);
   });
 
   it('promises no branch where tasks keep their work as pending changes, whichever way they are made', () => {
