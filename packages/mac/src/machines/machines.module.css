@@ -569,6 +569,34 @@
   font-size: 0.85rem;
 }
 
+/* A worktree that runs on another computer of yours (BLG-1466): one quiet line above the box. */
+.runsThere {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 7px 8px 7px 12px;
+  border-radius: var(--radius-m, 8px);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.runsThereWords {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.runsThereTitle {
+  color: var(--text);
+  font-weight: 600;
+}
+.runsThereSub {
+  color: var(--text-3);
+}
+
 /* Adding a new device of yours (BLG-1398): the code it shows, and the pictures to pick from. */
 .joinCode {
   font-family: var(--font-mono, ui-monospace, monospace);
