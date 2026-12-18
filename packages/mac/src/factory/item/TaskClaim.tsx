@@ -6,6 +6,7 @@ import { clientOf } from '../../machines/start-there.js';
 import { useMachines } from '../../machines/use-machines.js';
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
 import { taskClaimState } from './owner-actions.js';
+import { DoItHere, doneWhere } from './task-here.js';
 
 /**
  * A board task on a factory's plan (BLG-1572): Claim one nobody holds, then Start Here (its worktree
@@ -35,11 +36,15 @@ export function TaskClaim({ factory, task, you }: { readonly factory: FactoryVie
   const holder = task.claimedBy && task.claimedBy !== you ? nameIn(factory, task.claimedBy) : undefined;
   return (
     <span data-task-claim={state}>
-      {holder ? <span>{holder} has it</span> : null}
+      {holder ? <span>{holder} has it{task.on ? ` · ${doneWhere(task)}` : ''}</span> : null}
+      {!holder && task.on ? <span>You do it {doneWhere(task)}</span> : null}
       {state === 'free' ? (
-        <Button size="small" onClick={() => void call('factory.claim', [factory.id, ref], `${task.key} is yours now.`)}>
-          Claim
-        </Button>
+        <>
+          <Button size="small" onClick={() => void call('factory.claim', [factory.id, ref], `${task.key} is yours now.`)}>
+            Claim
+          </Button>
+          <DoItHere factory={factory} task={task} />
+        </>
       ) : null}
       {state === 'yours' ? (
         <Button size="small" variant="primary" disabled={busy || !machine} onClick={() => void startHere()}>

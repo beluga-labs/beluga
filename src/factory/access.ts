@@ -52,6 +52,8 @@ export interface TaskLike {
 /** What claiming a task changes on the board: its assignee. */
 export interface BoardPort {
   readonly assign: (issueId: string, to: { readonly id: string; readonly name: string } | null) => void;
+  /** A task done on a member's Mac moves as it does there (BLG-1537). */
+  readonly setStatus?: (issueId: string, status: 'in_progress' | 'in_review' | 'done', pr?: string) => void;
 }
 
 /** An item as access sees it: its owner, its access and whom they let in. */

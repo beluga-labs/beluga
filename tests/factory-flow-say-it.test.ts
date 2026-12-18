@@ -25,7 +25,7 @@ function tools(turn: TurnFacts) {
   const defs = createRunSettingsToolDefs(bridge, () => turn);
   const call = async (name: string, args: Record<string, unknown>) => {
     const def = defs.find((d) => d.name === name)!;
-    return (def.handler as (a: Record<string, unknown>) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>)(args);
+    return (def.handler as unknown as (a: Record<string, unknown>) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>)(args);
   };
   return { did, call };
 }

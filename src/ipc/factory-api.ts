@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Access, FactoryAgent, FactoryId, ItemRef, PeerId, QueueLimits, Role, RunnerAdd } from '../shared/factory.js';
+import { Access, FactoryAgent, FactoryId, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, TaskReport } from '../shared/factory.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -76,7 +76,8 @@ export const FACTORY_API = {
   // Run my worktree's command on the factory (its tests, its build): → the queue item.
   'factory.runThere': { args: z.tuple([fid, wsId, z.string().trim().min(1).max(4000)]) },
   // Do a board task on the factory, not here.
-  'factory.task.doHere': { args: z.tuple([fid, taskKey]) },
+  // BLG-1537: claims it for you and notes where you do it (→ { key, title }); with a report, how it stands there (only whoever has it).
+  'factory.task.doHere': { args: z.tuple([fid, taskKey, TaskReport.optional()]) },
   // Follow a factory's sentinel (its reports reach you), or stop.
   'factory.follow': { args: z.tuple([fid, sentinelId]) },
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },

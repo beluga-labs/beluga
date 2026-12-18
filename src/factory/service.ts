@@ -17,6 +17,9 @@ import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invi
 import { FactoryError, MemberBook } from './members.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
+import { FactoryTaskLinks } from './task-link.js';
+import type { TaskHere } from './task-here.js';
+import type { TaskReport } from '../shared/factory.js';
 
 /**
  * A factory here (BLG-1522): this computer is its own person, with its own identity (never a
@@ -68,6 +71,7 @@ export class FactoryHere {
   readonly members: MemberBook;
   readonly invites: InviteBook;
   readonly access: AccessBook;
+  readonly taskLinks: FactoryTaskLinks;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -75,6 +79,7 @@ export class FactoryHere {
     this.members = new MemberBook({ file: path.join(dir, 'members.json') });
     this.invites = new InviteBook(path.join(dir, 'invites.json'));
     this.access = new AccessBook(path.join(dir, 'access.json'));
+    this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
@@ -128,6 +133,21 @@ export class FactoryHere {
     if (w.peer === FACTORY_OWNER) throw new FactoryError('Claim from your app: a claim is a member’s.');
     if (item.kind === 'task') return this.access.claimTask(this.needBoard(), { peer: w.peer, name: w.name }, w.admin, item.id);
     this.access.claim(this.opts.state(), w.peer, w.admin, item);
+  }
+
+  /**
+   * Do It on My Mac (BLG-1537): the task is claimed for you and noted as done on your computer
+   * (→ its key and title, for the worktree there). With a report: how it stands there (only you, who have it).
+   */
+  doTaskHere(key: string, report?: TaskReport): { readonly key: string; readonly title: string; readonly project?: string } | undefined {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Do It on My Mac from your app: it’s a member’s.');
+    if (report) return void this.taskLinks.report(this.access, this.needBoard(), w.peer, key, report);
+    const done = this.taskLinks.doHere(this.access, this.needBoard(), { peer: w.peer, name: w.name }, w.admin, key, `${w.name}’s computer`);
+    // Its project's name, so their computer finds the same project there.
+    const task = this.access.issues().find((i) => i.key === key) as { readonly projectId?: string } | undefined;
+    const project = this.opts.state().projects.find((p) => p.id === task?.projectId)?.name;
+    return { ...done, ...(project ? { project } : {}) };
   }
 
   release(item: ItemRef): void {
@@ -325,7 +345,7 @@ function membershipView(r: MachineRecord): FactoryView {
 }
 
 /** The `factory.*` methods on this daemon: the factory here (when it is one), and the factories this app joined. */
-export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined): FactoryHost {
+export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined, taskHere?: TaskHere): FactoryHost {
   const own = (fid: unknown): FactoryHere => {
     if (here && fid === here.id) return here;
     throw new Error(here ? 'That factory isn’t this computer: open it from your app.' : FACTORY_NOT_READY);
@@ -341,6 +361,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
       // A factory you're in (not this computer): the call goes there as you, and its view comes back fresh.
       const membership = method !== 'factory.join' && method !== 'factory.leave' ? mine?.factories().find((x) => x.cert.device === fid) : undefined;
       if (membership && mine) {
+        // Do It on My Mac (BLG-1537): claimed there, then its worktree here, linked.
+        if (method === 'factory.task.doHere' && args[2] === undefined && taskHere) return taskHere.doHere(String(fid), membership.name ?? 'the factory', String(a));
         const value = await mine.callFactory(deviceId(membership.cert), method, args);
         void mine.refreshFactories().catch(() => undefined);
         return value;
@@ -389,6 +411,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
           return own(fid).claim(a as ItemRef);
         case 'factory.release':
           return own(fid).release(a as ItemRef);
+        case 'factory.task.doHere':
+          return own(fid).doTaskHere(String(a), b as TaskReport | undefined);
         default:
           throw new Error(FACTORY_NOT_READY);
       }

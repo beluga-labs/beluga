@@ -128,6 +128,12 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         joined = c ? withItem(answered, ref, (o) => ({ ...o, letIn: [...new Set([...o.letIn, from])] })) : answered;
         return { ok: true };
       }
+      case 'factory.task.doHere': {
+        // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
+        joined = withTask(need(id), String(a), you);
+        joined = { ...joined, items: joined.items.map((it) => (it.tasks ? { ...it, tasks: it.tasks.map((t) => (t.key === a ? { ...t, on: 'your Mac', state: 'in_progress' as const } : t)) } : it)) };
+        return { ok: true };
+      }
       case 'factory.queue.list':
         return need(id).queue;
       case 'factory.queue.move': {

@@ -20,7 +20,7 @@ import { listScratch } from '../workspaces/scratch.js';
 import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
 import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
-import { DeviceBook } from './devices.js';
+import { DeviceBook, deviceId } from './devices.js';
 import { CompanionHost } from './host.js';
 import { idleWhenWatched, macIdleMs } from './push.js';
 import { attachCompanion, detachCompanion } from './registry.js';
@@ -35,6 +35,8 @@ import { attachFactoryHost, attachMemberPolicy } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
+import { TaskHere } from '../factory/task-here.js';
+import { LocalTaskLinks } from '../factory/task-link.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
 import type { SetupAsk } from '../machines/setup-model.js';
@@ -470,12 +472,32 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       // Claiming a board task assigns it on the factory's own board (BLG-1569).
       board: () => {
         const board = boardOf(opts.session)?.board;
-        return board ? { assign: (issueId, to) => void board.update(issueId, { assignee: to ? { kind: 'person', ...to } : null }, { kind: 'person', id: to?.id ?? '', name: to?.name ?? macName() }) } : undefined;
+        return board
+          ? {
+              assign: (issueId, to) => void board.update(issueId, { assignee: to ? { kind: 'person', ...to } : null }, { kind: 'person', id: to?.id ?? '', name: to?.name ?? macName() }),
+              // A task done on a member's Mac moves as it does there (BLG-1537).
+              setStatus: (issueId, status) => void board.update(issueId, { status }, { kind: 'person', id: '', name: macName() }),
+            }
+          : undefined;
       },
       ...(opts.log ? { log: opts.log } : {}),
     });
   }
-  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines));
+  // Do It on My Mac (BLG-1537): a factory's task done here, its state reported back as it moves.
+  const taskHere = opts.demo
+    ? undefined
+    : new TaskHere({
+        store: opts.store,
+        links: new LocalTaskLinks(path.join(dir, 'factory', 'task-links.json')),
+        callFactory: (fid, args) => {
+          const record = machines.factories().find((r) => r.cert.device === fid);
+          return record ? machines.callFactory(deviceId(record.cert), 'factory.task.doHere', args) : Promise.reject(new Error('You aren’t in that factory any more.'));
+        },
+        startWorktree: (projectId, prompt, name) => opts.session.workspaces?.startWorktree(projectId, prompt, (p, rule, project) => opts.session.nameTask(p, rule, project), { name }) ?? Promise.resolve(undefined),
+        place: () => `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`,
+      });
+  const offTaskHere = taskHere?.watch();
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, taskHere));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()
@@ -488,6 +510,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // A phone on this Mac's USB: set up by itself, or what to switch on said in Settings › Phone (BLG-190).
   if (!opts.demo) host.watchCable();
   return async () => {
+    offTaskHere?.();
     clearInterval(whereTimer);
     offNetwork();
     offOwn();
