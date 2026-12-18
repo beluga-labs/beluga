@@ -1,3 +1,8 @@
+import { randomBytes } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { ATTACHMENT_SCHEME, MAX_ATTACHMENT_BYTES, attachmentsDir } from '../attachments.js';
+import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import { computerName } from '../computer-name.js';
 import { belugaHome } from '../home.js';
 import { watchNetwork } from '../network.js';
@@ -78,6 +83,19 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
       }
       return ws ? `ws:${ws.id}` : undefined;
     },
+    // An ask for no project: a plain chat, your own agent with Beluga's tools (Your Mac's, when they're in Chats).
+    chat: async (brief, ask, msg, where) => {
+      const ctl = session.workspaces;
+      if (!ctl) throw new Error('Chats need the Beluga app');
+      const ws = await ctl.startChat(CHATS_PROJECT, brief, undefined, { quiet: true, title: ask || brief });
+      if (ws) {
+        ctl.manager.setFromSlack(ws.id, where);
+        turns.started(`ws:${ws.id}`, msg);
+      }
+      return ws ? `ws:${ws.id}` : undefined;
+    },
+    saveImage: (bytes, ext) => saveSlackImage(session.selfId, bytes, ext),
+    maxImageBytes: MAX_ATTACHMENT_BYTES,
     follow: (chat, text, msg) => {
       const ws = session.workspaces?.manager.find(chat.replace(/^ws:/, ''));
       if (!ws || ws.archived) return false;
@@ -123,6 +141,15 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     service.stop();
     all.delete(session);
   };
+}
+
+/** A thread's image in the attachments folder, linked so your agent gets the picture (attachments.ts linkedImages). */
+async function saveSlackImage(selfId: string, bytes: Uint8Array, ext: 'png' | 'jpg' | 'gif' | 'webp'): Promise<string> {
+  const dir = attachmentsDir();
+  await mkdir(dir, { recursive: true });
+  const file = `slack-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}.${ext}`;
+  await writeFile(path.join(dir, file), bytes, { mode: 0o600 });
+  return `${ATTACHMENT_SCHEME}${selfId}/${file}`;
 }
 
 /** Which of your computers a mention for `project` starts on (pick.ts over what your computers said). */

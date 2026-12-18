@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isSlackFileUrl } from './thread-files.js';
 
 /**
  * The few Slack Web API methods the bot uses (docs/slack.md), over fetch. Every answer is checked
@@ -7,8 +8,12 @@ import { z } from 'zod';
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> }>;
 
+/** A GET for a file's bytes (Slack's file host). */
+export type DownloadLike = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal?: AbortSignal; redirect?: 'follow' | 'error' | 'manual' }) => Promise<{ status: number; headers: { get(name: string): string | null }; arrayBuffer(): Promise<ArrayBuffer> }>;
+
 export interface SlackWebOptions {
   readonly fetch?: FetchLike;
+  readonly download?: DownloadLike;
   /** Slack's API (a fake one in tests). */
   readonly base?: string;
   readonly timeoutMs?: number;
@@ -75,6 +80,7 @@ export const slackWords = (code: string): string => WORDS[code] ?? `Slack said $
 
 export class SlackWeb {
   private readonly fetch: FetchLike;
+  private readonly get: DownloadLike;
   private readonly base: string;
   private readonly timeoutMs: number;
   /** The token's permissions, as Slack's last answer listed them (`x-oauth-scopes`). */
@@ -85,6 +91,7 @@ export class SlackWeb {
     opts: SlackWebOptions = {},
   ) {
     this.fetch = opts.fetch ?? ((url, init) => fetch(url, init));
+    this.get = opts.download ?? ((url, init) => fetch(url, init));
     this.base = opts.base ?? 'https://slack.com/api';
     this.timeoutMs = opts.timeoutMs ?? 15_000;
   }
@@ -191,6 +198,30 @@ export class SlackWeb {
       return (await this.call('chat.getPermalink', { channel, message_ts: ts }, Permalink)).permalink;
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * A file's bytes from Slack's file host (`files:read`), at most `max`. Only a Slack file address
+   * gets the token, and a redirect is never followed with it. Undefined: not there, too big, or
+   * Slack answered with a page instead of the file.
+   */
+  async download(url: string, max: number): Promise<Uint8Array | undefined> {
+    if (!isSlackFileUrl(url)) return undefined;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), this.timeoutMs);
+    timer.unref?.();
+    try {
+      const res = await this.get(url, { method: 'GET', headers: { authorization: `Bearer ${this.token}` }, signal: ctl.signal, redirect: 'error' });
+      if (res.status !== 200) return undefined;
+      const said = Number(res.headers.get('content-length'));
+      if (Number.isFinite(said) && said > max) return undefined;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return bytes.length > max ? undefined : bytes;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

@@ -4,12 +4,12 @@ import { type SlackSaved, loadSlack, saveSlack, withReplies, withThread } from '
 import { type Progress, Reactions, type SlackMsg, missingScopes } from './reactions.js';
 import type { ComputerKind } from './listen-policy.js';
 import { DEFAULT_LISTENERS } from './listen-policy.js';
-import { SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
+import { SLACK_PAUSE_FOREVER, SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
 import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, PREFS, PrefsMsg, TAKE, TakeMsg, type TeamApp, mentionId } from './protocol.js';
 import { SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
-import { type Outcome, alreadyStarted, projectFor, startHere, threadKey, verify } from './work.js';
+import { type Outcome, alreadyStarted, placeFor, startHere, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
 
 /**
@@ -53,6 +53,12 @@ export interface SlackDeps {
   readonly projects: () => readonly string[];
   /** Start a worktree for the mention `msg`, asked in `where` ("#general"). → its chat. */
   readonly start: (project: string, brief: string, ask: string, msg: SlackMsg, where: string) => Promise<string | undefined>;
+  /** Start a Beluga chat (no project) for the mention `msg`, asked in `where`. → its chat. */
+  readonly chat?: (brief: string, ask: string, msg: SlackMsg, where: string) => Promise<string | undefined>;
+  /** Keep an image from a thread where your agent sees it. → the link for the brief. */
+  readonly saveImage?: (bytes: Uint8Array, ext: 'png' | 'jpg' | 'gif' | 'webp', name: string) => Promise<string | undefined>;
+  /** The biggest image your agent takes, in bytes. */
+  readonly maxImageBytes?: number;
   /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
   readonly follow: (chat: string, text: string, msg: SlackMsg) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
@@ -203,7 +209,13 @@ export class SlackService {
 
   /** Where mentions go: channel id → project, and the project for the rest. */
   setProjects(channels: Readonly<Record<string, string>>, defaultProject: string | null): void {
-    this.adoptPrefs({ at: this.now, channels: { ...channels }, defaultProject }, true);
+    this.adoptPrefs({ at: this.now, channels: { ...channels }, defaultProject, pausedUntil: this.saved.pausedUntil }, true);
+  }
+
+  /** Pause Slack on all your computers until `until` (ms), or turn it back on (null). */
+  pause(until: number | null): void {
+    const pausedUntil = until !== null && until > this.now ? until : null;
+    this.adoptPrefs({ at: this.now, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil }, true);
   }
 
   /** The channels Beluga is in, for the page's channel → project list. */
@@ -364,7 +376,7 @@ export class SlackService {
     const net = this.deps.net();
     if (!net) return;
     if (this.saved.appAt) net.sendOwn(KEYS, { at: this.saved.appAt, app: this.saved.app, me: this.saved.me }, address);
-    if (this.saved.prefsAt) net.sendOwn(PREFS, { at: this.saved.prefsAt, channels: this.saved.channels, defaultProject: this.saved.defaultProject }, address);
+    if (this.saved.prefsAt) net.sendOwn(PREFS, { at: this.saved.prefsAt, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil: this.saved.pausedUntil }, address);
   }
 
   /** The network came up: what waited in your mailbox can start. */
@@ -535,8 +547,8 @@ export class SlackService {
     }
     if (!v) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
     const ask = plainText(withoutMention(v.message.text, app.botUser));
-    const project = projectFor(ask, m.channel, this.saved, this.deps.projects());
-    const to = net?.pick(project);
+    const place = placeFor(ask, m.channel, this.saved, this.deps.projects(), Boolean(this.deps.chat));
+    const to = net?.pick(place && place !== 'chat' ? place.project : undefined);
     if (net && to && to !== net.address && net.sendOwn(TAKE, { m }, to) > 0) return;
     await this.runHere(m);
   }
@@ -581,6 +593,8 @@ export class SlackService {
       throw e;
     }
     if (!v || alreadyStarted(v, m, app.botUser)) return;
+    if (this.paused()) return this.refusePaused(m);
+    const web = this.web;
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     void this.reactions.set(msg, 'heard');
     const outcome = await startHere(
@@ -592,9 +606,11 @@ export class SlackService {
         channels: this.saved.channels,
         defaultProject: this.saved.defaultProject,
         start: (project, brief, ask, where) => this.deps.start(project, brief, ask, msg, where),
+        ...(this.deps.chat ? { chat: (brief: string, ask: string, where: string) => this.deps.chat!(brief, ask, msg, where) } : {}),
         follow: (chat, text) => this.deps.follow(chat, text, msg),
-        threadChat: (key) => this.saved.threads[key]?.chat,
-        remember: (key, chat) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now) }),
+        threadChat: (key) => this.saved.threads[key],
+        remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
+        ...(this.deps.saveImage ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
         chatLink: this.deps.chatLink,
         computer: this.deps.computer(),
         names: (u) => this.userName(u),
@@ -609,6 +625,24 @@ export class SlackService {
     const link = await this.web.permalink(m.channel, m.ts);
     this.mention(m, link?.startsWith('https://') ? { ...outcome, link } : outcome);
     this.checkScopes();
+  }
+
+  /** Whether Slack is paused on your computers now. */
+  private paused(): boolean {
+    const until = this.saved.pausedUntil;
+    return until !== null && until > this.now;
+  }
+
+  /** A mention while paused: it starts nothing, and only its writer hears why. */
+  private async refusePaused(m: MentionRef): Promise<void> {
+    const msg: SlackMsg = { channel: m.channel, ts: m.ts };
+    const until = this.saved.pausedUntil ?? 0;
+    const when = until >= SLACK_PAUSE_FOREVER ? 'until you turn it back on' : `until ${new Date(until).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`;
+    const words = `Your Beluga is paused for Slack ${when}, so this didn’t start. Turn it back on in Beluga › Settings › Slack, then mention me again.`;
+    await this.web?.postEphemeral(m.channel, m.user, words, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
+    void this.reactions.set(msg, 'failed');
+    const where = await this.channelName(m.channel).catch(() => m.channel);
+    this.mention(m, { where, text: 'A mention while Slack was paused', state: 'refused', why: 'Slack was paused' });
   }
 
   /** "Which project?" asks wait in their thread with 🙋 until a later mention there starts: then that one shows the work. */
@@ -674,7 +708,8 @@ export class SlackService {
 
   private adoptPrefs(p: z.infer<typeof PrefsMsg>, tell: boolean): void {
     if (!tell && p.at <= this.saved.prefsAt) return;
-    this.save({ ...this.saved, channels: p.channels, defaultProject: p.defaultProject, prefsAt: p.at });
+    // A computer with an older Beluga sends no pause: it stays as it was.
+    this.save({ ...this.saved, channels: p.channels, defaultProject: p.defaultProject, prefsAt: p.at, ...(p.pausedUntil !== undefined ? { pausedUntil: p.pausedUntil } : {}) });
     if (tell) this.deps.net()?.sendOwn(PREFS, p);
     this.publish();
   }
@@ -734,6 +769,7 @@ export class SlackService {
         ...(app && this.listeners !== undefined ? { listeners: this.listeners } : {}),
         ...(this.saved.defaultProject ? { defaultProject: this.saved.defaultProject } : {}),
         channels: this.saved.channels,
+        ...(this.saved.pausedUntil !== null && this.saved.pausedUntil > this.now ? { pausedUntil: this.saved.pausedUntil } : {}),
         ...(app && this.error ? { error: this.error } : {}),
         ...(this.offer && this.offer.expires >= this.now ? { offer: { team: this.offer.app.teamName, me: this.offer.me.name, from: this.offer.fromName } } : {}),
         ...(app && this.missing.length ? { update: { missing: this.missing, appUrl: this.appId ? `https://api.slack.com/apps/${this.appId}/app-manifest` : 'https://api.slack.com/apps' } } : {}),

@@ -1435,11 +1435,13 @@ export class WorkspaceController {
    * Turn a draft into a real chat with your first message, then send it to its agent: `agent`, the
    * one picked on its page (#686), else yours. Picking there never changes Settings.
    */
-  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; agent?: AgentRef; starters?: readonly string[] } & OwnPick = {}): Promise<void> {
-    const ws = await this.newChat(projectId, chatTitleFrom(firstMessage), inDir, { titleFrom: firstMessage });
+  /** `quiet`: made from elsewhere (Slack), so the Mac's window and its new-chat page stay as they are. `title`: its quick name (else from the message). → the chat. */
+  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; agent?: AgentRef; starters?: readonly string[]; quiet?: boolean; title?: string } & OwnPick = {}): Promise<Workspace | undefined> {
+    const titleFrom = opts.title ?? firstMessage;
+    const ws = await this.newChat(projectId, chatTitleFrom(titleFrom), inDir, { titleFrom, ...(opts.quiet ? { quiet: true } : {}) });
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
-    resetDraftMode(this.deps.store);
-    if (!ws) return;
+    if (!opts.quiet) resetDraftMode(this.deps.store);
+    if (!ws) return undefined;
     const channel = `${WS_PREFIX}${ws.id}`;
     // Its agent first: picking one clears the model and effort, so the page's effort goes on after.
     if (opts.agent) this.deps.manager.setAgent(ws.id, opts.agent);
@@ -1447,6 +1449,7 @@ export class WorkspaceController {
     if (opts.agent && !opts.model && !opts.effort) this.show();
     if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
     this.deps.askClaude(this.withStarters(projectId, firstMessage, opts.starters), channel, opts.terminal && !opts.plan ? { terminal: true } : undefined);
+    return ws;
   }
 
   /**

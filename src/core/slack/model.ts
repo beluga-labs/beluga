@@ -49,6 +49,8 @@ export interface SlackView {
   readonly defaultProject?: string;
   /** Channel id → project name. */
   readonly channels: Readonly<Record<string, string>>;
+  /** Paused: mentions start nothing on your computers until then (ms; SLACK_PAUSE_FOREVER: until you turn it back on). */
+  readonly pausedUntil?: number;
   readonly recent: readonly SlackMention[];
   readonly error?: string;
   /**
@@ -71,6 +73,12 @@ export interface SlackSlice {
 }
 
 export const initialSlack: SlackSlice = { slack: { link: 'off', channels: {}, recent: [] } };
+
+/** A pause with no end: until you turn Slack back on. */
+export const SLACK_PAUSE_FOREVER = Number.MAX_SAFE_INTEGER;
+
+/** Whether Slack is paused at `now`. */
+export const slackPaused = (v: Pick<SlackView, 'pausedUntil'>, now: number = Date.now()): boolean => v.pausedUntil !== undefined && v.pausedUntil > now;
 
 /** Mentions kept on the page. */
 export const RECENT_MENTIONS = 20;
