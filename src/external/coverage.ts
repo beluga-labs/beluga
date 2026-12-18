@@ -885,6 +885,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.share': 'gated',
   'machines.ssh.hosts': 'covered',
   'machines.ssh.pair': { refused: COMPUTER_PAIRING },
+  'machines.ssh.factorySetup': { refused: COMPUTER_PAIRING },
   'machines.unshare': 'gated',
   'machines.update': 'gated',
   'machines.appUpdate.report': { refused: SCREEN_REPORT },

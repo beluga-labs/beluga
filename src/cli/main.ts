@@ -92,7 +92,7 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       if (sub === 'setup') {
         const { withDaemon } = await import('./attach.js');
         return withCtrlC((ctrlC) =>
-          f.setupFactory({ ...(typeof cmd.flags.name === 'string' ? { name: cmd.flags.name } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
+          f.setupFactory({ ...(typeof cmd.flags.name === 'string' ? { name: cmd.flags.name } : {}), ...(cmd.flags.json === true ? { json: true } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
         );
       }
       if (sub === 'backup') return f.factoryBackup(rest.join(' ') || undefined, io);

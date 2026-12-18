@@ -45,6 +45,7 @@ describe('the table of what your app may do on a computer', () => {
         'machines.join.cancel',
         'machines.ssh.hosts',
         'machines.ssh.pair',
+        'machines.ssh.factorySetup',
         'machines.forget',
         'machines.update',
         'machines.appUpdate.report',

@@ -806,6 +806,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.join.cancel': 'refuse',
   'machines.ssh.hosts': 'refuse',
   'machines.ssh.pair': 'refuse',
+  'machines.ssh.factorySetup': 'refuse',
   'machines.update': 'refuse',
   'machines.appUpdate.report': 'refuse',
   'machines.leftBehind': 'refuse',

@@ -274,6 +274,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.join.approve` | ✓ Settings › Your Computers › Add a Computer… › Join, after the four pictures (also `beluga computers add`'s Add? [y/N]) |
 | `machines.join.cancel` | ✓ Settings › Your Computers › Add a Computer… › Cancel (also `beluga computers add`'s no or Ctrl+C) |
 | `machines.ssh.hosts` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH…: your hosts to pick from |
+| `machines.ssh.factorySetup` | ✓ Settings › Your Computers › Add a Computer… › ••• › Set Up a Factory… › a host › Set It Up: Beluga installed there when missing, `beluga factory setup --json` run there, the admin's invite link and code shown with Join as Admin (BLG-1566) |
 | `machines.ssh.pair` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH… › Add: Beluga installed and started there when missing, the pictures checked over SSH and here (also `beluga connect you@host --pair`) |
 | `machines.update` | ✓ Settings › Your Computers › a computer on an older version › Update It, and the update sheet's Update … First |
 | `machines.appUpdate.report` | ✓ No screen of its own: the window of a device with the app reports its updater's progress when your other device asked it to update (BLG-1433) |

@@ -771,6 +771,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.join.cancel': 'mac',
   'machines.ssh.hosts': 'mac',
   'machines.ssh.pair': 'mac',
+  'machines.ssh.factorySetup': 'mac',
   'machines.update': 'mac',
   'machines.appUpdate.report': 'mac',
   'machines.leftBehind': 'mac',

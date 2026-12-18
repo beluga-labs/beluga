@@ -794,6 +794,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.join.cancel': 'refuse',
   'machines.ssh.hosts': 'refuse',
   'machines.ssh.pair': 'refuse',
+  'machines.ssh.factorySetup': 'refuse',
   // Refused: your devices are joined and forgotten from your own app.
   'machines.update': 'refuse',
   // Its own window's updater says how it goes; never from a device driving it.

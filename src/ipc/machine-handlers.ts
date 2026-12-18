@@ -111,6 +111,7 @@ export const MACHINE_HANDLERS = {
   'machines.join.cancel': (s) => needMachines(s).joinCancel(),
   'machines.ssh.hosts': (s) => needMachines(s).sshHosts(),
   'machines.ssh.pair': (s, host) => needMachines(s).sshPairStart(host),
+  'machines.ssh.factorySetup': (s, host, name) => needMachines(s).sshFactorySetup(host, name),
   'machines.update': (s, id, mode) => needMachines(s).update(id, mode),
   'machines.appUpdate.report': (s, report) => needMachines(s).appUpdateReport(report),
   'machines.leftBehind': (s, ipc) => needMachines(s).leftBehind(ipc),
