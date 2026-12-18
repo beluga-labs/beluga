@@ -113,6 +113,14 @@ export interface LinkManagerOptions {
   readonly blocked?: (peerId: string) => boolean;
   /** People to ask for a tunnel to someone, best first. */
   readonly relaysFor?: (peerId: string) => readonly string[];
+  /** Tunnels relayed at once (tunnel.ts's defaults otherwise). */
+  readonly tunnelLimits?: TunnelOptions['limits'];
+  /**
+   * A tunnel to an address of someone's this side has no link to goes on their best link (a factory's
+   * relay, BLG-1562: it knows members' computers, not their account's old address; the far end's own
+   * handshake still decides whether it is theirs).
+   */
+  readonly relayToAnyLink?: boolean;
   readonly onLink: (link: MeshLink) => void;
   /** A link went; `last`: it was the last one to that person. */
   readonly onUnlink: (peerId: string, link: MeshLink, last: boolean) => void;
@@ -162,10 +170,11 @@ export class LinkManager {
       maxBytes: opts.maxBytes,
       timeoutMs: opts.timing.dialTimeoutMs,
       linkByKey: (key) => this.byKey(key),
-      linkTo: (peerId, address) => this.linkTo(peerId, address),
+      linkTo: (peerId, address) => this.linkTo(peerId, address) ?? (opts.relayToAnyLink ? this.get(peerId) : undefined),
       linkOf: (peerId) => this.get(peerId),
       whoIs: (address, door) => opts.contacts.byAddress(address, door),
       adopt: (socket, peerId, outgoing, endpoint) => this.adopt(socket, peerId, outgoing, 'relay', endpoint),
+      ...(opts.tunnelLimits ? { limits: opts.tunnelLimits } : {}),
     });
   }
 

@@ -22,6 +22,11 @@ import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
+import { factoryRoute, isMailHello, mailOverLink } from '../factory/mailbox.js';
+import type { DropHost } from '../net/mesh/drop-client.js';
+import type { TakeBack } from '../net/mesh/drop-pass.js';
+import type { MailRoute } from '../net/mesh/mailbox.js';
+import type { RelayHost } from '../net/mesh/mesh.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
@@ -644,6 +649,12 @@ export class Machines {
       clearTimeout(timer);
       const member = this.memberOf(cert);
       if (!member) return socket.close(4010, 'You are no longer a member of this factory');
+      // A member's mail for another member, or their own mail taken (BLG-1561): a link of its own.
+      if (isMailHello(text)) {
+        if (!this.opts.factory!.mail) return socket.close(4001, 'No mail here');
+        this.track(cert.device, socket);
+        return this.opts.factory!.mail(socket, member.member.peerId, text);
+      }
       const frame = parseSync(text);
       if (frame) {
         this.opts.factory!.takeRoster(member.member.peerId, frame.roster, frame.forgotten);
@@ -1035,6 +1046,47 @@ export class Machines {
     const r = this.book.get(id);
     if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
     return callOverLink(await this.openLink(r), this.opts.version, method, args);
+  }
+
+  /**
+   * The factories you're in, as ways to friends' mailboxes (BLG-1561): mail for a friend who is a
+   * member of one with you goes there, over a link of its own; your own mail is taken from each.
+   */
+  factoryMailRoutes(): MailRoute[] {
+    return this.factories().flatMap((r) => {
+      const id = deviceId(r.cert);
+      const members = (): string[] => (this.factoryViews.get(id)?.members ?? []).map((m) => m.peerId);
+      const open = async (): Promise<MessageSocket> => {
+        const record = this.book.get(id);
+        if (!record || record.kind !== 'factory') throw new Error('You aren’t in that factory');
+        return this.openLink(record);
+      };
+      // And your box at its drop, for friends who aren't members (BLG-1565), while it's on.
+      return [factoryRoute({ members, open }), factoryRoute({ members, open, drop: () => this.factoryViews.get(id)?.drop?.mine === true })];
+    });
+  }
+
+  /** The factories whose drop keeps your mail for outside friends (BLG-1565): friends get passes to it. */
+  factoryDropHosts(): DropHost[] {
+    return this.factoryViewList().flatMap((v) => (v.drop?.address ? [{ drop: v.drop.address, on: v.drop.on && v.drop.mine, members: v.members.map((m) => m.peerId) }] : []));
+  }
+
+  /** Passes you took back: each factory you're in hands the list to its drop. */
+  async sendTakeBack(list: TakeBack): Promise<void> {
+    await Promise.all(
+      this.factories().map(async (r) => {
+        try {
+          await mailOverLink(await this.openLink(r), '', list.member, { list }, 20_000, 'takeback');
+        } catch {
+          // The factory couldn't be reached: the passes end by themselves, and the list goes with the next one.
+        }
+      }),
+    );
+  }
+
+  /** The factories you're in that relay links between their members (BLG-1562), as they last showed themselves. */
+  factoryRelays(): RelayHost[] {
+    return this.factoryViewList().flatMap((v) => (v.relay ? [{ address: v.relay, name: v.name, members: v.members.map((m) => m.peerId) }] : []));
   }
 
   /** Each factory you're in as it shows itself to you now (one that doesn't answer keeps its last view, offline). */

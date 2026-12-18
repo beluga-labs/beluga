@@ -15,6 +15,10 @@ import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type TaskLike, mem
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
+import { FactoryMailbox } from './mailbox.js';
+import { FactoryRelay } from './relay.js';
+import { FactoryDrop } from './drop/here.js';
+import type { DropPort } from './drop/port.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 import { FactoryTaskLinks } from './task-link.js';
@@ -71,6 +75,8 @@ export interface FactoryHereOptions {
   /** The factory's board (claiming a task assigns it), when it has one. */
   readonly board?: () => BoardPort | undefined;
   readonly refuseDirect?: boolean;
+  /** The drop (tests: one in-process; default: its own process). */
+  readonly dropPort?: () => DropPort;
   /** The headless relay: invites answer there too (BLG-1570). */
   readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly log?: (line: string) => void;
@@ -84,6 +90,12 @@ export class FactoryHere {
   readonly taskLinks: FactoryTaskLinks;
   readonly follows: FollowBook;
   private readonly news = new NewsBook();
+  /** Members' mail while they're away (BLG-1561). */
+  readonly mail: FactoryMailbox;
+  /** Links between members who can't connect directly (BLG-1562). */
+  readonly linkRelay: FactoryRelay;
+  /** Members' boxes for their outside friends (BLG-1565). */
+  readonly drop: FactoryDrop;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -94,8 +106,15 @@ export class FactoryHere {
     this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
     this.follows = new FollowBook(path.join(dir, 'follows.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
+    this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
+    this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
+    this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, ...(opts.log ? { log: opts.log } : {}) });
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
+      this.linkRelay.membersChanged();
+      this.drop.membersChanged();
+      // A removed member's mail is deleted.
+      for (const m of this.members.all()) if (m.removedAt !== undefined && !this.members.get(m.peerId)) this.mail.drop(m.peerId);
     });
   }
 
@@ -106,6 +125,7 @@ export class FactoryHere {
     phone: (linkHex) => this.members.admitPhone(linkHex),
     refuses: (peer, method, args) => this.policy.refuses(peer, method, args),
     hidden: (peer) => this.policy.hidden(peer),
+    mail: (socket, peer, first) => this.mail.serve(socket, peer, first),
   };
 
   /** What a member may call and see (the daemon's server asks it, BLG-1523). */
@@ -275,10 +295,32 @@ export class FactoryHere {
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     await this.joins.start();
+    await this.linkRelay.start().catch((err: unknown) => this.opts.log?.(`factory relay: couldn't listen: ${err instanceof Error ? err.message : String(err)}`));
+    await this.drop.start().catch((err: unknown) => this.opts.log?.(`factory drop: couldn't start: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   async stop(): Promise<void> {
     await this.joins?.close();
+    await this.linkRelay.stop();
+    await this.drop.stop();
+  }
+
+  /** The admins' switch: Let Members Keep a Mailbox for Outside Friends. */
+  async setDropOn(on: boolean): Promise<void> {
+    this.admin();
+    await this.drop.setOn(on);
+  }
+
+  /** An admin gives the drop a new address: every outside friend is cut off at once. */
+  async newDropAddress(): Promise<string> {
+    this.admin();
+    return this.drop.newAddress();
+  }
+
+  /** A member's own switch: Keep My Messages on the factory While I'm Offline. */
+  async setKeepMail(on: boolean, peer = askerPeer()): Promise<void> {
+    if (!peer) throw new FactoryError('Turn your mailbox on from your app: it’s a member’s.');
+    await this.drop.setMine(peer, on);
   }
 
   /** A new invite: an admin's, or the factory's own terminal's (`beluga factory invite`). */
@@ -352,6 +394,9 @@ export class FactoryHere {
       limits: { running: 4, perMember: 2 },
       load: os.loadavg()[0]! / Math.max(1, os.cpus().length),
       slack: { connected: false },
+      ...(role === 'admin' ? { mail: { items: this.mail.total().items + this.drop.total().items, bytes: this.mail.total().bytes + this.drop.total().bytes } } : {}),
+      drop: { on: this.drop.on, ...(this.drop.on && this.drop.address ? { address: this.drop.address } : {}), mine: by ? this.drop.mine(by) : false, ...(by && this.drop.usage(by) ? { use: this.drop.usage(by)! } : {}), isolation: this.drop.isolation },
+      ...(this.linkRelay.address ? { relay: this.linkRelay.address } : {}),
     };
   }
 }

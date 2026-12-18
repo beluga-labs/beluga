@@ -1,4 +1,5 @@
 import type { DeviceCert, DeviceRoster, Forget } from '../companion/protocol.js';
+import type { MessageSocket } from '../net/transport.js';
 import type { Admitted } from './members.js';
 
 /** What a factory's Machines asks of its member book (BLG-1522): the firewall's question, and members' rosters. */
@@ -13,6 +14,8 @@ export interface FactoryPort {
   refuses?(peer: string, method: string, args: readonly unknown[]): string | undefined;
   /** The items a member may not see. */
   hidden?(peer: string): ReadonlySet<string>;
+  /** A member's link opened for mail (BLG-1561): `first` is its one request. */
+  mail?(socket: MessageSocket, peer: string, first: string): void;
 }
 
 /** A port to a factory made after Machines (launch.ts makes Machines first): each question goes to it once it's there. */
@@ -26,5 +29,10 @@ export function lazyPort(get: () => { readonly port: FactoryPort } | undefined):
       return f ? f.port.refuses?.(peer, method, args) : 'This factory isn’t ready yet.';
     },
     hidden: (peer) => get()?.port.hidden?.(peer) ?? new Set<string>(),
+    mail: (socket, peer, first) => {
+      const f = get();
+      if (f?.port.mail) return f.port.mail(socket, peer, first);
+      socket.close(1013, 'This factory isn’t ready yet');
+    },
   };
 }

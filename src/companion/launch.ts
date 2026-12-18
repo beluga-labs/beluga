@@ -299,6 +299,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   };
   // This computer is a factory (BLG-1522): its members' apps come in by their own rosters.
   let factory: FactoryHere | undefined;
+  let factoriesUp = new Set<string>();
   const machines: Machines = new Machines({
     dir,
     identity: you.identity,
@@ -343,7 +344,16 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     ...(!opts.demo && isFactory(dir) ? { factory: lazyPort(() => factory) } : {}),
     youName: () => opts.store.getState().self?.name || macName(),
     // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
-    onFactories: (factories) => opts.store.dispatch({ type: 'factories', factories }),
+    onFactories: (factories) => {
+      opts.store.dispatch({ type: 'factories', factories });
+      // A factory you're in came back within reach: take what waits for you there, and leave what waits for others (BLG-1561).
+      const up = factories.filter((f) => f.online && !factoriesUp.has(f.id));
+      factoriesUp = new Set(factories.filter((f) => f.online).map((f) => f.id));
+      if (up.length && mesh) {
+        void mesh.checkMail();
+        void mesh.mailDms();
+      }
+    },
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -447,6 +457,13 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         machines.net = mesh;
         if (!mesh) return;
         mesh.duties.offer(PHONES_DUTY);
+        // Friends who are members of a factory with you: mail for them waits there too (BLG-1561).
+        mesh.setMailRoutes(() => machines.factoryMailRoutes());
+        // And members who can't connect directly link through it (BLG-1562).
+        mesh.setRelayHosts(() => machines.factoryRelays());
+        // Friends who aren't members get passes to your box at a factory's drop, when you turned it on (BLG-1565).
+        mesh.setDropHosts(() => machines.factoryDropHosts());
+        mesh.onTakeBack = (list) => void machines.sendTakeBack(list);
         offOwn = startOwnWork(opts.session, opts.store, mesh, hex(machines.keys.device.publicKey));
         machines.syncAll();
         host?.machinesChanged();
