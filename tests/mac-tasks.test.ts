@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { type Actor, type Issue, activityText, prefixFor, titleFromName } from '../src/core/board/model.js';
+import { withLeaving } from '../packages/mac/src/tasks/filter-motion.js';
 import { Store, initialState } from '../src/core/store.js';
 import { createMockBackend } from '../src/agent/mock.js';
 import type { RoomBridge } from '../src/agent/types.js';
@@ -364,5 +365,18 @@ describe('only some labels: bugs, features (BLG-1205)', () => {
     expect(readTasksPrefs(JSON.stringify({ hiddenLabels: ['Bug', 3] })).hiddenLabels).toEqual(['bug']);
     expect(readTasksPrefs(JSON.stringify({ labels: ['Bug', 'bug', 3, '', 'feature'] })).labels).toEqual(['bug', 'feature']);
     expect(readTasksPrefs(JSON.stringify({ labels: 'bug' })).labels).toEqual([]);
+  });
+});
+
+describe('tasks folding away as a filter changes', () => {
+  it('keeps the going ones where they were, among the ones kept and the ones coming', () => {
+    const t = (id: string) => ({ id }) as Issue;
+    const ids = (xs: readonly Issue[]) => xs.map((i) => i.id);
+    const before = ['a', 'b', 'c', 'd', 'e'].map(t);
+    // b and d go, x comes in after c.
+    expect(ids(withLeaving(['a', 'c', 'x', 'e'].map(t), [t('b'), t('d')], before))).toEqual(['a', 'b', 'c', 'x', 'd', 'e']);
+    // All going: they stay in their order; a first one going stays first.
+    expect(ids(withLeaving([], before, before))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(ids(withLeaving(['b'].map(t), [t('a')], ['a', 'b'].map(t)))).toEqual(['a', 'b']);
   });
 });
