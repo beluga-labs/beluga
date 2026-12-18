@@ -433,6 +433,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         mesh.duties.offer(PHONES_DUTY);
         // Friends who are members of a factory with you: mail for them waits there too (BLG-1561).
         mesh.setMailRoutes(() => machines.factoryMailRoutes());
+        // And members who can't connect directly link through it (BLG-1562).
+        mesh.setRelayHosts(() => machines.factoryRelays());
         offOwn = startOwnWork(opts.session, opts.store, mesh, hex(machines.keys.device.publicKey));
         machines.syncAll();
         host?.machinesChanged();

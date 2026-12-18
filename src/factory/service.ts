@@ -16,6 +16,7 @@ import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
 import { FactoryMailbox } from './mailbox.js';
+import { FactoryRelay } from './relay.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 
@@ -71,6 +72,8 @@ export class FactoryHere {
   readonly access: AccessBook;
   /** Members' mail while they're away (BLG-1561). */
   readonly mail: FactoryMailbox;
+  /** Links between members who can't connect directly (BLG-1562). */
+  readonly linkRelay: FactoryRelay;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -80,8 +83,10 @@ export class FactoryHere {
     this.access = new AccessBook(path.join(dir, 'access.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, ...(opts.log ? { log: opts.log } : {}) });
+    this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, ...(opts.log ? { log: opts.log } : {}) });
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
+      this.linkRelay.membersChanged();
       // A removed member's mail is deleted.
       for (const m of this.members.all()) if (m.removedAt !== undefined && !this.members.get(m.peerId)) this.mail.drop(m.peerId);
     });
@@ -216,10 +221,12 @@ export class FactoryHere {
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     await this.joins.start();
+    await this.linkRelay.start().catch((err: unknown) => this.opts.log?.(`factory relay: couldn't listen: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   async stop(): Promise<void> {
     await this.joins?.close();
+    await this.linkRelay.stop();
   }
 
   /** A new invite: an admin's, or the factory's own terminal's (`beluga factory invite`). */
@@ -293,6 +300,7 @@ export class FactoryHere {
       load: os.loadavg()[0]! / Math.max(1, os.cpus().length),
       slack: { connected: false },
       ...(role === 'admin' ? { mail: this.mail.total() } : {}),
+      ...(this.linkRelay.address ? { relay: this.linkRelay.address } : {}),
     };
   }
 }

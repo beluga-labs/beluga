@@ -24,6 +24,7 @@ import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
 import { factoryRoute, isMailHello } from '../factory/mailbox.js';
 import type { MailRoute } from '../net/mesh/mailbox.js';
+import type { RelayHost } from '../net/mesh/mesh.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
@@ -1061,6 +1062,11 @@ export class Machines {
         },
       });
     });
+  }
+
+  /** The factories you're in that relay links between their members (BLG-1562), as they last showed themselves. */
+  factoryRelays(): RelayHost[] {
+    return this.factoryViewList().flatMap((v) => (v.relay ? [{ address: v.relay, name: v.name, members: v.members.map((m) => m.peerId) }] : []));
   }
 
   /** Each factory you're in as it shows itself to you now (one that doesn't answer keeps its last view, offline). */

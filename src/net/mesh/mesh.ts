@@ -88,6 +88,8 @@ export interface MeshOptions {
   readonly app?: string;
   /** Where frames wait for a friend you're never online with at the same time (mailbox.ts); none: only links. */
   readonly mailbox?: MailboxOptions;
+  /** Factories you're a member of that carry tunnels between their members (BLG-1562), asked each time. */
+  readonly relayHosts?: () => readonly RelayHost[];
   /** More ways to a mailbox (the factories you're a member of, BLG-1561), asked each time. */
   readonly mailRoutes?: () => readonly MailRoute[];
   /** How much of this Mac's time each person's frames may take (inbound-budget.ts; tests tune it). */
@@ -173,6 +175,19 @@ const MAX_FRAME = 2 * 1024 * 1024;
 const AVATAR_ASK_AGAIN_MS = 30_000;
 /** How long a friend request sent over the network lasts (its invitation's link). */
 const ASK_TTL_MS = 24 * 60 * 60_000;
+/** A factory you're a member of, as a relay for links to its other members (BLG-1562). */
+export interface RelayHost {
+  /** Its relay's address on the network. */
+  readonly address: string;
+  readonly name: string;
+  /** Its members' peer ids. */
+  readonly members: readonly string[];
+}
+
+/** How a relay host is known among your contacts: never a person's id (those are 32 characters of base64url, never this prefix). */
+const relayIdOf = (address: string): string => `relay~${address.slice(0, 26)}`;
+const isRelayId = (id: string): boolean => id.startsWith('relay~');
+
 /** How long leaving waits for the mailbox before it goes anyway. */
 const LEAVING_MS = 4_000;
 const HISTORY_PAGE = 50;
@@ -231,6 +246,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private lastTick = Date.now();
   private readonly mailbox: Mailbox;
   private mailRoutes: (() => readonly MailRoute[]) | undefined;
+  private relayHosts: () => readonly RelayHost[] = () => [];
   /** Your direct messages already left in a friend's mailbox (each is mailed once). */
   private readonly dmsMailed = new Set<string>();
   private mailCheckedAt = 0;
@@ -380,13 +396,15 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onNo: (peerId) => this.emit('friendNo', peerId),
       onSent: (peerId, expiresAt) => this.emit('friendAskSent', { peerId, expiresAt }),
     }, new WaitingAsks(this.file('friend-asks-waiting.json')));
+    if (opts.relayHosts) this.relayHosts = opts.relayHosts;
+    // The factories you're in are on this list too (BLG-1562), as relays only: dialed, never anyone's friend.
     const contacts: Contacts = {
-      byAddress: (address, door) => this.whoIsAt(address, door),
+      byAddress: (address, door) => (door ? undefined : this.relayAt(address)?.id) ?? this.whoIsAt(address, door),
       prove: (address, list) => this.proveComputer(address, list),
       doorOf: (peerId) => (peerId === this.peerId ? undefined : this.allowed.get(peerId)?.card.address),
-      endpointsOf: (peerId) => this.endpointsOf(peerId),
-      wanted: () => this.wantedIds(),
-      allows: (peerId) => this.allowed.has(peerId) || (peerId === this.peerId && this.devices.siblings().length > 0 && !this.devices.revoked),
+      endpointsOf: (peerId) => (isRelayId(peerId) ? this.relays().filter((r) => r.id === peerId).map((r) => ({ address: r.address, door: false })) : this.endpointsOf(peerId)),
+      wanted: () => [...this.wantedIds(), ...this.relays().map((r) => r.id)],
+      allows: (peerId) => (isRelayId(peerId) ? this.relays().some((r) => r.id === peerId) : this.allowed.has(peerId) || (peerId === this.peerId && this.devices.siblings().length > 0 && !this.devices.revoked)),
     };
     this.links = new LinkManager({
       node,
@@ -401,9 +419,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
       relaysFor: (peerId) => this.relaysFor(peerId),
       onLink: (link) => {
         this.logLink(link, 'opened');
+        if (isRelayId(link.peerId)) return this.relayUp(link);
         this.linkUp(link);
       },
       onUnlink: (peerId, link, last) => {
+        if (isRelayId(peerId)) return;
         this.logLink(link, `closed (${link.closedBecause ?? 'let go'}) after ${Math.round((Date.now() - link.openedAt) / 1000)} s`);
         if (peerId === this.peerId) return this.siblingDown(link);
         if (!last) return;
@@ -415,7 +435,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
       },
       // In turn, within each person's share of the thread: a busy friend's Beluga can't hold up yours.
       // A call's frames go at once: a ring stuck behind a teammate's board backlog never rang (BLG-950).
-      onMessage: (link, msg) => (msg.t === 'call' ? this.inbound.urgent(link.peerId, () => this.onMessage(link, msg)) : this.inbound.take(link.peerId, () => this.onMessage(link, msg))),
+      // A factory relay takes and sends tunnel frames only (links.ts hands those to tunnel.ts first).
+      onMessage: (link, msg) => (isRelayId(link.peerId) ? undefined : msg.t === 'call' ? this.inbound.urgent(link.peerId, () => this.onMessage(link, msg)) : this.inbound.take(link.peerId, () => this.onMessage(link, msg))),
       wantsFiles: (peerId) => this.filesFrom(peerId),
     });
     this.pairing = new PairingHost({
@@ -1612,8 +1633,42 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.emit('change');
   }
 
-  /** Tunnel candidates for someone: people who share a group with them first. */
+  /** Tunnel candidates for someone: a factory you're both members of first, then people who share a group with them. */
   private relaysFor(peerId: string): string[] {
+    const factories = this.relays()
+      .filter((r) => r.members.includes(peerId))
+      .map((r) => r.id);
+    return [...factories, ...this.groupRelaysFor(peerId)];
+  }
+
+  /** The factories you're in that relay (BLG-1562): one each, by address, with someone other than you in it. */
+  private relays(): Array<RelayHost & { readonly id: string }> {
+    const seen = new Map<string, RelayHost & { readonly id: string }>();
+    for (const r of this.relayHosts()) {
+      if (!/^[0-9a-f]{64}$/.test(r.address) || r.address === this.deviceAddress || !r.members.some((m) => m !== this.peerId)) continue;
+      seen.set(r.address, { ...r, id: relayIdOf(r.address) });
+    }
+    return [...seen.values()];
+  }
+
+  private relayAt(address: string): (RelayHost & { readonly id: string }) | undefined {
+    return this.relays().find((r) => r.address === address);
+  }
+
+  /** Factories you're in that relay between members: asked each time links are refreshed. */
+  setRelayHosts(hosts: () => readonly RelayHost[]): void {
+    this.relayHosts = hosts;
+    if (!this.closed) this.links.refresh();
+  }
+
+  /** A link to a factory's relay is up: it hears your account's list of computers (how it knows you're a member), nothing else. */
+  private relayUp(link: MeshLink): void {
+    const list = this.devices.mine();
+    if (list) link.send({ t: 'devs', l: list });
+  }
+
+  /** People who share a group with someone. */
+  private groupRelaysFor(peerId: string): string[] {
     return this.groups
       .list()
       .filter((g) => g.isMember(peerId))

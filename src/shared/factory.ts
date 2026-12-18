@@ -251,6 +251,8 @@ export const FactoryView = z
     slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional() }).strict(),
     /** Admins (BLG-1561): the sealed mail waiting there for members, one total for all (never per member). */
     mail: z.object({ items: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }).strict().optional(),
+    /** Its relay's address on the friends network (BLG-1562): members link to each other through it when they can't directly. */
+    relay: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;
