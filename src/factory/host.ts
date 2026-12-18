@@ -38,6 +38,8 @@ export interface MemberPolicy {
   readonly refuses: (peer: string, method: string, args: readonly unknown[]) => string | undefined;
   /** The workspace and plan ids `peer` may not see. */
   readonly hidden: (peer: string) => ReadonlySet<string>;
+  /** The factory's admins (told what waits for a member who's away). */
+  readonly admins: () => readonly string[];
 }
 
 const policies = new WeakMap<object, MemberPolicy>();

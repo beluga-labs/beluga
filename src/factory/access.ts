@@ -35,7 +35,23 @@ const AccessFile = z.object({
   v: z.literal(1),
   items: z.record(z.string(), Entry).default({}),
   knocks: z.array(KnockRecord).max(500).default([]),
+  /** Board tasks a member claimed (issue id → peer id): the worktrees doing them start Claimed (BLG-1569). */
+  tasks: z.record(z.string(), z.string().max(200)).default({}),
 });
+
+/** A board task as access reads it: the worktrees doing it. */
+export interface TaskLike {
+  readonly id: string;
+  readonly key: string;
+  readonly title: string;
+  readonly worktrees: readonly string[];
+  readonly assignee?: { readonly id?: string } | null;
+}
+
+/** What claiming a task changes on the board: its assignee. */
+export interface BoardPort {
+  readonly assign: (issueId: string, to: { readonly id: string; readonly name: string } | null) => void;
+}
 
 /** An item as access sees it: its owner, its access and whom they let in. */
 export interface OwnedItem {
@@ -68,12 +84,20 @@ export class AccessBook {
     private readonly now: () => number = Date.now,
   ) {
     const parsed = AccessFile.safeParse(readJson(file));
-    this.state = parsed.success ? parsed.data : { v: 1, items: {}, knocks: [] };
+    this.state = parsed.success ? parsed.data : { v: 1, items: {}, knocks: [], tasks: {} };
   }
+
+  /** The board's tasks (the factory's own board); none: no task claims. */
+  issues: () => readonly TaskLike[] = () => [];
 
   /** A workspace's owner, access and who's let in. */
   owned(w: Pick<Workspace, 'id' | 'askedBy'>): OwnedItem {
     const e = this.state.items[w.id];
+    if (!e) {
+      // Work started from a claimed task starts Claimed, its claimer's.
+      const task = this.issues().find((i) => i.worktrees.includes(w.id) && this.state.tasks[i.id]);
+      if (task) return { owner: this.state.tasks[task.id]!, access: 'claimed', letIn: [] };
+    }
     return { owner: e?.owner ?? askerOf(w) ?? FACTORY_OWNER, access: e?.access ?? 'open', letIn: e?.letIn ?? [] };
   }
 
@@ -127,6 +151,33 @@ export class AccessBook {
     const o = this.owned(w);
     if (o.owner !== FACTORY_OWNER && o.owner !== by && !admin) throw new AccessError('Someone else owns that: knock to work on it');
     this.put(w.id, { ...this.entry(w.id, o), access: 'claimed', owner: by });
+  }
+
+  /** A member claims a board task (by key): it's assigned to them, and its worktrees start Claimed. */
+  claimTask(board: BoardPort, by: { readonly peer: string; readonly name: string }, admin: boolean, key: string): void {
+    const task = this.issues().find((i) => i.key === key);
+    if (!task) throw new AccessError('That task isn’t on this factory’s board');
+    const holder = this.state.tasks[task.id] ?? task.assignee?.id;
+    if (holder && holder !== by.peer && !admin) throw new AccessError('Someone else has that task: ask them, or an admin');
+    board.assign(task.id, { id: by.peer, name: by.name });
+    this.state = { ...this.state, tasks: { ...this.state.tasks, [task.id]: by.peer } };
+    this.save();
+  }
+
+  /** Give a claimed task back: nobody's, and its work open again. */
+  releaseTask(board: BoardPort, by: string, admin: boolean, key: string): void {
+    const task = this.issues().find((i) => i.key === key);
+    if (!task) throw new AccessError('That task isn’t on this factory’s board');
+    if (!admin && this.state.tasks[task.id] !== by) throw new AccessError('Only whoever claimed it or an admin can release it');
+    board.assign(task.id, null);
+    const { [task.id]: _gone, ...tasks } = this.state.tasks;
+    this.state = { ...this.state, tasks };
+    this.save();
+  }
+
+  /** Who claimed each task (issue id → peer id). */
+  claimedTasks(): Readonly<Record<string, string>> {
+    return this.state.tasks;
   }
 
   /** Give a claimed item back: open to everyone again. */

@@ -123,6 +123,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       // Work another device asked for rings there (BLG-1341), and its notices say where it runs.
       ...(opts.deviceNotify ? { toDevice: opts.deviceNotify, hereName: computerName } : {}),
+      ...(opts.adminsNotify ? { toAdmins: opts.adminsNotify } : {}),
     });
     if (opts.workspaces) {
       workspaces = new WorkspaceController({

@@ -32,6 +32,7 @@ import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
 import { attachFactoryHost, attachMemberPolicy } from '../factory/host.js';
+import { boardOf } from '../core/board/registry.js';
 import type { FactoryPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
@@ -329,6 +330,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     keyChanged: ({ joined }) => restartNetwork(joined),
     ...(!opts.demo && isFactory(dir) ? { factory: { admit: (link: string) => factory?.port.admit(link), takeRoster: (...a: Parameters<FactoryPort['takeRoster']>) => factory?.port.takeRoster(...a) ?? [] } } : {}),
     youName: () => opts.store.getState().self?.name || macName(),
+    // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
+    onFactories: (factories) => opts.store.dispatch({ type: 'factories', factories }),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -459,6 +462,11 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       version: installedVersion(),
       cutOff: (device) => machines.closeLinks(device, 4010, 'You are no longer a member of this factory'),
       state: () => opts.store.getState(),
+      // Claiming a board task assigns it on the factory's own board (BLG-1569).
+      board: () => {
+        const board = boardOf(opts.session)?.board;
+        return board ? { assign: (issueId, to) => void board.update(issueId, { assignee: to ? { kind: 'person', ...to } : null }, { kind: 'person', id: to?.id ?? '', name: to?.name ?? macName() }) } : undefined;
+      },
       ...(opts.log ? { log: opts.log } : {}),
     });
   }

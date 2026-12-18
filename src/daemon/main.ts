@@ -1,3 +1,4 @@
+import { memberPolicyOf } from '../factory/host.js';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -129,6 +130,11 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     },
     desktopNotify: (n) => server.notify([n]),
     deviceNotify: (device, n) => server.notifyDevice(device, [n]),
+    // A factory (BLG-1569): what waits for a member who's away, on its admins' linked apps.
+    adminsNotify: (by, n) => {
+      const admins = memberPolicyOf(core.session)?.admins() ?? [];
+      return admins.filter((a) => a !== by.id).map((a) => server.notifyDevice(a, [n])).some(Boolean);
+    },
     zoom: async (dir) => (await server.callCap('zoom', [dir], currentClient())) as { ok: boolean; message: string },
     // The Mac app's window to the front (Open on your Mac, from the phone): the window that can.
     raise: () => server.callCap('raise', []),

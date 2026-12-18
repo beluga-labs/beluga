@@ -56,8 +56,8 @@ export const Owned = z
   .strict();
 export type Owned = z.infer<typeof Owned>;
 
-/** The kinds of item a factory keeps owners for. */
-export const ITEM_KINDS = ['chat', 'worktree', 'plan', 'sentinel'] as const;
+/** The kinds of item a factory keeps owners for (a `task` is a board task, by its key: BLG-1569). */
+export const ITEM_KINDS = ['chat', 'worktree', 'plan', 'sentinel', 'task'] as const;
 export const ItemRef = z
   .object({
     kind: z.enum(ITEM_KINDS),
@@ -176,6 +176,19 @@ export const Knock = z
   .strict();
 export type Knock = z.infer<typeof Knock>;
 
+/** Something in a member's item that waits for them while they're away (admins see it). */
+export const Waiting = z
+  .object({
+    item: ItemRef,
+    /** What waits: the question or approval in words. */
+    title: z.string().min(1).max(300),
+    /** The item's own title. */
+    in: z.string().min(1).max(200),
+    owner: PeerId,
+  })
+  .strict();
+export type Waiting = z.infer<typeof Waiting>;
+
 /** The 12-character code an invite also gives (letters and digits a person can read out). */
 export const INVITE_CODE_RE = /^[A-Z2-9]{12}$/;
 /** An invite link: beluga://factory#<factory key>.<token>. */
@@ -226,6 +239,8 @@ export const FactoryView = z
     items: z.array(FactoryItem),
     requests: z.array(JoinRequest),
     knocks: z.array(Knock),
+    /** Admins (BLG-1569): questions and approvals in a member's item while that member has been away 15 minutes. */
+    waiting: z.array(Waiting).optional(),
     runners: z.array(Runner),
     queue: z.array(QueueItem),
     limits: QueueLimits,

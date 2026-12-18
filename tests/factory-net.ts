@@ -8,6 +8,7 @@ import { DeviceBook } from '../src/companion/devices.js';
 import { CompanionHost } from '../src/companion/host.js';
 import { Store, initialState } from '../src/core/store.js';
 import { DaemonServer } from '../src/daemon/server.js';
+import type { BoardPort } from '../src/factory/access.js';
 import { attachFactoryHost, attachMemberPolicy } from '../src/factory/host.js';
 import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/service.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
@@ -38,7 +39,7 @@ export function useFactoryNet() {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  async function install(name: string, opts: { factory?: boolean } = {}) {
+  async function install(name: string, opts: { factory?: boolean; board?: BoardPort } = {}) {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-factory-net-'));
     dirs.push(dir);
     const identity = generateIdentity();
@@ -59,6 +60,7 @@ export function useFactoryNet() {
       relayUrl: () => host.relayUrl(),
       name: () => name,
       youName: () => name,
+      onFactories: (factories) => store.dispatch({ type: 'factories', factories }),
       version: '0.9.0',
       platform: 'linux',
       removePhone: () => undefined,
@@ -93,6 +95,7 @@ export function useFactoryNet() {
         node: () => host.dhtNode(),
         version: '0.9.0',
         state: () => store.getState(),
+        ...(opts.board ? { board: () => opts.board } : {}),
         cutOff: (d) => machines.closeLinks(d, 4010, 'You are no longer a member of this factory'),
       });
       attachMemberPolicy(session, factory.policy);
@@ -109,7 +112,7 @@ export function useFactoryNet() {
     await host.start();
     machines.start();
     await factory?.start();
-    return { name, dir, identity, host, machines, store, server, port, factory };
+    return { name, dir, identity, host, machines, store, server, port, factory, session };
   }
 
   async function screenOn(app: Install, id: string): Promise<SocketClient> {
@@ -119,8 +122,8 @@ export function useFactoryNet() {
   }
 
   /** A factory and two accounts in it (Alice its admin, Bob a member), each app driving it. */
-  async function factoryWithTwo() {
-    const box = await install('build-box', { factory: true });
+  async function factoryWithTwo(opts: { board?: BoardPort } = {}) {
+    const box = await install('build-box', { factory: true, ...opts });
     const alice = await install('Alice');
     const bob = await install('Bob');
     await alice.machines.joinFactory((await box.factory!.invite()).link);

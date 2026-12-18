@@ -45,6 +45,8 @@ import type { AskedBy } from '../shared/asked-by.js';
 import type { FactoryPort } from '../factory/port.js';
 import { type JoinResult, joinFactory } from '../factory/invites.js';
 import { meshKeys } from '../net/mesh/keys.js';
+import type { FactoryView } from '../shared/factory.js';
+import { callOverLink } from '../factory/member-link.js';
 
 /**
  * Your devices in the daemon (BLG-774): this install's device key, your device set, the computers
@@ -214,6 +216,8 @@ export interface MachinesOptions {
    * roster, and drive it as members. Never their account: no settings, secrets or stand-in here.
    */
   readonly factory?: FactoryPort;
+  /** The factories you're in changed, as each last showed itself to you (BLG-1569). */
+  readonly onFactories?: (views: readonly FactoryView[]) => void;
   /** Your name on a factory you join (your profile's); unset: this computer's name. */
   readonly youName?: () => string;
   readonly log?: (line: string) => void;
@@ -355,7 +359,11 @@ export class Machines {
     // What changed while this install was off reaches the others now.
     if (this.book.all().length) this.syncAll();
     // The app asks its computers what they have free, now and every 30 s.
-    this.poller = setInterval(() => void this.poll(), this.opts.pollMs ?? POLL_MS);
+    this.poller = setInterval(() => {
+      void this.poll();
+      // The factories you're in: what waits there for you (BLG-1569).
+      if (this.factories().length) void this.refreshFactories().catch(() => undefined);
+    }, this.opts.pollMs ?? POLL_MS);
     this.poller.unref();
     void this.poll();
   }
@@ -962,6 +970,7 @@ export class Machines {
       const f = result.factory;
       this.book.add({ cert: f.cert, address: f.address, relays: f.relays, name: f.name, pairedAt: Date.now(), kind: 'factory', role: result.role });
       this.opts.onChange?.();
+      await this.refreshFactories().catch(() => undefined);
     }
     return result;
   }
@@ -982,6 +991,45 @@ export class Machines {
     return { id: this.ownCert.device, name, cert: this.ownCert, address: this.opts.address(), relays: relay ? [relay] : [] };
   }
 
+  private readonly factoryViews = new Map<string, FactoryView>();
+
+  /** One call on a factory you're in, as you (a link of its own, closed after). */
+  async callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown> {
+    const r = this.book.get(id);
+    if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
+    return callOverLink(await this.openLink(r), this.opts.version, method, args);
+  }
+
+  /** Each factory you're in as it shows itself to you now (one that doesn't answer keeps its last view, offline). */
+  async refreshFactories(): Promise<readonly FactoryView[]> {
+    const records = this.factories();
+    await Promise.all(
+      records.map(async (r) => {
+        const id = deviceId(r.cert);
+        try {
+          const list = (await this.callFactory(id, 'factory.list', [])) as readonly FactoryView[];
+          const view = list.find((v) => v.id === r.cert.device);
+          if (view) this.factoryViews.set(id, view);
+          this.book.update(id, { lastSeen: Date.now(), ...(view ? { name: view.name.slice(0, 64), version: view.version } : {}) });
+        } catch (err) {
+          const last = this.factoryViews.get(id);
+          if (last) this.factoryViews.set(id, { ...last, online: false });
+          this.opts.log?.(`factory: couldn't reach ${r.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }),
+    );
+    const live = new Set(records.map((r) => deviceId(r.cert)));
+    for (const id of [...this.factoryViews.keys()]) if (!live.has(id)) this.factoryViews.delete(id);
+    const views = this.factoryViewList();
+    this.opts.onFactories?.(views);
+    return views;
+  }
+
+  /** The views kept of the factories you're in. */
+  factoryViewList(): FactoryView[] {
+    return this.factories().flatMap((r) => this.factoryViews.get(deviceId(r.cert)) ?? []);
+  }
+
   /** Your name as a factory shows it: this account's, else this computer's. */
   private youName(): string {
     return this.opts.youName?.() ?? this.opts.name();
@@ -992,6 +1040,8 @@ export class Machines {
     const r = this.book.get(id);
     if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
     this.book.drop(new Set([r.cert.device]));
+    this.factoryViews.delete(id);
+    this.opts.onFactories?.(this.factoryViewList());
     this.opts.onChange?.();
   }
 
@@ -1273,6 +1323,8 @@ export class Machines {
     const answer = await exchange(socket, JSON.stringify({ t: 'devset', ...(frame.roster ? { roster: frame.roster } : {}), forgotten: frame.forgotten } satisfies MachineSync));
     if (!answer) return false;
     this.book.update(deviceId(r.cert), { lastSeen: Date.now() });
+    // What waits there for you (knocks, requests) comes with its view.
+    void this.refreshFactories().catch(() => undefined);
     return true;
   }
 

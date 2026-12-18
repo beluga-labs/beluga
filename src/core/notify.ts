@@ -1,3 +1,4 @@
+import type { AskedBy } from '../shared/asked-by.js';
 import type { NotifySettings } from './settings.js';
 import { type DomainState, type LogItem, type Store, isRunning } from './store.js';
 import { dndActive } from '../shared/quiet.js';
@@ -488,6 +489,11 @@ export interface NotifierDeps {
    * it's linked (the daemon's door shows it on that device's screen). False: it couldn't.
    */
   readonly toDevice?: (device: string, note: DesktopNote) => boolean;
+  /**
+   * On a factory (BLG-1569): a notice in a member's item while that member has been away past the
+   * set time (gone from `askers`) is told to the admins' linked apps instead. False: none could hear it.
+   */
+  readonly toAdmins?: (by: AskedBy, note: DesktopNote) => boolean;
   /** This computer's name, said on a notice about work another device asked for (where it runs). */
   readonly hereName?: () => string;
 }
@@ -603,6 +609,11 @@ export class Notifier {
       // Its asker is linked: it rings there, and here it waits in the inbox without a sound. An asker
       // whose link just went can't hear it, so it rings here after all (BLG-1426): a question never goes silent.
       const elsewhere = ringsElsewhere(state, channel);
+      // A factory member away past the set time: their admins hear that it waits.
+      if (!elsewhere && askedBy?.kind === 'member' && !e.quiet && this.deps.toAdmins) {
+        const note = combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false);
+        if (this.deps.toAdmins(askedBy, { ...note, title: `Waits for ${askedBy.name}: ${note.title}` })) continue;
+      }
       if (elsewhere) {
         const sent = Boolean(state.askers[elsewhere.id]) && !e.quiet && this.deps.toDevice?.(elsewhere.id, combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false)) !== false;
         if (sent || e.quiet) continue;

@@ -143,6 +143,8 @@ export interface SessionOptions {
   readonly desktopNotify?: (n: import('./notify.js').DesktopNote) => void;
   /** Show it on one of your devices' screens instead (work it asked for, BLG-1341); false: that device isn't linked. */
   readonly deviceNotify?: (device: string, n: import('./notify.js').DesktopNote) => boolean;
+  /** On a factory: tell its admins' apps that something waits for a member who's away (BLG-1569); false: none heard. */
+  readonly adminsNotify?: (by: import('../shared/asked-by.js').AskedBy, n: import('./notify.js').DesktopNote) => boolean;
   /** Open a URL or file with the system (injected in tests). */
   readonly open?: (target: string) => void;
   /** Open a web page on the screen in use (its `openExternal` capability), else with the system: an MCP sign-in's page. */
