@@ -383,6 +383,13 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'stripe.connect': { refused: SECRET_VALUES },
   'stripe.disconnect': 'gated',
   'stripe.refresh': 'gated',
+  'slack.manifest': 'gated',
+  'slack.setup': { refused: SECRET_VALUES },
+  'slack.connectLink': { refused: SECRET_VALUES },
+  'slack.answerLink': { refused: SECRET_VALUES },
+  'slack.disconnect': 'gated',
+  'slack.setProjects': 'gated',
+  'slack.channels': 'gated',
   'support.answer': 'gated',
   // Consent to usage statistics is the person's own, made at a screen: never an agent's.
   'acp.agents': 'covered',

@@ -33,6 +33,9 @@ import { type MenuBarCounts, SPOUT_EVERY_MS, spoutStep, trayTitle } from '../men
 import { shownState } from '../network/net-model.js';
 import { SHOW_TILE, boardLinkOf } from './widget-links.js';
 import { t } from '../i18n/index.js';
+import { isSlackConnectLink } from '@beluga/core/slack/model.js';
+import { openSettings } from './native-routes.js';
+import { toast } from './beluga.js';
 
 const isCommand = (id: string): id is CommandId => (COMMAND_IDS as readonly string[]).includes(id);
 
@@ -162,6 +165,17 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
       const handled = new Set<string>();
       let lastClick: { url: string; at: number } | undefined;
       const open = (url: string): void => {
+        // A Connect link the Slack bot sent you: links you to your team's app, then shows Settings › Slack.
+        if (isSlackConnectLink(url)) {
+          if (handled.has(url)) return;
+          handled.add(url);
+          openSettings(ui, 'slack');
+          client.api.slack.connectLink(url).then(
+            (r) => (!r.ok ? toast(client, r.error, 'error') : r.confirm ? undefined : toast(client, `Connected to Slack: ${r.team}`, 'success')),
+            (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'),
+          );
+          return;
+        }
         // A widget's link, clicked as often as you like (the same one twice in a second is one click).
         const board = boardLinkOf(url);
         if (board) {
