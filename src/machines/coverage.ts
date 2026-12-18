@@ -442,6 +442,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.unattended.set': 'drive',
   'factory.takeOver': 'drive',
   'factory.item.ending': 'drive',
+  'factory.upkeep.set': 'drive',
   'factory.runThere': 'drive',
   'factory.task.doHere': 'drive',
   'factory.follow': 'drive',

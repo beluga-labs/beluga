@@ -43,6 +43,7 @@ export const FACTORY_HANDLERS = {
   'factory.unattended.set': via('factory.unattended.set'),
   'factory.takeOver': via('factory.takeOver'),
   'factory.item.ending': via('factory.item.ending'),
+  'factory.upkeep.set': via('factory.upkeep.set'),
   'factory.runThere': via('factory.runThere'),
   'factory.task.doHere': via('factory.task.doHere'),
   'factory.follow': via('factory.follow'),

@@ -61,6 +61,8 @@ export interface FactoryHereOptions {
   /** The headless relay: invites answer there too (BLG-1570). */
   readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly log?: (line: string) => void;
+  /** A member left or was removed: their sign-ins and tokens go at once (runs-here.ts memberRemoved). */
+  readonly onRemoved?: (peerId: string) => void;
 }
 
 /** The factory's side: members, invites, and the join host. */
@@ -241,7 +243,13 @@ export class FactoryHere {
 
   remove(peerId: string): void {
     const by = askerPeer();
-    this.members.remove(by === peerId ? peerId : this.admin(), peerId);
+    const remover = by === peerId ? peerId : this.admin();
+    this.members.remove(remover, peerId);
+    // Their items go to the admin who removed them (or the first admin, when they left), Private ones
+    // Claimed; then their sign-ins, GitHub token and queued work go (BLG-1542).
+    const to = remover !== peerId && this.members.isAdmin(remover) ? remover : (this.members.admins()[0]?.peerId ?? FACTORY_OWNER);
+    this.access.handOver(this.opts.state(), peerId, to);
+    this.opts.onRemoved?.(peerId);
   }
 
   approve(peerId: string): void {

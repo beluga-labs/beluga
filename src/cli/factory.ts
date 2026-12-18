@@ -8,6 +8,7 @@ import { hex } from '../companion/device-crypto.js';
 import { loadDeviceKeys } from '../machines/device-key.js';
 import { STANDBY_IDENTITY } from '../machines/identity-load.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
+import { makeBackup, restoreBackup, saveBackup } from '../factory/backup.js';
 import type { FactoryView, Invite, Role } from '../shared/factory.js';
 import { type Exit, type Io, errorText } from './io.js';
 
@@ -170,8 +171,8 @@ export async function factoryChange(link: FactoryLink, which: string | undefined
 }
 
 /**
- * `beluga factory backup <file>`: the factory's own key, name, members and invites in one file
- * (0600), to set it up again on another computer. It holds the factory's key: keep it safe.
+ * `beluga factory backup <file>`: the factory's own state in one file (0600), to set it up again on
+ * another computer (backup.ts: never sign-ins or tokens). It holds the factory's own key: keep it safe.
  */
 export function factoryBackup(file: string | undefined, io: Io): Exit {
   const home = belugaHome();
@@ -183,17 +184,24 @@ export function factoryBackup(file: string | undefined, io: Io): Exit {
     io.err('This Beluga isn’t a factory.\n');
     return 1;
   }
-  const read = (name: string): unknown => readJson(path.join(factoryDir(home), name));
-  const identityFile = path.join(home, 'identity.json');
-  writeJson(path.resolve(file), {
-    v: 1,
-    kind: 'beluga-factory-backup',
-    at: Date.now(),
-    factory: read('factory.json'),
-    members: read('members.json'),
-    invites: read('invites.json'),
-    identity: existsSync(identityFile) ? JSON.parse(readFileSync(identityFile, 'utf8')) : undefined,
-  });
-  io.out(`Saved to ${file} (only you can read it). It holds the factory’s own key: keep it somewhere safe.\n`);
+  saveBackup(path.resolve(file), makeBackup(factoryDir(home), path.join(home, 'identity.json')));
+  io.out(`Saved to ${file} (only you can read it). It holds the factory’s own key, never a sign-in: keep it somewhere safe.\n`);
   return 0;
+}
+
+/** `beluga factory restore <file> [--replace]`: a backup brought back on this computer; members sign in again. Restart Beluga after. */
+export function factoryRestore(file: string | undefined, replace: boolean, io: Io): Exit {
+  const home = belugaHome();
+  if (!file) {
+    io.err('Say which: `beluga factory restore <file>`.\n');
+    return 2;
+  }
+  try {
+    const { restored } = restoreBackup(path.resolve(file), factoryDir(home), path.join(home, 'identity.json'), replace);
+    io.out(`Restored ${restored.length} files. Restart Beluga here; members sign in to their agents again.\n`);
+    return 0;
+  } catch (err) {
+    io.err(`${errorText(err)}\n`);
+    return 1;
+  }
 }

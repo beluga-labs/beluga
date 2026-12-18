@@ -7,11 +7,12 @@ import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
-import { type FactoryAgent, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult } from '../shared/factory.js';
-import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey } from '../shared/subscriptions.js';
+import { type FactoryAgent, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import type { FactoryExtension } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
+import type { FactoryHealth, SignInReading } from './health.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
@@ -100,7 +101,7 @@ export interface FactoryHostSide {
 }
 
 /** What runs-here answers for unattended work and Take Over. */
-const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'factory.takeOver', 'factory.item.ending']);
+const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'factory.takeOver', 'factory.item.ending', 'factory.upkeep.set']);
 
 /** A per-member ceiling of 64 is none. */
 const NO_CEILING = 64;
@@ -120,6 +121,10 @@ export class FactoryRuns implements FactoryExtension {
   readonly queue?: FactoryQueue;
   /** Which items run unattended, and how each ended (BLG-1541). */
   readonly night: UnattendedBook;
+  /** How it looks after itself (BLG-1542). */
+  private readonly upkeepFile: JsonFile<Upkeep>;
+  /** Its health checks (BLG-1542), once attached. */
+  private health?: FactoryHealth;
 
   constructor(private readonly deps: FactoryRunsDeps) {
     const subs = deps.subscriptions;
@@ -128,6 +133,7 @@ export class FactoryRuns implements FactoryExtension {
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
     this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
     this.night = new UnattendedBook({ dir: deps.dir, ...(deps.now ? { now: deps.now } : {}) });
+    this.upkeepFile = new JsonFile(path.join(deps.dir, 'upkeep.json'), Upkeep, UPKEEP_DEFAULTS);
     if (deps.host) {
       const host = deps.host;
       this.queue = new FactoryQueue({
@@ -137,6 +143,7 @@ export class FactoryRuns implements FactoryExtension {
         ownerOf: (channel) => this.ownerOf(channel),
         endpointOf: (channel) => this.endpointOf(channel),
         yieldRun: (channel, why) => host.yieldRun(channel, why),
+        signInOf: (channel) => this.signInOf(channel),
       });
     }
   }
@@ -176,6 +183,60 @@ export class FactoryRuns implements FactoryExtension {
     for (const agent of ['claude', 'codex'] as const) await this.flow.remove(peer, agent).catch(() => undefined);
   }
 
+  /**
+   * A member left or was removed (BLG-1542): their GitHub token and sign-ins go at once, and their
+   * work waiting in the queue is taken out (their items already went to an admin: access.ts handOver).
+   */
+  async memberRemoved(peer: string): Promise<void> {
+    await this.forgetMember(peer);
+    for (const w of this.queue?.line() ?? []) {
+      if (w.owner !== peer) continue;
+      this.deps.host?.dropWaiting(w.key, 'Its owner left the factory');
+      this.queue?.leave(w.key);
+    }
+  }
+
+  /** How it looks after itself (admins). */
+  upkeep(): Upkeep {
+    return this.upkeepFile.get();
+  }
+
+  /** Its health checks, now attached (startFactoryRuns). */
+  attachHealth(health: FactoryHealth | undefined): void {
+    this.health?.stop();
+    this.health = health;
+  }
+
+  /** The sign-ins on the factory, as health checks them: whose each is, signed in or at its limit. */
+  signInReadings(): SignInReading[] {
+    const st = this.deps.store.getState();
+    const book = this.signIns.book();
+    return SUBSCRIPTION_RUNTIMES.flatMap((agent) =>
+      subscriptionsFor(st.prefs.subscriptions, agent).map((s) => {
+        const key = stateKey(agent, s.id);
+        const kept = st.subscriptionState[key];
+        return { key, owner: book[key] ?? '', label: `${LABEL[agent]} (${s.name})`, ...(kept?.signedIn !== undefined ? { signedIn: kept.signedIn } : {}), ...(kept?.limitedUntil !== undefined ? { limitedUntil: kept.limitedUntil } : {}) };
+      }),
+    );
+  }
+
+  /** The local model servers work runs on now (its runners, and items' own local picks). */
+  endpointsInUse(): string[] {
+    const own = this.runners.get().local.map((r) => r.endpoint);
+    const picked = Object.values(this.choices.get().items).flatMap((r) => (r.kind === 'local' ? [r.endpoint] : []));
+    return [...new Set([...own, ...picked])];
+  }
+
+  /** The sign-in a conversation's work runs on (a stateKey), for a sign-in's hold. */
+  private signInOf(channel: string): string | undefined {
+    const it = this.itemOf(channel);
+    if (!it) return undefined;
+    if (it.runsWith.kind === 'factory') return it.runsWith.id.includes(':') ? it.runsWith.id : undefined;
+    if (it.runsWith.kind !== 'mine') return undefined;
+    const agent = it.runsWith.agent;
+    return Object.entries(this.signIns.book()).find(([key, peer]) => peer === it.owner && key.startsWith(`${agent}:`))?.[0];
+  }
+
   /** The machine read every few seconds: the queue's limits move by themselves. */
   watch(port: PressurePort, everyMs?: number): this {
     this.queue?.watch(port, everyMs);
@@ -188,6 +249,7 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.host?.attachOwnerEnv?.(undefined);
     this.deps.host?.attachUnattended?.(undefined);
     this.deps.git?.github?.stop();
+    this.health?.stop();
     this.queue?.stop();
     this.flow.stop();
   }
@@ -274,6 +336,8 @@ export class FactoryRuns implements FactoryExtension {
         return this.takeOver(this.item(a), RunsWith.parse(b));
       case 'factory.item.ending':
         return this.night.endOf(this.item(a)) ?? null;
+      case 'factory.upkeep.set':
+        return this.upkeepFile.set(Upkeep.parse(a));
       default:
         throw new Error('Factories aren’t ready in this version of Beluga yet.');
     }
@@ -287,7 +351,9 @@ export class FactoryRuns implements FactoryExtension {
     return {
       ...v,
       you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [] },
-      items: v.items.map((it) => this.withNight(it)),
+      ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
+      ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
+      ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
       runners: this.runnerList(),
       ...(q ? { queue: this.queueItems(peer), limits: { running: q.limits().running, perMember: q.limits().perMember ?? NO_CEILING, mode: q.gates().computer.pinned !== undefined ? 'pinned' : q.gates().computer.ceiling !== undefined ? 'ceiling' : 'auto' } } : {}),
     };
@@ -459,12 +525,12 @@ interface SessionLike {
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
-  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean };
+  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; archive(id: string): Promise<boolean> };
 }
 
 /** On a factory's daemon: Runs With attached, its methods answered beside the factory's host. */
 export async function startFactoryRuns(session: SessionLike, home: string, name: () => string): Promise<FactoryRuns> {
-  const [{ signInCommand }, { realSetupDeps, findProgram }, { attachFactoryExtension }, { systemPressure }, gitOwner, { GitHubSignIn }, { attachCloneEnv }, { execFile }] = await Promise.all([
+  const [{ signInCommand }, { realSetupDeps, findProgram }, { attachFactoryExtension, memberPolicyOf }, { systemPressure }, gitOwner, { GitHubSignIn }, { attachCloneEnv }, { execFile }, { FactoryHealth }, upkeepParts] = await Promise.all([
     import('../agent/runtime/registry.js'),
     import('../machines/setup.js'),
     import('./host.js'),
@@ -473,6 +539,8 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     import('./github-sign-in.js'),
     import('../machines/ready.js'),
     import('node:child_process'),
+    import('./health.js'),
+    import('./upkeep-run.js'),
   ]);
   const spawn = realSetupDeps(name).spawn;
   const dir = path.join(home, 'factory');
@@ -509,9 +577,26 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
       },
     };
   };
-  const runs: FactoryRuns = new FactoryRuns({ store: session.store, subscriptions: session.subscriptions, host: session.host, dir, name, command: (runtime, env) => signInCommand(runtime, env), spawn, git: { book, helper, github }, finish, ...(session.workspaces ? { workspaces: session.workspaces } : {}) })
+  const runs: FactoryRuns = new FactoryRuns({
+    store: session.store,
+    subscriptions: session.subscriptions,
+    host: session.host,
+    dir,
+    name,
+    command: (runtime, env) => signInCommand(runtime, env),
+    spawn,
+    git: { book, helper, github },
+    finish,
+    isAdmin: (peer) => memberPolicyOf(session)?.admins().includes(peer) ?? false,
+    ...(session.workspaces ? { workspaces: session.workspaces } : {}),
+  })
     .attach()
     .watch(systemPressure());
+  // Health every few minutes, and cleanup and the backup once a day (BLG-1542).
+  const notify = (text: string, level: 'ok' | 'warn' | 'bad'): void => session.store.dispatch({ type: 'system', channel: 'room', text: `${name()}: ${text}`, level: level === 'ok' ? 'info' : 'warn' });
+  const health = new FactoryHealth(upkeepParts.healthPorts(runs, home, notify), () => ({ minFreeBytes: runs.upkeep().minFreeGb * 1024 ** 3 }));
+  runs.attachHealth(health.watch());
+  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store, inTree });
   attachFactoryExtension(session, runs);
   return runs;
 }

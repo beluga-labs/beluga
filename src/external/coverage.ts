@@ -433,6 +433,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.unattended.set': 'gated',
   'factory.takeOver': 'gated',
   'factory.item.ending': 'gated',
+  'factory.upkeep.set': 'gated',
   'factory.runThere': 'gated',
   'factory.task.doHere': 'gated',
   'factory.follow': 'gated',

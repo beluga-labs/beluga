@@ -96,12 +96,13 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
         );
       }
       if (sub === 'backup') return f.factoryBackup(rest.join(' ') || undefined, io);
+      if (sub === 'restore') return f.factoryRestore(rest.join(' ') || undefined, cmd.flags.replace === true, io);
       if (sub === 'status') return attached(io, (client) => f.factoryStatus(f.factoryLinkOf(client), io));
       if (sub === 'invite') return attached(io, (client) => f.factoryInvite(f.factoryLinkOf(client), io));
       if (sub === 'members') return attached(io, (client) => f.factoryMembers(f.factoryLinkOf(client), io));
       if (sub === 'remove') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.join(' ') || undefined, undefined, io));
       if (sub === 'role') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.slice(0, -1).join(' ') || undefined, rest.at(-1), io));
-      throw new UsageError(`\`beluga factory\` can setup, status, invite, members, remove, role or backup; there's no \`${sub}\`.`, 'factory');
+      throw new UsageError(`\`beluga factory\` can setup, status, invite, members, remove, role, backup or restore; there's no \`${sub}\`.`, 'factory');
     }
     case 'phones': {
       const [sub, ...rest] = cmd.positionals;

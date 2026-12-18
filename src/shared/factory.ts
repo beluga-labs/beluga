@@ -136,6 +136,26 @@ export type ItemEnding = z.infer<typeof ItemEnding>;
 export const TakeOverResult = z.object({ mode: z.enum(['resume', 'fork']), runsWith: RunsWith }).strict();
 export type TakeOverResult = z.infer<typeof TakeOverResult>;
 
+/** How a factory looks after itself (BLG-1542, admins): cleanup, backups, disk and updates. */
+export const Upkeep = z
+  .object({
+    /** Finished items are archived after this many days (their worktrees removed when nothing would be lost). */
+    cleanupDays: z.number().int().min(1).max(365),
+    /** Where the daily backup goes (a folder on the factory); unset: no daily backup. */
+    backupFolder: z.string().trim().min(1).max(400).optional(),
+    /** New work waits below this much free disk. */
+    minFreeGb: z.number().min(1).max(10_000),
+    /** Update Beluga by itself, when nothing runs. */
+    autoUpdate: z.boolean(),
+  })
+  .strict();
+export type Upkeep = z.infer<typeof Upkeep>;
+export const UPKEEP_DEFAULTS: Upkeep = { cleanupDays: 14, minFreeGb: 5, autoUpdate: false };
+
+/** The factory's health in one line (BLG-1542). */
+export const Health = z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400), at: z.number() }).strict();
+export type Health = z.infer<typeof Health>;
+
 /** How much the factory runs at once: in all, and per member. */
 export const QueueLimits = z
   .object({
@@ -295,6 +315,10 @@ export const FactoryView = z
     /** Load per core now (0 = idle, 1 = every core busy). */
     load: z.number().nonnegative(),
     slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional() }).strict(),
+    /** Its health in one line (BLG-1542); left out: not checked yet. */
+    health: Health.optional(),
+    /** How it looks after itself: admins only. */
+    upkeep: Upkeep.optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;

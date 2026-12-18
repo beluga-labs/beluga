@@ -136,6 +136,9 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       }
       case 'factory.item.ending':
         return need(id).items.find((it) => it.item.id === a)?.ended ? { ...need(id).items.find((it) => it.item.id === a)!.ended, at: Date.now(), questions: [], refused: [] } : null;
+      case 'factory.upkeep.set':
+        joined = { ...need(id), upkeep: a as FactoryView['upkeep'] };
+        return undefined;
       case 'factory.queue.list':
         return need(id).queue;
       case 'factory.queue.move': {

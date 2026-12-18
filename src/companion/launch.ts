@@ -31,7 +31,7 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
-import { attachFactoryHost, attachMemberPolicy } from '../factory/host.js';
+import { attachFactoryHost, attachMemberPolicy, factoryExtensionOf } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
@@ -473,6 +473,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         return board ? { assign: (issueId, to) => void board.update(issueId, { assignee: to ? { kind: 'person', ...to } : null }, { kind: 'person', id: to?.id ?? '', name: to?.name ?? macName() }) } : undefined;
       },
       ...(opts.log ? { log: opts.log } : {}),
+      // Their sign-ins, GitHub token and queued work go at once (BLG-1542).
+      onRemoved: (peer) => void factoryExtensionOf(opts.session)?.memberRemoved?.(peer).catch((err: unknown) => opts.log?.(`factory: forgetting a member: ${String(err)}`)),
     });
   }
   if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines));

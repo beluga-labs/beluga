@@ -5,6 +5,7 @@ import { Sheet } from '../../dialogs/native/parts.js';
 import { Select } from '../../dialogs/settings-controls.js';
 import { SignInRows } from '../join/JoinFactory.js';
 import { LIMIT_PRESETS, presetOf } from './page-model.js';
+import { UpkeepSheet } from './upkeep.js';
 import { useFactoryCall } from './use-factory-call.js';
 import s from '../../dialogs/settings.module.css';
 import p from './page.module.css';
@@ -14,7 +15,7 @@ import p from './page.module.css';
  * Sign-Ins and Models; for everyone, My Sign-Ins There.
  */
 
-export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns';
+export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep';
 
 export function FactorySheets({ factory, sheet, close }: { readonly factory: FactoryView; readonly sheet: FactorySheet; readonly close: () => void }) {
   switch (sheet) {
@@ -24,6 +25,8 @@ export function FactorySheets({ factory, sheet, close }: { readonly factory: Fac
       return <LimitsSheet factory={factory} close={close} />;
     case 'runners':
       return <RunnersSheet factory={factory} close={close} />;
+    case 'upkeep':
+      return <UpkeepSheet factory={factory} close={close} />;
     case 'signIns':
       return (
         <Sheet title={`My Sign-Ins on ${factory.name}`} subtitle="Work you start there can run with your own sign-in." icon="key" close={close}>

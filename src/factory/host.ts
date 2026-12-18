@@ -25,11 +25,16 @@ export interface FactoryExtension {
   readonly handles: (method: string) => boolean;
   readonly call: (method: string, args: readonly unknown[]) => unknown;
   readonly view: (view: FactoryView) => FactoryView;
+  /** A member left or was removed (BLG-1542): what they had here goes. */
+  readonly memberRemoved?: (peerId: string) => Promise<void>;
 }
 
 const extensions = new WeakMap<object, FactoryExtension>();
 
 export const attachFactoryExtension = (session: object, ext: FactoryExtension | undefined): void => void (ext ? extensions.set(session, ext) : extensions.delete(session));
+
+/** The extension attached to a session (runs-here.ts on a factory), if any. */
+export const factoryExtensionOf = (session: object): FactoryExtension | undefined => extensions.get(session);
 
 export const attachFactoryHost = (session: object, host: FactoryHost): void => void hosts.set(session, host);
 

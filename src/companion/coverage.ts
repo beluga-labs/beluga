@@ -428,6 +428,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.unattended.set': 'mac',
   'factory.takeOver': 'mac',
   'factory.item.ending': 'mac',
+  'factory.upkeep.set': 'mac',
   'factory.runThere': 'mac',
   'factory.task.doHere': 'mac',
   'factory.follow': 'mac',

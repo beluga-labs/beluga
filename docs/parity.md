@@ -681,6 +681,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.unattended.set` | An item runs unattended overnight (and opens a draft pull request when it ends): the Unattended switch on a factory item (packages/mac/src/factory/item/night.tsx) (BLG-1541) |
 | `factory.takeOver` | Continue a factory item here with another Runs With, keeping its conversation: Take Over on a factory item (packages/mac/src/factory/item/take-over.tsx) (BLG-1541) |
 | `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
+| `factory.upkeep.set` | How a factory looks after itself (admins): cleanup days, backup folder, free disk, automatic updates: the Upkeep sheet behind the factory page's ••• (packages/mac/src/factory/page/upkeep.tsx) (BLG-1542) |
 | `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

@@ -415,6 +415,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.unattended.set': 'owner',
   'factory.takeOver': 'owner',
   'factory.item.ending': 'all',
+  'factory.upkeep.set': 'admin',
   'factory.runThere': 'all',
   'factory.task.doHere': 'all',
   'factory.follow': 'all',

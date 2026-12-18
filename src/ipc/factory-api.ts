@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Access, FactoryAgent, FactoryId, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, RunsWith } from '../shared/factory.js';
+import { Access, FactoryAgent, FactoryId, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, RunsWith, Upkeep } from '../shared/factory.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -79,6 +79,9 @@ export const FACTORY_API = {
   'factory.takeOver': { args: z.tuple([fid, wsId, RunsWith]) },
   // How an unattended item ended: → ItemEnding, or null when it hasn't.
   'factory.item.ending': { args: z.tuple([fid, wsId]) },
+
+  // How the factory looks after itself: cleanup, backups, disk, updates (admins, BLG-1542).
+  'factory.upkeep.set': { args: z.tuple([fid, Upkeep]) },
 
   // ---- work there
   // Run my worktree's command on the factory (its tests, its build): → the queue item.

@@ -9,6 +9,7 @@ import { AvatarStack } from '../../network/Avatars.js';
 import { useFactories } from '../join/factories.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { FactorySheets, type FactorySheet } from './FactorySheets.js';
+import { HealthLine } from './upkeep.js';
 import { FilesTab } from './FilesTab.js';
 import { ItemsTab } from './ItemsTab.js';
 import { type FactoryTab, TABS, TAB_LABELS } from './page-model.js';
@@ -51,6 +52,7 @@ function Page({ factory, tab: first }: { readonly factory: FactoryView; readonly
               {roleWord(factory.you.role)} · {factoryLine(factory)}
             </span>
           </span>
+          <HealthLine factory={factory} />
           <AvatarStack people={factory.members} size={24} />
           <FactoryMenu factory={factory} />
         </header>
@@ -80,6 +82,7 @@ function FactoryMenu({ factory }: { readonly factory: FactoryView }) {
       ? [
           { label: 'Its Own Sign-Ins and Models…', icon: 'key' as const, onSelect: () => setSheet('runners') },
           { label: 'How Much Runs at Once…', icon: 'gauge' as const, onSelect: () => setSheet('limits') },
+          { label: 'Upkeep…', icon: 'wrench' as const, onSelect: () => setSheet('upkeep') },
           { label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') },
           { label: `Update Beluga on ${factory.name}`, icon: 'download' as const, onSelect: () => void call('factory.update', [factory.id], `${factory.name} is updating.`) },
         ]
