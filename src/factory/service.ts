@@ -8,7 +8,11 @@ import { currentAsker } from '../core/client-context.js';
 import type { MachineRecord } from '../machines/book.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../shared/factory.js';
-import type { FactoryHost, FactoryMethod } from './host.js';
+import type { DomainState } from '../core/store.js';
+import { askedByOf } from '../shared/asked-by.js';
+import type { Access, FactoryItem, ItemRef } from '../shared/factory.js';
+import { AccessBook, FACTORY_OWNER, memberRefuses } from './access.js';
+import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
 import type { FactoryPort } from './port.js';
@@ -48,6 +52,8 @@ export interface FactoryHereOptions {
   readonly version: string;
   /** Close a cut-off device's links at once. */
   readonly cutOff: (device: string) => void;
+  /** The daemon's state (its chats and worktrees, for owners and what each member sees). */
+  readonly state: () => DomainState;
   readonly refuseDirect?: boolean;
   readonly log?: (line: string) => void;
 }
@@ -56,12 +62,14 @@ export interface FactoryHereOptions {
 export class FactoryHere {
   readonly members: MemberBook;
   readonly invites: InviteBook;
+  readonly access: AccessBook;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
     const dir = factoryDir(opts.home);
     this.members = new MemberBook({ file: path.join(dir, 'members.json') });
     this.invites = new InviteBook(path.join(dir, 'invites.json'));
+    this.access = new AccessBook(path.join(dir, 'access.json'));
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
     });
@@ -72,6 +80,66 @@ export class FactoryHere {
     admit: (linkHex) => this.members.admit(linkHex),
     takeRoster: (peerId, roster, forgotten) => this.members.takeRoster(peerId, roster, forgotten),
   };
+
+  /** What a member may call and see (the daemon's server asks it, BLG-1523). */
+  readonly policy: MemberPolicy = {
+    refuses: (peer, method, args) => {
+      if (!this.members.get(peer)) return 'You are no longer a member of this factory.';
+      return memberRefuses(this.opts.state(), this.access, { method, args, peer, admin: this.members.isAdmin(peer) });
+    },
+    hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
+  };
+
+  /** The asker and whether they're an admin (the factory's own terminal is). */
+  private who(): { readonly peer: string; readonly admin: boolean; readonly name: string } {
+    const by = currentAsker();
+    if (by?.kind !== 'member') return { peer: FACTORY_OWNER, admin: true, name: this.file().name };
+    return { peer: by.id, admin: this.members.isAdmin(by.id), name: by.name };
+  }
+
+  setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): void {
+    const w = this.who();
+    this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+  }
+
+  knock(item: ItemRef): void {
+    const w = this.who();
+    this.access.knock(this.opts.state(), w.peer, w.name, item);
+  }
+
+  answerKnock(item: ItemRef, who: string, allow: boolean): void {
+    const w = this.who();
+    this.access.answer(this.opts.state(), w.peer, w.admin, item, who, allow);
+  }
+
+  claim(item: ItemRef): void {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Claim from your app: a claim is a member’s.');
+    this.access.claim(this.opts.state(), w.peer, w.admin, item);
+  }
+
+  release(item: ItemRef): void {
+    const w = this.who();
+    this.access.release(this.opts.state(), w.peer, w.admin, item);
+  }
+
+  /** The factory's chats and worktrees the asker may see, each with its owner and access. */
+  private items(peer: string | undefined): FactoryItem[] {
+    const state = this.opts.state();
+    const members = new Set(this.members.live().map((m) => m.peerId));
+    return state.projects.flatMap((p) =>
+      p.workspaces
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived)
+        .flatMap((w): FactoryItem[] => {
+          const o = this.access.owned(w);
+          if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];
+          // Shown with a member as owner; the factory's own work shows its first admin's.
+          const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
+          if (!owner) return [];
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), project: p.name.slice(0, 200), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
+        }),
+    );
+  }
 
   get id(): string {
     return this.opts.about().id;
@@ -168,9 +236,9 @@ export class FactoryHere {
       version: this.opts.version.slice(0, 40),
       you: { role, signIns: [] },
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: false, running: 0, queued: 0 })),
-      items: [],
+      items: this.items(by),
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
-      knocks: [],
+      knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),
       runners: [],
       queue: [],
       limits: { running: 4, perMember: 2 },
@@ -253,6 +321,16 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
           return own(fid).rename(String(a));
         case 'factory.setIcon':
           return own(fid).setIcon(String(a));
+        case 'factory.access.set':
+          return own(fid).setAccess(a as ItemRef, b as Access, args[3] as readonly string[] | undefined);
+        case 'factory.knock':
+          return own(fid).knock(a as ItemRef);
+        case 'factory.knock.answer':
+          return own(fid).answerKnock(a as ItemRef, String(b), args[3] === true);
+        case 'factory.claim':
+          return own(fid).claim(a as ItemRef);
+        case 'factory.release':
+          return own(fid).release(a as ItemRef);
         default:
           throw new Error(FACTORY_NOT_READY);
       }

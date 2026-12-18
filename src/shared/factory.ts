@@ -252,11 +252,18 @@ export function mayChangeRole(view: Pick<FactoryView, 'you' | 'members'>, target
   return !(lastAdmin && to !== 'admin');
 }
 
+/** An item's owner, access and whom they let in, as the checks read it. */
+export interface OwnedLike {
+  readonly owner: string;
+  readonly access: Access;
+  readonly letIn: readonly string[];
+}
+
 /** May `peer` see an item (private: only its owner and whom they let in). */
-export const maySee = (item: Owned, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
+export const maySee = (item: OwnedLike, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
 
 /** May `peer` work on an item (claimed or private: only its owner and whom they let in; the rest Knock). */
-export const mayWork = (item: Owned, peer: string): boolean => item.access === 'open' || item.owner === peer || item.letIn.includes(peer);
+export const mayWork = (item: OwnedLike, peer: string): boolean => item.access === 'open' || item.owner === peer || item.letIn.includes(peer);
 
 /** The plain answer every factory action gives until it is built (the demo answers for real). */
 export const FACTORY_NOT_READY = 'Factories aren’t ready in this version of Beluga yet.';

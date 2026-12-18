@@ -28,3 +28,19 @@ export function factoryCall(session: object, method: Exclude<FactoryMethod, 'fac
   if (!host) throw new Error(FACTORY_NOT_READY);
   return host.call(method, args);
 }
+
+/**
+ * On a factory (BLG-1523): what a member may call, and which items they may not see. The daemon's
+ * server asks it for every member's call, snapshot and action. Unset: a member is refused everything.
+ */
+export interface MemberPolicy {
+  /** Why `peer` may not make this call, or undefined. */
+  readonly refuses: (peer: string, method: string, args: readonly unknown[]) => string | undefined;
+  /** The workspace and plan ids `peer` may not see. */
+  readonly hidden: (peer: string) => ReadonlySet<string>;
+}
+
+const policies = new WeakMap<object, MemberPolicy>();
+
+export const attachMemberPolicy = (session: object, policy: MemberPolicy): void => void policies.set(session, policy);
+export const memberPolicyOf = (session: object): MemberPolicy | undefined => policies.get(session);

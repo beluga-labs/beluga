@@ -1,0 +1,135 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
+import { afterAll, afterEach, beforeAll } from 'vitest';
+import WebSocket from 'ws';
+import { DeviceBook } from '../src/companion/devices.js';
+import { CompanionHost } from '../src/companion/host.js';
+import { Store, initialState } from '../src/core/store.js';
+import { DaemonServer } from '../src/daemon/server.js';
+import { attachFactoryHost, attachMemberPolicy } from '../src/factory/host.js';
+import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/service.js';
+import { SocketClient } from '../src/ipc/socket-client.js';
+import { Machines } from '../src/machines/machines.js';
+import { attachMachines } from '../src/machines/registry.js';
+import { generateIdentity } from '../src/net/crypto.js';
+import { TerminalManager } from '../src/terminal/pty-host.js';
+
+/**
+ * Factories on a local DHT (BLG-1522/1523): a headless factory and members' apps, each with its own
+ * daemon server, as src/companion/launch.ts wires them. Call `useFactoryNet()` once in a test file.
+ */
+
+const TOKEN = 't'.repeat(32);
+
+export function useFactoryNet() {
+  let testnet: Testnet;
+  const cleanup: Array<() => Promise<void> | void> = [];
+  const dirs: string[] = [];
+  beforeAll(async () => {
+    testnet = await createTestnet(3);
+  }, 30_000);
+  afterAll(async () => {
+    await testnet.destroy();
+  });
+  afterEach(async () => {
+    for (const fn of cleanup.splice(0).reverse()) await fn();
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  async function install(name: string, opts: { factory?: boolean } = {}) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-factory-net-'));
+    dirs.push(dir);
+    const identity = generateIdentity();
+    const store = new Store(initialState(`${name}'s room`));
+    store.dispatch({ type: 'identity', selfId: identity.peerId, isHost: true });
+    const devices = new DeviceBook(path.join(dir, 'devices.json'));
+    const terminals = new TerminalManager();
+    const session = { store, intents: { subscribe: () => () => undefined }, attend: () => undefined, detach: () => undefined };
+    const server = new DaemonServer({ session: session as never, token: TOKEN, version: '0.9.0', terminals });
+    let host!: CompanionHost;
+    let factory: FactoryHere | undefined;
+    const machines: Machines = new Machines({
+      dir,
+      identity,
+      devices,
+      node: () => host.dhtNode(),
+      address: () => host.address(),
+      relayUrl: () => host.relayUrl(),
+      name: () => name,
+      youName: () => name,
+      version: '0.9.0',
+      platform: 'linux',
+      removePhone: () => undefined,
+      onChange: () => host.machinesChanged(),
+      adopt: (socket, hello, device) => server.adoptMachine(socket, hello, device),
+      backoffMs: [100, 200, 400],
+      retryMs: 300,
+      pollMs: 60_000,
+      staggerMs: 0,
+      ...(opts.factory ? { factory: { admit: (l: string) => factory?.port.admit(l), takeRoster: (p: string, r: never, f: never) => factory?.port.takeRoster(p, r, f) ?? [] } } : {}),
+    });
+    attachMachines(session, machines);
+    server.routeMachines((id, ws, hello) => machines.door.open(id, ws, hello));
+    host = new CompanionHost({
+      identity,
+      store,
+      devices,
+      call: async () => ({ ok: true, value: undefined }),
+      macName: () => name,
+      version: '0.9.0',
+      thumbsDir: path.join(dir, 'thumbs'),
+      uploadsDir: path.join(dir, 'uploads'),
+      dht: { bootstrap: testnet.bootstrap, host: '127.0.0.1' },
+      coalesceMs: 50,
+      machines,
+    });
+    if (opts.factory) {
+      writeFactoryFile(dir, { v: 1, name, icon: 'server', createdAt: Date.now() });
+      factory = new FactoryHere({
+        home: dir,
+        about: () => machines.factoryAbout(),
+        node: () => host.dhtNode(),
+        version: '0.9.0',
+        state: () => store.getState(),
+        cutOff: (d) => machines.closeLinks(d, 4010, 'You are no longer a member of this factory'),
+      });
+      attachMemberPolicy(session, factory.policy);
+    }
+    attachFactoryHost(session, factoryHost(factory, machines));
+    const port = await server.listen();
+    cleanup.push(async () => {
+      await factory?.stop();
+      await machines.stop();
+      await server.close();
+      await host.stop();
+      terminals.closeAll();
+    });
+    await host.start();
+    machines.start();
+    await factory?.start();
+    return { name, dir, identity, host, machines, store, server, port, factory };
+  }
+
+  async function screenOn(app: Install, id: string): Promise<SocketClient> {
+    const client = await SocketClient.connect({ url: `ws://127.0.0.1:${app.port}/machine/${id}`, token: TOKEN, kind: 'test', version: '0.9.0', connect: (url) => new WebSocket(url) as never, timeoutMs: 20_000 });
+    cleanup.push(() => client.close());
+    return client;
+  }
+
+  /** A factory and two accounts in it (Alice its admin, Bob a member), each app driving it. */
+  async function factoryWithTwo() {
+    const box = await install('build-box', { factory: true });
+    const alice = await install('Alice');
+    const bob = await install('Bob');
+    await alice.machines.joinFactory((await box.factory!.invite()).link);
+    await bob.machines.joinFactory((await box.factory!.invite()).code);
+    const screenA = await screenOn(alice, alice.machines.factories()[0]!.cert.device.slice(0, 16));
+    const screenB = await screenOn(bob, bob.machines.factories()[0]!.cert.device.slice(0, 16));
+    return { box, alice, bob, screenA, screenB, fid: box.machines.factoryAbout().id };
+  }
+
+  type Install = Awaited<ReturnType<typeof install>>;
+  return { install, screenOn, factoryWithTwo };
+}

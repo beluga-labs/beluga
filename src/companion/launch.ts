@@ -31,7 +31,7 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
-import { attachFactoryHost } from '../factory/host.js';
+import { attachFactoryHost, attachMemberPolicy } from '../factory/host.js';
 import type { FactoryPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
@@ -458,10 +458,12 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       node: () => host!.dhtNode(),
       version: installedVersion(),
       cutOff: (device) => machines.closeLinks(device, 4010, 'You are no longer a member of this factory'),
+      state: () => opts.store.getState(),
       ...(opts.log ? { log: opts.log } : {}),
     });
   }
   if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines));
+  if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()
     .then(() => {

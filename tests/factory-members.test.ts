@@ -2,25 +2,15 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
+import { afterEach, describe, expect, it } from 'vitest';
 import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
-import { DeviceBook } from '../src/companion/devices.js';
-import { CompanionHost } from '../src/companion/host.js';
-import { Store, initialState } from '../src/core/store.js';
-import { DaemonServer } from '../src/daemon/server.js';
 import { INVITE_TTL_MS, InviteBook, checkHello, joinHello, joinSecrets, parseJoinTicket } from '../src/factory/invites.js';
 import { MemberBook } from '../src/factory/members.js';
-import { FactoryHere, writeFactoryFile } from '../src/factory/service.js';
-import { SocketClient } from '../src/ipc/socket-client.js';
 import { DeviceSet } from '../src/machines/controllers.js';
-import { Machines } from '../src/machines/machines.js';
-import { attachMachines } from '../src/machines/registry.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { meshKeys, proveOwnership } from '../src/net/mesh/keys.js';
 import { INVITE_CODE_RE, INVITE_LINK_RE } from '../src/shared/factory.js';
-import { TerminalManager } from '../src/terminal/pty-host.js';
+import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -181,85 +171,7 @@ describe('the member book', () => {
 
 // ---- on a test network: two accounts join one factory, and each app's door opens it
 
-let testnet: Testnet;
-beforeAll(async () => {
-  testnet = await createTestnet(3);
-}, 30_000);
-afterAll(async () => {
-  await testnet.destroy();
-});
-
-const TOKEN = 't'.repeat(32);
-
-async function install(name: string, opts: { factory?: boolean } = {}) {
-  const dir = tmp();
-  const identity = generateIdentity();
-  const store = new Store(initialState(`${name}'s room`));
-  store.dispatch({ type: 'identity', selfId: identity.peerId, isHost: true });
-  const devices = new DeviceBook(path.join(dir, 'devices.json'));
-  const terminals = new TerminalManager();
-  const session = { store, intents: { subscribe: () => () => undefined }, attend: () => undefined, detach: () => undefined };
-  const server = new DaemonServer({ session: session as never, token: TOKEN, version: '0.9.0', terminals });
-  let host!: CompanionHost;
-  let factory: FactoryHere | undefined;
-  const machines: Machines = new Machines({
-    dir,
-    identity,
-    devices,
-    node: () => host.dhtNode(),
-    address: () => host.address(),
-    relayUrl: () => host.relayUrl(),
-    name: () => name,
-    youName: () => name,
-    version: '0.9.0',
-    platform: 'linux',
-    removePhone: () => undefined,
-    onChange: () => host.machinesChanged(),
-    adopt: (socket, hello, device) => server.adoptMachine(socket, hello, device),
-    backoffMs: [100, 200, 400],
-    retryMs: 300,
-    pollMs: 60_000,
-    staggerMs: 0,
-    ...(opts.factory ? { factory: { admit: (l: string) => factory?.port.admit(l), takeRoster: (p: string, r: never, f: never) => factory?.port.takeRoster(p, r, f) ?? [] } } : {}),
-  });
-  attachMachines(session, machines);
-  server.routeMachines((id, ws, hello) => machines.door.open(id, ws, hello));
-  host = new CompanionHost({
-    identity,
-    store,
-    devices,
-    call: async () => ({ ok: true, value: undefined }),
-    macName: () => name,
-    version: '0.9.0',
-    thumbsDir: path.join(dir, 'thumbs'),
-    uploadsDir: path.join(dir, 'uploads'),
-    dht: { bootstrap: testnet.bootstrap, host: '127.0.0.1' },
-    coalesceMs: 50,
-    machines,
-  });
-  if (opts.factory) {
-    writeFactoryFile(dir, { v: 1, name, icon: 'server', createdAt: Date.now() });
-    factory = new FactoryHere({ home: dir, about: () => machines.factoryAbout(), node: () => host.dhtNode(), version: '0.9.0', cutOff: (d) => machines.closeLinks(d, 4010, 'You are no longer a member of this factory') });
-  }
-  const port = await server.listen();
-  cleanup.push(async () => {
-    await factory?.stop();
-    await machines.stop();
-    await server.close();
-    await host.stop();
-    terminals.closeAll();
-  });
-  await host.start();
-  machines.start();
-  await factory?.start();
-  return { name, dir, identity, host, machines, store, server, port, factory };
-}
-
-async function screenOn(app: Awaited<ReturnType<typeof install>>, id: string): Promise<SocketClient> {
-  const client = await SocketClient.connect({ url: `ws://127.0.0.1:${app.port}/machine/${id}`, token: TOKEN, kind: 'test', version: '0.9.0', connect: (url) => new WebSocket(url) as never, timeoutMs: 20_000 });
-  cleanup.push(() => client.close());
-  return client;
-}
+const { install, screenOn } = useFactoryNet();
 
 describe('a factory on a test network', () => {
   it('two accounts join one factory with invites, and each app’s door opens it as that member', async () => {
