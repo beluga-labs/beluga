@@ -57,6 +57,33 @@ describe('turns and time', () => {
     expect(task(bob, t.id)?.state).toBe('failed');
   }, 60_000);
 
+  it('asks you for more time before the end; Allow lets it finish (BLG-1504)', async () => {
+    const [kay, bob] = await pair('limE1', 'limE2', { runLimitMs: 2000 });
+    kay.trust(bob.id, 'trusted');
+    bob.trust(kay.id, 'trusted');
+    bob.claude.hold();
+    const t = kay.gw.ask({ person: 'limE2', ask: 'a long look around', by: 'agent' });
+    await settle(() => bob.approvals.some((p) => p.title.includes('keep working')));
+    bob.approvals.find((p) => p.title.includes('keep working'))!.answer('yes');
+    // Past the first limit it still works, then finishes with its real answer.
+    await new Promise((r) => setTimeout(r, 2200));
+    expect(task(bob, t.id)?.state).toBe('working');
+    bob.claude.open();
+    await settle(() => task(kay, t.id)?.state === 'done');
+  }, 60_000);
+
+  it('a no to more time stops it at the end, and says why', async () => {
+    const [kay, bob] = await pair('limF1', 'limF2', { runLimitMs: 2000 });
+    kay.trust(bob.id, 'trusted');
+    bob.trust(kay.id, 'trusted');
+    bob.claude.hold();
+    const t = kay.gw.ask({ person: 'limF2', ask: 'a long look around', by: 'agent' });
+    await settle(() => bob.approvals.some((p) => p.title.includes('keep working')));
+    bob.approvals.find((p) => p.title.includes('keep working'))!.answer('no');
+    await settle(() => task(kay, t.id)?.state === 'failed');
+    expect(JSON.stringify(task(kay, t.id))).toContain('more time');
+  }, 60_000);
+
   it('its deadline stops it too, when that comes sooner', async () => {
     const [kay, bob] = await pair('limC1', 'limC2');
     kay.trust(bob.id, 'trusted');

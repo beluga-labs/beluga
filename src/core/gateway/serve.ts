@@ -22,6 +22,8 @@ import { FileOffers } from './transfer.js';
 import type { Courier } from './transport.js';
 import { YOUR_COMPUTER } from '../../shared/assistant.js';
 import { failureText } from '../../shared/run-failure.js';
+import { hhmm } from '../../shared/clock.js';
+import { startRunClock } from './run-clock.js';
 
 /**
  * The receiving side of the gateway: a friend's Claude asks yours, runs a command here, or asks
@@ -161,6 +163,7 @@ const toolNeeds = (tool: string, input: Record<string, unknown>): Need[] => {
   return takesScreenshot(tool, input) ? [need, 'screen'] : [need];
 };
 
+const minutesOf = (ms: number): string => (ms >= 60_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 1000)} seconds`);
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 /** Command output as a Markdown code block, so its lines and its `---` show as they are. */
 export const codeBlock = (text: string): string => {
@@ -588,20 +591,40 @@ export class TaskServer {
       }, Math.max(0, wait));
       timer.unref?.();
     };
-    // A friend's task never runs on and on: 30 minutes in all, or until its deadline if that's sooner.
+    // A friend's task never runs on and on: 30 minutes, then more only if you allow it (BLG-1504),
+    // and never past its deadline.
     const limitMs = ctx.runLimitMs ?? RUN_LIMIT_MS;
-    const byDeadline = req.deadline !== undefined && req.deadline - ctx.now() < limitMs;
-    const limit = setTimeout(
-      () => {
-        const took = limitMs >= 60_000 ? `${Math.round(limitMs / 60_000)} minutes` : `${Math.round(limitMs / 1000)} seconds`;
-        if (!this.isOver(task.id)) this.halt(task, byDeadline ? 'Stopped: its deadline passed' : `Stopped after ${took}`, 'failed');
+    const me = ctx.selfName();
+    const stopClock = startRunClock({
+      limitMs,
+      ...(req.deadline !== undefined ? { deadline: req.deadline } : {}),
+      now: ctx.now,
+      owner: me,
+      ask: (workedMs, moreMs) => {
+        this.update(task.id, {}, `Running out of time: asked ${me} for more`);
+        const chat = this.current(task).chat;
+        return ctx.approve(
+          'tool',
+          `Let your agent keep working on ${task.peerName}'s request?`,
+          [
+            `It has worked ${minutesOf(workedMs)} on:`,
+            oneLine(req.ask, 300),
+            '',
+            `Allow gives it ${minutesOf(moreMs)} more. Decline, or no answer, stops it when its time is up, and ${task.peerName} gets its steps so far.`,
+          ].join('\n'),
+          task.peerId,
+          undefined,
+          { once: true, ...(chat ? { conversation: chat } : {}) },
+        );
       },
-      Math.max(0, byDeadline ? req.deadline! - ctx.now() : limitMs),
-    );
-    limit.unref?.();
+      extended: (until) => this.update(task.id, {}, `${me} gave it more time (until ${hhmm(until)})`),
+      stop: (why) => {
+        if (!this.isOver(task.id)) this.halt(task, why, 'failed');
+      },
+    });
     try {
       const final = await agent.run({
-        prompt: taskPrompt(req, ctx.selfName(), where, { tools: toolNames, folders }),
+        prompt: taskPrompt(req, me, where, { tools: toolNames, folders, minutes: Math.round(limitMs / 60_000), worktree: Boolean(orchestrate && board?.tools) }),
         requesterName: task.peerName,
         viaAgent: req.by === 'agent',
         context: [],
@@ -648,7 +671,7 @@ export class TaskServer {
       const why = controller.signal.aborted ? 'Stopped' : errorText(err);
       this.finish(this.current(task), 'failed', why);
     } finally {
-      clearTimeout(limit);
+      stopClock();
       this.controllers.delete(task.id);
       this.artifacts.delete(task.id);
       this.asked.delete(task.id);

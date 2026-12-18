@@ -33,7 +33,7 @@ const sendBackRules = (ownerName: string): string => `They go back with your ans
 
 
 /** What the friend's Claude is told (after "Request from Kayra (another Claude agent):"). */
-export function taskPrompt(req: TaskRequest, ownerName: string, where: string, extra: { tools?: readonly string[]; folders?: readonly string[] } = {}): string {
+export function taskPrompt(req: TaskRequest, ownerName: string, where: string, extra: { tools?: readonly string[]; folders?: readonly string[]; minutes?: number; worktree?: boolean } = {}): string {
   const lines = [
     `This request came to ${ownerName}'s Beluga from another person's agent (task ${req.id}). Work on it here, on ${ownerName}'s computer (${where}).`,
     'Your final answer is sent back to them only (nobody else sees it), so make it a clear, self-contained summary of what you did and found.',
@@ -41,6 +41,9 @@ export function taskPrompt(req: TaskRequest, ownerName: string, where: string, e
     extra.tools?.includes('screenshot') ? `${ownerName} lets you see the screen: the screenshot tool (mcp__beluga_task__screenshot) shows you the main display or one app's window, and each screenshot is sent back with your answer.` : '',
     extra.tools?.includes('device_info') ? `For facts about ${THIS_COMPUTER} (system version, model, memory, disk, battery, network, apps), use the device_info tool (mcp__beluga_task__device_info).` : '',
     extra.folders?.length ? `You may also read and write in these folders ${ownerName} chose: ${extra.folders.join(', ')}.` : '',
+    extra.minutes
+      ? `This run has a time limit of about ${extra.minutes} minutes. Near the end ${ownerName} is asked to give it more; without that, it is stopped and half-done work is lost. ${extra.worktree ? 'For long work (code changes, builds, a big search), start a worktree for it as told below: it has no time limit and reports back to them.' : 'For long work, do the most useful part first and keep your answer ready, so they get a result.'}`
+      : '',
     'If something is unclear and it matters, ask with AskUserQuestion: the question goes back to whoever asked (their agent answers, or them). Otherwise use your best judgment and say what you assumed.',
     '',
     '<request>',
