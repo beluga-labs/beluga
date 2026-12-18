@@ -38,8 +38,8 @@ export interface PickMenuProps<T extends string> {
   readonly actions?: ReadonlyArray<{ readonly label: string; readonly icon: IconName; readonly onSelect: () => void }>;
   /** A button at each row's right end, shown on hover like a menu row's pin ("Only This"): the menu stays open. */
   readonly only?: { readonly label: string; readonly onOnly: (value: T) => void };
-  /** With `multiple`: the last ticked choice stays ticked. A click on it nudges its tick, and it has no `only` button. */
-  readonly keepOne?: boolean;
+  /** With `multiple`: unticking the last ticked choice ticks every one again (the ticks fill in, top to bottom), and its row has no `only` button. */
+  readonly refill?: boolean;
   readonly align?: 'start' | 'end';
   readonly placeholder?: string;
 }
@@ -50,15 +50,15 @@ const keepRow = (e: { stopPropagation: () => void; preventDefault: () => void })
   e.preventDefault();
 };
 
-export function PickMenu<T extends string>({ label, choices, chosen, onPick, children, multiple, search, onCreate, actions, only, keepOne, align = 'start', placeholder }: PickMenuProps<T>) {
+export function PickMenu<T extends string>({ label, choices, chosen, onPick, children, multiple, search, onCreate, actions, only, refill, align = 'start', placeholder }: PickMenuProps<T>) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  // The last tick, clicked: its tick nudges (a new key each time plays it again).
-  const [nudge, setNudge] = useState<{ readonly value: T; readonly n: number } | null>(null);
-  const lone = (value: T): boolean => Boolean(multiple && keepOne && chosen.length === 1 && chosen[0] === value);
+  // The last tick unticked: every tick fills in again (a new key each time plays it again).
+  const [refilled, setRefilled] = useState(0);
+  const lone = (value: T): boolean => Boolean(multiple && refill && chosen.length === 1 && chosen[0] === value);
   const pick = (value: T): void => {
-    if (lone(value)) setNudge((was) => ({ value, n: (was?.n ?? 0) + 1 }));
-    else onPick(value);
+    if (lone(value)) setRefilled((n) => n + 1);
+    onPick(value);
   };
   const searchable = search ?? (choices.length > 8 || Boolean(onCreate));
   const q = query.trim().toLowerCase();
@@ -132,7 +132,13 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
             const trail = (
               <>
                 {on ? (
-                  <Icon key={nudge?.value === c.value ? nudge.n : 0} name="check" size={12} className={cx(t.pickCheck, nudge?.value === c.value && t.pickNudge)} />
+                  <span
+                    key={refilled}
+                    className={cx(t.pickCheck, refilled > 0 && t.pickRefill)}
+                    style={refilled > 0 ? { animationDelay: `${Math.min(i, 12) * 22}ms` } : undefined}
+                  >
+                    <Icon name="check" size={12} />
+                  </span>
                 ) : null}
                 {!searchable && i < 9 ? <kbd className={m.keys}>{i + 1}</kbd> : null}
               </>

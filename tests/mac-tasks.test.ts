@@ -355,9 +355,9 @@ describe('only some labels: bugs, features (BLG-1205)', () => {
     expect(two).toEqual({ labels: ['bug', 'feature'], hiddenLabels: [] });
     expect(titles(two)).toEqual(['Dark mode', 'Login breaks']);
     expect(toggleLabel(all, two.labels, [], 'design')).toEqual({ labels: [], hiddenLabels: [] });
-    // The last ticked label stays ticked, after Only This or after unticking the others.
-    expect(toggleLabel(all, ['bug'], [], 'bug')).toEqual({ labels: ['bug'], hiddenLabels: [] });
-    expect(toggleLabel(all, [], ['bug', 'design'], 'feature')).toEqual({ labels: [], hiddenLabels: ['bug', 'design'] });
+    // Unticking the last ticked label ticks every one again, after Only This or after unticking the others.
+    expect(toggleLabel(all, ['bug'], [], 'bug')).toEqual({ labels: [], hiddenLabels: [] });
+    expect(toggleLabel(all, [], ['bug', 'design'], 'feature')).toEqual({ labels: [], hiddenLabels: [] });
   });
 
   it('is kept with the other prefs, read kindly', () => {
