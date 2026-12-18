@@ -88,6 +88,8 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     }
     case 'factory': {
       const [sub = 'status', ...rest] = cmd.positionals;
+      // The drop's own process (BLG-1565): before anything else of the factory loads.
+      if (sub === 'drop') return (await import('./factory-drop.js')).factoryDrop(rest[0]).then(() => new Promise<never>(() => undefined));
       const f = await import('./factory.js');
       if (sub === 'setup') {
         const { withDaemon } = await import('./attach.js');

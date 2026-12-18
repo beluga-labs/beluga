@@ -253,6 +253,20 @@ export const FactoryView = z
     mail: z.object({ items: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }).strict().optional(),
     /** Its relay's address on the friends network (BLG-1562): members link to each other through it when they can't directly. */
     relay: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    /**
+     * Its mailbox for members' outside friends (BLG-1565): the admins' switch, the drop's address,
+     * your own switch and your box's use (only yours), and how isolated the drop runs here.
+     */
+    drop: z
+      .object({
+        on: z.boolean(),
+        address: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+        mine: z.boolean(),
+        use: z.object({ items: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }).strict().optional(),
+        isolation: z.enum(['systemd', 'process']),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;

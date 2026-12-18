@@ -435,6 +435,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         mesh.setMailRoutes(() => machines.factoryMailRoutes());
         // And members who can't connect directly link through it (BLG-1562).
         mesh.setRelayHosts(() => machines.factoryRelays());
+        // Friends who aren't members get passes to your box at a factory's drop, when you turned it on (BLG-1565).
+        mesh.setDropHosts(() => machines.factoryDropHosts());
+        mesh.onTakeBack = (list) => void machines.sendTakeBack(list);
         offOwn = startOwnWork(opts.session, opts.store, mesh, hex(machines.keys.device.publicKey));
         machines.syncAll();
         host?.machinesChanged();

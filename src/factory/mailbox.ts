@@ -137,6 +137,8 @@ interface MailRequest {
   readonly action: MailAction;
   readonly box: string;
   readonly body: Record<string, unknown>;
+  /** For the drop (BLG-1565): mail with a friend who isn't a member, or the member's take-back list. */
+  readonly drop?: 'mail' | 'takeback';
 }
 
 /** The answer, then the link closes. */
@@ -151,6 +153,7 @@ const parseRequest = (text: string): MailRequest | undefined => {
     const v = JSON.parse(text) as Partial<MailRequest>;
     if (v?.t !== 'mail' || v.v !== 1 || (v.action !== '' && v.action !== 'take' && v.action !== 'done')) return undefined;
     if (typeof v.box !== 'string' || !PEER.test(v.box) || !v.body || typeof v.body !== 'object' || Array.isArray(v.body)) return undefined;
+    if (v.drop !== undefined && v.drop !== 'mail' && v.drop !== 'takeback') return undefined;
     return v as MailRequest;
   } catch {
     return undefined;
@@ -169,6 +172,8 @@ export interface FactoryMailboxOptions {
   readonly log?: (line: string) => void;
   readonly boxMaxBytes?: number;
   readonly allMaxBytes?: number;
+  /** The drop, for members' mail with friends who aren't members (BLG-1565). */
+  readonly drop?: () => { call(asker: string, action: MailAction, box: string, body: Record<string, unknown>): Promise<{ readonly status: number; readonly body: Record<string, unknown> }>; takeBack(asker: string, raw: unknown): boolean } | undefined;
 }
 
 export class FactoryMailbox {
@@ -261,11 +266,20 @@ export class FactoryMailbox {
     rmSync(path.join(this.opts.dir, name), { recursive: true, force: true });
   }
 
+  private async route(asker: string, req: MailRequest): Promise<{ readonly status: number; readonly body: Record<string, unknown> }> {
+    if (!req.drop) return this.handle(asker, req.action, req.box, req.body);
+    const drop = this.opts.drop?.();
+    if (!drop || !this.opts.isMember(asker)) return { status: 403, body: { error: 'This factory doesn’t keep mail for outside friends' } };
+    if (req.drop === 'takeback') return drop.takeBack(asker, req.body.list) ? { status: 200, body: { ok: true } } : { status: 400, body: { error: 'Not a take-back list of yours' } };
+    if (req.action === '' && req.body.from !== asker) return { status: 403, body: { error: 'Mail here is from the member whose link it came on' } };
+    return drop.call(asker, req.action, req.box, req.body);
+  }
+
   /** A member's link opened for mail: answer its one request, then close. */
   serve(socket: MessageSocket, asker: string, first: string): void {
     const req = parseRequest(first);
     if (!req) return socket.close(4001, 'Not a mail request');
-    void this.handle(asker, req.action, req.box, req.body)
+    void this.route(asker, req)
       .catch(() => ({ status: 500, body: { error: 'It failed' } }))
       .then((answer) => {
         if (!socket.isOpen) return;
@@ -276,7 +290,7 @@ export class FactoryMailbox {
 }
 
 /** A member's side: one request on a fresh link to the factory (its first frame), and its answer. */
-export function mailOverLink(socket: MessageSocket, action: MailAction, box: string, body: Record<string, unknown>, timeoutMs = 20_000): Promise<Record<string, unknown> | undefined> {
+export function mailOverLink(socket: MessageSocket, action: MailAction, box: string, body: Record<string, unknown>, timeoutMs = 20_000, drop?: MailRequest['drop']): Promise<Record<string, unknown> | undefined> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (value: Record<string, unknown> | undefined): void => {
@@ -292,24 +306,32 @@ export function mailOverLink(socket: MessageSocket, action: MailAction, box: str
       try {
         const v = JSON.parse(text) as Partial<MailAnswer>;
         if (v?.t !== 'mail_res') return;
-        finish(typeof v.status === 'number' && v.status < 300 && v.body && typeof v.body === 'object' ? v.body : undefined);
+        const body = v.body && typeof v.body === 'object' ? v.body : {};
+        if (typeof v.status !== 'number') return finish(undefined);
+        finish(v.status < 300 ? body : { refused: v.status, error: typeof body.error === 'string' ? body.error : 'Refused' });
       } catch {
         finish(undefined);
       }
     });
     socket.once('close', () => finish(undefined));
-    socket.send(JSON.stringify({ t: 'mail', v: 1, action, box, body } satisfies MailRequest));
+    socket.send(JSON.stringify({ t: 'mail', v: 1, action, box, body, ...(drop ? { drop } : {}) } satisfies MailRequest));
   });
 }
 
-/** A factory you're a member of, as a way to friends' mailboxes: for friends who are members there too. */
-export function factoryRoute(opts: { readonly members: () => readonly string[]; readonly open: () => Promise<MessageSocket> }): MailRoute {
+/**
+ * A factory you're a member of, as a way to friends' mailboxes: for friends who are members there too,
+ * or (`drop`, BLG-1565) for friends who aren't, through your box at its drop (messages only).
+ */
+export function factoryRoute(opts: { readonly members: () => readonly string[]; readonly open: () => Promise<MessageSocket>; readonly drop?: () => boolean }): MailRoute {
+  const drop = opts.drop;
   return {
-    name: 'factory',
-    serves: (to) => opts.members().includes(to),
+    name: drop ? 'factory-drop' : 'factory',
+    serves: (to) => (drop ? drop() && !opts.members().includes(to) : opts.members().includes(to)),
+    ...(drop ? { channels: new Set(['dm'] as const) } : {}),
     call: async (box, action, body) => {
+      if (drop && !drop()) return undefined;
       try {
-        return await mailOverLink(await opts.open(), action, box, body);
+        return await mailOverLink(await opts.open(), action, box, body, 20_000, drop ? 'mail' : undefined);
       } catch {
         // The factory couldn't be reached: tried again later.
         return undefined;

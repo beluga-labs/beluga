@@ -27,6 +27,10 @@ import { GroupHub } from './groups/hub.js';
 import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } from './invitations.js';
 import { type MeshKeys, meshKeys, proveOwnership } from './keys.js';
 import { type MailChannel, type MailRoute, Mailbox, type MailboxOptions } from './mailbox.js';
+import { DropClient, type DropHost } from './drop-client.js';
+import { type TakeBack, makeTakeBack } from './drop-pass.js';
+import { MailFiles, type MailedFile, isMailedFile, isPiece } from './mail-files.js';
+import { type MessageSocket, fromStream } from '../transport.js';
 import { CLOSE, type MeshLink } from './link.js';
 import { type Contacts, DEFAULT_TIMING, type Endpoint, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
 import { AccountSync } from './account-sync.js';
@@ -247,6 +251,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private readonly mailbox: Mailbox;
   private mailRoutes: (() => readonly MailRoute[]) | undefined;
   private relayHosts: () => readonly RelayHost[] = () => [];
+  /** Passes to members' boxes at factories' drops, given and kept (BLG-1565). */
+  private readonly drops: DropClient;
+  /** Files by mail, put together as their pieces come (BLG-1565). */
+  private readonly mailFiles: MailFiles;
+  /** Where a mailed message's files are read from and kept (the chat's file store). */
+  private filesForMail: { read(sha: string): Promise<Buffer | undefined>; keep(from: string, sha: string, bytes: Buffer): void } | undefined;
+  /** Passes you took back: the factory's daemon hands the list to the drop. */
+  onTakeBack: ((list: TakeBack) => void) | undefined;
   /** Your direct messages already left in a friend's mailbox (each is mailed once). */
   private readonly dmsMailed = new Set<string>();
   private mailCheckedAt = 0;
@@ -421,6 +433,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         this.logLink(link, 'opened');
         if (isRelayId(link.peerId)) return this.relayUp(link);
         this.linkUp(link);
+        this.givePasses(link);
       },
       onUnlink: (peerId, link, last) => {
         if (isRelayId(peerId)) return;
@@ -457,6 +470,18 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onChange: () => this.emit('change'),
     });
     this.mailRoutes = opts.mailRoutes;
+    this.drops = new DropClient({
+      identity: keys.identity,
+      deviceAddress: () => this.deviceAddress,
+      file: this.file('drop-passes.json'),
+      dial: (address) => this.dialDrop(address),
+      isFriend: (peerId) => this.friends.has(peerId),
+      note: (line) => blackbox.record('log', line),
+    });
+    this.mailFiles = new MailFiles(
+      (from, sha, bytes) => this.filesForMail?.keep(from, sha, bytes),
+      (line) => blackbox.record('log', `mail: ${line}`),
+    );
     this.mailbox = new Mailbox(keys, opts.mailbox, {
       cardOf: (peerId) => this.friends.get(peerId)?.card,
       deliver: (from, t, p) => {
@@ -465,7 +490,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         else if (t === 'gw') this.emit('gateway', from, p);
         else this.emit(t, from, p);
       },
-      routes: () => this.mailRoutes?.() ?? [],
+      routes: () => [...(this.mailRoutes?.() ?? []), ...this.drops.routes()],
+      note: (line) => blackbox.record('log', line),
     });
     // Leaving: your messages nobody took yet go to friends' mailboxes too.
     this.leavingHooks.add(() => this.mailDms(true));
@@ -645,6 +671,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   removeFriend(peerId: string): void {
     if (!this.friends.remove(peerId)) throw new Error('Not a friend');
+    // Passes you gave them are taken back (BLG-1565).
+    const had = this.drops.takenBack.size;
+    this.drops.forget(peerId);
+    if (this.drops.takenBack.size > had) this.onTakeBack?.(makeTakeBack(this.keys.identity, [...this.drops.takenBack]));
     this.dms.forget(peerId);
     this.dmReacts.forget(peerId);
     this.account.changed('friends', [peerId]);
@@ -991,15 +1021,74 @@ export class Mesh extends EventEmitter<MeshEvents> {
       for (const dm of this.dms.waiting(f.peerId)) {
         if (this.dmsMailed.has(dm.id) || (!all && now - dm.ts < this.mailbox.afterMs)) continue;
         this.dmsMailed.add(dm.id);
-        if (await this.mailbox.post(f.peerId, 'dm', this.dmFrame(dm))) mailed++;
+        const files = await this.mailFilesOf(f.peerId, dm.x?.files ?? []);
+        const frame = this.dmFrame(dm);
+        if (await this.mailbox.post(f.peerId, 'dm', files.length ? { m: frame, files } : frame)) mailed++;
         else this.dmsMailed.delete(dm.id);
       }
     }
     return mailed;
   }
 
+  /**
+   * The files a message carries, put in their mailbox piece by piece first (BLG-1565). One that's too
+   * big, or that their full box refused, isn't named: it comes over the link once you're both online.
+   */
+  private async mailFilesOf(to: string, files: readonly { readonly sha: string }[]): Promise<MailedFile[]> {
+    if (!this.filesForMail || !files.length) return [];
+    const out: MailedFile[] = [];
+    for (const f of files.slice(0, 10)) {
+      const bytes = await this.filesForMail.read(f.sha).catch(() => undefined);
+      if (!bytes) continue;
+      const put = await this.mailbox.postFile(to, bytes);
+      if (put.ok) out.push(put.file);
+      else blackbox.record('log', `mail: a file stays for the link (${put.why})`);
+    }
+    return out;
+  }
+
+  /** Where mailed messages' files are read from and kept (the chat's file store). */
+  setMailFiles(files: { read(sha: string): Promise<Buffer | undefined>; keep(from: string, sha: string, bytes: Buffer): void } | undefined): void {
+    this.filesForMail = files;
+  }
+
+  /** Factories whose drop keeps your mail for outside friends (BLG-1565): friends get passes on their links. */
+  setDropHosts(hosts: () => readonly DropHost[]): void {
+    this.drops.setHosts(hosts);
+    if (!this.closed) for (const link of this.links.linked()) this.givePasses(link);
+  }
+
+  /** The passes given to you now (tests). */
+  dropPasses(): ReturnType<DropClient['passes']> {
+    return this.drops.passes();
+  }
+
+  /** A friend's computer is linked: passes to your boxes they don't have yet (or that end soon), and boxes turned off. */
+  private givePasses(link: MeshLink): void {
+    if (link.peerId === this.peerId || isRelayId(link.peerId) || !this.friends.has(link.peerId)) return;
+    const before = this.drops.takenBack.size;
+    for (const frame of this.drops.passesFor(link.peerId, link.address)) link.send(frame as LinkMessage);
+    if (this.drops.takenBack.size > before) this.onTakeBack?.(makeTakeBack(this.keys.identity, [...this.drops.takenBack]));
+  }
+
+  /** A link of your own to a factory's drop, with this computer's own key. */
+  private dialDrop(address: string): Promise<MessageSocket> {
+    if (this.closed) return Promise.reject(new Error('Off the network'));
+    const stream = this.node.connect(Buffer.from(address, 'hex'), { keyPair: this.deviceKeys as never });
+    const socket = fromStream(stream, { maxBytes: MAX_FRAME });
+    socket.on('error', () => undefined);
+    return new Promise((resolve, reject) => {
+      socket.once('open', () => resolve(socket));
+      socket.once('close', () => reject(new Error('The drop couldn’t be reached')));
+    });
+  }
+
   /** A direct message, or its receipt, that came by mail: taken as if over the link (one copy of each, BLG-1561). */
-  private mailedDm(from: string, p: unknown): void {
+  private mailedDm(from: string, raw: unknown): void {
+    if (isPiece(raw)) return this.mailFiles.piece(from, raw);
+    const wrapped = raw as { m?: unknown; files?: unknown } | undefined;
+    const p = wrapped && typeof wrapped === 'object' && 'm' in wrapped ? wrapped.m : raw;
+    if (p !== raw && Array.isArray(wrapped?.files)) for (const f of wrapped.files.slice(0, 10)) if (isMailedFile(f)) this.mailFiles.file(from, f);
     const msg = LinkMessage.safeParse(p);
     if (!msg.success) return;
     if (msg.data.t === 'dm_ack') return void this.dmDelivered(from, msg.data.id);
@@ -1872,6 +1961,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         return;
       case 'acct':
         return;
+      case 'drop_pass':
+        return this.drops.take(from, msg.p);
       case 'hello':
         if (Math.floor(msg.proto) !== PROTO) {
           // Said on their card rather than looking offline (they redial, and are told the same).
@@ -2088,6 +2179,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
       this.emit('message', this.dmViewOf(dm.to, dm));
     }
     this.noteSlowLinks(now);
+    this.mailFiles.sweep(now);
+    for (const link of this.links.linked()) this.givePasses(link);
     this.resendWaiting(now);
     this.links.refresh();
   }
