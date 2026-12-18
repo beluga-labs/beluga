@@ -19,6 +19,10 @@ import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 import { FactoryTaskLinks } from './task-link.js';
 import type { TaskHere } from './task-here.js';
+import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
+
+/** factory.runThere's last argument, as it reaches the factory. */
+type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number };
 import type { TaskReport } from '../shared/factory.js';
 
 /**
@@ -51,6 +55,8 @@ function askerPeer(): string | undefined {
 
 export interface FactoryHereOptions {
   readonly home: string;
+  /** What run_there needs here (BLG-1538): getting the project ready, landing, running, removing. */
+  readonly runThere?: RunThereDeps;
   readonly about: () => FactoryAbout;
   readonly node: () => Promise<DHT>;
   readonly version: string;
@@ -133,6 +139,22 @@ export class FactoryHere {
     if (w.peer === FACTORY_OWNER) throw new FactoryError('Claim from your app: a claim is a member’s.');
     if (item.kind === 'task') return this.access.claimTask(this.needBoard(), { peer: w.peer, name: w.name }, w.admin, item.id);
     this.access.claim(this.opts.state(), w.peer, w.admin, item);
+  }
+
+  /**
+   * run_there (BLG-1538): a member's worktree, sent by their Mac, run in a short-lived worktree of
+   * theirs here; its output back, the worktree removed unless kept.
+   */
+  /** At start: short-lived run_there worktrees a crash left behind are removed. */
+  sweepRunThere(): Promise<number> {
+    return this.opts.runThere ? sweepShortLived(this.opts.runThere) : Promise.resolve(0);
+  }
+
+  async runThere(opts: RunThereOpts | undefined, command: string): Promise<RunThereResult> {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('run_there comes from a member’s chat.');
+    if (!opts?.sent || !this.opts.runThere) throw new FactoryError('Send the worktree from your app or chat first (run_there does it).');
+    return runThere(this.opts.runThere, { token: opts.sent.token, project: opts.sent.project, from: opts.sent.from, command, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) });
   }
 
   /**
@@ -345,7 +367,15 @@ function membershipView(r: MachineRecord): FactoryView {
 }
 
 /** The `factory.*` methods on this daemon: the factory here (when it is one), and the factories this app joined. */
-export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined, taskHere?: TaskHere): FactoryHost {
+/** What this Mac does itself for factories it's in (BLG-1537, BLG-1538). */
+export interface FactoryHostExtras {
+  readonly taskHere?: TaskHere;
+  /** run_there: send this worktree, then the factory runs the command. */
+  readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }) => Promise<unknown>;
+}
+
+export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined, extras: FactoryHostExtras = {}): FactoryHost {
+  const { taskHere } = extras;
   const own = (fid: unknown): FactoryHere => {
     if (here && fid === here.id) return here;
     throw new Error(here ? 'That factory isn’t this computer: open it from your app.' : FACTORY_NOT_READY);
@@ -363,6 +393,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
       if (membership && mine) {
         // Do It on My Mac (BLG-1537): claimed there, then its worktree here, linked.
         if (method === 'factory.task.doHere' && args[2] === undefined && taskHere) return taskHere.doHere(String(fid), membership.name ?? 'the factory', String(a));
+        const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number } | undefined;
+        if (method === 'factory.runThere' && !runOpts?.sent && extras.runThere) return extras.runThere(String(fid), membership.name ?? 'the factory', String(a), String(b), { ...(runOpts?.keep ? { keep: true } : {}), ...(runOpts?.timeoutSec ? { timeoutSec: runOpts.timeoutSec } : {}) });
         const value = await mine.callFactory(deviceId(membership.cert), method, args);
         void mine.refreshFactories().catch(() => undefined);
         return value;
@@ -411,6 +443,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
           return own(fid).claim(a as ItemRef);
         case 'factory.release':
           return own(fid).release(a as ItemRef);
+        case 'factory.runThere':
+          return own(fid).runThere(args[3] as RunThereOpts | undefined, String(b));
         case 'factory.task.doHere':
           return own(fid).doTaskHere(String(a), b as TaskReport | undefined);
         default:

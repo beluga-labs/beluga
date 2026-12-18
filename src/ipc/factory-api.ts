@@ -74,7 +74,22 @@ export const FACTORY_API = {
 
   // ---- work there
   // Run my worktree's command on the factory (its tests, its build): → the queue item.
-  'factory.runThere': { args: z.tuple([fid, wsId, z.string().trim().min(1).max(4000)]) },
+  // BLG-1538: from your app or agent, your daemon sends the worktree first and adds `sent` (the package's token, its project, where from).
+  'factory.runThere': {
+    args: z.tuple([
+      fid,
+      wsId,
+      z.string().trim().min(1).max(4000),
+      z
+        .object({
+          sent: z.object({ token: z.string().uuid(), project: z.object({ name: z.string().min(1).max(200), origin: z.string().max(400).optional() }).strict(), from: z.string().min(1).max(80) }).strict().optional(),
+          keep: z.boolean().optional(),
+          timeoutSec: z.number().int().min(1).max(3600).optional(),
+        })
+        .strict()
+        .optional(),
+    ]),
+  },
   // Do a board task on the factory, not here.
   // BLG-1537: claims it for you and notes where you do it (→ { key, title }); with a report, how it stands there (only whoever has it).
   'factory.task.doHere': { args: z.tuple([fid, taskKey, TaskReport.optional()]) },

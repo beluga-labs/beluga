@@ -116,9 +116,11 @@ export class WorktreeMover {
    * Packed to go: its branch sent where the other side can fetch it, its conversation, its scratch
    * folder. Changes not committed go along as they are (BLG-1413), or are committed first with `commit`.
    */
-  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string }): Promise<{ readonly token: string; readonly chunks: number }> {
+  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string; readonly snapshot?: boolean }): Promise<{ readonly token: string; readonly chunks: number }> {
     const ws = this.need(id);
-    if (this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
+    // A snapshot (run_there) copies it as it is now, its agent still at work; nothing is committed for it.
+    if (opts.snapshot && opts.commit) throw new Error('A copy to run a command on is never committed first');
+    if (!opts.snapshot && this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
     if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
     const c = await this.check(id);

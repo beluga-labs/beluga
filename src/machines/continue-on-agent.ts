@@ -6,6 +6,8 @@ import { continueThere } from './continue-there.js';
 import type { MoveCaller } from './move-plan.js';
 import { ownDevicesPort } from './own-devices.js';
 import { machinesOf } from './registry.js';
+import type { RunThereResult } from '../factory/run-there.js';
+import { runThereWords } from '../factory/run-there-here.js';
 
 /**
  * continue_on for a chat's own agent (BLG-1536): "move this to build-box and keep working there".
@@ -26,7 +28,7 @@ export function defaultRunsWithOn(factory: Pick<FactoryView, 'you' | 'runners'> 
 }
 
 /** This daemon, called the way a screen calls it (its own checks and handlers). */
-function localCaller(session: Session): MoveCaller {
+export function localCaller(session: Session): MoveCaller {
   return {
     call: async (method, ...args) => {
       const { dispatchCall } = await import('../daemon/dispatch.js');
@@ -39,6 +41,16 @@ function localCaller(session: Session): MoveCaller {
 
 export function placesBridge(session: Session, channel?: string): PlacesBridge {
   return {
+    runThere: async (computer, command, opts) => {
+      const at = channel ?? session.host.currentChannel;
+      if (!at.startsWith(WS)) throw new Error('run_there runs a worktree’s command: this chat has no worktree.');
+      const factories = session.store.getState().factories ?? [];
+      const wanted = computer.trim().toLowerCase();
+      const factory = factories.find((f) => f.name.toLowerCase() === wanted) ?? factories.find((f) => f.name.toLowerCase().startsWith(wanted));
+      if (!factory) throw new Error(`You aren’t in a factory called ${computer}.${factories.length ? ` Yours: ${factories.map((f) => f.name).join(', ')}.` : ''} run_there runs on a factory; run_on runs one command on your own computers.`);
+      const reply = (await localCaller(session).call('factory.runThere', factory.id, at.slice(WS.length), command, { ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) })) as RunThereResult;
+      return runThereWords(factory.name, command, reply);
+    },
     continueOn: (computer, opts) => {
       const at = channel ?? session.host.currentChannel;
       if (!at.startsWith(WS)) throw new Error('Only a worktree’s chat continues on another computer. Start a worktree for this work first.');

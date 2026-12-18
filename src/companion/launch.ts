@@ -36,6 +36,12 @@ import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { TaskHere } from '../factory/task-here.js';
+import { ShortLived } from '../factory/run-there.js';
+import { sendAndRunThere } from '../factory/run-there-here.js';
+import { localCaller } from '../machines/continue-on-agent.js';
+import { readyThere } from '../machines/continue-there.js';
+import { execHere } from '../machines/exec.js';
+import { worktreeMover } from '../core/worktree-move.js';
 import { LocalTaskLinks } from '../factory/task-link.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
@@ -457,8 +463,20 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   attachCompanion(opts.session, host);
   attachMachines(opts.session, machines);
   if (!opts.demo && isFactory(dir)) {
+    const session = opts.session;
     factory = new FactoryHere({
       home: dir,
+      // run_there (BLG-1538): a member's worktree landed as a short-lived one of theirs, run, removed.
+      runThere: {
+        ready: (project) => readyThere(localCaller(session), 'this factory', project, (ms) => new Promise((r) => setTimeout(r, ms))),
+        land: (token, projectId, from) => (session.workspaces ? worktreeMover(opts.store, session.workspaces).landIn(token, projectId, from) : Promise.reject(new Error('This factory has no worktrees'))),
+        pathOf: (id) => opts.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.path,
+        exec: (cwd, command, timeoutSec) => execHere({ command, cwd, ...(timeoutSec ? { timeoutSec } : {}) }, { store: opts.store }),
+        remove: async (id) => {
+          if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
+        },
+        shortLived: new ShortLived(path.join(dir, 'factory', 'run-there.json')),
+      },
       about: () => machines.factoryAbout(),
       node: () => host!.dhtNode(),
       version: installedVersion(),
@@ -483,6 +501,13 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       ...(opts.log ? { log: opts.log } : {}),
     });
   }
+  // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
+  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number }): Promise<unknown> => {
+    const record = machines.factories().find((r) => r.cert.device === fid);
+    if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
+    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args) };
+    return sendAndRunThere({ local: localCaller(opts.session), remote, place: `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`, factoryName }, fid, wsId, command, o);
+  };
   // Do It on My Mac (BLG-1537): a factory's task done here, its state reported back as it moves.
   const taskHere = opts.demo
     ? undefined
@@ -497,13 +522,14 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         place: () => `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`,
       });
   const offTaskHere = taskHere?.watch();
-  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, taskHere));
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), runThere: runThereFromHere }));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()
     .then(() => {
       machines.start();
       void factory?.start().catch((err: unknown) => opts.log?.(`factory: its invites couldn't listen: ${String(err)}`));
+      void factory?.sweepRunThere().catch((err: unknown) => opts.log?.(`factory: couldn't sweep run_there worktrees: ${String(err)}`));
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
