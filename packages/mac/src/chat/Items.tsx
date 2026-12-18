@@ -45,6 +45,8 @@ import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { continuedWords, stalledChats } from './stalled-chats.js';
 import { EditPrompt } from './EditPrompt.js';
+import { SlackBriefCard } from './SlackBriefCard.js';
+import { parseSlackBrief } from '@beluga/shared/slack-brief.js';
 import { statusOf } from './item-status.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { PersonButton } from '../network/PersonProfile.js';
@@ -194,6 +196,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   const prefs = usePrefs();
   // Screenshots and other images sent with the message show as pictures, under its words.
   const { text, images } = useMemo(() => splitImages(item.text), [item.text]);
+  // A Slack mention's brief: a card, not the agent's tags and note.
+  const slack = useMemo(() => (mine && !item.byAgent ? parseSlackBrief(text) : undefined), [mine, item.byAgent, text]);
   const menu = useMenuContext();
   // The lightbox reads the pictures from the computer this chat is on (a remote computer's page, BLG-784).
   const { client: from } = useBeluga();
@@ -238,9 +242,13 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                   </span>
                 ) : null}
                 <div className={s.bubble} title={time(item.ts)} data-bubble="">
-                  <Folding>
-                    <Markdown text={text} paths localImages mentions={mentions} tasks typed />
-                  </Folding>
+                  {slack ? (
+                    <SlackBriefCard brief={slack} />
+                  ) : (
+                    <Folding>
+                      <Markdown text={text} paths localImages mentions={mentions} tasks typed />
+                    </Folding>
+                  )}
                 </div>
               </div>
             ) : null}

@@ -1,0 +1,98 @@
+/* A Slack mention's brief as a card inside your bubble (SlackBriefCard.tsx). */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.where {
+  color: var(--text-3);
+}
+.ask {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.noWords {
+  color: var(--text-2);
+  font-style: italic;
+}
+/* The thread: a quiet inset panel, one message per row. */
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-raised) 70%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.line {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+}
+.who {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+.text {
+  min-width: 0;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gap,
+.more {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.more:hover {
+  color: var(--text-2);
+}
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.link {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.link:hover {
+  color: var(--text);
+}
