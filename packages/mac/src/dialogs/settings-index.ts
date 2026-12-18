@@ -93,6 +93,11 @@ export const SETTINGS: readonly Entry[] = [
     ['Low Power mode', 'Beluga does less and shows less to save the battery.', 'battery energy save power performance slow'],
     ['Stay awake while agents work', 'The display still turns off.', 'sleep awake caffeinate lid power idle'],
   ]),
+  ...rows('appearance', 'Chats side by side', [
+    ['Project colour on headers', 'Each chat’s header takes a faint tint of its project’s colour.', 'split side by side panes header tint color colour project'],
+    ['Chats without the focus', 'As they are, a little greyed, or greyed.', 'split side by side panes dim grey gray greyed focus'],
+    ['Headers', 'Compact or roomy.', 'split side by side panes header compact roomy height'],
+  ]),
   ...rows('appearance', 'Layout', [
     ['Text size', 'Bigger and smaller text, everywhere.', 'font size zoom bigger smaller scale'],
     ['Density', 'Comfortable or compact.', 'compact comfortable spacing'],

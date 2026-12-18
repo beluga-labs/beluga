@@ -26,13 +26,17 @@ import { SHOW_WELCOME } from '../onboarding/onboarding-model.js';
 import { pastePlain } from '../chat/paste-paths.js';
 import type { PlaceKind } from './go.js';
 import { throttle } from './throttle.js';
-import { fromMenu } from './shortcuts.js';
+import { fromMenu, shortcutKeys } from './shortcuts.js';
 import { windowActive } from './window-active.js';
 import { newChatProject } from './project-home.js';
 import { type MenuBarCounts, SPOUT_EVERY_MS, spoutStep, trayTitle } from '../menubar/menubar-look.js';
 import { shownState } from '../network/net-model.js';
 import { SHOW_TILE, boardLinkOf } from './widget-links.js';
 import { t } from '../i18n/index.js';
+import { closeFocused, pickBeside, stepFocus, toggleFull } from '../layout/split/split-actions.js';
+
+/** A pane's key or menu item with no chats side by side. */
+const noSplitWords = (): string => `No chats side by side here. Open one beside this chat first${shortcutKeys('split-open') ? ` (${shortcutKeys('split-open')})` : ''}.`;
 
 const isCommand = (id: string): id is CommandId => (COMMAND_IDS as readonly string[]).includes(id);
 
@@ -95,6 +99,19 @@ export function runMenuItem(id: string, client: SocketClient, ui: UiStore, actio
       return ui.patch({ notices: true });
     case 'toggle-sidebar':
       return setPrefs({ sidebar: !getPrefs().sidebar });
+    // Chats side by side (BLG-1498).
+    case 'split-open':
+      return pickBeside(ui);
+    case 'split-next':
+    case 'split-prev':
+      if (!stepFocus(client, id === 'split-next' ? 1 : -1)) client.store.dispatch({ type: 'toast', text: noSplitWords(), level: 'info' });
+      return;
+    case 'split-close':
+      if (!closeFocused(client)) client.store.dispatch({ type: 'toast', text: noSplitWords(), level: 'info' });
+      return;
+    case 'split-full':
+      if (!toggleFull(client)) client.store.dispatch({ type: 'toast', text: noSplitWords(), level: 'info' });
+      return;
     case 'nav-back':
       return void navBack();
     case 'nav-forward':
