@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { MethodRow, Scope } from './method-tool.js';
 import { ofPlan, ofRun } from './method-tool.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../../shared/assistant.js';
@@ -9,6 +10,15 @@ import { THE_COMPUTER, THIS_COMPUTER } from '../../../shared/assistant.js';
  */
 
 const none: Scope = { on: 'none' };
+
+/** run_there's options as an agent says them (BLG-1578): keep its worktree, a time limit. Never `sent`: only the member's own daemon sets that, after it sent the worktree. */
+const RUN_THERE_OPTIONS = z
+  .object({
+    keep: z.boolean().optional().describe('Keep its worktree on the factory afterwards'),
+    timeoutSec: z.number().int().min(1).max(3600).optional().describe('Stop the command after this many seconds'),
+  })
+  .strict()
+  .optional();
 
 export const GATED_ROWS: readonly MethodRow[] = [
   { name: 'session_set_prefs', method: 'session.setPrefs', params: ['patch'], scope: none, wants: 'change your Beluga settings: {patch}', description: 'Change your Beluga settings: patch. A person is asked each time.' },
@@ -111,8 +121,8 @@ export const GATED_ROWS: readonly MethodRow[] = [
   { name: 'factory_unfollow', method: 'factory.unfollow', params: ['factory', 'sentinel'], scope: none, writes: true, wants: 'stop following sentinel {sentinel} on factory {factory}', description: 'Stop following a factory’s sentinel. A person is asked each time.' },
   { name: 'factory_queue_move', method: 'factory.queue.move', params: ['factory', 'item', 'position'], scope: none, writes: true, wants: 'move {item} to place {position} in the queue on factory {factory}', description: 'Move a waiting item in a factory’s queue to a place (from 1). Admins move any, a member their own. A person is asked each time.' },
   { name: 'factory_queue_cancel', method: 'factory.queue.cancel', params: ['factory', 'item'], scope: none, writes: true, wants: 'take your {item} out of the queue on factory {factory}', description: 'Take a waiting item of yours out of a factory’s queue: it does not run. A person is asked each time.' },
-  { name: 'factory_run_there', method: 'factory.runThere', params: ['factory', 'worktree', 'command'], scope: none, writes: true, wants: 'run {command} for your worktree {worktree} on factory {factory}', description: 'Run a command of your worktree (its tests, its build) on a factory, in its queue, as your work. A person is asked each time.' },
-  { name: 'factory_do_task_here', method: 'factory.task.doHere', params: ['factory', 'task'], scope: none, writes: true, wants: 'do board task {task} on factory {factory} as your work', description: 'Do a board task on a factory instead of here, as your work there. A person is asked each time.' },
+  { name: 'factory_run_there', method: 'factory.runThere', params: ['factory', 'worktree', 'command', 'options'], shapes: { options: RUN_THERE_OPTIONS }, scope: none, writes: true, wants: 'run {command} for your worktree {worktree} on factory {factory}', description: 'Run a command of your worktree (its tests, its build) on a factory, in its queue, as your work. A person is asked each time.' },
+  { name: 'factory_do_task_here', method: 'factory.task.doHere', params: ['factory', 'task'], internal: 1, scope: none, writes: true, wants: 'do board task {task} on factory {factory} as your work', description: 'Do a board task on a factory instead of here, as your work there. A person is asked each time.' },
   { name: 'slack_pause', method: 'slack.pause', params: ['until'], scope: none, writes: true, wants: 'pause Slack mentions until {until} (null: until you turn them on again)', description: 'Pause Slack mentions until a time (ms), or until turned on again (null). A person is asked each time.' },
   { name: 'slack_set_run_mentions_on', method: 'slack.setRunMentionsOn', params: ['where'], scope: none, writes: true, wants: 'run your Slack mentions on {where}', description: 'Choose where your Slack mentions run: your own computers (mine), ask each time (ask), or a factory ({ factory: id }). A person is asked each time.' },
   { name: 'machines_models_use_here', method: 'machines.models.useHere', params: ['computer', 'model'], scope: none, writes: true, wants: 'use model {model} of computer {computer} here', description: 'Use a local model of another computer of yours here, through Beluga’s link. A person is asked each time.' },
