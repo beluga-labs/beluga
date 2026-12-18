@@ -297,6 +297,13 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh`; on the phone, its Needs You item (1.69) |
 | `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
+| `machines.desktop.start` | A factory computer's desktop on this screen: start. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.desktop.stop` | A computer's desktop: stop. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.desktop.status` | A computer's desktop: how it is. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.desktop.control` | A computer's desktop: take or give back control. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.ssh.authorize` | Let an SSH public key into a computer. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.models.useHere` | Use a computer's local model from here, through a one-port tunnel. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.models.stop` | Stop using a computer's local model from here. Not built yet: answers that it isn't ready (BLG-1521) |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
@@ -642,6 +649,39 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.pause` | Mac only: Settings › Slack › Connected › Mentions (on, paused for an hour, until tomorrow, or until you turn it back on) |
 | `slack.channels` | Mac only: Settings › Slack › Where mentions go lists the channels Beluga is in |
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
+| `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
+| `factory.list` | The factories you are in (none: the app shows nothing new). The demo answers after `factory.join` with its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.join` | Join a factory with its link (`beluga://factory#…`) or 12-character code. The demo joins build-box. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.leave` | Leave a factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.invite` | A new invite (admins): link, code, expiry. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.requests.approve` | Let someone in who asked to join (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.requests.decline` | Turn down someone who asked to join (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.members.setRole` | Make a member an admin or a member (admins; one admin stays). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.members.remove` | Remove a member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.rename` | Rename a factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.setIcon` | A factory's icon (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.update` | Update Beluga on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.access.set` | An item's access: Open, Claimed or Private, and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.knock` | Knock on a claimed or private item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.knock.answer` | The owner lets a knock in, or not. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.claim` | Claim an item: others watch and Knock. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.release` | Release a claimed item: open again. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.signIn.paste` | Your own sign-in on the factory: paste its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.signIn.remove` | Your own sign-in on the factory: remove it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.runners.add` | A factory runner (admins): its subscription, a key or a local model. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.runners.remove` | Remove a factory runner (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.list` | The factory's queue. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.move` | Move a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.cancel` | Cancel a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.limits` | How much the factory runs at once, and per member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.slack.take` | A Slack mention handed to the factory (Slack ids only). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `revenuecat.connect` | Mac only (like `stripe.*`; nothing on the phone): the Earnings sheet's RevenueCat section checks the V2 secret key with RevenueCat, asks which project when the key sees several, and shows the apps |
 | `revenuecat.disconnect` | Mac only: the Earnings sheet's RevenueCat section › Disconnect |
 | `revenuecat.refresh` | Mac only: Refresh Now in the Earnings sheet (the daemon also looks again every 10 minutes by itself) |

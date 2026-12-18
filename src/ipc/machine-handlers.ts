@@ -27,6 +27,12 @@ import { DEFAULT_DOWNLOAD_DIR } from '../core/downloads.js';
 import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
+import { FACTORY_NOT_READY } from '../shared/factory.js';
+
+/** What isn't built yet answers in plain words. */
+const notReady = (): never => {
+  throw new Error(FACTORY_NOT_READY);
+};
 
 /** On a computer: each worktree's listening ports, from one look at the OS, and its live previews' server. */
 async function machinePorts(
@@ -177,4 +183,12 @@ export const MACHINE_HANDLERS = {
   'machines.copy.startFresh': (s) => startFresh(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
   'machines.keepRunning': (s) => keepRunningStatus(keepRunningDeps(s, belugaHome(), serviceEnv)),
   'machines.keepRunning.set': (s, choice) => setKeepRunning(keepRunningDeps(s, belugaHome(), serviceEnv), choice),
+  // A factory's computer (BLG-1521): its desktop, SSH keys and local models reach it through one-port tunnels (forward.ts openPort). Not built yet.
+  'machines.desktop.start': notReady,
+  'machines.desktop.stop': notReady,
+  'machines.desktop.status': notReady,
+  'machines.desktop.control': notReady,
+  'machines.ssh.authorize': notReady,
+  'machines.models.useHere': notReady,
+  'machines.models.stop': notReady,
 } satisfies MachineHandlers;

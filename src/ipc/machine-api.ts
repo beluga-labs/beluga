@@ -175,4 +175,15 @@ export const MACHINE_API = {
   // Cancel a waiting message: it won't be sent → whether it was waiting.
   'machines.outbox.cancel': { args: z.tuple([z.string().uuid()]) },
   'machines.keepRunning.set': { args: z.tuple([z.enum(['on', 'off', 'default'])]) },
+  // ---- a factory's computer (BLG-1521): its desktop, SSH, and local models. Not built yet: each answers that it isn't ready.
+  // A computer's desktop on this screen: start, stop, how it is, and take or give back control.
+  'machines.desktop.start': { args: z.tuple([deviceId]) },
+  'machines.desktop.stop': { args: z.tuple([deviceId]) },
+  'machines.desktop.status': { args: z.tuple([deviceId]) },
+  'machines.desktop.control': { args: z.tuple([deviceId, z.boolean()]) },
+  // Let an SSH public key into a computer (its ~/.ssh/authorized_keys).
+  'machines.ssh.authorize': { args: z.tuple([deviceId, z.string().trim().min(16).max(16_000).regex(/^(ssh-|ecdsa-|sk-)\S+ \S+/)]) },
+  // Use a computer's local model from here (a port forwarded to it), or stop.
+  'machines.models.useHere': { args: z.tuple([deviceId, z.string().min(1).max(200)]) },
+  'machines.models.stop': { args: z.tuple([deviceId, z.string().min(1).max(200).optional()]) },
 } as const;

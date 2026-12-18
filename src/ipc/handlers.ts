@@ -36,6 +36,7 @@ import { NETWORK_HANDLERS } from './network-handlers.js';
 import { ACCOUNT_HANDLERS } from './account-handlers.js';
 import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { SLACK_HANDLERS } from './slack-handlers.js';
+import { FACTORY_HANDLERS } from './factory-handlers.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
@@ -691,6 +692,7 @@ export const HANDLERS = {
   ...ACCOUNT_HANDLERS,
   ...STRIPE_HANDLERS,
   ...SLACK_HANDLERS,
+  ...FACTORY_HANDLERS,
   ...REVENUECAT_HANDLERS,
   ...SUPPORT_HANDLERS,
   ...TELEMETRY_HANDLERS,
