@@ -20,6 +20,8 @@ const SlackMention = z
     team: z.string().regex(/^T[A-Z0-9]{2,30}$/),
     channel: z.string().regex(/^[A-Z0-9]{2,30}$/),
     ts: z.string().regex(/^\d{1,12}\.\d{1,8}$/),
+    // The thread's first message (none: the mention starts one).
+    thread: z.string().regex(/^\d{1,12}\.\d{1,8}$/).optional(),
     user: z.string().regex(/^[UW][A-Z0-9]{2,30}$/),
   })
   .strict();
