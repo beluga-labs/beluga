@@ -1,3 +1,4 @@
+import type { AgentRef } from '../../protocol.js';
 import { ESTIMATES, PRIORITIES, type Priority } from '../board/model.js';
 import { AUTONOMIES, type Autonomy, type Decided, type PlanBody, type PlanDecision, type PlanMilestone, type PlanTask, allTasks } from './model.js';
 
@@ -61,6 +62,8 @@ export interface MilestoneInput {
   readonly autonomy?: Autonomy;
   /** Earlier milestones it builds on (ids); left out, inferred from its tasks' blockers. */
   readonly dependsOn?: readonly string[];
+  /** Its own builder (BLG-1558): the agent and model its worktree starts on; left out, the plan's. */
+  readonly agent?: AgentRef;
 }
 
 export interface BodyInput {
@@ -74,7 +77,7 @@ export interface BodyInput {
 export type PlanOp =
   | { readonly op: 'retitle'; readonly title?: string; readonly goal?: string }
   | { readonly op: 'add_milestone'; readonly milestone: MilestoneInput; readonly after?: string }
-  | { readonly op: 'update_milestone'; readonly id: string; readonly title?: string; readonly goal?: string; readonly criteria?: readonly string[] | string; readonly autonomy?: Autonomy | null; readonly dependsOn?: readonly string[] | null }
+  | { readonly op: 'update_milestone'; readonly id: string; readonly title?: string; readonly goal?: string; readonly criteria?: readonly string[] | string; readonly autonomy?: Autonomy | null; readonly dependsOn?: readonly string[] | null; readonly agent?: AgentRef | null }
   | { readonly op: 'remove_milestone'; readonly id: string }
   | { readonly op: 'add_task'; readonly milestone: string; readonly task: TaskInput; readonly after?: string }
   | { readonly op: 'update_task'; readonly id: string; readonly patch: Partial<TaskInput> }
@@ -228,8 +231,12 @@ function milestone(input: MilestoneInput, id: string, tasks: readonly PlanTask[]
     tasks,
     ...(input.autonomy && AUTONOMIES.includes(input.autonomy) ? { autonomy: input.autonomy } : {}),
     ...(input.dependsOn ? { dependsOn: [...new Set(input.dependsOn.map((d) => d.trim()).filter(Boolean))] } : {}),
+    ...(input.agent?.runtime ? { agent: builderOf(input.agent) } : {}),
   };
 }
+
+/** A builder as kept: its runtime, label and model only (effort is left to Settings). */
+export const builderOf = (a: AgentRef): AgentRef => ({ runtime: a.runtime, label: a.label || a.runtime, ...(a.model ? { model: a.model } : {}) });
 
 /**
  * A whole plan from Claude: ids made where missing (from titles), and tasks Claude named before
@@ -254,7 +261,9 @@ export function normalizeBody(input: BodyInput, previous?: readonly (PlanBody | 
       held.set(`t:${tid}`, `“${oneLine(t.title ?? '', 120)}”, in milestone “${oneLine(m.title ?? '', 120)}”`);
       return task(t, tid, known.get(tid), project);
     });
-    return milestone(m, id, tasks);
+    // Its builder, picked before and not named now, stays (BLG-1558).
+    const was = m.agent ? undefined : previous?.flatMap((b) => b?.milestones ?? []).find((x) => x.id === id)?.agent;
+    return milestone(was ? { ...m, agent: was } : m, id, tasks);
   });
   const goal = block(input.goal, MAX_GOAL) ?? '';
   // Decisions are the plan's: a whole new plan that says none keeps the ones it had.
@@ -311,6 +320,7 @@ function applyOp(body: PlanBody, op: PlanOp, project: string | undefined): PlanB
           criteria: op.criteria ?? m.criteria,
           ...(op.autonomy === null ? {} : (op.autonomy ?? m.autonomy) ? { autonomy: (op.autonomy ?? m.autonomy)! } : {}),
           ...(op.dependsOn === null ? {} : (op.dependsOn ?? m.dependsOn) ? { dependsOn: (op.dependsOn ?? m.dependsOn)! } : {}),
+          ...(op.agent === null ? {} : (op.agent ?? m.agent) ? { agent: (op.agent ?? m.agent)! } : {}),
         },
         m.id,
         m.tasks,

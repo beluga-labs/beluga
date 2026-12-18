@@ -15,7 +15,7 @@ import { coherenceWarnings, warningsText } from './coherence.js';
 import { DraftReviewer } from './draft-review.js';
 import { dropEpics, syncEpics } from './epics.js';
 import type { BodyInput, PlanOp, TaskInput } from './edit.js';
-import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, roleAgent } from './model.js';
+import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, milestoneAgent, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
 import { PlanCarry, landCarried } from './carry.js';
 import { answersTo, issueForWorkspace } from '../board/model.js';
@@ -557,11 +557,26 @@ export class PlansWork {
   }
 
   /**
+   * One milestone's own builder (BLG-1558): its worktree starts on `agent`; null: back to the plan's
+   * builder. One already at work keeps the agent it opened with. → in words.
+   */
+  setMilestoneAgent(id: string, milestone: string, agent: AgentRef | null): string {
+    const before = this.plans.open(id);
+    const plan = this.plans.setMilestoneAgent(id, milestone, agent ?? undefined, this.me());
+    const now = milestoneAgent(plan, milestone);
+    const who = now ? agentName(now, { model: true }) : 'your default agent';
+    const name = `“${(plan.body ?? plan.draft)?.milestones.find((m) => m.id === milestone)?.title ?? milestone}”`;
+    const busy = Boolean(before.runs[milestone]?.agent && !before.runs[milestone]?.passedAt);
+    return busy ? `${who} builds ${name} when it starts again; the agent at work on it now keeps going (to switch it now, pick an agent in its conversation)` : `${who} builds ${name}`;
+  }
+
+  /**
    * Who plays a part of the plan (BLG-982): the builder is setWorkAgent; the planner moves the plan's
    * own conversation to its agent (null: back to the builder's); the checker takes the checks and
    * draft reviews that start from now on. → in words.
    */
-  setRoleAgent(id: string, role: PlanRole, agent: AgentRef | null): string {
+  setRoleAgent(id: string, role: PlanRole, agent: AgentRef | null, milestone?: string): string {
+    if (role === 'builder' && milestone) return this.setMilestoneAgent(id, milestone, agent);
     if (role === 'builder') return this.setWorkAgent(id, agent);
     const before = this.plans.open(id);
     const was = roleAgent(before, role);

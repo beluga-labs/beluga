@@ -107,6 +107,11 @@ export interface PlanMilestone {
    * from its tasks' blockers in other milestones; empty, it runs alongside from the start.
    */
   readonly dependsOn?: readonly string[];
+  /**
+   * Its own builder (BLG-1558): the agent and model its one worktree starts on, the same shape as
+   * the plan's builder (`Plan.agent`; effort is left to Settings). None: the plan's builder.
+   */
+  readonly agent?: AgentRef;
 }
 
 /**
@@ -668,6 +673,20 @@ export function roleAgent(plan: Pick<Plan, 'agent' | 'planner' | 'checker'>, rol
   if (role === 'planner') return plan.planner ?? plan.agent;
   if (role === 'checker') return plan.checker ?? plan.agent;
   return plan.agent;
+}
+
+/**
+ * Who builds a milestone (BLG-1558): its own builder, else the plan's (`Plan.agent`); none: your
+ * default. A task's own agent still wins for a task started on its own (see PlanPilot.start).
+ */
+export function milestoneAgent(plan: Pick<Plan, 'agent' | 'body' | 'draft'>, milestone: string | PlanMilestone | undefined): AgentRef | undefined {
+  const m = typeof milestone === 'string' ? (plan.body ?? plan.draft)?.milestones.find((x) => x.id === milestone) : milestone;
+  return m?.agent ?? plan.agent;
+}
+
+/** The milestone a plan task is in (its id); none: it isn't in the plan. */
+export function milestoneOfTask(body: PlanBody | undefined, taskId: string): PlanMilestone | undefined {
+  return body?.milestones.find((m) => m.tasks.some((t) => t.id === taskId));
 }
 
 /**

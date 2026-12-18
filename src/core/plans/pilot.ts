@@ -1,13 +1,14 @@
 import { planInto } from '../../shared/plan-done.js';
 import { outsideActingAgent } from '../acting-agent.js';
 import type { AgentRef } from '../../protocol.js';
+import { agentName } from '../../shared/agent-label.js';
 import type { CombineResult } from '../../workspaces/git.js';
 import { type Actor, type BoardState, type Issue, answersTo } from '../board/model.js';
 import type { BoardWork } from '../board/work.js';
 import type { Action, Store } from '../store.js';
 import { openMilestone } from './apply.js';
 import { openMilestoneEpic } from './epics.js';
-import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, planMainMerge, planProjects, planPrs, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself } from './model.js';
+import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, planMainMerge, planProjects, planPrs, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself, milestoneAgent, milestoneOfTask } from './model.js';
 import type { PlanGit } from './plan-git.js';
 import { CLOSED, type Plans } from './plans.js';
 import { agentMoves } from './agent-sync.js';
@@ -143,7 +144,8 @@ const WAKES = new Set(['board_issue', 'board_remove', 'plan_put', 'agent_event',
 const EVENT_MS = 1000;
 /** A run that's under way (or waiting to be). */
 const RUNNING = new Set(['queued', 'awaiting_approval', 'started', 'answered']);
-const milestoneName = (plan: Plan, id: string): string => plan.body?.milestones.find((m) => m.id === id)?.title ?? id;
+const milestoneOf = (plan: Plan, id: string): PlanMilestone | undefined => plan.body?.milestones.find((m) => m.id === id);
+const milestoneName = (plan: Plan, id: string): string => milestoneOf(plan, id)?.title ?? id;
 const WS_PREFIX = 'ws:';
 
 /**
@@ -977,7 +979,7 @@ export class PlanPilot {
     const elsewhere = tasks.filter((t) => t.issue && home && t.issue.projectId !== home);
     for (const t of tasks) if (t.issue && !elsewhere.includes(t)) this.deps.work.linkShared(t.issue.id, { id: agent.worktree, ...(agent.branch ? { branch: agent.branch } : {}), name: ws?.name ?? agent.worktree });
     if (elsewhere.length) {
-      void this.alongFor(plan, elsewhere, ws?.name ?? agent.worktree, plan.agent, agent.along ?? [])
+      void this.alongFor(plan, elsewhere, ws?.name ?? agent.worktree, milestoneAgent(plan, m.milestone), agent.along ?? [])
         .then((made) => {
           const now = this.deps.plans.need(plan.id).runs[m.milestone.id]?.agent;
           if (made.length && now) this.deps.plans.setAgent(plan.id, m.milestone.id, { ...now, along: [...(now.along ?? []), ...made] });
@@ -1064,6 +1066,7 @@ export class PlanPilot {
     if (this.launching.has(key)) return 'Its agent is starting';
     this.launching.add(key);
     let ids: string[] = [];
+    let agent: AgentRef | undefined;
     try {
       const view = this.view(this.deps.plans.need(plan.id));
       const m = view.milestones.find((x) => x.milestone.id === milestoneId);
@@ -1084,8 +1087,8 @@ export class PlanPilot {
       const from = first.bases?.length ? plan.branch : first.base;
       // From the plan's branch: made there first, in a repo the plan came to since it was approved.
       const base = resume ?? (from === plan.branch ? await this.branchIn(plan, home) : from);
-      // The agent you started it with (BLG-506), else the plan's (BLG-497); none: your default.
-      const agent = pick ?? plan.agent;
+      // The agent you started it with (BLG-506), else the milestone's own (BLG-1558), else the plan's (BLG-497); none: your default.
+      agent = pick ?? milestoneAgent(plan, m.milestone);
       const name = `${first.issue.key} ${m.milestone.title}`;
       const ws = await this.deps.work.startShared(homeIds, name, { quiet: true, ...(base ? { base } : {}), ...(agent ? { agent } : {}) });
       if (left[home]) await this.bringCarried(plan.id, milestoneId, home, ws.path);
@@ -1108,7 +1111,10 @@ export class PlanPilot {
       for (const id of ids) this.failed.add(id);
       const why = err instanceof Error ? err.message : String(err);
       for (const id of ids) this.startFailure.set(id, why.split('\n')[0]!.slice(0, 200));
-      this.deps.plans.note(plan.id, 'problem', `couldn’t start the agent for “${milestoneName(plan, milestoneId)}”: ${why}`, { kind: 'beluga' });
+      // A builder that can't run (BLG-1558) stays picked: the note names it, so it can be fixed or another picked.
+      const on = agent ? ` on ${agentName(agent, { model: true })}` : '';
+      const keep = agent && !pick && milestoneOf(plan, milestoneId)?.agent ? ` (it stays on ${agentName(agent, { model: true })}: make it able to run, or pick another builder for it)` : '';
+      this.deps.plans.note(plan.id, 'problem', `couldn’t start the agent for “${milestoneName(plan, milestoneId)}”${on}: ${why}${keep}`, { kind: 'beluga' });
       throw err;
     } finally {
       this.launching.delete(key);
@@ -1394,8 +1400,8 @@ export class PlanPilot {
     try {
       const base = t.bases?.length ? await this.combinedBase(plan, t, issue) : t.base === plan.branch ? await this.branchIn(plan, issue.projectId) : t.base;
       if (t.bases?.length && !base) return `${issue.key} builds on several tasks: combining their branches hit a conflict, and the agent is fixing it`;
-      // The agent you started it with (BLG-506), else the task's own, else the plan's (BLG-497), else your default.
-      const agent = pick ?? issue.agent ?? plan.agent;
+      // The agent you started it with (BLG-506), else the task's own, else its milestone's (BLG-1558), else the plan's (BLG-497), else your default.
+      const agent = pick ?? issue.agent ?? milestoneAgent(plan, milestoneOfTask(plan.body, t.task.id));
       await this.deps.work.start(issue.id, { claude: true, quiet: true, ...(base ? { base } : {}), ...(agent ? { agent } : {}) });
       if (t.bases?.length) this.deps.plans.setCombining(plan.id, t.task.id, undefined);
       this.deps.plans.note(plan.id, 'started', `started ${issue.key} “${t.task.title}”${base ? ` from ${base}` : ''}`, by);
