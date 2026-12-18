@@ -151,6 +151,9 @@ export const PhoneCalls = {
   'factory.knock.answer': entry('factory.knock.answer', done),
   'factory.requests.approve': entry('factory.requests.approve', done),
   'factory.requests.decline': entry('factory.requests.decline', done),
+  // 1.74 (BLG-1543): Unattended on your own item there, and Take Over › Continue Here With… (moving it to a computer stays on the computer).
+  'factory.unattended.set': entry('factory.unattended.set', done),
+  'factory.takeOver': entry('factory.takeOver', done),
   'gateway.answer': entry('gateway.answer', done),
   'gateway.image': entry('gateway.image', z.string()),
   'board.comment': entry('board.comment', done),
