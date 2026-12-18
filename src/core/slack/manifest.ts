@@ -14,6 +14,8 @@ export const BOT_SCOPES = [
   'im:history',
   'im:write',
   'mpim:history',
+  // The bot's progress on a mention: 👀, ⏳, 🙋, then ✅ or ❌ (reactions.ts).
+  'reactions:write',
   'users:read',
 ] as const;
 

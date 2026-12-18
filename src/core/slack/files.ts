@@ -17,7 +17,8 @@ const Saved = z.object({
   defaultProject: z.string().nullable().default(null),
   prefsAt: z.number().int().nonnegative().default(0),
   /** Thread → the chat a mention there started (`<channel>:<thread ts>` → `ws:<id>`), for follow-ups and replies. */
-  threads: z.record(z.string(), z.object({ chat: z.string(), at: z.number() })).default({}),
+  /** `quiet`: its chat's replies to Slack were turned off (the reactions go on). */
+  threads: z.record(z.string(), z.object({ chat: z.string(), at: z.number(), quiet: z.boolean().optional() })).default({}),
 });
 export type SlackSaved = z.infer<typeof Saved>;
 
@@ -50,4 +51,15 @@ export function saveSlack(file: string | null, saved: SlackSaved): void {
 export function withThread(threads: SlackSaved['threads'], key: string, chat: string, at: number): SlackSaved['threads'] {
   const entries = Object.entries({ ...threads, [key]: { chat, at } }).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_THREADS);
   return Object.fromEntries(entries);
+}
+
+/** The thread map with `chat`'s replies to Slack on or off. */
+export function withReplies(threads: SlackSaved['threads'], chat: string, on: boolean): SlackSaved['threads'] {
+  return Object.fromEntries(
+    Object.entries(threads).map(([key, t]) => {
+      if (t.chat !== chat) return [key, t];
+      const { quiet: _was, ...rest } = t;
+      return [key, on ? rest : { ...rest, quiet: true }];
+    }),
+  );
 }

@@ -392,6 +392,7 @@ export const PHONE: Record<Method, Side> = {
   'slack.disconnect': 'mac',
   'slack.setProjects': 'mac',
   'slack.channels': 'mac',
+  'slack.setReplies': 'mac',
   'revenuecat.connect': 'mac',
   'revenuecat.disconnect': 'mac',
   'revenuecat.refresh': 'mac',

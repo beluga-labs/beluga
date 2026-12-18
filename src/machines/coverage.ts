@@ -406,6 +406,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'slack.disconnect': 'drive',
   'slack.setProjects': 'drive',
   'slack.channels': 'drive',
+  'slack.setReplies': 'drive',
   // ---- revenuecat
   'revenuecat.connect': 'drive',
   'revenuecat.disconnect': 'drive',

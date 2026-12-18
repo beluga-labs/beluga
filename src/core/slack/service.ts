@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { type SlackSaved, loadSlack, saveSlack, withThread } from './files.js';
+import { type SlackSaved, loadSlack, saveSlack, withReplies, withThread } from './files.js';
+import { type Progress, Reactions, type SlackMsg, missingScopes } from './reactions.js';
 import type { ComputerKind } from './listen-policy.js';
 import { DEFAULT_LISTENERS } from './listen-policy.js';
 import { SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
@@ -50,8 +51,10 @@ export interface SlackDeps {
   readonly file: string | null;
   readonly net: () => SlackNet | undefined;
   readonly projects: () => readonly string[];
-  readonly start: (project: string, brief: string, ask: string) => Promise<string | undefined>;
-  readonly follow: (chat: string, text: string) => boolean;
+  /** Start a worktree for the mention `msg`. → its chat. */
+  readonly start: (project: string, brief: string, ask: string, msg: SlackMsg) => Promise<string | undefined>;
+  /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
+  readonly follow: (chat: string, text: string, msg: SlackMsg) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
   readonly computer: () => string;
   readonly kind: () => ComputerKind;
@@ -83,6 +86,9 @@ const Event = z
       .passthrough(),
   })
   .passthrough();
+
+/** The reaction a mention shows once it was handled. */
+const PROGRESS: Readonly<Record<SlackMention['state'], Progress>> = { started: 'working', followed: 'working', waiting: 'needsYou', refused: 'failed' };
 
 /** A Connect link works this long. */
 const CODE_TTL_MS = 60 * 60_000;
@@ -127,6 +133,17 @@ export class SlackService {
   private offer?: { readonly app: TeamApp; readonly me: Me; readonly from: string; readonly fromName: string; readonly unfriend: boolean; readonly mentions: readonly MentionRef[]; readonly expires: number };
   /** Mention frames per friend in the last minute (a friend can't flood this Beluga with work). */
   private readonly frameTimes = new Map<string, number[]>();
+  /** The bot's progress as one reaction on each mention (reactions.ts). */
+  readonly reactions = new Reactions(
+    () => this.web,
+    (line) => this.log(line),
+  );
+  /** The team's Slack app (`A…`), once known: the link to update it. */
+  private appId?: string;
+  /** Thread → its mentions that were asked "Which project?" and wait. */
+  private readonly whichAsks = new Map<string, readonly SlackMsg[]>();
+  /** Permissions the app lacks that Beluga's manifest asks for now. */
+  private missing: readonly string[] = [];
 
   constructor(private readonly deps: SlackDeps) {
     this.saved = loadSlack(deps.file);
@@ -367,10 +384,22 @@ export class SlackService {
     return undefined;
   }
 
-  /** Say something in the thread a chat was started from. */
+  /** Whether a chat started from Slack says things in its thread (on unless turned off). */
+  replies(chat: string): boolean {
+    return !Object.values(this.saved.threads).some((t) => t.chat === chat && t.quiet);
+  }
+
+  /** Turn a chat's replies to Slack on or off (its reactions go on either way). */
+  setReplies(chat: string, on: boolean): void {
+    if (!this.threadOf(chat)) throw new Error('That chat didn’t start from Slack');
+    this.save({ ...this.saved, threads: withReplies(this.saved.threads, chat, on) });
+    this.publish();
+  }
+
+  /** Say something in the thread a chat was started from (unless its replies are off). */
   async report(chat: string, text: string): Promise<void> {
     const where = this.threadOf(chat);
-    if (!where || !this.web) return;
+    if (!where || !this.web || !this.replies(chat)) return;
     await this.web.post(where.channel, text, { thread: where.thread }).catch((e) => this.log(`report: ${String(e)}`));
   }
 
@@ -552,6 +581,8 @@ export class SlackService {
       throw e;
     }
     if (!v || alreadyStarted(v, m, app.botUser)) return;
+    const msg: SlackMsg = { channel: m.channel, ts: m.ts };
+    void this.reactions.set(msg, 'heard');
     const outcome = await startHere(
       {
         web: this.web,
@@ -560,8 +591,8 @@ export class SlackService {
         projects: this.deps.projects,
         channels: this.saved.channels,
         defaultProject: this.saved.defaultProject,
-        start: this.deps.start,
-        follow: this.deps.follow,
+        start: (project, brief, ask) => this.deps.start(project, brief, ask, msg),
+        follow: (chat, text) => this.deps.follow(chat, text, msg),
         threadChat: (key) => this.saved.threads[key]?.chat,
         remember: (key, chat) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now) }),
         chatLink: this.deps.chatLink,
@@ -572,7 +603,47 @@ export class SlackService {
       m,
       v,
     );
-    this.mention(m, outcome);
+    // A run can end before this line (a quick answer): its done stays.
+    if (!this.reactions.state(msg) || this.reactions.state(msg) === 'heard') void this.reactions.set(msg, PROGRESS[outcome.state]);
+    this.askedWhich(threadKey(m), msg, outcome.state);
+    const link = await this.web.permalink(m.channel, m.ts);
+    this.mention(m, link?.startsWith('https://') ? { ...outcome, link } : outcome);
+    this.checkScopes();
+  }
+
+  /** "Which project?" asks wait in their thread with 🙋 until a later mention there starts: then that one shows the work. */
+  private askedWhich(thread: string, msg: SlackMsg, state: SlackMention['state']): void {
+    const waiting = this.whichAsks.get(thread) ?? [];
+    if (state === 'waiting') {
+      this.whichAsks.delete(thread);
+      this.whichAsks.set(thread, [...waiting, msg].slice(-5));
+      if (this.whichAsks.size > SEEN_MAX) this.whichAsks.delete(this.whichAsks.keys().next().value!);
+    } else if (state === 'started' || state === 'followed') {
+      for (const w of waiting) void this.reactions.clear(w);
+      this.whichAsks.delete(thread);
+    }
+  }
+
+  /**
+   * Whether the app has every permission the manifest asks for now (Slack lists the token's with
+   * each answer). An app made before one was added shows "Update the Slack app" in Settings › Slack.
+   */
+  private checkScopes(): void {
+    const missing = missingScopes(this.web?.scopes());
+    if (missing.join() === this.missing.join()) return;
+    this.missing = missing;
+    this.publish();
+  }
+
+  /** The app's id and its permissions, once per app (a link to its page when it needs an update). */
+  private async learnApp(web: SlackWeb): Promise<void> {
+    try {
+      const who = await web.authTest();
+      if (who.botId) this.appId = (await web.appOf(who.botId).catch(() => undefined)) ?? this.appId;
+    } catch (e) {
+      this.log(`app: ${String(e)}`);
+    }
+    if (web === this.web) this.checkScopes();
   }
 
   /** Mentions that waited for you in Slack: the computer of yours that takes work looks. */
@@ -622,6 +693,9 @@ export class SlackService {
       this.socket = undefined;
       this.socketFor = key;
       this.web = app ? this.makeWeb(app.botToken) : undefined;
+      this.appId = undefined;
+      this.missing = [];
+      if (this.web) void this.learnApp(this.web);
       this.roster = app && this.web ? new SlackRoster(this.web, app.team, app.botUser, () => this.now) : undefined;
       this.link = 'off';
       this.error = undefined;
@@ -662,12 +736,14 @@ export class SlackService {
         channels: this.saved.channels,
         ...(app && this.error ? { error: this.error } : {}),
         ...(this.offer && this.offer.expires >= this.now ? { offer: { team: this.offer.app.teamName, me: this.offer.me.name, from: this.offer.fromName } } : {}),
+        ...(app && this.missing.length ? { update: { missing: this.missing, appUrl: this.appId ? `https://api.slack.com/apps/${this.appId}/app-manifest` : 'https://api.slack.com/apps' } } : {}),
+        ...(app ? { chats: Object.fromEntries(Object.values(this.saved.threads).map((t) => [t.chat, !t.quiet])) } : {}),
       },
     });
   }
 
   private mention(m: MentionRef, o: Outcome): void {
-    const mention: SlackMention = { id: mentionId(m), at: this.now, ...o };
+    const mention: SlackMention = { id: mentionId(m), thread: threadKey(m), at: this.now, ...o };
     this.deps.dispatch({ type: 'slack_mention', mention });
   }
 

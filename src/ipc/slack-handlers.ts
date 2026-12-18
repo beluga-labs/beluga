@@ -29,5 +29,6 @@ export const SLACK_HANDLERS = {
   'slack.answerLink': (s, yes) => answer(async () => (await needSlack(s).answerLink(yes), {})),
   'slack.disconnect': (s) => needSlack(s).disconnect(),
   'slack.setProjects': (s, channels, defaultProject) => needSlack(s).setProjects(channels, defaultProject ?? null),
+  'slack.setReplies': (s, chat, on) => needSlack(s).setReplies(chat, on),
   'slack.channels': (s) => needSlack(s).channels(),
 } satisfies SlackHandlers;

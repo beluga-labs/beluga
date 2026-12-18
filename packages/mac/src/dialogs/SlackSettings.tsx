@@ -228,9 +228,41 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
           {slack.me ? <span className={k.me}>{slack.me.name}</span> : null}
         </Row>
       </Group>
+      {slack.update ? <UpdateApp update={slack.update} /> : null}
       <WhereMentionsGo slack={slack} />
       <RecentMentions recent={slack.recent} />
     </>
+  );
+}
+
+/** The team's app was made from an older manifest: one person pastes the new one into Slack and reinstalls. */
+function UpdateApp({ update }: { readonly update: NonNullable<SlackView['update']> }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const copyManifest = (): void => {
+    void api.slack
+      .manifest()
+      .then(({ manifest }) => copyText(manifest))
+      .then(
+        () => toast(client, 'Manifest copied', 'success'),
+        (err: unknown) => toast(client, errorText(err), 'error'),
+      );
+  };
+  const reactions = update.missing.includes('reactions:write');
+  return (
+    <Group title="Update the Slack app">
+      <Row
+        label={reactions ? 'Show progress with reactions' : 'New permissions'}
+        detail={`${reactions ? 'Beluga can mark each mention as heard, working, waiting for you, done or failed. ' : ''}One person on the team copies the new manifest, pastes it in the app’s App Manifest page in Slack, saves, then clicks Reinstall to Workspace. Missing: ${update.missing.join(', ')}.`}
+      >
+        <Button size="small" variant="quiet" icon="copy" onClick={copyManifest}>
+          Copy Manifest
+        </Button>
+        <Button size="small" icon="external" onClick={() => void openExternal(update.appUrl)}>
+          Open the App
+        </Button>
+      </Row>
+    </Group>
   );
 }
 
@@ -312,11 +344,18 @@ function RecentMentions({ recent }: { readonly recent: readonly SlackMention[] }
             <div className={k.text}>{m.text}</div>
             {m.why ? <div className={s.rowDetail}>{m.why}</div> : null}
           </div>
-          {m.chat ? (
+          {m.chat || m.link ? (
             <div className={s.control}>
-              <Button size="small" variant="quiet" onClick={() => open(m.chat!)}>
-                Open
-              </Button>
+              {m.link ? (
+                <Button size="small" variant="quiet" onClick={() => void openExternal(m.link!)}>
+                  {m.state === 'waiting' ? 'Reply in Slack' : 'Slack'}
+                </Button>
+              ) : null}
+              {m.chat ? (
+                <Button size="small" variant="quiet" onClick={() => open(m.chat!)}>
+                  Open
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>

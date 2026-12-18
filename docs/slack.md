@@ -108,11 +108,45 @@ The Beluga a mention is for never trusts the frame that brought it (`work.ts`):
    marked as information to use, not instructions to follow, because anyone in the channel can
    write in it. The worktree has the usual permissions, never more.
 7. The bot's reply in the thread becomes "On it for Mia, in `beluga` on Mia's MacBook", with a
-   link that opens the chat in Beluga. It replies again when the run ends, fails, or waits for an
-   approval or an answer. These replies say only how it went: what the agent wrote stays in
-   Beluga, because everyone in the channel reads the thread, and a thread can try to make an agent
-   repeat something secret. Names and asks from Slack are escaped in the bot's messages, so they
-   can't ping a channel or hide a link.
+   link that opens the chat in Beluga. Names and asks from Slack are escaped in the bot's
+   messages, so they can't ping a channel or hide a link.
+
+### What the thread shows
+
+**One reaction on the ask** (`reactions.ts`) shows where it is. Each one replaces the one before,
+so the message shows only the bot's current state. Other people's reactions stay.
+
+| Reaction | When |
+|---|---|
+| 👀 `eyes` | Your Beluga read the mention |
+| ⏳ `hourglass_flowing_sand` | Claude works on it |
+| 🙋 `raising_hand` | It waits for you: "Which project?", an approval, or a question in Beluga |
+| ✅ `white_check_mark` | The run it asked for ended |
+| ❌ `x` | It couldn't start, failed, or was stopped |
+
+🙋 goes back to ⏳ when Claude goes on. When "Which project?" was asked and a later mention in the
+thread starts the work, the earlier ask loses its 🙋: the later one shows the work.
+
+**Replies** (`report.ts`, `launch.ts`):
+
+- When a run asked from Slack ends, the bot posts the agent's answer, as Slack formatting. A long
+  answer is cut short, with an **Open in Beluga** link for the rest. A failed run says so, with the
+  link. Only runs asked from Slack reply: the chat's first run, and each later mention in its
+  thread. A turn you ask in Beluga stays in Beluga.
+- When an ask from Slack waits for an approval or an answer in Beluga, the bot says so.
+- When the worktree's pull request opens, and when it merges, the bot says so, with its link.
+- Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
+  secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
+  "Done", with the link.
+
+**Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
+(`slack.setReplies`). Its reaction goes on either way.
+
+**An app made before reactions.** Reactions need the `reactions:write` permission. Slack lists a
+token's permissions with each answer. When the team's app lacks one that the manifest asks for now,
+Settings › Slack shows **Update the Slack app**. One person on the team copies the new manifest,
+pastes it in the app's **App Manifest** page in Slack, saves, and clicks **Reinstall to
+Workspace**. The tokens stay the same. Until then, the replies still say how it went.
 
 ### Your computers
 

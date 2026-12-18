@@ -391,6 +391,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'slack.disconnect': 'gated',
   'slack.setProjects': 'gated',
   'slack.channels': 'gated',
+  'slack.setReplies': 'gated',
   'support.answer': 'gated',
   // Consent to usage statistics is the person's own, made at a screen: never an agent's.
   'acp.agents': 'covered',

@@ -21,6 +21,8 @@ export type SlackLink =
 export interface SlackMention {
   /** `<channel>:<ts>`. */
   readonly id: string;
+  /** `<channel>:<thread ts>`: the thread it is in (its own ts when it starts one). */
+  readonly thread?: string;
   readonly at: number;
   /** The channel's name in Slack, when known (`#bugs`), else its id. */
   readonly where: string;
@@ -29,6 +31,8 @@ export interface SlackMention {
   readonly state: 'started' | 'followed' | 'waiting' | 'refused';
   /** The Beluga chat it went to (`ws:<id>`). */
   readonly chat?: string;
+  /** The message in Slack (its permalink), when Slack gave one. */
+  readonly link?: string;
   /** Why it was refused or waits, in words. */
   readonly why?: string;
 }
@@ -52,6 +56,14 @@ export interface SlackView {
    * you confirm it (Settings › Slack shows who offered it, the workspace, and you in it).
    */
   readonly offer?: { readonly team: string; readonly me: string; readonly from: string };
+  /**
+   * The team's Slack app lacks permissions Beluga's manifest asks for now (`missing`), so some
+   * things don't show in Slack (reactions). One person on the team updates the app's manifest at
+   * `appUrl` and reinstalls it.
+   */
+  readonly update?: { readonly missing: readonly string[]; readonly appUrl: string };
+  /** Chats started from Slack (`ws:<id>`) → whether their replies go to the thread. */
+  readonly chats?: Readonly<Record<string, boolean>>;
 }
 
 export interface SlackSlice {
@@ -71,7 +83,10 @@ export type SlackAction =
 
 export function reduceSlack(state: SlackSlice, action: SlackAction): SlackSlice {
   if (action.type === 'slack') return { slack: { ...action.slack, recent: state.slack.recent } };
-  const rest = state.slack.recent.filter((m) => m.id !== action.mention.id);
+  const next = action.mention;
+  // A mention that starts or follows up in a thread answers that thread's earlier "Which project?": that row is done.
+  const answers = (m: SlackMention): boolean => Boolean(next.thread) && m.thread === next.thread && m.state === 'waiting' && (next.state === 'started' || next.state === 'followed');
+  const rest = state.slack.recent.filter((m) => m.id !== next.id && !answers(m));
   return { slack: { ...state.slack, recent: [action.mention, ...rest].slice(0, RECENT_MENTIONS) } };
 }
 

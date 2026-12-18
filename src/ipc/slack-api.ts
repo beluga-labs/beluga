@@ -23,4 +23,6 @@ export const SLACK_API = {
   'slack.setProjects': { args: z.tuple([z.record(z.string().regex(/^[A-Z0-9]{2,30}$/), project), project.nullish()]) },
   // The channels Beluga is in: → [{ id, name, private }].
   'slack.channels': { args: z.tuple([]) },
+  // A chat started from Slack (`ws:<id>`): its replies to the thread on (true) or off. Its reactions go on either way.
+  'slack.setReplies': { args: z.tuple([z.string().regex(/^ws:[\w-]{1,200}$/), z.boolean()]) },
 } as const;

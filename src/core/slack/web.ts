@@ -35,6 +35,8 @@ const Message = z
 export type SlackMessage = z.infer<typeof Message>;
 
 const AuthTest = Ok.extend({ team_id: z.string(), team: z.string().default(''), user_id: z.string(), bot_id: z.string().optional() });
+/** A reaction that is already there (adding) or already gone (removing): nothing to do. */
+const REACTION_NOOP: ReadonlySet<string> = new Set(['already_reacted', 'no_reaction']);
 const ConnectionsOpen = Ok.extend({ url: z.string().url() });
 const Posted = Ok.extend({ ts: z.string(), channel: z.string() });
 const Messages = Ok.extend({ messages: z.array(Message).default([]), has_more: z.boolean().optional() });
@@ -44,6 +46,7 @@ const Channel = z.object({ id: z.string(), name: z.string().optional(), is_im: z
 const ChannelInfo = Ok.extend({ channel: Channel });
 const ChannelList = Ok.extend({ channels: z.array(Channel).default([]), response_metadata: z.object({ next_cursor: z.string().optional() }).optional() });
 const Permalink = Ok.extend({ permalink: z.string() });
+const BotInfo = Ok.extend({ bot: z.object({ app_id: z.string().optional() }).passthrough() });
 
 export type SlackChannel = z.infer<typeof Channel>;
 
@@ -74,6 +77,8 @@ export class SlackWeb {
   private readonly fetch: FetchLike;
   private readonly base: string;
   private readonly timeoutMs: number;
+  /** The token's permissions, as Slack's last answer listed them (`x-oauth-scopes`). */
+  private granted?: readonly string[];
 
   constructor(
     private readonly token: string,
@@ -85,9 +90,33 @@ export class SlackWeb {
   }
 
   /** The workspace and the bot's own user, for a bot token (`xoxb-`). */
-  async authTest(): Promise<{ team: string; teamName: string; botUser: string }> {
+  async authTest(): Promise<{ team: string; teamName: string; botUser: string; botId?: string }> {
     const r = await this.call('auth.test', {}, AuthTest);
-    return { team: r.team_id, teamName: r.team, botUser: r.user_id };
+    return { team: r.team_id, teamName: r.team, botUser: r.user_id, ...(r.bot_id ? { botId: r.bot_id } : {}) };
+  }
+
+  /** The token's permissions, once Slack answered a call (undefined before, or when it didn't say). */
+  scopes(): readonly string[] | undefined {
+    return this.granted;
+  }
+
+  /** The Slack app a bot belongs to (`A…`), for a link to its pages. */
+  async appOf(botId: string): Promise<string | undefined> {
+    return (await this.call('bots.info', { bot: botId }, BotInfo)).bot.app_id;
+  }
+
+  /** Put the bot's reaction `name` (`eyes`) on a message. */
+  async react(channel: string, ts: string, name: string): Promise<void> {
+    await this.call('reactions.add', { channel, timestamp: ts, name }, Ok).catch((e: unknown) => {
+      if (!(e instanceof SlackError && REACTION_NOOP.has(e.code))) throw e;
+    });
+  }
+
+  /** Take the bot's own reaction `name` off a message (other people's stay). */
+  async unreact(channel: string, ts: string, name: string): Promise<void> {
+    await this.call('reactions.remove', { channel, timestamp: ts, name }, Ok).catch((e: unknown) => {
+      if (!(e instanceof SlackError && REACTION_NOOP.has(e.code))) throw e;
+    });
   }
 
   /** A Socket Mode address, for an app-level token (`xapp-`). */
@@ -192,6 +221,8 @@ export class SlackWeb {
       await new Promise((r) => setTimeout(r, wait * 1000));
       return this.call(method, args, schema, json, true);
     }
+    const scopes = res.headers.get('x-oauth-scopes');
+    if (scopes !== null) this.granted = scopes.split(',').map((x) => x.trim()).filter(Boolean);
     const raw = await res.json().catch(() => undefined);
     const ok = Ok.safeParse(raw);
     if (!ok.success) throw new SlackError('bad_answer', `Slack answered ${method} with something unexpected (${res.status})`);

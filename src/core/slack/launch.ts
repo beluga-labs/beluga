@@ -3,12 +3,15 @@ import { belugaHome } from '../home.js';
 import { watchNetwork } from '../network.js';
 import type { Session } from '../session.js';
 import { type Action, type Store, workEnded } from '../store.js';
+import type { AgentEventKind } from '../../protocol.js';
 import { chatLink } from '../../shared/chat-ref.js';
 import { kindHereNow } from '../../machines/kind.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { slackFile } from './files.js';
 import { type ComputerHere, pickComputer } from './pick.js';
+import { findKeys } from '../../shared/key-detect.js';
+import { SlackTurns, answerOf, endReply, shipLine } from './report.js';
 import { type SlackNet, SlackService } from './service.js';
 
 /**
@@ -58,22 +61,26 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     };
   };
   const projects = (): string[] => store.getState().projects.map((p) => p.name);
+  const turns = new SlackTurns(KEEP_SENT);
   const service = new SlackService({
     dispatch: (action) => store.dispatch(action),
     file: host.demo ? null : slackFile(belugaHome()),
     net,
     projects,
-    start: async (project, brief, ask) => {
+    start: async (project, brief, ask, msg) => {
       const ctl = session.workspaces;
       const p = store.getState().projects.find((x) => x.name === project);
       if (!ctl || !p) throw new Error(`${project} isn’t a project here`);
       const ws = await ctl.startWorktree(p.id, brief, (_prompt, rule, proj) => session.nameTask(ask || _prompt, rule, proj), { quiet: true, nameLater: true });
+      if (ws) turns.started(`ws:${ws.id}`, msg);
       return ws ? `ws:${ws.id}` : undefined;
     },
-    follow: (chat, text) => {
+    follow: (chat, text, msg) => {
       const ws = session.workspaces?.manager.find(chat.replace(/^ws:/, ''));
       if (!ws || ws.archived) return false;
-      return session.askOwnClaude(text, chat) !== undefined;
+      const id = session.askOwnClaude(text, chat);
+      if (id) turns.asked(chat, id, msg);
+      return id !== undefined;
     },
     chatLink: (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined),
     computer: () => computerName(),
@@ -99,7 +106,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     service.networkUp();
   });
 
-  const offReports = reportBack(store, () => mesh?.peerId ?? '', service);
+  const offReports = reportBack(store, () => mesh?.peerId ?? '', service, turns, (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined));
   all.set(session, service);
   service.start();
   return () => {
@@ -125,8 +132,17 @@ function pickHere(session: Session, self: string, project?: string): string {
   return pickComputer({ self: me, others, project, fallback: own.askTarget(project) });
 }
 
-/** A chat started from Slack says in its thread when its run ends or waits for you. → stop. */
-function reportBack(store: Store, selfId: () => string, service: SlackService): () => void {
+/** Runs that end a Slack ask, and how its reaction ends. */
+const ENDS: Readonly<Partial<Record<AgentEventKind, 'done' | 'failed'>>> = { done: 'done', error: 'failed', denied: 'failed' };
+/** Run events that mean Claude is at work again (after an approval or an answer). */
+const AT_WORK: ReadonlySet<AgentEventKind> = new Set(['started', 'text', 'tool', 'progress']);
+
+/**
+ * A chat started from Slack shows its progress there (docs/slack.md): one reaction on the ask that
+ * moves from working to needs you to done or failed, Claude's answer in the thread when an ask from
+ * Slack ends, a word when it waits for you, and when its pull request opens or merges. → stop.
+ */
+function reportBack(store: Store, selfId: () => string, service: SlackService, turns: SlackTurns, linkOf: (chat: string) => string | undefined): () => void {
   const sent = new Set<string>();
   const once = (key: string): boolean => {
     if (sent.has(key)) return false;
@@ -134,21 +150,39 @@ function reportBack(store: Store, selfId: () => string, service: SlackService): 
     if (sent.size > KEEP_SENT) sent.delete(sent.values().next().value!);
     return true;
   };
+  const waitsForYou = (chat: string | undefined, key: string, words: string): void => {
+    // Only while an ask from Slack is open: a turn you asked in Beluga waits in Beluga.
+    const msg = chat ? turns.current(chat) : undefined;
+    if (!chat || !msg || !once(key)) return;
+    void service.reactions.set(msg, 'needsYou');
+    void service.report(chat, words);
+  };
   return store.onAction((action: Action) => {
-    if (action.type === 'agent_event' && (action.event === 'done' || action.event === 'error') && action.owner === selfId()) {
+    if (action.type === 'agent_event' && action.owner === selfId() && action.channel && service.threadOf(action.channel)) {
       const chat = action.channel;
-      if (!chat || !service.threadOf(chat) || !workEnded(store.getState().log, chat, action.requestId, action.text)) return;
-      if (!once(`run:${action.requestId}`)) return;
-      // Only how it went and a link: what the agent wrote stays in Beluga (the thread is open to the channel).
-      void service.report(chat, action.event === 'done' ? 'Done. Open the chat in Beluga to see what changed.' : 'Stopped with an error. Open the chat in Beluga to see why.');
+      const end = ENDS[action.event];
+      if (!end) {
+        const msg = AT_WORK.has(action.event) ? turns.current(chat) : undefined;
+        if (msg) void service.reactions.resume(msg);
+        return;
+      }
+      const log = store.getState().log;
+      // Only a turn asked from Slack answers there: one you asked in Beluga stays in Beluga.
+      if (!workEnded(log, chat, action.requestId, action.text)) return;
+      const msg = turns.ended(chat, action.requestId);
+      if (!msg || !once(`run:${action.requestId}`)) return;
+      void service.reactions.set(msg, end);
+      const answer = end === 'done' ? answerOf(log, chat, action.requestId, action.text) : '';
+      // A thread anyone in the channel reads never gets a key: one in the answer keeps it in Beluga.
+      const safe = findKeys(answer).length === 0 && !/PRIVATE KEY-----/.test(answer);
+      void service.report(chat, endReply(end === 'done' ? 'done' : 'error', safe ? answer : '', linkOf(chat)));
     } else if (action.type === 'approval_add') {
-      const chat = action.approval.channel;
-      if (!chat || !service.threadOf(chat) || !once(`ok:${action.approval.id}`)) return;
-      void service.report(chat, 'Waiting for an approval in Beluga.');
+      waitsForYou(action.approval.channel, `ok:${action.approval.id}`, 'Waiting for an approval in Beluga.');
     } else if (action.type === 'question_add') {
-      const chat = action.question.channel;
-      if (!chat || !service.threadOf(chat) || !once(`q:${action.question.qid}`)) return;
-      void service.report(chat, action.question.question.kind === 'plan' ? 'Its plan waits for approval in Beluga.' : 'Waiting for an answer in Beluga.');
+      waitsForYou(action.question.channel, `q:${action.question.qid}`, action.question.question.kind === 'plan' ? 'Its plan waits for approval in Beluga.' : 'Waiting for an answer in Beluga.');
+    } else if (action.type === 'system' && action.channel && (action.shipped || action.merged) && service.threadOf(action.channel)) {
+      const words = shipLine(action);
+      if (words && once(`ship:${action.channel}:${words}`)) void service.report(action.channel, words);
     }
   });
 }
