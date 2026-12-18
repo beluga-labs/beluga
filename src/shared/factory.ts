@@ -16,8 +16,8 @@ import { z } from 'zod';
 export const FactoryId = z.string().regex(/^[0-9a-f]{64}$/);
 export type FactoryId = z.infer<typeof FactoryId>;
 
-/** A person on the Beluga network: their peer id (hex of their key). */
-export const PeerId = z.string().regex(/^[0-9a-f]{16,128}$/);
+/** A person on the Beluga network: their peer id (base64url of their key's hash, src/net/crypto.ts peerIdFor; hex in older demos). */
+export const PeerId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 export type PeerId = z.infer<typeof PeerId>;
 
 export const ROLES = ['admin', 'member'] as const;
