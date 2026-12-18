@@ -433,6 +433,8 @@ export class AgentHost {
   private running = 0;
   /** On a factory: its queue (factory/queue.ts). */
   private factoryQueue?: FactoryQueue;
+  /** On a factory: the run's owner's git and GitHub environment. */
+  private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
   /** klaud is quitting (see abort): nothing waiting starts. */
   private quitting = false;
   /** Approvals waiting per person, so one person can't crowd out everyone else's. */
@@ -1642,6 +1644,11 @@ export class AgentHost {
     return this.running >= this.slotLimit() ? { running: this.running, limit: this.slotLimit() } : undefined;
   }
 
+  /** On a factory: what a conversation's runs get as its owner's (git identity and GitHub token: factory/git-owner.ts). */
+  attachOwnerEnv(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void {
+    this.ownerEnv = env;
+  }
+
   /** This computer is a factory: its queue decides when each run starts (undefined: as before). */
   attachFactoryQueue(queue: FactoryQueue | undefined): void {
     this.factoryQueue = queue;
@@ -2023,7 +2030,7 @@ export class AgentHost {
         // Your own runs also get adb on PATH (and ANDROID_SERIAL) when a phone is set up, so Bash can drive it (BLG-174).
         // Keys pasted into this chat and kept out of it (BLG-965): Claude is told their names (the values are in env).
         ...(yours ? chatVarsOf(this.store.getState().envKeys.worktrees, body.channel) : {}),
-        ...(yours && (this.deps.envFor || phone?.env) ? { env: { ...this.deps.envFor?.(body.channel, place?.cwd), ...(phone?.env ?? {}), ...tag } } : worktree || remote ? { env: tag } : {}),
+        ...(yours && (this.deps.envFor || phone?.env || this.ownerEnv) ? { env: { ...this.deps.envFor?.(body.channel, place?.cwd), ...this.ownerEnv?.(body.channel), ...(phone?.env ?? {}), ...tag } } : worktree || remote ? { env: tag } : {}),
         ...this.compactor.threshold(),
       })))]);
       if (controller.signal.aborted) throw new Error('aborted');
@@ -2139,7 +2146,7 @@ export class AgentHost {
         ...this.modelFor(place.model, place.agent, place.effort),
         ownerMcp: true,
         ...this.launchArgs(),
-        env: { ...this.deps.envFor?.(channel, place.cwd), ...(phone?.env ?? {}), ...tag },
+        env: { ...this.deps.envFor?.(channel, place.cwd), ...this.ownerEnv?.(channel), ...(phone?.env ?? {}), ...tag },
       },
       sink,
     );

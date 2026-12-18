@@ -88,6 +88,11 @@ export interface ReadyDeps {
   readonly cm?: CmRunner;
   /** A project's tasks leave the art out (a code-only Plastic project). */
   readonly setCopy?: (projectId: string, mode: 'lean') => void;
+  /**
+   * On a factory: the GitHub token for a clone the member `asker` started (theirs, else the factory's:
+   * factory/git-owner.ts cloneGitEnv), with git's helper; undefined: gh's sign-in here, as before.
+   */
+  readonly cloneEnv?: (asker: string | undefined) => Readonly<Record<string, string>> | undefined;
 }
 
 /** The folder name for a Plastic repository: "Cloud Repositories/My Game@team@unity" → "My-Game". */
@@ -106,11 +111,13 @@ export class Readying {
   private readonly runs = new Map<string, ReadyRun>();
   /** A run's work in flight (one at a time per run). */
   private readonly busy = new Set<string>();
+  /** On a factory: the member who asked for each run (their GitHub token clones it). */
+  private readonly askers = new Map<string, string>();
 
   constructor(private readonly deps: ReadyDeps) {}
 
   /** Get the project at `origin` (a git address, or a Plastic project's identity with its branch) ready here → the run, to follow with status(). */
-  start(origin: string, name?: string, plastic?: PlasticReady): ReadyRun {
+  start(origin: string, name?: string, plastic?: PlasticReady, asker?: string): ReadyRun {
     const rep = repOfIdentity(origin);
     if (rep === undefined && !cloneableOrigin(origin)) throw new Error('That isn’t a git address Beluga can clone');
     if (rep !== undefined && plastic && !shareableBranch(plastic.branch)) throw new Error(branchWithSpace(plastic.branch));
@@ -120,6 +127,7 @@ export class Readying {
     const project = name?.trim() || (rep !== undefined ? repFolder(rep) : repoName(origin)) || 'project';
     const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, ...(rep !== undefined ? { plastic: { branch: plastic?.branch ?? '/main', ...(plastic?.codeOnly ? { codeOnly: true } : {}) } } : {}), state: 'running', steps: firstSteps(project, rep !== undefined) };
     this.set(run);
+    if (asker) this.askers.set(run.id, asker);
     this.go(run.id, () => this.prepare(run.id));
     return run;
   }
@@ -149,7 +157,11 @@ export class Readying {
   private set(run: ReadyRun): void {
     this.runs.delete(run.id);
     this.runs.set(run.id, run);
-    while (this.runs.size > KEEP_RUNS) this.runs.delete(this.runs.keys().next().value!);
+    while (this.runs.size > KEEP_RUNS) {
+      const oldest = this.runs.keys().next().value!;
+      this.runs.delete(oldest);
+      this.askers.delete(oldest);
+    }
   }
 
   private step(id: string, step: StepId, patch: Parameters<typeof withStep>[2]): ReadyRun {
@@ -188,8 +200,10 @@ export class Readying {
     this.step(id, 'clone', { state: 'active', detail: target.replace(this.deps.home, '~') });
     const gh = await this.deps.gh().catch(() => 'missing' as const);
     const slug = githubSlug(run.origin);
-    const command = slug && gh === 'signed_in' ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(run.origin)} ${q(target)}`;
-    const cloned = await this.deps.sh(command, { cwd: folder, timeoutMs: CLONE_MS });
+    // A member's own token (or the factory's) answers through the helper: never in the URL, so never in .git/config.
+    const owned = slug ? this.deps.cloneEnv?.(this.askers.get(id)) : undefined;
+    const command = slug && gh === 'signed_in' && !owned ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(run.origin)} ${q(target)}`;
+    const cloned = await this.deps.sh(command, { cwd: folder, timeoutMs: CLONE_MS, ...(owned ? { env: owned } : {}) });
     if (cloned.code !== 0) {
       const trouble = cloneTrouble(cloned.out, run.computer, gh);
       return this.fail(id, 'clone', trouble.words, trouble.fix);
