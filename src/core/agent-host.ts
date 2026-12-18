@@ -55,6 +55,7 @@ import type { ChatSendService, Delivered } from './chat-links/service.js';
 import { explainWorktreeRefs } from '../shared/worktree-refs.js';
 import { ASSISTANT_TITLE, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
 import { type SlotWait, clampParallelRuns } from '../shared/run-slots.js';
+import type { FactoryQueue } from '../factory/queue.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { fromMachine } from './client-context.js';
@@ -430,6 +431,8 @@ export class AgentHost {
   private readonly shellsStoppedNote = new Map<string, string>();
   /** Runs holding one of the slots for working at once (prefs.parallelRuns; see pump). */
   private running = 0;
+  /** On a factory: its queue (factory/queue.ts). */
+  private factoryQueue?: FactoryQueue;
   /** klaud is quitting (see abort): nothing waiting starts. */
   private quitting = false;
   /** Approvals waiting per person, so one person can't crowd out everyone else's. */
@@ -1590,9 +1593,10 @@ export class AgentHost {
         // the task runs it started: you can always talk to it, and stop or redirect them from there.
         // Nor does a message you steer: you asked for it now.
         const free = this.isPlanHome(lane.channel) || Boolean(head?.urgent);
-        if (!free && this.running >= this.slotLimit()) {
+        const wait = free ? undefined : this.slotWait(lane, head);
+        if (wait) {
           // It stays in line meanwhile (so you can still steer, edit or drop it), and its card says why it waits.
-          if (head && !head.compact) this.noteSlotWait(lane, head);
+          if (head && !head.compact) this.noteSlotWait(lane, head, wait);
           await new Promise((r) => setTimeout(r, 200));
           continue;
         }
@@ -1600,9 +1604,13 @@ export class AgentHost {
         const next = head ? lane.waiting.shift() : undefined;
         let holds = !free;
         if (holds) this.running++;
+        const leaveQueue = holds ? this.factoryQueue?.start(lane.channel) : undefined;
         // A run that answered and only waits on its background agents gives its slot back (see runAgent).
         const release = (): void => {
-          if (holds) this.running--;
+          if (holds) {
+            this.running--;
+            leaveQueue?.();
+          }
           holds = false;
         };
         try {
@@ -1622,10 +1630,26 @@ export class AgentHost {
     return clampParallelRuns(this.store.getState().prefs.parallelRuns);
   }
 
-  /** A message waiting for a free Claude: its card says so (once, and again when the count changes). */
-  private noteSlotWait(lane: Lane, item: Waiting): void {
-    const slotWait = { running: this.running, limit: this.slotLimit() };
-    const key = `${item.body.requestId} ${slotWait.running}/${slotWait.limit}`;
+  /**
+   * Why a lane's next run can't start now; undefined: it may. On a factory its queue decides (the
+   * limits it learns, and who goes next: factory/queue.ts); elsewhere prefs.parallelRuns.
+   */
+  private slotWait(lane: Lane, head: Waiting | undefined): SlotWait | undefined {
+    if (this.factoryQueue) {
+      const said = this.factoryQueue.admit(lane.channel, head?.from);
+      return said.go ? undefined : { running: said.running, limit: said.limit, why: said.why };
+    }
+    return this.running >= this.slotLimit() ? { running: this.running, limit: this.slotLimit() } : undefined;
+  }
+
+  /** This computer is a factory: its queue decides when each run starts (undefined: as before). */
+  attachFactoryQueue(queue: FactoryQueue | undefined): void {
+    this.factoryQueue = queue;
+  }
+
+  /** A message waiting for a free Claude: its card says so (once, and again when the count or the reason changes). */
+  private noteSlotWait(lane: Lane, item: Waiting, slotWait: SlotWait): void {
+    const key = `${item.body.requestId} ${slotWait.running}/${slotWait.limit} ${slotWait.why ?? ''}`;
     if (lane.slotNoted === key) return;
     lane.slotNoted = key;
     this.emitAgent(item.body.requestId, item.from, 'queued', item.body.prompt, item.body.channel, slotWait);
