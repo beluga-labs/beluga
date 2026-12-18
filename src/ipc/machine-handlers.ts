@@ -29,6 +29,28 @@ import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
+import { desktopHandlers } from '../machines/desktop/handlers.js';
+import { desktopHere } from '../machines/desktop/host.js';
+import { DesktopBridge } from '../machines/desktop-bridge.js';
+import { DemoDesktops } from '../machines/desktop/demo.js';
+import { isDemoMachine } from '../machines/demo.js';
+
+let demoKept: DemoDesktops | undefined;
+const demoDesktops = (): DemoDesktops => (demoKept ??= new DemoDesktops());
+
+const bridges = new WeakMap<object, DesktopBridge>();
+/** This screen's desktop bridge (BLG-1535): made on first use, carried over the session's Forwarder. */
+function desktopBridgeOf(s: object): DesktopBridge {
+  let b = bridges.get(s);
+  if (!b) {
+    b = new DesktopBridge({
+      open: (id, port) => needForwarder(s).openPort(id, port),
+      using: (id) => void needMachines(s).door.call(id, 'machines.desktop.status', [id]).catch(() => undefined),
+    });
+    bridges.set(s, b);
+  }
+  return b;
+}
 
 /** What isn't built yet answers in plain words. */
 const notReady = (): never => {
@@ -135,7 +157,7 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
-  'machines.setup.start': (s, id) => setupWatchOf(s).start(id),
+  'machines.setup.start': (s, id, what) => setupWatchOf(s).start(id, what),
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),
   'machines.setup.stop': (s, id) => setupWatchOf(s).stop(id),
@@ -185,11 +207,9 @@ export const MACHINE_HANDLERS = {
   'machines.copy.startFresh': (s) => startFresh(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
   'machines.keepRunning': (s) => keepRunningStatus(keepRunningDeps(s, belugaHome(), serviceEnv)),
   'machines.keepRunning.set': (s, choice) => setKeepRunning(keepRunningDeps(s, belugaHome(), serviceEnv), choice),
-  // A factory's computer (BLG-1521): its desktop, SSH keys and local models reach it through one-port tunnels (forward.ts openPort). Not built yet.
-  'machines.desktop.start': notReady,
-  'machines.desktop.stop': notReady,
-  'machines.desktop.status': notReady,
-  'machines.desktop.control': notReady,
+  // A computer's desktop (BLG-1534): Xvnc on 127.0.0.1 there, started on request; another computer's goes over your device link.
+  ...desktopHandlers({ desktop: desktopHere, bridge: desktopBridgeOf, demo: { is: isDemoMachine, desktops: demoDesktops } }),
+  // SSH keys and local models reach a factory's computer through one-port tunnels (forward.ts openPort). Not built yet.
   'machines.ssh.authorize': notReady,
   'machines.models.useHere': notReady,
   'machines.models.stop': notReady,
