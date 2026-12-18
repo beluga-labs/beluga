@@ -1458,7 +1458,8 @@ export class WorkspaceController {
    * one picked on its page (#686), else yours. Picking there never changes Settings.
    */
   /** `quiet`: made from elsewhere (Slack), so the Mac's window and its new-chat page stay as they are. `title`: its quick name (else from the message). → the chat. */
-  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; agent?: AgentRef; starters?: readonly string[]; quiet?: boolean; title?: string } & OwnPick = {}): Promise<Workspace | undefined> {
+  /** `tasks`: Advanced Planning, its conversation is a draft plan's home before the message goes (where none can be made, it plans first). */
+  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; tasks?: boolean; agent?: AgentRef; starters?: readonly string[]; quiet?: boolean; title?: string } & OwnPick = {}): Promise<Workspace | undefined> {
     const titleFrom = opts.title ?? firstMessage;
     const ws = await this.newChat(projectId, chatTitleFrom(titleFrom), inDir, { titleFrom, ...(opts.quiet ? { quiet: true } : {}) });
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
@@ -1469,8 +1470,10 @@ export class WorkspaceController {
     if (opts.agent) this.deps.manager.setAgent(ws.id, opts.agent);
     this.keepPick(ws.id, opts);
     if (opts.agent && !opts.model && !opts.effort) this.show();
-    if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.deps.askClaude(this.withStarters(projectId, firstMessage, opts.starters), channel, opts.terminal && !opts.plan ? { terminal: true } : undefined);
+    const tasks = Boolean(opts.tasks && this.planHereOrSay(channel));
+    // A plan's own conversation has no plan mode; one whose plan couldn't be made plans first.
+    if (!tasks && (opts.plan || opts.tasks)) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
+    this.deps.askClaude(this.withStarters(projectId, firstMessage, opts.starters), channel, opts.terminal && !opts.plan && !opts.tasks ? { terminal: true } : undefined);
     return ws;
   }
 

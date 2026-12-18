@@ -298,12 +298,17 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // A new worktree's page is picked for by its project (new chats and worktrees all share "draft"):
   // its worktree starts as the plan's home.
   const newWorktree = state.view.kind === 'draft_worktree';
-  const tasksKey = newWorktree ? boxKey : scopedKey(machine, channel);
+  // A new chat's page too: its first message starts the chat as the plan's home.
+  const newChatProject = state.view.kind === 'draft' ? state.view.projectId : undefined;
+  const tasksKey = newWorktree || newChatProject ? boxKey : scopedKey(machine, channel);
   const [, redraw] = useState(0);
   // In a chat with no project, with Chat plans on (its plan's tasks say where they run).
-  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => (p.root || state.prefs.chatPlans) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
+  const plansIn = (p: { readonly root?: string }): boolean => Boolean(p.root) || state.prefs.chatPlans;
+  const canPlanTasks = state.plans.enabled && (newWorktree
+    || (newChatProject !== undefined && state.projects.some((p) => p.id === newChatProject && plansIn(p)))
+    || (channel.startsWith('ws:') && state.projects.some((p) => plansIn(p) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
   // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
-  const armed = !livePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
+  const armed = !livePlan && (tasksPicked.get(tasksKey) ?? ((newWorktree || newChatProject !== undefined) && canPlanTasks && state.prefs.startMode === 'tasks'));
   // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).
   const planComing = !livePlan && plansComing.waiting(tasksKey);
   useEffect(() => {
@@ -655,19 +660,22 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       const own = chatPicks.get(boxKey) ?? {};
       const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
       const plan = client.store.getState().planMode.draft === true;
-      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime, { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
+      // Advanced Planning: the chat starts as the plan's home (a computer on an older Beluga plans first instead).
+      const tasks = armed && canPlanTasks;
+      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime, { kind: 'chat', text, pick: { ...picked, ...(plan || tasks ? { plan: true } : {}), ...(tasks ? { tasks } : {}) } }, v.dir || undefined);
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
+      if (tasks) disarm();
       if (sent === 'sent') return;
       // Here: with the starter prompts left on in the box (another computer sends its own).
-      pick = { ...picked, ...takeStarters() };
+      pick = { ...picked, ...takeStarters(), ...(tasks ? { tasks } : {}) };
     }
     if (to && !text.startsWith('/')) {
       ui.patch({ to: undefined });
       return actions.submit(`${recipientPrefix(to)}${text}`, urgent, pick);
     }
     // Plan with Tasks, first message: the plan is made now, and this is what Claude plans from.
-    if (armed && !text.startsWith('/')) {
+    if (armed && v.kind !== 'draft' && !text.startsWith('/')) {
       // The picker stays on Advanced Planning while the plan is made and reaches the app.
       plansComing.expect(tasksKey);
       api.plans.here(channel).then(
