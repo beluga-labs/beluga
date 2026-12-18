@@ -152,6 +152,6 @@ export type ChatStart = NewPick & { readonly plan?: boolean };
  * picked: the same call as before, which a computer on an older Beluga takes too.
  */
 export function chatStartArgs(space: string, text: string, pick: ChatStart = {}): [string, string] | [string, string, null, ChatStart] {
-  const opts: ChatStart = { ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.plan ? { plan: true } : {}), ...(pick.tasks ? { tasks: true } : {}) };
+  const opts: ChatStart = { ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.plan ? { plan: true } : {}), ...(pick.tasks ? { tasks: true } : {}), ...(pick.runsWith ? { runsWith: pick.runsWith } : {}) };
   return Object.keys(opts).length ? [space, text, null, opts] : [space, text];
 }

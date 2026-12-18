@@ -1,5 +1,5 @@
 import type { Method } from '../ipc/api.js';
-import { FACTORY_NOT_READY, type FactoryView } from '../shared/factory.js';
+import { FACTORY_NOT_READY, type FactoryView, RunsWith } from '../shared/factory.js';
 
 /**
  * What answers the `factory.*` methods on this daemon (BLG-1521). Until factories are built, no host
@@ -25,6 +25,8 @@ export interface FactoryExtension {
   readonly handles: (method: string) => boolean;
   readonly call: (method: string, args: readonly unknown[]) => unknown;
   readonly view: (view: FactoryView) => FactoryView;
+  /** Keep what new work runs with (BLG-1572): a workspace id, or `sentinel:<id>`. */
+  readonly keepRunsWith?: (key: string, runsWith: RunsWith) => void;
 }
 
 const extensions = new WeakMap<object, FactoryExtension>();
@@ -38,6 +40,15 @@ export function factoriesOf(session: object): readonly FactoryView[] {
   const views = hosts.get(session)?.list() ?? [];
   const ext = extensions.get(session);
   return ext && views.length ? [ext.view(views[0]!), ...views.slice(1)] : views;
+}
+
+/**
+ * The Runs With picked when work started on this factory (BLG-1572: startChat, startWorktree,
+ * plans.create and sentinel.create take one), kept for its runs. Not a factory, or none picked: nothing.
+ */
+export function keepRunsWith(session: object, key: string | undefined, runsWith: unknown): void {
+  if (!key || runsWith === undefined) return;
+  extensions.get(session)?.keepRunsWith?.(key, RunsWith.parse(runsWith));
 }
 
 /** A factory method on this daemon's host, or the plain answer that factories aren't ready. */

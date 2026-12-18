@@ -9,6 +9,7 @@ import { type MoveTarget, useMoveTargets } from './move-targets.js';
 import { onMachine } from './pane-model.js';
 import { noteStarted } from './started.js';
 import { placeMark } from './MachineMark.js';
+import { useOwnerWhy } from '../factory/item/use-factory-item.js';
 
 /**
  * Continue On ▸ in a worktree's ••• (BLG-808): your other computers (This Mac from a computer's
@@ -21,6 +22,8 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
   const { home } = useBeluga();
   const actions = useActions();
   const where = useMoveTargets();
+  // On a factory: only its owner, whom they let in, or an admin moves it away (BLG-1572), shown disabled with why.
+  const moveRule = useOwnerWhy('move');
   if (!ws || where.none || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
   const name = ws.name;
 
@@ -52,9 +55,9 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
 
   return {
     label: 'Continue On',
-    hint: 'Its branch, changes and conversation go along',
+    hint: moveRule.why ?? 'Its branch, changes and conversation go along',
     separate: true,
-    disabled: !where.targets.length,
+    disabled: !where.targets.length || Boolean(moveRule.why),
     submenu: where.targets.map((t) => ({ label: t.place.name, mark: placeMark(t.machine), onSelect: () => void go(t, {}) })),
     onSelect: () => undefined,
   };

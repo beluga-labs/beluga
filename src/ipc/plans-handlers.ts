@@ -1,6 +1,7 @@
 import { systemOpen } from '../core/os-open.js';
 import { needPlans } from '../core/plans/registry.js';
 import type { Session } from '../core/session.js';
+import { keepRunsWith } from '../factory/host.js';
 import type { Args, Method } from './api.js';
 
 /** What each `plans.*` method does (see plans-api.ts): you act as yourself. */
@@ -9,7 +10,12 @@ type PlansMethod = Extract<Method, `plans.${string}`>;
 type PlansHandlers = { readonly [M in PlansMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 export const PLANS_HANDLERS = {
-  'plans.create': (s, input) => needPlans(s).create(input),
+  // On a factory, what its work runs with is kept on its home chat (BLG-1572).
+  'plans.create': async (s, { runsWith, ...input }) => {
+    const plan = await needPlans(s).create(input);
+    keepRunsWith(s, plan.home.replace(/^ws:/, ''), runsWith);
+    return plan;
+  },
   'plans.here': (s, channel, autonomy) => needPlans(s).here(channel, autonomy),
   'plans.approve': (s, id) => needPlans(s).approve(id),
   'plans.discard': (s, id) => needPlans(s).discard(id) ?? null,

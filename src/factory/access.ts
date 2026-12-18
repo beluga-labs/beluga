@@ -2,9 +2,10 @@ import { z } from 'zod';
 import type { Action, DomainState } from '../core/store.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { askedByOf } from '../shared/asked-by.js';
-import { Access, type ItemRef, type Knock, maySee, mayWork } from '../shared/factory.js';
+import { Access, type ItemRef, type Knock, maySee } from '../shared/factory.js';
 import type { Project, Workspace } from '../workspaces/types.js';
-import { MEMBER_REFUSED, type MemberSide, memberMay } from './member-coverage.js';
+import { MEMBER_REFUSED, type MemberSide } from './member-coverage.js';
+import { mayActOn, sideOf } from './owner-rule.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523). Every chat and worktree made on a factory has an
@@ -217,10 +218,6 @@ export class AccessBook {
 
 // ---- the per-call check
 
-/** Beyond the member table: what only an admin does, and the calls that only post to an item (any member may, on an open one). */
-const ADMIN_TOO: ReadonlySet<string> = new Set(['session.setPrefs', 'people.setTrust']);
-const POSTS: ReadonlySet<string> = new Set(['session.submit', 'host.sendNext', 'session.btw', 'session.react']);
-
 export const NOT_YOURS = 'That is another member’s: only its owner, people they let in, or an admin can do that. Knock to ask.';
 export const NOT_HERE = 'That isn’t on this factory.';
 
@@ -247,7 +244,7 @@ export interface CallCheck {
  * to an Open item: any member).
  */
 export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck): string | undefined {
-  const side: MemberSide = ADMIN_TOO.has(c.method) ? 'admin' : memberMay(c.method);
+  const side: MemberSide = sideOf(c.method);
   if (side === 'refuse') return MEMBER_REFUSED;
   if (side === 'admin') return c.admin ? undefined : 'Only an admin of this factory can do that.';
   const ids = new Set(namedIds(c.args));
@@ -257,8 +254,7 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
     const o = book.owned(w);
     if (!maySee(o, c.peer) && !c.admin) return NOT_HERE;
     if (side !== 'owner' || c.admin) continue;
-    const ok = POSTS.has(c.method) ? mayWork(o, c.peer) : o.owner === c.peer || o.letIn.includes(c.peer);
-    if (!ok) return NOT_YOURS;
+    if (!mayActOn(c.method, o, c.peer, c.admin)) return NOT_YOURS;
   }
   return undefined;
 }

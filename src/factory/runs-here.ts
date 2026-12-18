@@ -193,6 +193,11 @@ export class FactoryRuns implements FactoryExtension {
     this.choices.set({ items: runsWith ? { ...rest, [workspaceId]: RunsWith.parse(runsWith) } : rest });
   }
 
+  /** FactoryExtension: what new work picked to run with, kept from its start. */
+  keepRunsWith(key: string, runsWith: RunsWith): void {
+    this.setRunsWith(key, runsWith);
+  }
+
   /** Whose a conversation is (a member's peer id); '' the factory's own; undefined: not a factory item. */
   ownerOf(channel: string): string | undefined {
     if (!channel.startsWith('ws:')) return undefined;

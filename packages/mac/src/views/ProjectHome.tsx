@@ -81,6 +81,7 @@ import d from "../chat/draft.module.css";
 import s from "./project-home.module.css";
 import a from "../lib/arrive.module.css";
 import { TeamOffers } from "../team/Team.js";
+import { useRunsWithHere } from "../factory/item/use-factory-item.js";
 
 /**
  * A project's home: what you see when you click a project. Its main folder is never worked in,
@@ -336,12 +337,13 @@ function HomeComposer({ project }: { project: Project }) {
   // Create Worktree's ▾ (BLG-506): the same worktree, worked by another agent.
   const startWith = useStartWith(project.id);
   const startDeps = useStartDeps();
+  const runsWithHere = useRunsWithHere();
 
   /** `agent`: who works the new worktree (Start with…); none: your default. */
   const send = async (other?: AgentRef): Promise<void> => {
     // Start with… names its own agent; else what the picker chose here (unset: your default).
     const agent = other ?? pick.agent;
-    const own = other ? {} : { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
+    const own = { ...(other ? {} : { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) }), ...runsWithHere() };
     if (task.startsWith("/")) {
       setText("");
       actions.submit(task);
@@ -402,7 +404,7 @@ function HomeComposer({ project }: { project: Project }) {
       // The plan's page and chat open on their own; Claude starts planning from the text.
       setBusy(true);
       const made = await plans.act(() =>
-        plans.api.create({ projectId: project.id, goal: message, autonomy }),
+        plans.api.create({ projectId: project.id, goal: message, autonomy, ...runsWithHere() }),
       );
       setBusy(false);
       if (made) setText("");
