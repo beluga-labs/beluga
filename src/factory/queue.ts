@@ -34,11 +34,14 @@ export interface Waiter {
   readonly key: string;
   readonly owner: string;
   readonly at: number;
+  /** An admin put it at this place in line: it goes before the fair order. */
+  readonly place?: number;
 }
 
-/** Who goes next: the member running the least, their oldest first; ties to the oldest item. */
+/** Who goes next: one an admin placed first (by place); else the member running the least, their oldest first; ties to the oldest item. */
 export function nextUp(waiting: readonly Waiter[], runningBy: Readonly<Record<string, number>>): string | undefined {
-  return [...waiting].sort((a, b) => (runningBy[a.owner] ?? 0) - (runningBy[b.owner] ?? 0) || a.at - b.at || a.key.localeCompare(b.key))[0]?.key;
+  const placed = (w: Waiter): number => w.place ?? Number.POSITIVE_INFINITY;
+  return [...waiting].sort((a, b) => placed(a) - placed(b) || (runningBy[a.owner] ?? 0) - (runningBy[b.owner] ?? 0) || a.at - b.at || a.key.localeCompare(b.key))[0]?.key;
 }
 
 /** Readings kept to decide on (a minute at one every five seconds). */
@@ -58,9 +61,10 @@ const GateFile = z.object({
   history: z.array(z.object({ at: z.number(), limit: z.number() })).max(200).catch([]),
 });
 const QueueFile = z.object({
-  waiting: z.array(z.object({ key: z.string().min(1).max(200), owner: z.string().min(1).max(200), at: z.number() })).max(5000).catch([]),
+  waiting: z.array(z.object({ key: z.string().min(1).max(200), owner: z.string().max(200), at: z.number(), place: z.number().optional() })).max(5000).catch([]),
   computer: GateFile.optional().catch(undefined),
   endpoints: z.record(z.string().max(400), GateFile).catch({}),
+  perMember: z.number().int().min(1).max(64).optional().catch(undefined),
 });
 
 export interface FactoryQueueDeps {
@@ -73,7 +77,24 @@ export interface FactoryQueueDeps {
   readonly ownerOf?: (channel: string) => string | undefined;
   /** The local model server a conversation runs on, and whether it takes several requests at once; undefined: none. */
   readonly endpointOf?: (channel: string) => { readonly url: string; readonly parallel: boolean } | undefined;
+  /**
+   * Under severe memory pressure (memory nearly gone): ask a conversation's run to stop at the end of
+   * its current step, its work put back at the front of its line (agent-host.ts yieldRun). False: it couldn't.
+   */
+  readonly yieldRun?: (channel: string, why: string) => boolean;
 }
+
+/** One running now, or one that ended in the last day. */
+export interface Ran {
+  readonly key: string;
+  readonly owner: string;
+  readonly at: number;
+  readonly ended?: number;
+}
+
+/** Severe pressure asks one more run to yield at most this often. */
+const YIELD_GAP_MS = 30_000;
+const DAY_MS = 86_400_000;
 
 /** May a conversation's next run start now; if not, why, in plain words. */
 export type Admission = { readonly go: true } | { readonly go: false; readonly why: string; readonly limit: number; readonly running: number };
@@ -84,7 +105,12 @@ export class FactoryQueue {
   private readonly waiting = new Map<string, Waiter>();
   /** Where kept items were in line before a restart: they keep their place when they come back. */
   private readonly before = new Map<string, Waiter>();
-  private readonly running = new Map<string, { readonly owner: string; readonly endpoint?: string }>();
+  private readonly running = new Map<string, { readonly key: string; readonly owner: string; readonly at: number; readonly endpoint?: string }>();
+  /** What ended in the last day, newest last. */
+  private ended: Ran[] = [];
+  /** An admin's ceiling for each member (undefined: none). */
+  private perMember?: number;
+  private yieldedAt = 0;
   private readonly window: Judged[] = [];
   private readonly samples = new Map<string, EndpointSample[]>();
   private timer?: NodeJS.Timeout;
@@ -97,6 +123,7 @@ export class FactoryQueue {
     this.computer = kept?.computer ?? newGate(COMPUTER_START, this.now);
     for (const [url, g] of Object.entries(kept?.endpoints ?? {})) this.endpoints.set(url, g);
     for (const w of kept?.waiting ?? []) this.before.set(w.key, w);
+    this.perMember = kept?.perMember;
   }
 
   private get now(): number {
@@ -127,6 +154,9 @@ export class FactoryQueue {
     const all = this.computer;
     if (all.holding) return { go: false, why: `Waiting: ${this.deps.name} is short of ${RESOURCE_WORDS[all.holding]}`, limit: all.limit, running: runningNow };
     if (runningNow >= all.limit) return { go: false, why: `Waiting: ${this.deps.name} runs ${all.limit} at once now`, limit: all.limit, running: runningNow };
+    const mine = this.waiting.get(key)!.owner;
+    const theirs = this.runningBy()[mine] ?? 0;
+    if (this.perMember !== undefined && theirs >= this.perMember) return { go: false, why: `Waiting: each member runs ${this.perMember} at once here`, limit: this.perMember, running: theirs };
     const full = this.endpointFull(key);
     if (full) return { go: false, why: `Waiting: the local model is at its speed limit (${full.limit} running)`, limit: full.limit, running: full.on };
     // Among those that could start now and still ask (a conversation that stopped asking left the line).
@@ -144,9 +174,14 @@ export class FactoryQueue {
     const endpoint = this.deps.endpointOf?.(key)?.url;
     this.asked.delete(key);
     const slot = `${++this.slots}`;
-    this.running.set(slot, { owner: w?.owner ?? this.deps.ownerOf?.(key) ?? key, ...(endpoint ? { endpoint } : {}) });
+    const ran = { key, owner: w?.owner ?? this.deps.ownerOf?.(key) ?? key, at: this.now };
+    this.running.set(slot, { ...ran, ...(endpoint ? { endpoint } : {}) });
     this.save();
-    return () => void this.running.delete(slot);
+    return () => {
+      if (!this.running.delete(slot)) return;
+      const now = this.now;
+      this.ended = [...this.ended.filter((r) => now - (r.ended ?? r.at) < DAY_MS), { ...ran, ended: now }].slice(-200);
+    };
   }
 
   // ---- readings
@@ -160,6 +195,20 @@ export class FactoryQueue {
     const was = this.computer;
     this.computer = stepGate(this.computer, this.window, reading.at, busy);
     if (was.limit !== this.computer.limit) this.save();
+    this.yieldIfSevere(reading.at);
+  }
+
+  /** Two severe readings in a row: the newest run is asked to stop at the end of its step (one at a time). Running work is never killed. */
+  private yieldIfSevere(now: number): void {
+    const [prev, last] = this.window.slice(-2);
+    if (prev?.level !== 'severe' || last?.level !== 'severe' || !this.deps.yieldRun || now - this.yieldedAt < YIELD_GAP_MS) return;
+    const newest = [...this.running.values()].sort((a, b) => b.at - a.at);
+    for (const r of newest) {
+      if (this.deps.yieldRun(r.key, `${this.deps.name} is nearly out of memory: this run stops at the end of its step and goes on, first in line, when there’s room`)) {
+        this.yieldedAt = now;
+        return;
+      }
+    }
   }
 
   /** A model server's speed now, measured from the runs on it. */
@@ -185,6 +234,27 @@ export class FactoryQueue {
 
   // ---- admins
 
+  /** An admin's ceiling for each member (undefined: none). */
+  setPerMember(n: number | undefined): void {
+    this.perMember = n;
+    this.save();
+  }
+
+  /** An admin moves a waiting one to a place in line (from 1): it and the ones before it keep those places, ahead of the fair order. */
+  move(key: string, position: number): boolean {
+    const w = this.waiting.get(key);
+    if (!w) return false;
+    const line = this.line().filter((x) => x.key !== key);
+    const at = Math.max(0, Math.min(line.length, position - 1));
+    const order = [...line.slice(0, at), w, ...line.slice(at)];
+    order.forEach((x, i) => {
+      const had = this.waiting.get(x.key)!;
+      this.waiting.set(x.key, i <= at ? { ...had, place: i + 1 } : (({ place: _p, ...rest }) => rest)(had));
+    });
+    this.save();
+    return true;
+  }
+
   /** Auto (both undefined), a pinned number, or a ceiling Auto may not pass. */
   setLimits(gate: { readonly pinned?: number; readonly ceiling?: number }, endpoint?: string): void {
     const set = <G extends Gate>(g: G): G => {
@@ -201,6 +271,16 @@ export class FactoryQueue {
 
   gates(): { readonly computer: Gate; readonly endpoints: Readonly<Record<string, EndpointGate>> } {
     return { computer: this.computer, endpoints: Object.fromEntries(this.endpoints) };
+  }
+
+  /** What runs now, oldest first, and what ended in the last day. */
+  runs(): { readonly running: readonly Ran[]; readonly ended: readonly Ran[] } {
+    const now = this.now;
+    return { running: [...this.running.values()].map(({ key, owner, at }) => ({ key, owner, at })).sort((a, b) => a.at - b.at), ended: this.ended.filter((r) => now - (r.ended ?? r.at) < DAY_MS) };
+  }
+
+  limits(): { readonly running: number; readonly perMember?: number } {
+    return { running: this.computer.limit, ...(this.perMember !== undefined ? { perMember: this.perMember } : {}) };
   }
 
   /** Who waits, in the order they'll go. */
@@ -259,7 +339,7 @@ export class FactoryQueue {
   private save(): void {
     if (!this.file) return;
     const strip = ({ holding: _h, ...g }: Gate): Omit<Gate, 'holding'> => g;
-    const body = { waiting: [...this.before.values(), ...this.waiting.values()], computer: strip(this.computer), endpoints: Object.fromEntries([...this.endpoints].map(([u, g]) => [u, strip(g)])) };
+    const body = { waiting: [...this.before.values(), ...this.waiting.values()], ...(this.perMember !== undefined ? { perMember: this.perMember } : {}), computer: strip(this.computer), endpoints: Object.fromEntries([...this.endpoints].map(([u, g]) => [u, strip(g)])) };
     try {
       mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
       const tmp = `${this.file}.tmp`;

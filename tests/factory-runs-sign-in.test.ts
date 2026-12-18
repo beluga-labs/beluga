@@ -88,7 +88,9 @@ function factoryDaemon() {
   const session = {};
   const view: FactoryView = { id: FID, name: 'build-box', kind: 'Ubuntu', icon: 'server', online: true, version: '1', you: { role: 'member', signIns: [] }, members: [], items: [], requests: [], knocks: [], runners: [], queue: [], limits: { running: 4, perMember: 2 }, load: 0, slack: { connected: false } };
   attachFactoryHost(session, { list: () => [view], call: () => 'the host' });
-  const runs = new FactoryRuns({ store, subscriptions: subs, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn }).attach();
+  const dropped: string[] = [];
+  const host = { attachFactoryQueue: () => undefined, yieldRun: () => false, dropWaiting: (c: string) => (dropped.push(c), 1) };
+  const runs = new FactoryRuns({ store, subscriptions: subs, host, isAdmin: (peer) => peer === B, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn }).attach();
   attachFactoryExtension(session, runs);
   const as = <T>(peer: string, fn: () => T): T => runAsAsker({ kind: 'member', id: peer, name: peer.slice(0, 3) }, fn);
   /** The environment a chat's run starts with, as subscribedRuntime sets it. */
@@ -96,7 +98,7 @@ function factoryDaemon() {
     const id = subs.chosen('claude', { channel });
     return id === 'main' ? {} : subs.env('claude', id);
   };
-  return { store, subs, runs, session, p, as, runEnv };
+  return { store, subs, runs, session, p, as, runEnv, dropped };
 }
 
 describe('signing in on a factory from a member’s app', () => {
@@ -162,5 +164,42 @@ describe('signing in on a factory from a member’s app', () => {
   it('reads Codex’s device link and code', () => {
     expect(codexDeviceCode('Follow these steps\n1. Open https://auth.openai.com/codex/device\n2. Enter this one-time code ABCD-12345')).toEqual({ url: 'https://auth.openai.com/codex/device', code: 'ABCD-12345' });
     expect(codexDeviceCode('starting…')).toBeUndefined();
+  });
+
+  it('the factory’s queue in its view, and its owner or an admin moves, cancels and sets its limits', async () => {
+    const f = factoryDaemon();
+    const q = f.runs.queue!;
+    f.runs.setPrivate((id) => id === 'wt-l');
+    q.setLimits({ pinned: 1 });
+    const endA = q.start('ws:wt-a');
+    q.admit('ws:wt-l');
+    q.admit('ws:wt-b');
+    const forB = f.as(B, () => factoriesOf(f.session))[0]!;
+    expect(forB.queue.map((i) => [i.id, i.state, i.position, i.owner, i.what])).toEqual([
+      ['ws:wt-a', 'running', 0, A, 'wt-a'],
+      // B runs nothing: B goes first, though A waited longer.
+      ['ws:wt-b', 'queued', 1, B, 'wt-b'],
+      ['ws:wt-l', 'queued', 2, A, 'wt-l'],
+    ]);
+    expect(forB.queue[0]!.runsWith).toEqual({ kind: 'factory', id: 'claude:main' });
+    expect(forB.limits).toEqual({ running: 1, perMember: 64, mode: 'pinned' });
+    // A's private item: an admin sees it; another member sees Private work, with its owner.
+    const forOther = await runAsAsker({ kind: 'member', id: 'Cy_peer_id_00000000000', name: 'Cy' }, () => factoryCall(f.session, 'factory.queue.list', [FID])) as Array<{ what: string; owner: string }>;
+    expect(forOther[2]).toMatchObject({ what: 'Private work', owner: A });
+    // An admin moves A's first, past the fair order; A may not take B's out; B may.
+    expect((await f.as(B, () => factoryCall(f.session, 'factory.queue.move', [FID, 'ws:wt-l', 1])) as Array<{ id: string }>).filter((i) => i.id !== 'ws:wt-a').map((i) => i.id)).toEqual(['ws:wt-l', 'ws:wt-b']);
+    await expect(Promise.resolve().then(() => f.as(A, () => factoryCall(f.session, 'factory.queue.cancel', [FID, 'ws:wt-b'])))).rejects.toThrow(/another member’s/);
+    await f.as(B, () => factoryCall(f.session, 'factory.queue.cancel', [FID, 'ws:wt-b']));
+    expect(f.dropped).toEqual(['ws:wt-b']);
+    expect(q.line().map((w) => w.key)).toEqual(['ws:wt-l']);
+    // Auto again (from where it is now), with a ceiling for each member.
+    q.setLimits({ pinned: 4 });
+    await f.as(B, () => factoryCall(f.session, 'factory.queue.limits', [FID, { running: 8, perMember: 1, mode: 'auto' }]));
+    expect(q.limits()).toEqual({ running: 4, perMember: 1 });
+    expect(q.admit('ws:wt-l')).toMatchObject({ go: false, why: 'Waiting: each member runs 1 at once here' });
+    endA();
+    expect(q.admit('ws:wt-l').go).toBe(true);
+    // What finished in the last day stays listed.
+    expect(f.runs.queueItems(B).find((i) => i.id === 'ws:wt-a')?.state).toBe('done');
   });
 });

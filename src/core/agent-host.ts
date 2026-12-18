@@ -1649,6 +1649,34 @@ export class AgentHost {
     this.ownerEnv = env;
   }
 
+  /**
+   * Severe memory on a factory (factory/queue.ts): the run here is asked, as a message steered in, to
+   * stop at the end of its current step, and its work goes back to the front of this conversation's
+   * line, to go on when there's room. It's never killed. False: nothing of yours runs here, or it
+   * can't be steered.
+   */
+  yieldRun(channel: string, why: string): boolean {
+    const lane = this.lanes.get(channel);
+    if (!lane?.current || lane.current.signal.aborted || !lane.steer || lane.runFrom !== this.selfId) return false;
+    const ask = (prompt: string): Waiting => ({ from: this.selfId, body: { kind: 'agent_request', requestId: randomUUID(), prompt, viaAgent: false, channel, urgent: false, plan: false } });
+    if (!this.steerIn(lane, ask(`${why}. Finish the step you are on, then stop here and say in one line where you are. Don’t start anything new.`), lane.steer)) return false;
+    const goOn = ask('There’s room again: go on with the work you stopped, from where you were.');
+    lane.waiting.unshift(goOn);
+    this.emitAgent(goOn.body.requestId, goOn.from, 'queued', goOn.body.prompt, channel);
+    this.system(`Paused here: ${why}.`, 'warn');
+    return true;
+  }
+
+  /** Taken out of a factory's queue (its owner or an admin): what waits in this conversation goes, each card saying so. How many. */
+  dropWaiting(channel: string, why: string): number {
+    const lane = this.lanes.get(channel);
+    const dropped = lane?.waiting.filter((w) => !w.compact) ?? [];
+    if (!lane || !dropped.length) return 0;
+    lane.waiting = lane.waiting.filter((w) => w.compact);
+    for (const { from, body } of dropped) this.emitAgent(body.requestId, from, 'error', why, body.channel);
+    return dropped.length;
+  }
+
   /** This computer is a factory: its queue decides when each run starts (undefined: as before). */
   attachFactoryQueue(queue: FactoryQueue | undefined): void {
     this.factoryQueue = queue;

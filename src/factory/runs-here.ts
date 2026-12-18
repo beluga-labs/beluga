@@ -6,9 +6,11 @@ import type { Store } from '../core/store.js';
 import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
-import { type FactoryAgent, type FactoryView, type Runner, RunnerAdd, RunsWith } from '../shared/factory.js';
+import { type FactoryAgent, type FactoryView, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith } from '../shared/factory.js';
 import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey } from '../shared/subscriptions.js';
 import type { FactoryExtension } from './host.js';
+import type { PressurePort } from './pressure.js';
+import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
 import { SignInFlow } from './sign-in-flow.js';
 import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
@@ -72,7 +74,21 @@ export interface FactoryRunsDeps {
   /** The member asking (a call from their app); undefined: the factory's own terminal. */
   readonly asker?: () => string | undefined;
   readonly now?: () => number;
+  /** The agent host: its pump asks the factory's queue (BLG-1567). Undefined: no queue here. */
+  readonly host?: FactoryHostSide;
+  /** Whether a member is an admin there (the member book, BLG-1522). */
+  readonly isAdmin?: (peer: string) => boolean;
 }
+
+/** What the queue needs of the agent host (core/agent-host.ts). */
+export interface FactoryHostSide {
+  attachFactoryQueue(queue: FactoryQueue | undefined): void;
+  yieldRun(channel: string, why: string): boolean;
+  dropWaiting(channel: string, why: string): number;
+}
+
+/** A per-member ceiling of 64 is none. */
+const NO_CEILING = 64;
 
 const memberAsking = (): string | undefined => {
   const by = currentAsker();
@@ -85,6 +101,8 @@ export class FactoryRuns implements FactoryExtension {
   private readonly runners: JsonFile<z.infer<typeof RunnersFile>>;
   private readonly choices: JsonFile<z.infer<typeof ChoicesFile>>;
   private owners?: (workspaceId: string) => string | undefined;
+  private privates?: (workspaceId: string) => boolean;
+  readonly queue?: FactoryQueue;
 
   constructor(private readonly deps: FactoryRunsDeps) {
     const subs = deps.subscriptions;
@@ -92,6 +110,17 @@ export class FactoryRuns implements FactoryExtension {
     this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => subs.env(r, id), command: deps.command, spawn: deps.spawn, signedIn: () => subs.check(), name: deps.name });
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
     this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
+    if (deps.host) {
+      const host = deps.host;
+      this.queue = new FactoryQueue({
+        name: deps.name(),
+        dir: deps.dir,
+        ...(deps.now ? { now: deps.now } : {}),
+        ownerOf: (channel) => this.ownerOf(channel),
+        endpointOf: (channel) => this.endpointOf(channel),
+        yieldRun: (channel, why) => host.yieldRun(channel, why),
+      });
+    }
   }
 
   /** From now on Subscriptions asks Runs With for every factory item's run. */
@@ -104,12 +133,26 @@ export class FactoryRuns implements FactoryExtension {
         context: () => this.context(),
       }),
     );
+    this.deps.host?.attachFactoryQueue(this.queue);
+    return this;
+  }
+
+  /** The machine read every few seconds: the queue's limits move by themselves. */
+  watch(port: PressurePort, everyMs?: number): this {
+    this.queue?.watch(port, everyMs);
     return this;
   }
 
   stop(): void {
     this.deps.subscriptions.attachFactory(undefined);
+    this.deps.host?.attachFactoryQueue(undefined);
+    this.queue?.stop();
     this.flow.stop();
+  }
+
+  /** The factory's access book (BLG-1523) says which items are Private: others see them as Private work. */
+  setPrivate(privates: ((workspaceId: string) => boolean) | undefined): void {
+    this.privates = privates;
   }
 
   /** The factory's access book (BLG-1523) says whose each item is. */
@@ -148,7 +191,7 @@ export class FactoryRuns implements FactoryExtension {
   // ---- FactoryExtension
 
   handles(method: string): boolean {
-    return method.startsWith('factory.signIn.') || method.startsWith('factory.runners.');
+    return method.startsWith('factory.signIn.') || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.'));
   }
 
   async call(method: string, args: readonly unknown[]): Promise<unknown> {
@@ -165,6 +208,15 @@ export class FactoryRuns implements FactoryExtension {
         return this.addRunner(RunnerAdd.parse(a));
       case 'factory.runners.remove':
         return this.removeRunner(String(a));
+      case 'factory.queue.list':
+        return this.queueItems(peer);
+      case 'factory.queue.move':
+        if (!this.queue!.move(String(a), Number(b))) throw new Error('That isn’t waiting any more.');
+        return this.queueItems(peer);
+      case 'factory.queue.cancel':
+        return this.cancel(peer, String(a));
+      case 'factory.queue.limits':
+        return this.setLimits(QueueLimits.parse(a));
       default:
         throw new Error('Factories aren’t ready in this version of Beluga yet.');
     }
@@ -174,10 +226,61 @@ export class FactoryRuns implements FactoryExtension {
   view(v: FactoryView): FactoryView {
     const peer = (this.deps.asker ?? memberAsking)();
     const settings = this.deps.store.getState().prefs.subscriptions;
-    return { ...v, you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [] }, runners: this.runnerList() };
+    const q = this.queue;
+    return {
+      ...v,
+      you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [] },
+      runners: this.runnerList(),
+      ...(q ? { queue: this.queueItems(peer), limits: { running: q.limits().running, perMember: q.limits().perMember ?? NO_CEILING, mode: q.gates().computer.pinned !== undefined ? 'pinned' : q.gates().computer.ceiling !== undefined ? 'ceiling' : 'auto' } } : {}),
+    };
+  }
+
+  /**
+   * The queue as members see it: what runs, what waits (in the order it goes, with its place), and what
+   * finished in the last day; each with its owner and Runs With. Another member's Private item is
+   * Private work, with its owner and nothing else. The factory's own work has no member owner: not listed.
+   */
+  queueItems(peer: string | undefined): QueueItem[] {
+    const q = this.queue;
+    if (!q) return [];
+    const { running, ended } = q.runs();
+    const item = (r: Ran, state: QueueItem['state'], position: number): QueueItem[] => {
+      const it = this.itemOf(r.key);
+      if (!it || !PeerId.safeParse(it.owner).success) return [];
+      const id = r.key.startsWith('ws:') ? r.key.slice(3) : r.key;
+      const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+      const hidden = Boolean(this.privates?.(id)) && peer !== undefined && peer !== it.owner && !this.deps.isAdmin?.(peer);
+      return [{ id: r.key.slice(0, 64), what: (hidden ? 'Private work' : ws?.name || 'Chat').slice(0, 400), owner: it.owner, runsWith: it.runsWith, state, position, at: Math.round(r.at) }];
+    };
+    return [...running.flatMap((r) => item(r, 'running', 0)), ...q.line().flatMap((w, i) => item(w, 'queued', i + 1)), ...ended.flatMap((r) => item(r, 'done', 0))];
   }
 
   // ---- inside
+
+  /** Its owner, or an admin (or the factory's own terminal), takes a waiting one out. */
+  private cancel(peer: string | undefined, key: string): QueueItem[] {
+    const owner = this.ownerOf(key);
+    if (peer !== undefined && peer !== owner && !this.deps.isAdmin?.(peer)) throw new Error('That is another member’s: only its owner or an admin takes it out of the queue.');
+    this.deps.host?.dropWaiting(key, 'Taken out of the factory’s queue');
+    this.queue!.leave(key);
+    return this.queueItems(peer);
+  }
+
+  /** Auto, pinned or a ceiling for the factory, and a per-member ceiling (64: none). */
+  private setLimits(l: QueueLimits): void {
+    const q = this.queue!;
+    q.setLimits(l.mode === 'pinned' ? { pinned: l.running } : l.mode === 'ceiling' ? { ceiling: l.running } : {});
+    q.setPerMember(l.perMember >= NO_CEILING ? undefined : l.perMember);
+  }
+
+  /** The local model server a conversation's work runs on (undefined: none). */
+  private endpointOf(channel: string): { readonly url: string; readonly parallel: boolean } | undefined {
+    const runsWith = this.itemOf(channel)?.runsWith;
+    if (runsWith?.kind === 'local') return { url: runsWith.endpoint, parallel: true };
+    if (runsWith?.kind !== 'factory') return undefined;
+    const runner = this.runners.get().local.find((r) => r.id === runsWith.id);
+    return runner ? { url: runner.endpoint, parallel: true } : undefined;
+  }
 
   private member(peer: string | undefined): string {
     if (!peer) throw new Error('Sign in to your own agent from your app: on the factory itself, its own sign-in is the main one.');
@@ -216,13 +319,16 @@ export class FactoryRuns implements FactoryExtension {
 interface SessionLike {
   readonly store: Store;
   readonly subscriptions: Subscriptions;
+  readonly host: FactoryHostSide;
 }
 
 /** On a factory's daemon: Runs With attached, its methods answered beside the factory's host. */
 export async function startFactoryRuns(session: SessionLike, home: string, name: () => string): Promise<FactoryRuns> {
-  const [{ signInCommand }, { realSetupDeps }, { attachFactoryExtension }] = await Promise.all([import('../agent/runtime/registry.js'), import('../machines/setup.js'), import('./host.js')]);
+  const [{ signInCommand }, { realSetupDeps }, { attachFactoryExtension }, { systemPressure }] = await Promise.all([import('../agent/runtime/registry.js'), import('../machines/setup.js'), import('./host.js'), import('./pressure.js')]);
   const spawn = realSetupDeps(name).spawn;
-  const runs = new FactoryRuns({ store: session.store, subscriptions: session.subscriptions, dir: path.join(home, 'factory'), name, command: (runtime, env) => signInCommand(runtime, env), spawn }).attach();
+  const runs = new FactoryRuns({ store: session.store, subscriptions: session.subscriptions, host: session.host, dir: path.join(home, 'factory'), name, command: (runtime, env) => signInCommand(runtime, env), spawn })
+    .attach()
+    .watch(systemPressure());
   attachFactoryExtension(session, runs);
   return runs;
 }

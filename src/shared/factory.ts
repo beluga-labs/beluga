@@ -16,8 +16,8 @@ import { z } from 'zod';
 export const FactoryId = z.string().regex(/^[0-9a-f]{64}$/);
 export type FactoryId = z.infer<typeof FactoryId>;
 
-/** A person on the Beluga network: their peer id (hex of their key). */
-export const PeerId = z.string().regex(/^[0-9a-f]{16,128}$/);
+/** A person on the Beluga network: their peer id (base64url of their key's hash, src/net/crypto.ts peerIdFor; hex in older demos). */
+export const PeerId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 export type PeerId = z.infer<typeof PeerId>;
 
 export const ROLES = ['admin', 'member'] as const;
@@ -111,6 +111,12 @@ export const QueueLimits = z
   .object({
     running: z.number().int().min(1).max(64),
     perMember: z.number().int().min(1).max(64),
+    /**
+     * How `running` is meant (BLG-1567): `auto` the factory finds it (running is where it is now),
+     * `pinned` always that many, `ceiling` Auto never passes it. Left out: auto. `perMember` at 64: no
+     * per-member ceiling.
+     */
+    mode: z.enum(['auto', 'pinned', 'ceiling']).optional(),
   })
   .strict();
 export type QueueLimits = z.infer<typeof QueueLimits>;
