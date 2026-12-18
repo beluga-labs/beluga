@@ -197,7 +197,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // Screenshots and other images sent with the message show as pictures, under its words.
   const { text, images } = useMemo(() => splitImages(item.text), [item.text]);
   // A Slack mention's brief: a card, not the agent's tags and note.
-  const slack = useMemo(() => (mine && !item.byAgent ? parseSlackBrief(text) : undefined), [mine, item.byAgent, text]);
+  const slack = useMemo(() => (mine && !item.byAgent ? parseSlackBrief(item.text) : undefined), [mine, item.byAgent, item.text]);
   const menu = useMenuContext();
   // The lightbox reads the pictures from the computer this chat is on (a remote computer's page, BLG-784).
   const { client: from } = useBeluga();
@@ -252,7 +252,8 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                 </div>
               </div>
             ) : null}
-            <ImageGrid images={images} />
+            {/* A Slack brief shows its photos with the posts they came from. */}
+            {slack ? null : <ImageGrid images={images} />}
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : read ? <SteerRead /> : null}
             {item.request && item.channel ? <Delivery request={item.request} channel={item.channel} /> : null}
