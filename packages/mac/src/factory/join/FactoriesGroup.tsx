@@ -47,7 +47,7 @@ export function FactoriesGroup() {
 }
 
 function FactoryRow({ factory }: { readonly factory: FactoryView }) {
-  const { client, ui } = useBeluga();
+  const { home: client, ui } = useBeluga();
   const actions = useActions();
   const [leaving, setLeaving] = useState(false);
   const leave = (): void => {

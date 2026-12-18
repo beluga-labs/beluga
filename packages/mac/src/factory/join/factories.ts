@@ -46,7 +46,7 @@ const subscribe = (l: () => void): (() => void) => {
 
 /** The factories you're in, kept fresh while this screen shows. */
 export function useFactories(): readonly FactoryView[] {
-  const { client } = useBeluga();
+  const { home: client } = useBeluga();
   useEffect(() => {
     void refreshFactories(client);
     return everyWhileShown(() => void refreshFactories(client), EVERY_MS);

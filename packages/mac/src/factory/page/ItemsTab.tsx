@@ -5,6 +5,7 @@ import { Avatar, Button, Dot } from '../../components/ui.js';
 import { Select } from '../../dialogs/settings-controls.js';
 import { type WhoFilter, accessShown, itemsFor } from './page-model.js';
 import { nameIn, useFactoryCall } from './use-factory-call.js';
+import { useOpenItem } from './open.js';
 import p from './page.module.css';
 
 /**
@@ -42,6 +43,7 @@ export function ItemsTab({ factory, tab, you }: { readonly factory: FactoryView;
 
 function ItemRow({ factory, item, you }: { readonly factory: FactoryView; readonly item: FactoryItem; readonly you: string | undefined }) {
   const call = useFactoryCall();
+  const open = useOpenItem(factory);
   const mine = item.owned.owner === you;
   const owner = mine ? 'You' : nameIn(factory, item.owned.owner);
   const state = accessShown(item.owned.access, mine);
@@ -51,7 +53,14 @@ function ItemRow({ factory, item, you }: { readonly factory: FactoryView; readon
         <Avatar name={nameIn(factory, item.owned.owner)} id={item.owned.owner} size={24} />
         <span className={p.rowText}>
           <span className={p.rowTitle}>
-            <Icon name={KIND_ICON[item.item.kind]} size={12} /> {item.title}
+            <Icon name={KIND_ICON[item.item.kind]} size={12} />{' '}
+            {open && (item.item.kind === 'chat' || item.item.kind === 'worktree') ? (
+              <button type="button" className={p.link} onClick={() => open(item.item.id)}>
+                {item.title}
+              </button>
+            ) : (
+              item.title
+            )}
           </span>
           <span className={p.dim}>
             {owner}

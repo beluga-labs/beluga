@@ -12,7 +12,7 @@ type FactoryMethod = Extract<Method, `factory.${string}`>;
  * as a toast. `said`: a toast for when it worked. Answers the result, or undefined when it failed.
  */
 export function useFactoryCall(): (method: FactoryMethod, args: readonly unknown[], said?: string) => Promise<unknown> {
-  const { client } = useBeluga();
+  const { home: client } = useBeluga();
   return useCallback(
     (method, args, said) =>
       client.call(method, ...(args as [])).then(

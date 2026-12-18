@@ -43,7 +43,7 @@ export function FactoryJoinSheet() {
 
 /** Paste or type, Join, then Sign In There. */
 export function JoinFactory({ accept, onDone, onBack }: { readonly accept?: string; readonly onDone: () => void; readonly onBack?: () => void }) {
-  const { client } = useBeluga();
+  const { home: client } = useBeluga();
   const [typed, setTyped] = useState(accept ?? '');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string>();
@@ -153,7 +153,7 @@ export function SignInRows({ factory }: { readonly factory: FactoryView }) {
 
 /** One agent: signed in there, or Sign In… (a page opens; paste the code it gives). */
 function SignInRow({ factory, agent, label, icon }: { readonly factory: FactoryView; readonly agent: FactoryAgent; readonly label: string; readonly icon: IconName }) {
-  const { client } = useBeluga();
+  const { home: client } = useBeluga();
   const [pasting, setPasting] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);

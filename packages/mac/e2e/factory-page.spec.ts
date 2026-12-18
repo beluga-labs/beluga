@@ -35,13 +35,13 @@ test('the page shows everyone’s chats, the queue, and People for an admin', as
   await expect(fp).toBeVisible();
   // Chats: all three members', each with its owner.
   const chats = fp.getByRole('list', { name: 'chats' });
-  await expect(chats).toContainText('Why is the deploy slow?');
+  await expect(chats).toContainText('How do deploys work?');
   await expect(chats).toContainText('You · bob-api');
   await expect(chats).toContainText('webhook-retries');
   await expect(chats).toContainText('Bran · bob-api');
-  await expect(chats).toContainText('Landing copy review');
+  await expect(chats).toContainText('new-hero');
   await expect(chats).toContainText('Mia · landing');
-  await expect(chats.locator('[data-factory-item="wt-fac70000-0002"]')).toContainText('Claimed');
+  await expect(chats.locator('[data-factory-item]', { hasText: 'add-auth' })).toContainText('Claimed');
   await page.screenshot({ path: shot('01-chats') });
 
   // Queue: one running, three waiting in their places.

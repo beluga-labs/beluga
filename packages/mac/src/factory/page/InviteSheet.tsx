@@ -13,7 +13,7 @@ import p from './page.module.css';
  * invite card. Copy Invite Link and the code, for someone who isn't a friend yet.
  */
 export function InviteSheet({ factory, close }: { readonly factory: FactoryView; readonly close: () => void }) {
-  const { client } = useBeluga();
+  const { home: client } = useBeluga();
   const network = useApp((st) => st.network);
   const [invite, setInvite] = useState<Invite>();
   const [said, setSaid] = useState<string>();

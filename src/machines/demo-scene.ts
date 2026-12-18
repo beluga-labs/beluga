@@ -41,8 +41,8 @@ export function demoUpdate(id: string, now = Date.now()): UpdateAnswer {
 
 type FactoryCall = Parameters<FactoryHost['call']>;
 
-/** A demo factory that answers like a real one, kept in memory for one demo run. */
-export function demoFactoryHost(now: () => number = Date.now): FactoryHost {
+/** A demo factory that answers like a real one, kept in memory for one demo run. `workspaceOf`: the demo's own chat or worktree by name. */
+export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined): FactoryHost {
   let joined: FactoryView | undefined;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
@@ -66,7 +66,7 @@ export function demoFactoryHost(now: () => number = Date.now): FactoryHost {
         const typed = normalizeJoin(String(args[0]));
         const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE : typed.link === DEMO_FACTORY_LINK);
         if (!ok) return { ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' };
-        joined ??= demoFactory(now());
+        joined ??= demoFactory(now(), workspaceOf);
         return { ok: true, factory: joined };
       }
       case 'factory.leave':

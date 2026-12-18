@@ -458,7 +458,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
     if (!demo) stopAwake = keepAwakeWhileWorking(store);
     // The demo's factory (BLG-1521): in none until factory.join with the code Bran sent.
-    if (demo) attachFactoryHost(session, demoFactoryHost());
+    if (demo) attachFactoryHost(session, demoFactoryHost(Date.now, (name) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.name === name)?.id));
     // Signed out (BLG-1345): the switch exists but starts off; signing in turns it on.
     const startNetwork = (): void => {
       // Every computer of yours runs it with the account's key (BLG-1486); an older Beluga of yours that still holds the lease keeps the account's old address.

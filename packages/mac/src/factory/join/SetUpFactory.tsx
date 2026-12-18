@@ -38,7 +38,7 @@ function CopyLine({ line, label }: { readonly line: string; readonly label: stri
 }
 
 export function SetUpFactory({ onBack }: { readonly onBack: () => void }) {
-  const { client } = useBeluga();
+  const { home: client } = useBeluga();
   const [hosts, setHosts] = useState<readonly string[]>([]);
   const [host, setHost] = useState('');
 

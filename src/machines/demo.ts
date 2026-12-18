@@ -226,15 +226,21 @@ export const DEMO_FACTORY_LINK = `beluga://factory#${DEMO_FACTORY_ID}.demo-build
 /** The demo factory's members: you (an admin), Bran (who set it up) and Mia. */
 export const DEMO_FACTORY_PEOPLE = { you: 'de30a1c0ffee1000', bran: 'de30a1c0ffee1001', mia: 'de30a1c0ffee1002', zoe: 'de30a1c0ffee1003' } as const;
 
-/** build-box as a factory you joined, as you see it (an admin, so its join requests show). */
-export function demoFactory(now = Date.now()): FactoryView {
+/**
+ * build-box as a factory you joined, as you see it (an admin, so its join requests show). Its chats and
+ * worktrees are the demo's own (build-box's pages are drawn from this demo), found by name with
+ * `workspaceOf`; without it (tests), stand-in ids.
+ */
+export function demoFactory(now = Date.now(), workspaceOf: (name: string) => string | undefined = () => undefined): FactoryView {
   const { you, bran, mia, zoe } = DEMO_FACTORY_PEOPLE;
   const open = (owner: string): FactoryItem['owned'] => ({ owner, access: 'open', letIn: [] });
+  const ws = (name: string, standIn: string): string => workspaceOf(name) ?? standIn;
+  const claimed = ws('add-auth', 'wt-fac70000-0002');
   const items: FactoryItem[] = [
-    { item: { kind: 'chat', id: 'factory-chat-kayra' }, title: 'Why is the deploy slow?', project: 'bob-api', owned: open(you), running: false },
-    { item: { kind: 'worktree', id: 'wt-fac70000-0001' }, title: 'webhook-retries', project: 'bob-api', owned: open(bran), running: true },
-    { item: { kind: 'chat', id: 'factory-chat-mia' }, title: 'Landing copy review', project: 'landing', owned: open(mia), running: false },
-    { item: { kind: 'worktree', id: 'wt-fac70000-0002' }, title: 'partial-refunds', project: 'bob-api', owned: { owner: bran, access: 'claimed', letIn: [] }, running: true },
+    { item: { kind: 'chat', id: ws('How do deploys work?', 'factory-chat-kayra') }, title: 'How do deploys work?', project: 'bob-api', owned: open(you), running: false },
+    { item: { kind: 'worktree', id: ws('webhook-retries', 'wt-fac70000-0001') }, title: 'webhook-retries', project: 'bob-api', owned: open(bran), running: true },
+    { item: { kind: 'worktree', id: ws('new-hero', 'wt-fac70000-0004') }, title: 'new-hero', project: 'landing', owned: open(mia), running: false },
+    { item: { kind: 'worktree', id: claimed }, title: 'add-auth', project: 'bob-api', owned: { owner: bran, access: 'claimed', letIn: [] }, running: true },
     { item: { kind: 'worktree', id: 'wt-fac70000-0003' }, title: 'pricing-experiment', project: 'landing', owned: { owner: mia, access: 'private', letIn: [you] }, running: false },
     {
       item: { kind: 'plan', id: 'factory-plan-launch' },
@@ -265,16 +271,16 @@ export function demoFactory(now = Date.now()): FactoryView {
     ],
     items,
     requests: [{ peerId: zoe, name: 'Zoe', at: now - 20 * 60_000 }],
-    knocks: [{ item: { kind: 'worktree', id: 'wt-fac70000-0002' }, from: mia, at: now - 5 * 60_000 }],
+    knocks: [{ item: { kind: 'worktree', id: claimed }, from: mia, at: now - 5 * 60_000 }],
     runners: [
       { id: 'runner-claude', kind: 'subscription', agent: 'claude', label: 'build-box’s Claude Max' },
       { id: 'runner-qwen', kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b', label: 'Qwen3 Coder on build-box' },
     ],
     queue: [
       { id: 'q-1', what: 'Stripe webhooks retry with backoff', owner: bran, runsWith: { kind: 'factory', id: 'runner-claude' }, state: 'running', position: 0, at: now - 40 * 60_000 },
-      { id: 'q-2', what: 'npm test in partial-refunds', owner: bran, runsWith: mine, state: 'queued', position: 1, at: now - 12 * 60_000 },
+      { id: 'q-2', what: 'npm test in add-auth', owner: bran, runsWith: mine, state: 'queued', position: 1, at: now - 12 * 60_000 },
       { id: 'q-3', what: 'Nightly build and tests', owner: you, runsWith: { kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b' }, state: 'queued', position: 2, at: now - 8 * 60_000 },
-      { id: 'q-4', what: 'Landing copy review', owner: mia, runsWith: { kind: 'mine', agent: 'codex' }, state: 'queued', position: 3, at: now - 3 * 60_000 },
+      { id: 'q-4', what: 'new-hero preview build', owner: mia, runsWith: { kind: 'mine', agent: 'codex' }, state: 'queued', position: 3, at: now - 3 * 60_000 },
     ],
     limits: { running: 4, perMember: 2 },
     load: wave(now, 0.46, 0.71, 60_000, 0.5),
