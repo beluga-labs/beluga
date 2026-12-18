@@ -14,6 +14,7 @@ export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; key
   { id: 'account', label: 'Account', icon: 'person', keywords: 'account file sign out sign in switch log out save backup passphrase identity' },
   { id: 'appearance', label: 'Appearance', icon: 'eye', keywords: 'look themes colors colours display' },
   { id: 'claude', label: 'Agent', icon: 'spark', keywords: 'claude codex model ai' },
+  { id: 'starters', label: 'Starter Prompts', icon: 'fileText', keywords: 'prompt prompts system prompt first message instructions rules every chat worktree project always send' },
   { id: 'traces', label: 'Traces', icon: 'pulse', keywords: 'observability opentelemetry otel otlp telemetry export monitoring tracing' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'alerts sounds' },
   { id: 'workspaces', label: 'Workspaces', icon: 'branch', keywords: 'worktrees projects git' },
@@ -175,6 +176,10 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   ...rows('claude', 'Chat plans', [['A chat can run its own plan', 'The chat writes and runs a plan in its Plan tab.', 'plan chat close earlier plans tab']]),
   ...rows('claude', 'Prompts', EDITABLE_PROMPTS.map((p): [string, string, string] => [p.name, p.detail, `prompt prompts instructions system edit reset ${p.id.replaceAll('-', ' ')}`])),
+
+  // Starter Prompts (BLG-1510): a group per place; projects' are made from your projects.
+  group('starters', 'Everywhere', 'Prompts for every new chat and worktree, in every project.', 'starter prompt all projects global system prompt'),
+  group('starters', 'Chats', 'Prompts for new chats outside a project.', 'starter prompt chat'),
 
   // Traces: one row per tool, made from shared/trace-destinations.ts (Ratel first).
   ...TRACE_PROVIDERS.map((p): Entry => ({ pane: 'traces', label: p.name, keywords: `${p.by ?? ''} ${p.keywords ?? ''} opentelemetry otel traces observability`.trim() })),

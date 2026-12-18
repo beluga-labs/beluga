@@ -1,4 +1,5 @@
 import type { BinarySides, KeepSides } from '../workspaces/plastic-tasks.js';
+import { pickStarters, withStarters } from '../shared/starters.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { CHAT_TITLE_MAX, chatTitleFrom, imageLinksAsWords, withoutImageLinks } from '../shared/attachment-links.js';
 import { namingFor } from '../shared/naming.js';
@@ -1434,7 +1435,7 @@ export class WorkspaceController {
    * Turn a draft into a real chat with your first message, then send it to its agent: `agent`, the
    * one picked on its page (#686), else yours. Picking there never changes Settings.
    */
-  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; agent?: AgentRef } & OwnPick = {}): Promise<void> {
+  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; agent?: AgentRef; starters?: readonly string[] } & OwnPick = {}): Promise<void> {
     const ws = await this.newChat(projectId, chatTitleFrom(firstMessage), inDir, { titleFrom: firstMessage });
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
     resetDraftMode(this.deps.store);
@@ -1445,7 +1446,16 @@ export class WorkspaceController {
     this.keepPick(ws.id, opts);
     if (opts.agent && !opts.model && !opts.effort) this.show();
     if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.deps.askClaude(firstMessage, channel, opts.terminal && !opts.plan ? { terminal: true } : undefined);
+    this.deps.askClaude(this.withStarters(projectId, firstMessage, opts.starters), channel, opts.terminal && !opts.plan ? { terminal: true } : undefined);
+  }
+
+  /**
+   * A first message with the starter prompts that go with it in this project (BLG-1510): `picked` by
+   * id in the box, else the ones that are on. Its title and its worktree's name come from your words alone.
+   */
+  private withStarters(projectId: string, words: string, picked?: readonly string[]): string {
+    const project = this.deps.manager.list.find((p) => p.id === projectId && p.root)?.name;
+    return withStarters(words, pickStarters(this.deps.store.getState().prefs.starters, { project }, picked));
   }
 
   /** The branches a new worktree can start from, the project's default base first. */
@@ -1467,7 +1477,7 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; pending?: boolean; copy?: CopyKind } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; land?: boolean; pending?: boolean; copy?: CopyKind; starters?: readonly string[] } & OwnPick = {}): Promise<Workspace | undefined> {
     // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
     if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
@@ -1477,11 +1487,13 @@ export class WorkspaceController {
     const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
     const id = this.freeId(opts.id);
     const channel = `${WS_PREFIX}${id}`;
+    // With your starter prompts for this project (BLG-1510); named from your words alone (above).
+    const said = this.withStarters(projectId, firstMessage, opts.starters);
     // Your message shows at once on its page while git makes the folder (BLG-531); Claude gets it when that's done.
-    const shown = text && this.deps.showAsk ? this.deps.showAsk(firstMessage, channel) : undefined;
+    const shown = text && this.deps.showAsk ? this.deps.showAsk(said, channel) : undefined;
     const quick = named || (text ? slugify(text) : 'worktree');
     // Its agent's card shows under it too, making the worktree as its first step (BLG-1013); a terminal's first message has no card.
-    const step = shown && !opts.terminal ? this.deps.beforeRun?.(channel, shown, firstMessage, { tool: 'make_worktree', input: { name: slugify(quick) || quick } }) : undefined;
+    const step = shown && !opts.terminal ? this.deps.beforeRun?.(channel, shown, said, { tool: 'make_worktree', input: { name: slugify(quick) || quick } }) : undefined;
     const ws = await this.newWorktree(projectId, quick, { id, ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.land ? { land: true } : {}), ...(opts.pending !== undefined ? { pending: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}) });
     if (!ws) step?.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.');
     if (!ws && shown) this.deps.store.dispatch({ type: 'clear', channel });
@@ -1493,7 +1505,7 @@ export class WorkspaceController {
     const terminal = opts.terminal && !opts.plan && !opts.tasks;
     // Stopped from its card while git made it: its words went back in the box, nothing is asked.
     const stopped = Boolean(ws && step && !step.finish());
-    if (ws && text && !stopped) this.deps.askClaude(firstMessage, channel, shown || terminal ? { ...(shown ? { shown } : {}), ...(terminal ? { terminal } : {}) } : undefined);
+    if (ws && text && !stopped) this.deps.askClaude(said, channel, shown || terminal ? { ...(shown ? { shown } : {}), ...(terminal ? { terminal } : {}) } : undefined);
     if (ws && proper) {
       if (opts.nameLater) void this.renameWhenNamed(ws.id, proper);
       else await this.renameWhenNamed(ws.id, proper);
@@ -2930,7 +2942,7 @@ export class WorkspaceController {
    * message shown at once and held (with a card saying it waits) until it gets the main folder,
    * which is at once when you have it.
    */
-  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string } & OwnPick): Promise<Workspace | undefined> {
+  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string; starters?: readonly string[] } & OwnPick): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
     const named = opts.name?.trim();
     const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
@@ -2945,9 +2957,10 @@ export class WorkspaceController {
     if (opts.plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
     if (text) {
       // Shown at once, as yours; no agent card while it waits (it can wait for hours: the banner says so).
-      const shown = this.deps.showAsk ? this.deps.showAsk(firstMessage, channel) : undefined;
+      const said = this.withStarters(projectId, firstMessage, opts.starters);
+      const shown = this.deps.showAsk ? this.deps.showAsk(said, channel) : undefined;
       this.heldAsks.hold(ws.id, {
-        go: () => this.deps.askClaude(firstMessage, channel, shown ? { shown } : undefined),
+        go: () => this.deps.askClaude(said, channel, shown ? { shown } : undefined),
         drop: () => this.deps.store.dispatch({ type: 'system', channel, text: 'Its task went before it got the main folder, so this wasn’t sent to its agent.' }),
       });
     }

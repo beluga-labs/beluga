@@ -62,6 +62,7 @@ import { AUTOPILOT_WAIT_MAX } from '../shared/autopilot-wait.js';
 import { PlanDefaultsPatch } from '../shared/plan-defaults.js';
 import { INBOX_NEW_CHATS } from '../shared/inbox-order.js';
 import { WRITING_STYLES } from '../shared/writing-style.js';
+import { STARTERS_MAX, StarterList } from '../shared/starters.js';
 
 /**
  * Everything a client can ask Beluga to do, in one list. The daemon validates every call
@@ -173,6 +174,8 @@ export const PrefsPatch = z
     panelWrap: bool,
     chatPlans: bool,
     writingStyle: z.enum(WRITING_STYLES),
+    // Starter prompts (BLG-1510): the whole list each time.
+    starters: StarterList,
     subagents: z.enum(['full', 'compact', 'hidden']),
     hiddenButtons: z.array(z.string().max(40)).max(40),
     friendWorktrees: z.enum(['ask', 'off']),
@@ -196,6 +199,8 @@ export const PrefsPatch = z
 /** Environment variables for one place (names checked; empty rows are skipped). */
 /** A new chat's or worktree's own model and effort, picked on its page (unset: Settings'). */
 const OwnPick = { model: opt(z.string().min(1).max(80)), effort: opt(z.enum([...EFFORTS, 'auto'])) };
+/** The starter prompts the box left on for a first message, by id (unset: the ones that are on; BLG-1510). */
+const StarterPicks = opt(z.array(z.string().max(40)).max(STARTERS_MAX));
 const EnvRows = z.array(z.object({ key: z.union([z.literal(''), z.string().regex(ENV_KEY, 'Use letters, digits and _ only').max(200)]), value: z.string().max(MAX_ENV_VALUE) })).max(MAX_ENV_VARS + 50);
 
 const WorkspaceTab = z.enum(['chat', 'files', 'review', 'terminal']);
@@ -379,13 +384,13 @@ export const API = {
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), agent: opt(AgentRef), ...OwnPick }))),
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), agent: opt(AgentRef), starters: StarterPicks, ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
   // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), ...OwnPick }))),
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */

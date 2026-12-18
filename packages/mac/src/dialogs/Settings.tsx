@@ -30,6 +30,7 @@ import { PromptsGroup } from './PromptsSettings.js';
 import { foldsForCategories } from '../layout/attention-model.js';
 import { ChromeAccessSettings } from '../gateway/ChromeAccessSettings.js';
 import { EnvironmentSettings } from './EnvironmentSettings.js';
+import { StartersSettings } from './StartersSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
 import { UsageLimitSettings } from './UsageLimitSettings.js';
@@ -934,6 +935,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   account: AccountSettings,
   appearance: Appearance,
   claude: AgentPane,
+  starters: StartersSettings,
   traces: TracesSettings,
   notifications: NotificationSettings,
   workspaces: Workspaces,
