@@ -148,9 +148,13 @@ test('film: chats coming in and going out', async ({ page }) => {
   // A double-click: beside too.
   await sidebar(page).getByText('How do deploys work?', { exact: true }).dblclick();
   await page.waitForTimeout(1500);
-  // The focus moves with a click.
+  // The focus moves with a click (the toolbar and its rail follow), and back.
   await panes(page).nth(0).click({ position: { x: 160, y: 300 } });
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(1100);
+  await panes(page).nth(2).click({ position: { x: 160, y: 300 } });
+  await page.waitForTimeout(1100);
+  await panes(page).nth(1).click({ position: { x: 160, y: 300 } });
+  await page.waitForTimeout(1100);
   // One closes: it shrinks away, the others take its room.
   await panes(page).nth(1).locator('header').hover();
   await page.waitForTimeout(400);

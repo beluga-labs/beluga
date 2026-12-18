@@ -8,7 +8,7 @@ import { SplitPaneProvider, UiStore, useApp, useBeluga } from '../../lib/beluga.
 import { computerWord } from '../../lib/os-words.js';
 import { usePrefs } from '../../lib/prefs.js';
 import { reducedMotion } from '../../lib/reduced-motion.js';
-import { type RowColors, tileHue, workspaceColor } from '../../lib/row-colors.js';
+import { type RowColors, projectColor, tileHue, workspaceColor } from '../../lib/row-colors.js';
 import { shortcutKeys } from '../../lib/shortcuts.js';
 import { sameItems } from '../../lib/stable.js';
 import { MenuSheet } from '../../dialogs/MenuSheet.js';
@@ -94,8 +94,24 @@ export function SplitView({ body }: { body: ComponentType }) {
           <SplitPane pane={pane} focused={i === focus} share={shares[i] ?? 1 / panes.length} width={rowWidth * (shares[i] ?? 0)} hue={hues[i]} first={i === 0} last={i === panes.length - 1} full={full} body={body} />
         </Fragment>
       ))}
+      {/* Under the toolbar, over the pane it's about: a line in that chat's colour, gliding as the focus moves. */}
+      {full ? null : <FocusRail shares={shares} focus={focus} width={rowWidth} hue={hues[focus]} />}
     </div>
   );
+}
+
+/**
+ * What tells the toolbar's pane: a line along the top of the focused pane, just under the toolbar,
+ * in its project's colour (the window's blue without one). It glides to another pane as the focus
+ * moves, as the panes' widths change.
+ */
+function FocusRail({ shares, focus, width, hue }: { shares: readonly number[]; focus: number; width: number; hue: number | undefined }) {
+  if (!width || focus >= shares.length) return null;
+  // The panes' own widths, less the dividers between them (1 px each).
+  const room = width - (shares.length - 1);
+  const left = shares.slice(0, focus).reduce((a, b) => a + b, 0) * room + focus;
+  const style = { left, width: (shares[focus] ?? 0) * room, ...(hue !== undefined ? { '--rail-h': String(hue) } : {}) } as CSSProperties;
+  return <div className={cx(s.rail, hue !== undefined && s.railTinted)} style={style} aria-hidden data-focus-rail={focus} />;
 }
 
 /** A pane's tint: its chat's own colour or its project's (the row colours you picked), else its project tile's. */
@@ -273,7 +289,8 @@ function usePaneTitle(view: View): PaneTitle {
   }, (a, b) => a?.id === b?.id && a?.name === b?.name);
   const colors = usePrefs().rowColors;
   const signal = useApp((st) => (ws ? workspaceSignal(st, ws) : undefined), (a, b) => a?.level === b?.level && a?.unread === b?.unread && a?.working === b?.working);
-  const color = ws && project ? workspaceColor(colors, ws.id, project.id) : undefined;
+  // The project's badge, as the toolbar shows it for the focused one (a chat's own colour tints its header).
+  const color = project ? projectColor(colors, project.id) : undefined;
   const icon = ws?.kind === 'worktree' || view.kind === 'draft_worktree' ? 'branch' : view.kind === 'assistant' ? 'laptop' : 'chat';
   const mark = project ? <ProjectIcon id={project.id} name={project.name} size={14} color={color} /> : <Icon name={icon} size={13} />;
   const live = signal && (signal.working || signal.level !== 'idle') ? <SignalMark signal={signal} working={ws?.kind === 'worktree' ? 'worktree' : 'claude'} /> : undefined;

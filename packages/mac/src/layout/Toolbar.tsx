@@ -30,6 +30,8 @@ import { togglePanel } from '../lib/panel.js';
 import { besideable } from './split/split-model.js';
 import { pickBeside, toggleFull } from './split/split-actions.js';
 import { useSplitShowing } from './split/split-sync.js';
+import { ProjectIcon } from '../components/ProjectIcon.js';
+import { projectColor } from '../lib/row-colors.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { navBack, navForward, useNavAbility } from '../lib/nav.js';
 import { panelFits } from '../lib/panel-model.js';
@@ -86,9 +88,12 @@ function SearchButton() {
  */
 function ProjectName({ id, name, crumb = true }: { id: string; name: string; crumb?: boolean }) {
   const icon = useProjectIcon(id);
+  // Chats side by side (BLG-1498): the focused pane's own badge, so the bar says which chat it's about.
+  const split = useSplitShowing();
+  const colors = usePrefs().rowColors;
   return (
     <span className={crumb ? s.crumb : s.name}>
-      {icon ? <img className={s.projectIcon} src={icon} alt="" draggable={false} /> : null}
+      {icon ? <img className={s.projectIcon} src={icon} alt="" draggable={false} /> : split ? <span className={s.projectTile}><ProjectIcon id={id} name={name} size={14} color={projectColor(colors, id)} /></span> : null}
       {name}
     </span>
   );

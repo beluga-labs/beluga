@@ -5,6 +5,7 @@
  * little greyed (Settings › Appearance › Chats side by side picks how much, and the tint).
  */
 .split {
+  position: relative;
   /* Coming in, going out: quick to start, long and soft to settle. */
   --split-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --head-h: 26px;
@@ -52,7 +53,8 @@
 }
 /* Growing in or shrinking away: its chat keeps its width and is revealed, never squeezed. */
 .held .inner {
-  flex: none;
+  /* Still as tall as the pane (it's a column): only its width is held. */
+  flex: 1;
   width: var(--pane-held);
 }
 .entering .inner {
@@ -129,11 +131,10 @@
 .head:hover {
   color: var(--text-2);
 }
-/* The focused one: the window's selection, and a line in its colour under it. */
+/* The focused one: the window's selection (the rail above it says it's the toolbar's). */
 .focused .head {
   --head-bg: linear-gradient(var(--bg-selected) 0 0), var(--bg);
   color: var(--text);
-  box-shadow: inset 0 -1.5px 0 hsl(var(--pane-h) 65% 55% / 0.7);
 }
 /* Its project's colour, faintly; a shade more on the focused one. */
 .split[data-tint] .pane[data-tinted] .head {
@@ -209,6 +210,33 @@
   height: 22px;
 }
 
+/*
+ * The toolbar's pane: a line along the focused pane's top, right under the toolbar, in its colour.
+ * It glides when the focus moves and follows the panes' widths as they change.
+ */
+.rail {
+  position: absolute;
+  top: 0;
+  z-index: 3;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--accent);
+  pointer-events: none;
+  transition:
+    left 420ms var(--split-ease),
+    width 420ms var(--split-ease),
+    background-color 300ms ease-out;
+}
+.railTinted {
+  background: hsl(var(--rail-h) 62% 52%);
+}
+:global([data-theme='dark']) .railTinted {
+  background: hsl(var(--rail-h) 55% 60%);
+}
+:root[data-resizing] .rail {
+  transition: none;
+}
+
 /* Full Screen: the headers are the top of the window. A Mac window that isn't full screen keeps its traffic lights there. */
 .split[data-split-full] {
   --head-h: 34px;
@@ -221,6 +249,7 @@
 :root[data-motion='reduce'] .inner,
 :root[data-motion='reduce'] .body,
 :root[data-motion='reduce'] .head,
-:root[data-motion='reduce'] .tools {
+:root[data-motion='reduce'] .tools,
+:root[data-motion='reduce'] .rail {
   transition: none;
 }
