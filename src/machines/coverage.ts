@@ -121,6 +121,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'files.readImage': 'drive',
   'files.readImageFile': 'drive',
   'files.version': 'drive',
+  'files.localImage': 'drive',
   'files.read': 'drive',
   'files.readRange': 'drive',
   'files.searchContent': 'drive',

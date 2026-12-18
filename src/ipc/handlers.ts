@@ -79,6 +79,7 @@ import { TERMINAL_IMPORT_HANDLERS } from './terminal-import-handlers.js';
 import { AGENT_TERM_HANDLERS } from './agent-term-handlers.js';
 import { worktreePorts } from '../workspaces/ports.js';
 import { finishWorktree } from '../core/worktree-finish.js';
+import { readLocalImage } from '../core/local-image.js';
 import { waitingNeeds } from '../companion/needs-you.js';
 import { saveDismissedNeeds, withDismissed } from '../core/dismissed-needs.js';
 
@@ -248,6 +249,7 @@ export const HANDLERS = {
     return { mediaType, data: bytes.toString('base64') };
   },
   'files.version': (s, at) => s.files.fileVersion(at),
+  'files.localImage': (_s, file, have) => readLocalImage(file, have),
   'files.read': (s, at) => s.files.readFile(at),
   'files.readRange': (s, at, range) => s.files.readRange(at, range),
 

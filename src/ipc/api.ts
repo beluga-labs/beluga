@@ -357,6 +357,8 @@ export const API = {
   'files.readImageFile': args(Location),
   // Which version of a file this is, without reading it: → { size, mtime (ms) }. A picture kept by its path is read again once either changes (BLG-749).
   'files.version': args(Location),
+  // A picture on this computer by its whole path, in one trip, for a chat on your own screen (BLG-1515): → { size, mtime, mediaType, data (base64) }, or { same: true, size, mtime } when `have` is still its version (no bytes). Never a secret, only pictures, up to 10 MB.
+  'files.localImage': args(z.string().min(1).max(4096), z.object({ size: z.number().min(0), mtime: z.number().min(0) }).strict().optional()),
   // A file's text without opening it in the viewer (the Mac Changes tab shows a changed file as itself): → { content, truncated }.
   'files.read': args(Location),
   // One piece of a file's text (BLG-791): `length` bytes from `offset`, ended on a line → TextRange { content, offset, next?, total, mtime, binary?, stale? }. `cache`: a copy fetched moments ago will do (on a computer, this Mac's cache answers it).

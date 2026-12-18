@@ -127,6 +127,7 @@ export const PHONE: Record<Method, Side> = {
   'files.readImage': 'mac',
   'files.readImageFile': 'mac',
   'files.version': 'mac',
+  'files.localImage': 'mac',
   'files.read': 'mac',
   'files.readRange': 'mac',
 

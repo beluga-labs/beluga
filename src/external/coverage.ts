@@ -717,6 +717,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'triage.setAutoSettle': 'covered',
   'issues.openPull': 'ui_only',
   'files.version': 'gated',
+  'files.localImage': 'ui_only',
   'local.browse': 'gated',
   'diagnostics.report': 'gated',
   'diagnostics.windowProblem': { refused: WINDOW_LOAD },
