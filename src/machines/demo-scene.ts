@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
-import { DEMO_PC, type OneYouScene } from './demo.js';
+import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
+import type { FactoryHost } from '../factory/host.js';
+import { type Access, type FactoryView, type ItemRef, type Owned, type QueueItem, type Role, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
 
 /**
@@ -33,4 +35,117 @@ export function demoUpdate(id: string, now = Date.now()): UpdateAnswer {
   if (id !== DEMO_PC || !scene?.pcOlder) return { state: 'unsupported', running: [], message: 'That computer is up to date.' };
   pcUpdateAt ??= now;
   return { state: 'updating', running: [], message: 'Kayra’s PC is updating; it’s back in a minute.' };
+}
+
+// ---- the demo's factory (BLG-1521): the demo starts in no factory; the code or link from Bran joins build-box.
+
+type FactoryCall = Parameters<FactoryHost['call']>;
+
+/** A demo factory that answers like a real one, kept in memory for one demo run. */
+export function demoFactoryHost(now: () => number = Date.now): FactoryHost {
+  let joined: FactoryView | undefined;
+  const need = (id: unknown): FactoryView => {
+    if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
+    return joined;
+  };
+  const sameItem = (a: ItemRef, b: ItemRef): boolean => a.kind === b.kind && a.id === b.id;
+  const withItem = (view: FactoryView, ref: ItemRef, change: (owned: Owned) => Owned): FactoryView => ({
+    ...view,
+    items: view.items.map((it) => (sameItem(it.item, ref) ? { ...it, owned: change(it.owned) } : it)),
+  });
+  const renumber = (queue: readonly QueueItem[]): QueueItem[] => {
+    let n = 0;
+    return queue.map((q) => (q.state === 'queued' ? { ...q, position: ++n } : q));
+  };
+  const you = DEMO_FACTORY_PEOPLE.you;
+
+  const call = (method: FactoryCall[0], args: FactoryCall[1]): unknown => {
+    const [id, a, b, c] = args as [string, unknown, unknown, unknown];
+    switch (method) {
+      case 'factory.join': {
+        const typed = normalizeJoin(String(args[0]));
+        const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE : typed.link === DEMO_FACTORY_LINK);
+        if (!ok) return { ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' };
+        joined ??= demoFactory(now());
+        return { ok: true, factory: joined };
+      }
+      case 'factory.leave':
+        need(id);
+        joined = undefined;
+        return { ok: true };
+      case 'factory.invite':
+        need(id);
+        return { link: DEMO_FACTORY_LINK, code: DEMO_FACTORY_CODE, expires: now() + 7 * 24 * 3_600_000 };
+      case 'factory.requests.approve':
+      case 'factory.requests.decline': {
+        const view = need(id);
+        const asked = view.requests.find((r) => r.peerId === a);
+        if (!asked) throw new Error('That request was already answered.');
+        const members = method === 'factory.requests.approve' ? [...view.members, { peerId: asked.peerId, name: asked.name, role: 'member' as const, online: true, running: 0, queued: 0 }] : view.members;
+        joined = { ...view, members, requests: view.requests.filter((r) => r !== asked) };
+        return { ok: true };
+      }
+      case 'factory.members.setRole': {
+        const view = need(id);
+        if (!mayChangeRole(view, a as string, b as Role)) throw new Error('A factory keeps at least one admin.');
+        joined = { ...view, members: view.members.map((m) => (m.peerId === a ? { ...m, role: b as Role } : m)), ...(a === you ? { you: { ...view.you, role: b as Role } } : {}) };
+        return { ok: true };
+      }
+      case 'factory.members.remove': {
+        const view = need(id);
+        joined = { ...view, members: view.members.filter((m) => m.peerId !== a) };
+        return { ok: true };
+      }
+      case 'factory.rename':
+        joined = { ...need(id), name: a as string };
+        return { ok: true };
+      case 'factory.setIcon':
+        joined = { ...need(id), icon: a as string };
+        return { ok: true };
+      case 'factory.access.set':
+        joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, access: b as Access, letIn: (c as string[] | undefined) ?? o.letIn }));
+        return { ok: true };
+      case 'factory.claim':
+        joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, owner: you, access: 'claimed' }));
+        return { ok: true };
+      case 'factory.release':
+        joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, access: 'open' }));
+        return { ok: true };
+      case 'factory.knock':
+        need(id);
+        return { ok: true };
+      case 'factory.knock.answer': {
+        const view = need(id);
+        const ref = a as ItemRef;
+        const from = b as string;
+        const answered = { ...view, knocks: view.knocks.filter((k) => !(sameItem(k.item, ref) && k.from === from)) };
+        joined = c ? withItem(answered, ref, (o) => ({ ...o, letIn: [...new Set([...o.letIn, from])] })) : answered;
+        return { ok: true };
+      }
+      case 'factory.queue.list':
+        return need(id).queue;
+      case 'factory.queue.move': {
+        const view = need(id);
+        const moving = view.queue.find((q) => q.id === a && q.state === 'queued');
+        if (!moving) throw new Error('That isn’t waiting in the queue.');
+        const waiting = view.queue.filter((q) => q.state === 'queued' && q !== moving);
+        const to = Math.min((b as number) - 1, waiting.length);
+        const queue = [...view.queue.filter((q) => q.state !== 'queued'), ...waiting.slice(0, to), moving, ...waiting.slice(to)];
+        joined = { ...view, queue: renumber(queue) };
+        return joined.queue;
+      }
+      case 'factory.queue.cancel': {
+        const view = need(id);
+        joined = { ...view, queue: renumber(view.queue.filter((q) => q.id !== a)) };
+        return joined.queue;
+      }
+      case 'factory.queue.limits':
+        joined = { ...need(id), limits: a as FactoryView['limits'] };
+        return { ok: true };
+      default:
+        need(id);
+        return { ok: true };
+    }
+  };
+  return { list: () => (joined ? [joined] : []), call };
 }

@@ -2,6 +2,7 @@ import type { Session } from '../core/session.js';
 import { needSlack } from '../core/slack/launch.js';
 import { createAppUrl, slackManifest } from '../core/slack/manifest.js';
 import type { Args, Method } from './api.js';
+import { FACTORY_NOT_READY } from '../shared/factory.js';
 
 /** What each `slack.*` method does (see slack-api.ts). Results never carry a token. */
 
@@ -32,4 +33,8 @@ export const SLACK_HANDLERS = {
   'slack.pause': (s, until) => needSlack(s).pause(until),
   'slack.setReplies': (s, chat, on) => needSlack(s).setReplies(chat, on),
   'slack.channels': (s) => needSlack(s).channels(),
+  // Where mentions run (BLG-1521): not built yet.
+  'slack.setRunMentionsOn': () => {
+    throw new Error(FACTORY_NOT_READY);
+  },
 } satisfies SlackHandlers;

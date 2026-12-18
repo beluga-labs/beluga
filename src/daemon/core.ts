@@ -62,6 +62,8 @@ import { identitiesAtStart } from '../machines/identity-load.js';
 import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
+import { attachFactoryHost } from '../factory/host.js';
+import { demoFactoryHost } from '../machines/demo-scene.js';
 import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoOneYou, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateIdentity, generateSecret } from '../net/crypto.js';
 import { type GuestAccess, type GuestGate, type Hub, startHub } from '../net/hub.js';
@@ -455,6 +457,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.start();
     // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
     if (!demo) stopAwake = keepAwakeWhileWorking(store);
+    // The demo's factory (BLG-1521): in none until factory.join with the code Bran sent.
+    if (demo) attachFactoryHost(session, demoFactoryHost());
     // Signed out (BLG-1345): the switch exists but starts off; signing in turns it on.
     const startNetwork = (): void => {
       // Every computer of yours runs it with the account's key (BLG-1486); an older Beluga of yours that still holds the lease keeps the account's old address.

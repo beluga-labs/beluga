@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { API, type Method } from '../ipc/api.js';
+import { FactoryView, QueueItem } from '../shared/factory.js';
 import { ChatMessageView, DataListView, DocumentView, FilePageView, FolderView, FoundView, MergeCheckView, MergeView, SignedLinkView, SubAgentDetailView, TerminalView, TerminalsView, TranscriptView, TurnView, VoiceMacView } from './protocol.js';
 
 /**
@@ -144,6 +145,12 @@ export const PhoneCalls = {
   'needs.dismiss': entry('needs.dismiss', done),
   'gateway.ask': entry('gateway.ask', done),
   'gateway.decide': entry('gateway.decide', done),
+  // Factories (BLG-1521): the phone reads them and answers what waits on you.
+  'factory.list': entry('factory.list', z.array(FactoryView)),
+  'factory.queue.list': entry('factory.queue.list', z.array(QueueItem)),
+  'factory.knock.answer': entry('factory.knock.answer', done),
+  'factory.requests.approve': entry('factory.requests.approve', done),
+  'factory.requests.decline': entry('factory.requests.decline', done),
   'gateway.answer': entry('gateway.answer', done),
   'gateway.image': entry('gateway.image', z.string()),
   'board.comment': entry('board.comment', done),
