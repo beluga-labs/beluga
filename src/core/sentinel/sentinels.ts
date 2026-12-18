@@ -152,7 +152,7 @@ export interface SentinelsDeps {
 
 const TICK_MS = 30_000;
 /** A chain of sentinels running each other (after, Run another sentinel) stops this long. */
-const MAX_CHAIN = 8;
+const MAX_CHAIN = 64;
 const FIRST_TICK_MS = 10_000;
 /** A run over its runs per day says this. */
 const OVER_DAY = 'Over its runs per day';

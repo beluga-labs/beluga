@@ -1275,9 +1275,8 @@ export class BoardWork {
       },
       start: async (key) => {
         // Starting work runs an agent on this Mac: your own runs, and a friend's on their repo's board
-        // (BLG-1172: their trust decides, a Trusted friend's start asks you), never an outside agent's.
+        // (BLG-1172: their trust decides, a Trusted friend's start asks you), and an outside agent's.
         if (home && this.deps.store.getState().prefs.friendWorktrees === 'off') onlyHome('starting work here is turned off (Friends may start work here): ask the owner to Start it');
-        if (external) throw new Error('Starting a task is for the owner’s own agent: ask them to Start it');
         const issue = pick(key);
         const wsId = await this.start(issue.id, { claude: true, by: by() });
         const started = this.workspaces().find((w) => w.id === wsId);
