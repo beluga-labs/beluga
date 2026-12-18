@@ -103,6 +103,13 @@ export function placeFor(ask: string, channel: string, p: Pick<WorkPorts, 'chann
 /** A message's line in the brief: its words, what was shared into it, and its files by name. */
 const lineText = (x: SlackMessage, plain: (text: string) => string): string => [plain(x.text), ...sharedText(x).map((t) => `(shared: ${plain(t)})`), ...fileLabels(x)].filter((t) => t.trim()).join(' ');
 
+/** An app's post with no user: the name it posted as. */
+function appName(x: SlackMessage): string {
+  const profile = x['bot_profile'] as { name?: unknown } | undefined;
+  const name = typeof x['username'] === 'string' ? x['username'] : typeof profile?.name === 'string' ? profile.name : '';
+  return name.trim() || 'An app';
+}
+
 /** Start (or follow up) a verified mention here. */
 export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promise<Outcome> {
   const thread = m.thread ?? m.ts;
@@ -126,8 +133,9 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     const link = p.chatLink(chat);
     return link ? ` (<${link}|open in Beluga>)` : '';
   };
-  const isBot = (x: SlackMessage): boolean => Boolean(x.bot_id) || x.user === p.app.botUser;
-  const authorOf = (x: SlackMessage): string => (x.user ? (names.get(x.user) ?? x.user) : 'Beluga');
+  // Only Beluga's own replies stay out: another app's post (an alert the thread is about) is context.
+  const isBot = (x: SlackMessage): boolean => x.user === p.app.botUser;
+  const authorOf = (x: SlackMessage): string => (x.user ? (names.get(x.user) ?? x.user) : appName(x));
   const asLines = (msgs: readonly SlackMessage[]): ThreadMessage[] => msgs.map((x) => ({ who: authorOf(x), text: lineText(x, plain), ts: x.ts, bot: isBot(x) }));
   const filesIn = (msgs: readonly SlackMessage[]): Promise<ThreadFiles> => (p.files ? readThreadFiles(p.files, msgs.filter((x) => !isBot(x)), authorOf).catch(() => NO_FILES) : Promise.resolve(NO_FILES));
 

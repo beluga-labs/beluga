@@ -119,7 +119,8 @@ The Beluga a mention is for never trusts the frame that brought it (`work.ts`):
 
 The agent sees what the thread holds, not only its words:
 
-- **The post and every reply**, with mentions, channels and links as plain text.
+- **The post and every reply**, with mentions, channels and links as plain text. Posts from other
+  apps (an alert the thread is about) stay in; only Beluga's own replies are left out.
 - **Shared, forwarded and unfurled messages**: their author, title, text and link.
 - **Images** (PNG, JPEG, GIF, WebP; up to 8): saved in `~/.beluga/attachments` and linked, so the
   agent gets the pictures, as with an image you paste. An image too big for the agent uses Slack's
@@ -127,6 +128,9 @@ The agent sees what the thread holds, not only its words:
 - **Text files** (logs, snippets, JSON, code; up to 5, 8,000 characters each, 16,000 in all): their
   text, in the brief.
 - **Other files** (PDFs, videos, archives): by name, with why they weren't read.
+
+In the chat, the Mac shows the brief as a card (`src/shared/slack-brief.ts`): the thread post by
+post, with each author, links, shared messages and photos, and the post that asked Beluga marked.
 
 Files are downloaded with the bot token (the `files:read` permission) from Slack's file host only
 (`files.slack.com`). The token goes nowhere else, and a redirect is never followed with it.
