@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { MAX_SEALED, handleMailbox } from '../../net/mailbox/handler.js';
+import { MAIL_TTL_MS, MAX_SEALED, handleMailbox } from '../../net/mailbox/handler.js';
 import { type DropPass, type DropView, dropRule, passOpens } from '../../net/mesh/drop-pass.js';
 import { DiskMailStore, boxName } from '../mailbox.js';
 
@@ -141,8 +141,16 @@ export class DropCore {
     return [this.store('in', folder), ...friends.map((f) => this.store('out', folder, f))];
   }
 
+  /** Mail older than 7 days goes from every box (also from boxes nobody comes for). */
+  async sweep(): Promise<void> {
+    const before = this.now() - MAIL_TTL_MS;
+    for (const folder of this.memberFolders()) for (const s of this.storesByFolder(folder)) await s.expire(before);
+  }
+
   /** Before keeping mail for a member: the box and the friend's share have room, or why not. */
-  private room(member: string, from: string | undefined, bytes: number): Answer | undefined {
+  private async room(member: string, from: string | undefined, bytes: number): Promise<Answer | undefined> {
+    // What's past its 7 days doesn't count against them.
+    for (const s of this.storesOf(member)) await s.expire(this.now() - MAIL_TTL_MS);
     const used = this.usage(member).bytes;
     if (used + bytes > this.limits.boxBytes) return refuse(507, 'Their mailbox is full: it takes more once they’ve taken what waits');
     if (from === undefined) return undefined;
@@ -162,7 +170,7 @@ export class DropCore {
     const store = this.inbox(verdict.member);
     const size = typeof body.sealed === 'string' ? body.sealed.length : 0;
     if (!(await store.has(String(body.id)))) {
-      const full = this.room(verdict.member, from, size);
+      const full = await this.room(verdict.member, from, size);
       if (full) return full;
     }
     return run(verdict.member, '', body, store, this.now());
@@ -190,7 +198,7 @@ export class DropCore {
     const store = this.outbox(member, friend);
     const size = typeof body.sealed === 'string' ? body.sealed.length : 0;
     if (!(await store.has(String(body.id)))) {
-      const full = this.room(member, undefined, size);
+      const full = await this.room(member, undefined, size);
       if (full) return full;
     }
     return run(friend, '', body, store, this.now());

@@ -49,7 +49,7 @@ export function viewOf(msg: ViewMessage, address: string): DropView {
 
 const limitsOf = (raw: Partial<DropLimits> | undefined): DropLimits => {
   const out: Record<string, number> = { ...DEFAULT_DROP_LIMITS };
-  for (const [k, v] of Object.entries(raw ?? {})) if (k in DEFAULT_DROP_LIMITS && typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = v;
+  for (const [k, v] of Object.entries(raw ?? {})) if (Object.hasOwn(DEFAULT_DROP_LIMITS, k) && typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = v;
   return out as unknown as DropLimits;
 };
 

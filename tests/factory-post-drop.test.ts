@@ -108,6 +108,10 @@ describe('the rule', () => {
     expect(dropRule(pass, hex(), { kind: 'take', box: friend.peerId }, view(), now)).toMatchObject({ ok: false, why: 'That pass isn’t for this computer' });
     expect(signedPass({ ...pass, until: pass.until + DAY })).toBeUndefined();
     expect(signedPass({ ...pass, friend: outsider.peerId })).toBeUndefined();
+    // The same signature spelled another way (no padding, or more after it) isn't taken: a take-back can't be dodged.
+    expect(signedPass({ ...pass, sig: pass.sig.replace(/=+$/, '') })).toBeUndefined();
+    expect(signedPass({ ...pass, sig: `${pass.sig}AAAA` })).toBeUndefined();
+    expect(signedPass(pass)).toBeDefined();
     // A member whose box is off, or the admins' switch off.
     expect(dropRule(pass, addr, { kind: 'take', box: friend.peerId }, view({ members: new Map() }), now).ok).toBe(false);
     expect(dropRule(pass, addr, { kind: 'take', box: friend.peerId }, view({ on: false }), now).ok).toBe(false);
@@ -492,6 +496,8 @@ describe('taking passes back', () => {
     const addr = hex();
     const pass: DropPass = makePass(mia, { friend: friend.peerId, addr, drop: address, until: Date.now() + DAY });
     expect(core.opens(pass, addr)).toBe(true);
+    // A list dated in the future is refused (it would hide every later one).
+    expect(here.drop.takeBack(mia.peerId, makeTakeBack(mia, ['0'.repeat(32)], Date.now() + 3_600_000))).toBe(false);
     // Someone else's list for mia is refused; hers is kept.
     expect(here.drop.takeBack(mia.peerId, makeTakeBack(generateIdentity(), [passId(pass)]))).toBe(false);
     expect(here.drop.takeBack(mia.peerId, makeTakeBack(mia, [passId(pass)]))).toBe(true);
@@ -501,5 +507,9 @@ describe('taking passes back', () => {
     here.remove(mia.peerId);
     await new Promise((r) => setTimeout(r, 50));
     expect(core.usage(mia.peerId).items).toBe(0);
+    // Her take-backs stay: coming back doesn't bring the old pass back to life.
+    here.members.join((await meshKeys(mia)).card, 'mia', 'member');
+    await here.setKeepMail(true, mia.peerId);
+    expect(core.opens(pass, addr)).toBe(false);
   });
 });

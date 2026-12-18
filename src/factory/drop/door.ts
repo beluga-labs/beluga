@@ -20,6 +20,16 @@ export const STRIKES = 3;
 export const SHUT_MS = 10 * 60_000;
 /** One request at most: a sealed piece and its envelope. */
 export const REQUEST_MAX = MAX_SEALED + 8_000;
+/** Links that haven't shown a pass yet, at once in all (keys cost nothing to make: this is what holds a flood). */
+export const MAX_UNPROVEN = 32;
+/** Requests waiting on one link at most; more closes it. */
+const MAX_PENDING = 2;
+/** A link with a pass that says nothing for this long is closed. */
+const IDLE_MS = 60_000;
+/** One link's bytes a second at most (the drop's whole budget is shared by links with a pass only). */
+const LINK_BYTES_PER_SECOND = 2_000_000;
+/** Addresses remembered for their bad tries at most (the oldest are forgotten first). */
+const MAX_STRIKES = 10_000;
 
 interface Hello {
   readonly t: 'hello';
@@ -62,6 +72,7 @@ export class DropDoor {
   private readonly strikes = new Map<string, { n: number; until: number }>();
   private readonly open = new Map<string, number>();
   private total = 0;
+  private unproven = 0;
   /** Bytes taken this second, and which second. */
   private second = 0;
   private bytes = 0;
@@ -79,7 +90,7 @@ export class DropDoor {
     if (!this.core.view.on) return true;
     const s = this.strikes.get(address);
     if (s && s.until > this.now()) return true;
-    return (this.open.get(address) ?? 0) >= this.core.limits.linksPerAddress || this.total >= this.core.limits.links;
+    return (this.open.get(address) ?? 0) >= this.core.limits.linksPerAddress || this.total >= this.core.limits.links || this.unproven >= MAX_UNPROVEN;
   }
 
   /** Links open now (tests, health readings). */
@@ -91,9 +102,11 @@ export class DropDoor {
     const now = this.now();
     const s = this.strikes.get(address);
     const n = s && s.until > now - SHUT_MS ? s.n + 1 : 1;
+    this.strikes.delete(address);
     this.strikes.set(address, { n, until: n >= STRIKES ? now + SHUT_MS : now });
     if (n >= STRIKES) this.core.log('drop: shut out an address after repeated bad tries');
-    if (this.strikes.size > 10_000) for (const [k, v] of this.strikes) if (v.until < now) this.strikes.delete(k);
+    // The oldest first (a Map keeps the order they were set in).
+    while (this.strikes.size > MAX_STRIKES) this.strikes.delete(this.strikes.keys().next().value!);
   }
 
   /** Bytes taken in: false once this second's share is used up. */
@@ -112,8 +125,24 @@ export class DropDoor {
     if (this.refuses(address)) return socket.terminate();
     this.open.set(address, (this.open.get(address) ?? 0) + 1);
     this.total++;
+    this.unproven++;
+    let proven = false;
+    const proved = (): void => {
+      if (proven) return;
+      proven = true;
+      this.unproven--;
+    };
     let pass: DropPass | undefined;
     let busy = Promise.resolve();
+    let pending = 0;
+    let linkSecond = 0;
+    let linkBytes = 0;
+    let idle: NodeJS.Timeout | undefined;
+    const stillThere = (): void => {
+      clearTimeout(idle);
+      idle = setTimeout(() => socket.close(4008, 'Idle'), IDLE_MS);
+      idle.unref?.();
+    };
     const timer = setTimeout(() => {
       if (pass) return;
       this.strike(address);
@@ -122,6 +151,8 @@ export class DropDoor {
     timer.unref?.();
     socket.once('close', () => {
       clearTimeout(timer);
+      clearTimeout(idle);
+      proved();
       this.total--;
       const left = (this.open.get(address) ?? 1) - 1;
       if (left > 0) this.open.set(address, left);
@@ -129,7 +160,7 @@ export class DropDoor {
     });
     socket.on('error', () => undefined);
     socket.on('message', (text: string) => {
-      if (!this.take(text.length)) return socket.close(4029, 'Busy: try again later');
+      const size = Buffer.byteLength(text);
       if (!pass) {
         const hello = parseHello(text);
         const signed = hello ? signedPass(hello.pass) : undefined;
@@ -140,10 +171,22 @@ export class DropDoor {
         }
         clearTimeout(timer);
         pass = signed;
+        proved();
+        stillThere();
         return socket.send(JSON.stringify({ t: 'welcome' }));
       }
+      stillThere();
+      // Bytes: this link's share a second, and the drop's in all (links with a pass only count there).
+      const sec = Math.floor(this.now() / 1000);
+      if (sec !== linkSecond) {
+        linkSecond = sec;
+        linkBytes = 0;
+      }
+      linkBytes += size;
+      if (linkBytes > LINK_BYTES_PER_SECOND || !this.take(size)) return socket.close(4029, 'Busy: try again later');
       const ask = parseAsk(text);
       if (!ask) return socket.close(4000, 'Not a request');
+      if (++pending > MAX_PENDING) return socket.close(4029, 'One request at a time');
       const held = pass;
       // One request at a time, in order.
       busy = busy.then(async () => {
@@ -154,9 +197,10 @@ export class DropDoor {
           answer = { status: 500, body: { error: 'It failed' } };
         }
         if (socket.isOpen) socket.send(JSON.stringify({ t: 'res', n: ask.n, status: answer.status, body: answer.body }));
+        pending--;
         // A pass taken back (or the box turned off) closes its links.
         if (!this.core.opens(held, address)) socket.close(4003, 'That pass no longer opens this mailbox');
-      });
+      }).catch(() => socket.terminate());
     });
   }
 }

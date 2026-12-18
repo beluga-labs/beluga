@@ -74,6 +74,12 @@ export async function runDrop(folder: string, opts: { readonly bootstrap?: Reado
     },
   });
   control.say({ t: 'ready', address: address() });
+  // Nothing a caller sends may stop it: a failure is noted, and it goes on.
+  process.on('unhandledRejection', () => control?.say({ t: 'log', line: 'drop: a request failed' }));
+  process.on('uncaughtException', () => control?.say({ t: 'log', line: 'drop: a request failed' }));
+  // Mail older than 7 days goes, even in a box nobody comes for.
+  const sweep = setInterval(() => void core.sweep().catch(() => undefined), 3_600_000);
+  sweep.unref();
   // The daemon went: so does the drop.
   process.stdin.once('end', () => void stop().then(() => process.exit(0)));
   const stop = async (): Promise<void> => {

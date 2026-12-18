@@ -163,7 +163,10 @@ export class Mailbox {
     const { file, pieces } = sealFile(bytes);
     const key = `${to}:${file.sha}`;
     const sent = this.filesSent.get(key) ?? { file, done: new Set<number>() };
+    this.filesSent.delete(key);
     this.filesSent.set(key, sent);
+    // Files that never finished aren't kept for ever (their keys among them): the oldest go first.
+    while (this.filesSent.size > 50) this.filesSent.delete(this.filesSent.keys().next().value!);
     // The same file again: the same key and pieces as before, so the pieces already there count.
     const { pieces: same } = sent.file === file ? { pieces } : sealFile(bytes, Buffer.from(sent.file.key, 'base64'));
     for (const piece of same) {

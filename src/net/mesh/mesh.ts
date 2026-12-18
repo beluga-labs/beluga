@@ -474,6 +474,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       identity: keys.identity,
       deviceAddress: () => this.deviceAddress,
       file: this.file('drop-passes.json'),
+      givenFile: this.file('drop-given.json'),
       dial: (address) => this.dialDrop(address),
       isFriend: (peerId) => this.friends.has(peerId),
       note: (line) => blackbox.record('log', line),
@@ -672,9 +673,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
   removeFriend(peerId: string): void {
     if (!this.friends.remove(peerId)) throw new Error('Not a friend');
     // Passes you gave them are taken back (BLG-1565).
-    const had = this.drops.takenBack.size;
     this.drops.forget(peerId);
-    if (this.drops.takenBack.size > had) this.onTakeBack?.(makeTakeBack(this.keys.identity, [...this.drops.takenBack]));
+    this.announceTakeBack();
     this.dms.forget(peerId);
     this.dmReacts.forget(peerId);
     this.account.changed('friends', [peerId]);
@@ -1066,9 +1066,19 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** A friend's computer is linked: passes to your boxes they don't have yet (or that end soon), and boxes turned off. */
   private givePasses(link: MeshLink): void {
     if (link.peerId === this.peerId || isRelayId(link.peerId) || !this.friends.has(link.peerId)) return;
-    const before = this.drops.takenBack.size;
     for (const frame of this.drops.passesFor(link.peerId, link.address)) link.send(frame as LinkMessage);
-    if (this.drops.takenBack.size > before) this.onTakeBack?.(makeTakeBack(this.keys.identity, [...this.drops.takenBack]));
+    this.announceTakeBack();
+  }
+
+  private takeBackSaid = { version: 0, at: 0 };
+
+  /** The passes you took back go to your factories when the list grew, and again hourly (one that didn't reach them goes then). */
+  private announceTakeBack(now = Date.now()): void {
+    const { version } = this.drops;
+    if (version === this.takeBackSaid.version && now - this.takeBackSaid.at < 3_600_000) return;
+    const ids = [...this.drops.takenBack];
+    this.takeBackSaid = { version, at: now };
+    if (ids.length) this.onTakeBack?.(makeTakeBack(this.keys.identity, ids));
   }
 
   /** A link of your own to a factory's drop, with this computer's own key. */
@@ -2181,6 +2191,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.noteSlowLinks(now);
     this.mailFiles.sweep(now);
     for (const link of this.links.linked()) this.givePasses(link);
+    this.announceTakeBack(now);
     this.resendWaiting(now);
     this.links.refresh();
   }

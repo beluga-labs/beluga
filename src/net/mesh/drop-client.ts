@@ -40,6 +40,8 @@ export interface DropClientDeps {
   readonly deviceAddress: () => string;
   /** Where the passes given to you are kept. */
   readonly file: string;
+  /** Where the passes you gave, and those you took back, are kept (a take-back must outlive a restart). */
+  readonly givenFile: string;
   /** A link of yours to the drop, with this computer's own key. */
   readonly dial: (address: string) => Promise<MessageSocket>;
   readonly isFriend: (peerId: string) => boolean;
@@ -52,8 +54,8 @@ export class DropClient {
   /** Passes you gave: `${drop}:${friend}:${addr}` → the pass. */
   private readonly given = new Map<string, DropPass>();
   private hosts: () => readonly DropHost[] = () => [];
-  /** Ids of passes you took back (sent to the drop through the factory). */
-  readonly takenBack = new Set<string>();
+  /** Passes you took back (sent to the drop through the factory), by id, with when (forgotten once the pass has surely ended). */
+  private readonly back = new Map<string, number>();
 
   constructor(private readonly deps: DropClientDeps) {
     const raw = readJson(deps.file);
@@ -61,6 +63,34 @@ export class DropClient {
       const pass = signedPass(p);
       if (pass && pass.friend === deps.identity.peerId) this.kept.set(pass.member, pass);
     }
+    const mine = readJson(deps.givenFile) as { given?: unknown; back?: unknown } | undefined;
+    for (const g of Array.isArray(mine?.given) ? mine.given : []) {
+      const pass = signedPass(g);
+      if (pass && pass.member === deps.identity.peerId) this.given.set(`${pass.drop}:${pass.friend}:${pass.addr}`, pass);
+    }
+    for (const b of Array.isArray(mine?.back) ? mine.back : []) {
+      const [id, at] = Array.isArray(b) ? b : [];
+      if (typeof id === 'string' && /^[0-9a-f]{32}$/.test(id) && typeof at === 'number') this.back.set(id, at);
+    }
+  }
+
+  /** The ids of passes you took back that may not have ended yet (newest last). */
+  get takenBack(): ReadonlySet<string> {
+    const now = Date.now();
+    for (const [id, at] of this.back) if (now - at > PASS_TTL_MS + 86_400_000) this.back.delete(id);
+    return new Set([...this.back.keys()].slice(-500));
+  }
+
+  /** Goes up with each pass taken back (the list is said again then). */
+  version = 0;
+
+  private takeBackPass(pass: DropPass): void {
+    this.back.set(passId(pass), Date.now());
+    this.version++;
+  }
+
+  private saveGiven(): void {
+    writeJson(this.deps.givenFile, { given: [...this.given.values()], back: [...this.back] });
   }
 
   setHosts(hosts: () => readonly DropHost[]): void {
@@ -81,16 +111,28 @@ export class DropClient {
       const had = this.given.get(key);
       if (!h.on) {
         if (had) {
-          this.takenBack.add(passId(had));
+          this.takeBackPass(had);
           this.given.delete(key);
+          this.saveGiven();
           out.push({ t: 'drop_pass', p: { off: h.drop } });
         }
         continue;
       }
       if (had && had.until - now > RENEW_BEFORE_MS) continue;
+      // A new pass takes the old one's place: the old one is taken back.
+      if (had) this.takeBackPass(had);
       const pass = makePass(this.deps.identity, { friend, addr, drop: h.drop, until: now + PASS_TTL_MS });
       this.given.set(key, pass);
+      this.saveGiven();
       out.push({ t: 'drop_pass', p: pass });
+    }
+    // Passes for a drop that's no longer one of yours (a new address, a factory you left): taken back.
+    const drops = new Set(this.hosts().map((h) => h.drop));
+    for (const [key, pass] of [...this.given]) {
+      if (drops.has(pass.drop)) continue;
+      this.takeBackPass(pass);
+      this.given.delete(key);
+      this.saveGiven();
     }
     return out;
   }
@@ -99,11 +141,12 @@ export class DropClient {
   forget(friend: string): void {
     for (const [key, pass] of [...this.given]) {
       if (pass.friend !== friend) continue;
-      this.takenBack.add(passId(pass));
+      this.takeBackPass(pass);
       this.given.delete(key);
     }
     this.kept.delete(friend);
     this.save();
+    this.saveGiven();
   }
 
   // ---- a friend's side

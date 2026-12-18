@@ -24,7 +24,13 @@ export const RENEW_BEFORE_MS = 7 * 86_400_000;
 
 const PEER = z.string().regex(/^[\w-]{32}$/);
 const HEX32 = z.string().regex(/^[0-9a-f]{64}$/);
-const B64 = z.string().regex(/^[A-Za-z0-9+/=]{40,200}$/);
+/** An Ed25519 key as SPKI DER (44 bytes) and a signature (64 bytes), each in its one canonical base64. */
+const KEY = z.string().regex(/^[A-Za-z0-9+/]{59}=$/);
+const SIG = z.string().regex(/^[A-Za-z0-9+/]{86}==$/);
+/** Base64 that decodes and encodes back to itself (no other spelling of the same bytes). */
+const canonical = (s: string): boolean => Buffer.from(s, 'base64').toString('base64') === s;
+/** How far a pass may reach: its life, and a day of clocks that disagree. */
+const MAX_REACH_MS = 30 * 86_400_000 + 86_400_000;
 
 /** A pass, of fixed shape and size. */
 export const DropPass = z
@@ -32,14 +38,14 @@ export const DropPass = z
     v: z.literal(1),
     member: PEER,
     /** The member's identity key (base64 SPKI DER): its hash is `member`. */
-    key: B64,
+    key: KEY,
     friend: PEER,
     /** The friend's computer's address key (hex), the Noise key its link to the drop must have. */
     addr: HEX32,
     /** The drop's address (hex). */
     drop: HEX32,
     until: z.number().int().positive(),
-    sig: B64,
+    sig: SIG,
   })
   .strict();
 export type DropPass = z.infer<typeof DropPass>;
@@ -49,10 +55,10 @@ export const TakeBack = z
   .object({
     v: z.literal(1),
     member: PEER,
-    key: B64,
+    key: KEY,
     ids: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(500),
     at: z.number().int().positive(),
-    sig: B64,
+    sig: SIG,
   })
   .strict();
 export type TakeBack = z.infer<typeof TakeBack>;
@@ -61,7 +67,7 @@ const passText = (p: Omit<DropPass, 'sig' | 'v' | 'key'>): string => `${p.member
 const takeBackText = (t: Pick<TakeBack, 'member' | 'ids' | 'at'>): string => `${t.member}:${t.at}:${t.ids.join(',')}`;
 
 /** A pass's id (what a take-back names). */
-export const passId = (p: Pick<DropPass, 'sig'>): string => createHash('sha256').update(p.sig).digest('hex').slice(0, 32);
+export const passId = (p: Pick<DropPass, 'sig'>): string => createHash('sha256').update(Buffer.from(p.sig, 'base64')).digest('hex').slice(0, 32);
 
 /** A member gives a friend a pass. */
 export function makePass(member: Identity, to: { readonly friend: string; readonly addr: string; readonly drop: string; readonly until: number }): DropPass {
@@ -80,7 +86,7 @@ export function signedPass(raw: unknown): DropPass | undefined {
   const parsed = DropPass.safeParse(raw);
   if (!parsed.success) return undefined;
   const p = parsed.data;
-  if (!verifyText(p.key, PASS_LABEL, passText(p), p.sig)) return undefined;
+  if (!canonical(p.sig) || !canonical(p.key) || !verifyText(p.key, PASS_LABEL, passText(p), p.sig)) return undefined;
   return peerIdFor(p.key) === p.member ? p : undefined;
 }
 
@@ -89,7 +95,7 @@ export function signedTakeBack(raw: unknown): TakeBack | undefined {
   const parsed = TakeBack.safeParse(raw);
   if (!parsed.success) return undefined;
   const t = parsed.data;
-  if (!verifyText(t.key, TAKE_BACK_LABEL, takeBackText(t), t.sig)) return undefined;
+  if (!canonical(t.sig) || !canonical(t.key) || !verifyText(t.key, TAKE_BACK_LABEL, takeBackText(t), t.sig)) return undefined;
   return peerIdFor(t.key) === t.member ? t : undefined;
 }
 
@@ -116,6 +122,7 @@ export function passOpens(pass: DropPass, linkAddr: string, view: DropView, now:
   if (pass.drop !== view.address) return { ok: false, why: 'That pass is for another mailbox' };
   if (pass.addr !== linkAddr) return { ok: false, why: 'That pass isn’t for this computer' };
   if (pass.until <= now) return { ok: false, why: 'That pass has ended' };
+  if (pass.until > now + MAX_REACH_MS) return { ok: false, why: 'That pass reaches too far' };
   if (view.takenBack.has(passId(pass))) return { ok: false, why: 'That pass was taken back' };
   if (view.members.get(pass.member) !== pass.key) return { ok: false, why: 'Nobody keeps a mailbox here for that pass' };
   if (pass.friend === pass.member) return { ok: false, why: 'A member uses their own link' };

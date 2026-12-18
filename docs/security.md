@@ -451,21 +451,34 @@ never who.
 
 **The drop is apart from the factory.**
 - It has its own key and address, never the factory's. The factory's address stays known to members.
-- It has its own folder and nothing else. On Linux with systemd it runs as a transient unit with no
-  new privileges, its own users, a read-only system, no home but its folder (Beluga's code
-  read-only), a private /tmp, network and Unix sockets only, and a memory cap. On macOS, Windows,
-  or Linux without systemd it is a plain process in its folder with that folder as its home and an
-  empty environment, and the factory's view says the isolation is weaker there
-  (`FactoryView.drop.isolation`).
+- It has its own folder and nothing else. On Linux with systemd it runs as a transient unit
+  (`SANDBOX` in `src/factory/drop/supervisor.ts`): no new privileges and no capabilities, its own
+  users, a read-only system, no home but its folder (node and Beluga's code read-only), a private
+  /tmp and no devices, IPv4 and IPv6 only and never this computer's own services, the
+  `@system-service` system calls, and caps on memory, tasks, files and CPU. When systemd can't make
+  that sandbox and the drop never started, it falls back to a plain process. On macOS, Windows, or
+  Linux without systemd it is a plain process in its folder, with that folder as its home, only
+  Beluga's loader flags (never `--inspect` or `--require`), and no environment but `PATH`. The
+  factory's view says which (`FactoryView.drop.isolation`).
+- What it tells the daemon is checked for shape, line by line, with a cap on a line's size.
 - It speaks no API method and no door protocol: hello with a pass, put, take, done.
 - The daemon gives it members' public keys, switches, take-back lists and limits, and moves a
   member's own mail. The drop never calls the daemon.
 
 **The door.** A link gets 5 s for one first frame of fixed shape, at most 4 KB. The pass's
-signature is checked before anything in it is used. A bad or missing pass closes the link; three
-bad tries shut the address out for 10 minutes. Links are capped per address (4) and in all (256),
-and bytes per second in all (8 MB). A pass works only on a link whose Noise key is the address the
-pass names, so a copied pass works for nobody else.
+signature is checked before anything in it is used, and only its one canonical base64 spelling is
+taken (so a pass can't be spelled anew to dodge a take-back). A bad or missing pass closes the
+link; three bad tries shut the address out for 10 minutes. Links are capped per address (4), in all
+(256), and before a pass (32 at once, since keys cost nothing to make). With a pass, a link takes
+2 MB a second at most, two requests at a time, and closes after a minute of silence; the drop takes
+8 MB a second in all. A pass works only on a link whose Noise key is the address the pass names,
+so a copied pass works for nobody else.
+
+**Taking passes back.** A member's Beluga keeps what it gave and took back on disk, takes the old
+pass back when it gives a new one, and says its list to each factory it's in when it grows and
+hourly. The factory keeps every signed list of a member's (one per computer) until the passes in
+it have surely ended, keeps them when the member is removed, and refuses a list dated in the
+future. A settings file that doesn't read leaves the drop off.
 
 **The rule** (`dropRule` in `src/net/mesh/drop-pass.ts`): one end is always the member. A friend with
 a member's pass puts mail for that member and takes what that member left for them. Mail for
@@ -478,7 +491,8 @@ days, and a member's signed take-back list stops it at once.
 | A stranger who learned the address | Open a link and send one small first frame, until three bad tries shut them out. | Store anything, or learn whose box is there. |
 | A member | Turn their own box on and off, give and take back passes, take their mail (over their own link to the factory). See their own box's use. | See other members' boxes or their friends. Read anyone else's mail. |
 | An admin | Turn the drop on and off for everyone, give it a new address (cuts every outside friend off). See one total for all mail. | Read mail, or see per-member counts or friends' names on the screens. The factory's files on disk still show box sizes to anyone with the factory's login. |
-| A compromised drop | Read and delete sealed mail in its folder, see which addresses connect. | Open the mail, reach the factory's files, sign-ins, tokens or projects, or call the daemon. |
+| A compromised drop (sandboxed) | Read and delete sealed mail in its folder, see which addresses connect. | Open the mail, reach the factory's files, sign-ins, tokens or projects, reach this computer's own services, or call the daemon. |
+| A compromised drop (plain process) | The same, and everything the factory's own login can read: it runs as the same user. | Open the mail. The weaker isolation is why the view says so, and why Linux with systemd is the setup to use. |
 
 **The factory as a relay.** It admits a computer only when its account's signed device list
 belongs to a member now, carries tunnels between two members (ciphertext only: the two ends run

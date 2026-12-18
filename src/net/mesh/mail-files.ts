@@ -13,6 +13,9 @@ export const MAX_MAIL_FILE = 100 * 1024 * 1024;
 export const PIECE = 384 * 1024;
 /** Pieces waiting for their message, or a message for its pieces, at most this long. */
 const PENDING_MS = 7 * 86_400_000;
+/** Files part-way here from one sender, and pieces' bytes waiting from everyone, at most. */
+const MAX_FILES_PER_SENDER = 20;
+const MAX_PENDING_BYTES = 300 * 1024 * 1024;
 
 /** What the message says of a file it carries by mail. */
 export interface MailedFile {
@@ -96,10 +99,17 @@ export class MailFiles {
     this.tryFinish(from, file.sha);
   }
 
-  /** A piece came. */
+  private pendingBytes = 0;
+
+  /** A piece came (one over the caps is dropped: it comes again over the link). */
   piece(from: string, p: Piece): void {
     const key = `${from}:${p.sha}`;
-    const entry = this.pieces.get(key) ?? { at: Date.now(), got: new Map<number, Piece>() };
+    const had = this.pieces.get(key);
+    if (!had && [...this.pieces.keys()].filter((k) => k.startsWith(`${from}:`)).length >= MAX_FILES_PER_SENDER) return this.note('too many files part-way from one sender; a piece was dropped');
+    if (this.pendingBytes + p.d.length > MAX_PENDING_BYTES) return this.note('too many pieces waiting; a piece was dropped');
+    const entry = had ?? { at: Date.now(), got: new Map<number, Piece>() };
+    if (entry.got.has(p.n)) return;
+    this.pendingBytes += p.d.length;
     entry.got.set(p.n, p);
     this.pieces.set(key, entry);
     this.tryFinish(from, p.sha);
@@ -110,6 +120,7 @@ export class MailFiles {
     const f = this.files.get(key)?.file;
     const got = this.pieces.get(key)?.got;
     if (!f || !got || got.size < f.of) return;
+    if ([...got.values()].some((p) => p.of !== f.of)) return this.fail(key, 'a mailed file’s pieces didn’t agree with its message');
     const parts: Buffer[] = [];
     for (let n = 0; n < f.of; n++) {
       const p = got.get(n);
@@ -119,20 +130,25 @@ export class MailFiles {
     }
     const all = Buffer.concat(parts);
     if (all.length !== f.size || sha256Hex(all) !== f.sha) return this.fail(key, 'a mailed file didn’t match its hash');
-    this.pieces.delete(key);
+    this.drop(key);
     this.files.delete(key);
     this.keep(from, sha, all);
   }
 
-  private fail(key: string, why: string): void {
+  private drop(key: string): void {
+    for (const p of this.pieces.get(key)?.got.values() ?? []) this.pendingBytes -= p.d.length;
     this.pieces.delete(key);
+  }
+
+  private fail(key: string, why: string): void {
+    this.drop(key);
     this.files.delete(key);
     this.note(why);
   }
 
   /** Forget what waited too long. */
   sweep(now = Date.now()): void {
-    for (const [k, v] of this.pieces) if (now - v.at > PENDING_MS) this.pieces.delete(k);
+    for (const [k, v] of this.pieces) if (now - v.at > PENDING_MS) this.drop(k);
     for (const [k, v] of this.files) if (now - v.at > PENDING_MS) this.files.delete(k);
   }
 }
