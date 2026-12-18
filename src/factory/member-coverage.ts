@@ -865,6 +865,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.ssh.proxy': 'refuse',
   'machines.models.useHere': 'all',
   'machines.models.stop': 'all',
+  'machines.models.list': 'all',
+  'machines.models.key': 'refuse',
   // ---- assistant
   'assistant.newChat': 'refuse',
   'assistant.ask': 'refuse',

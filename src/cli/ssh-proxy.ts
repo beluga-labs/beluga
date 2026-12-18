@@ -1,6 +1,6 @@
 import net from 'node:net';
 import { callDaemon } from './daemon-call.js';
-import { PROXY_FAIL, PROXY_OK } from '../machines/ssh-access.js';
+import { PROXY_FAIL, PROXY_OK } from '../machines/ssh-config.js';
 
 /**
  * `beluga ssh-proxy <computer>` (BLG-1531): what ssh runs as its ProxyCommand for <name>.beluga

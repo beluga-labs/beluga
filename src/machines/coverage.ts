@@ -874,6 +874,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.ssh.proxy': 'refuse',
   'machines.models.useHere': 'drive',
   'machines.models.stop': 'drive',
+  'machines.models.list': 'drive',
+  'machines.models.key': 'drive',
   // ---- assistant
   'assistant.newChat': 'drive',
   'assistant.ask': 'drive',

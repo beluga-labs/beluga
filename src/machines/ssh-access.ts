@@ -6,7 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { promisify } from 'node:util';
-import { type ProxyCommand, type SshHost, type SshPaths, HOST_SUFFIX, hostFor, includedNow, readHosts, sshPaths, writeSshFiles } from './ssh-config.js';
+import type { Session } from '../core/session.js';
+import { belugaHome } from '../core/home.js';
+import { computerName } from '../core/computer-name.js';
+import { installedVersion } from '../core/version.js';
+import { needForwarder } from './forward.js';
+import { needMachines } from './registry.js';
+import { type ProxyCommand, type SshHost, type SshPaths, HOST_SUFFIX, PROXY_FAIL, PROXY_OK, hostFor, includedNow, readHosts, sshPaths, writeSshFiles } from './ssh-config.js';
 
 /**
  * The daemon's side of real ssh to your computers (BLG-1531). On the computer: who Beluga runs as,
@@ -152,6 +158,20 @@ export interface SshDeps {
   readonly log?: (line: string) => void;
 }
 
+/** Real ssh to your computers, from this Mac's daemon: its machines, forwarder and home. */
+export function sshDepsOf(s: Session): SshDeps {
+  const machines = needMachines(s);
+  return {
+    home: os.homedir(),
+    belugaDir: belugaHome(),
+    platform: process.platform,
+    hereName: () => computerName(),
+    computer: (id) => machines.book.get(id),
+    call: (id, method, args) => machines.door.callAnyway(id, method, args, installedVersion()),
+    openPort: (id, port) => needForwarder(s).openPort(id, port),
+  };
+}
+
 const pathsOf = (d: Pick<SshDeps, 'home' | 'platform'>): SshPaths => sshPaths(d.home, d.platform === 'win32' ? path.win32 : path.posix);
 
 export function sshStatus(d: SshDeps): SshStatus {
@@ -201,10 +221,6 @@ export function computerOf(d: SshDeps, target: string): string | undefined {
   const t = target.trim().toLowerCase();
   return hosts.find((h) => h.host === t || h.host === `${t}${HOST_SUFFIX}` || h.id === t)?.id ?? (d.computer(t) ? t : undefined);
 }
-
-/** The proxy port's first line: through, or `! why`. */
-export const PROXY_OK = 'ok\n';
-export const PROXY_FAIL = '! ';
 
 /** How long a proxy port waits for `beluga ssh-proxy` to connect. */
 const PROXY_WAIT_MS = 10_000;

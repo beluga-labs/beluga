@@ -4,6 +4,7 @@ import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
 import { pruneSsh } from '../machines/ssh-access.js';
+import { hasModelsHere, modelsHere } from '../machines/models-here.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -365,6 +366,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     };
     machines.onComputers(prune);
     prune();
+    // Computers' models used here listen again, on the same ports when free (BLG-1532).
+    if (hasModelsHere(belugaHome())) void modelsHere(opts.session).start();
   }
   const outputs = new OutputCache(opts.session, opts.store, () => host?.refreshViews());
   host = new CompanionHost({

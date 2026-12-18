@@ -194,4 +194,8 @@ export const MACHINE_API = {
   // Use a computer's local model from here (a port forwarded to it), or stop.
   'machines.models.useHere': { args: z.tuple([deviceId, z.string().min(1).max(200)]) },
   'machines.models.stop': { args: z.tuple([deviceId, z.string().min(1).max(200).optional()]) },
+  // The computers whose models are used here (BLG-1532): each one's endpoint and address, never its key → ModelsHereView[].
+  'machines.models.list': { args: z.tuple([]) },
+  // The key a computer's models port here asks for (Copy Key) → string.
+  'machines.models.key': { args: z.tuple([deviceId]) },
 } as const;

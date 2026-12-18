@@ -21,6 +21,7 @@ import { useActions } from '../lib/actions.js';
 import { ICON_CHOICES, healthOf, kindLine, loadLine, runOnOptions } from '../machines/model.js';
 import { SetUpSteps, useSetUp } from '../machines/SetUp.js';
 import { sshRows, useSshStatus } from '../machines/ssh-menu.js';
+import { modelsRows, useModelsHere } from '../machines/models-here.js';
 import { itemsWords, notReadyOf } from '@beluga/machines/setup-model.js';
 import c from '../machines/machines.module.css';
 import { Group, Row, Select, Switch } from './settings-controls.js';
@@ -379,6 +380,7 @@ function Computer({ machine, onChange }: { machine: MachineView; onChange: () =>
   const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
   const fail = (err: unknown): void => setSaid(err instanceof Error ? err.message : String(err));
   const [sshStatus, sshChanged] = useSshStatus(client);
+  const [modelsUsed, modelsChanged] = useModelsHere(client);
   const look = (patch: { name?: string; icon?: MachineIcon }): void =>
     void client.call('machines.look', machine.id, patch).then(() => {
       setSaid(undefined);
@@ -449,6 +451,8 @@ function Computer({ machine, onChange }: { machine: MachineView; onChange: () =>
     ...(machine.peer && sameEnv ? [] : [{ label: machine.secrets ? 'Stop Syncing My Secrets' : 'Keep My Secrets in Sync…', icon: 'lock' as const, ...(machine.peer ? { separate: true } : {}), onSelect: () => (machine.secrets ? secrets(false) : setAskSecrets(true)) }]),
     // Real ssh to it through Beluga (BLG-1531).
     ...sshRows({ client, machine, status: sshStatus, say: setSaid, changed: sshChanged }),
+    // Its local models in this Mac's picker (BLG-1532).
+    ...modelsRows({ client, machine, used: modelsUsed, say: setSaid, changed: modelsChanged }),
     { label: `Forget ${machine.name}`, icon: 'trash', danger: true, separate: true, onSelect: forget },
   ];
   const health = healthOf(machine);

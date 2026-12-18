@@ -29,21 +29,8 @@ import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
 import { installedVersion } from '../core/version.js';
-import { type SshDeps, authorizeHere, openProxy, setUpSsh, sshHere, sshStatus } from '../machines/ssh-access.js';
-
-/** Real ssh to your computers (BLG-1531), from this Mac's daemon. */
-export function sshDepsOf(s: Session): SshDeps {
-  const machines = needMachines(s);
-  return {
-    home: os.homedir(),
-    belugaDir: belugaHome(),
-    platform: process.platform,
-    hereName: () => computerName(),
-    computer: (id) => machines.book.get(id),
-    call: (id, method, args) => machines.door.callAnyway(id, method, args, installedVersion()),
-    openPort: (id, port) => needForwarder(s).openPort(id, port),
-  };
-}
+import { modelsHere } from '../machines/models-here.js';
+import { authorizeHere, openProxy, setUpSsh, sshDepsOf, sshHere, sshStatus } from '../machines/ssh-access.js';
 
 /** What isn't built yet answers in plain words. */
 const notReady = (): never => {
@@ -210,6 +197,8 @@ export const MACHINE_HANDLERS = {
   'machines.ssh.status': (s) => sshStatus(sshDepsOf(s)),
   'machines.ssh.setUp': (s, id, include) => setUpSsh(sshDepsOf(s), id, include === true),
   'machines.ssh.proxy': (s, target) => openProxy(sshDepsOf(s), target),
-  'machines.models.useHere': notReady,
-  'machines.models.stop': notReady,
+  'machines.models.useHere': (s, id, remote) => modelsHere(s).useHere(id, remote),
+  'machines.models.stop': (s, id) => modelsHere(s).stop(id),
+  'machines.models.list': (s) => modelsHere(s).list(),
+  'machines.models.key': (s, id) => modelsHere(s).key(id),
 } satisfies MachineHandlers;

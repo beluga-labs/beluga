@@ -53,6 +53,10 @@ export interface ProxyCommand {
   readonly platform: NodeJS.Platform;
 }
 
+/** The proxy port's first line to `beluga ssh-proxy`: through, or `! why`. */
+export const PROXY_OK = 'ok\n';
+export const PROXY_FAIL = '! ';
+
 /** The suffix every host Beluga writes ends with. */
 export const HOST_SUFFIX = '.beluga';
 

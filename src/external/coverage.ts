@@ -823,6 +823,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.ssh.proxy': { refused: COMPUTER_PAIRING },
   'machines.models.useHere': 'gated',
   'machines.models.stop': 'gated',
+  'machines.models.list': 'covered',
+  'machines.models.key': { refused: COMPUTER_PAIRING },
   'machines.devices': 'covered',
   'machines.download.fetch': { refused: MOVE },
   'machines.download.piece': { refused: MOVE },

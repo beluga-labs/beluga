@@ -5,6 +5,7 @@
 #   scripts/linux-test.sh                                   your computers' tests, a real headless Beluga's among them (BLG-783)
 #   scripts/linux-test.sh tests/some.test.ts tests/other    any vitest files or folders
 #   scripts/linux-test.sh --ubuntu                          Get Ready for real on a fresh Ubuntu, a user without sudo (BLG-842)
+#   scripts/linux-test.sh --models                          a paired computer's Ollama on this side, Claude Code answering from it (BLG-1532)
 #   scripts/linux-test.sh --ssh                             ssh and scp to a paired computer through Beluga, sshd on 127.0.0.1 only (BLG-1531)
 #
 # BELUGA_LINUX_VOLUME picks another volume (default beluga-linux-test-nm).
@@ -37,6 +38,24 @@ DOCKERFILE
     -e BELUGA_READY_REAL=1 \
     beluga-ready-ubuntu \
     sh -c 'echo "$(. /etc/os-release && echo "$PRETTY_NAME"), $(id -un) (sudo: $(command -v sudo || echo none)), node $(node -v)"; node node_modules/vitest/vitest.mjs run --configLoader=runner "$@"' sh "$@"
+fi
+
+# --models: the test's container and an Ollama beside it in the same network namespace, so Ollama is
+# on the computer's own 127.0.0.1:11434 (no port published). OLLAMA_TEST_MODEL picks the model (pulled
+# once into the beluga-ollama-models volume). Uses the node_modules the default run installs.
+if [ "${1:-}" = "--models" ]; then
+  shift
+  [ "$#" -gt 0 ] || set -- tests/machines/models-real.test.ts
+  model="${OLLAMA_TEST_MODEL:-qwen2.5:0.5b}"
+  box="beluga-models-test-$$"
+  trap 'docker rm -f "$box" "$box-ollama" >/dev/null 2>&1 || true' EXIT
+  docker run -d --name "$box" -v "$PWD":/work -v "$volume":/work/node_modules -w /work -e CI=1 -e KLAUD_TEST_SLOTS=1 \
+    -e MODELS_REAL_TEST=1 -e OLLAMA_TEST_MODEL="$model" ${BELUGA_TEST_ENV:-} node:24-bookworm sleep infinity >/dev/null
+  docker run -d --name "$box-ollama" --network "container:$box" -v beluga-ollama-models:/root/.ollama -e OLLAMA_CONTEXT_LENGTH=32768 ollama/ollama >/dev/null
+  until docker exec "$box-ollama" ollama list >/dev/null 2>&1; do sleep 1; done
+  docker exec "$box-ollama" ollama pull "$model" >/dev/null
+  docker exec "$box" sh -c 'echo "Linux $(uname -r), node $(node -v), Ollama $(curl -s 127.0.0.1:11434/api/version)"; npx vitest run "$@"' sh "$@"
+  exit $?
 fi
 
 # --ssh: openssh in the container, its sshd on 127.0.0.1 only (no port opened), then the real ssh test.

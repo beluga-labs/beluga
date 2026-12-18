@@ -832,6 +832,8 @@ export const PHONE: Record<Method, Side> = {
   'machines.ssh.proxy': 'mac',
   'machines.models.useHere': 'mac',
   'machines.models.stop': 'mac',
+  'machines.models.list': 'mac',
+  'machines.models.key': 'mac',
   'machines.standIn': 'mac',
   'companion.older': 'phone',
   'companion.ask': 'phone',
