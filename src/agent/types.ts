@@ -267,14 +267,15 @@ export interface SentinelTools {
    * source runs it once first (BLG-304): saved only when it works, answered with a preview.
    */
   create(draft: import('../core/sentinel/tool-draft.js').ToolDraft): string | Promise<string>;
-  /** Runs one that's on (never a paused one). */
+  /** Runs it now. A paused one only from your own chats (it stays paused); never from a sentinel run or an external agent. */
   run(ref: string): string;
   /** Test its sources once, paused or not, without turning it on; what they find is kept → a preview. */
   test(ref: string): Promise<string>;
   /** Run a view source once, read-only, to look before writing a sentinel's query (the schema, a try) → its first rows. */
   trySource(source: unknown, project?: string): Promise<string>;
-  /** Pause-only: turning a sentinel on is the user's (the Mac or the phone), never Claude's. */
   pause(ref: string): string;
+  /** Turns a paused one on: your own agent in your chats only, never a sentinel run or an external agent. */
+  resume(ref: string): string;
   /** The whole sentinel, as material. */
   get(ref: string): string;
   /** Change it (a change to what it can do pauses one that was on); a source it adds or changes runs once first. */

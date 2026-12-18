@@ -818,6 +818,10 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
     tools.remove(target.id);
     return `Deleted “${target.name}”. It stopped watching; its runs’ reports go with the next clean-up.`;
   }
+  if (/\b(resume|turn (it )?on)\b/.test(said) && target) {
+    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_resume');
+    return tools.resume(target.id).replace(/^“/, 'Done: “');
+  }
   if (/\bpause\b/.test(said) && target) {
     input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_pause');
     return tools.pause(target.id).replace(/^“/, 'Done: “');
