@@ -38,6 +38,8 @@ export interface PickMenuProps<T extends string> {
   readonly actions?: ReadonlyArray<{ readonly label: string; readonly icon: IconName; readonly onSelect: () => void }>;
   /** A button at each row's right end, shown on hover like a menu row's pin ("Only This"): the menu stays open. */
   readonly only?: { readonly label: string; readonly onOnly: (value: T) => void };
+  /** With `multiple`: the last ticked choice stays ticked. A click on it nudges its tick, and it has no `only` button. */
+  readonly keepOne?: boolean;
   readonly align?: 'start' | 'end';
   readonly placeholder?: string;
 }
@@ -48,9 +50,16 @@ const keepRow = (e: { stopPropagation: () => void; preventDefault: () => void })
   e.preventDefault();
 };
 
-export function PickMenu<T extends string>({ label, choices, chosen, onPick, children, multiple, search, onCreate, actions, only, align = 'start', placeholder }: PickMenuProps<T>) {
+export function PickMenu<T extends string>({ label, choices, chosen, onPick, children, multiple, search, onCreate, actions, only, keepOne, align = 'start', placeholder }: PickMenuProps<T>) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  // The last tick, clicked: its tick nudges (a new key each time plays it again).
+  const [nudge, setNudge] = useState<{ readonly value: T; readonly n: number } | null>(null);
+  const lone = (value: T): boolean => Boolean(multiple && keepOne && chosen.length === 1 && chosen[0] === value);
+  const pick = (value: T): void => {
+    if (lone(value)) setNudge((was) => ({ value, n: (was?.n ?? 0) + 1 }));
+    else onPick(value);
+  };
   const searchable = search ?? (choices.length > 8 || Boolean(onCreate));
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => (q ? choices.filter((c) => c.label.toLowerCase().includes(q) || c.hint?.toLowerCase().includes(q)) : choices), [choices, q]);
@@ -93,7 +102,7 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
             const c = shown[n - 1];
             if (!c) return;
             e.preventDefault();
-            onPick(c.value);
+            pick(c.value);
             if (!multiple) setOpen(false);
           }}
         >
@@ -122,7 +131,9 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
             const section = c.section && c.section !== shown[i - 1]?.section ? c.section : undefined;
             const trail = (
               <>
-                {on ? <Icon name="check" size={12} className={t.pickCheck} /> : null}
+                {on ? (
+                  <Icon key={nudge?.value === c.value ? nudge.n : 0} name="check" size={12} className={cx(t.pickCheck, nudge?.value === c.value && t.pickNudge)} />
+                ) : null}
                 {!searchable && i < 9 ? <kbd className={m.keys}>{i + 1}</kbd> : null}
               </>
             );
@@ -133,9 +144,10 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
                   className={cx(m.item, only && m.pinned, only && t.pickOnly)}
                   onSelect={(e) => {
                     if (multiple) e.preventDefault();
-                    onPick(c.value);
+                    pick(c.value);
                   }}
                   data-checked={on || undefined}
+                  data-lone={lone(c.value) || undefined}
                 >
                   <span className={m.line}>
                     {c.mark ? <span className={t.pickMark}>{c.mark}</span> : null}
@@ -144,7 +156,7 @@ export function PickMenu<T extends string>({ label, choices, chosen, onPick, chi
                   </span>
                   {only ? <span className={t.pickTrail}>{trail}</span> : null}
                   {c.hint ? <span className={cx(m.hint, c.mark ? m.hintIndent : undefined)}>{c.hint}</span> : null}
-                  {only ? (
+                  {only && !lone(c.value) ? (
                     <Tip label={only.label}>
                       <button
                         type="button"

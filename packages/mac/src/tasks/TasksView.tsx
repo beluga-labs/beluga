@@ -198,6 +198,7 @@ export function TasksView() {
           choices={labelChoices.map((l) => ({ value: l, label: labelTitle(l), mark: <LabelMark def={labelDef(board, here.id, l)} label={l} /> }))}
           chosen={checkedLabels(labelChoices, labels, hidden)}
           onPick={(l) => setTasksPrefs(toggleLabel(labelChoices, labels, hidden, l))}
+          keepOne
           only={{ label: 'Only This', onOnly: (l) => setTasksPrefs({ labels: [l], hiddenLabels: [] }) }}
           actions={labelsOn ? [{ label: 'All Labels', icon: 'eye', onSelect: () => setTasksPrefs({ labels: [], hiddenLabels: [] }) }] : []}
         >
