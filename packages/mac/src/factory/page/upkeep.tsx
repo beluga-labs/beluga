@@ -33,6 +33,18 @@ export const CLEANUP_PRESETS = [
   { id: 'month', label: 'After a month', days: 30 },
 ] as const;
 
+export const SPEND_PRESETS = [
+  { id: 'none', label: 'No limit', limit: undefined },
+  { id: 'light', label: '5 a day', limit: 5 },
+  { id: 'normal', label: '20 a day', limit: 20 },
+  { id: 'heavy', label: '50 a day', limit: 50 },
+] as const;
+
+const withSpend = (u: Upkeep, limit: number | undefined): Upkeep => {
+  const { spendPerDay: _s, ...rest } = u;
+  return limit === undefined ? rest : { ...rest, spendPerDay: limit };
+};
+
 export function UpkeepSheet({ factory, close }: { readonly factory: FactoryView; readonly close: () => void }) {
   const call = useFactoryCall();
   const [upkeep, setUpkeep] = useState<Upkeep>(factory.upkeep ?? UPKEEP_DEFAULTS);
@@ -77,6 +89,23 @@ export function UpkeepSheet({ factory, close }: { readonly factory: FactoryView;
           <input type="range" min={1} max={200} value={upkeep.minFreeGb} onChange={(e) => setUpkeep({ ...upkeep, minFreeGb: Number(e.target.value) })} />
           <span>{upkeep.minFreeGb} GB</span>
         </label>
+        <span className={p.sectionTitle}>Daily spend on its own keys, per person</span>
+        <div className={p.presets} role="radiogroup" aria-label="Daily spend per person">
+          {SPEND_PRESETS.map((x) => (
+            <label key={x.id} className={p.preset}>
+              <input type="radio" name="spend" checked={upkeep.spendPerDay === x.limit} onChange={() => setUpkeep(withSpend(upkeep, x.limit))} />
+              <span>{x.label}</span>
+            </label>
+          ))}
+        </div>
+        {upkeep.spendPerDay !== undefined ? (
+          <label className={p.slider}>
+            <span>Each day</span>
+            <input type="range" min={1} max={200} value={upkeep.spendPerDay} onChange={(e) => setUpkeep(withSpend(upkeep, Number(e.target.value)))} />
+            <span>{upkeep.spendPerDay}</span>
+          </label>
+        ) : null}
+        <span className={p.dim}>In the key’s own currency. Past it, that person’s work on the key waits until tomorrow. Subscriptions have no price, so they aren’t counted.</span>
         <span className={p.sectionTitle}>Daily backup</span>
         <input className={s.text} aria-label="Backup folder on the factory" placeholder="A folder on the factory, like /srv/backups (empty: none)" value={upkeep.backupFolder ?? ''} maxLength={400} onChange={(e) => setUpkeep({ ...upkeep, backupFolder: e.target.value })} />
         <span className={p.dim}>Members, owners, the queue and settings. Never sign-ins or tokens: on a new computer, members sign in again.</span>

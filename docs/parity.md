@@ -687,6 +687,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557) |
 | `factory.setup.addProject` | Add a project to the factory by its git URL (admins): Add Project on the Set Up page; factory_add_project (BLG-1557) |
 | `factory.setup.setVariable` | A project's variable on the factory (admins), its value typed into the Set Up page's secret field, never shown again (BLG-1557) |
+| `factory.setup.importEnv` | A whole .env pasted for a project on the factory (admins): Paste a .env in a project on the Set Up page; names shown, values never (BLG-1574) |
 | `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

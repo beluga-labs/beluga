@@ -85,6 +85,8 @@ export interface FactoryQueueDeps {
   readonly yieldRun?: (channel: string, why: string) => boolean;
   /** The sign-in a conversation's work runs on (its stateKey), for a sign-in's hold (health.ts); undefined: none. */
   readonly signInOf?: (channel: string) => string | undefined;
+  /** Another reason a conversation's next run waits (a member past today's spend on the factory's key, spend.ts); undefined: none. */
+  readonly gateOf?: (channel: string) => string | undefined;
 }
 
 /** One running now, or one that ended in the last day. */
@@ -312,8 +314,10 @@ export class FactoryQueue {
 
   /** Why a conversation's next run is on hold now (undefined: it isn't). */
   heldFor(key: string): string | undefined {
+    const gated = this.deps.gateOf?.(key);
+    if (gated) return gated;
     if (!this.holds.size) return undefined;
-    const all = this.holds.get('all');
+    const all = this.holds.get('update') ?? this.holds.get('all');
     if (all) return all;
     const endpoint = this.deps.endpointOf?.(key)?.url;
     const onEndpoint = endpoint ? this.holds.get(holdKey({ kind: 'endpoint', url: endpoint })) : undefined;

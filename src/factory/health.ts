@@ -13,8 +13,8 @@
 export type HealthLevel = 'ok' | 'warn' | 'bad';
 
 /** Where the queue holds work, and why. */
-export type HoldScope = { readonly kind: 'all' } | { readonly kind: 'endpoint'; readonly url: string } | { readonly kind: 'signIn'; readonly key: string };
-export const holdKey = (s: HoldScope): string => (s.kind === 'all' ? 'all' : s.kind === 'endpoint' ? `endpoint:${s.url}` : `signIn:${s.key}`);
+export type HoldScope = { readonly kind: 'all' } | { readonly kind: 'update' } | { readonly kind: 'endpoint'; readonly url: string } | { readonly kind: 'signIn'; readonly key: string };
+export const holdKey = (s: HoldScope): string => (s.kind === 'all' || s.kind === 'update' ? s.kind : s.kind === 'endpoint' ? `endpoint:${s.url}` : `signIn:${s.key}`);
 
 export interface DiskReading {
   readonly freeBytes: number;

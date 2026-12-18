@@ -433,6 +433,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.setup.install': 'mac',
   'factory.setup.addProject': 'mac',
   'factory.setup.setVariable': 'mac',
+  'factory.setup.importEnv': 'mac',
   'factory.runThere': 'mac',
   'factory.task.doHere': 'mac',
   'factory.follow': 'mac',

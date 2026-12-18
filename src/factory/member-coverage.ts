@@ -420,6 +420,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.setup.install': 'admin',
   'factory.setup.addProject': 'admin',
   'factory.setup.setVariable': 'admin',
+  'factory.setup.importEnv': 'admin',
   'factory.runThere': 'all',
   'factory.task.doHere': 'all',
   'factory.follow': 'all',

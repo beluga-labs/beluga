@@ -113,6 +113,14 @@ function ProjectVariables({ factory, project, admin, onSet }: { readonly factory
   const call = useFactoryCall();
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
+  const [pasting, setPasting] = useState(false);
+  const [dotenv, setDotenv] = useState('');
+  const importEnv = (): void => {
+    const text = dotenv;
+    setDotenv('');
+    setPasting(false);
+    void call('factory.setup.importEnv', [factory.id, project.id, text], 'Its variables are set there.').then(onSet);
+  };
   const ok = /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && value.length > 0;
   const set = (): void => {
     const typed = value;
@@ -130,6 +138,17 @@ function ProjectVariables({ factory, project, admin, onSet }: { readonly factory
           <input className={s.text} type="password" autoComplete="off" aria-label={`Value of ${name || 'the variable'}`} placeholder="Its value (never shown again)" value={value} onChange={(e) => setValue(e.target.value)} />
           <Button size="small" disabled={!ok} onClick={set}>
             Set
+          </Button>
+          <Button size="small" variant="quiet" onClick={() => setPasting(!pasting)}>
+            Paste a .env…
+          </Button>
+        </div>
+      ) : null}
+      {admin && pasting ? (
+        <div className={p.row}>
+          <textarea className={s.text} aria-label={`A .env for ${project.name}`} placeholder="NAME=value, one per line. Only the names are shown again." rows={4} spellCheck={false} autoComplete="off" value={dotenv} onChange={(e) => setDotenv(e.target.value)} />
+          <Button size="small" disabled={!dotenv.trim()} onClick={importEnv}>
+            Set Them
           </Button>
         </div>
       ) : null}

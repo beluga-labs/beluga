@@ -147,6 +147,8 @@ export const Upkeep = z
     minFreeGb: z.number().min(1).max(10_000),
     /** Update Beluga by itself, when nothing runs. */
     autoUpdate: z.boolean(),
+    /** A daily limit per member on the factory's own API keys, in the provider's currency (BLG-1574); unset: none. Subscriptions aren't counted. */
+    spendPerDay: z.number().min(0.01).max(100_000).optional(),
   })
   .strict();
 export type Upkeep = z.infer<typeof Upkeep>;

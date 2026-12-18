@@ -48,6 +48,7 @@ export const FACTORY_HANDLERS = {
   'factory.setup.install': via('factory.setup.install'),
   'factory.setup.addProject': via('factory.setup.addProject'),
   'factory.setup.setVariable': via('factory.setup.setVariable'),
+  'factory.setup.importEnv': via('factory.setup.importEnv'),
   'factory.runThere': via('factory.runThere'),
   'factory.task.doHere': via('factory.task.doHere'),
   'factory.follow': via('factory.follow'),

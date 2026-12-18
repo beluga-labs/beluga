@@ -447,6 +447,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.setup.install': 'drive',
   'factory.setup.addProject': 'drive',
   'factory.setup.setVariable': 'drive',
+  'factory.setup.importEnv': 'drive',
   'factory.runThere': 'drive',
   'factory.task.doHere': 'drive',
   'factory.follow': 'drive',

@@ -438,6 +438,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.setup.install': 'gated',
   'factory.setup.addProject': 'gated',
   'factory.setup.setVariable': { refused: SECRET_VALUES },
+  'factory.setup.importEnv': { refused: SECRET_VALUES },
   'factory.runThere': 'gated',
   'factory.task.doHere': 'gated',
   'factory.follow': 'gated',

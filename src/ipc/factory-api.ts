@@ -90,6 +90,8 @@ export const FACTORY_API = {
   'factory.setup.install': { args: z.tuple([fid, FactoryTool]) },
   // Add a project by its git URL (admins): cloned and made ready there.
   'factory.setup.addProject': { args: z.tuple([fid, z.string().trim().min(4).max(500).regex(/^[^\s-]\S*$/)]) },
+  // A whole .env for a project there (admins): its variables kept 0600 on the factory, the names answered.
+  'factory.setup.importEnv': { args: z.tuple([fid, z.string().min(1).max(200), z.string().max(100_000)]) },
   // One variable of a project there (admins): its value typed into the secret field, never shown again; '' removes it.
   'factory.setup.setVariable': { args: z.tuple([fid, z.string().min(1).max(200), z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(200), z.string().max(20_000)]) },
 

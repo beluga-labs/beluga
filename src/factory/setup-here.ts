@@ -31,6 +31,8 @@ export interface SetupDeps extends InstallPorts {
   readonly projects: () => ReadonlyArray<{ readonly id: string; readonly name: string; readonly variables: readonly string[] }>;
   /** Set one variable of a project ('' removes it). */
   readonly setVariable: (projectId: string, name: string, value: string | undefined) => void;
+  /** A whole .env pasted for a project: the names it set (project-env.ts). */
+  readonly importEnv?: (projectId: string, text: string) => readonly string[];
   readonly ready?: ReadyPort;
   readonly runners: () => ReadonlyArray<{ readonly kind: string }>;
   readonly signIns: () => readonly SignInReading[];
@@ -104,6 +106,15 @@ export class FactorySetupHere {
     if (this.adding.length > 20) this.adding.shift();
     this.note(`Added the project ${url}`);
     return { id: run.id };
+  }
+
+  /** A whole .env pasted: its names noted and answered, its values kept only where variables are. */
+  importEnv(projectId: string, text: string): { readonly names: readonly string[] } {
+    const project = this.deps.projects().find((p) => p.id === projectId);
+    if (!project || !this.deps.importEnv) throw new Error('That project isn’t on this factory.');
+    const names = this.deps.importEnv(projectId, text);
+    this.note(`Set ${names.length} variable(s) for ${project.name} from a .env: ${names.join(', ').slice(0, 200)}`);
+    return { names };
   }
 
   /** Set (or with '' remove) one variable: its name is noted, its value goes only where variables are kept. */
