@@ -25,13 +25,15 @@ export function runsWithChoices(view: Pick<FactoryView, 'name' | 'you' | 'runner
     const signedIn = view.you.signIns.includes(agent);
     return { key: keyOf(runsWith), label: `My ${AGENT_WORDS[agent]}`, group: 'mine', runsWith, ...(signedIn ? {} : { why: 'Not signed in there' }) };
   });
-  const own = view.runners.map((r): RunsWithChoice => {
+  // A GitHub sign-in is a git sign-in, not something work runs with: never a choice.
+  const own = view.runners.flatMap((r): RunsWithChoice[] => {
+    if (r.kind === 'github') return [];
     if (r.kind === 'local') {
       const runsWith = { kind: 'local', endpoint: r.endpoint, model: r.model } as const;
-      return { key: keyOf(runsWith), label: r.label, group: 'local', runsWith };
+      return [{ key: keyOf(runsWith), label: r.label, group: 'local', runsWith }];
     }
     const runsWith = { kind: 'factory', id: r.id } as const;
-    return { key: keyOf(runsWith), label: r.label, group: r.kind, runsWith };
+    return [{ key: keyOf(runsWith), label: r.label, group: r.kind, runsWith }];
   });
   return [...mine, ...own];
 }

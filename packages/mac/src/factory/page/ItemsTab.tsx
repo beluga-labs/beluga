@@ -13,7 +13,7 @@ import p from './page.module.css';
  * (Open, Claimed; Private only on your own). Filter by Everyone, Mine or one person.
  */
 
-const KIND_ICON: Readonly<Record<FactoryItem['item']['kind'], IconName>> = { chat: 'chat', worktree: 'branch', plan: 'graph', sentinel: 'sentinel' };
+const KIND_ICON: Readonly<Record<FactoryItem['item']['kind'], IconName>> = { chat: 'chat', worktree: 'branch', plan: 'graph', sentinel: 'sentinel', task: 'task' };
 const NONE: Readonly<Record<'chats' | 'plans' | 'sentinels', string>> = { chats: 'No chats here yet.', plans: 'No plans here yet.', sentinels: 'No sentinels here yet.' };
 
 const whoValue = (who: WhoFilter): string => (typeof who === 'string' ? who : who.person);
