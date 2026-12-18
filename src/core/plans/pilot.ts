@@ -12,6 +12,7 @@ import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, planMainMe
 import type { PlanGit } from './plan-git.js';
 import { CLOSED, type Plans } from './plans.js';
 import { agentMoves } from './agent-sync.js';
+import { type AwayBrief, type AwayWork, type MilestonePlace, type MilestonePlaces, RemoteMilestones, awayCheckWords, awayPromptWords } from './remote-milestone.js';
 import { FINISHED, type MilestoneView, type PlanView, type TaskState, type TaskView, agentTasks, agentsAtWork, liveFrom, planView, startable, tidyOffer, waitingOnYou } from './progress.js';
 import { checkFailedPrompt, checkNudgePrompt, checkPrompt, taskStateWords, checkedBranch, criteriaNeedCheck, fixupPrompt, mainFixupPrompt, mergeFixupPrompt, milestoneNextPrompt, milestonePrompt, recapPrompt, stuckPrompt } from './prompt.js';
 import { hhmm } from '../../shared/clock.js';
@@ -95,6 +96,8 @@ export interface PilotDeps {
   readonly structure?: (plan: Plan) => void;
   /** How long a plan may sit quiet with Claude's work left before Beluga moves it along (default RESCUE_MS). */
   readonly rescueMs?: number;
+  /** Milestones built on another computer or a factory (BLG-1559): where they can run, and what reaches there. None: every milestone runs here. */
+  readonly away?: { readonly places: MilestonePlaces; readonly work: AwayWork; readonly pollMs?: number };
   /**
    * A moved milestone's new worktree, made on the branch its agent left on the other computer
    * (BLG-1447): what that worktree carried (changes not committed, scratch files) put in. → words, or none.
@@ -144,6 +147,8 @@ const WAKES = new Set(['board_issue', 'board_remove', 'plan_put', 'agent_event',
 const EVENT_MS = 1000;
 /** A run that's under way (or waiting to be). */
 const RUNNING = new Set(['queued', 'awaiting_approval', 'started', 'answered']);
+/** A worktree branch's name from its words, as a local milestone's would be. */
+const awaySlug = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '') || 'milestone';
 const milestoneOf = (plan: Plan, id: string): PlanMilestone | undefined => plan.body?.milestones.find((m) => m.id === id);
 const milestoneName = (plan: Plan, id: string): string => milestoneOf(plan, id)?.title ?? id;
 const WS_PREFIX = 'ws:';
@@ -314,7 +319,11 @@ export class PlanPilot {
   /** Plans whose epics were made or caught up this session. */
   private readonly structured = new Set<string>();
 
+  /** Milestones built elsewhere (BLG-1559). */
+  private readonly remote?: RemoteMilestones;
+
   constructor(private readonly deps: PilotDeps) {
+    if (deps.away) this.remote = new RemoteMilestones({ plans: deps.plans, board: deps.work, places: deps.away.places, work: deps.away.work, ...(deps.now ? { now: deps.now } : {}), ...(deps.away.pollMs !== undefined ? { pollMs: deps.away.pollMs } : {}), changed: () => this.schedule() });
     this.watchdog = new TaskWatchdog({
       store: deps.store,
       plans: deps.plans,
@@ -636,6 +645,8 @@ export class PlanPilot {
     if (this.deps.git && !plan.branch && !this.noBranch.has(plan.id)) return;
     const view = this.byMilestone ? this.syncAgents(plan) : this.view(plan);
     this.noteFinished(plan, view);
+    // A milestone built elsewhere and merged here: its worktree there goes now (BLG-1559).
+    this.remote?.tidy(plan, view);
     if (!view.open.length) return;
     // Every open milestone runs side by side; the limit on tasks (or milestones at work) at once is the whole plan's.
     for (const m of view.open) this.open(plan, m.milestone.id);
@@ -666,6 +677,11 @@ export class PlanPilot {
     const now = this.deps.now?.() ?? Date.now();
     const units: Array<{ readonly id: string; readonly m?: MilestoneView; readonly kind: StallKind }> = [];
     for (const m of view.open) {
+      // Built on another computer (BLG-1559): waiting for it, or its agent there, isn't stuck here.
+      if (this.remote?.holds(plan, m.milestone.id)) {
+        this.quietSince.delete(`${plan.id}:${m.milestone.id}`);
+        continue;
+      }
       const kind = stallOf(view, m);
       // Waiting for a free place under the plan's limit is queued, not stuck: it starts when one frees up.
       if (kind === 'working' && this.waitsForRoom(plan, view, m)) this.quietSince.delete(`${plan.id}:${m.milestone.id}`);
@@ -904,6 +920,11 @@ export class PlanPilot {
     for (const m of view.open) {
       const key = `${plan.id}:${m.milestone.id}`;
       if (m.state !== 'running' || this.launching.has(key)) continue;
+      // Built on another computer or a factory (BLG-1559): started, followed and brought home there.
+      if (this.remote?.handles(plan, m)) {
+        if (startsByItself(plan, m.autonomy)) this.remote.step(plan, m, (place) => this.awayBrief(plan.id, m.milestone.id, place));
+        continue;
+      }
       const todo = agentTasks(m).filter((t) => !FINISHED.has(t.state));
       const agent = m.agent;
       // Not begun anywhere (one already under way in a worktree of its own stays there).
@@ -1061,6 +1082,23 @@ export class PlanPilot {
    * A milestone's one Claude: one worktree for its tasks (`only`: just these, when you start them
    * one by one), from the plan's branch (or what its first task builds on), and its brief.
    */
+  /** What a milestone built elsewhere takes there (BLG-1559): its tasks in order, its branch from the plan's as it is now, its builder and brief. */
+  private async awayBrief(planId: string, milestoneId: string, place: MilestonePlace): Promise<AwayBrief> {
+    const plan = this.deps.plans.need(planId);
+    const view = this.view(plan);
+    const m = view.milestones.find((x) => x.milestone.id === milestoneId);
+    if (!m) throw new Error('That milestone isn’t in the approved plan');
+    const tasks = agentTasks(m).filter((t) => (t.state === 'ready' || t.state === 'blocked') && t.issue);
+    const first = tasks.find((t) => t.state === 'ready');
+    if (!first?.issue) throw new Error(`Nothing of “${m.milestone.title}” can start yet`);
+    const ordered = [first, ...tasks.filter((t) => t !== first)];
+    const base = (await this.branchIn(plan, first.issue.projectId)) ?? plan.branch ?? 'HEAD';
+    const name = `${first.issue.key} ${m.milestone.title}`;
+    const agent = milestoneAgent(plan, m.milestone);
+    const prompt = milestonePrompt(view, m, ordered, { only: m.autonomy === 'step', base }) + awayPromptWords(this.deps.away?.places.hereName?.() ?? 'the plan’s computer', place.name);
+    return { project: first.issue.projectId, name, branch: `beluga/${awaySlug(name)}`, base, ...(agent ? { agent } : {}), prompt, tasks: ordered.map((t) => t.task.id), issues: ordered.map((t) => t.issue!.id) };
+  }
+
   private async launch(plan: Plan, milestoneId: string, by: Actor, only?: readonly string[], pick?: AgentRef): Promise<string> {
     const key = `${plan.id}:${milestoneId}`;
     if (this.launching.has(key)) return 'Its agent is starting';
@@ -1136,7 +1174,7 @@ export class PlanPilot {
     if (m.run.checkAsked === undefined) {
       if (!this.deps.checkerChat) {
         // Asked first: if asking fails, the check isn't marked as asked (it's tried again).
-        const id = this.deps.askClaude(checkPrompt(view, m), plan.home, false);
+        const id = this.deps.askClaude(checkPrompt(view, m) + awayCheckWords(m.run.away), plan.home, false);
         if (id) this.checkRuns.set(`${plan.id}:${m.milestone.id}`, id);
         this.deps.plans.checkAsked(plan.id, m.milestone.id);
         this.deps.system(plan.home, `Every task of “${m.milestone.title}” is finished: the agent is checking its pass criteria.`);
@@ -1178,7 +1216,7 @@ export class PlanPilot {
     // Passed (or asked) while the commit was read.
     const now = this.deps.plans.need(planId).runs[milestone.id];
     if (now?.passedAt || now?.checkAsked !== undefined) return;
-    const id = this.deps.askClaude(checkPrompt(view, m, { checker: own, ...(commit ? { commit } : {}) }), channel, false);
+    const id = this.deps.askClaude(checkPrompt(view, m, { checker: own, ...(commit ? { commit } : {}) }) + awayCheckWords(run?.away), channel, false);
     if (id) this.checkRuns.set(`${plan.id}:${milestone.id}`, id);
     this.deps.plans.checkAsked(plan.id, milestone.id);
     this.deps.system(plan.home, own ? `Every task of “${milestone.title}” is finished: a Claude of its own is checking its pass criteria. You can keep talking here.` : `Every task of “${milestone.title}” is finished: Claude is checking its pass criteria.`);

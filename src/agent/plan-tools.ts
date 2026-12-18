@@ -60,6 +60,12 @@ const BUILDER = z
 /** A tool's builder → an agent as plans keep it (its label from its runtime). */
 const builderInput = (b: z.infer<typeof BUILDER>): AgentRef => ({ runtime: b.runtime, label: RUNTIME_NAMES[b.runtime] ?? b.runtime, ...(b.model ? { model: b.model } : {}) });
 
+const RUNS_ON = z
+  .string()
+  .min(1)
+  .max(200)
+  .describe('Only when the user asked for it: where this milestone is built: here, one of the user’s computers or factories by name (plan_get lists them), or best (picked at launch). The plan itself stays here');
+
 const MILESTONE = z.object({
   id: id.optional(),
   title: z.string().min(1).max(200),
@@ -68,6 +74,7 @@ const MILESTONE = z.object({
   autonomy: AUTONOMY.optional(),
   depends_on: DEPENDS_ON.optional(),
   builder: BUILDER.optional(),
+  runs_on: RUNS_ON.optional(),
   tasks: z.array(TASK),
 });
 
@@ -144,8 +151,8 @@ type Milestone = z.infer<typeof MILESTONE>;
 
 /** A tool's milestone → the plan's (depends_on → dependsOn, tasks converted). */
 export function milestoneInput(m: Partial<Milestone>): MilestoneInput {
-  const { depends_on, tasks, builder, ...rest } = m;
-  return { ...rest, title: m.title ?? '', ...(depends_on ? { dependsOn: depends_on } : {}), ...(builder ? { agent: builderInput(builder) } : {}), tasks: (tasks ?? []).map((t) => taskInput(t) as TaskInput) } as MilestoneInput;
+  const { depends_on, tasks, builder, runs_on, ...rest } = m;
+  return { ...rest, title: m.title ?? '', ...(depends_on ? { dependsOn: depends_on } : {}), ...(builder ? { agent: builderInput(builder) } : {}), ...(runs_on ? { runsOn: runs_on } : {}), tasks: (tasks ?? []).map((t) => taskInput(t) as TaskInput) } as MilestoneInput;
 }
 
 /** A tool's task → the plan's (blocked_by → blockedBy; the board key stays for the plan to find). */
@@ -172,7 +179,7 @@ export function taskInput(t: Partial<Task>): Partial<TaskInput> & { readonly iss
 const OP = z.discriminatedUnion('op', [
   z.object({ op: z.literal('retitle'), title: z.string().max(200).optional(), goal: z.string().max(4000).optional() }),
   z.object({ op: z.literal('add_milestone'), milestone: MILESTONE.partial({ tasks: true, criteria: true }), after: z.string().max(40).optional() }),
-  z.object({ op: z.literal('update_milestone'), id: z.string().max(40), title: z.string().max(200).optional(), goal: z.string().max(4000).optional(), criteria: lines(12).optional(), autonomy: AUTONOMY.optional(), depends_on: DEPENDS_ON.optional(), builder: BUILDER.nullable().optional() }),
+  z.object({ op: z.literal('update_milestone'), id: z.string().max(40), title: z.string().max(200).optional(), goal: z.string().max(4000).optional(), criteria: lines(12).optional(), autonomy: AUTONOMY.optional(), depends_on: DEPENDS_ON.optional(), builder: BUILDER.nullable().optional(), runs_on: RUNS_ON.nullable().optional() }),
   z.object({ op: z.literal('remove_milestone'), id: z.string().max(40) }),
   z.object({ op: z.literal('add_task'), milestone: z.string().max(40), task: TASK, after: z.string().max(40).optional() }),
   z.object({ op: z.literal('update_task'), id: z.string().max(40), patch: TASK.partial() }),
@@ -191,8 +198,8 @@ export function toOps(ops: ReadonlyArray<z.infer<typeof OP>>): PlanOp[] {
       case 'add_milestone':
         return { op: 'add_milestone', milestone: { ...milestoneInput(o.milestone), criteria: o.milestone.criteria ?? [] }, ...(o.after ? { after: o.after } : {}) };
       case 'update_milestone': {
-        const { depends_on, builder, ...rest } = o;
-        return { ...rest, ...(depends_on ? { dependsOn: depends_on } : {}), ...(builder === null ? { agent: null } : builder ? { agent: builderInput(builder) } : {}) };
+        const { depends_on, builder, runs_on, ...rest } = o;
+        return { ...rest, ...(depends_on ? { dependsOn: depends_on } : {}), ...(builder === null ? { agent: null } : builder ? { agent: builderInput(builder) } : {}), ...(runs_on === null ? { runsOn: null } : runs_on ? { runsOn: runs_on } : {}) };
       }
       case 'add_task':
         return { op: 'add_task', milestone: o.milestone, task: taskInput(o.task) as TaskInput, ...(o.after ? { after: o.after } : {}) };

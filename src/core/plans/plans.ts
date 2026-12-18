@@ -30,6 +30,7 @@ import {
   type Plan,
   type PlanBody,
   type PlanMilestone,
+  type MilestoneAway,
   type PlanEvent,
   type PlanEventKind,
   type PlanMainMerge,
@@ -445,6 +446,13 @@ export class Plans {
     const plan = this.need(id);
     const { agent: _was, ...rest } = plan.runs[milestone] ?? {};
     return this.change(plan, { runs: { ...plan.runs, [milestone]: agent ? { ...rest, agent } : rest } }, []);
+  }
+
+  /** A milestone built on another computer (BLG-1559): where it is; undefined: here again. */
+  setAway(id: string, milestone: string, away: MilestoneAway | undefined): Plan {
+    const plan = this.need(id);
+    const { away: _was, ...rest } = plan.runs[milestone] ?? {};
+    return this.change(plan, { runs: { ...plan.runs, [milestone]: away ? { ...rest, away } : rest } }, []);
   }
 
   /** Beluga's rescue of a stalled plan (undefined: it's moving again). */

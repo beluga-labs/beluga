@@ -75,6 +75,8 @@ export interface PlansWorkDeps {
    * another runtime gets the recent conversation with the next message (a quiet switch, BLG-592).
    */
   readonly followAgent?: (channel: string, agent: AgentRef | undefined) => void;
+  /** Milestones built on another computer or a factory (BLG-1559; see remote-milestone.ts). */
+  readonly away?: PilotDeps['away'];
   /**
    * A new git project for a plan's work (BLG-37), when you or the planning agent ask for one: made from
    * `name` (a folder name) and added to your projects → its project id. None: it can't be made here.
@@ -184,6 +186,7 @@ export class PlansWork {
       system: (channel, text) => deps.store.dispatch({ type: 'system', channel, text, level: 'info' }),
       ...(deps.combine ? { combine: deps.combine } : deps.controller ? { combine: (projectId, key, branches, into) => deps.controller!.manager.combineBase(projectId, key, branches, into) } : {}),
       ...(git ? { git } : {}),
+      ...(deps.away ? { away: deps.away } : {}),
       ...(deps.controller ? { allowFixup: (channel, dir) => deps.controller!.allowFixup?.(channel, dir) } : {}),
       // Each milestone's check: a conversation of its own in the project (folded into the plan), archived once it passed.
       ...(deps.controller
@@ -554,6 +557,12 @@ export class PlansWork {
     const who = agent ? agentName(agent, { model: true }) : 'your default agent';
     const busy = Object.values(plan.runs).filter((r) => r?.agent && !r.passedAt).length;
     return busy ? `${who} works what starts next; the ${busy === 1 ? 'milestone' : `${busy} milestones`} already at work keep${busy === 1 ? 's' : ''} ${busy === 1 ? 'its' : 'their'} agent (to switch ${busy === 1 ? 'it' : 'one'} now, pick an agent in its conversation)` : `${who} works this plan’s milestones and tasks`;
+  }
+
+  /** For plan_get (BLG-1559): the names runs_on takes, when milestones can run elsewhere. */
+  private runsOnNames(): string {
+    const names = this.deps.away?.places.names() ?? [];
+    return names.length > 2 ? `\n\nA milestone's runs_on can be: ${names.join(', ')}.` : '';
   }
 
   /**
@@ -963,7 +972,7 @@ export class PlansWork {
       return (plan.body ? `Proposed (${sizeWords(plan.draft)}): the user reviews the changes and applies them.` : `Saved the draft (${sizeWords(plan.draft)}). The user reviews it and clicks Approve; nothing is on the board until then.`) + warn(plan.draft);
     };
     return {
-      get: () => describePlan(this.pilot.view(plans.need(planId)), Date.now(), this.projects()),
+      get: () => describePlan(this.pilot.view(plans.need(planId)), Date.now(), this.projects()) + this.runsOnNames(),
       write: (body: BodyInput) => after(() => plans.writeDraft(planId, { ...body, milestones: body.milestones.map((m) => ({ ...m, tasks: (m.tasks ?? []).map((t) => this.adopt(t, planId)) })) }, by())),
       update: (ops: readonly PlanOp[], reason?: string) =>
         after(() =>

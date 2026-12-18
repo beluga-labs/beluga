@@ -112,6 +112,11 @@ export interface PlanMilestone {
    * the plan's builder (`Plan.agent`; effort is left to Settings). None: the plan's builder.
    */
   readonly agent?: AgentRef;
+  /**
+   * Where it's built (BLG-1559): `here` (none: the same), another computer's or a factory's id, or
+   * `best` (picked at launch). The plan itself (its page, pilot, branch, checks) stays where it is.
+   */
+  readonly runsOn?: string;
 }
 
 /**
@@ -207,6 +212,37 @@ export interface MilestoneRun {
   readonly resumeFrom?: string;
   /** The same, for each repo the milestone was at work in (by project id). */
   readonly resumeIn?: Readonly<Record<string, string>>;
+  /** Built on another computer (BLG-1559): where, and how far (see remote-milestone.ts). */
+  readonly away?: MilestoneAway;
+}
+
+/**
+ * A milestone built on another computer or a factory (BLG-1559). `waiting`: that computer is
+ * offline (the rest of the plan goes on); `working`: its worktree and agent are there; `home`: its
+ * work came back as a worktree here, checked and merged as a local one's. `refused`: it can't come
+ * home as it is (file names that differ only by case), said in `refused`.
+ */
+export interface MilestoneAway {
+  /** The computer's (or factory's) id, and its name. */
+  readonly place: string;
+  readonly name: string;
+  readonly state: 'waiting' | 'working' | 'home' | 'refused';
+  /** Its worktree there, and the branch it works on (the name a local milestone's would have). */
+  readonly worktree?: string;
+  readonly branch?: string;
+  readonly at: number;
+  /** Its agent there was seen at work: once it isn't any more, its work comes home. */
+  readonly ran?: boolean;
+  /** That computer couldn't be reached on the last try (it waits; nothing there is lost). */
+  readonly offline?: boolean;
+  /** Its worktree here, once home. */
+  readonly home?: string;
+  /** Files that changed only in form there (line endings, a lockfile rewritten): listed at the check, never merged silently. */
+  readonly formOnly?: readonly string[];
+  /** Why it can't come home as it is. */
+  readonly refused?: string;
+  /** Its worktree there was archived, after the merge here. */
+  readonly archived?: boolean;
 }
 
 /** Where a plan went, or came from, when it moved between your computers (BLG-806). */
