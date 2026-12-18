@@ -142,6 +142,18 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       }
       case 'factory.item.ending':
         return need(id).items.find((it) => it.item.id === a)?.ended ? { ...need(id).items.find((it) => it.item.id === a)!.ended, at: Date.now(), questions: [], refused: [] } : null;
+      case 'factory.drop.set':
+      case 'factory.drop.mine': {
+        const view = need(id);
+        const drop = view.drop ?? { on: false, mine: false, isolation: 'systemd' as const };
+        joined = { ...view, drop: method === 'factory.drop.set' ? { ...drop, on: a === true, ...(a === true ? { address: 'd'.repeat(64) } : {}) } : { ...drop, mine: a === true } };
+        return undefined;
+      }
+      case 'factory.drop.newAddress': {
+        const view = need(id);
+        joined = { ...view, drop: { ...(view.drop ?? { on: true, mine: false, isolation: 'systemd' as const }), address: 'e'.repeat(64) } };
+        return 'e'.repeat(64);
+      }
       case 'factory.upkeep.set':
         joined = { ...need(id), upkeep: a as FactoryView['upkeep'] };
         return undefined;

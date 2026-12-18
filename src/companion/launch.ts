@@ -567,7 +567,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   let offSentinelNews: (() => void) | undefined;
   // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
   const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
-  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), runThere: runThereFromHere, teamSlack: () => slackOf(opts.session)?.teamTokens() }));
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()

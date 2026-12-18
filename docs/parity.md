@@ -694,6 +694,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.setup.addProject` | Add a project to the factory by its git URL (admins): Add Project on the Set Up page; factory_add_project (BLG-1557) |
 | `factory.setup.setVariable` | A project's variable on the factory (admins), its value typed into the Set Up page's secret field, never shown again (BLG-1557) |
 | `factory.setup.importEnv` | A whole .env pasted for a project on the factory (admins): Paste a .env in a project on the Set Up page; names shown, values never (BLG-1574) |
+| `factory.drop.set` | The admins' switch, Let Members Keep a Mailbox for Outside Friends: the Upkeep sheet's Mailbox section (packages/mac/src/factory/page/mailbox-admin.tsx) (BLG-1577) |
+| `factory.drop.mine` | A member's own switch, Keep My Messages on the factory While I'm Offline: the factory page's ••• › Mailbox… (packages/mac/src/factory/page/mailbox.tsx); off takes what's there first (BLG-1577) |
+| `factory.drop.newAddress` | New Address for the mailbox for outside friends (admins): the Upkeep sheet's Mailbox section (BLG-1577) |
 | `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

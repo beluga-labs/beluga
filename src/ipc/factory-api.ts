@@ -97,6 +97,14 @@ export const FACTORY_API = {
   // One variable of a project there (admins): its value typed into the secret field, never shown again; '' removes it.
   'factory.setup.setVariable': { args: z.tuple([fid, z.string().min(1).max(200), z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(200), z.string().max(20_000)]) },
 
+  // ---- the mailbox for members' outside friends (BLG-1565, BLG-1577)
+  // The admins' switch: Let Members Keep a Mailbox for Outside Friends.
+  'factory.drop.set': { args: z.tuple([fid, z.boolean()]) },
+  // A member's own switch: Keep My Messages on the factory While I'm Offline. Off: your Beluga takes what's there first, then the box goes.
+  'factory.drop.mine': { args: z.tuple([fid, z.boolean()]) },
+  // An admin gives the drop a new address: every outside friend is cut off at once → the new address.
+  'factory.drop.newAddress': { args: z.tuple([fid]) },
+
   // ---- work there
   // Run my worktree's command on the factory (its tests, its build): → the queue item.
   // BLG-1538: from your app or agent, your daemon sends the worktree first and adds `sent` (the package's token, its project, where from).

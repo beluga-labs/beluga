@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { type FactoryView, UPKEEP_DEFAULTS, type Upkeep } from '@beluga/shared/factory.js';
 import { Button, Dot, Tip } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
+import { MailboxAdmin } from './mailbox-admin.js';
 import { useFactoryCall } from './use-factory-call.js';
 import s from '../../dialogs/settings.module.css';
 import p from './page.module.css';
@@ -109,6 +110,7 @@ export function UpkeepSheet({ factory, close }: { readonly factory: FactoryView;
         <span className={p.sectionTitle}>Daily backup</span>
         <input className={s.text} aria-label="Backup folder on the factory" placeholder="A folder on the factory, like /srv/backups (empty: none)" value={upkeep.backupFolder ?? ''} maxLength={400} onChange={(e) => setUpkeep({ ...upkeep, backupFolder: e.target.value })} />
         <span className={p.dim}>Members, owners, the queue and settings. Never sign-ins or tokens: on a new computer, members sign in again.</span>
+        <MailboxAdmin factory={factory} />
         <label className={p.preset}>
           <input type="checkbox" checked={upkeep.autoUpdate} onChange={(e) => setUpkeep({ ...upkeep, autoUpdate: e.target.checked })} />
           <span>Update Beluga by itself, when nothing runs</span>

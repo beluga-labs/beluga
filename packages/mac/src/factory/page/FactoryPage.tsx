@@ -91,6 +91,7 @@ function FactoryMenu({ factory }: { readonly factory: FactoryView }) {
       : []),
     { label: 'My Sign-Ins There…', icon: 'person', separate: admin, onSelect: () => setSheet('signIns') },
     { label: 'Set Up…', icon: 'wrench', onSelect: () => setSheet('setup') },
+    { label: 'Mailbox…', icon: 'inbox', onSelect: () => setSheet('mailbox') },
     { label: `Leave ${factory.name}…`, icon: 'x', danger: true, separate: true, onSelect: () => setLeaving(true) },
   ];
   const leave = (): void => {
