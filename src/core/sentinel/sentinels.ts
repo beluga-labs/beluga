@@ -93,6 +93,9 @@ import { SentinelMover, type SentinelMovePort } from './move-work.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
 import { currentAsker } from '../client-context.js';
+import { sameRepo } from '../../shared/repo-key.js';
+import { awayWords } from './model.js';
+import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-sync.js';
 
 /**
  * Sentinels (docs/sentinel.md): the sentinels and their runs, kept in ~/.beluga/sentinel.json and
@@ -207,6 +210,10 @@ export class Sentinels {
   /** Scheduled runs that failed on the network, by sentinel: the try it's on, and when the next starts. */
   private readonly retries = new Map<string, { readonly attempt: number; readonly at?: number }>();
   private closed = false;
+  /** Listening for changes your other computers should hear of (BLG-1499, account-sync.ts). */
+  private readonly changeWatchers = new Set<(c: SentinelChange) => void>();
+  /** A change taken from another computer of yours is being applied (it isn't said back as this one's). */
+  private fromSibling = false;
   /** Events that came while a run went and another waited: the history's note of them, by sentinel. */
   private readonly extra = new Map<string, { readonly runId: string; readonly n: number }>();
   /** Conversations where your Claude changes a sentinel (sentinel.ask), and which. */
@@ -493,7 +500,10 @@ export class Sentinels {
     if (patch.steps) this.checkChats(steps);
     if (patch.access && !patch.steps) this.checkAccess(steps, access);
     const projectId = patch.projectId === null ? undefined : patch.projectId !== undefined ? this.projectIdOf(patch.projectId) : was.projectId;
-    const { projectId: _p, ...rest } = was;
+    // A project chosen here: the one it waited for on another computer of yours no longer counts.
+    const { projectId: _p, ...kept } = was;
+    const { away: _away, ...placed } = kept;
+    const rest = patch.projectId !== undefined ? placed : kept;
     const triggerChanged = patch.trigger !== undefined && JSON.stringify(patch.trigger) !== JSON.stringify(was.trigger);
     // Only a new moment is checked: `missed` alone can change after a one-time trigger ran.
     const newMoment = patch.trigger?.kind === 'once' && (was.trigger.kind !== 'once' || Date.parse(was.trigger.at) !== Date.parse(patch.trigger.at));
@@ -554,8 +564,8 @@ export class Sentinels {
     return next;
   }
 
-  /** Delete a sentinel: its run stops; its runs' folders go with the next prune. */
-  remove(ref: string): void {
+  /** Delete a sentinel: its run stops; its runs' folders go with the next prune. `moved`: it went to another computer (Move To), not deleted. */
+  remove(ref: string, opts: { readonly moved?: boolean } = {}): void {
     const s = this.need(ref);
     // Its run stops; when it ends it's gone with the sentinel (record ignores a run whose sentinel is gone).
     this.active.get(s.id)?.abort.abort();
@@ -582,6 +592,7 @@ export class Sentinels {
     this.triggers?.sync(this.items);
     this.deps.store.dispatch({ type: 'sentinel_remove', id: s.id });
     this.save();
+    if (!opts.moved) this.changed({ ids: [s.id], removed: true });
   }
 
   // ------------------------------------------------------------------ moving to another computer (BLG-807)
@@ -622,7 +633,7 @@ export class Sentinels {
         const was = this.items.find((i) => i.id === id);
         if (was) this.replace({ ...was, pausedWhy: why, updatedAt: this.now() });
       },
-      remove: (id) => this.remove(id),
+      remove: (id) => this.remove(id, { moved: true }),
     };
   }
 
@@ -656,7 +667,9 @@ export class Sentinels {
   /** Something an event trigger saw: a run, unless it's paused, or a run of its own (or of a sentinel that led to it) made it. */
   private fireEvent(id: string, e: TriggerEvent): void {
     const s = this.items.find((i) => i.id === id);
-    if (!s || s.paused || this.closed || this.chatsOff(s)) return;
+    if (!s || s.paused || s.away || this.closed || this.chatsOff(s)) return;
+    // Kept on another computer of yours too, and that one watches for it: its event runs there (a Beluga event is this computer's own).
+    if (s.trigger.kind !== 'beluga' && this.deps.scheduledHere && !this.deps.scheduledHere(s.id)) return;
     let chain: string[] | undefined;
     if (e.from) {
       // The run that made it keeps its chain after it ended (a merge, a task done later).
@@ -733,6 +746,7 @@ export class Sentinels {
     const s = this.need(ref);
     const yours = by === 'you' || by === 'phone';
     if (s.paused && !yours && !evenPaused) throw new Error(`“${s.name}” is paused: turn it on first`);
+    if (s.away) throw new Error(awayWords(s.away));
     const fired: RunTrigger = trigger ?? { kind: yours || by === 'claude' ? 'manual' : s.trigger.kind, summary: by === 'you' ? 'You pressed Run' : by === 'phone' ? 'You ran it from your phone' : by === 'claude' ? `${this.yourAgent()} ran it` : scheduleSentence(s.trigger) };
     const limit = s.limits.perDay;
     if (limit && !yours) {
@@ -854,9 +868,10 @@ export class Sentinels {
     const settling = seenAt !== undefined && now < seenAt + (this.deps.wakeSettleMs ?? WAKE_SETTLE_MS);
     if (!settling) this.wokeAt = undefined;
     this.expireWaiting();
+    this.findAway();
     if (!settling) this.retryDue(now);
     for (const s of this.items) {
-      if (s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s)) continue;
+      if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s)) continue;
       const due = dueNow(s.trigger, s.lastScheduledAt, now, { ...(this.deps.tz ? { tz: this.deps.tz } : {}), ...(seenAt !== undefined ? { seenAt } : {}) });
       if (due.kind === 'wait') {
         // The clock jumped: what the window says comes next is worked out again.
@@ -1454,6 +1469,68 @@ export class Sentinels {
     this.deps.store.dispatch({ type: 'sentinel_put', item: s, ...(at !== undefined ? { nextAt: at } : {}) });
     this.save();
     if (isEventTrigger(s.trigger) || this.triggers?.watching().includes(s.id)) this.triggers?.sync(this.items);
+    this.changed({ ids: [s.id] });
+  }
+
+  private changed(c: SentinelChange): void {
+    const change: SentinelChange = { ...c, ...(this.fromSibling ? { remote: true } : {}) };
+    for (const w of this.changeWatchers) w(change);
+  }
+
+  /** Changes for your other computers (BLG-1499): made here, or taken from one of them (`remote`). → stop. */
+  onChange(fn: (c: SentinelChange) => void): () => void {
+    this.changeWatchers.add(fn);
+    return () => void this.changeWatchers.delete(fn);
+  }
+
+  /** What keeping your sentinels in step with your other computers reaches here (account-sync.ts). */
+  syncPort(): SentinelSyncPort {
+    const projects = () => this.deps.store.getState().projects;
+    return {
+      list: () => this.items,
+      projectRef: (projectId) => {
+        const p = projects().find((x) => x.id === projectId);
+        return p ? { name: p.name, ...(p.origin ? { origin: p.origin } : {}) } : undefined;
+      },
+      findProject: (ref) => findProject(projects(), ref),
+      put: (next) => this.asSibling(() => this.takeSynced(next)),
+      drop: (id) => this.asSibling(() => this.items.some((i) => i.id === id) && this.remove(id)),
+    };
+  }
+
+  private asSibling(fn: () => unknown): void {
+    this.fromSibling = true;
+    try {
+      fn();
+    } finally {
+      this.fromSibling = false;
+    }
+  }
+
+  /** A sentinel as another computer of yours has it: added, or put over this one (its runs stay). */
+  private takeSynced(next: Sentinel): void {
+    const was = this.items.find((i) => i.id === next.id);
+    if (!was) {
+      this.items = [...this.items, next];
+      this.put(next);
+      return;
+    }
+    if (JSON.stringify(was.trigger) !== JSON.stringify(next.trigger) || was.projectId !== next.projectId) this.forgetCursor(next.id);
+    // Paused there: a run waiting to try again here has nothing left to do.
+    if (next.paused) this.retries.delete(next.id);
+    this.replace(next);
+  }
+
+  /** Sentinels kept in step whose project wasn't here: found now that it's added (by origin, else name). */
+  private findAway(): void {
+    const projects = this.deps.store.getState().projects;
+    for (const s of this.items) {
+      if (!s.away) continue;
+      const projectId = findProject(projects, s.away);
+      if (!projectId) continue;
+      const { away: _a, ...rest } = s;
+      this.replace({ ...rest, projectId });
+    }
   }
 
   private replace(next: Sentinel): void {
@@ -2554,4 +2631,11 @@ export function sinceOf(text: string, now: number): number | undefined {
   }
   const at = Date.parse(t);
   return Number.isFinite(at) ? at : undefined;
+}
+
+/** The project here that is the same as another computer's: the same origin, else the same name. */
+function findProject(projects: readonly { readonly id: string; readonly name: string; readonly origin?: string }[], ref: ProjectRef): string | undefined {
+  const origin = ref.origin;
+  const byOrigin = origin ? projects.find((p) => p.origin && sameRepo(p.origin, origin)) : undefined;
+  return (byOrigin ?? projects.find((p) => p.name.toLowerCase() === ref.name.toLowerCase()))?.id;
 }
