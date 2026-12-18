@@ -274,13 +274,30 @@
   gap: 8px;
   transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.pickOnly:hover .pickTrail,
-.pickOnly[data-highlighted] .pickTrail {
+.pickOnly:not([data-lone]):hover .pickTrail,
+.pickOnly[data-highlighted]:not([data-lone]) .pickTrail {
   transform: translate(-24px, -50%);
+}
+/* The last tick, clicked: a short sideways nudge says it stays. */
+.pickNudge {
+  animation: pickNudge 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes pickNudge {
+  20%,
+  60% {
+    transform: translateX(-3px);
+  }
+  40%,
+  80% {
+    transform: translateX(3px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .pickTrail {
     transition: none;
+  }
+  .pickNudge {
+    animation: none;
   }
 }
 .pickEmpty {
