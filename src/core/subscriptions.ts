@@ -109,12 +109,12 @@ export class Subscriptions implements SubscriptionDesk {
   // ---- what you do
 
   /** A new one, and its sign-in opened. Its id. */
-  async add(runtime: SubscriptionRuntime, name: string, max: number = SUBSCRIPTIONS_MAX): Promise<string> {
+  async add(runtime: SubscriptionRuntime, name: string, max: number = SUBSCRIPTIONS_MAX, open = true): Promise<string> {
     if (subscriptionsFor(this.all, runtime).length > Math.min(max, SUBSCRIPTIONS_KEPT_MAX)) throw new Error(`That’s as many ${AGENTS[runtime].label} subscriptions as Beluga keeps.`);
     const id = `sub-${randomBytes(4).toString('hex')}`;
     this.save(addSubscription(this.all, runtime, id, name));
     this.note(runtime, id, { signedIn: false });
-    await this.signIn(runtime, id);
+    if (open) await this.signIn(runtime, id);
     return id;
   }
 

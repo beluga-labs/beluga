@@ -1,0 +1,228 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { currentAsker } from '../core/client-context.js';
+import type { Store } from '../core/store.js';
+import type { Subscriptions } from '../core/subscriptions.js';
+import type { Live } from '../machines/setup.js';
+import { askedByOf } from '../shared/asked-by.js';
+import { type FactoryAgent, type FactoryView, type Runner, RunnerAdd, RunsWith } from '../shared/factory.js';
+import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey } from '../shared/subscriptions.js';
+import type { FactoryExtension } from './host.js';
+import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
+import { SignInFlow } from './sign-in-flow.js';
+import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
+
+/**
+ * Runs With on a factory's daemon (BLG-1564): the sign-ins of its members and its own, its local
+ * runners, and what each chat or worktree runs with, put together and attached to the daemon:
+ * Subscriptions asks the gate (runs-with.ts) before each run, `factory.signIn.*` and
+ * `factory.runners.*` are answered here, and the factory's view says your sign-ins and its runners.
+ *
+ * The owner of an item is the member who asked for it (its askedBy), until the factory's access
+ * book (BLG-1523) says otherwise through `setOwners`. The factory's own work runs on its own.
+ */
+
+/** Whether this Beluga is a factory (`beluga factory setup` made its file). */
+export const isFactoryHome = (home: string): boolean => existsSync(path.join(home, 'factory', 'factory.json'));
+
+const LABEL: Readonly<Record<FactoryAgent, string>> = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' };
+
+/** The factory's own sign-in for one agent, as a runner: its main one first. */
+const MAIN_RUNNER = (agent: SubscriptionRuntime): string => stateKey(agent, 'main');
+
+const LocalRunner = z.object({ id: z.string().regex(/^local-[0-9a-f]{8}$/), endpoint: z.string().url().max(400), model: z.string().min(1).max(200) });
+const RunnersFile = z.object({ local: z.array(LocalRunner).max(50).catch([]) });
+const ChoicesFile = z.object({ items: z.record(z.string().max(200), RunsWith).catch({}) });
+
+/** A small JSON file only the Linux user may read. */
+class JsonFile<T> {
+  constructor(
+    private readonly file: string,
+    private readonly schema: z.ZodType<T>,
+    private readonly empty: T,
+  ) {}
+
+  get(): T {
+    try {
+      const parsed = this.schema.safeParse(JSON.parse(readFileSync(this.file, 'utf8')));
+      return parsed.success ? parsed.data : this.empty;
+    } catch {
+      return this.empty;
+    }
+  }
+
+  set(value: T): void {
+    mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+    renameSync(tmp, this.file);
+  }
+}
+
+export interface FactoryRunsDeps {
+  readonly store: Store;
+  readonly subscriptions: Subscriptions;
+  /** Where the factory keeps its files (~/.beluga/factory). */
+  readonly dir: string;
+  readonly name: () => string;
+  /** The provider's own sign-in command for a folder, and a way to run it (sign-in-flow.ts). */
+  readonly command: (runtime: SubscriptionRuntime, env: Readonly<Record<string, string>>) => readonly string[] | undefined;
+  readonly spawn: (file: string, args: readonly string[], env: Readonly<Record<string, string>>) => Live;
+  /** The member asking (a call from their app); undefined: the factory's own terminal. */
+  readonly asker?: () => string | undefined;
+  readonly now?: () => number;
+}
+
+const memberAsking = (): string | undefined => {
+  const by = currentAsker();
+  return by?.kind === 'member' ? by.id : undefined;
+};
+
+export class FactoryRuns implements FactoryExtension {
+  readonly signIns: FactorySignIns;
+  readonly flow: SignInFlow;
+  private readonly runners: JsonFile<z.infer<typeof RunnersFile>>;
+  private readonly choices: JsonFile<z.infer<typeof ChoicesFile>>;
+  private owners?: (workspaceId: string) => string | undefined;
+
+  constructor(private readonly deps: FactoryRunsDeps) {
+    const subs = deps.subscriptions;
+    this.signIns = new FactorySignIns({ add: (r, n, max, open) => subs.add(r, n, max, open), remove: (r, id) => subs.remove(r, id), settings: () => deps.store.getState().prefs.subscriptions }, new SignInBookFile(deps.dir));
+    this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => subs.env(r, id), command: deps.command, spawn: deps.spawn, signedIn: () => subs.check(), name: deps.name });
+    this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
+    this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
+  }
+
+  /** From now on Subscriptions asks Runs With for every factory item's run. */
+  attach(): this {
+    this.deps.subscriptions.attachFactory(
+      factoryRunsGate({
+        itemOf: (channel) => this.itemOf(channel),
+        // A chat's own pick of a subscription (a stateKey) is checked against its owner there.
+        picked: () => undefined,
+        context: () => this.context(),
+      }),
+    );
+    return this;
+  }
+
+  stop(): void {
+    this.deps.subscriptions.attachFactory(undefined);
+    this.flow.stop();
+  }
+
+  /** The factory's access book (BLG-1523) says whose each item is. */
+  setOwners(owners: ((workspaceId: string) => string | undefined) | undefined): void {
+    this.owners = owners;
+  }
+
+  /** What an item runs with from its next run (undefined: its owner's default). */
+  setRunsWith(workspaceId: string, runsWith: RunsWith | undefined): void {
+    const { [workspaceId]: _had, ...rest } = this.choices.get().items;
+    this.choices.set({ items: runsWith ? { ...rest, [workspaceId]: RunsWith.parse(runsWith) } : rest });
+  }
+
+  /** Whose a conversation is (a member's peer id); '' the factory's own; undefined: not a factory item. */
+  ownerOf(channel: string): string | undefined {
+    if (!channel.startsWith('ws:')) return undefined;
+    const id = channel.slice(3);
+    const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    if (!ws) return undefined;
+    const said = this.owners?.(id);
+    if (said !== undefined) return said;
+    const by = askedByOf(ws.askedBy);
+    return by?.kind === 'member' ? by.id : '';
+  }
+
+  /** The factory's own ways to run work: its sign-ins (never a member's) and its local models. */
+  runnerList(): Runner[] {
+    const settings = this.deps.store.getState().prefs.subscriptions;
+    const subs = SUBSCRIPTION_RUNTIMES.flatMap((agent) =>
+      factorySubscriptions(this.signIns.book(), settings, agent).map((s): Runner => ({ id: stateKey(agent, s.id), kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120) })),
+    );
+    const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120) }));
+    return [...subs, ...local];
+  }
+
+  // ---- FactoryExtension
+
+  handles(method: string): boolean {
+    return method.startsWith('factory.signIn.') || method.startsWith('factory.runners.');
+  }
+
+  async call(method: string, args: readonly unknown[]): Promise<unknown> {
+    const peer = (this.deps.asker ?? memberAsking)();
+    const [, a, b] = args;
+    switch (method) {
+      case 'factory.signIn.start':
+        return this.flow.start(this.member(peer), a as FactoryAgent);
+      case 'factory.signIn.paste':
+        return this.flow.paste(this.member(peer), a as FactoryAgent, String(b));
+      case 'factory.signIn.remove':
+        return this.flow.remove(this.member(peer), a as FactoryAgent);
+      case 'factory.runners.add':
+        return this.addRunner(RunnerAdd.parse(a));
+      case 'factory.runners.remove':
+        return this.removeRunner(String(a));
+      default:
+        throw new Error('Factories aren’t ready in this version of Beluga yet.');
+    }
+  }
+
+  /** The factory's view with your sign-ins there and its runners. */
+  view(v: FactoryView): FactoryView {
+    const peer = (this.deps.asker ?? memberAsking)();
+    const settings = this.deps.store.getState().prefs.subscriptions;
+    return { ...v, you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [] }, runners: this.runnerList() };
+  }
+
+  // ---- inside
+
+  private member(peer: string | undefined): string {
+    if (!peer) throw new Error('Sign in to your own agent from your app: on the factory itself, its own sign-in is the main one.');
+    return peer;
+  }
+
+  private context(): RunsWithContext {
+    const st = this.deps.store.getState();
+    return { settings: st.prefs.subscriptions, kept: st.subscriptionState, book: this.signIns.book(), runners: this.runnerList(), now: this.deps.now?.() ?? Date.now() };
+  }
+
+  private itemOf(channel: string): { readonly owner: string; readonly runsWith: RunsWith } | undefined {
+    const owner = this.ownerOf(channel);
+    if (owner === undefined) return undefined;
+    const chosen = this.choices.get().items[channel.slice(3)];
+    const ctx = this.context();
+    const runsWith = chosen ?? (owner ? defaultRunsWith(owner, ctx) : undefined) ?? { kind: 'factory' as const, id: MAIN_RUNNER('claude') };
+    return { owner, runsWith };
+  }
+
+  private addRunner(add: RunnerAdd): Runner {
+    if (add.kind !== 'local') throw new Error('The factory’s own sign-in is the one its Linux user has: sign it in at the factory with its own command. Keys come later.');
+    const id = `local-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
+    this.runners.set({ local: [...this.runners.get().local, { id, endpoint: add.endpoint, model: add.model }] });
+    return this.runnerList().find((r) => r.id === id)!;
+  }
+
+  private removeRunner(id: string): void {
+    const local = this.runners.get().local;
+    if (!local.some((r) => r.id === id)) throw new Error('Only a local model is removed here; a sign-in is removed by its owner.');
+    this.runners.set({ local: local.filter((r) => r.id !== id) });
+  }
+}
+
+/** What the daemon gives it: its own session's store and subscriptions. */
+interface SessionLike {
+  readonly store: Store;
+  readonly subscriptions: Subscriptions;
+}
+
+/** On a factory's daemon: Runs With attached, its methods answered beside the factory's host. */
+export async function startFactoryRuns(session: SessionLike, home: string, name: () => string): Promise<FactoryRuns> {
+  const [{ signInCommand }, { realSetupDeps }, { attachFactoryExtension }] = await Promise.all([import('../agent/runtime/registry.js'), import('../machines/setup.js'), import('./host.js')]);
+  const spawn = realSetupDeps(name).spawn;
+  const runs = new FactoryRuns({ store: session.store, subscriptions: session.subscriptions, dir: path.join(home, 'factory'), name, command: (runtime, env) => signInCommand(runtime, env), spawn }).attach();
+  attachFactoryExtension(session, runs);
+  return runs;
+}

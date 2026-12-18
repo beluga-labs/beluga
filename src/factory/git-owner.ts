@@ -23,7 +23,8 @@ export type GitIdentity = z.infer<typeof GitIdentity>;
 
 /** The factory's own, in the book (members are peer ids). */
 export const FACTORY_GIT = 'factory';
-const WHO = /^([0-9a-f]{16,128}|factory)$/;
+/** A member's peer id (base64url, or hex in older demos), or the factory's own. */
+const WHO = /^([A-Za-z0-9_-]{16,128}|factory)$/;
 const TOKEN = /^[A-Za-z0-9_.-]{20,400}$/;
 
 /** Members' git names, emails and tokens, one file each in `<dir>` (only the Linux user may read them). */

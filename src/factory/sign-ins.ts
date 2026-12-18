@@ -33,7 +33,7 @@ export const MEMBER_SUBSCRIPTIONS_MAX = 2;
 export type SignInOwner = { readonly kind: 'factory' } | { readonly kind: 'member'; readonly peer: string };
 const FACTORY: SignInOwner = { kind: 'factory' };
 
-const Owners = z.record(z.string().regex(/^[a-z]+:sub-[0-9a-f]{8}$/), z.string().regex(/^[0-9a-f]{16,128}$/));
+const Owners = z.record(z.string().regex(/^[a-z]+:sub-[0-9a-f]{8}$/), z.string().regex(/^[A-Za-z0-9_-]{16,128}$/));
 /** By stateKey, the member who owns it. */
 export type SignInBook = Readonly<Record<string, PeerId>>;
 
@@ -145,7 +145,8 @@ function readBook(file: string): SignInBook {
 
 /** What the factory's sign-ins ask of Subscriptions (core/subscriptions.ts). */
 export interface SubscriptionsDesk {
-  readonly add: (runtime: SubscriptionRuntime, name: string, max?: number) => Promise<string>;
+  /** A new one; `open` false: its sign-in isn't opened here (a factory runs it from the member's app: sign-in-flow.ts). */
+  readonly add: (runtime: SubscriptionRuntime, name: string, max?: number, open?: boolean) => Promise<string>;
   readonly remove: (runtime: SubscriptionRuntime, id: string) => Promise<void>;
   readonly settings: () => SubscriptionSettings;
 }
@@ -164,11 +165,15 @@ export class FactorySignIns {
     return tidyBook(this.file.get(), this.subs.settings());
   }
 
+  settings(): SubscriptionSettings {
+    return this.subs.settings();
+  }
+
   /** A new sign-in of the member's own (its folder made, its sign-in started). Its id. */
   async addFor(peer: string, runtime: string, name: string): Promise<string> {
     if (!hasSubscriptions(runtime)) throw new Error('OpenCode has no sign-ins of its own here yet: it runs on the factory’s own setup.');
     if (!mayAddFor(this.book(), this.subs.settings(), runtime, peer)) throw new Error(`You have ${MEMBER_SUBSCRIPTIONS_MAX} sign-ins for this agent on the factory already. Remove one first.`);
-    const id = await this.subs.add(runtime, name, FACTORY_SUBSCRIPTIONS_MAX);
+    const id = await this.subs.add(runtime, name, FACTORY_SUBSCRIPTIONS_MAX, false);
     this.file.set(withOwner(this.book(), runtime, id, { kind: 'member', peer }));
     return id;
   }
