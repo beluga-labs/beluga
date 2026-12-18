@@ -381,6 +381,8 @@ export const HANDLERS = {
   },
   'workbench.editPrPrompt': (s) => bench(s)?.editPrPrompt(),
   'workbench.resetPrPrompt': (s) => bench(s)?.resetPrPrompt(),
+  'workbench.editPrompt': (s, id) => bench(s)?.editPrompt(id),
+  'workbench.resetPrompt': (s, id) => bench(s)?.resetPrompt(id),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
   // The default subscription's, whose status its rows show.
@@ -390,8 +392,6 @@ export const HANDLERS = {
   },
   'workbench.search': (s, query) => bench(s)?.search(query),
   'workbench.openHit': (s, index) => bench(s)?.openHit(index),
-  'workbench.saveTemplate': (s, text, plan) => bench(s)?.saveTemplate(text, plan),
-  'workbench.removeTemplate': (s, id) => bench(s)?.removeTemplate(id),
 
   'terminals.shell': (s, wsId, size) => started(bench(s)?.shell(wsId, size)),
   'terminals.global': (s, key, dir, size) => started(bench(s)?.globalShell(key, dir, size)),

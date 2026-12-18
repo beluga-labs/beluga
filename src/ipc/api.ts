@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
@@ -544,6 +545,9 @@ export const API = {
   'workbench.refreshPrs': args(opt(z.union([id, z.object({ reason: z.enum(['focus', 'push']), id: opt(id) }).strict()])), opt(bool)),
   'workbench.editPrPrompt': args(),
   'workbench.resetPrPrompt': args(),
+  // Settings › Agent › Prompts (BLG-1509): open your copy of one prompt in your editor, or go back to the built-in text.
+  'workbench.editPrompt': args(z.enum(EDITABLE_PROMPT_IDS)),
+  'workbench.resetPrompt': args(z.enum(EDITABLE_PROMPT_IDS)),
   'workbench.measureDisk': args(),
   // Check Again (BLG-507): every agent asked now (Claude Code signed in? Codex installed and signed in?) → RuntimeChoice[].
   'workbench.checkAgents': args(),
@@ -551,8 +555,6 @@ export const API = {
   'workbench.agentSignIn': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   'workbench.search': args(z.string().max(500)),
   'workbench.openHit': args(z.number().int().min(0)),
-  'workbench.saveTemplate': args(str, opt(bool)),
-  'workbench.removeTemplate': args(id),
 
   // ---- terminals (the bytes themselves stream separately; see protocol.ts)
   'terminals.shell': args(id, opt(TermSize)),

@@ -1,4 +1,5 @@
 import type { IconName } from '../components/Icon.js';
+import { EDITABLE_PROMPTS } from '@beluga/shared/editable-prompts.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
 import { takeTurnsLabel, thisComputer, trayName } from '../lib/os-words.js';
 import type { PaneInfo, SettingEntry, SettingsPane } from '../lib/settings-search.js';
@@ -173,10 +174,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Show the Scratch tab', 'Watch that folder live in the right panel.', 'scratch tab panel'],
   ]),
   ...rows('claude', 'Chat plans', [['A chat can run its own plan', 'The chat writes and runs a plan in its Plan tab.', 'plan chat close earlier plans tab']]),
-  ...rows('claude', 'Pull requests and templates', [
-    ['Pull request instructions', 'How your agent writes pull requests.', 'pr prompt github'],
-    ['Templates', 'Ways to start a task.', 'task templates start'],
-  ]),
+  ...rows('claude', 'Prompts', EDITABLE_PROMPTS.map((p): [string, string, string] => [p.name, p.detail, `prompt prompts instructions system edit reset ${p.id.replaceAll('-', ' ')}`])),
 
   // Traces: one row per tool, made from shared/trace-destinations.ts (Ratel first).
   ...TRACE_PROVIDERS.map((p): Entry => ({ pane: 'traces', label: p.name, keywords: `${p.by ?? ''} ${p.keywords ?? ''} opentelemetry otel traces observability`.trim() })),

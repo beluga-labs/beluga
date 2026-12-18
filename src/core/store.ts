@@ -399,7 +399,7 @@ export interface Toast {
   readonly level: 'info' | 'success' | 'warn' | 'error';
 }
 
-export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'templates' | 'handoff' | 'add_friend';
+export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'handoff' | 'add_friend';
 
 /** Preferences mirrored from ~/.beluga/settings.json (every key here is a settings key). */
 export interface Prefs {
@@ -1585,7 +1585,6 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'pr':
     case 'setup':
     case 'search':
-    case 'templates':
     case 'terminal':
     case 'terminal_exit':
     case 'terminal_name':

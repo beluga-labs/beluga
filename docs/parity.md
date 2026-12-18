@@ -24,7 +24,6 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `/search` | `session.submit` → `runCommand` | typed in the composer · Sidebar › Search · ⌘⇧F |
 | `/usage` | `session.submit` → `runCommand` | typed in the composer · Sidebar › Usage (⌘5) |
 | `/inbox` | `session.submit` → `runCommand` | typed in the composer · toolbar bell (notification centre) · the right panel's Info › Notifications · Go › Inbox · ⌘K › Notifications |
-| `/template` | `session.submit` → `runCommand` | typed in the composer · Palette › Start from a template… |
 | `/shell` | `session.submit` → `runCommand` (`/shell fish`, `default`, `login on\|off`, `args …`) | typed in the composer · Settings › Terminal › Shell |
 | `/env` | `session.submit` → `runCommand` (`/env KEY=value`, `KEY=` removes, `project KEY=value`) | typed in the composer · Settings › Environment |
 | `/btw` | the Mac's composer calls `session.btw` itself (the answer shows above the box, never in the chat); elsewhere `session.submit` → `runCommand` | typed in the composer: `/btw ` turns the box into a side question, ↩ asks · the answer card's ✕ or esc closes it (`session.btwDismiss`) |
@@ -500,13 +499,13 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.cancelMergeWhenReady` | ✓ the toolbar's branch state › Cancel Auto-Merge (while Merge When Ready waits) |
 | `workbench.editPrPrompt` | ✓ |
 | `workbench.resetPrPrompt` | ✓ |
+| `workbench.editPrompt` | ✓ Settings › Agent › Prompts: Edit… on each prompt (a stale copy opens with the new built-in text beside it) |
+| `workbench.resetPrompt` | ✓ Settings › Agent › Prompts: Reset on a customized prompt |
 | `workbench.measureDisk` | ✓ |
 | `workbench.checkAgents` | ✓ Check Again on onboarding's Your agents step and in Settings › Agent › Your agents; Look Again under OpenCode's models in the agent picker, after adding a provider |
 | `workbench.agentSignIn` | ✓ Sign In beside an agent that isn't signed in (onboarding, Settings › Agent); Add a provider under OpenCode's models in the agent picker (DeepSeek, Kimi…) |
 | `workbench.search` | ✓ |
 | `workbench.openHit` | ✓ |
-| `workbench.saveTemplate` | ✓ |
-| `workbench.removeTemplate` | ✓ |
 | `terminals.shell` | ✓ |
 | `terminals.global` | ✓ |
 | `terminals.close` | ✓ |
