@@ -7,12 +7,13 @@ import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
-import { type FactoryAgent, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { type FactoryAgent, FactoryTool, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import type { FactoryExtension } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
+import type { FactorySetupHere } from './setup-here.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
@@ -125,6 +126,8 @@ export class FactoryRuns implements FactoryExtension {
   private readonly upkeepFile: JsonFile<Upkeep>;
   /** Its health checks (BLG-1542), once attached. */
   private health?: FactoryHealth;
+  /** Set it up from afar (BLG-1557), once attached. */
+  private setup?: FactorySetupHere;
 
   constructor(private readonly deps: FactoryRunsDeps) {
     const subs = deps.subscriptions;
@@ -199,6 +202,11 @@ export class FactoryRuns implements FactoryExtension {
   /** How it looks after itself (admins). */
   upkeep(): Upkeep {
     return this.upkeepFile.get();
+  }
+
+  /** Set Up from afar, now attached (startFactoryRuns). */
+  attachSetup(setup: FactorySetupHere | undefined): void {
+    this.setup = setup;
   }
 
   /** Its health checks, now attached (startFactoryRuns). */
@@ -296,7 +304,7 @@ export class FactoryRuns implements FactoryExtension {
   // ---- FactoryExtension
 
   handles(method: string): boolean {
-    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method);
+    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method) || (Boolean(this.setup) && method.startsWith('factory.setup.'));
   }
 
   async call(method: string, args: readonly unknown[]): Promise<unknown> {
@@ -338,6 +346,14 @@ export class FactoryRuns implements FactoryExtension {
         return this.night.endOf(this.item(a)) ?? null;
       case 'factory.upkeep.set':
         return this.upkeepFile.set(Upkeep.parse(a));
+      case 'factory.setup.status':
+        return this.setup!.status();
+      case 'factory.setup.install':
+        return this.setup!.install(FactoryTool.parse(a));
+      case 'factory.setup.addProject':
+        return this.setup!.addProject(String(a));
+      case 'factory.setup.setVariable':
+        return this.setup!.setVariable(String(a), String(b), String(args[3] ?? ''));
       default:
         throw new Error('Factories aren’t ready in this version of Beluga yet.');
     }
@@ -526,6 +542,8 @@ interface SessionLike {
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
   readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; archive(id: string): Promise<boolean> };
+  /** Its variables (core/env-vars.ts): names read, one set at a time. */
+  readonly env?: { get(projectId: string): { readonly vars: ReadonlyArray<{ readonly key: string }>; readonly dotenvKeys: readonly string[] }; setOne(projectId: string, key: string, value: string | undefined): void };
 }
 
 /** On a factory's daemon: Runs With attached, its methods answered beside the factory's host. */
@@ -596,6 +614,27 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   const notify = (text: string, level: 'ok' | 'warn' | 'bad'): void => session.store.dispatch({ type: 'system', channel: 'room', text: `${name()}: ${text}`, level: level === 'ok' ? 'info' : 'warn' });
   const health = new FactoryHealth(upkeepParts.healthPorts(runs, home, notify), () => ({ minFreeBytes: runs.upkeep().minFreeGb * 1024 ** 3 }));
   runs.attachHealth(health.watch());
+  // Set it up from afar (BLG-1557): tools of the fixed list, projects by URL, variables by name.
+  const { FactorySetupHere } = await import('./setup-here.js');
+  const { readyingOf } = await import('../machines/ready.js');
+  const { currentAsker: asker } = await import('../core/client-context.js');
+  const env = session.env;
+  runs.attachSetup(
+    new FactorySetupHere({
+      dir,
+      // An install can take minutes (Docker): up to a quarter of an hour.
+      sh: (command) => new Promise((resolve) => execFile('sh', ['-c', command], { cwd: home, timeout: 15 * 60_000, windowsHide: true }, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, out: `${String(stdout)}${String(stderr)}` }))),
+      projects: () => session.store.getState().projects.map((p) => ({ id: p.id, name: p.name, variables: env ? [...new Set([...env.get(p.id).vars.map((v) => v.key), ...env.get(p.id).dotenvKeys])] : [] })),
+      setVariable: (projectId, key, value) => env?.setOne(projectId, key, value),
+      ready: { start: (origin, by) => readyingOf(session as never, name).start(origin, undefined, undefined, by), status: (id) => readyingOf(session as never, name).status(id) as never },
+      runners: () => runs.runnerList(),
+      signIns: () => runs.signInReadings(),
+      who: () => {
+        const by = asker();
+        return by?.kind === 'member' ? { peer: by.id, name: by.name } : { name: `${name()}’s own terminal` };
+      },
+    }),
+  );
   upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store, inTree });
   attachFactoryExtension(session, runs);
   return runs;

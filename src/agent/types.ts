@@ -832,6 +832,8 @@ export interface RoomBridge {
   readonly gateway?: import('./gateway-tools.js').GatewayBridge;
   /** What your factories did (BLG-1541; see agent/factory-tools.ts). */
   readonly factory?: import('./factory-tools.js').FactoryReadBridge;
+  /** Setting up the factories you are an admin of (BLG-1557; see agent/factory-admin-tools.ts). */
+  readonly factoryAdmin?: import('./factory-admin-tools.js').FactoryAdminBridge;
   /** The same tools bound to one conversation (a run's: chat, asks and their answers go there). */
   inChannel?(channel: string): RoomBridge;
 }

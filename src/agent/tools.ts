@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { RoomBridge, SetupTools } from './types.js';
 import { isFullPath } from '../core/home-path.js';
 import { type DialogueTurnTools, endDialogueToolDef } from './dialogue-tools.js';
+import { createFactoryAdminToolDefs } from './factory-admin-tools.js';
 import { createFactoryToolDefs } from './factory-tools.js';
 import { createGatewayToolDefs } from './gateway-tools.js';
 
@@ -167,5 +168,5 @@ export function setupStatusToolDef(status: (wait: boolean) => Promise<string>) {
 
 /** The Beluga tools for one run: the room's, plus continue_in_worktree in a main folder, plus set_project_setup in a worktree, plus end_dialogue in a dialogue's turn. */
 export function createRoomTools(bridge: RoomBridge, move?: (task: string) => Promise<string>, setup?: SetupTools, dialogue?: DialogueTurnTools) {
-  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...createFactoryToolDefs(bridge), ...(move ? [continueInWorktreeToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
+  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...createFactoryToolDefs(bridge), ...(bridge.factoryAdmin?.admins().length ? createFactoryAdminToolDefs(bridge) : []), ...(move ? [continueInWorktreeToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
 }

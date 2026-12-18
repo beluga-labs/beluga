@@ -683,6 +683,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.takeOver` | Continue a factory item here with another Runs With, keeping its conversation: Take Over on a factory item (packages/mac/src/factory/item/take-over.tsx) (BLG-1541) |
 | `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
 | `factory.upkeep.set` | How a factory looks after itself (admins): cleanup days, backup folder, free disk, automatic updates: the Upkeep sheet behind the factory page's ••• (packages/mac/src/factory/page/upkeep.tsx) (BLG-1542) |
+| `factory.setup.status` | A factory's Set Up checklist (tools, sign-ins, models, projects with variable names, history): the Set Up page behind the factory page's ••• (packages/mac/src/factory/page/setup.tsx), read-only for members; an admin's agent's factory_setup_status (BLG-1557) |
+| `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557) |
+| `factory.setup.addProject` | Add a project to the factory by its git URL (admins): Add Project on the Set Up page; factory_add_project (BLG-1557) |
+| `factory.setup.setVariable` | A project's variable on the factory (admins), its value typed into the Set Up page's secret field, never shown again (BLG-1557) |
 | `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

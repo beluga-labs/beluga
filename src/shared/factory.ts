@@ -156,6 +156,25 @@ export const UPKEEP_DEFAULTS: Upkeep = { cleanupDays: 14, minFreeGb: 5, autoUpda
 export const Health = z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400), at: z.number() }).strict();
 export type Health = z.infer<typeof Health>;
 
+/** Tools Beluga installs on a factory, by id only (BLG-1557, factory/install.ts). */
+export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode'] as const;
+export const FactoryTool = z.enum(FACTORY_TOOLS);
+export type FactoryTool = z.infer<typeof FactoryTool>;
+
+/** A factory's Set Up checklist (BLG-1557): each line's state in plain words; names of variables, never values. */
+export const SetupChecklist = z
+  .object({
+    lines: z.array(z.object({ id: z.enum(['tools', 'signIns', 'models', 'projects', 'slack']), state: z.enum(['ok', 'missing', 'unknown']), words: z.string().max(400) }).strict()).max(10),
+    tools: z.array(z.object({ id: FactoryTool, label: z.string().max(80), there: z.boolean() }).strict()).max(20),
+    projects: z.array(z.object({ id: z.string().max(200), name: z.string().max(200), variables: z.array(z.string().max(200)).max(500) }).strict()).max(200),
+    /** Projects being added (cloned and made ready). */
+    adding: z.array(z.object({ id: z.string().max(64), origin: z.string().max(500), state: z.string().max(40), words: z.string().max(600) }).strict()).max(20),
+    /** What admins changed here, newest last: who, and what (names only). */
+    history: z.array(z.object({ at: z.number(), by: z.string().max(200), what: z.string().max(300) }).strict()).max(200),
+  })
+  .strict();
+export type SetupChecklist = z.infer<typeof SetupChecklist>;
+
 /** How much the factory runs at once: in all, and per member. */
 export const QueueLimits = z
   .object({
