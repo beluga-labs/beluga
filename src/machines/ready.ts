@@ -119,13 +119,16 @@ export class Readying {
   /** Get the project at `origin` (a git address, or a Plastic project's identity with its branch) ready here → the run, to follow with status(). */
   start(origin: string, name?: string, plastic?: PlasticReady, asker?: string): ReadyRun {
     const rep = repOfIdentity(origin);
+    // A member on a factory (BLG-1576): a git address only, under the name the factory picks from it.
+    if (asker !== undefined && rep !== undefined) throw new Error('On a factory a member gets a project ready from its git address (https or ssh).');
+    if (asker !== undefined) name = undefined;
     if (rep === undefined && !cloneableOrigin(origin)) throw new Error('That isn’t a git address Beluga can clone');
     if (rep !== undefined && plastic && !shareableBranch(plastic.branch)) throw new Error(branchWithSpace(plastic.branch));
     // Already getting it ready: the same run.
     const going = [...this.runs.values()].find((r) => sameRepo(r.origin, origin) && (r.state === 'running' || r.state === 'asking'));
     if (going) return going;
     const project = name?.trim() || (rep !== undefined ? repFolder(rep) : repoName(origin)) || 'project';
-    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, ...(rep !== undefined ? { plastic: { branch: plastic?.branch ?? '/main', ...(plastic?.codeOnly ? { codeOnly: true } : {}) } } : {}), state: 'running', steps: firstSteps(project, rep !== undefined) };
+    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project, origin, ...(asker !== undefined ? { askedBy: asker } : {}), ...(rep !== undefined ? { plastic: { branch: plastic?.branch ?? '/main', ...(plastic?.codeOnly ? { codeOnly: true } : {}) } } : {}), state: 'running', steps: firstSteps(project, rep !== undefined) };
     this.set(run);
     if (asker) this.askers.set(run.id, asker);
     this.go(run.id, () => this.prepare(run.id));

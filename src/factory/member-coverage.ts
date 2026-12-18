@@ -822,9 +822,10 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.reach': 'refuse',
   'machines.devices': 'refuse',
   'machines.forget': 'refuse',
-  'machines.ready.start': 'refuse',
-  'machines.ready.status': 'refuse',
-  'machines.ready.install': 'refuse',
+  // A member gets a project ready on the factory (Continue On, Start There: BLG-1576): git addresses only, the folder the factory's; installing tools for everyone stays an admin's.
+  'machines.ready.start': 'all',
+  'machines.ready.status': 'all',
+  'machines.ready.install': 'admin',
   'machines.setup.start': 'refuse',
   'machines.setup.status': 'refuse',
   'machines.setup.paste': 'refuse',
