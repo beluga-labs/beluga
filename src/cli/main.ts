@@ -86,6 +86,23 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       if (sub === 'add') return withCtrlC((ctrlC) => attached(io, (client) => addComputer(computersLinkOf(client), rest.join(' ') || undefined, io, { ask: asker(ctrlC), signal: ctrlC.signal })));
       throw new UsageError(`\`beluga computers\` lists them, adds one or forgets one (a copy: make-mine or start-fresh); there's no \`${sub}\`.`, 'computers');
     }
+    case 'factory': {
+      const [sub = 'status', ...rest] = cmd.positionals;
+      const f = await import('./factory.js');
+      if (sub === 'setup') {
+        const { withDaemon } = await import('./attach.js');
+        return withCtrlC((ctrlC) =>
+          f.setupFactory({ ...(typeof cmd.flags.name === 'string' ? { name: cmd.flags.name } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
+        );
+      }
+      if (sub === 'backup') return f.factoryBackup(rest.join(' ') || undefined, io);
+      if (sub === 'status') return attached(io, (client) => f.factoryStatus(f.factoryLinkOf(client), io));
+      if (sub === 'invite') return attached(io, (client) => f.factoryInvite(f.factoryLinkOf(client), io));
+      if (sub === 'members') return attached(io, (client) => f.factoryMembers(f.factoryLinkOf(client), io));
+      if (sub === 'remove') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.join(' ') || undefined, undefined, io));
+      if (sub === 'role') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.slice(0, -1).join(' ') || undefined, rest.at(-1), io));
+      throw new UsageError(`\`beluga factory\` can setup, status, invite, members, remove, role or backup; there's no \`${sub}\`.`, 'factory');
+    }
     case 'phones': {
       const [sub, ...rest] = cmd.positionals;
       if (sub !== undefined && sub !== 'remove' && sub !== 'list') throw new UsageError(`\`beluga phones\` lists them; \`beluga phones remove <name>\` removes one.`, 'phones');

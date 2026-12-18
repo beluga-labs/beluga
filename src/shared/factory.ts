@@ -16,8 +16,8 @@ import { z } from 'zod';
 export const FactoryId = z.string().regex(/^[0-9a-f]{64}$/);
 export type FactoryId = z.infer<typeof FactoryId>;
 
-/** A person on the Beluga network: their peer id (hex of their key). */
-export const PeerId = z.string().regex(/^[0-9a-f]{16,128}$/);
+/** A person on the Beluga network: their peer id (base64url of their key's hash, src/net/crypto.ts peerIdFor; hex in older demos). */
+export const PeerId = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 export type PeerId = z.infer<typeof PeerId>;
 
 export const ROLES = ['admin', 'member'] as const;
@@ -56,8 +56,8 @@ export const Owned = z
   .strict();
 export type Owned = z.infer<typeof Owned>;
 
-/** The kinds of item a factory keeps owners for. */
-export const ITEM_KINDS = ['chat', 'worktree', 'plan', 'sentinel'] as const;
+/** The kinds of item a factory keeps owners for (a `task` is a board task, by its key: BLG-1569). */
+export const ITEM_KINDS = ['chat', 'worktree', 'plan', 'sentinel', 'task'] as const;
 export const ItemRef = z
   .object({
     kind: z.enum(ITEM_KINDS),
@@ -176,10 +176,23 @@ export const Knock = z
   .strict();
 export type Knock = z.infer<typeof Knock>;
 
+/** Something in a member's item that waits for them while they're away (admins see it). */
+export const Waiting = z
+  .object({
+    item: ItemRef,
+    /** What waits: the question or approval in words. */
+    title: z.string().min(1).max(300),
+    /** The item's own title. */
+    in: z.string().min(1).max(200),
+    owner: PeerId,
+  })
+  .strict();
+export type Waiting = z.infer<typeof Waiting>;
+
 /** The 12-character code an invite also gives (letters and digits a person can read out). */
 export const INVITE_CODE_RE = /^[A-Z2-9]{12}$/;
-/** An invite link: beluga://factory#<factory key>.<token>. */
-export const INVITE_LINK_RE = /^beluga:\/\/factory#([0-9a-f]{64})\.([A-Za-z0-9_-]{16,128})$/;
+/** An invite link: beluga://factory#<factory key>.<token>, and the factory's relay (`?r=`, URL-encoded) when it has one (BLG-1570). */
+export const INVITE_LINK_RE = /^beluga:\/\/factory#([0-9a-f]{64})\.([A-Za-z0-9_-]{16,128})(?:\?r=([A-Za-z0-9%._~-]{1,600}))?$/;
 
 export const Invite = z
   .object({
@@ -228,6 +241,8 @@ export const FactoryView = z
     items: z.array(FactoryItem),
     requests: z.array(JoinRequest),
     knocks: z.array(Knock),
+    /** Admins (BLG-1569): questions and approvals in a member's item while that member has been away 15 minutes. */
+    waiting: z.array(Waiting).optional(),
     runners: z.array(Runner),
     queue: z.array(QueueItem),
     limits: QueueLimits,
@@ -254,11 +269,18 @@ export function mayChangeRole(view: Pick<FactoryView, 'you' | 'members'>, target
   return !(lastAdmin && to !== 'admin');
 }
 
+/** An item's owner, access and whom they let in, as the checks read it. */
+export interface OwnedLike {
+  readonly owner: string;
+  readonly access: Access;
+  readonly letIn: readonly string[];
+}
+
 /** May `peer` see an item (private: only its owner and whom they let in). */
-export const maySee = (item: Owned, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
+export const maySee = (item: OwnedLike, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
 
 /** May `peer` work on an item (claimed or private: only its owner and whom they let in; the rest Knock). */
-export const mayWork = (item: Owned, peer: string): boolean => item.access === 'open' || item.owner === peer || item.letIn.includes(peer);
+export const mayWork = (item: OwnedLike, peer: string): boolean => item.access === 'open' || item.owner === peer || item.letIn.includes(peer);
 
 /** The plain answer every factory action gives until it is built (the demo answers for real). */
 export const FACTORY_NOT_READY = 'Factories aren’t ready in this version of Beluga yet.';

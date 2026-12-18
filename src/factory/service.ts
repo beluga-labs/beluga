@@ -1,0 +1,397 @@
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type DHT from 'hyperdht';
+import { z } from 'zod';
+import { deviceId } from '../companion/devices.js';
+import { currentAsker } from '../core/client-context.js';
+import type { MachineRecord } from '../machines/book.js';
+import { readJson, writeJson } from '../net/mesh/files.js';
+import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../shared/factory.js';
+import type { DomainState } from '../core/store.js';
+import { askedByOf } from '../shared/asked-by.js';
+import type { Access, FactoryItem, ItemRef, Waiting } from '../shared/factory.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, type TaskLike, memberRefuses } from './access.js';
+import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
+import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
+import { FactoryError, MemberBook } from './members.js';
+import type { FactoryPort } from './port.js';
+import type { RelayRoute } from '../companion/relay.js';
+
+/**
+ * A factory here (BLG-1522): this computer is its own person, with its own identity (never a
+ * member's account), its name, its member book and its invites, all in ~/.beluga/factory.
+ * `beluga factory setup` makes factory.json; the daemon finds it and turns into a factory.
+ */
+
+export const factoryDir = (home: string): string => path.join(home, 'factory');
+const FactoryFile = z.object({ v: z.literal(1), name: z.string().min(1).max(80), icon: z.string().min(1).max(40).default('server'), createdAt: z.number().int().nonnegative() });
+type FactoryFile = z.infer<typeof FactoryFile>;
+
+/** Whether this Beluga is a factory. */
+export const isFactory = (home: string): boolean => existsSync(path.join(factoryDir(home), 'factory.json'));
+
+export function readFactoryFile(home: string): FactoryFile | undefined {
+  const parsed = FactoryFile.safeParse(readJson(path.join(factoryDir(home), 'factory.json')));
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function writeFactoryFile(home: string, file: FactoryFile): void {
+  writeJson(path.join(factoryDir(home), 'factory.json'), file);
+}
+
+/** Who asks, on a factory: a member driving it from their app, or the factory's own terminal (undefined: its owner at the box). */
+function askerPeer(): string | undefined {
+  const by = currentAsker();
+  return by?.kind === 'member' ? by.id : undefined;
+}
+
+export interface FactoryHereOptions {
+  readonly home: string;
+  readonly about: () => FactoryAbout;
+  readonly node: () => Promise<DHT>;
+  readonly version: string;
+  /** Close a cut-off device's links at once. */
+  readonly cutOff: (device: string) => void;
+  /** The daemon's state (its chats and worktrees, for owners and what each member sees). */
+  readonly state: () => DomainState;
+  /** The factory's board (claiming a task assigns it), when it has one. */
+  readonly board?: () => BoardPort | undefined;
+  readonly refuseDirect?: boolean;
+  /** The headless relay: invites answer there too (BLG-1570). */
+  readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
+  readonly log?: (line: string) => void;
+}
+
+/** The factory's side: members, invites, and the join host. */
+export class FactoryHere {
+  readonly members: MemberBook;
+  readonly invites: InviteBook;
+  readonly access: AccessBook;
+  private joins?: JoinHost;
+
+  constructor(private readonly opts: FactoryHereOptions) {
+    const dir = factoryDir(opts.home);
+    this.members = new MemberBook({ file: path.join(dir, 'members.json') });
+    this.invites = new InviteBook(path.join(dir, 'invites.json'));
+    this.access = new AccessBook(path.join(dir, 'access.json'));
+    this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
+    this.members.onChange((cut) => {
+      for (const c of cut) opts.cutOff(c.device);
+    });
+  }
+
+  /** What Machines asks (the firewall, rosters). */
+  readonly port: FactoryPort = {
+    admit: (linkHex) => this.members.admit(linkHex),
+    takeRoster: (peerId, roster, forgotten) => this.members.takeRoster(peerId, roster, forgotten),
+    phone: (linkHex) => this.members.admitPhone(linkHex),
+    refuses: (peer, method, args) => this.policy.refuses(peer, method, args),
+    hidden: (peer) => this.policy.hidden(peer),
+  };
+
+  /** What a member may call and see (the daemon's server asks it, BLG-1523). */
+  readonly policy: MemberPolicy = {
+    refuses: (peer, method, args) => {
+      if (!this.members.get(peer)) return 'You are no longer a member of this factory.';
+      return memberRefuses(this.opts.state(), this.access, { method, args, peer, admin: this.members.isAdmin(peer) });
+    },
+    hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
+    admins: () => this.members.admins().map((m) => m.peerId),
+  };
+
+  /** The asker and whether they're an admin (the factory's own terminal is). */
+  private who(): { readonly peer: string; readonly admin: boolean; readonly name: string } {
+    const by = currentAsker();
+    if (by?.kind !== 'member') return { peer: FACTORY_OWNER, admin: true, name: this.file().name };
+    return { peer: by.id, admin: this.members.isAdmin(by.id), name: by.name };
+  }
+
+  setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): void {
+    const w = this.who();
+    this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+  }
+
+  knock(item: ItemRef): void {
+    const w = this.who();
+    this.access.knock(this.opts.state(), w.peer, w.name, item);
+  }
+
+  answerKnock(item: ItemRef, who: string, allow: boolean): void {
+    const w = this.who();
+    this.access.answer(this.opts.state(), w.peer, w.admin, item, who, allow);
+  }
+
+  claim(item: ItemRef): void {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Claim from your app: a claim is a member’s.');
+    if (item.kind === 'task') return this.access.claimTask(this.needBoard(), { peer: w.peer, name: w.name }, w.admin, item.id);
+    this.access.claim(this.opts.state(), w.peer, w.admin, item);
+  }
+
+  release(item: ItemRef): void {
+    const w = this.who();
+    if (item.kind === 'task') return this.access.releaseTask(this.needBoard(), w.peer, w.admin, item.id);
+    this.access.release(this.opts.state(), w.peer, w.admin, item);
+  }
+
+  private needBoard(): BoardPort {
+    const board = this.opts.board?.();
+    if (!board) throw new FactoryError('This factory has no board to claim tasks on.');
+    return board;
+  }
+
+  /**
+   * What waits in members' items while they're away (admins see it): questions and approvals in a
+   * chat or worktree a member asked for, once that member hasn't been linked for 15 minutes (their
+   * id has left the state's `askers`, src/machines/asker-presence.ts).
+   */
+  waiting(): Waiting[] {
+    const state = this.opts.state();
+    const out: Waiting[] = [];
+    const waitIn = (channel: string | undefined, title: string): void => {
+      const id = channel?.startsWith('ws:') ? channel.slice(3) : undefined;
+      const w = id ? state.projects.flatMap((p) => p.workspaces).find((x) => x.id === id) : undefined;
+      if (!w) return;
+      const owner = this.access.owned(w).owner;
+      if (!this.members.get(owner) || state.askers[owner] !== undefined) return;
+      out.push({ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: title.slice(0, 300) || 'A question', in: (w.name || 'Chat').slice(0, 200), owner });
+    };
+    for (const q of (state as { questions?: readonly { channel: string; question: { kind: string; questions?: readonly { question: string }[] } }[] }).questions ?? []) waitIn(q.channel, q.question.kind === 'plan' ? 'A plan to approve' : (q.question.questions?.[0]?.question ?? 'A question'));
+    for (const a of state.approvals) waitIn(a.channel, a.title);
+    return out;
+  }
+
+  /** The factory's chats and worktrees the asker may see, each with its owner and access. */
+  private items(peer: string | undefined): FactoryItem[] {
+    const state = this.opts.state();
+    const members = new Set(this.members.live().map((m) => m.peerId));
+    return state.projects.flatMap((p) =>
+      p.workspaces
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived)
+        .flatMap((w): FactoryItem[] => {
+          const o = this.access.owned(w);
+          if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];
+          // Shown with a member as owner; the factory's own work shows its first admin's.
+          const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
+          if (!owner) return [];
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), project: p.name.slice(0, 200), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
+        }),
+    );
+  }
+
+  get id(): string {
+    return this.opts.about().id;
+  }
+
+  file(): FactoryFile {
+    return readFactoryFile(this.opts.home) ?? { v: 1, name: this.opts.about().name, icon: 'server', createdAt: 0 };
+  }
+
+  /** Listen for the open invites (after the node is up). */
+  async start(): Promise<void> {
+    this.joins = new JoinHost({
+      node: this.opts.node,
+      invites: this.invites,
+      about: this.opts.about,
+      ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
+      ...(this.opts.relay ? { relay: this.opts.relay } : {}),
+      decide: (record, hello) => {
+        if (record.kind === 'request' && !this.members.get(hello.card.peerId)) {
+          this.members.request(hello.card, hello.name, hello.roster);
+          this.opts.log?.(`factory: ${hello.name} asked to join; an admin approves them`);
+          return { kind: 'wait' };
+        }
+        const m = this.members.join(hello.card, hello.name, record.role, hello.roster);
+        this.opts.log?.(`factory: ${m.name} joined as ${m.role}`);
+        return { kind: 'ok', role: m.role };
+      },
+      ...(this.opts.log ? { log: this.opts.log } : {}),
+    });
+    await this.joins.start();
+  }
+
+  async stop(): Promise<void> {
+    await this.joins?.close();
+  }
+
+  /** A new invite: an admin's, or the factory's own terminal's (`beluga factory invite`). */
+  async invite(opts: { readonly role?: Role; readonly kind?: 'invite' | 'request' } = {}): Promise<Invite> {
+    const by = askerPeer();
+    if (by !== undefined && !this.members.isAdmin(by)) throw new FactoryError('Only an admin of this factory can invite people');
+    // Nobody is in yet: the first invite makes an admin.
+    const role = this.members.admins().length === 0 ? 'admin' : (opts.role ?? 'member');
+    const record = this.invites.create({ role, ...(opts.kind ? { kind: opts.kind } : {}), ...(by ? { by } : {}) });
+    await this.joins?.listen(record);
+    return InviteBook.shown(record, this.id, this.opts.about().relays[0]);
+  }
+
+  /** The asker as an admin: a member who is one, or the factory's own terminal (its owner at the box). */
+  private admin(): string {
+    const by = askerPeer();
+    if (by === undefined) return this.members.admins()[0]?.peerId ?? '';
+    if (!this.members.isAdmin(by)) throw new FactoryError('Only an admin of this factory can do that');
+    return by;
+  }
+
+  /** As the box's own terminal, an admin check passes by acting as the first admin; with none yet, nothing to change. */
+  setRole(peerId: string, role: Role): void {
+    this.members.setRole(this.admin(), peerId, role);
+  }
+
+  remove(peerId: string): void {
+    const by = askerPeer();
+    this.members.remove(by === peerId ? peerId : this.admin(), peerId);
+  }
+
+  approve(peerId: string): void {
+    this.members.approve(this.admin(), peerId);
+  }
+
+  decline(peerId: string): void {
+    this.members.decline(this.admin(), peerId);
+  }
+
+  rename(name: string): void {
+    this.admin();
+    writeFactoryFile(this.opts.home, { ...this.file(), name });
+  }
+
+  setIcon(icon: string): void {
+    this.admin();
+    writeFactoryFile(this.opts.home, { ...this.file(), icon });
+  }
+
+  /** The factory as the asking member sees it. */
+  view(): FactoryView {
+    const by = askerPeer();
+    const role: Role = by === undefined ? 'admin' : (this.members.get(by)?.role ?? 'member');
+    const about = this.opts.about();
+    return {
+      id: about.id,
+      name: this.file().name,
+      kind: `${os.type()} ${os.release()}`.slice(0, 80),
+      icon: this.file().icon,
+      online: true,
+      version: this.opts.version.slice(0, 40),
+      you: { role, signIns: [] },
+      members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: false, running: 0, queued: 0 })),
+      items: this.items(by),
+      requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
+      knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),
+      ...(role === 'admin' ? { waiting: this.waiting() } : {}),
+      runners: [],
+      queue: [],
+      limits: { running: 4, perMember: 2 },
+      load: os.loadavg()[0]! / Math.max(1, os.cpus().length),
+      slack: { connected: false },
+    };
+  }
+}
+
+/** What a member's app keeps of factories it joined (Machines, kept in its book). */
+export interface Memberships {
+  factories(): readonly MachineRecord[];
+  joinFactory(typed: string): Promise<JoinResult>;
+  forgetFactory(id: string): void;
+  /** One call there, as you. */
+  callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown>;
+  /** Each factory as it last showed itself to you. */
+  factoryViewList(): readonly FactoryView[];
+  refreshFactories(): Promise<readonly FactoryView[]>;
+}
+
+/** A factory you joined, as your app sees it before it asks the factory itself. */
+function membershipView(r: MachineRecord): FactoryView {
+  return {
+    id: r.cert.device,
+    name: r.name.slice(0, 80),
+    kind: 'Factory',
+    icon: 'server',
+    online: r.lastSeen !== undefined && Date.now() - r.lastSeen < 5 * 60_000,
+    version: (r.version ?? '').slice(0, 40),
+    you: { role: r.role ?? 'member', signIns: [] },
+    members: [],
+    items: [],
+    requests: [],
+    knocks: [],
+    runners: [],
+    queue: [],
+    limits: { running: 4, perMember: 2 },
+    load: 0,
+    slack: { connected: false },
+  };
+}
+
+/** The `factory.*` methods on this daemon: the factory here (when it is one), and the factories this app joined. */
+export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined): FactoryHost {
+  const own = (fid: unknown): FactoryHere => {
+    if (here && fid === here.id) return here;
+    throw new Error(here ? 'That factory isn’t this computer: open it from your app.' : FACTORY_NOT_READY);
+  };
+  return {
+    list: () => {
+      const seen = mine?.factoryViewList() ?? [];
+      const rest = (mine?.factories() ?? []).filter((r) => !seen.some((v) => v.id === r.cert.device)).map(membershipView);
+      return [...(here ? [here.view()] : []), ...seen, ...rest];
+    },
+    call: async (method: Exclude<FactoryMethod, 'factory.list'>, args: readonly unknown[]) => {
+      const [fid, a, b] = args;
+      // A factory you're in (not this computer): the call goes there as you, and its view comes back fresh.
+      const membership = method !== 'factory.join' && method !== 'factory.leave' ? mine?.factories().find((x) => x.cert.device === fid) : undefined;
+      if (membership && mine) {
+        const value = await mine.callFactory(deviceId(membership.cert), method, args);
+        void mine.refreshFactories().catch(() => undefined);
+        return value;
+      }
+      switch (method) {
+        case 'factory.join': {
+          if (!mine) throw new Error('Join a factory from a Mac or PC of yours with the app.');
+          try {
+            const r = await mine.joinFactory(String(fid));
+            if (r.kind === 'waiting') return { ok: false, error: `You asked to join ${r.name}. An admin there lets you in; then join again with the same link.` };
+            const record = mine.factories().find((x) => x.cert.device === r.factory.id);
+            return { ok: true, factory: record ? membershipView(record) : undefined };
+          } catch (err) {
+            return { ok: false, error: err instanceof Error ? err.message : String(err) };
+          }
+        }
+        case 'factory.leave': {
+          const record = mine?.factories().find((x) => x.cert.device === fid);
+          if (record) return void mine!.forgetFactory(deviceId(record.cert));
+          const f = own(fid);
+          const by = currentAsker();
+          if (by?.kind !== 'member') throw new Error('Leave a factory from your app.');
+          return void f.members.leave(by.id);
+        }
+        case 'factory.invite':
+          return own(fid).invite();
+        case 'factory.requests.approve':
+          return own(fid).approve(String(a));
+        case 'factory.requests.decline':
+          return own(fid).decline(String(a));
+        case 'factory.members.setRole':
+          return own(fid).setRole(String(a), b as Role);
+        case 'factory.members.remove':
+          return own(fid).remove(String(a));
+        case 'factory.rename':
+          return own(fid).rename(String(a));
+        case 'factory.setIcon':
+          return own(fid).setIcon(String(a));
+        case 'factory.access.set':
+          return own(fid).setAccess(a as ItemRef, b as Access, args[3] as readonly string[] | undefined);
+        case 'factory.knock':
+          return own(fid).knock(a as ItemRef);
+        case 'factory.knock.answer':
+          return own(fid).answerKnock(a as ItemRef, String(b), args[3] === true);
+        case 'factory.claim':
+          return own(fid).claim(a as ItemRef);
+        case 'factory.release':
+          return own(fid).release(a as ItemRef);
+        default:
+          throw new Error(FACTORY_NOT_READY);
+      }
+    },
+  };
+}
+

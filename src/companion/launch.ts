@@ -31,6 +31,10 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
+import { attachFactoryHost, attachMemberPolicy } from '../factory/host.js';
+import { boardOf } from '../core/board/registry.js';
+import { lazyPort } from '../factory/port.js';
+import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
 import type { SetupAsk } from '../machines/setup-model.js';
@@ -281,7 +285,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       .then(() => (on ? sw.set(true) : undefined))
       .catch((err: unknown) => opts.log?.(`network: ${err instanceof Error ? err.message : String(err)}`));
   };
-  const machines = new Machines({
+  // This computer is a factory (BLG-1522): its members' apps come in by their own rosters.
+  let factory: FactoryHere | undefined;
+  const machines: Machines = new Machines({
     dir,
     identity: you.identity,
     devices,
@@ -322,6 +328,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // Be Me While My Devices Sleep: a synced setting, so every device of yours agrees (BLG-1440).
     setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
     keyChanged: ({ joined }) => restartNetwork(joined),
+    ...(!opts.demo && isFactory(dir) ? { factory: lazyPort(() => factory) } : {}),
+    youName: () => opts.store.getState().self?.name || macName(),
+    // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
+    onFactories: (factories) => opts.store.dispatch({ type: 'factories', factories }),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -444,10 +454,34 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   whereTimer?.unref();
   attachCompanion(opts.session, host);
   attachMachines(opts.session, machines);
+  if (!opts.demo && isFactory(dir)) {
+    factory = new FactoryHere({
+      home: dir,
+      about: () => machines.factoryAbout(),
+      node: () => host!.dhtNode(),
+      version: installedVersion(),
+      cutOff: (device) => {
+        machines.closeLinks(device, 4010, 'You are no longer a member of this factory');
+        host?.closeDevice(device, 'You are no longer a member of this factory');
+      },
+      // Invites answer through the relay too, for a joiner whose network blocks the direct way (BLG-1570).
+      relay: { add: (route) => host?.reach.server.add(route), remove: (key) => host?.reach.server.remove(key) },
+      state: () => opts.store.getState(),
+      // Claiming a board task assigns it on the factory's own board (BLG-1569).
+      board: () => {
+        const board = boardOf(opts.session)?.board;
+        return board ? { assign: (issueId, to) => void board.update(issueId, { assignee: to ? { kind: 'person', ...to } : null }, { kind: 'person', id: to?.id ?? '', name: to?.name ?? macName() }) } : undefined;
+      },
+      ...(opts.log ? { log: opts.log } : {}),
+    });
+  }
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines));
+  if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()
     .then(() => {
       machines.start();
+      void factory?.start().catch((err: unknown) => opts.log?.(`factory: its invites couldn't listen: ${String(err)}`));
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
@@ -463,6 +497,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     forwarder.stop();
     detachCompanion(opts.session);
     detachMachines(opts.session);
+    await factory?.stop();
     await machines.stop();
     await host?.stop();
     host = undefined;
