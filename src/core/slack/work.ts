@@ -81,6 +81,13 @@ export function projectFor(ask: string, channel: string, p: Pick<WorkPorts, 'cha
   return projects.length === 1 ? projects[0] : undefined;
 }
 
+/** An app's post with no user: the name it posted as. */
+function appName(x: SlackMessage): string {
+  const profile = x['bot_profile'] as { name?: unknown } | undefined;
+  const name = typeof x['username'] === 'string' ? x['username'] : typeof profile?.name === 'string' ? profile.name : '';
+  return name.trim() || 'An app';
+}
+
 /** Start (or follow up) a verified mention here. */
 export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promise<Outcome> {
   const thread = m.thread ?? m.ts;
@@ -125,7 +132,8 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     ask,
     asker: p.me.name,
     where,
-    thread: v.thread.map((x) => ({ who: x.user ? (names.get(x.user) ?? x.user) : 'Beluga', text: plain(x.text), ts: x.ts, bot: Boolean(x.bot_id) || x.user === p.app.botUser })),
+    // Only Beluga's own replies stay out: another app's post (an alert the thread is about) is context.
+    thread: v.thread.map((x) => ({ who: x.user ? (names.get(x.user) ?? x.user) : appName(x), text: plain(x.text), ts: x.ts, bot: x.user === p.app.botUser })),
   });
   let chat: string | undefined;
   try {
