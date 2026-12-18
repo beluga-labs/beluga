@@ -128,6 +128,35 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         joined = c ? withItem(answered, ref, (o) => ({ ...o, letIn: [...new Set([...o.letIn, from])] })) : answered;
         return { ok: true };
       }
+      // Unattended work and Take Over (BLG-1541): the switch is kept on the item; Take Over resumes, its last ending cleared.
+      case 'factory.unattended.set': {
+        const view = need(id);
+        const set = b as { on: boolean; draftPr?: boolean };
+        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? { ...it, unattended: set.on, ...(set.draftPr !== undefined ? { draftPr: set.draftPr } : {}) } : it)) };
+        return undefined;
+      }
+      case 'factory.takeOver': {
+        const view = need(id);
+        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, unattended: false }))(it) : it)) };
+        return { mode: 'resume', runsWith: b };
+      }
+      case 'factory.item.ending':
+        return need(id).items.find((it) => it.item.id === a)?.ended ? { ...need(id).items.find((it) => it.item.id === a)!.ended, at: Date.now(), questions: [], refused: [] } : null;
+      case 'factory.drop.set':
+      case 'factory.drop.mine': {
+        const view = need(id);
+        const drop = view.drop ?? { on: false, mine: false, isolation: 'systemd' as const };
+        joined = { ...view, drop: method === 'factory.drop.set' ? { ...drop, on: a === true, ...(a === true ? { address: 'd'.repeat(64) } : {}) } : { ...drop, mine: a === true } };
+        return undefined;
+      }
+      case 'factory.drop.newAddress': {
+        const view = need(id);
+        joined = { ...view, drop: { ...(view.drop ?? { on: true, mine: false, isolation: 'systemd' as const }), address: 'e'.repeat(64) } };
+        return 'e'.repeat(64);
+      }
+      case 'factory.upkeep.set':
+        joined = { ...need(id), upkeep: a as FactoryView['upkeep'] };
+        return undefined;
       case 'factory.task.doHere': {
         // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
         joined = withTask(need(id), String(a), you);

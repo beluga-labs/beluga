@@ -25,6 +25,8 @@ export interface FactoryExtension {
   readonly handles: (method: string) => boolean;
   readonly call: (method: string, args: readonly unknown[]) => unknown;
   readonly view: (view: FactoryView) => FactoryView;
+  /** A member left or was removed (BLG-1542): what they had here goes. */
+  readonly memberRemoved?: (peerId: string) => Promise<void>;
   /** Keep what new work runs with (BLG-1572): a workspace id, or `sentinel:<id>`. */
   readonly keepRunsWith?: (key: string, runsWith: RunsWith) => void;
   /** Whose a conversation is ('' the factory's own; undefined: not a factory item: BLG-1571). */
@@ -61,6 +63,7 @@ function extensionOf(session: object): FactoryExtension | undefined {
     ownerOf: (channel) => all.find((e) => e.ownerOf)?.ownerOf?.(channel),
     runnerList: () => all.find((e) => e.runnerList)?.runnerList?.() ?? [],
     setRunsWith: (workspaceId, runsWith) => all.find((e) => e.setRunsWith)?.setRunsWith?.(workspaceId, runsWith),
+    memberRemoved: async (peer) => void (await Promise.all(all.map((e) => e.memberRemoved?.(peer)))),
   };
 }
 

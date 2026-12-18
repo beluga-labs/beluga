@@ -43,7 +43,7 @@ export function queueGroups(queue: readonly QueueItem[], now: number): { running
   return {
     running: queue.filter((q) => q.state === 'running'),
     waiting: queue.filter((q) => q.state === 'queued').sort((a, b) => a.position - b.position),
-    finished: queue.filter((q) => (q.state === 'done' || q.state === 'failed') && q.at >= since),
+    finished: queue.filter((q) => (q.state === 'done' || q.state === 'failed' || q.state === 'stuck' || q.state === 'waiting') && q.at >= since),
   };
 }
 

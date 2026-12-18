@@ -13,6 +13,8 @@ import type { Session } from './session.js';
 import { type ResolvedPeer, noPeerMessage, resolvePeer, sharedOwnersOutsideRoom } from './peer-resolve.js';
 import { cannotTake } from '../net/mesh/features.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
+import { factoriesOf, factoryCall } from '../factory/host.js';
+import type { ItemEnding } from '../shared/factory.js';
 import { placesBridge } from '../machines/continue-on-agent.js';
 import { factoryTurnOf, runSettingsBridge } from './run-settings.js';
 
@@ -109,6 +111,20 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
       return sendToFriend(session, found, file, viaWords(note), conversation());
     },
     gateway: gatewayBridge(session, channel),
+    factoryAdmin: {
+      admins: () => factoriesOf(session).filter((f) => f.you.role === 'admin').map((f) => ({ id: f.id, name: f.name })),
+      call: async (method, args) => factoryCall(session, method, args),
+      askVariable: (factory, project, name) => {
+        const f = factoriesOf(session).find((x) => x.id === factory);
+        const where = `${f?.name ?? 'the factory'} › ••• › Set Up…`;
+        session.store.dispatch({ type: 'system', channel: conversation(), text: `Type the value of ${name} into ${where} (its secret field). Your agent never sees it.`, level: 'info' });
+        return `Asked your user to type ${name} for project ${project} into ${where}, Beluga’s secret field. You won’t see the value; go on with the rest.`;
+      },
+    },
+    factory: {
+      list: () => factoriesOf(session),
+      ending: async (factory, item) => ((await factoryCall(session, 'factory.item.ending', [factory, item])) ?? null) as ItemEnding | null,
+    },
     places: placesBridge(session, channel),
     settings: runSettingsBridge(session, channel),
     factoryTurn: () => factoryTurnOf(session, channel),

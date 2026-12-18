@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Access, FactoryAgent, FactoryId, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, TaskReport } from '../shared/factory.js';
+import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -73,6 +73,37 @@ export const FACTORY_API = {
   'factory.queue.move': { args: z.tuple([fid, queueId, z.number().int().min(1).max(10_000)]) },
   'factory.queue.cancel': { args: z.tuple([fid, queueId]) },
   'factory.queue.limits': { args: z.tuple([fid, QueueLimits]) },
+
+  // ---- work overnight (BLG-1541)
+  // An item runs unattended (or not), and opens a draft pull request when it ends (its owner).
+  'factory.unattended.set': { args: z.tuple([fid, wsId, z.object({ on: z.boolean(), draftPr: z.boolean().optional() }).strict()]) },
+  // Continue an item here with another Runs With, keeping its conversation: → TakeOverResult.
+  'factory.takeOver': { args: z.tuple([fid, wsId, RunsWith]) },
+  // How an unattended item ended: → ItemEnding, or null when it hasn't.
+  'factory.item.ending': { args: z.tuple([fid, wsId]) },
+
+  // How the factory looks after itself: cleanup, backups, disk, updates (admins, BLG-1542).
+  'factory.upkeep.set': { args: z.tuple([fid, Upkeep]) },
+
+  // ---- set it up from afar (BLG-1557)
+  // The Set Up checklist: tools, sign-ins, models, projects (variable names only), history. Every member reads it.
+  'factory.setup.status': { args: z.tuple([fid]) },
+  // Install one tool of the fixed list, by id (admins): → installed, already, needsAdmin (a command for a terminal there), noWay or failed.
+  'factory.setup.install': { args: z.tuple([fid, FactoryTool]) },
+  // Add a project by its git URL (admins): cloned and made ready there.
+  'factory.setup.addProject': { args: z.tuple([fid, z.string().trim().min(4).max(500).regex(/^[^\s-]\S*$/)]) },
+  // A whole .env for a project there (admins): its variables kept 0600 on the factory, the names answered.
+  'factory.setup.importEnv': { args: z.tuple([fid, z.string().min(1).max(200), z.string().max(100_000)]) },
+  // One variable of a project there (admins): its value typed into the secret field, never shown again; '' removes it.
+  'factory.setup.setVariable': { args: z.tuple([fid, z.string().min(1).max(200), z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(200), z.string().max(20_000)]) },
+
+  // ---- the mailbox for members' outside friends (BLG-1565, BLG-1577)
+  // The admins' switch: Let Members Keep a Mailbox for Outside Friends.
+  'factory.drop.set': { args: z.tuple([fid, z.boolean()]) },
+  // A member's own switch: Keep My Messages on the factory While I'm Offline. Off: your Beluga takes what's there first, then the box goes.
+  'factory.drop.mine': { args: z.tuple([fid, z.boolean()]) },
+  // An admin gives the drop a new address: every outside friend is cut off at once → the new address.
+  'factory.drop.newAddress': { args: z.tuple([fid]) },
 
   // ---- work there
   // Run my worktree's command on the factory (its tests, its build): → the queue item.

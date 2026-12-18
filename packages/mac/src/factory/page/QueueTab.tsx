@@ -58,6 +58,10 @@ const stateLine = (q: QueueItem, now: number): string => {
       return `done ${long} ago`;
     case 'failed':
       return `failed ${long} ago`;
+    case 'stuck':
+      return `stuck ${long} ago${q.why ? `: ${q.why}` : ''}`;
+    case 'waiting':
+      return `waiting for you since ${long} ago${q.why ? `: ${q.why}` : ''}`;
   }
 };
 
@@ -79,7 +83,7 @@ function QueueRow({ factory, item, you, now, waiting }: { readonly factory: Fact
   const manages = mayManage(factory, item, you) && (item.state === 'queued' || item.state === 'running');
   return (
     <div className={p.row} role="listitem" data-queue-item={item.id}>
-      {queued ? <span className={p.place}>{item.position}</span> : item.state === 'running' ? <Dot tone="claude" live /> : <Dot tone={item.state === 'failed' ? 'error' : 'ok'} />}
+      {queued ? <span className={p.place}>{item.position}</span> : item.state === 'running' ? <Dot tone="claude" live /> : <Dot tone={item.state === 'failed' ? 'error' : item.state === 'stuck' ? 'warn' : item.state === 'waiting' ? 'info' : 'ok'} />}
       <Avatar name={owner} id={item.owner} size={22} />
       <span className={p.rowText}>
         <span className={p.rowTitle}>{item.what}</span>

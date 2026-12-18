@@ -88,7 +88,8 @@ export const RunsWith = z.discriminatedUnion('kind', [
 ]);
 export type RunsWith = z.infer<typeof RunsWith>;
 
-export const QUEUE_STATES = ['queued', 'running', 'done', 'failed'] as const;
+/** `stuck` and `waiting` (Waiting for you: a parked question) are how an unattended run ended (BLG-1541). */
+export const QUEUE_STATES = ['queued', 'running', 'done', 'failed', 'stuck', 'waiting'] as const;
 export const QueueState = z.enum(QUEUE_STATES);
 export type QueueState = z.infer<typeof QueueState>;
 
@@ -102,9 +103,79 @@ export const QueueItem = z
     state: QueueState,
     position: z.number().int().nonnegative(),
     at: z.number().int().nonnegative(),
+    /** Why it ended as it did (stuck, failed, waiting for you), in plain words. */
+    why: z.string().max(400).optional(),
+    /** It runs unattended (BLG-1541). */
+    unattended: z.boolean().optional(),
+    /** Its draft pull request, when an unattended run opened one. */
+    pr: z.string().url().max(400).optional(),
   })
   .strict();
 export type QueueItem = z.infer<typeof QueueItem>;
+
+/** How an unattended item ended (BLG-1541): what `factory.item.ending` answers, and what an agent reads. */
+export const NIGHT_ENDS = ['done', 'stuck', 'waiting', 'failed'] as const;
+export const ItemEnding = z
+  .object({
+    state: z.enum(NIGHT_ENDS),
+    why: z.string().max(400).optional(),
+    at: z.number(),
+    /** Questions it parked, as asked. */
+    questions: z.array(z.string().max(400)).max(20).catch([]),
+    /** What was refused and noted. */
+    refused: z.array(z.object({ tool: z.string().max(80), why: z.string().max(400), at: z.number() }).strict()).max(20).catch([]),
+    /** Its NOTES.md when it ended (what it did, what it assumed, what is left). */
+    notes: z.string().max(4000).optional(),
+    pr: z.string().url().max(400).optional(),
+    commit: z.string().regex(/^[0-9a-f]{7,40}$/).optional(),
+  })
+  .strict();
+export type ItemEnding = z.infer<typeof ItemEnding>;
+
+/** Take Over (BLG-1541): what it did with the conversation. */
+export const TakeOverResult = z.object({ mode: z.enum(['resume', 'fork']), runsWith: RunsWith }).strict();
+export type TakeOverResult = z.infer<typeof TakeOverResult>;
+
+/** How a factory looks after itself (BLG-1542, admins): cleanup, backups, disk and updates. */
+export const Upkeep = z
+  .object({
+    /** Finished items are archived after this many days (their worktrees removed when nothing would be lost). */
+    cleanupDays: z.number().int().min(1).max(365),
+    /** Where the daily backup goes (a folder on the factory); unset: no daily backup. */
+    backupFolder: z.string().trim().min(1).max(400).optional(),
+    /** New work waits below this much free disk. */
+    minFreeGb: z.number().min(1).max(10_000),
+    /** Update Beluga by itself, when nothing runs. */
+    autoUpdate: z.boolean(),
+    /** A daily limit per member on the factory's own API keys, in the provider's currency (BLG-1574); unset: none. Subscriptions aren't counted. */
+    spendPerDay: z.number().min(0.01).max(100_000).optional(),
+  })
+  .strict();
+export type Upkeep = z.infer<typeof Upkeep>;
+export const UPKEEP_DEFAULTS: Upkeep = { cleanupDays: 14, minFreeGb: 5, autoUpdate: false };
+
+/** The factory's health in one line (BLG-1542). */
+export const Health = z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400), at: z.number() }).strict();
+export type Health = z.infer<typeof Health>;
+
+/** Tools Beluga installs on a factory, by id only (BLG-1557, factory/install.ts). */
+export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode'] as const;
+export const FactoryTool = z.enum(FACTORY_TOOLS);
+export type FactoryTool = z.infer<typeof FactoryTool>;
+
+/** A factory's Set Up checklist (BLG-1557): each line's state in plain words; names of variables, never values. */
+export const SetupChecklist = z
+  .object({
+    lines: z.array(z.object({ id: z.enum(['tools', 'signIns', 'models', 'projects', 'slack']), state: z.enum(['ok', 'missing', 'unknown']), words: z.string().max(400) }).strict()).max(10),
+    tools: z.array(z.object({ id: FactoryTool, label: z.string().max(80), there: z.boolean() }).strict()).max(20),
+    projects: z.array(z.object({ id: z.string().max(200), name: z.string().max(200), variables: z.array(z.string().max(200)).max(500) }).strict()).max(200),
+    /** Projects being added (cloned and made ready). */
+    adding: z.array(z.object({ id: z.string().max(64), origin: z.string().max(500), state: z.string().max(40), words: z.string().max(600) }).strict()).max(20),
+    /** What admins changed here, newest last: who, and what (names only). */
+    history: z.array(z.object({ at: z.number(), by: z.string().max(200), what: z.string().max(300) }).strict()).max(200),
+  })
+  .strict();
+export type SetupChecklist = z.infer<typeof SetupChecklist>;
 
 /** How much the factory runs at once: in all, and per member. */
 export const QueueLimits = z
@@ -168,6 +239,12 @@ export const FactoryItem = z
     running: z.boolean(),
     /** A plan's tasks a member may claim. */
     tasks: z.array(ClaimableTask).optional(),
+    /** It runs unattended (BLG-1541). */
+    unattended: z.boolean().optional(),
+    /** An unattended run opens a draft pull request when it ends. */
+    draftPr: z.boolean().optional(),
+    /** How its last unattended run ended, until someone takes it over (BLG-1541). */
+    ended: z.object({ state: z.enum(['done', 'stuck', 'waiting', 'failed']), why: z.string().max(400).optional(), pr: z.string().url().max(400).optional() }).strict().optional(),
   })
   .strict();
 export type FactoryItem = z.infer<typeof FactoryItem>;
@@ -280,6 +357,10 @@ export const FactoryView = z
     /** Load per core now (0 = idle, 1 = every core busy). */
     load: z.number().nonnegative(),
     slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional() }).strict(),
+    /** Its health in one line (BLG-1542); left out: not checked yet. */
+    health: Health.optional(),
+    /** How it looks after itself: admins only. */
+    upkeep: Upkeep.optional(),
     /** Admins (BLG-1561): the sealed mail waiting there for members, one total for all (never per member). */
     mail: z.object({ items: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }).strict().optional(),
     /** Its relay's address on the friends network (BLG-1562): members link to each other through it when they can't directly. */

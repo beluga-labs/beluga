@@ -6,16 +6,21 @@ import type { Store } from '../core/store.js';
 import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
-import { type FactoryAgent, type FactoryView, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith } from '../shared/factory.js';
-import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey } from '../shared/subscriptions.js';
+import type { AgentRef } from '../protocol.js';
+import { type FactoryAgent, FactoryTool, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import type { FactoryExtension } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
+import type { FactoryHealth, SignInReading } from './health.js';
+import type { FactorySetupHere } from './setup-here.js';
+import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
 import { SignInFlow } from './sign-in-flow.js';
 import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
+import { type FinishPort, NOTES_FILE, type NightRun, UnattendedBook, agentOf, takeOverMode } from './unattended.js';
 
 /**
  * Runs With on a factory's daemon (BLG-1564): the sign-ins of its members and its own, its local
@@ -82,6 +87,12 @@ export interface FactoryRunsDeps {
   readonly isAdmin?: (peer: string) => boolean;
   /** Members' git names, emails and GitHub tokens, and the factory's own (BLG-1568), with the credential helper's path. */
   readonly git?: { readonly book: GitOwnerBook; readonly helper: string; readonly github?: GitHubSignIn };
+  /** Take Over to another agent: the conversation carries to it (core/workspace-controller.ts takeOverWith). */
+  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean };
+  /** A project's variables on the factory (project-env.ts, BLG-1574): every run of that project gets them. */
+  readonly projectEnv?: (projectId: string) => Readonly<Record<string, string>>;
+  /** How an unattended run ends: its commit, draft pull request and notes (BLG-1541). */
+  readonly finish?: (channel: string) => FinishPort;
 }
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
@@ -90,7 +101,11 @@ export interface FactoryHostSide {
   yieldRun(channel: string, why: string): boolean;
   dropWaiting(channel: string, why: string): number;
   attachOwnerEnv?(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void;
+  attachUnattended?(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void;
 }
+
+/** What runs-here answers for unattended work and Take Over. */
+const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'factory.takeOver', 'factory.item.ending', 'factory.upkeep.set']);
 
 /** A per-member ceiling of 64 is none. */
 const NO_CEILING = 64;
@@ -108,6 +123,16 @@ export class FactoryRuns implements FactoryExtension {
   private owners?: (workspaceId: string) => string | undefined;
   private privates?: (workspaceId: string) => boolean;
   readonly queue?: FactoryQueue;
+  /** Which items run unattended, and how each ended (BLG-1541). */
+  readonly night: UnattendedBook;
+  /** How it looks after itself (BLG-1542). */
+  private readonly upkeepFile: JsonFile<Upkeep>;
+  /** Its health checks (BLG-1542), once attached. */
+  private health?: FactoryHealth;
+  /** Set it up from afar (BLG-1557), once attached. */
+  private setup?: FactorySetupHere;
+  /** What each member spent today on the factory's own keys (BLG-1574). */
+  readonly spend: SpendBook;
 
   constructor(private readonly deps: FactoryRunsDeps) {
     const subs = deps.subscriptions;
@@ -115,6 +140,9 @@ export class FactoryRuns implements FactoryExtension {
     this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => subs.env(r, id), command: deps.command, spawn: deps.spawn, signedIn: () => subs.check(), name: deps.name });
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
     this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
+    this.night = new UnattendedBook({ dir: deps.dir, ...(deps.now ? { now: deps.now } : {}) });
+    this.upkeepFile = new JsonFile(path.join(deps.dir, 'upkeep.json'), Upkeep, UPKEEP_DEFAULTS);
+    this.spend = new SpendBook(deps.dir, deps.now);
     if (deps.host) {
       const host = deps.host;
       this.queue = new FactoryQueue({
@@ -124,6 +152,8 @@ export class FactoryRuns implements FactoryExtension {
         ownerOf: (channel) => this.ownerOf(channel),
         endpointOf: (channel) => this.endpointOf(channel),
         yieldRun: (channel, why) => host.yieldRun(channel, why),
+        signInOf: (channel) => this.signInOf(channel),
+        gateOf: (channel) => this.spendWhy(channel),
       });
     }
   }
@@ -139,7 +169,8 @@ export class FactoryRuns implements FactoryExtension {
       }),
     );
     this.deps.host?.attachFactoryQueue(this.queue);
-    this.deps.host?.attachOwnerEnv?.(this.deps.git ? (channel) => this.gitEnv(channel) : undefined);
+    this.deps.host?.attachOwnerEnv?.(this.deps.git || this.deps.projectEnv ? (channel) => this.runEnv(channel) : undefined);
+    this.deps.host?.attachUnattended?.((channel, cwd) => this.nightRun(channel, cwd));
     return this;
   }
 
@@ -156,10 +187,115 @@ export class FactoryRuns implements FactoryExtension {
     return token ? credentialEnv(token, git.helper) : undefined;
   }
 
+  /** A run's environment there: its project's variables (BLG-1574), then its owner's git (git wins). */
+  runEnv(channel: string): Readonly<Record<string, string>> | undefined {
+    const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
+    const project = id ? this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === id)) : undefined;
+    const vars = project ? this.deps.projectEnv?.(project.id) : undefined;
+    const git = this.gitEnv(channel);
+    return vars || git ? { ...vars, ...git } : undefined;
+  }
+
   /** A member removed (the member book): their git token and identity go at once, and their agent sign-ins are signed out. */
   async forgetMember(peer: string): Promise<void> {
     this.deps.git?.book.forget(peer);
     for (const agent of ['claude', 'codex'] as const) await this.flow.remove(peer, agent).catch(() => undefined);
+  }
+
+  /**
+   * A member left or was removed (BLG-1542): their GitHub token and sign-ins go at once, and their
+   * work waiting in the queue is taken out (their items already went to an admin: access.ts handOver).
+   */
+  async memberRemoved(peer: string): Promise<void> {
+    await this.forgetMember(peer);
+    // What of theirs runs now stops at the end of its step, never in the middle (BLG-1574).
+    const why = 'Its owner left the factory';
+    for (const r of this.queue?.runs().running ?? []) {
+      if (r.owner !== peer) continue;
+      this.deps.host?.yieldRun(r.key, `${why}: this run stops here`);
+      this.deps.host?.dropWaiting(r.key, why);
+    }
+    for (const w of this.queue?.line() ?? []) {
+      if (w.owner !== peer) continue;
+      this.deps.host?.dropWaiting(w.key, 'Its owner left the factory');
+      this.queue?.leave(w.key);
+    }
+  }
+
+  /** How it looks after itself (admins). */
+  upkeep(): Upkeep {
+    return this.upkeepFile.get();
+  }
+
+  /** Set Up from afar, now attached (startFactoryRuns). */
+  attachSetup(setup: FactorySetupHere | undefined): void {
+    this.setup = setup;
+  }
+
+  /** Its health checks, now attached (startFactoryRuns). */
+  attachHealth(health: FactoryHealth | undefined): void {
+    this.health?.stop();
+    this.health = health;
+  }
+
+  /** The sign-ins on the factory, as health checks them: whose each is, signed in or at its limit. */
+  signInReadings(): SignInReading[] {
+    const st = this.deps.store.getState();
+    const book = this.signIns.book();
+    return SUBSCRIPTION_RUNTIMES.flatMap((agent) =>
+      subscriptionsFor(st.prefs.subscriptions, agent).map((s) => {
+        const key = stateKey(agent, s.id);
+        const kept = st.subscriptionState[key];
+        return { key, owner: book[key] ?? '', label: `${LABEL[agent]} (${s.name})`, ...(kept?.signedIn !== undefined ? { signedIn: kept.signedIn } : {}), ...(kept?.limitedUntil !== undefined ? { limitedUntil: kept.limitedUntil } : {}) };
+      }),
+    );
+  }
+
+  /** The local model servers work runs on now (its runners, and items' own local picks). */
+  endpointsInUse(): string[] {
+    const own = this.runners.get().local.map((r) => r.endpoint);
+    const picked = Object.values(this.choices.get().items).flatMap((r) => (r.kind === 'local' ? [r.endpoint] : []));
+    return [...new Set([...own, ...picked])];
+  }
+
+  /** Whether a conversation's work runs on one of the factory's own API keys (only those are counted in money). */
+  onKey(channel: string): boolean {
+    const it = this.itemOf(channel);
+    if (it?.runsWith.kind !== 'factory') return false;
+    const id = it.runsWith.id;
+    // A key runner's id is key-…; the runner list says so too once keys are added there.
+    return /^key-[0-9a-f]{8}$/.test(id) || this.runnerList().some((r) => r.id === id && r.kind === 'key');
+  }
+
+  /** Why its next run waits for the spend limit (undefined: it doesn't). */
+  spendWhy(channel: string): string | undefined {
+    const limit = this.upkeep().spendPerDay;
+    if (limit === undefined || !this.onKey(channel)) return undefined;
+    const owner = this.ownerOf(channel);
+    return owner && this.spend.over(owner, limit) ? overWords(this.deps.name(), limit) : undefined;
+  }
+
+  /**
+   * A run reported more usage in money: counted for its owner when it runs on the factory's key. Past
+   * the limit, the run is asked to stop at the end of its step, and waits until tomorrow (the gate).
+   */
+  usage(channel: string, cost: number): void {
+    if (cost <= 0 || !this.onKey(channel)) return;
+    const owner = this.ownerOf(channel);
+    if (!owner) return;
+    const limit = this.upkeep().spendPerDay;
+    const wasOver = this.spend.over(owner, limit);
+    if (this.spend.add(owner, cost, limit) && !wasOver && limit !== undefined) this.deps.host?.yieldRun(channel, overWords(this.deps.name(), limit).replace(/^Waiting: /, ''));
+  }
+
+  /** The sign-in a conversation's work runs on (a stateKey), for a sign-in's hold. */
+  private signInOf(channel: string): string | undefined {
+    const it = this.itemOf(channel);
+    if (!it) return undefined;
+    if (it.runsWith.kind === 'factory') return it.runsWith.id.includes(':') ? it.runsWith.id : undefined;
+    if (it.runsWith.kind !== 'mine') return undefined;
+    const agent = it.runsWith.agent;
+    return Object.entries(this.signIns.book()).find(([key, peer]) => peer === it.owner && key.startsWith(`${agent}:`))?.[0];
   }
 
   /** The machine read every few seconds: the queue's limits move by themselves. */
@@ -172,7 +308,9 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.subscriptions.attachFactory(undefined);
     this.deps.host?.attachFactoryQueue(undefined);
     this.deps.host?.attachOwnerEnv?.(undefined);
+    this.deps.host?.attachUnattended?.(undefined);
     this.deps.git?.github?.stop();
+    this.health?.stop();
     this.queue?.stop();
     this.flow.stop();
   }
@@ -224,7 +362,7 @@ export class FactoryRuns implements FactoryExtension {
   // ---- FactoryExtension
 
   handles(method: string): boolean {
-    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.'));
+    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method) || (Boolean(this.setup) && method.startsWith('factory.setup.'));
   }
 
   async call(method: string, args: readonly unknown[]): Promise<unknown> {
@@ -256,6 +394,26 @@ export class FactoryRuns implements FactoryExtension {
         return this.cancel(peer, String(a));
       case 'factory.queue.limits':
         return this.setLimits(QueueLimits.parse(a));
+      case 'factory.unattended.set': {
+        const { on, draftPr } = b as { readonly on: boolean; readonly draftPr?: boolean };
+        return this.night.set(this.item(a), on, draftPr);
+      }
+      case 'factory.takeOver':
+        return this.takeOver(this.item(a), RunsWith.parse(b));
+      case 'factory.item.ending':
+        return this.night.endOf(this.item(a)) ?? null;
+      case 'factory.upkeep.set':
+        return this.upkeepFile.set(Upkeep.parse(a));
+      case 'factory.setup.status':
+        return this.setup!.status();
+      case 'factory.setup.install':
+        return this.setup!.install(FactoryTool.parse(a));
+      case 'factory.setup.addProject':
+        return this.setup!.addProject(String(a));
+      case 'factory.setup.importEnv':
+        return this.setup!.importEnv(String(a), String(b));
+      case 'factory.setup.setVariable':
+        return this.setup!.setVariable(String(a), String(b), String(args[3] ?? ''));
       default:
         throw new Error('Factories aren’t ready in this version of Beluga yet.');
     }
@@ -269,6 +427,9 @@ export class FactoryRuns implements FactoryExtension {
     return {
       ...v,
       you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [] },
+      ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
+      ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
+      ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
       runners: this.runnerList(),
       ...(q ? { queue: this.queueItems(peer), limits: { running: q.limits().running, perMember: q.limits().perMember ?? NO_CEILING, mode: q.gates().computer.pinned !== undefined ? 'pinned' : q.gates().computer.ceiling !== undefined ? 'ceiling' : 'auto' } } : {}),
     };
@@ -289,12 +450,84 @@ export class FactoryRuns implements FactoryExtension {
       const id = r.key.startsWith('ws:') ? r.key.slice(3) : r.key;
       const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
       const hidden = Boolean(this.privates?.(id)) && peer !== undefined && peer !== it.owner && !this.deps.isAdmin?.(peer);
-      return [{ id: r.key.slice(0, 64), what: (hidden ? 'Private work' : ws?.name || 'Chat').slice(0, 400), owner: it.owner, runsWith: it.runsWith, state, position, at: Math.round(r.at) }];
+      // An unattended item that ended: Done, Stuck or Waiting for you, with why (BLG-1541).
+      const end = state === 'done' ? this.night.endOf(id) : undefined;
+      const ended = end && end.at >= r.at ? end : undefined;
+      const unattended = this.night.isOn(id);
+      return [
+        {
+          id: r.key.slice(0, 64),
+          what: (hidden ? 'Private work' : ws?.name || 'Chat').slice(0, 400),
+          owner: it.owner,
+          runsWith: it.runsWith,
+          state: ended?.state ?? state,
+          position,
+          at: Math.round(r.at),
+          ...(ended?.why && !hidden ? { why: ended.why } : {}),
+          ...(unattended ? { unattended } : {}),
+          ...(ended?.pr && !hidden ? { pr: ended.pr } : {}),
+        },
+      ];
     };
     return [...running.flatMap((r) => item(r, 'running', 0)), ...q.line().flatMap((w, i) => item(w, 'queued', i + 1)), ...ended.flatMap((r) => item(r, 'done', 0))];
   }
 
+  // ---- unattended work and Take Over (BLG-1541)
+
+  /** An item's run when it runs unattended: in its worktree, asking nobody. */
+  nightRun(channel: string, cwd: string | undefined): NightRun | undefined {
+    if (!channel.startsWith('ws:')) return undefined;
+    const id = channel.slice(3);
+    const ws = this.workspace(id);
+    if (!ws || !this.night.isOn(id, ws.startedByAgent ? 'plan' : 'person')) return undefined;
+    const worktree = cwd ?? ws.path;
+    if (!worktree) return undefined;
+    return this.night.run(id, { worktree, title: ws.name, ...(ws.base ? { defaultBranch: ws.base } : {}) }, this.deps.finish?.(channel));
+  }
+
+  /**
+   * Continue an item here with another Runs With, keeping its conversation: the same agent resumes
+   * its session as it is; another agent gets the recent conversation with the next message. It is
+   * attended from now on, and how it ended last is cleared.
+   */
+  takeOver(id: string, to: RunsWith): TakeOverResult {
+    const channel = `ws:${id}`;
+    const from = this.itemOf(channel)?.runsWith ?? to;
+    const mode = takeOverMode(from, to);
+    if (mode === 'fork') {
+      const agent = agentOf(to);
+      this.deps.workspaces?.takeOverWith(channel, { runtime: agent, label: LABEL[agent] }, `${LABEL[agentOf(from)]} on ${this.deps.name()}`);
+    }
+    this.setRunsWith(id, to);
+    this.night.takenOver(id);
+    return { mode, runsWith: to };
+  }
+
+  /** An item as members see it: whether it runs unattended, and how it ended last. */
+  private withNight(it: FactoryView['items'][number]): FactoryView['items'][number] {
+    if (it.item.kind !== 'worktree' && it.item.kind !== 'chat') return it;
+    const end = this.night.endOf(it.item.id);
+    const on = this.night.isOn(it.item.id);
+    return { ...it, ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
+  }
+
+  /** How an unattended item ended (undefined: it hasn't). */
+  endingOf(id: string): ItemEnding | undefined {
+    return this.night.endOf(id);
+  }
+
   // ---- inside
+
+  private workspace(id: string): { readonly name: string; readonly path?: string; readonly base?: string; readonly startedByAgent?: unknown } | undefined {
+    return this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id) as { readonly name: string; readonly path?: string; readonly base?: string; readonly startedByAgent?: unknown } | undefined;
+  }
+
+  /** A workspace id on this factory, or why not. */
+  private item(raw: unknown): string {
+    const id = String(raw);
+    if (!this.workspace(id)) throw new Error('That isn’t on this factory.');
+    return id;
+  }
 
   /** Its owner, or an admin (or the factory's own terminal), takes a waiting one out. */
   private cancel(peer: string | undefined, key: string): QueueItem[] {
@@ -368,11 +601,14 @@ interface SessionLike {
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
+  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; archive(id: string): Promise<boolean> };
+  /** Its variables (core/env-vars.ts): names read, one set at a time. */
+  readonly env?: { get(projectId: string): { readonly vars: ReadonlyArray<{ readonly key: string }>; readonly dotenvKeys: readonly string[] }; setOne(projectId: string, key: string, value: string | undefined): void };
 }
 
 /** On a factory's daemon: Runs With attached, its methods answered beside the factory's host. */
 export async function startFactoryRuns(session: SessionLike, home: string, name: () => string): Promise<FactoryRuns> {
-  const [{ signInCommand }, { realSetupDeps, findProgram }, { attachFactoryExtension }, { systemPressure }, gitOwner, { GitHubSignIn }, { attachCloneEnv }, { execFile }] = await Promise.all([
+  const [{ signInCommand }, { realSetupDeps, findProgram }, { attachFactoryExtension, memberPolicyOf }, { systemPressure }, gitOwner, { GitHubSignIn }, { attachCloneEnv }, { execFile }, { FactoryHealth }, upkeepParts] = await Promise.all([
     import('../agent/runtime/registry.js'),
     import('../machines/setup.js'),
     import('./host.js'),
@@ -381,6 +617,8 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     import('./github-sign-in.js'),
     import('../machines/ready.js'),
     import('node:child_process'),
+    import('./health.js'),
+    import('./upkeep-run.js'),
   ]);
   const spawn = realSetupDeps(name).spawn;
   const dir = path.join(home, 'factory');
@@ -390,9 +628,98 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     new Promise((resolve) => execFile(file, [...args], { env: { ...process.env, ...env }, timeout: 30_000, windowsHide: true }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout) })));
   const github = new GitHubSignIn({ book, gh: () => findProgram('gh'), spawn, run, name });
   attachCloneEnv(session, (asker) => gitOwner.cloneGitEnv(asker, book, helper));
-  const runs = new FactoryRuns({ store: session.store, subscriptions: session.subscriptions, host: session.host, dir, name, command: (runtime, env) => signInCommand(runtime, env), spawn, git: { book, helper, github } })
+  // An unattended run's end (BLG-1541): its work committed on its branch as its owner, a draft pull request when asked, its notes read.
+  const inTree = (cwd: string, file: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<{ code: number; out: string }> =>
+    new Promise((resolve) => execFile(file, [...args], { cwd, env: { ...process.env, ...env }, timeout: 60_000, windowsHide: true }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout).trim() })));
+  const finish = (channel: string): FinishPort => {
+    const env = runs.gitEnv(channel) ?? {};
+    return {
+      commit: async (cwd, message) => {
+        if (!(await inTree(cwd, 'git', ['status', '--porcelain'], env)).out) return undefined;
+        await inTree(cwd, 'git', ['add', '-A'], env);
+        if ((await inTree(cwd, 'git', ['commit', '-m', message], env)).code !== 0) return undefined;
+        return (await inTree(cwd, 'git', ['rev-parse', 'HEAD'], env)).out || undefined;
+      },
+      draftPr: async (cwd, title, body) => {
+        const gh = await findProgram('gh');
+        if (!gh || (await inTree(cwd, 'git', ['push', '-u', 'origin', 'HEAD'], env)).code !== 0) return undefined;
+        const made = await inTree(cwd, gh, ['pr', 'create', '--draft', '--title', title, '--body', body], env);
+        return made.code === 0 ? made.out.split('\n').find((l) => /^https:\/\//.test(l)) : undefined;
+      },
+      notes: (cwd) => {
+        try {
+          return readFileSync(path.join(cwd, NOTES_FILE), 'utf8');
+        } catch {
+          return undefined;
+        }
+      },
+    };
+  };
+  const { ProjectEnv } = await import('./project-env.js');
+  const projectEnv = new ProjectEnv(dir);
+  const runs: FactoryRuns = new FactoryRuns({
+    projectEnv: (projectId) => projectEnv.envFor(projectId),
+    store: session.store,
+    subscriptions: session.subscriptions,
+    host: session.host,
+    dir,
+    name,
+    command: (runtime, env) => signInCommand(runtime, env),
+    spawn,
+    git: { book, helper, github },
+    finish,
+    isAdmin: (peer) => memberPolicyOf(session)?.admins().includes(peer) ?? false,
+    ...(session.workspaces ? { workspaces: session.workspaces } : {}),
+  })
     .attach()
     .watch(systemPressure());
+  // Health every few minutes, and cleanup and the backup once a day (BLG-1542).
+  const notify = (text: string, level: 'ok' | 'warn' | 'bad'): void => session.store.dispatch({ type: 'system', channel: 'room', text: `${name()}: ${text}`, level: level === 'ok' ? 'info' : 'warn' });
+  const health = new FactoryHealth(upkeepParts.healthPorts(runs, home, notify), () => ({ minFreeBytes: runs.upkeep().minFreeGb * 1024 ** 3 }));
+  runs.attachHealth(health.watch());
+  // Automatic updates, when an admin turned them on: only when nothing runs (BLG-1574).
+  const { FactoryAutoUpdate } = await import('./auto-update.js');
+  const { updateRunner } = await import('../machines/versions.js');
+  const update = updateRunner();
+  new FactoryAutoUpdate({
+    enabled: () => runs.upkeep().autoUpdate,
+    running: () => runs.queue?.runs().running.length ?? 0,
+    hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
+    ...(update ? { run: update } : {}),
+    notify: (text) => notify(text, 'warn'),
+  }).watch();
+  // Usage in money, as runs report it: counted against today's limit on the factory's keys (BLG-1574).
+  const costs = new Map<string, number>();
+  session.store.subscribe(() => {
+    for (const w of session.store.getState().projects.flatMap((p) => p.workspaces)) {
+      const cost = w.usage?.cost ?? 0;
+      const was = costs.get(w.id);
+      costs.set(w.id, cost);
+      if (was !== undefined && cost > was) runs.usage(`ws:${w.id}`, cost - was);
+    }
+  });
+  // Set it up from afar (BLG-1557): tools of the fixed list, projects by URL, variables by name.
+  const { FactorySetupHere } = await import('./setup-here.js');
+  const { readyingOf } = await import('../machines/ready.js');
+  const { currentAsker: asker } = await import('../core/client-context.js');
+  runs.attachSetup(
+    new FactorySetupHere({
+      dir,
+      // An install can take minutes (Docker): up to a quarter of an hour.
+      sh: (command) => new Promise((resolve) => execFile('sh', ['-c', command], { cwd: home, timeout: 15 * 60_000, windowsHide: true }, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, out: `${String(stdout)}${String(stderr)}` }))),
+      projects: () => session.store.getState().projects.map((p) => ({ id: p.id, name: p.name, variables: projectEnv.names(p.id) })),
+      setVariable: (projectId, key, value) => projectEnv.set(projectId, key, value),
+      importEnv: (projectId, text) => projectEnv.importText(projectId, text),
+      ready: { start: (origin, by) => readyingOf(session as never, name).start(origin, undefined, undefined, by), status: (id) => readyingOf(session as never, name).status(id) as never },
+      runners: () => runs.runnerList(),
+      signIns: () => runs.signInReadings(),
+      who: () => {
+        const by = asker();
+        return by?.kind === 'member' ? { peer: by.id, name: by.name } : { name: `${name()}’s own terminal` };
+      },
+    }),
+  );
+  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store, inTree });
   attachFactoryExtension(session, runs);
   return runs;
 }

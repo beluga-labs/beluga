@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { type HoldScope, holdKey } from './health.js';
 import {
   type EndpointGate,
   type EndpointSample,
@@ -82,6 +83,10 @@ export interface FactoryQueueDeps {
    * its current step, its work put back at the front of its line (agent-host.ts yieldRun). False: it couldn't.
    */
   readonly yieldRun?: (channel: string, why: string) => boolean;
+  /** The sign-in a conversation's work runs on (its stateKey), for a sign-in's hold (health.ts); undefined: none. */
+  readonly signInOf?: (channel: string) => string | undefined;
+  /** Another reason a conversation's next run waits (a member past today's spend on the factory's key, spend.ts); undefined: none. */
+  readonly gateOf?: (channel: string) => string | undefined;
 }
 
 /** One running now, or one that ended in the last day. */
@@ -117,6 +122,8 @@ export class FactoryQueue {
   /** When each waiting one last asked to start. */
   private readonly asked = new Map<string, number>();
   private slots = 0;
+  /** Parts of the queue on hold (health.ts: a full disk, a model server down, a sign-in out), by holdKey: why. */
+  private readonly holds = new Map<string, string>();
 
   constructor(private readonly deps: FactoryQueueDeps) {
     const kept = this.read();
@@ -152,6 +159,8 @@ export class FactoryQueue {
     this.asked.set(key, this.now);
     const runningNow = this.running.size;
     const all = this.computer;
+    const held = this.heldFor(key);
+    if (held) return { go: false, why: held, limit: all.limit, running: runningNow };
     if (all.holding) return { go: false, why: `Waiting: ${this.deps.name} is short of ${RESOURCE_WORDS[all.holding]}`, limit: all.limit, running: runningNow };
     if (runningNow >= all.limit) return { go: false, why: `Waiting: ${this.deps.name} runs ${all.limit} at once now`, limit: all.limit, running: runningNow };
     const mine = this.waiting.get(key)!.owner;
@@ -161,7 +170,7 @@ export class FactoryQueue {
     if (full) return { go: false, why: `Waiting: the local model is at its speed limit (${full.limit} running)`, limit: full.limit, running: full.on };
     // Among those that could start now and still ask (a conversation that stopped asking left the line).
     const now = this.now;
-    const candidates = [...this.waiting.values()].filter((w) => w.key === key || (now - (this.asked.get(w.key) ?? 0) <= ASKED_MS && !this.endpointFull(w.key)));
+    const candidates = [...this.waiting.values()].filter((w) => w.key === key || (now - (this.asked.get(w.key) ?? 0) <= ASKED_MS && !this.endpointFull(w.key) && !this.heldFor(w.key)));
     const first = nextUp(candidates, this.runningBy());
     if (first !== key) return { go: false, why: 'Waiting: others waited longer, or run less now', limit: all.limit, running: runningNow };
     return { go: true };
@@ -295,6 +304,26 @@ export class FactoryQueue {
       runningBy[w.owner] = (runningBy[w.owner] ?? 0) + 1;
     }
     return out;
+  }
+
+  /** Hold a part of the queue (why), or let it go (undefined). Running work goes on; only what would start waits. */
+  hold(scope: HoldScope, why: string | undefined): void {
+    if (why) this.holds.set(holdKey(scope), why);
+    else this.holds.delete(holdKey(scope));
+  }
+
+  /** Why a conversation's next run is on hold now (undefined: it isn't). */
+  heldFor(key: string): string | undefined {
+    const gated = this.deps.gateOf?.(key);
+    if (gated) return gated;
+    if (!this.holds.size) return undefined;
+    const all = this.holds.get('update') ?? this.holds.get('all');
+    if (all) return all;
+    const endpoint = this.deps.endpointOf?.(key)?.url;
+    const onEndpoint = endpoint ? this.holds.get(holdKey({ kind: 'endpoint', url: endpoint })) : undefined;
+    if (onEndpoint) return onEndpoint;
+    const signIn = this.deps.signInOf?.(key);
+    return signIn ? this.holds.get(holdKey({ kind: 'signIn', key: signIn })) : undefined;
   }
 
   // ---- inside

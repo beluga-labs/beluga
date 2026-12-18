@@ -11,6 +11,8 @@ import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope } from './sync-ma
 
 /** Tools that run a shell command in `input.command`: Claude Code's PowerShell tool (CLAUDE_CODE_USE_POWERSHELL_TOOL, Windows) is judged as Bash is. */
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
+/** An admin's agent's changes to a factory (agent/factory-admin-tools.ts). */
+const FACTORY_ADMIN_CHANGES: ReadonlySet<string> = new Set(['factory_install', 'factory_add_project', 'factory_sign_in', 'factory_set_variable', 'factory_set_limits', 'factory_invite'].map((n) => `mcp__beluga__${n}`));
 
 /** Read-only tools and the input field that names their target path. */
 const READ_TOOLS: Readonly<Record<string, string>> = {
@@ -733,6 +735,11 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   }
   // A direct message to a friend goes out in your name: your own run sends it, anyone else's asks you.
   if (toolName === 'mcp__beluga__message_person') return ctx.yourRun ? 'allow' : 'ask';
+  // What your factories did (BLG-1541): your own runs read it; nobody else's run does.
+  if (toolName === 'mcp__beluga__factory_queue' || toolName === 'mcp__beluga__factory_item_ending') return ctx.yourRun ? 'allow' : 'deny';
+  // Setting up a factory you're an admin of (BLG-1557): your own runs only; a change asks you as your agent's changes do. The factory checks your role again.
+  if (toolName === 'mcp__beluga__factory_setup_status') return ctx.yourRun ? 'allow' : 'deny';
+  if (FACTORY_ADMIN_CHANGES.has(toolName)) return ctx.yourRun ? 'ask' : 'deny';
   // Moving this chat to another computer (BLG-1536): only your own run does it; nobody else's moves your work.
   if (toolName === 'mcp__beluga__continue_on') return ctx.yourRun ? 'allow' : 'deny';
   // run_there (BLG-1538): a copy of your worktree runs one command on your factory, as you; your own run only, never a secret.

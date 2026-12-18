@@ -48,6 +48,8 @@ export const MACHINE_API = {
   'machines.ssh.hosts': { args: z.tuple([]) },
   // Add Over SSH: install and start Beluga on user@host (or a Host) when needed, open a pairing there and dial it → the offer, as machines.join.start.
   'machines.ssh.pair': { args: z.tuple([z.string().trim().min(1).max(255).regex(/^[^\s-]\S*$/)]) },
+  // Set Up a Factory over SSH (BLG-1566): install Beluga on user@host (or a Host) when needed and run `beluga factory setup` there → { factory, link, code, expires }, the admin's invite.
+  'machines.ssh.factorySetup': { args: z.tuple([z.string().trim().min(1).max(255).regex(/^[^\s-]\S*$/), z.string().trim().max(80).optional()]) },
   // Update It on a computer (BLG-777): ask (says what runs there, updates only if nothing does), when-idle, or now → what it does.
   'machines.update': { args: z.tuple([deviceId, z.enum(['ask', 'when-idle', 'now'])]) },
   // On a device with the app (BLG-1433): its window says how the update your other device asked for goes (phase, download, error).

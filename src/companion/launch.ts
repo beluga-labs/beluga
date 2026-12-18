@@ -34,7 +34,7 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
-import { attachFactoryHost, attachMemberPolicy } from '../factory/host.js';
+import { attachFactoryHost, attachMemberPolicy, factoryExtensionOf } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
@@ -539,6 +539,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
           : undefined;
       },
       ...(opts.log ? { log: opts.log } : {}),
+      // Their sign-ins, GitHub token and queued work go at once (BLG-1542).
+      onRemoved: (peer) => void factoryExtensionOf(opts.session)?.memberRemoved?.(peer).catch((err: unknown) => opts.log?.(`factory: forgetting a member: ${String(err)}`)),
     });
   }
   // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
@@ -565,7 +567,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   let offSentinelNews: (() => void) | undefined;
   // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
   const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
-  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), runThere: runThereFromHere, teamSlack: () => slackOf(opts.session)?.teamTokens() }));
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()

@@ -80,6 +80,8 @@ export interface FactoryHereOptions {
   /** The headless relay: invites answer there too (BLG-1570). */
   readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly log?: (line: string) => void;
+  /** A member left or was removed: their sign-ins and tokens go at once (runs-here.ts memberRemoved). */
+  readonly onRemoved?: (peerId: string) => void;
 }
 
 /** The factory's side: members, invites, and the join host. */
@@ -349,7 +351,13 @@ export class FactoryHere {
 
   remove(peerId: string): void {
     const by = askerPeer();
-    this.members.remove(by === peerId ? peerId : this.admin(), peerId);
+    const remover = by === peerId ? peerId : this.admin();
+    this.members.remove(remover, peerId);
+    // Their items go to the admin who removed them (or the first admin, when they left), Private ones
+    // Claimed; then their sign-ins, GitHub token and queued work go (BLG-1542).
+    const to = remover !== peerId && this.members.isAdmin(remover) ? remover : (this.members.admins()[0]?.peerId ?? FACTORY_OWNER);
+    this.access.handOver(this.opts.state(), peerId, to);
+    this.opts.onRemoved?.(peerId);
   }
 
   approve(peerId: string): void {
@@ -441,6 +449,8 @@ export interface FactoryHostExtras {
   readonly taskHere?: TaskHere;
   /** run_there: send this worktree, then the factory runs the command. */
   readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }) => Promise<unknown>;
+  /** Take what waits in your mailboxes now (Mesh.checkMail), before your box at a factory's drop goes (BLG-1577). */
+  readonly checkMail?: () => Promise<unknown>;
   /** The team's Slack app this Beluga is connected to, for Connect Slack on a factory. */
   readonly teamSlack?: () => { readonly botToken: string; readonly appToken: string } | undefined;
 }
@@ -473,6 +483,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         }
         // Do It on My Mac (BLG-1537): claimed there, then its worktree here, linked.
         if (method === 'factory.task.doHere' && args[2] === undefined && taskHere) return taskHere.doHere(String(fid), membership.name ?? 'the factory', String(a));
+        // Your box at its drop going off (BLG-1577): what's in it comes here first, then the factory deletes it.
+        if (method === 'factory.drop.mine' && a === false) await extras.checkMail?.().catch(() => undefined);
         const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number } | undefined;
         if (method === 'factory.runThere' && !runOpts?.sent && extras.runThere) return extras.runThere(String(fid), membership.name ?? 'the factory', String(a), String(b), { ...(runOpts?.keep ? { keep: true } : {}), ...(runOpts?.timeoutSec ? { timeoutSec: runOpts.timeoutSec } : {}) });
         const value = await mine.callFactory(deviceId(membership.cert), method, args);
@@ -526,6 +538,12 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         case 'factory.follow':
         case 'factory.unfollow':
           return own(fid).follow(String(a), method === 'factory.follow');
+        case 'factory.drop.set':
+          return own(fid).setDropOn(a === true);
+        case 'factory.drop.mine':
+          return own(fid).setKeepMail(a === true);
+        case 'factory.drop.newAddress':
+          return own(fid).newDropAddress();
         case 'factory.runThere':
           return own(fid).runThere(args[3] as RunThereOpts | undefined, String(b));
         case 'factory.task.doHere':

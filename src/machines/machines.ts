@@ -40,6 +40,7 @@ import { Nearby, type NearbyOptions, type NearbyView, newNearbyId, pictureChoice
 import { identityPem, saveIdentity } from '../net/crypto.js';
 import { rmSync } from 'node:fs';
 import { STANDBY_IDENTITY } from './identity-load.js';
+import { type FactorySetUp, setUpFactoryOverSsh } from './ssh-factory.js';
 import { type SshPairing, listSshHosts, openSshPairing } from './ssh-pair.js';
 import type { SettingsSync, SettingsSyncView } from './sync.js';
 import type { EnvSync } from './env-sync.js';
@@ -964,6 +965,14 @@ export class Machines {
       throw new Error(`The pictures ${offer.name} printed over SSH aren’t the ones its link showed: nothing was added. Try again.`);
     }
     return { ...offer, ...(there ? { sshChecked: true } : {}) };
+  }
+
+  /**
+   * Set Up a Factory over SSH (BLG-1566): Beluga installed on `host` when it isn't, `beluga factory
+   * setup` run there, and the admin's invite back (Join as Admin joins it as any factory invite).
+   */
+  sshFactorySetup(host: string, name?: string): Promise<FactorySetUp> {
+    return setUpFactoryOverSsh(host, name, { ssh: this.opts.ssh ?? 'ssh', step: (t) => this.opts.log?.(`machines: ${t}`) });
   }
 
   /** This install as Run New Work On reads it (run-on.ts): your app or one of your computers, its id, the computers it knows. */

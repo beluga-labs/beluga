@@ -210,6 +210,28 @@ export class AccessBook {
     return hidden;
   }
 
+  /**
+   * A member left or was removed (BLG-1542): every item of theirs goes to `to` (an admin), a Private
+   * one becomes Claimed; they are no longer let in anywhere, their knocks go, and tasks they claimed
+   * go to `to` too. Answers the items moved.
+   */
+  handOver(state: DomainState, from: string, to: string): string[] {
+    const moved: string[] = [];
+    const items = { ...this.state.items };
+    for (const w of workspacesOf(state)) {
+      const o = this.owned(w);
+      const letIn = o.letIn.filter((p) => p !== from);
+      if (o.owner === from) {
+        items[w.id] = { access: o.access === 'private' ? 'claimed' : o.access, letIn, owner: to };
+        moved.push(w.id);
+      } else if (letIn.length !== o.letIn.length) items[w.id] = { ...this.entry(w.id, o), letIn };
+    }
+    const tasks = Object.fromEntries(Object.entries(this.state.tasks).map(([id, holder]) => [id, holder === from ? to : holder]));
+    this.state = { ...this.state, items, tasks, knocks: this.state.knocks.filter((k) => k.from !== from) };
+    this.save();
+    return moved;
+  }
+
   private entry(id: string, o: OwnedItem): Entry {
     return { access: o.access, letIn: [...o.letIn], ...(this.state.items[id]?.owner ? { owner: this.state.items[id]!.owner } : {}) };
   }

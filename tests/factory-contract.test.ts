@@ -61,7 +61,10 @@ describe('the demo factory', () => {
     expect(inFactory({ factories: [box!] })).toBe(true);
     expect(box).toMatchObject({ id: DEMO_FACTORY_ID, name: 'build-box', kind: 'Ubuntu 24.04' });
     expect(box!.members.map((m) => `${m.name}:${m.role}`)).toEqual(['Kayra:admin', 'Bran:admin', 'Mia:member']);
-    expect(box!.items.filter((i) => i.item.kind === 'chat' && i.owned.access === 'open')).toHaveLength(2);
+    // Open work in the Chats tab (chats and worktrees, page-model's TAB_KINDS), from more than one member.
+    const openWork = box!.items.filter((i) => (i.item.kind === 'chat' || i.item.kind === 'worktree') && i.owned.access === 'open');
+    expect(openWork.map((i) => i.title)).toEqual(['How do deploys work?', 'webhook-retries', 'new-hero']);
+    expect(new Set(openWork.map((i) => i.owned.owner)).size).toBe(3);
     expect(box!.items.map((i) => i.owned.access).filter((a) => a !== 'open').sort()).toEqual(['claimed', 'private']);
     expect(box!.items.find((i) => i.item.kind === 'plan')?.tasks?.some((t) => !t.claimedBy)).toBe(true);
     expect(box!.items.some((i) => i.item.kind === 'sentinel')).toBe(true);

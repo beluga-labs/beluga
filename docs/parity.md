@@ -274,6 +274,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.join.approve` | ✓ Settings › Your Computers › Add a Computer… › Join, after the four pictures (also `beluga computers add`'s Add? [y/N]) |
 | `machines.join.cancel` | ✓ Settings › Your Computers › Add a Computer… › Cancel (also `beluga computers add`'s no or Ctrl+C) |
 | `machines.ssh.hosts` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH…: your hosts to pick from |
+| `machines.ssh.factorySetup` | ✓ Settings › Your Computers › Add a Computer… › ••• › Set Up a Factory… › a host › Set It Up: Beluga installed there when missing, `beluga factory setup --json` run there, the admin's invite link and code shown with Join as Admin (BLG-1566) |
 | `machines.ssh.pair` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH… › Add: Beluga installed and started there when missing, the pictures checked over SSH and here (also `beluga connect you@host --pair`) |
 | `machines.update` | ✓ Settings › Your Computers › a computer on an older version › Update It, and the update sheet's Update … First |
 | `machines.appUpdate.report` | ✓ No screen of its own: the window of a device with the app reports its updater's progress when your other device asked it to update (BLG-1433) |
@@ -684,6 +685,18 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.queue.move` | Move a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.cancel` | Cancel a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.limits` | How much the factory runs at once, and per member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.unattended.set` | An item runs unattended overnight (and opens a draft pull request when it ends): the Unattended switch on a factory item (packages/mac/src/factory/item/night.tsx) (BLG-1541) |
+| `factory.takeOver` | Continue a factory item here with another Runs With, keeping its conversation: Take Over on a factory item (packages/mac/src/factory/item/take-over.tsx) (BLG-1541) |
+| `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
+| `factory.upkeep.set` | How a factory looks after itself (admins): cleanup days, backup folder, free disk, automatic updates: the Upkeep sheet behind the factory page's ••• (packages/mac/src/factory/page/upkeep.tsx) (BLG-1542) |
+| `factory.setup.status` | A factory's Set Up checklist (tools, sign-ins, models, projects with variable names, history): the Set Up page behind the factory page's ••• (packages/mac/src/factory/page/setup.tsx), read-only for members; an admin's agent's factory_setup_status (BLG-1557) |
+| `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557) |
+| `factory.setup.addProject` | Add a project to the factory by its git URL (admins): Add Project on the Set Up page; factory_add_project (BLG-1557) |
+| `factory.setup.setVariable` | A project's variable on the factory (admins), its value typed into the Set Up page's secret field, never shown again (BLG-1557) |
+| `factory.setup.importEnv` | A whole .env pasted for a project on the factory (admins): Paste a .env in a project on the Set Up page; names shown, values never (BLG-1574) |
+| `factory.drop.set` | The admins' switch, Let Members Keep a Mailbox for Outside Friends: the Upkeep sheet's Mailbox section (packages/mac/src/factory/page/mailbox-admin.tsx) (BLG-1577) |
+| `factory.drop.mine` | A member's own switch, Keep My Messages on the factory While I'm Offline: the factory page's ••• › Mailbox… (packages/mac/src/factory/page/mailbox.tsx); off takes what's there first (BLG-1577) |
+| `factory.drop.newAddress` | New Address for the mailbox for outside friends (admins): the Upkeep sheet's Mailbox section (BLG-1577) |
 | `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
