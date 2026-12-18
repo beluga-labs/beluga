@@ -1893,11 +1893,9 @@ export class AgentHost {
         });
       };
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
-      // Beluga's secrets rules still apply), not only read like other main-folder chats. So may your own
-      // agent in your own main-folder chat: Beluga controls itself. A friend's, a guest's, an external
-      // agent's, a sentinel run's, a plan checker's and an Ask chat's runs there still only read.
-      const ownMain = from === this.selfId && !external && !sentinel?.inRun && !checking && !mac?.ask;
-      const runPlace = (planHome || ownMain) && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
+      // Beluga's secrets rules still apply), not only read like other main-folder chats: a change request
+      // there carries the chat into a new worktree (continue_in_worktree).
+      const runPlace = planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
       const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run(scoped({
