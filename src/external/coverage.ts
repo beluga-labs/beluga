@@ -365,6 +365,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'network.groups.decline': 'covered',
   'network.presence.set': 'gated',
   'network.presence.get': 'covered',
+  'network.presence.used': { refused: SCREEN_REPORT },
   'network.avatar.set': 'gated',
   'network.avatar.get': 'covered',
   'network.post': 'covered',

@@ -363,6 +363,7 @@ export const PHONE: Record<Method, Side> = {
   'network.groups.decline': 'phone',
   'network.presence.set': 'phone',
   'network.presence.get': 'phone',
+  'network.presence.used': 'mac',
   // Setting your picture is the Mac's (Settings); the phone can show everyone's.
   'network.avatar.set': 'mac',
   'network.avatar.get': 'phone',

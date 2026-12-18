@@ -613,6 +613,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.groups.decline` | ✓ group info › Asking to Join › Decline |
 | `network.presence.set` | ✓ your status (sidebar footer, menu bar, palette), Away when idle |
 | `network.presence.get` | ✓ the shared state’s `network.self` (no call needed) |
+| `network.presence.used` | ✓ Away when idle: the app says how long this Mac was idle, the core decides for all your computers |
 | `network.avatar.set` | ✓ Settings › General, your picture beside your name |
 | `network.avatar.get` | ✓ every avatar (chats, headers, tasks, team), cached as data URLs |
 | `network.read` | ✓ opening a conversation reads it (the `conversation` view is shown); Mark as Read on a group |

@@ -37,6 +37,7 @@ import { Duties } from './duties.js';
 import { type ViewContext, dmView, friendView, groupMessageView, groupView, invitationView } from './mesh-views.js';
 import { PairingHost, pairWith } from './pairing.js';
 import { ONLINE, current, loadPresence, savePresence, shown } from './presence.js';
+import { ACTIVITY_STORE, AUTO_AWAY, ActivitySync, IDLE_AWAY_MS, USED_SHARE_MS, idleStep } from './idle-away.js';
 import { type Entry, NameSchema, type Profile } from './schemas.js';
 import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type OlderChatView, type Presence, dmConversation, groupConversation } from './views.js';
 import { type LinkMessage, PROTO } from './wire.js';
@@ -188,6 +189,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private presence: Presence;
   /** When this Mac's status last changed (only ever forward): sent with it, so friends keep the newest. */
   private presenceAt = Date.now();
+  /** When any computer of yours was last used (idle-away.ts), and when this one last told the others. */
+  private usedAt = Date.now();
+  private usedToldAt = 0;
   private readonly theirPresence = new Map<string, Presence>();
   /** When each friend's status we have was set, by their clock (none: a Mac that doesn't say). */
   private readonly theirPresenceAt = new Map<string, number>();
@@ -976,7 +980,44 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   // ---- status and reading
 
+  /** A status you chose (on any screen of yours): it counts as using this computer (BLG-1501). */
   setPresence(next: Presence): Presence {
+    const { auto: _auto, ...chosen } = next;
+    this.used(Date.now(), true);
+    return this.applyPresence(chosen);
+  }
+
+  /**
+   * How long since this computer was last used (its app asks every half minute): your status turns
+   * to Away when none of your computers was used for a while, and back to Online when one is (BLG-1501).
+   */
+  noteUse(idleMs: number): Presence {
+    this.used(Date.now() - Math.max(0, idleMs));
+    this.idleCheck();
+    return current(this.presence);
+  }
+
+  /** Your computers learn this one was used: now when it matters (you're Away by the idle rule), else once a minute. */
+  private used(at: number, now = false): void {
+    if (at <= this.usedAt) return;
+    this.usedAt = at;
+    if (now || this.presence.auto || at - this.usedToldAt >= Math.min(USED_SHARE_MS, this.idleAwayMs / 4)) {
+      this.usedToldAt = at;
+      this.account.changed(ACTIVITY_STORE, ['used']);
+    }
+  }
+
+  private idleCheck(): void {
+    if (this.closed) return;
+    const step = idleStep(current(this.presence), this.usedAt, Date.now(), this.idleAwayMs);
+    if (step) this.applyPresence(step === 'away' ? AUTO_AWAY : ONLINE);
+  }
+
+  private get idleAwayMs(): number {
+    return this.timing.idleAwayMs ?? IDLE_AWAY_MS;
+  }
+
+  private applyPresence(next: Presence): Presence {
     this.presence = savePresence(this.file('presence.json'), next);
     this.presenceChanged();
     this.account.changed('profile', ['presence']);
@@ -1377,6 +1418,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
         },
       }),
     );
+    this.account.add(
+      new ActivitySync({
+        usedAt: () => this.usedAt,
+        setUsedAt: (at) => {
+          this.usedAt = at;
+          // You're using another computer of yours: an Away the idle rule made goes back to Online.
+          this.idleCheck();
+        },
+      }),
+    );
   }
 
   /** Another computer of yours set your name, status or picture: friends linked here hear it, and your other computers. */
@@ -1406,7 +1457,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** A store changed here: noted for each computer of yours that's away and can take sealed updates. */
   private noteAway(store: string, keys: readonly string[] | undefined): void {
-    if (!keys?.length || !this.heldIo || this.devices.revoked) return;
+    // When you last used a computer is no news to one that was off: not kept for it.
+    if (!keys?.length || !this.heldIo || this.devices.revoked || store === ACTIVITY_STORE) return;
     const away = this.devices.siblings().filter((a) => !this.links.linkTo(this.peerId, a) && this.devices.boxOf(a));
     if (away.length) this.heldIo.note(store, keys, away);
   }

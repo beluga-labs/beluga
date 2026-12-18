@@ -378,6 +378,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'network.groups.decline': 'drive',
   'network.presence.set': 'drive',
   'network.presence.get': 'drive',
+  'network.presence.used': 'drive',
   'network.avatar.set': 'drive',
   'network.avatar.get': 'drive',
   'network.post': 'drive',
