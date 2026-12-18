@@ -1,6 +1,6 @@
 import { type Criterion, criteria, criterionLine } from '../board/criteria.js';
 import { type BoardState, STATUS_INFO, filterIssues } from '../board/model.js';
-import { AUTONOMY_INFO, type Plan, type PlanBody, type ReviewFinding, TESTS_AT_INFO, diffBodies, planAutonomy, planPlaces, planProjects, milestoneDeps, shownBody } from './model.js';
+import { AUTONOMY_INFO, type MilestoneAway, type Plan, type PlanBody, type ReviewFinding, TESTS_AT_INFO, diffBodies, planAutonomy, planPlaces, planProjects, milestoneDeps, shownBody } from './model.js';
 import { coherenceWarnings } from './coherence.js';
 import { milestoneTimeFacts, planTimeLine, taskTimeFacts } from './times.js';
 import { type MilestoneView, type PlanView, type TaskView, agentTasks, overlaps, proposedWords } from './progress.js';
@@ -411,6 +411,12 @@ export function headBrief(view: PlanView): string {
  * differently from one that just started and two read-backs can be put in order. `projects`: the
  * user's, to name where each task runs.
  */
+/** Where a milestone is built, for plan_get (BLG-1559). */
+const awayWords = (runsOn: string | undefined, away: MilestoneAway | undefined): string => {
+  if (away) return ` · ${away.state === 'waiting' || away.offline ? `waits for ${away.name}` : away.state === 'home' ? `built on ${away.name}` : away.state === 'refused' ? `can’t come home from ${away.name}: ${away.refused}` : `at work on ${away.name}`}`;
+  return runsOn ? ` · runs on ${runsOn}` : '';
+};
+
 export function describePlan(view: PlanView, now = Date.now(), projects: readonly PlanProject[] = []): string {
   const plan = view.plan;
   const body = shownBody(plan);
@@ -426,7 +432,7 @@ export function describePlan(view: PlanView, now = Date.now(), projects: readonl
   const titleOf = new Map(body.milestones.map((m) => [m.id, m.title]));
   body.milestones.forEach((m, i) => {
     const mv = view.milestones.find((x) => x.milestone.id === m.id);
-    lines.push('', `## ${i + 1}. ${m.title} [id ${m.id}]${mv && plan.body ? ` — ${MILESTONE_WORDS[mv.state]}${milestoneAsks(mv)}` : ''}${m.autonomy ? ` · ${m.autonomy}` : ''}`);
+    lines.push('', `## ${i + 1}. ${m.title} [id ${m.id}]${mv && plan.body ? ` — ${MILESTONE_WORDS[mv.state]}${milestoneAsks(mv)}` : ''}${m.autonomy ? ` · ${m.autonomy}` : ''}${m.agent ? ` · builder ${m.agent.runtime}${m.agent.model ? `/${m.agent.model}` : ''}` : ''}${awayWords(m.runsOn, mv?.run.away)}`);
     lines.push(runsWith(body, m.id, titleOf));
     const when = plan.body ? milestoneTimeFacts(mv?.run, now) : [];
     if (when.length) lines.push(`Times: ${when.join(' · ')}`);
