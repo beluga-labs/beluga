@@ -24,7 +24,7 @@ export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; key
   { id: 'people', label: 'People & access', icon: 'people', keywords: 'friends trust network permissions' },
   { id: 'phone', label: 'Phone', icon: 'phone', keywords: 'android iphone mobile companion' },
   { id: 'external', label: 'External agents', icon: 'bot', keywords: 'mcp grokbot claude code codex pairing code token oauth remote' },
-  { id: 'slack', label: 'Slack', icon: 'chat', keywords: 'slack bot mention team workspace channel app' },
+  { id: 'slack', label: 'Slack', icon: 'slack', keywords: 'slack bot mention team workspace channel app' },
   { id: 'computers', label: 'Your Computers', icon: 'server', keywords: 'machines servers mac mini aws cloud ssh remote linux pair' },
   { id: 'voice', label: 'Voice', icon: 'mic', keywords: 'dictation speech microphone talk transcribe' },
   { id: 'keyboard', label: 'Keyboard', icon: 'command', keywords: 'shortcuts keys hotkeys bindings' },
@@ -347,9 +347,11 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('slack', 'Join from Slack', [['Have a Connect link from Slack?', 'Mention @Beluga in Slack: it sends you one.', 'slack connect link join teammate mention']]),
   ...rows('slack', 'Connected', [
     ['Slack workspace', 'Listening, standing by, or what went wrong.', 'slack team status listening standby disconnect'],
+    ['Mentions', 'On, or paused on all your computers for a while.', 'slack pause stop off disable temporarily resume mentions access'],
     ['You in Slack', 'Linked from your first mention or direct message.', 'slack user me link dm'],
   ]),
   ...rows('slack', 'Where mentions go', [['Default project', 'For a mention that names no project.', 'slack channel project mention default']]),
+  group('slack', 'Update the Slack app', 'The team’s app needs a newer manifest for reactions, images and files.', 'slack update manifest permissions scopes reinstall files reactions'),
   group('slack', 'Recent mentions', 'The last mentions this Beluga took.', 'slack mentions history recent'),
   group('slack', 'Connect to Slack?', 'Confirm a Connect link a teammate’s Beluga sent you.', 'slack connect confirm link teammate'),
 

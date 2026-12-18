@@ -4,7 +4,7 @@ import { type SlackSaved, loadSlack, saveSlack, withReplies, withThread } from '
 import { type Progress, Reactions, type SlackMsg, missingScopes } from './reactions.js';
 import type { ComputerKind } from './listen-policy.js';
 import { DEFAULT_LISTENERS } from './listen-policy.js';
-import { SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
+import { SLACK_PAUSE_FOREVER, SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
 import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, PREFS, PrefsMsg, TAKE, TakeMsg, type TeamApp, mentionId } from './protocol.js';
 import { SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
@@ -209,7 +209,13 @@ export class SlackService {
 
   /** Where mentions go: channel id → project, and the project for the rest. */
   setProjects(channels: Readonly<Record<string, string>>, defaultProject: string | null): void {
-    this.adoptPrefs({ at: this.now, channels: { ...channels }, defaultProject }, true);
+    this.adoptPrefs({ at: this.now, channels: { ...channels }, defaultProject, pausedUntil: this.saved.pausedUntil }, true);
+  }
+
+  /** Pause Slack on all your computers until `until` (ms), or turn it back on (null). */
+  pause(until: number | null): void {
+    const pausedUntil = until !== null && until > this.now ? until : null;
+    this.adoptPrefs({ at: this.now, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil }, true);
   }
 
   /** The channels Beluga is in, for the page's channel → project list. */
@@ -370,7 +376,7 @@ export class SlackService {
     const net = this.deps.net();
     if (!net) return;
     if (this.saved.appAt) net.sendOwn(KEYS, { at: this.saved.appAt, app: this.saved.app, me: this.saved.me }, address);
-    if (this.saved.prefsAt) net.sendOwn(PREFS, { at: this.saved.prefsAt, channels: this.saved.channels, defaultProject: this.saved.defaultProject }, address);
+    if (this.saved.prefsAt) net.sendOwn(PREFS, { at: this.saved.prefsAt, channels: this.saved.channels, defaultProject: this.saved.defaultProject, pausedUntil: this.saved.pausedUntil }, address);
   }
 
   /** The network came up: what waited in your mailbox can start. */
@@ -587,6 +593,7 @@ export class SlackService {
       throw e;
     }
     if (!v || alreadyStarted(v, m, app.botUser)) return;
+    if (this.paused()) return this.refusePaused(m);
     const web = this.web;
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     void this.reactions.set(msg, 'heard');
@@ -618,6 +625,24 @@ export class SlackService {
     const link = await this.web.permalink(m.channel, m.ts);
     this.mention(m, link?.startsWith('https://') ? { ...outcome, link } : outcome);
     this.checkScopes();
+  }
+
+  /** Whether Slack is paused on your computers now. */
+  private paused(): boolean {
+    const until = this.saved.pausedUntil;
+    return until !== null && until > this.now;
+  }
+
+  /** A mention while paused: it starts nothing, and only its writer hears why. */
+  private async refusePaused(m: MentionRef): Promise<void> {
+    const msg: SlackMsg = { channel: m.channel, ts: m.ts };
+    const until = this.saved.pausedUntil ?? 0;
+    const when = until >= SLACK_PAUSE_FOREVER ? 'until you turn it back on' : `until ${new Date(until).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`;
+    const words = `Your Beluga is paused for Slack ${when}, so this didn’t start. Turn it back on in Beluga › Settings › Slack, then mention me again.`;
+    await this.web?.postEphemeral(m.channel, m.user, words, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
+    void this.reactions.set(msg, 'failed');
+    const where = await this.channelName(m.channel).catch(() => m.channel);
+    this.mention(m, { where, text: 'A mention while Slack was paused', state: 'refused', why: 'Slack was paused' });
   }
 
   /** "Which project?" asks wait in their thread with 🙋 until a later mention there starts: then that one shows the work. */
@@ -683,7 +708,8 @@ export class SlackService {
 
   private adoptPrefs(p: z.infer<typeof PrefsMsg>, tell: boolean): void {
     if (!tell && p.at <= this.saved.prefsAt) return;
-    this.save({ ...this.saved, channels: p.channels, defaultProject: p.defaultProject, prefsAt: p.at });
+    // A computer with an older Beluga sends no pause: it stays as it was.
+    this.save({ ...this.saved, channels: p.channels, defaultProject: p.defaultProject, prefsAt: p.at, ...(p.pausedUntil !== undefined ? { pausedUntil: p.pausedUntil } : {}) });
     if (tell) this.deps.net()?.sendOwn(PREFS, p);
     this.publish();
   }
@@ -743,6 +769,7 @@ export class SlackService {
         ...(app && this.listeners !== undefined ? { listeners: this.listeners } : {}),
         ...(this.saved.defaultProject ? { defaultProject: this.saved.defaultProject } : {}),
         channels: this.saved.channels,
+        ...(this.saved.pausedUntil !== null && this.saved.pausedUntil > this.now ? { pausedUntil: this.saved.pausedUntil } : {}),
         ...(app && this.error ? { error: this.error } : {}),
         ...(this.offer && this.offer.expires >= this.now ? { offer: { team: this.offer.app.teamName, me: this.offer.me.name, from: this.offer.fromName } } : {}),
         ...(app && this.missing.length ? { update: { missing: this.missing, appUrl: this.appId ? `https://api.slack.com/apps/${this.appId}/app-manifest` : 'https://api.slack.com/apps' } } : {}),

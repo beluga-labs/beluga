@@ -15,6 +15,8 @@ const Saved = z.object({
   me: Me.nullable().default(null),
   channels: z.record(z.string(), z.string()).default({}),
   defaultProject: z.string().nullable().default(null),
+  /** Mentions start nothing on your computers until then (ms; SLACK_PAUSE_FOREVER: until you turn it back on). */
+  pausedUntil: z.number().int().nonnegative().nullable().default(null),
   prefsAt: z.number().int().nonnegative().default(0),
   /** Thread → the chat a mention there started (`<channel>:<thread ts>` → `ws:<id>`), for follow-ups and replies. */
   /** `quiet`: its chat's replies to Slack were turned off (the reactions go on). `last`: the newest mention sent to it (its ts). */

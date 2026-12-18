@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import type { SlackMention, SlackView } from '@beluga/core/slack/model.js';
+import { SLACK_PAUSE_FOREVER, type SlackMention, type SlackView, slackPaused } from '@beluga/core/slack/model.js';
 import { ago } from '@beluga/shared/render/format.js';
 import { Button, Dot, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -224,6 +224,7 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
             Disconnect
           </Button>
         </Row>
+        <PauseRow slack={slack} />
         <Row label="You in Slack" detail={slack.me ? undefined : 'Send @Beluga a direct message in Slack to link yourself.'}>
           {slack.me ? <span className={k.me}>{slack.me.name}</span> : null}
         </Row>
@@ -232,6 +233,44 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
       <WhereMentionsGo slack={slack} />
       <RecentMentions recent={slack.recent} />
     </>
+  );
+}
+
+/** Tomorrow morning at 9, local time. */
+function tomorrowMorning(now: Date = new Date()): number {
+  const t = new Date(now);
+  t.setDate(t.getDate() + 1);
+  t.setHours(9, 0, 0, 0);
+  return t.getTime();
+}
+
+const untilWords = (until: number): string => (until >= SLACK_PAUSE_FOREVER ? 'Paused until you turn it back on' : `Paused until ${new Date(until).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`);
+
+/** Mentions on or paused, on all your computers: a paused Beluga starts nothing from Slack, and tells the writer why. */
+function PauseRow({ slack }: { readonly slack: SlackView }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const paused = slackPaused(slack);
+  const pause = (until: number | null): void => {
+    void api.slack.pause(until).catch((err: unknown) => toast(client, errorText(err), 'error'));
+  };
+  const choose = (v: string): void => {
+    if (v === 'on') pause(null);
+    else if (v === 'hour') pause(Date.now() + 60 * 60_000);
+    else if (v === 'tomorrow') pause(tomorrowMorning());
+    else if (v === 'forever') pause(SLACK_PAUSE_FOREVER);
+  };
+  const options = [
+    { value: 'on', label: 'On' },
+    ...(paused ? [{ value: 'now', label: untilWords(slack.pausedUntil!) }] : []),
+    { value: 'hour', label: 'Pause for an hour' },
+    { value: 'tomorrow', label: 'Pause until tomorrow' },
+    { value: 'forever', label: 'Pause until I turn it back on' },
+  ];
+  return (
+    <Row label="Mentions" detail={paused ? 'Mentions start nothing on your computers. The bot tells you why in Slack.' : 'Mentions start work on your computers.'}>
+      <Select size="small" label="Mentions" value={paused ? 'now' : 'on'} options={options} onChange={choose} />
+    </Row>
   );
 }
 

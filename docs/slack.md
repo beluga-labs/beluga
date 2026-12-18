@@ -175,6 +175,15 @@ Settings › Slack shows **Update the Slack app**. One person on the team copies
 pastes it in the app's **App Manifest** page in Slack, saves, and clicks **Reinstall to
 Workspace**. The tokens stay the same. Until then, the replies still say how it went.
 
+### Pausing
+
+**Settings › Slack › Mentions** pauses Slack on all your computers: for an hour, until tomorrow
+morning, or until you turn it back on. While paused, a mention of yours starts nothing (no worktree,
+no Beluga chat, no follow-up). The bot tells only you why, in a message only you see, and the
+mention gets ❌. Chats that started before the pause still report to their threads. Your Beluga
+still listens for the team, so teammates' mentions still reach their own Beluga. The pause travels
+with your settings (`slack.prefs`); a computer with an older Beluga keeps it as it was.
+
 ### Your computers
 
 The team's app and your Slack link pass to your other computers over your own encrypted channel

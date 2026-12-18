@@ -390,6 +390,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'slack.answerLink': { refused: SECRET_VALUES },
   'slack.disconnect': 'gated',
   'slack.setProjects': 'gated',
+  'slack.pause': 'gated',
   'slack.channels': 'gated',
   'slack.setReplies': 'gated',
   'support.answer': 'gated',
