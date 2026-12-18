@@ -69,6 +69,7 @@ import { AccessSettings } from '../gateway/AccessSettings.js';
 import { UpdateAboutRow, UpdateSettingsGroup } from './UpdateSettings.js';
 import { TelemetrySettingsGroup } from './TelemetrySettings.js';
 import { TracesSettings } from './TracesSettings.js';
+import { SlackSettings } from './SlackSettings.js';
 import { GITHUB_URL } from '../lib/support.js';
 import { openExternal } from '../lib/system.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -954,6 +955,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   people: People,
   phone: PhoneSettings,
   external: ExternalAgentsSettings,
+  slack: SlackSettings,
   computers: MachinesSettings,
   voice: VoiceSettings,
   keyboard: KeyboardSettings,

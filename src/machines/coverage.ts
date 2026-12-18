@@ -399,6 +399,13 @@ export const MACHINE: Record<Method, MachineSide> = {
   'stripe.connect': 'drive',
   'stripe.disconnect': 'drive',
   'stripe.refresh': 'drive',
+  'slack.manifest': 'drive',
+  'slack.setup': 'drive',
+  'slack.connectLink': 'drive',
+  'slack.answerLink': 'drive',
+  'slack.disconnect': 'drive',
+  'slack.setProjects': 'drive',
+  'slack.channels': 'drive',
   // ---- revenuecat
   'revenuecat.connect': 'drive',
   'revenuecat.disconnect': 'drive',

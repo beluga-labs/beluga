@@ -124,6 +124,8 @@ interface MeshEvents {
   call: [string, unknown];
   /** A leaderboard frame from a friend (core/leaderboard checks it): their day sums. */
   stats: [string, unknown];
+  /** A Slack bot frame from a friend (core/slack checks it). */
+  slack: [string, unknown];
   /** Someone came online: a first link to one of their computers (what waited for them can go now). */
   link: [string];
   /** One of someone's computers linked (their first or another one, BLG-1482): `[peerId, its address]`. */
@@ -158,7 +160,7 @@ interface MeshEvents {
 }
 
 /** Channels answered on the link the request came in on (`replyLink`). */
-const REPLY_KINDS = ['gw', 'share', 'team', 'stats', 'file'] as const;
+const REPLY_KINDS = ['gw', 'share', 'team', 'stats', 'slack', 'file'] as const;
 type ReplyKind = (typeof REPLY_KINDS)[number];
 
 /** The frames chat files travel in. */
@@ -954,6 +956,14 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const link = this.replyLink(peerId, 'stats');
     if (!link?.isOpen || !this.friends.has(peerId)) return false;
     link.send({ t: 'stats', p: payload });
+    return true;
+  }
+
+  /** Hand a Slack bot frame to a friend's link; false when they're not linked now. */
+  sendSlack(peerId: string, payload: unknown): boolean {
+    const link = this.replyLink(peerId, 'slack');
+    if (!link?.isOpen || !this.friends.has(peerId)) return false;
+    link.send({ t: 'slack', p: payload });
     return true;
   }
 
@@ -1859,6 +1869,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
         if (!this.friends.has(from)) return;
         this.heardOn(link, 'stats');
         this.emit('stats', from, msg.p);
+        return;
+      case 'slack':
+        if (!this.friends.has(from)) return;
+        this.heardOn(link, 'slack');
+        this.emit('slack', from, msg.p);
         return;
       case 'fr_ask':
       case 'fr_no':
