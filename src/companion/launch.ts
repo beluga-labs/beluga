@@ -36,6 +36,7 @@ import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { TaskHere } from '../factory/task-here.js';
+import { watchFactoryNews } from '../factory/follow.js';
 import { ShortLived } from '../factory/run-there.js';
 import { sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
@@ -466,6 +467,11 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     const session = opts.session;
     factory = new FactoryHere({
       home: dir,
+      // Who made a sentinel here, for who may follow it (BLG-1539).
+      sentinelOwner: (id) => {
+        const by = sentinelOf(session)?.get(id)?.askedBy;
+        return by?.kind === 'member' ? by.id : undefined;
+      },
       // run_there (BLG-1538): a member's worktree landed as a short-lived one of theirs, run, removed.
       runThere: {
         ready: (project) => readyThere(localCaller(session), 'this factory', project, (ms) => new Promise((r) => setTimeout(r, ms))),
@@ -522,6 +528,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         place: () => `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`,
       });
   const offTaskHere = taskHere?.watch();
+  let offSentinelNews: (() => void) | undefined;
+  // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
+  const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
   if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), runThere: runThereFromHere }));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
@@ -530,6 +539,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       machines.start();
       void factory?.start().catch((err: unknown) => opts.log?.(`factory: its invites couldn't listen: ${String(err)}`));
       void factory?.sweepRunThere().catch((err: unknown) => opts.log?.(`factory: couldn't sweep run_there worktrees: ${String(err)}`));
+      // A sentinel's run here reaches its owner and followers (BLG-1539).
+      const ran = factory;
+      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name, ...(sen.askedBy?.kind === 'member' ? { askedBy: sen.askedBy.id } : {}) }, run, Date.now()));
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
@@ -537,6 +549,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   if (!opts.demo) host.watchCable();
   return async () => {
     offTaskHere?.();
+    offSentinelNews?.();
+    offFactoryNews?.();
     clearInterval(whereTimer);
     offNetwork();
     offOwn();

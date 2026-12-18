@@ -104,6 +104,12 @@ export class AccessBook {
     return { owner: e?.owner ?? askerOf(w) ?? FACTORY_OWNER, access: e?.access ?? 'open', letIn: e?.letIn ?? [] };
   }
 
+  /** Any item by its id (a sentinel: BLG-1539): its owner as set here, else `asker`, else the factory's; its access. */
+  ownedById(id: string, asker?: string): OwnedItem {
+    const e = this.state.items[id];
+    return { owner: e?.owner ?? asker ?? FACTORY_OWNER, access: e?.access ?? 'open', letIn: e?.letIn ?? [] };
+  }
+
   /** Which workspace an item is: a chat or worktree is one; a plan lives in one. */
   wsOf(state: DomainState, item: ItemRef): string | undefined {
     if (item.kind === 'chat' || item.kind === 'worktree') return item.id;

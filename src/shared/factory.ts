@@ -205,6 +205,19 @@ export const Waiting = z
   .strict();
 export type Waiting = z.infer<typeof Waiting>;
 
+/** A run of a factory sentinel you hear of (BLG-1539: yours, followed, or For the Team): its result. */
+export const FactoryNews = z
+  .object({
+    id: z.string().min(1).max(120),
+    sentinel: z.string().min(1).max(64),
+    title: z.string().min(1).max(200),
+    body: z.string().max(1000),
+    ok: z.boolean(),
+    at: z.number().int().nonnegative(),
+  })
+  .strict();
+export type FactoryNews = z.infer<typeof FactoryNews>;
+
 /** The 12-character code an invite also gives (letters and digits a person can read out). */
 export const INVITE_CODE_RE = /^[A-Z2-9]{12}$/;
 /** An invite link: beluga://factory#<factory key>.<token>, and the factory's relay (`?r=`, URL-encoded) when it has one (BLG-1570). */
@@ -259,6 +272,8 @@ export const FactoryView = z
     knocks: z.array(Knock),
     /** Admins (BLG-1569): questions and approvals in a member's item while that member has been away 15 minutes. */
     waiting: z.array(Waiting).optional(),
+    /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
+    news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),
     queue: z.array(QueueItem),
     limits: QueueLimits,

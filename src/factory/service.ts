@@ -11,13 +11,15 @@ import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { Access, FactoryItem, ItemRef, Waiting } from '../shared/factory.js';
-import { AccessBook, type BoardPort, FACTORY_OWNER, type TaskLike, memberRefuses } from './access.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type TaskLike, memberRefuses } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 import { FactoryTaskLinks } from './task-link.js';
+import { FollowBook, NewsBook, recipients } from './follow.js';
+import { maySee } from '../shared/factory.js';
 import type { TaskHere } from './task-here.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
@@ -55,6 +57,8 @@ function askerPeer(): string | undefined {
 
 export interface FactoryHereOptions {
   readonly home: string;
+  /** The member who made a sentinel here (its askedBy), for who may follow it (BLG-1539). */
+  readonly sentinelOwner?: (id: string) => string | undefined;
   /** What run_there needs here (BLG-1538): getting the project ready, landing, running, removing. */
   readonly runThere?: RunThereDeps;
   readonly about: () => FactoryAbout;
@@ -78,6 +82,8 @@ export class FactoryHere {
   readonly invites: InviteBook;
   readonly access: AccessBook;
   readonly taskLinks: FactoryTaskLinks;
+  readonly follows: FollowBook;
+  private readonly news = new NewsBook();
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -86,6 +92,7 @@ export class FactoryHere {
     this.invites = new InviteBook(path.join(dir, 'invites.json'));
     this.access = new AccessBook(path.join(dir, 'access.json'));
     this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
+    this.follows = new FollowBook(path.join(dir, 'follows.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
@@ -145,6 +152,22 @@ export class FactoryHere {
    * run_there (BLG-1538): a member's worktree, sent by their Mac, run in a short-lived worktree of
    * theirs here; its output back, the worktree removed unless kept.
    */
+  /** Follow a sentinel you can see (or stop): its results reach you (BLG-1539). */
+  follow(sentinel: string, on: boolean): void {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Follow from your app: it’s a member’s.');
+    if (!maySee(this.access.ownedById(sentinel, this.opts.sentinelOwner?.(sentinel)), w.peer)) throw new FactoryError(NOT_HERE);
+    this.follows.set(sentinel, w.peer, on);
+  }
+
+  /** A sentinel's run ended: its owner, followers (and, For the Team, everyone) who may see it hear of it. */
+  sentinelRan(s: { readonly id: string; readonly name: string; readonly askedBy?: string; readonly forTeam?: boolean }, run: { readonly id: string; readonly state: string; readonly headline?: string }, at: number): void {
+    if (run.state !== 'done' && run.state !== 'failed') return;
+    const owned = this.access.ownedById(s.id, s.askedBy);
+    const to = recipients(owned, this.members.live().map((m) => m.peerId), this.follows.followers(s.id), s.forTeam);
+    this.news.post({ id: run.id.slice(0, 120), sentinel: s.id.slice(0, 64), title: (run.state === 'failed' ? `${s.name} failed` : s.name).slice(0, 200), body: (run.headline ?? '').slice(0, 1000), ok: run.state === 'done', at }, to);
+  }
+
   /** At start: short-lived run_there worktrees a crash left behind are removed. */
   sweepRunThere(): Promise<number> {
     return this.opts.runThere ? sweepShortLived(this.opts.runThere) : Promise.resolve(0);
@@ -323,6 +346,7 @@ export class FactoryHere {
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),
       ...(role === 'admin' ? { waiting: this.waiting() } : {}),
+      ...(this.news.for(by).length ? { news: this.news.for(by) } : {}),
       runners: [],
       queue: [],
       limits: { running: 4, perMember: 2 },
@@ -443,6 +467,9 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
           return own(fid).claim(a as ItemRef);
         case 'factory.release':
           return own(fid).release(a as ItemRef);
+        case 'factory.follow':
+        case 'factory.unfollow':
+          return own(fid).follow(String(a), method === 'factory.follow');
         case 'factory.runThere':
           return own(fid).runThere(args[3] as RunThereOpts | undefined, String(b));
         case 'factory.task.doHere':
