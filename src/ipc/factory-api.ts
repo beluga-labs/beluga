@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Access, FactoryAgent, FactoryId, ItemRef, PeerId, QueueLimits, Role, RunnerAdd } from '../shared/factory.js';
+import { Access, FactoryAgent, FactoryId, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, RunsWith } from '../shared/factory.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -71,6 +71,14 @@ export const FACTORY_API = {
   'factory.queue.move': { args: z.tuple([fid, queueId, z.number().int().min(1).max(10_000)]) },
   'factory.queue.cancel': { args: z.tuple([fid, queueId]) },
   'factory.queue.limits': { args: z.tuple([fid, QueueLimits]) },
+
+  // ---- work overnight (BLG-1541)
+  // An item runs unattended (or not), and opens a draft pull request when it ends (its owner).
+  'factory.unattended.set': { args: z.tuple([fid, wsId, z.object({ on: z.boolean(), draftPr: z.boolean().optional() }).strict()]) },
+  // Continue an item here with another Runs With, keeping its conversation: → TakeOverResult.
+  'factory.takeOver': { args: z.tuple([fid, wsId, RunsWith]) },
+  // How an unattended item ended: → ItemEnding, or null when it hasn't.
+  'factory.item.ending': { args: z.tuple([fid, wsId]) },
 
   // ---- work there
   // Run my worktree's command on the factory (its tests, its build): → the queue item.

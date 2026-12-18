@@ -34,6 +34,7 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
     '- send_file: send a file from this computer to someone. When another person or their agent asked you',
     '  for something that is a file, send it back to them with send_file.',
     '- write_report: write a Markdown report into .beluga/reports/ that everyone can open live.',
+    '- factory_queue / factory_item_ending: what a factory you are in did (overnight too): how each item ended, its notes and pull request.',
     '',
     'People beyond this room (the Beluga app: friends on the Beluga network, and people here):',
     '- who_can: who you could ask, what their Beluga offers, their "Ask me for…" note, and trust both ways.',

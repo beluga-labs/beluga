@@ -678,6 +678,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.queue.move` | Move a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.cancel` | Cancel a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.limits` | How much the factory runs at once, and per member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.unattended.set` | An item runs unattended overnight (and opens a draft pull request when it ends): the Unattended switch on a factory item (packages/mac/src/factory/item/night.tsx) (BLG-1541) |
+| `factory.takeOver` | Continue a factory item here with another Runs With, keeping its conversation: Take Over on a factory item (packages/mac/src/factory/item/take-over.tsx) (BLG-1541) |
+| `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
 | `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

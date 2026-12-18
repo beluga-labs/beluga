@@ -56,6 +56,7 @@ import { explainWorktreeRefs } from '../shared/worktree-refs.js';
 import { ASSISTANT_TITLE, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
 import { type SlotWait, clampParallelRuns } from '../shared/run-slots.js';
 import type { FactoryQueue } from '../factory/queue.js';
+import type { NightRun } from '../factory/unattended.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { fromMachine } from './client-context.js';
@@ -435,6 +436,8 @@ export class AgentHost {
   private factoryQueue?: FactoryQueue;
   /** On a factory: the run's owner's git and GitHub environment. */
   private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
+  /** On a factory: a conversation's run when its item runs unattended (factory/unattended.ts, BLG-1541). */
+  private nightOf?: (channel: string, cwd: string | undefined) => NightRun | undefined;
   /** klaud is quitting (see abort): nothing waiting starts. */
   private quitting = false;
   /** Approvals waiting per person, so one person can't crowd out everyone else's. */
@@ -1677,6 +1680,14 @@ export class AgentHost {
     return dropped.length;
   }
 
+  /**
+   * On a factory (BLG-1541): an unattended item's runs ask nobody. Inside its worktree they run
+   * without asking; what its night run refuses is refused; questions are parked; a stuck run stops.
+   */
+  attachUnattended(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void {
+    this.nightOf = nightOf;
+  }
+
   /** This computer is a factory: its queue decides when each run starts (undefined: as before). */
   attachFactoryQueue(queue: FactoryQueue | undefined): void {
     this.factoryQueue = queue;
@@ -1800,6 +1811,10 @@ export class AgentHost {
     lane.openTurns = openTurns;
     /** Why the run ended, when it didn't answer: a later message's turn still open in it ends the same way. */
     let endedWith: string | undefined;
+    /** An unattended item's run (BLG-1541), why it was stopped as stuck, and its no-progress check. */
+    let night: NightRun | undefined;
+    let nightStuck: string | undefined;
+    let nightIdle: NodeJS.Timeout | undefined;
     const external = this.agentOf(from, body);
     lane.runAgent = external;
     const requesterName = this.requesterOf(from, body);
@@ -1957,6 +1972,17 @@ export class AgentHost {
       const runPlace = planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
+      // An unattended item on a factory (BLG-1541): nobody is asked; stuck ends it with why.
+      night = this.nightOf?.(body.channel, place?.cwd);
+      const stopStuck = (why: string | undefined): void => {
+        if (!why || nightStuck || controller.signal.aborted) return;
+        nightStuck = why;
+        lane.interruptedBy = 'beluga';
+        lane.interruptNote = `Stuck: ${why}`;
+        controller.abort();
+      };
+      nightIdle = night ? setInterval(() => stopStuck(night?.idle()), 60_000) : undefined;
+      nightIdle?.unref();
       const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
@@ -1979,7 +2005,7 @@ export class AgentHost {
         ...(shareTools ? { shareTools } : {}),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).
-        prompt: withAppContext((cutBefore ? midStepNote(cutBefore) : '') + this.promptOf(body, from, lane.sent, lane.pastes), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
+        prompt: withAppContext((cutBefore ? midStepNote(cutBefore) : '') + this.promptOf(body, from, lane.sent, lane.pastes) + (night ? `\n\n${night.brief}` : ''), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
         ...this.promptIdOf(body),
         ...this.ownWordsOf(from, body),
         requesterName: this.askerOf(body, from),
@@ -2013,18 +2039,22 @@ export class AgentHost {
             lastTool = record;
           }
           this.putStep(body.requestId, record, place?.cwd);
+          if (night && record.tool && !record.parent && (record.status === 'done' || record.status === 'error')) {
+            stopStuck(night.step({ tool: record.tool, ...(record.input ? { input: record.input } : {}), ok: record.status !== 'error', ...(record.output ? { output: record.output } : {}) }));
+          }
         },
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
         onFileTouched: (abs) => this.announceAgentFocus(abs),
-        canUseTool: (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
+        // Unattended: what its night run didn't refuse runs without asking (as Full Autopilot).
+        canUseTool: night ? async () => true : (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
         // Only your own Claude may ask for a .env file; for anyone else it stays refused.
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
         ...(lane.pastes ? { pastes: lane.pastes } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
-        ...this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !sentinel?.inRun, ...(from !== this.selfId ? { askedBy: requesterName } : {}) }),
-        askUser: (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
+        ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !sentinel?.inRun, ...(from !== this.selfId ? { askedBy: requesterName } : {}) })),
+        askUser: night ? async (question) => night!.question(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
         ...(move && !planHome ? { continueInWorktree: move } : {}),
@@ -2066,6 +2096,7 @@ export class AgentHost {
       const cut = !final?.trim() && lastTool?.status === 'error' && /\binterrupted\b/i.test(lastTool.output ?? '') ? UNKNOWN_CUT : undefined;
       if (cut) lane.cutStep = cut;
       this.emitAgent(body.requestId, from, cut ? 'error' : 'done', cut ? midStepStop(cut) : final || '(done)', body.channel);
+      await night?.end({ ok: !cut, ...(cut ? { why: cut } : {}) }).catch(() => undefined);
     } catch (err) {
       const stopped = lane.stopping ? (from === this.selfId ? 'Stopped by you' : 'Stopped by owner') : undefined;
       const said = stopped ?? (lane.interruptedBy ? (lane.interruptNote ?? 'Interrupted by a newer message') : controller.signal.aborted ? 'Stopped by owner' : errorText(err));
@@ -2081,7 +2112,9 @@ export class AgentHost {
       if (failure && failure.kind !== 'stopped' && lane.waiting.some((w) => !w.compact)) lane.held = true;
       this.emitAgent(body.requestId, from, 'error', reason, body.channel);
       endedWith = reason;
+      await night?.end({ ok: false, why: reason, ...(nightStuck ? { stuck: nightStuck } : {}) }).catch(() => undefined);
     } finally {
+      clearInterval(nightIdle);
       ended = true;
       this.remoteRequests.delete(body.requestId);
       // A later message's turn the run started and never answered (Stop during it, a crash): its card ends with the run, not "working" for ever.
@@ -2551,3 +2584,10 @@ export function usageTokens(payload: string): number {
 
 /** The agent behind a request, as its card says it. */
 const viaLabel = (via: MessageVia | undefined): string => (via ? ` (via ${viaName(via)})` : '');
+
+/** An unattended run's gates (BLG-1541): its own refusals first, then the chat's; nothing asks first. */
+function withNight<G extends Pick<AgentRunInput, 'vetTool' | 'asksFirst'>>(night: NightRun | undefined, gates: G): G {
+  if (!night) return gates;
+  const before = gates.vetTool;
+  return { ...gates, vetTool: (tool: string, input: Record<string, unknown>) => night.vet(tool, input) ?? before?.(tool, input), asksFirst: () => false };
+}

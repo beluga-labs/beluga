@@ -733,6 +733,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   }
   // A direct message to a friend goes out in your name: your own run sends it, anyone else's asks you.
   if (toolName === 'mcp__beluga__message_person') return ctx.yourRun ? 'allow' : 'ask';
+  // What your factories did (BLG-1541): your own runs read it; nobody else's run does.
+  if (toolName === 'mcp__beluga__factory_queue' || toolName === 'mcp__beluga__factory_item_ending') return ctx.yourRun ? 'allow' : 'deny';
   // Commands on a friend's computer: their Beluga decides; secrets are refused on both ends.
   if (toolName === 'mcp__beluga__run_on_peer' || toolName === 'mcp__beluga__run_on') return typeof input.command === 'string' && mentionsSecret(input.command) ? 'deny' : 'ask';
   if (SHELL_TOOLS.has(toolName)) return typeof input.command === 'string' && mentionsSecret(input.command) && !dotenv ? 'deny' : 'ask';

@@ -122,6 +122,20 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         joined = c ? withItem(answered, ref, (o) => ({ ...o, letIn: [...new Set([...o.letIn, from])] })) : answered;
         return { ok: true };
       }
+      // Unattended work and Take Over (BLG-1541): the switch is kept on the item; Take Over resumes, its last ending cleared.
+      case 'factory.unattended.set': {
+        const view = need(id);
+        const set = b as { on: boolean; draftPr?: boolean };
+        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? { ...it, unattended: set.on, ...(set.draftPr !== undefined ? { draftPr: set.draftPr } : {}) } : it)) };
+        return undefined;
+      }
+      case 'factory.takeOver': {
+        const view = need(id);
+        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, unattended: false }))(it) : it)) };
+        return { mode: 'resume', runsWith: b };
+      }
+      case 'factory.item.ending':
+        return need(id).items.find((it) => it.item.id === a)?.ended ? { ...need(id).items.find((it) => it.item.id === a)!.ended, at: Date.now(), questions: [], refused: [] } : null;
       case 'factory.queue.list':
         return need(id).queue;
       case 'factory.queue.move': {
