@@ -23,7 +23,7 @@ import { watchFolder } from './folder-watch.js';
 import { SESSION_RUNTIME_DEFAULT, carrySession, resumeFor } from '../agent/session-carry.js';
 import { sessionBefore } from '../agent/runtime/claude/session-rewind.js';
 import { promptRef, restoreSnapshot, snapshot, snapshotAt } from '../workspaces/snapshots.js';
-import type { AgentPlace, MergedPr, OpenPr } from '../agent/types.js';
+import type { AgentPlace, MergedHere, MergedPr, OpenPr } from '../agent/types.js';
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import { resetDraftMode } from './draft-mode.js';
@@ -147,6 +147,8 @@ export const REVIEW_PROMPT = [
   'Then summarize: what changed, issues found ranked by severity with file:line, and what you fixed. Say clearly whether it is ready to merge.',
 ].join('\n');
 const WS_PREFIX = 'ws:';
+/** A merged line's `into` for a merge kept in the main folder, not pushed (see mergeNow, sayHandMerged). */
+const MAIN_FOLDER = 'the main folder';
 /** How much of a chat the model that titles it reads, in characters. */
 const TITLE_CONTENT_MAX = 12_000;
 /** A chat whose first message has fewer words than this keeps it as its title. */
@@ -1047,6 +1049,7 @@ export class WorkspaceController {
       ...(ws.kind === 'worktree' && ws.copy === 'lean' && ws.leftOut?.length ? { lean: { folders: ws.leftOut, main: ws.projectRoot } } : {}),
       ...this.openPrOf(ws),
       ...this.mergedPrOf(ws),
+      ...this.mergedHereOf(ws),
       ...this.landsOnOf(ws),
       ...(ws.kind === 'worktree' && this.plasticOf(ws.projectId) ? { plastic: true as const } : {}),
       ...(ws.kind === 'worktree' && ws.carried?.files.length ? { carried: { from: ws.carried.from, paths: ws.carried.files.map((f) => f.path) } } : {}),
@@ -1089,6 +1092,25 @@ export class WorkspaceController {
     const line = [...state.log].reverse().find((l) => l.channel === channel && l.type === 'system' && l.merged?.number === pr.number);
     const mark = line?.type === 'system' ? line.merged : undefined;
     return { mergedPr: { number: pr.number, into: mark?.into ?? 'its base', ...(mark?.method ? { method: mark.method } : {}), ...(mark?.commits !== undefined ? { commits: mark.commits } : {}) } };
+  }
+
+  /**
+   * A worktree whose work is already in main with no pull request (BLG-1517): Merge into main, or a merge
+   * by hand. Git's status says it's in (by content, so a squash counts), and its merged lines say whether
+   * the remote has it. Without this its agent only hears "no pull request yet" and may say it isn't merged.
+   */
+  private mergedHereOf(ws: Workspace): { mergedHere?: MergedHere } {
+    const state = this.deps.store.getState();
+    if (ws.kind !== 'worktree' || ws.askOnly || ws.plasticTask || ws.landOnBase || !ws.status?.landed) return {};
+    // An open PR has its own rules, and a merged one is mergedPrOf's; a closed PR's branch merged by hand is said here.
+    const pr = state.prs[ws.id]?.state;
+    if (pr === 'OPEN' || pr === 'MERGED') return {};
+    const channel = `${WS_PREFIX}${ws.id}`;
+    const intos = state.log.flatMap((l) => (l.channel === channel && l.type === 'system' && l.merged && l.merged.number === undefined ? [l.merged.into] : []));
+    const remote = [...intos].reverse().find((into) => into !== MAIN_FOLDER);
+    const upstream = this.deps.manager.list.find((p) => p.id === ws.projectId)?.sync?.upstream;
+    const into = this.deps.manager.mergeTarget(ws) ?? 'main';
+    return { mergedHere: { into, ...(remote ? { remote } : upstream ? { upstream } : {}) } };
   }
 
   /** Straight to main, with no open pull request: the branch its work lands on (see core/land-on-base.ts). */
@@ -1653,7 +1675,7 @@ export class WorkspaceController {
       // A conversation that goes on keeps the instructions it began with (the main folder's: questions only, never
       // commit), so the worktree's own rules go with this message, unseen: a Plastic task's check-in above all (B2-102).
       const place = goesOn ? this.place(channel) : undefined;
-      const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.shipped ? undefined : place.mergedPr, place.plastic, place.plasticTask, place.carried).trim() : '';
+      const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.shipped ? undefined : (place.mergedPr ?? place.mergedHere), place.plastic, place.plasticTask, place.carried).trim() : '';
       const first = rules ? `${prompt}\n\n<note>\nThis conversation is in a worktree of its own now, not in the main folder: you can change files here. These rules replace the main folder’s.\n${rules}\n</note>` : prompt;
       await this.startWhen(undefined, goesOn ? first : () => this.handedOff(fromName, channel, prompt), channel, !opts.repeat && (rules ? prompt : goesOn || prompt));
     })();
