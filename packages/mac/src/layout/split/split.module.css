@@ -1,0 +1,136 @@
+/*
+ * Chats side by side (SplitView.tsx): panes in a row, a hairline between them you can drag. Each
+ * pane has a slim header of its own (its name and how it's doing); the focused one is tinted as
+ * the sidebar's selected row is, so you always see which chat the toolbar and the panel are about.
+ */
+.split {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* Its share of the row (flex-grow, set inline), from nothing: the shares alone decide the widths. */
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The line between two panes: a hairline that lights up to drag (layout/panel/ResizeHandle). */
+.divider {
+  background: var(--hairline);
+}
+
+.body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.body > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  flex: none;
+  padding: 0 10px 0 12px;
+  border-bottom: 0.5px solid var(--hairline);
+  background: var(--bg);
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+  cursor: default;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.head:hover {
+  color: var(--text-2);
+}
+.focused .head {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.where {
+  flex: 0 2 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * Close (and, in Full Screen, Exit Full Screen at the far right): over the header's end, taking no
+ * room while hidden. The focused pane shows them; the others on hover.
+ */
+.tools {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  background: var(--bg);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+/* The header's own tint, solid (it's see-through: over itself it would show darker). */
+.focused .tools {
+  background: linear-gradient(var(--bg-selected) 0 0), var(--bg);
+}
+.head:hover .tools,
+.tools:focus-within,
+.toolsShown {
+  opacity: 1;
+}
+
+/* Full Screen: the headers are the top of the window. A Mac window that isn't full screen keeps its traffic lights there. */
+.split[data-split-full] .head {
+  height: 36px;
+}
+:global(html[data-os='mac']:not([data-native-full])) .split[data-split-full] .headFirst {
+  padding-left: 82px;
+}
+
+:root[data-motion='reduce'] .head,
+:root[data-motion='reduce'] .tools {
+  transition: none;
+}
