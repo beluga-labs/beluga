@@ -324,7 +324,7 @@ function membershipView(r: MachineRecord): FactoryView {
 }
 
 /** The `factory.*` methods on this daemon: the factory here (when it is one), and the factories this app joined. */
-export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined): FactoryHost {
+export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined, teamSlack?: () => { readonly botToken: string; readonly appToken: string } | undefined): FactoryHost {
   const own = (fid: unknown): FactoryHere => {
     if (here && fid === here.id) return here;
     throw new Error(here ? 'That factory isn’t this computer: open it from your app.' : FACTORY_NOT_READY);
@@ -340,6 +340,15 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
       // A factory you're in (not this computer): the call goes there as you, and its view comes back fresh.
       const membership = method !== 'factory.join' && method !== 'factory.leave' ? mine?.factories().find((x) => x.cert.device === fid) : undefined;
       if (membership && mine) {
+        // Connect Slack (an admin, BLG-1540): the team's app this Beluga is connected to goes to the factory, which keeps it in its own slack.json.
+        if (method === 'factory.slack.connect') {
+          const tokens = teamSlack?.();
+          if (!tokens) throw new Error('Connect this Beluga to your team’s Slack first (Settings › Slack), then connect the factory.');
+          const done = (await mine.callFactory(deviceId(membership.cert), 'slack.setup', [tokens.botToken, tokens.appToken])) as { ok: boolean; error?: string; team?: string };
+          if (!done.ok) throw new Error(done.error ?? 'The factory couldn’t connect to Slack');
+          void mine.refreshFactories().catch(() => undefined);
+          return { team: done.team };
+        }
         const value = await mine.callFactory(deviceId(membership.cert), method, args);
         void mine.refreshFactories().catch(() => undefined);
         return value;

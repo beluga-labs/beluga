@@ -1,4 +1,5 @@
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
+import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
@@ -475,7 +476,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       ...(opts.log ? { log: opts.log } : {}),
     });
   }
-  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines));
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, () => slackOf(opts.session)?.teamTokens()));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()
