@@ -22,6 +22,7 @@ import { observeRuntime } from '../telemetry/hook.js';
 import { sideCalls } from '../agent/side-calls.js';
 import type { ChatAnswerRequest } from './chat/claude-prompt.js';
 import { localRuntime } from '../agent/runtime/local.js';
+import { withLocalModels } from '../agent/runtime/local-any.js';
 import { subscribedRuntime } from '../agent/runtime/subscribed.js';
 import type { Subscriptions } from './subscriptions.js';
 import { LOCAL_RUNTIME } from '../shared/local-endpoints.js';
@@ -357,7 +358,8 @@ export class Session {
   /** A runtime of this Beluga, each conversation on its own subscription of that provider (agent/runtime/subscribed.ts). */
   private runtimeOf(id?: RuntimeId): AgentRuntime | undefined {
     const rt = this.opts.runtime?.runtimes(id);
-    return rt && subscribedRuntime(rt, this.subscriptions);
+    // Codex and OpenCode can run on a local endpoint too (BLG-1533).
+    return rt && subscribedRuntime(withLocalModels(rt, (v) => this.local.resolve(v)), this.subscriptions);
   }
 
   /** Your default agent's backend, sending each turn whose place picked another runtime to that one's (agent/runtime/router.ts). */

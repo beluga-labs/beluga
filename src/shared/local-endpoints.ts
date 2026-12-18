@@ -51,10 +51,12 @@ export interface EndpointView {
   readonly reachable?: boolean;
   /** Ollama on this Mac, found without being added. */
   readonly builtIn?: boolean;
+  /** It speaks OpenAI's format too (set to OpenAI, or its /v1/models answers in OpenAI's shape: Ollama): Codex and OpenCode can use it (BLG-1533). */
+  readonly openai?: boolean;
 }
 
 /** What a picker needs of an endpoint (no URL, no key). */
-export type EndpointChoice = Pick<EndpointView, 'id' | 'label' | 'models' | 'found' | 'reachable' | 'builtIn'>;
+export type EndpointChoice = Pick<EndpointView, 'id' | 'label' | 'models' | 'found' | 'reachable' | 'builtIn' | 'openai'>;
 
 /** "<endpoint id>/<model>" for the picker and a workspace's model. */
 export const localModelValue = (id: string, model: string): string => `${id}/${model}`;
@@ -123,3 +125,39 @@ export function tokensPerSecond(tokens: number, ms: number): number | undefined 
 
 /** "free · 42 tok/s": what a local model shows where Claude shows plan limits. */
 export const speedWords = (tps: number | undefined): string => (tps ? `free · ${tps} tok/s` : 'free');
+
+/** Codex and OpenCode on a local endpoint (BLG-1533): their model values start with this. */
+export const LOCAL_AGENT_PREFIX = 'local:';
+
+/** The runtimes that can run on an endpoint that speaks OpenAI's format, besides Claude Code. */
+export const LOCAL_AGENTS: readonly string[] = ['codex', 'opencode'];
+
+/** "local:<endpoint id>/<model>": a local model picked under Codex or OpenCode. */
+export const localAgentValue = (id: string, model: string): string => `${LOCAL_AGENT_PREFIX}${localModelValue(id, model)}`;
+
+/** The endpoint and model a Codex or OpenCode model value names, when it's a local one. */
+export const parseLocalAgentModel = (value: string | undefined): ReturnType<typeof parseLocalModel> => (value?.startsWith(LOCAL_AGENT_PREFIX) ? parseLocalModel(value.slice(LOCAL_AGENT_PREFIX.length)) : undefined);
+
+/** The group Codex's and OpenCode's local rows sit under in the picker. */
+export const LOCAL_AGENT_GROUP = 'Local models';
+
+/** Why an endpoint can't run Codex or OpenCode: it only speaks Anthropic's format. */
+export const CLAUDE_CODE_ONLY = 'Works with Claude Code only (Local model): it speaks Anthropic’s format, and Codex and OpenCode need OpenAI’s';
+
+/**
+ * The Local models rows under Codex and OpenCode: the same endpoints and models Local model lists,
+ * valued "local:<endpoint>/<model>". One that only speaks Anthropic's format is greyed with why.
+ */
+export function localAgentModels(endpoints: readonly EndpointChoice[]): RuntimeModel[] {
+  return localModels(endpoints)
+    .filter((r) => !r.value.endsWith('/-'))
+    .flatMap((r): RuntimeModel[] => {
+      const parsed = parseLocalModel(r.value);
+      const e = parsed && endpoints.find((x) => x.id === parsed.id);
+      if (!parsed || !e) return [];
+      const value = localAgentValue(parsed.id, parsed.model);
+      if (value.length > 64) return [];
+      const why = r.why ?? (e.openai ? undefined : CLAUDE_CODE_ONLY);
+      return [{ value, label: r.label, description: LOCAL_AGENT_GROUP, efforts: [], ...(why ? { why } : {}) }];
+    });
+}

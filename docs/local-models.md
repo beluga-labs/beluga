@@ -55,6 +55,30 @@ goes and the port closes.
 On a factory, every member's requests go to the same model, beside the queue. A busy model answers
 slowly.
 
+## Codex and OpenCode on a local model
+
+Codex and OpenCode can run on your endpoints too, not only Claude Code. In the agent picker, their
+models end with a **Local models** group: the same endpoints and models that **Local model** lists,
+a computer's named after it (*build-box's models · qwen3-coder*).
+
+| Endpoint | Claude Code (Local model) | Codex | OpenCode |
+| --- | --- | --- | --- |
+| Ollama (this Mac, your network, or a computer's through Use Its Models Here) | yes | yes | yes |
+| Format **OpenAI** (a gateway, vLLM, a provider's OpenAI API) | yes, through the translator | yes, when it has `/responses` | yes |
+| Anthropic's format only | yes | no | no |
+
+Beluga tells which an endpoint speaks: one set to OpenAI, or one whose `/v1/models` answers in
+OpenAI's shape (Ollama's does). An endpoint that speaks only Anthropic's format stays in the group,
+greyed: *Works with Claude Code only*.
+
+A run on one is set up for that run only (`src/agent/runtime/local-any.ts`). Codex gets a model
+provider of Beluga's with `-c` flags (Responses API; Codex has no other wire API now), and OpenCode
+gets an OpenAI-compatible provider in `OPENCODE_CONFIG_CONTENT`, merged over yours. Neither writes
+your own `~/.codex/config.toml` or OpenCode config. Both go through the translator on `127.0.0.1`,
+which passes their requests on as they are and puts the endpoint's key on there: the tool gets only
+the translator's own token. Side calls (naming a worktree, drafting a task) stay with your default
+agent.
+
 ## An OpenAI-format address
 
 Some gateways and providers only have OpenAI's `/v1/chat/completions`, not Anthropic's

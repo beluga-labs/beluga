@@ -54,7 +54,12 @@ if [ "${1:-}" = "--models" ]; then
   docker run -d --name "$box-ollama" --network "container:$box" -v beluga-ollama-models:/root/.ollama -e OLLAMA_CONTEXT_LENGTH=32768 ollama/ollama >/dev/null
   until docker exec "$box-ollama" ollama list >/dev/null 2>&1; do sleep 1; done
   docker exec "$box-ollama" ollama pull "$model" >/dev/null
-  docker exec "$box" sh -c 'echo "Linux $(uname -r), node $(node -v), Ollama $(curl -s 127.0.0.1:11434/api/version)"; npx vitest run "$@"' sh "$@"
+  # LOCAL_AGENTS=1: Codex and OpenCode installed there too, for tests/machines/local-agents-real.test.ts (BLG-1533).
+  if [ "${LOCAL_AGENTS:-}" = "1" ]; then
+    [ "$1" != tests/machines/models-real.test.ts ] || set -- tests/machines/local-agents-real.test.ts
+    docker exec "$box" sh -c 'npm i -g --silent @openai/codex opencode-ai >/dev/null 2>&1 && echo "codex $(codex --version), opencode $(opencode --version)"'
+  fi
+  docker exec -e LOCAL_AGENTS_REAL_TEST="${LOCAL_AGENTS:-}" "$box" sh -c 'echo "Linux $(uname -r), node $(node -v), Ollama $(curl -s 127.0.0.1:11434/api/version)"; npx vitest run "$@"' sh "$@"
   exit $?
 fi
 
