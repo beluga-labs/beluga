@@ -1383,6 +1383,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
           this.account.changed('dms', keys);
           this.emit('change');
         },
+        goNow: (peerId, ids) => this.sendWaiting(peerId, (_at, id) => ids.has(id)),
       }),
     );
     this.account.add(this.reads);
@@ -1642,9 +1643,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (this.links.all(link.peerId).length === 1) this.avatarAsked.delete(link.peerId);
     this.sendHello(link);
     this.groups.linkUp(link);
-    for (const dm of this.dms.waiting(link.peerId)) link.send(this.dmFrame(dm));
-    for (const change of this.dms.pendingChanges(link.peerId)) link.send(this.changeFrame(change));
-    for (const r of this.dmReacts.waiting(link.peerId)) link.send({ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at });
+    this.sendWaiting(link.peerId, () => true, [link]);
     for (const t of this.told) if (t.waiting.has(link.peerId)) link.send({ t: 'moved', n: t.notice });
     // What waits for a person goes when they come online (BLG-1482: their first computer, not each one; a frame for
     // all of them is sent on every link above).
@@ -1978,11 +1977,22 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private resendWaiting(now: number): void {
     // Waiting one sync (30 s) first: its receipt is normally back within a second.
     const after = this.timing.syncMs;
-    for (const link of this.links.linked()) {
-      for (const dm of this.dms.waiting(link.peerId)) if (now - dm.ts >= after) link.send(this.dmFrame(dm));
-      for (const change of this.dms.pendingChanges(link.peerId)) if (now - change.at >= after) link.send(this.changeFrame(change));
-      for (const re of this.dmReacts.waiting(link.peerId)) if (now - re.at >= after) link.send({ t: 'dm_react', id: re.id, e: re.e, on: re.on, at: re.at });
-    }
+    for (const link of this.links.linked()) this.sendWaiting(link.peerId, (at) => now - at >= after, [link]);
+  }
+
+  /**
+   * What waits for a friend's receipt (your messages, your edits and deletes, your reactions) that
+   * `pick` chooses (by when it was written and its message id), on `links` (default: every open link
+   * to them). Their Mac keeps one copy of each and answers each with a receipt.
+   */
+  private sendWaiting(peerId: string, pick: (at: number, id: string) => boolean, links: readonly MeshLink[] = this.links.all(peerId)): void {
+    if (!links.length) return;
+    const frames: LinkMessage[] = [
+      ...this.dms.waiting(peerId).flatMap((dm) => (pick(dm.ts, dm.id) ? [this.dmFrame(dm)] : [])),
+      ...this.dms.pendingChanges(peerId).flatMap((c) => (pick(c.at, c.id) ? [this.changeFrame(c)] : [])),
+      ...this.dmReacts.waiting(peerId).flatMap((r): LinkMessage[] => (pick(r.at, r.id) ? [{ t: 'dm_react', id: r.id, e: r.e, on: r.on, at: r.at }] : [])),
+    ];
+    for (const link of links) for (const frame of frames) link.send(frame);
   }
 
   /**
