@@ -3,6 +3,8 @@ import { oneYouHere } from '../machines/one-you-phone.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
+import { pruneSsh } from '../machines/ssh-access.js';
+import { hasModelsHere, modelsHere } from '../machines/models-here.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -363,6 +365,20 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   });
   if (!opts.demo) forwarder.start();
   attachForwarder(opts.session, forwarder);
+  // A computer forgotten: its Host block and host keys leave ~/.ssh/beluga (BLG-1531).
+  if (!opts.demo) {
+    const prune = (): void => {
+      try {
+        pruneSsh({ home: os.homedir(), belugaDir: belugaHome(), platform: process.platform }, (id) => machines.book.get(id) !== undefined);
+      } catch (err) {
+        opts.log?.(`ssh: couldn't update ~/.ssh/beluga: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+    machines.onComputers(prune);
+    prune();
+    // Computers' models used here listen again, on the same ports when free (BLG-1532).
+    if (hasModelsHere(belugaHome())) void modelsHere(opts.session).start();
+  }
   const outputs = new OutputCache(opts.session, opts.store, () => host?.refreshViews());
   host = new CompanionHost({
     identity: you.identity,

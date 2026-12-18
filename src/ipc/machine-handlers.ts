@@ -34,6 +34,9 @@ import { desktopHere } from '../machines/desktop/host.js';
 import { DesktopBridge } from '../machines/desktop-bridge.js';
 import { DemoDesktops } from '../machines/desktop/demo.js';
 import { isDemoMachine } from '../machines/demo.js';
+import { installedVersion } from '../core/version.js';
+import { modelsHere } from '../machines/models-here.js';
+import { authorizeHere, openProxy, setUpSsh, sshDepsOf, sshHere, sshStatus } from '../machines/ssh-access.js';
 
 let demoKept: DemoDesktops | undefined;
 const demoDesktops = (): DemoDesktops => (demoKept ??= new DemoDesktops());
@@ -209,10 +212,17 @@ export const MACHINE_HANDLERS = {
   'machines.keepRunning.set': (s, choice) => setKeepRunning(keepRunningDeps(s, belugaHome(), serviceEnv), choice),
   // A computer's desktop (BLG-1534): Xvnc on 127.0.0.1 there, started on request; another computer's goes over your device link.
   ...desktopHandlers({ desktop: desktopHere, bridge: desktopBridgeOf, demo: { is: isDemoMachine, desktops: demoDesktops } }),
-  // SSH keys and local models reach a factory's computer through one-port tunnels (forward.ts openPort). Not built yet.
-  'machines.ssh.authorize': notReady,
-  'machines.models.useHere': notReady,
-  'machines.models.stop': notReady,
+  // SSH keys and local models reach a computer through one-port tunnels (forward.ts openPort).
+  // On the computer itself, its own id: the key goes into its authorized_keys; from this Mac, it's asked there.
+  'machines.ssh.authorize': (s, id, key) => (id === needMachines(s).here().id ? authorizeHere(key) : needMachines(s).door.callAnyway(id, 'machines.ssh.authorize', [id, key], installedVersion()).then(Boolean)),
+  'machines.ssh.here': () => sshHere(),
+  'machines.ssh.status': (s) => sshStatus(sshDepsOf(s)),
+  'machines.ssh.setUp': (s, id, include) => setUpSsh(sshDepsOf(s), id, include === true),
+  'machines.ssh.proxy': (s, target) => openProxy(sshDepsOf(s), target),
+  'machines.models.useHere': (s, id, remote) => modelsHere(s).useHere(id, remote),
+  'machines.models.stop': (s, id) => modelsHere(s).stop(id),
+  'machines.models.list': (s) => modelsHere(s).list(),
+  'machines.models.key': (s, id) => modelsHere(s).key(id),
 } satisfies MachineHandlers;
 
 /** The factory member asking, from their link's certificate (undefined: not a member). */
