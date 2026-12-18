@@ -6,6 +6,9 @@ import { expect, test, type Page } from './fixtures.js';
  * SPLIT_SHOTS=1 saves screenshots of each step (for a look by eye).
  */
 const SHOTS = process.env.SPLIT_SHOTS ? '../../.beluga/scratch/split' : undefined;
+// A film of the motion (SPLIT_VIDEO=1): a row dragged in, a double-click, a pane closing.
+const FILM = Boolean(process.env.SPLIT_VIDEO);
+test.use({ video: FILM ? { mode: 'on', size: { width: 1440, height: 900 } } : 'off' });
 const shot = async (page: Page, name: string): Promise<void> => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
@@ -55,6 +58,14 @@ test('chats side by side: open beside, focus, type, close', async ({ page }) => 
   await expect(panes(page)).toHaveCount(0);
   await expect(title(page)).toContainText('How do deploys work?');
 
+  // A double-click on a row: the chat that was there stays, the row's opens beside it.
+  await sidebar(page).getByText('add-auth', { exact: true }).dblclick();
+  await expect(panes(page)).toHaveCount(2);
+  await expect(panes(page).nth(0)).toContainText('How do deploys work?');
+  await expect(panes(page).nth(1)).toHaveAttribute('data-pane-focus', 'true');
+  await panes(page).nth(1).getByRole('button', { name: /^Close add-auth here/ }).click();
+  await expect(panes(page)).toHaveCount(0);
+
   if (!SHOTS) return;
   // ⌥-click a row: beside.
   await sidebar(page).getByText('add-auth', { exact: true }).click({ modifiers: ['Alt'] });
@@ -80,6 +91,12 @@ test('chats side by side: open beside, focus, type, close', async ({ page }) => 
   await panes(page).nth(1).locator('textarea:not(.xterm-helper-textarea)').first().press('Enter');
   await page.waitForTimeout(4000);
   await shot(page, '08-live');
+  // Two projects side by side: each pane wears its own.
+  const landing = sidebar(page).getByRole('button', { name: `Show what's in landing` }).first();
+  if (await landing.isVisible()) await landing.click();
+  await sidebar(page).getByText('new-hero', { exact: true }).first().click();
+  await page.waitForTimeout(800);
+  await shot(page, '13-two-projects');
   // The sidebar's selection: ⌘-click two rows, then Actions.
   await sidebar(page).getByText('add-auth', { exact: true }).click({ modifiers: ['Meta'] });
   await sidebar(page).getByText('How do deploys work?', { exact: true }).click({ modifiers: ['Meta'] });
@@ -99,4 +116,44 @@ test('chats side by side: open beside, focus, type, close', async ({ page }) => 
   await page.keyboard.press('Shift+Meta+Enter');
   await page.waitForTimeout(800);
   await shot(page, '10-full-dark');
+});
+
+test('film: chats coming in and going out', async ({ page }) => {
+  test.skip(!FILM, 'Only to film the motion (SPLIT_VIDEO=1)');
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await expect(sidebar(page).getByRole('button', { name: /^(Show what's in|Fold) bob-api$/ }).first()).toBeVisible();
+  const unfold = sidebar(page).getByRole('button', { name: `Show what's in bob-api` }).first();
+  if (await unfold.isVisible()) await unfold.click();
+  await sidebar(page).getByText('add-auth', { exact: true }).click();
+  // Room for three: the panel put away.
+  await page.getByRole('button', { name: 'Hide the panel' }).click();
+  await page.waitForTimeout(900);
+  // A worktree's row, carried slowly to the right edge, and dropped.
+  const row = sidebar(page).getByText('webhook-retries', { exact: true }).first();
+  const box = (await row.boundingBox())!;
+  const center = (await page.locator('[data-region="center"]').boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + box.height / 2);
+  await page.mouse.down();
+  const to = { x: center.x + center.width - 70, y: center.y + center.height * 0.42 };
+  for (let i = 1; i <= 40; i++) {
+    const t = i / 40;
+    const ease = 1 - (1 - t) ** 3;
+    await page.mouse.move(box.x + 30 + (to.x - box.x - 30) * ease, box.y + box.height / 2 + (to.y - box.y - box.height / 2) * ease);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await page.waitForTimeout(1400);
+  // A double-click: beside too.
+  await sidebar(page).getByText('How do deploys work?', { exact: true }).dblclick();
+  await page.waitForTimeout(1500);
+  // The focus moves with a click.
+  await panes(page).nth(0).click({ position: { x: 160, y: 300 } });
+  await page.waitForTimeout(900);
+  // One closes: it shrinks away, the others take its room.
+  await panes(page).nth(1).locator('header').hover();
+  await page.waitForTimeout(400);
+  await panes(page).nth(1).getByRole('button', { name: /^Close/ }).click();
+  await page.waitForTimeout(1400);
 });

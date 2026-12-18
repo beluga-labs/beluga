@@ -52,3 +52,39 @@ export const newPaneId = (): string => `pane-${++nextId}`;
 export function useSplit<T>(pick: (s: SplitState) => T): T {
   return useSyncExternalStore(subscribeSplit, () => pick(state));
 }
+
+/*
+ * How panes come and go (SplitView.tsx): a pane opened just now grows in from nothing; a pane
+ * closing shrinks away before it's gone. Window-only, never saved.
+ */
+const entering = new Set<string>();
+const leaving = new Set<string>();
+const motionListeners = new Set<() => void>();
+let motionVersion = 0;
+
+/** The pane `id` was opened just now: it grows in. */
+export const markEntering = (id: string): void => void entering.add(id);
+
+/** Whether the pane `id` grows in (read as it's first drawn; `doneEntering` once it has). */
+export const isEntering = (id: string): boolean => entering.has(id);
+
+export const doneEntering = (id: string): void => void entering.delete(id);
+
+export function markLeaving(id: string, on: boolean): void {
+  if (on === leaving.has(id)) return;
+  if (on) leaving.add(id);
+  else leaving.delete(id);
+  motionVersion++;
+  for (const l of [...motionListeners]) l();
+}
+
+const subscribeMotion = (l: () => void): (() => void) => {
+  motionListeners.add(l);
+  return () => void motionListeners.delete(l);
+};
+
+/** Whether the pane `id` is on its way out. */
+export function useLeaving(id: string): boolean {
+  useSyncExternalStore(subscribeMotion, () => motionVersion);
+  return leaving.has(id);
+}

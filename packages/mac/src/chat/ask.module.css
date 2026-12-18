@@ -3,7 +3,7 @@
   max-width: var(--chat-max);
   width: 100%;
   margin: 0 auto;
-  padding: 0 24px 8px;
+  padding: 0 var(--chat-side, 24px) 8px;
   container: ask / inline-size;
 }
 .banner {
@@ -38,6 +38,8 @@
 @container ask (max-width: 420px) {
   .banner {
     flex-wrap: wrap;
+    /* The icon and the words on one line (the words' width below leaves the icon and this gap). */
+    gap: 8px;
     padding: 10px 12px;
   }
   .text {

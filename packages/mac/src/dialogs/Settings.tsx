@@ -419,6 +419,34 @@ function Appearance() {
           </Row>
         )}
       </Group>
+      <Group title="Chats side by side">
+        <Row label="Project colour on headers" detail="Each chat's header takes a faint tint of its project's colour, so chats from different projects tell apart at a glance.">
+          <Switch label="Project colour on headers" on={prefs.splitTint} onChange={(on) => setPrefs({ splitTint: on })} />
+        </Row>
+        <Row label="Chats without the focus">
+          <Select
+            label="Chats without the focus"
+            value={prefs.splitDim}
+            onChange={(v) => setPrefs({ splitDim: v })}
+            options={[
+              { value: 'off', label: 'As they are' },
+              { value: 'subtle', label: 'A little greyed' },
+              { value: 'more', label: 'Greyed' },
+            ]}
+          />
+        </Row>
+        <Row label="Headers">
+          <Select
+            label="Headers"
+            value={prefs.splitHeader}
+            onChange={(v) => setPrefs({ splitHeader: v })}
+            options={[
+              { value: 'compact', label: 'Compact' },
+              { value: 'roomy', label: 'Roomy' },
+            ]}
+          />
+        </Row>
+      </Group>
     </>
   );
 }

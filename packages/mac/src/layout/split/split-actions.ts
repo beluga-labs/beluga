@@ -3,8 +3,9 @@ import type { View } from '@beluga/core/store.js';
 import type { Actions } from '../../lib/actions.js';
 import type { UiStore } from '../../lib/beluga.js';
 import { shortcutKeys } from '../../lib/shortcuts.js';
-import { closePane, evenOut, isSplit, openBeside, openTogether, paneRoom, splitShowing, stepPane } from './split-model.js';
-import { getSplit, newPaneId, setSplit } from './split-store.js';
+import { closePane, evenOut, isSplit, openBeside, openTogether, paneKey, paneRoom, splitShowing, stepPane } from './split-model.js';
+import { getSplit, markEntering, markLeaving, newPaneId, setSplit } from './split-store.js';
+import { reducedMotion } from '../../lib/reduced-motion.js';
 
 /**
  * What every way in does (the toolbar's Split, ⌘\, ⌥-click on a row, a row's menu, the
@@ -32,7 +33,12 @@ export function openChatBeside(home: SocketClient, actions: Pick<Actions, 'run'>
     home.store.dispatch({ type: 'toast', text: `${result.room} chats fit side by side here. Close one, or use Full Screen${shortcutKeys('split-full') ? ` (${shortcutKeys('split-full')})` : ''} for more room.`, level: 'info' });
     return;
   }
-  if (result.kind === 'split') setSplit(result.split);
+  if (result.kind === 'split') {
+    // The one opened now grows in beside (the chat that was there makes room).
+    const fresh = result.split.panes.find((p) => paneKey(p.view) === paneKey(view) && !getSplit().panes.some((q) => q.id === p.id));
+    if (fresh) markEntering(fresh.id);
+    setSplit(result.split);
+  }
   goTo(actions, view);
 }
 
@@ -40,6 +46,7 @@ export function openChatBeside(home: SocketClient, actions: Pick<Actions, 'run'>
 export function openSideBySide(actions: Pick<Actions, 'run'>, views: readonly View[]): void {
   const split = openTogether(views, roomNow(), newPaneId);
   if (!split) return;
+  for (const p of split.panes.slice(1)) markEntering(p.id);
   setSplit(split);
   goTo(actions, split.panes[0]!.view);
 }
@@ -54,8 +61,21 @@ export function focusPane(home: SocketClient, id: string): void {
   if (home.store.getState().view !== view) home.store.dispatch({ type: 'view', view });
 }
 
-/** Close the pane with `id`: its neighbour gets its width (and the focus, if it had it). */
+/** How long a closing pane takes to shrink away (split.module.css). */
+const LEAVE_MS = 240;
+
+/** Close the pane with `id`: it shrinks away, then its neighbour has its width (and the focus, if it had it). */
 export function closePaneById(home: SocketClient, id: string): void {
+  if (!getSplit().panes.some((p) => p.id === id)) return;
+  if (reducedMotion()) return closeNow(home, id);
+  markLeaving(id, true);
+  setTimeout(() => {
+    markLeaving(id, false);
+    closeNow(home, id);
+  }, LEAVE_MS);
+}
+
+function closeNow(home: SocketClient, id: string): void {
   const split = getSplit();
   const at = split.panes.findIndex((p) => p.id === id);
   if (at < 0) return;

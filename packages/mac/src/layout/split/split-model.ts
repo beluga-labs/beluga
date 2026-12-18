@@ -236,3 +236,23 @@ export function besideOffered(split: SplitState, windowView: View, wsId: string)
   if (!splittable(windowView) && !isSplit(split)) return false;
   return !(windowView.kind === 'workspace' && windowView.id === wsId);
 }
+
+/** Hues closer than this look the same on a header's faint tint. */
+const HUE_NEAR = 14;
+/** How far a pane's tint moves from another pane's of the same colour. */
+const HUE_STEP = 22;
+
+/**
+ * The panes' tints, left to right: each its project's hue, except that one too close to a pane's
+ * before it moves a little, so two chats of the same project still tell apart. Undefined: no tint.
+ */
+export function distinctHues(hues: readonly (number | undefined)[]): (number | undefined)[] {
+  const taken: number[] = [];
+  return hues.map((h) => {
+    if (h === undefined) return undefined;
+    let hue = h;
+    for (let i = 0; i < 6 && taken.some((t) => Math.abs((((hue - t) % 360) + 540) % 360 - 180) < HUE_NEAR); i++) hue = (hue + HUE_STEP) % 360;
+    taken.push(hue);
+    return hue;
+  });
+}
