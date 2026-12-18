@@ -39,6 +39,8 @@ import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
 import { RunsOnLabel, RunsOnPicker } from './RunsOn.js';
+import { FactoryRunsWith } from '../factory/item/RunsWithChip.js';
+import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStrip.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
@@ -198,6 +200,9 @@ function sameComposer<T extends { readonly compose: object }>(a: T, b: T): boole
 /** Work another device asked for is watch-only here: its strip takes the box's place (machines/AskedBy.tsx, BLG-1342). */
 export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const asked = useAskedPage();
+  // Someone else's Claimed item on a factory (BLG-1529): watch-only, with Knock.
+  const watchOnly = useFactoryWatchOnly();
+  if (watchOnly) return <div className={s.wrap}><FactoryWatchStrip /></div>;
   return asked ? <div className={s.wrap}><AskedStrip id={asked.id} by={asked.by} /></div> : <ComposerBox autoFocus={autoFocus} />;
 }
 
@@ -1088,6 +1093,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {builds && buildWith.builder ? <BuildWithChip builder={buildWith.builder} clear={buildWith.clear} /> : null}
           {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
+          {/* On a factory (BLG-1529): what it runs with there, beside the model. */}
+          {!shared ? <FactoryRunsWith /> : null}
           {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
           {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : switching ? <RunsOnSwitch control={switching} busy={compose.busy} /> : <RunsOnLabel inBox />}

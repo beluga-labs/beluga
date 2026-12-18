@@ -3,6 +3,8 @@ import type { MachineView } from '../../../../src/machines/machines.js';
 import { placeNewWork } from '../../../../src/machines/placement.js';
 import { OTHER_VERSION, statusLine, whyNot } from '../../../../src/machines/words.js';
 import type { NewPick } from '../../../../src/ui/submit.js';
+import type { FactoryView } from '../../../../src/shared/factory.js';
+import { factoryLine } from '../factory/join/factory-words.js';
 
 // The words themselves are the engine's (the phone's Runs on sheet says the same, BLG-810).
 export { runtimeWords, statusLine, whyNot } from '../../../../src/machines/words.js';
@@ -29,11 +31,16 @@ export interface RunsOnRow {
   readonly disabled: boolean;
   /** The computer itself, for its mark (none: This Mac or Best Available). */
   readonly machine?: MachineView;
+  /** It is a factory you're in (BLG-1530): listed under Factory, after your computers. */
+  readonly factory?: boolean;
 }
 
+/** What Runs on knows of a factory: which computer it is, its name, and its line. */
+export type RunsOnFactory = Pick<FactoryView, 'id' | 'name' | 'kind' | 'members' | 'queue' | 'online' | 'limits'>;
+
 /** Best Available's line: what it does, and which computer it would pick now and why. */
-export function bestLine(machines: readonly MachineView[], hereName: string, runtime = 'claude'): string {
-  const p = placeNewWork(BEST, machines, { name: hereName }, { runtime });
+export function bestLine(machines: readonly MachineView[], hereName: string, runtime = 'claude', factories: readonly RunsOnFactory[] = []): string {
+  const p = placeNewWork(BEST, machines, { name: hereName }, { runtime, factories });
   return `Picks the computer with the most room. ${p.why}`;
 }
 
@@ -67,16 +74,22 @@ export function switchPlaces(machines: readonly MachineView[], from?: string): S
     .map((m) => (m.readOnly ? { machine: m, asleep: false, held: OTHER_VERSION } : { machine: m, asleep: m.status === 'offline' }));
 }
 
-/** The menu's rows: This Mac, each computer, Best Available. */
-export function runsOnRows(machines: readonly MachineView[], runtime: string, hereName: string, now = Date.now()): RunsOnRow[] {
+/** The menu's rows: This Mac, each computer, each factory you're in (BLG-1530), Best Available. */
+export function runsOnRows(machines: readonly MachineView[], runtime: string, hereName: string, now = Date.now(), factories: readonly RunsOnFactory[] = []): RunsOnRow[] {
+  const factoryOf = (m: MachineView): RunsOnFactory | undefined => factories.find((f) => f.id.startsWith(m.id));
+  const row = (m: MachineView): RunsOnRow => {
+    const why = whyNot(m, runtime, now);
+    const factory = factoryOf(m);
+    const label = factory?.name ?? m.name;
+    const mark = factory ? { factory: true } : {};
+    if (why && asleep(m)) return { value: m.id, label, line: `${why} · reached when you send`, disabled: false, machine: m, ...mark };
+    return { value: m.id, label, line: why ?? (factory ? factoryLine(factory) : statusLine(m)), disabled: Boolean(why), machine: m, ...mark };
+  };
   return [
     { value: HERE, label: hereName, line: 'The computer in front of you', disabled: false },
-    ...machines.map((m) => {
-      const why = whyNot(m, runtime, now);
-      if (why && asleep(m)) return { value: m.id, label: m.name, line: `${why} · reached when you send`, disabled: false, machine: m };
-      return { value: m.id, label: m.name, line: why ?? statusLine(m), disabled: Boolean(why), machine: m };
-    }),
-    { value: BEST, label: 'Best Available', line: bestLine(machines, hereName, runtime), disabled: false },
+    ...machines.filter((m) => !factoryOf(m)).map(row),
+    ...machines.filter((m) => factoryOf(m)).map(row),
+    { value: BEST, label: 'Best Available', line: bestLine(machines, hereName, runtime, factories), disabled: false },
   ];
 }
 

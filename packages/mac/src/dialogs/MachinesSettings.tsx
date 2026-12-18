@@ -15,6 +15,7 @@ import { useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { upFirst, thisComputer } from '../lib/os-words.js';
 import { AddDevice } from '../machines/AddDevice.js';
+import { FactoriesGroup } from '../factory/join/FactoriesGroup.js';
 import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
@@ -103,6 +104,7 @@ export function MachinesSettings() {
         ) : null}
         {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} onChange={refresh} />)}
       </Group>
+      <FactoriesGroup />
       <EnvSentAlways />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
     </>

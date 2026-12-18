@@ -12,6 +12,7 @@ import { MachineMark, placeMark } from '../machines/MachineMark.js';
 import { HereMark } from '../machines/HereMark.js';
 import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick } from '../machines/runs-on-model.js';
 import { useMachines } from '../machines/use-machines.js';
+import { useFactories } from '../factory/join/factories.js';
 import { runtimeIn } from './ModelPicker.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
@@ -85,10 +86,13 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
   const { value, set, machines } = useRunsOn(project);
   // The work's own agent: the draft's pick, else the project's, else yours (BLG-1325).
   const agentRuntime = useApp((st) => runtime ?? runtimeIn(st.prefs, project ? st.projects.find((p) => p.id === project)?.name : undefined));
+  // Factories you're in (BLG-1530): their own section, after your computers.
+  const factories = useFactories();
   if (!machines.length) return null;
   if (machine) return <RunsOnLabel />;
   const here = upFirst(thisComputer());
-  const rows = runsOnRows(machines, agentRuntime, here);
+  const rows = runsOnRows(machines, agentRuntime, here, Date.now(), factories);
+  const firstFactory = rows.find((row) => row.factory)?.value;
   const name = runsOnName(value, machines, here);
   // The computer it names can't take it now, or the folder is this Mac's: said on the chip, and sending waits (BLG-841).
   const picked = machines.find((x) => x.id === value);
@@ -102,7 +106,7 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
       ...(row.machine || row.value === HERE ? { mark: placeMark(row.machine) } : { icon: 'gauge' as const }),
       ...(row.disabled ? { disabled: true } : {}),
       ...(row.value === value ? { checked: true } : {}),
-      ...(i === 0 ? { header: 'Runs on' } : {}),
+      ...(i === 0 ? { header: 'Runs on' } : row.value === firstFactory ? { header: 'Factory' } : {}),
       onSelect: () => set(row.value),
     }));
   return (
@@ -118,16 +122,17 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
       <Dropdown.Portal>
         <FitContent className={cx(m.menu, r.menu)} align="start" aria-label="Runs on">
           <Dropdown.Label className={r.head}>Runs on</Dropdown.Label>
-          {rows.map((row) => (
+          {rows.map((row) => [
+            row.value === firstFactory ? <Dropdown.Label key="factory-head" className={r.head}>Factory</Dropdown.Label> : null,
             <Dropdown.Item key={row.value} className={m.item} disabled={row.disabled} onSelect={() => set(row.value)} data-checked={row.value === value || undefined} aria-label={`${row.label}: ${row.line}`}>
               <span className={m.line}>
-                <span className={r.mark}>{row.machine ? <MachineMark machine={row.machine} size={13} /> : <Mark value={row.value} machines={machines} size={13} />}</span>
+                <span className={r.mark}>{row.factory ? <Icon name="factory" size={13} /> : row.machine ? <MachineMark machine={row.machine} size={13} /> : <Mark value={row.value} machines={machines} size={13} />}</span>
                 <span className={m.label}>{row.label}</span>
                 {row.value === value ? <Icon name="check" size={12} /> : null}
               </span>
               <span className={cx(m.hint, r.line)}>{row.line}</span>
-            </Dropdown.Item>
-          ))}
+            </Dropdown.Item>,
+          ])}
         </FitContent>
       </Dropdown.Portal>
     </Dropdown.Root>

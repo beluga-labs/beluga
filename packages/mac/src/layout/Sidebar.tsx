@@ -31,6 +31,8 @@ import { projectPlans } from './attention-model.js';
 import { SidebarSearch } from './SidebarSearch.js';
 import { ActivityRow } from '../claude-code/Live.js';
 import { FriendsSection, GroupsSection } from '../network/NetworkSidebar.js';
+import { FactorySections } from '../factory/side/FactorySections.js';
+import { FactoriesPeople } from '../factory/side/FactoriesPeople.js';
 import { RequestsNav } from '../gateway/RequestsNav.js';
 import { PlanSideRows } from '../plans/PlansNav.js';
 import { SplitRows } from './split/SplitRows.js';
@@ -222,6 +224,9 @@ function ChatsSidebar() {
           </>
         )}
 
+        {/* Each factory you're in (BLG-1530): its row, your work there, and Everyone's. */}
+        <FactorySections />
+
         <Section id="projects" title="Projects" action={<ProjectsAddMenu />}>
           <Projects />
           {/* Housekeeping for every project's worktrees: after the projects, out of the daily places above. */}
@@ -232,6 +237,7 @@ function ChatsSidebar() {
         <SharedProjects />
 
         <FriendsSection />
+        <FactoriesPeople />
         <GroupsSection />
 
         {/* The Overview, out of the places bar: under Channels. */}

@@ -1,4 +1,5 @@
 import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FactoryInviteCard } from '../factory/join/FactoryInviteCard.js';
 import type { LogItem, ShellItem } from '@beluga/core/store.js';
 import { HIDDEN_STEPS, isRunning } from '@beluga/ui/format.js';
 import { formatDuration } from '@beluga/shared/text.js';
@@ -298,6 +299,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                 <SentStarters starters={starters} />
               </div>
             ) : null}
+            {text ? <FactoryInviteCard text={text} /> : null}
             <ImageGrid images={images} />
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : null}

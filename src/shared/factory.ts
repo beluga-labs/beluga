@@ -216,6 +216,8 @@ export const FactoryView = z
     version: z.string().max(40),
     you: z
       .object({
+        /** Your own peer id there (BLG-1528: Mine, and whose an item is); an older daemon leaves it out. */
+        peerId: PeerId.optional(),
         role: Role,
         /** Your own sign-ins there (agents you signed in to on the factory). */
         signIns: z.array(FactoryAgent),

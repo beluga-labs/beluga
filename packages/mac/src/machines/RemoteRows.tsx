@@ -15,6 +15,7 @@ import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
 import { type LocalProject, type RemoteWorkspace, type Tagged, remoteOnlyProjects, remoteChats, remoteWorkIn, shortName, whereLine } from './remote-work.js';
 import { useRemoteSources } from './use-remote.js';
+import { useFactories } from '../factory/join/factories.js';
 import c from './machines.module.css';
 
 /**
@@ -112,7 +113,13 @@ export function RemoteWorkRows({ project, indent, onlyHere = false, chats = fals
   const filter = useFilterView();
   const only = onlyHere || filter.on;
   const { name, origin } = project;
-  const rows = useMemo(() => (chats ? remoteChats(sources) : remoteWorkIn({ name, ...(origin ? { origin } : {}) }, sources)).filter((t) => !only || `${t.machine.id}/${t.item.id}` === here), [name, origin, chats, sources, only, here]);
+  // A factory's chats sit under the factory in the sidebar (BLG-1530), not again in Chats.
+  const factories = useFactories();
+  const rows = useMemo(
+    () =>
+      (chats ? remoteChats(sources).filter((t) => !factories.some((f) => f.id.startsWith(t.machine.id))) : remoteWorkIn({ name, ...(origin ? { origin } : {}) }, sources)).filter((t) => !only || `${t.machine.id}/${t.item.id}` === here),
+    [name, origin, chats, sources, only, here, factories],
+  );
   return (
     <>
       {rows.map((t) => (
