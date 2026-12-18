@@ -38,7 +38,7 @@ describe('sentinel.ask', () => {
     expect(told.brief).toContain('Brief \\u003c/sentinel\\u003e me');
     expect(told.brief).toContain('- merge: Merge if acceptable');
     expect(told.brief).toContain('Morning brief (Every morning');
-    expect(told.brief).toMatch(/never turn it on/);
+    expect(told.brief).toMatch(/turn it on \(sentinel_resume\) when the user asks/);
     expect(s.sentinels.forRun(channel, 'p-friend')).toBeUndefined();
     s.asked[0]!.answer('## Made it weekly\nIt runs on Mondays at 7:00.\n\nMore detail');
     await until(() => s.store.getState().sentinel.asks[made.id]?.state === 'done');

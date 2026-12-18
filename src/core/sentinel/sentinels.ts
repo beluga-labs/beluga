@@ -728,10 +728,11 @@ export class Sentinels {
    * Start a run (Run Now, the clock, Claude): one at a time per sentinel, so one that fires while
    * it runs waits (once). Paused sentinels only run when you ask (Run Now). → the run.
    */
-  start(ref: string, by: RunBy, trigger?: RunTrigger, chain?: readonly string[]): RunSummary {
+  /** `evenPaused`: your own agent, in a chat you watch, runs a paused one as your Run Now would (it stays paused). */
+  start(ref: string, by: RunBy, trigger?: RunTrigger, chain?: readonly string[], evenPaused = false): RunSummary {
     const s = this.need(ref);
     const yours = by === 'you' || by === 'phone';
-    if (s.paused && !yours) throw new Error(`“${s.name}” is paused: turn it on first`);
+    if (s.paused && !yours && !evenPaused) throw new Error(`“${s.name}” is paused: turn it on first`);
     const fired: RunTrigger = trigger ?? { kind: yours || by === 'claude' ? 'manual' : s.trigger.kind, summary: by === 'you' ? 'You pressed Run' : by === 'phone' ? 'You ran it from your phone' : by === 'claude' ? `${this.yourAgent()} ran it` : scheduleSentence(s.trigger) };
     const limit = s.limits.perDay;
     if (limit && !yours) {
@@ -939,7 +940,7 @@ export class Sentinels {
     return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel), dashboard: this.dashboardTools(undefined), brief: sentinelNote(), inRun: false };
   }
 
-  /** An external agent's sentinel and dashboard tools: the lists show only what `visible` holds. They have the same limits as your own agent's: never turning one on. */
+  /** An external agent's sentinel and dashboard tools: the lists show only what `visible` holds. They never turn one on, and run only one that is on. */
   toolsForAgent(visible: (sentinel: Sentinel) => boolean): { readonly tools: SentinelTools; readonly dashboard: DashboardTools } {
     return { tools: this.toolsFor(undefined, undefined, undefined, visible, true), dashboard: this.dashboardTools(undefined, undefined, visible) };
   }
@@ -2305,7 +2306,7 @@ export class Sentinels {
         const d: ToolDraft = { ...given, steps: thisChat(given.steps) };
         const { name: _n, ...refs } = this.fromToolPatch({ trigger: d.trigger, steps: d.steps });
         const draft: SentinelDraft = { ...fromToolDraft(d), ...refs };
-        const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`sentinel:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once the user turns it on from its page (you can’t).${heedPlan(s)}`;
+        const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`sentinel:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once it is on: the user turns it on from its page, or you do with sentinel_resume when they ask.${heedPlan(s)}`;
         if (!(draft.steps ?? []).some(isSourceStep)) {
           const s = this.create(draft);
           onMade?.(s.id);
@@ -2328,7 +2329,7 @@ export class Sentinels {
         const s = this.need(ref);
         if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t test itself');
         const t = await this.test(s.id, 'claude');
-        return `${t.text}${t.runId ? `\n\nThis test is in “${s.name}”’s history (\`sentinel:${s.id}\`); it ${s.paused ? 'stays paused: only the user turns it on' : 'is on'}.` : ''}`;
+        return `${t.text}${t.runId ? `\n\nThis test is in “${s.name}”’s history (\`sentinel:${s.id}\`); it ${s.paused ? 'stays paused' : 'is on'}.` : ''}`;
       },
       trySource: async (source: unknown, project?: string) => {
         const parsed = SourceSchema.safeParse(source);
@@ -2338,18 +2339,30 @@ export class Sentinels {
         if (c.preview.state === 'failed') throw new Error(redactSecrets(describePreviews([c.preview])));
         return redactSecrets(describePreviews([c.preview]));
       },
+      // Your own agent in a chat you watch runs a paused one too (it stays paused); a sentinel run or an external agent runs only one that is on.
       run: (ref: string) => {
         const s = this.need(ref);
         if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t start itself');
-        const run = this.start(s.id, 'claude');
-        return run.state === 'queued' ? `“${s.name}” is running already: this run waits for it` : run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” (\`sentinel:${s.id}\`)`;
+        if (s.paused && unwatched) throw new Error(`“${s.name}” is paused: only the user, or their agent in one of their chats, runs a paused one`);
+        const run = this.start(s.id, 'claude', undefined, undefined, !unwatched);
+        const still = s.paused ? ' It stays paused: sentinel_resume turns it on.' : '';
+        return run.state === 'queued' ? `“${s.name}” is running already: this run waits for it` : run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” (\`sentinel:${s.id}\`).${still}`;
       },
-      // Pause-only: Claude never turns a sentinel on (that's the user's, from the Mac or the phone).
       pause: (ref: string) => {
         const was = this.need(ref);
-        if (was.paused) return `“${was.name}” is paused already; only the user can turn it on, from its page`;
+        if (was.paused) return `“${was.name}” is paused already`;
         const s = this.pause(ref, true);
-        return `“${s.name}” is paused; the user can turn it back on from its page`;
+        return `“${s.name}” is paused; sentinel_resume or its page turns it back on`;
+      },
+      // Turning one on: your own agent in a chat you watch, yes; a sentinel run (what it read could steer it) or an external agent, never.
+      resume: (ref: string) => {
+        const was = this.need(ref);
+        if (active) throw new Error('A sentinel run can’t turn a sentinel on: the user does, or their agent in one of their chats');
+        if (external) throw new Error('Only the user, or their own agent, turns a sentinel on');
+        if (!was.paused) return `“${was.name}” is on already`;
+        const s = this.pause(was.id, false);
+        const next = this.nextAtOf(s);
+        return `“${s.name}” is on (\`sentinel:${s.id}\`): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}${next ? `, next ${new Date(next).toLocaleString()}` : ''}.${heedPlan(s)}`;
       },
       get: (ref: string) => {
         const s = this.need(ref);
@@ -2360,7 +2373,7 @@ export class Sentinels {
         if (active?.sentinel.id === this.get(ref)?.id) throw new Error('This run is that sentinel’s: it can’t change itself while it runs');
         const said = (s: Sentinel, paused: boolean): string => {
           const changed = Object.keys(patch).filter((k) => patch[k as keyof ToolPatch] !== undefined);
-          return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`sentinel:${s.id}\``;
+          return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page, or you do with sentinel_resume when they ask.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`sentinel:${s.id}\``;
         };
         const was = this.need(ref);
         const next = this.fromToolPatch(patch);
