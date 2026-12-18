@@ -181,8 +181,16 @@ export const MACHINE_API = {
   'machines.desktop.stop': { args: z.tuple([deviceId]) },
   'machines.desktop.status': { args: z.tuple([deviceId]) },
   'machines.desktop.control': { args: z.tuple([deviceId, z.boolean()]) },
-  // Let an SSH public key into a computer (its ~/.ssh/authorized_keys).
+  // Let an SSH public key into a computer (its ~/.ssh/authorized_keys), on that computer; from this Mac, it's asked there → whether it was added now.
   'machines.ssh.authorize': { args: z.tuple([deviceId, z.string().trim().min(16).max(16_000).regex(/^(ssh-|ecdsa-|sk-)\S+ \S+/)]) },
+  // Real ssh through Beluga (BLG-1531). On the computer: who Beluga runs as, its host keys, whether sshd answers → SshHere.
+  'machines.ssh.here': { args: z.tuple([]) },
+  // On this Mac: Beluga's ssh hosts and whether ~/.ssh/config includes them → SshStatus.
+  'machines.ssh.status': { args: z.tuple([]) },
+  // Set Up SSH for a computer: its Host block, host keys, this Mac's key let in there; true: you said yes to the Include line → SshAccess.
+  'machines.ssh.setUp': { args: z.tuple([deviceId, z.boolean().optional()]) },
+  // For `beluga ssh-proxy`: a one-time local port that reaches the computer's port 22 → { port, token }.
+  'machines.ssh.proxy': { args: z.tuple([z.string().trim().min(1).max(120)]) },
   // Use a computer's local model from here (a port forwarded to it), or stop.
   'machines.models.useHere': { args: z.tuple([deviceId, z.string().min(1).max(200)]) },
   'machines.models.stop': { args: z.tuple([deviceId, z.string().min(1).max(200).optional()]) },

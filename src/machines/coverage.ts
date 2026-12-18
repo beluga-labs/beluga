@@ -867,6 +867,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.desktop.status': 'drive',
   'machines.desktop.control': 'drive',
   'machines.ssh.authorize': 'drive',
+  // ssh to it (BLG-1531): the app asks it who Beluga runs as there and its host keys; setting up and the proxy are this Mac's own.
+  'machines.ssh.here': 'drive',
+  'machines.ssh.status': 'drive',
+  'machines.ssh.setUp': 'refuse',
+  'machines.ssh.proxy': 'refuse',
   'machines.models.useHere': 'drive',
   'machines.models.stop': 'drive',
   // ---- assistant

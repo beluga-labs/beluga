@@ -301,7 +301,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.desktop.stop` | A computer's desktop: stop. Not built yet: answers that it isn't ready (BLG-1521) |
 | `machines.desktop.status` | A computer's desktop: how it is. Not built yet: answers that it isn't ready (BLG-1521) |
 | `machines.desktop.control` | A computer's desktop: take or give back control. Not built yet: answers that it isn't ready (BLG-1521) |
-| `machines.ssh.authorize` | Let an SSH public key into a computer. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.ssh.authorize` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command: this Mac's key (your id_ed25519.pub, or one Beluga makes) is let into ~/.ssh/authorized_keys there, named whose it is (BLG-1531) |
+| `machines.ssh.here` | ✓ the same: asked on the computer for the user Beluga runs as, its host keys and whether its SSH server answers |
+| `machines.ssh.status` | ✓ Settings › Your Computers › a computer › •••: Open SSH in Terminal once ~/.ssh/config includes Beluga's hosts, else Let ssh Use Beluga's Hosts |
+| `machines.ssh.setUp` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command / Let ssh Use Beluga's Hosts: writes ~/.ssh/beluga/config and its known_hosts; Open in Editor on any computer of yours |
+| `machines.ssh.proxy` | ✓ `beluga ssh-proxy <name>.beluga`, which ssh runs for `ssh <name>.beluga` (~/.ssh/beluga/config) |
 | `machines.models.useHere` | Use a computer's local model from here, through a one-port tunnel. Not built yet: answers that it isn't ready (BLG-1521) |
 | `machines.models.stop` | Stop using a computer's local model from here. Not built yet: answers that it isn't ready (BLG-1521) |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |

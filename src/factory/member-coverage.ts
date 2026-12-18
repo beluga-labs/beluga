@@ -859,6 +859,10 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.desktop.status': 'all',
   'machines.desktop.control': 'admin',
   'machines.ssh.authorize': 'admin',
+  'machines.ssh.here': 'all',
+  'machines.ssh.status': 'refuse',
+  'machines.ssh.setUp': 'refuse',
+  'machines.ssh.proxy': 'refuse',
   'machines.models.useHere': 'all',
   'machines.models.stop': 'all',
   // ---- assistant

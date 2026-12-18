@@ -5,6 +5,7 @@
 #   scripts/linux-test.sh                                   your computers' tests, a real headless Beluga's among them (BLG-783)
 #   scripts/linux-test.sh tests/some.test.ts tests/other    any vitest files or folders
 #   scripts/linux-test.sh --ubuntu                          Get Ready for real on a fresh Ubuntu, a user without sudo (BLG-842)
+#   scripts/linux-test.sh --ssh                             ssh and scp to a paired computer through Beluga, sshd on 127.0.0.1 only (BLG-1531)
 #
 # BELUGA_LINUX_VOLUME picks another volume (default beluga-linux-test-nm).
 set -eu
@@ -38,6 +39,14 @@ DOCKERFILE
     sh -c 'echo "$(. /etc/os-release && echo "$PRETTY_NAME"), $(id -un) (sudo: $(command -v sudo || echo none)), node $(node -v)"; node node_modules/vitest/vitest.mjs run --configLoader=runner "$@"' sh "$@"
 fi
 
+# --ssh: openssh in the container, its sshd on 127.0.0.1 only (no port opened), then the real ssh test.
+ssh_setup=':'
+if [ "${1:-}" = "--ssh" ]; then
+  shift
+  [ "$#" -gt 0 ] || set -- tests/machines/ssh-real.test.ts
+  ssh_setup='apt-get update -qq >/dev/null && apt-get install -y -qq openssh-server openssh-client >/dev/null && ssh-keygen -A >/dev/null && mkdir -p /run/sshd && /usr/sbin/sshd -o ListenAddress=127.0.0.1 && export SSH_REAL_TEST=1'
+fi
+
 [ "$#" -gt 0 ] || set -- tests/machines/ tests/machines- tests/machine-
 
 exec docker run --rm \
@@ -46,9 +55,11 @@ exec docker run --rm \
   -w /work \
   -e CI=1 \
   -e KLAUD_TEST_SLOTS=1 \
+  -e SSH_SETUP="$ssh_setup" \
   node:24-bookworm \
   sh -c '
     set -e
+    eval "$SSH_SETUP"
     want=$(sha256sum package-lock.json | cut -c1-64)
     if [ "$(cat node_modules/.lock-sha 2>/dev/null)" != "$want" ]; then
       echo "Installing Linux node_modules (once per package-lock.json)…"

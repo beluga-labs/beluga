@@ -28,6 +28,22 @@ import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
+import { installedVersion } from '../core/version.js';
+import { type SshDeps, authorizeHere, openProxy, setUpSsh, sshHere, sshStatus } from '../machines/ssh-access.js';
+
+/** Real ssh to your computers (BLG-1531), from this Mac's daemon. */
+export function sshDepsOf(s: Session): SshDeps {
+  const machines = needMachines(s);
+  return {
+    home: os.homedir(),
+    belugaDir: belugaHome(),
+    platform: process.platform,
+    hereName: () => computerName(),
+    computer: (id) => machines.book.get(id),
+    call: (id, method, args) => machines.door.callAnyway(id, method, args, installedVersion()),
+    openPort: (id, port) => needForwarder(s).openPort(id, port),
+  };
+}
 
 /** What isn't built yet answers in plain words. */
 const notReady = (): never => {
@@ -188,7 +204,12 @@ export const MACHINE_HANDLERS = {
   'machines.desktop.stop': notReady,
   'machines.desktop.status': notReady,
   'machines.desktop.control': notReady,
-  'machines.ssh.authorize': notReady,
+  // On the computer itself, its own id: the key goes into its authorized_keys; from this Mac, it's asked there.
+  'machines.ssh.authorize': (s, id, key) => (id === needMachines(s).here().id ? authorizeHere(key) : needMachines(s).door.callAnyway(id, 'machines.ssh.authorize', [id, key], installedVersion()).then(Boolean)),
+  'machines.ssh.here': () => sshHere(),
+  'machines.ssh.status': (s) => sshStatus(sshDepsOf(s)),
+  'machines.ssh.setUp': (s, id, include) => setUpSsh(sshDepsOf(s), id, include === true),
+  'machines.ssh.proxy': (s, target) => openProxy(sshDepsOf(s), target),
   'machines.models.useHere': notReady,
   'machines.models.stop': notReady,
 } satisfies MachineHandlers;

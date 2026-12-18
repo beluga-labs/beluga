@@ -49,6 +49,7 @@ export const COMMANDS = {
   daemon: { usage: ['beluga daemon [--keep-alive] [demo]'], summary: "run Beluga's engine for the Beluga app", options: {}, internal: true, passThrough: true },
   mcp: { usage: ['beluga mcp <command>'], summary: "external agents' server: pair, list, stop and revoke them (beluga mcp --help)", options: {}, passThrough: true, ownHelp: true },
   chat: { usage: ['beluga chat <command>'], summary: 'start and follow chats from a script (beluga chat --help)', options: {}, passThrough: true, ownHelp: true },
+  'ssh-proxy': { usage: ['beluga ssh-proxy <computer>.beluga'], summary: 'what ssh runs to reach one of your computers through Beluga (~/.ssh/beluga/config)', options: {}, internal: true, passThrough: true },
   'mcp-serve': { usage: ['beluga mcp-serve <suite>'], summary: "one suite of Beluga's tools over stdio, for a run", options: {}, internal: true, passThrough: true },
 } as const satisfies Record<string, CommandSpec>;
 
