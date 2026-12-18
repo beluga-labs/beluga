@@ -1,4 +1,5 @@
 import { type ThreadMessage, askLine, followBrief, plainText, projectHint, slackBrief, withoutMention } from './brief.js';
+import { likelyProjects } from './likely.js';
 import { type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
 import type { SlackMention } from './model.js';
 import { type Me, type MentionRef, type TeamApp, mentionId } from './protocol.js';
@@ -8,9 +9,9 @@ import type { SlackMessage, SlackWeb } from './web.js';
 /**
  * Starting a mention on this computer (docs/slack.md, What happens on your computer): read it from
  * Slack (never from the frame that brought it), make sure your own Slack account wrote it, find
- * its project, and start a worktree on the thread, or pass a follow-up to the chat the thread
- * already has. An ask for no project (a DM that names none, or a channel with no project found)
- * starts a Beluga chat instead, where your own agent does it with Beluga's tools. The thread's
+ * the projects it is likely about, and start a Beluga chat on the thread (it picks the project,
+ * asks you when unsure, and starts the worktree), or pass a follow-up to the chat the thread
+ * already has. Where no chat can be made, it starts a worktree in the project found. The thread's
  * images and files go with it. The bot says in the thread what happened.
  */
 
@@ -89,15 +90,14 @@ export function projectFor(ask: string, channel: string, p: Pick<WorkPorts, 'cha
   return projects.length === 1 ? projects[0] : undefined;
 }
 
-/** Where a mention goes: a project's worktree, a Beluga chat, or nowhere yet (ask which project). */
+/**
+ * Where a mention goes: a Beluga chat whenever one can be made (it picks the project and starts the
+ * worktree, likely.ts), else a project's worktree, or nowhere yet (ask which project).
+ */
 export function placeFor(ask: string, channel: string, p: Pick<WorkPorts, 'channels' | 'defaultProject'>, projects: readonly string[], canChat: boolean): { project: string } | 'chat' | undefined {
-  const named = projectHint(ask, projects);
-  if (named) return { project: named };
-  // A DM with the bot is talking to your Beluga: it names a project for project work.
-  if (channel.startsWith('D') && canChat) return 'chat';
+  if (canChat) return 'chat';
   const project = projectFor(ask, channel, p, projects);
-  if (project) return { project };
-  return canChat ? 'chat' : undefined;
+  return project ? { project } : undefined;
 }
 
 /** A message's line in the brief: its words, what was shared into it, and its files by name. */
@@ -161,7 +161,9 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     return { where, text: line, state: 'waiting', why: 'Asked which project' };
   }
 
-  const brief = slackBrief({ ask, asker: p.me.name, where, thread: asLines(v.thread), files: await filesIn(v.thread), place: place === 'chat' ? 'chat' : 'worktree' });
+  const lines = asLines(v.thread);
+  const likely = place === 'chat' ? likelyProjects({ ask, thread: lines.filter((l) => !l.bot).map((l) => l.text).join('\n'), channel: m.channel, channels: p.channels, defaultProject: p.defaultProject, projects }) : [];
+  const brief = slackBrief({ ask, asker: p.me.name, where, thread: lines, files: await filesIn(v.thread), ...(place === 'chat' ? { place: 'chat' as const, likely, projects } : { place: 'worktree' as const }) });
   let chat: string | undefined;
   try {
     chat = place === 'chat' ? await p.chat?.(brief, ask, where) : await p.start(place.project, brief, ask, where);
@@ -176,7 +178,8 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     return { where, text: line, state: 'refused', why: `${what === 'the chat' ? 'The chat' : 'The worktree'} couldn’t be made` };
   }
   p.remember(key, chat, m.ts);
-  await say(place === 'chat' ? `On it for ${who}, in a Beluga chat on ${on}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${open(chat)}.`);
+  const guess = likely[0] ? `, likely \`${esc(likely[0].name)}\`` : '';
+  await say(place === 'chat' ? `On it for ${who}, in a Beluga chat on ${on}${guess}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${open(chat)}.`);
   return { where, text: line, state: 'started', chat };
 }
 

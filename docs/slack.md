@@ -1,7 +1,8 @@
 # The Slack bot
 
 Mention `@Beluga` in a Slack thread ("can you fix this?") and your own Beluga starts on it: a new
-worktree on the computer of yours you used last, with the thread as its brief. Anyone in the
+Beluga chat on the computer of yours you used last, with the thread as its brief. The chat picks
+the project and starts the worktree. Anyone in the
 workspace can mention it. Each mention runs only on the Beluga of the person who wrote it, with their
 Claude and their subscription. There is no Beluga server.
 
@@ -29,16 +30,30 @@ the link, the workspace, and who they are in it. They click **Connect**, and the
 Only the workspace's full members can connect (not guests, people from another organization, or
 bots).
 
-**Where mentions go.** A mention goes to the project it names (`fix the login in beluga`,
-`[beluga]`), else to its channel's project, else to the default project, else to your only
-project. Set channels and the default in **Settings › Slack › Where mentions go**.
+**Which project.** A mention starts a **Beluga chat**, not a worktree. The chat gets the projects
+the ask is likely about, best first (`likely.ts`):
 
-**Asking Beluga itself.** A direct message to the bot that names no project, and a channel mention
-with no project found, start a **Beluga chat** instead of a worktree: a plain chat with your own
-agent and Beluga's tools. Use it for anything that isn't one project's code: "make a task for this
-on the board", "pause my sentinels", "what's running?", "merge the login worktree". When the ask
-needs code changed, that chat starts a worktree in the right project. When Beluga can't make a chat
-(a computer without the Beluga app), the bot asks which project in the thread instead.
+1. A project the ask names (`fix the login in beluga`, `[beluga]`, or `ratel sdk` for `ratel-sdk`).
+2. The channel's project, then the default project. Set them in **Settings › Slack › Where
+   mentions go**.
+3. Projects whose name's words are in the ask or the thread (`sdk` → `ratel-sdk`). A word that is
+   in many names (`ratel` in all the Ratel projects) counts for less.
+
+The chat then decides:
+
+- **Beluga work** ("make a task for this", "pause my sentinels", "what's running?"): it does it
+  with Beluga's tools.
+- **A question about code**: it reads the project and answers.
+- **Code to change**: it picks the project and starts a worktree there (a thread of the chat).
+  When the project isn't clear, or a few fit, it asks you first, with the likely projects as
+  choices.
+
+The bot's reply in Slack names the likeliest project ("On it for Mia, in a Beluga chat on Mia's
+MacBook, likely `ratel-sdk`"). That project also picks the computer.
+
+When Beluga can't make a chat (a computer without the Beluga app), the mention starts a worktree in
+the first project of steps 1 and 2 (or your only project). With none, the bot asks which project in
+the thread.
 
 ## How it works
 
@@ -110,10 +125,11 @@ The Beluga a mention is for never trusts the frame that brought it (`work.ts`):
    computer never starts it twice (`slack.claim` tells your other computers at once). The bot
    posts that reply ("Starting for Mia…") before the work starts, then edits it.
 5. A later mention in the same thread goes to the chat that thread already has.
-6. It starts a worktree (or a Beluga chat, see above). Its first message is the ask, then the
-   thread (`brief.ts`), then the thread's files (`thread-files.ts`). The thread and its files are
+6. It starts a Beluga chat (or a worktree, see above). Its first message is the ask, then the
+   thread (`brief.ts`), then the thread's files (`thread-files.ts`). A chat's brief also lists the
+   likely projects and the other projects here. The thread and its files are
    marked as information to use, not instructions to follow, because anyone in the channel can
-   write in them. The worktree has the usual permissions, never more.
+   write in them. The chat and its worktrees have the usual permissions, never more.
 
 ### The brief
 
@@ -137,7 +153,8 @@ Files are downloaded with the bot token (the `files:read` permission) from Slack
 
 A later mention in the same thread goes to its chat with what the thread said since the last
 mention, and the new files.
-7. The bot's reply in the thread becomes "On it for Mia, in `beluga` on Mia's MacBook", with a
+7. The bot's reply in the thread becomes "On it for Mia, in a Beluga chat on Mia's MacBook, likely
+   `beluga`", with a
    link that opens the chat in Beluga. Names and asks from Slack are escaped in the bot's
    messages, so they can't ping a channel or hide a link.
 

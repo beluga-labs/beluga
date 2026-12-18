@@ -9,7 +9,7 @@ import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, 
 import { SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
-import { type Outcome, alreadyStarted, placeFor, startHere, threadKey, verify } from './work.js';
+import { type Outcome, alreadyStarted, projectFor, startHere, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
 
 /**
@@ -547,8 +547,8 @@ export class SlackService {
     }
     if (!v) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
     const ask = plainText(withoutMention(v.message.text, app.botUser));
-    const place = placeFor(ask, m.channel, this.saved, this.deps.projects(), Boolean(this.deps.chat));
-    const to = net?.pick(place && place !== 'chat' ? place.project : undefined);
+    // The computer that has the likeliest project starts it, chat or worktree.
+    const to = net?.pick(projectFor(ask, m.channel, this.saved, this.deps.projects()));
     if (net && to && to !== net.address && net.sendOwn(TAKE, { m }, to) > 0) return;
     await this.runHere(m);
   }

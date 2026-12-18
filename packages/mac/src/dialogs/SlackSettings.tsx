@@ -129,7 +129,7 @@ function SlackSetup() {
   return (
     <>
       <p className={k.lead}>
-        Mention @Beluga in Slack and a worktree starts on your computer. One person on the team makes the Slack app once. Everyone else just mentions @Beluga: no tokens needed.
+        Mention @Beluga in Slack and a chat starts on your computer. It picks the project, asks you when unsure, and starts the worktree. One person on the team makes the Slack app once. Everyone else just mentions @Beluga: no tokens needed.
       </p>
       <Group title="Set up Slack">
         <Row label="Create the Slack app" detail="Slack opens with Beluga’s app filled in. Pick your workspace, then install it.">
@@ -344,7 +344,7 @@ function WhereMentionsGo({ slack }: { readonly slack: SlackView }) {
   const options = projects.map((name) => ({ value: name, label: name }));
   return (
     <Group title="Where mentions go">
-      <Row label="Default project" detail="For a mention in a channel with no project of its own. A mention can also name its project. With none, and in a direct message, a mention starts a Beluga chat that can run tasks, sentinels and worktrees for you.">
+      <Row label="Default project" detail="Suggested first to the chat for a mention in a channel with no project of its own. A mention can also name its project. The chat asks you when the project isn’t clear.">
         <Select size="small" label="Default project" value={slack.defaultProject ?? ''} placeholder="Pick a project" options={[{ value: '', label: 'None (a Beluga chat)' }, ...options]} onChange={(v) => save(slack.channels, v || null)} />
       </Row>
       {problem ? <div className={s.note}>{problem}</div> : null}
