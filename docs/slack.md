@@ -177,7 +177,7 @@ Workspace**. The tokens stay the same. Until then, the replies still say how it 
 
 ### Pausing
 
-**Settings › Slack › Pause › Mentions** (the last group) pauses Slack on all your computers: for an hour, until tomorrow
+**Settings › Slack › Mentions** pauses Slack on all your computers: for an hour, until tomorrow
 morning, or until you turn it back on. While paused, a mention of yours starts nothing (no worktree,
 no Beluga chat, no follow-up). The bot tells only you why, in a message only you see, and the
 mention gets ❌. Chats that started before the pause still report to their threads. Your Beluga

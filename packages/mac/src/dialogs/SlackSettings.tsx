@@ -224,6 +224,7 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
             Disconnect
           </Button>
         </Row>
+        <PauseRow slack={slack} />
         <Row label="You in Slack" detail={slack.me ? undefined : 'Send @Beluga a direct message in Slack to link yourself.'}>
           {slack.me ? <span className={k.me}>{slack.me.name}</span> : null}
         </Row>
@@ -231,9 +232,6 @@ function SlackConnected({ slack }: { readonly slack: SlackView }) {
       {slack.update ? <UpdateApp update={slack.update} /> : null}
       <WhereMentionsGo slack={slack} />
       <RecentMentions recent={slack.recent} />
-      <Group title="Pause">
-        <PauseRow slack={slack} />
-      </Group>
     </>
   );
 }

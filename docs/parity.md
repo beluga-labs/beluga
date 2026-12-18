@@ -638,7 +638,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.answerLink` | Mac only: Settings › Slack › the Connect card (who sent the link, the workspace, you in it) › Connect or Not Now |
 | `slack.disconnect` | Mac only: Settings › Slack › Disconnect |
 | `slack.setProjects` | Mac only: Settings › Slack › Where mentions go (the default project, and a project per channel) |
-| `slack.pause` | Mac only: Settings › Slack › Pause › Mentions (the last group) (on, paused for an hour, until tomorrow, or until you turn it back on) |
+| `slack.pause` | Mac only: Settings › Slack › Connected › Mentions (on, paused for an hour, until tomorrow, or until you turn it back on) |
 | `slack.channels` | Mac only: Settings › Slack › Where mentions go lists the channels Beluga is in |
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
 | `revenuecat.connect` | Mac only (like `stripe.*`; nothing on the phone): the Earnings sheet's RevenueCat section checks the V2 secret key with RevenueCat, asks which project when the key sees several, and shows the apps |
