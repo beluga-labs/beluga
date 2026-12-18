@@ -125,10 +125,12 @@ interface MeshEvents {
   stats: [string, unknown];
   /** Someone came online: a first link to one of their computers (what waited for them can go now). */
   link: [string];
+  /** One of someone's computers linked (their first or another one, BLG-1482): `[peerId, its address]`. */
+  computer: [string, string];
   /** Someone's Claude started or stopped answering message `for` in a conversation. */
   live: [{ readonly conversation: string; readonly from: string; readonly for: string; readonly state: 'thinking' | 'idle'; readonly agent?: AgentRef; readonly step?: string; readonly steps?: number }];
-  /** A chat file frame (f_get / f_data / f_err) from someone you're linked to (core/chat-files checks it). */
-  file: [string, FileFrame];
+  /** A chat file frame (f_get / f_data / f_err) from someone you're linked to (core/chat-files checks it), and which computer of theirs sent it. */
+  file: [string, FileFrame, string];
   /** A friend request over the network (friend-asks.ts): from someone you share a channel with, or passed on by a friend. */
   friendAsk: [FriendAsk];
   /** Someone you asked to be friends said not now. */
@@ -798,9 +800,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     this.filesFrom = fn;
   }
 
-  /** Send a chat file frame to someone linked now; false when they're not. */
-  sendFile(peerId: string, frame: FileFrame): boolean {
-    const link = this.replyLink(peerId, 'file');
+  /** Send a chat file frame to someone linked now (`address`: that computer of theirs); false when they're not. */
+  sendFile(peerId: string, frame: FileFrame, address?: string): boolean {
+    const link = address === undefined ? this.replyLink(peerId, 'file') : this.links.linkTo(peerId, address);
     if (!link?.isOpen) return false;
     link.send(frame);
     return true;
@@ -870,6 +872,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   isLinked(peerId: string): boolean {
     return Boolean(this.links.get(peerId)?.isOpen);
+  }
+
+  /** The addresses of someone's computers this Mac is linked to now, best first (BLG-1482). */
+  computersOf(peerId: string): string[] {
+    const best = this.links.get(peerId);
+    const all = this.links.all(peerId).map((l) => l.address);
+    return [...new Set(best ? [best.address, ...all] : all)];
   }
 
   nameFor(peerId: string): string {
@@ -1588,6 +1597,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // What waits for a person goes when they come online (BLG-1482: their first computer, not each one; a frame for
     // all of them is sent on every link above).
     if (this.links.all(link.peerId).length === 1) this.emit('link', link.peerId);
+    this.emit('computer', link.peerId, link.address);
     this.emit('change');
   }
 
@@ -1815,7 +1825,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       case 'f_data':
       case 'f_err':
         this.heardOn(link, 'file');
-        this.emit('file', from, msg);
+        this.emit('file', from, msg, link.address);
         return;
       case 'moved':
         this.takeMove(link, msg.n);
