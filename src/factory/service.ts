@@ -16,6 +16,7 @@ import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
 import type { FactoryPort } from './port.js';
+import type { RelayRoute } from '../companion/relay.js';
 
 /**
  * A factory here (BLG-1522): this computer is its own person, with its own identity (never a
@@ -57,6 +58,8 @@ export interface FactoryHereOptions {
   /** The factory's board (claiming a task assigns it), when it has one. */
   readonly board?: () => BoardPort | undefined;
   readonly refuseDirect?: boolean;
+  /** The headless relay: invites answer there too (BLG-1570). */
+  readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly log?: (line: string) => void;
 }
 
@@ -82,6 +85,9 @@ export class FactoryHere {
   readonly port: FactoryPort = {
     admit: (linkHex) => this.members.admit(linkHex),
     takeRoster: (peerId, roster, forgotten) => this.members.takeRoster(peerId, roster, forgotten),
+    phone: (linkHex) => this.members.admitPhone(linkHex),
+    refuses: (peer, method, args) => this.policy.refuses(peer, method, args),
+    hidden: (peer) => this.policy.hidden(peer),
   };
 
   /** What a member may call and see (the daemon's server asks it, BLG-1523). */
@@ -189,6 +195,7 @@ export class FactoryHere {
       invites: this.invites,
       about: this.opts.about,
       ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
+      ...(this.opts.relay ? { relay: this.opts.relay } : {}),
       decide: (record, hello) => {
         if (record.kind === 'request' && !this.members.get(hello.card.peerId)) {
           this.members.request(hello.card, hello.name, hello.roster);
@@ -216,7 +223,7 @@ export class FactoryHere {
     const role = this.members.admins().length === 0 ? 'admin' : (opts.role ?? 'member');
     const record = this.invites.create({ role, ...(opts.kind ? { kind: opts.kind } : {}), ...(by ? { by } : {}) });
     await this.joins?.listen(record);
-    return InviteBook.shown(record, this.id);
+    return InviteBook.shown(record, this.id, this.opts.about().relays[0]);
   }
 
   /** The asker as an admin: a member who is one, or the factory's own terminal (its owner at the box). */

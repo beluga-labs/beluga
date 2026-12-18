@@ -262,6 +262,15 @@ export class MemberBook {
     return undefined;
   }
 
+  /** A phone of a live member, by its link key: it comes in as a phone of theirs (BLG-1570). */
+  admitPhone(linkHex: string): Admitted | undefined {
+    for (const member of this.live()) {
+      const cert = this.devicesOf(member).find((c) => c.link === linkHex && roleOf(c) === 'phone');
+      if (cert) return { member, cert };
+    }
+    return undefined;
+  }
+
   // ---- inside
 
   private replace(record: MemberRecord): void {

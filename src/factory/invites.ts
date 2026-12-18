@@ -8,6 +8,9 @@ import { DeviceCert, DeviceRoster, RelayUrl } from '../companion/protocol.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { type Card, type MeshKeys, type Ownership, checkOwnership, proveOwnership, verifyCard } from '../net/mesh/keys.js';
 import { type MessageSocket, fromStream } from '../net/transport.js';
+import type { Duplex } from 'node:stream';
+import { DialError, type OpenRelay, dialMac } from '../companion/dial.js';
+import type { RelayRoute } from '../companion/relay.js';
 import { INVITE_LINK_RE, type Invite, Role, normalizeJoin } from '../shared/factory.js';
 
 /**
@@ -52,7 +55,7 @@ export type InviteRecord = z.infer<typeof InviteRecord>;
 
 const InviteFile = z.object({ v: z.literal(1), invites: z.array(InviteRecord).max(500).default([]) });
 
-export type JoinTicket = { readonly via: 'link'; readonly factory: string; readonly token: string } | { readonly via: 'code'; readonly code: string };
+export type JoinTicket = { readonly via: 'link'; readonly factory: string; readonly token: string; readonly relay?: string } | { readonly via: 'code'; readonly code: string };
 
 /** A link or code as typed, or undefined. */
 export function parseJoinTicket(typed: string): JoinTicket | undefined {
@@ -60,10 +63,21 @@ export function parseJoinTicket(typed: string): JoinTicket | undefined {
   if (!n) return undefined;
   if ('code' in n) return { via: 'code', code: n.code };
   const m = INVITE_LINK_RE.exec(n.link);
-  return m ? { via: 'link', factory: m[1]!, token: m[2]! } : undefined;
+  if (!m) return undefined;
+  const relay = m[3] ? safeDecode(m[3]) : undefined;
+  return { via: 'link', factory: m[1]!, token: m[2]!, ...(relay && RelayUrl.safeParse(relay).success ? { relay } : {}) };
 }
 
-export const inviteLink = (factoryId: string, token: string): string => `beluga://factory#${factoryId}.${token}`;
+const safeDecode = (s: string): string | undefined => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The link a person is given; with the factory's relay, a joiner whose network blocks the direct way reaches it there. */
+export const inviteLink = (factoryId: string, token: string, relay?: string): string => `beluga://factory#${factoryId}.${token}${relay ? `?r=${encodeURIComponent(relay)}` : ''}`;
 
 export interface JoinSecrets {
   readonly seed: Buffer;
@@ -136,8 +150,8 @@ export class InviteBook {
   }
 
   /** What a person is given: the link and the code. */
-  static shown(record: InviteRecord, factoryId: string): Invite {
-    return { link: inviteLink(factoryId, record.token), code: record.code ?? '', expires: record.expiresAt };
+  static shown(record: InviteRecord, factoryId: string, relay?: string): Invite {
+    return { link: inviteLink(factoryId, record.token, relay), code: record.code ?? '', expires: record.expiresAt };
   }
 
   /**
@@ -247,6 +261,8 @@ export interface JoinHostOptions {
   /** A hello checked out on an invite: let them in, have them wait, or refuse. */
   readonly decide: (record: InviteRecord, hello: JoinHello) => JoinDecision;
   readonly refuseDirect?: boolean;
+  /** The headless relay (BLG-1570): each invite's keys answer there too, behind the same check. */
+  readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly timeoutMs?: number;
   readonly log?: (line: string) => void;
 }
@@ -255,7 +271,7 @@ const send = (socket: MessageSocket, msg: JoinAnswer | JoinHello): void => socke
 
 /** On the factory: listens for its open invites (a link's key, and an invite's code's key). */
 export class JoinHost {
-  private readonly open = new Map<string, { servers: Server[]; timer: NodeJS.Timeout }>();
+  private readonly open = new Map<string, { servers: Server[]; keys: Buffer[]; timer: NodeJS.Timeout }>();
   private readonly failures = new Map<string, number[]>();
 
   constructor(private readonly opts: JoinHostOptions) {}
@@ -271,15 +287,21 @@ export class JoinHost {
     const node = await this.opts.node();
     const tickets = [{ via: 'link' as const, token: record.token }, ...(record.code ? [{ via: 'code' as const, code: record.code }] : [])];
     const servers: Server[] = [];
+    const keys: Buffer[] = [];
     const timer = setTimeout(() => void this.stop(record.id), Math.max(0, record.expiresAt - Date.now()));
     timer.unref();
-    this.open.set(record.id, { servers, timer });
+    this.open.set(record.id, { servers, keys, timer });
     try {
       for (const ticket of tickets) {
         const secrets = await joinSecrets(ticket);
-        const server = node.createServer(this.opts.refuseDirect ? { firewall: () => true } : {}, (stream: NoiseSocket) => this.serve(record.id, secrets.auth, stream));
+        const accept = (stream: NoiseSocket): void => this.serve(record.id, secrets.auth, stream);
+        const keyPair = DHTClass.keyPair(secrets.seed) as KeyPair;
+        const server = node.createServer(this.opts.refuseDirect ? { firewall: () => true } : {}, accept);
         servers.push(server);
-        await server.listen(DHTClass.keyPair(secrets.seed) as KeyPair);
+        // The relay too: a joiner whose network blocks the direct way comes in there (ciphertext only).
+        this.opts.relay?.add({ keyPair, accept });
+        keys.push(keyPair.publicKey);
+        await server.listen(keyPair);
       }
     } catch (err) {
       await this.stop(record.id);
@@ -293,6 +315,7 @@ export class JoinHost {
     this.open.delete(id);
     this.failures.delete(id);
     clearTimeout(o.timer);
+    for (const k of o.keys) this.opts.relay?.remove(k);
     await Promise.all(o.servers.map((s) => s.close().catch(() => undefined)));
   }
 
@@ -338,24 +361,61 @@ export class JoinHost {
 
 export type JoinResult = { readonly kind: 'joined'; readonly factory: FactoryAbout; readonly role: Role } | { readonly kind: 'waiting'; readonly name: string };
 
-export const NOBODY_THERE = 'The factory isn’t answering that invite. Check it, and that the factory is on.';
+export const NOBODY_THERE = 'Nobody answers at that factory: it may be off, or the invite has closed. Check it, and ask an admin for a new one if it’s old.';
+/** The link dropped mid-join (a relay that changed what it carried breaks the stream). */
+export const LINK_BROKE = 'The link to the factory broke before it answered. Try again.';
 
 /** On a member's app: dial the factory's invite with what was typed, prove your account, and learn the factory. */
-export async function joinFactory(opts: {
-  readonly node: DHT;
+export interface JoinFactoryOptions {
+  readonly node?: Parameters<typeof dialMac>[0]['node'];
   readonly keys: Pick<MeshKeys, 'identity' | 'keyPair' | 'card'>;
   readonly name: string;
   readonly roster?: DeviceRoster;
   readonly typed: string;
+  /** Opens the relay's WebSocket (BLG-1570): the way in when the direct dial can't get through. */
+  readonly openRelay?: OpenRelay;
+  /** Tests: never dial directly. */
+  readonly refuseDirect?: boolean;
+  readonly staggerMs?: number;
   readonly timeoutMs?: number;
-}): Promise<JoinResult> {
+}
+
+/**
+ * On a member's app: dial the factory's invite with what was typed (directly, and through the
+ * factory's relay when the link names one and the direct way fails), prove your account, and learn
+ * the factory. The relay only carries the Noise stream: it can't join or read, and a frame it changes
+ * breaks the stream.
+ */
+export async function joinFactory(opts: JoinFactoryOptions): Promise<JoinResult> {
   const ticket = parseJoinTicket(opts.typed);
   if (!ticket) throw new Error('That isn’t a factory invite. It is a beluga://factory link, or 12 letters and numbers.');
   const DHTClass = (await import('hyperdht')).default;
   const secrets = await joinSecrets(ticket);
   const target = DHTClass.keyPair(secrets.seed).publicKey;
-  const stream = opts.node.connect(target, { keyPair: opts.keys.keyPair });
-  const socket = fromStream(stream, { maxBytes: MAX_JOIN_BYTES });
+  let dialed;
+  try {
+    dialed = await dialMac({
+      ...(opts.node ? { node: opts.node } : {}),
+      target,
+      keyPair: opts.keys.keyPair,
+      relays: ticket.via === 'link' && ticket.relay ? [ticket.relay] : [],
+      ...(opts.openRelay ? { openRelay: opts.openRelay } : {}),
+      computer: 'the factory',
+      timeoutMs: opts.timeoutMs ?? 30_000,
+      ...(opts.staggerMs !== undefined ? { staggerMs: opts.staggerMs } : {}),
+      ...(opts.refuseDirect ? { noP2p: true } : {}),
+    });
+  } catch (err) {
+    if (err instanceof DialError) throw new Error(NOBODY_THERE);
+    throw err;
+  }
+  const stream = dialed.stream;
+  const hh = stream.handshakeHash ? Buffer.from(stream.handshakeHash) : undefined;
+  if (!hh || !stream.remotePublicKey || !Buffer.from(stream.remotePublicKey).equals(target)) {
+    stream.destroy();
+    throw new Error(NOBODY_THERE);
+  }
+  const socket = fromStream(stream as unknown as Duplex, { maxBytes: MAX_JOIN_BYTES, open: true });
   socket.on('error', () => undefined);
   return new Promise<JoinResult>((resolve, reject) => {
     let settled = false;
@@ -368,22 +428,17 @@ export async function joinFactory(opts: {
     };
     const timer = setTimeout(() => settle(() => reject(new Error(NOBODY_THERE))), opts.timeoutMs ?? 30_000);
     timer.unref();
-    socket.once('open', () => {
-      const hh = stream.handshakeHash;
-      if (!hh || !stream.remotePublicKey?.equals(target)) return settle(() => reject(new Error(NOBODY_THERE)));
-      send(socket, joinHello(opts.keys, opts.name, opts.roster, secrets.auth, hh));
-    });
     socket.on('message', (text) => {
       const msg = parse(Answer, text);
-      const hh = stream.handshakeHash;
       if (msg?.t === 'fj_refused') return settle(() => reject(new Error(msg.reason)));
       if (msg?.t === 'fj_wait') return settle(() => resolve({ kind: 'waiting', name: msg.factory }));
-      if (msg?.t !== 'fj_ok' || !hh || !checkJoinProof(secrets.auth, 'factory', hh, canonical({ factory: msg.factory, role: msg.role }), msg.mac)) return settle(() => reject(new Error('The factory answered something Beluga doesn’t understand.')));
+      if (msg?.t !== 'fj_ok' || !checkJoinProof(secrets.auth, 'factory', hh, canonical({ factory: msg.factory, role: msg.role }), msg.mac)) return settle(() => reject(new Error('The factory answered something Beluga doesn’t understand.')));
       // A link names the factory: the answer must be that very factory.
       if (ticket.via === 'link' && msg.factory.id !== ticket.factory) return settle(() => reject(new Error('Another computer answered that invite.')));
       if (msg.factory.cert.device !== msg.factory.id) return settle(() => reject(new Error('The factory sent someone else’s certificate.')));
       settle(() => resolve({ kind: 'joined', factory: msg.factory, role: msg.role }));
     });
-    socket.once('close', () => settle(() => reject(new Error(NOBODY_THERE))));
+    socket.once('close', () => settle(() => reject(new Error(LINK_BROKE))));
+    send(socket, joinHello(opts.keys, opts.name, opts.roster, secrets.auth, hh));
   });
 }

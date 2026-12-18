@@ -134,6 +134,13 @@ interface Live {
   readonly info?: MachineInfo;
 }
 
+/** A factory member's phone, as the companion host runs it (BLG-1570). */
+export interface PhoneMember {
+  readonly asker: AskedBy;
+  readonly refuses: (method: string, args: readonly unknown[]) => string | undefined;
+  readonly hidden: () => ReadonlySet<string>;
+}
+
 export interface MachinesOptions {
   /** ~/.beluga: device-key.json, device-set.json and machines.json live here. */
   readonly dir: string;
@@ -416,7 +423,24 @@ export class Machines {
 
   /** A phone of your set coming in on the companion address (BLG-809): it gets the phone's door and limits, never an app's. */
   phone(linkHex: string): DeviceCert | undefined {
-    return this.set.admit(linkHex, ['phone']);
+    return this.set.admit(linkHex, ['phone']) ?? this.opts.factory?.phone?.(linkHex)?.cert;
+  }
+
+  /**
+   * On a factory (BLG-1570): a member's phone, as whom its calls run and what it may do and see.
+   * Undefined: a phone of this install's own set (or not on a factory).
+   */
+  member(cert: DeviceCert): PhoneMember | undefined {
+    const f = this.opts.factory;
+    if (!f?.phone || cert.owner === this.set.owner().peerId) return undefined;
+    const admitted = f.phone(cert.link);
+    if (!admitted || admitted.cert.device !== cert.device) return undefined;
+    const { peerId, name } = admitted.member;
+    return {
+      asker: { kind: 'member', id: peerId, name },
+      refuses: (method, args) => (f.refuses ? f.refuses(peerId, method, args) : 'This factory isn’t ready yet.'),
+      hidden: () => f.hidden?.(peerId) ?? new Set<string>(),
+    };
   }
 
   /** The phones of your set that still hold (a computer names them in its relay record). */
@@ -441,7 +465,10 @@ export class Machines {
     // An older phone reaches your friends on the computer named alwaysOn while this one is away: the one that tells phones what friends say.
     const at = this.phoneFriendsOn();
     const views = new Map(this.list().map((m) => [m.id, m]));
-    return phoneComputers(this.computers(), {
+    // The factories you're in too (BLG-1570), so your phone reaches them with this Mac off.
+    const factories = new Set(this.factories().map((r) => deviceId(r.cert)));
+    return phoneComputers([...this.computers(), ...this.factories()], {
+      factories,
       ...(at ? { alwaysOn: at } : {}),
       standsIn: this.computers().map((r) => deviceId(r.cert)).filter((id) => this.standsIn(id)),
       words: (id) => {
@@ -964,8 +991,18 @@ export class Machines {
     if (!signer) throw new Error('Join a factory from a Mac or PC of yours with the app.');
     this.set.appCert(this.opts.name(), this.platform);
     const keys = await meshKeys(signer);
-    const node = await this.opts.node();
-    const result = await joinFactory({ node, keys, name: this.youName(), roster: this.set.roster(), typed });
+    const node = this.opts.refuseDirect ? undefined : await this.opts.node();
+    const roster = this.set.roster();
+    const result = await joinFactory({
+      ...(node ? { node } : {}),
+      keys,
+      name: this.youName(),
+      ...(roster ? { roster } : {}),
+      typed,
+      openRelay: this.opts.openRelay ?? nodeOpenRelay,
+      ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
+      ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
+    });
     if (result.kind === 'joined') {
       const f = result.factory;
       this.book.add({ cert: f.cert, address: f.address, relays: f.relays, name: f.name, pairedAt: Date.now(), kind: 'factory', role: result.role });

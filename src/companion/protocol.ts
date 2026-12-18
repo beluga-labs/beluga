@@ -1646,6 +1646,8 @@ export const PhoneComputer = z.object({
   relays: z.array(RelayUrl).max(4),
   /** When your Mac last heard from it. */
   lastSeen: ts.optional(),
+  /** BLG-1570: a factory you're in (your team's), not a computer of yours. Additive: an older phone lists it as a computer. */
+  factory: z.literal(true).optional(),
   /**
    * BLG-796: older phones reach your friends here while your Mac is away. Since BLG-1486 every computer
    * of yours with the app runs your friends network; this names the one that tells your phones.

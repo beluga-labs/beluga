@@ -33,7 +33,7 @@ import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
 import { attachFactoryHost, attachMemberPolicy } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
-import type { FactoryPort } from '../factory/port.js';
+import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
@@ -328,7 +328,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // Be Me While My Devices Sleep: a synced setting, so every device of yours agrees (BLG-1440).
     setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
     keyChanged: ({ joined }) => restartNetwork(joined),
-    ...(!opts.demo && isFactory(dir) ? { factory: { admit: (link: string) => factory?.port.admit(link), takeRoster: (...a: Parameters<FactoryPort['takeRoster']>) => factory?.port.takeRoster(...a) ?? [] } } : {}),
+    ...(!opts.demo && isFactory(dir) ? { factory: lazyPort(() => factory) } : {}),
     youName: () => opts.store.getState().self?.name || macName(),
     // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
     onFactories: (factories) => opts.store.dispatch({ type: 'factories', factories }),
@@ -460,7 +460,12 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       about: () => machines.factoryAbout(),
       node: () => host!.dhtNode(),
       version: installedVersion(),
-      cutOff: (device) => machines.closeLinks(device, 4010, 'You are no longer a member of this factory'),
+      cutOff: (device) => {
+        machines.closeLinks(device, 4010, 'You are no longer a member of this factory');
+        host?.closeDevice(device, 'You are no longer a member of this factory');
+      },
+      // Invites answer through the relay too, for a joiner whose network blocks the direct way (BLG-1570).
+      relay: { add: (route) => host?.reach.server.add(route), remove: (key) => host?.reach.server.remove(key) },
       state: () => opts.store.getState(),
       // Claiming a board task assigns it on the factory's own board (BLG-1569).
       board: () => {
