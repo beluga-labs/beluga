@@ -2398,6 +2398,14 @@ export class WorkspaceController {
     };
     try {
       const out = await this.mainSync.push(ws?.projectId ?? id);
+      // Its work was merged into the main folder and has not changed since: the push takes it to the
+      // remote, so it is the merged line ("…into the main folder and origin/main"), not a line of its own.
+      if (ws?.kind === 'worktree' && out.kind === 'pushed' && (await this.stillMerged(ws))) {
+        this.ensureLoaded(ws.id);
+        const mark = { into: out.upstream, pushed: true as const };
+        this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${ws.id}`, text: mergedText(mark), merged: mark });
+        return out;
+      }
       const words = pushWords(out);
       say(words.text, words.ok ? 'info' : words.level === 'error' ? 'error' : 'warn');
       return out;
@@ -2405,6 +2413,13 @@ export class WorkspaceController {
       say(`Couldn’t push: ${errorText(err)}`, 'error');
       throw err;
     }
+  }
+
+  /** Its last merge into the main folder is still its HEAD: nothing was committed after it. */
+  private async stillMerged(ws: Workspace): Promise<boolean> {
+    if (!ws.mergedHead || ws.plasticTask) return false;
+    const head = (await git(ws.path, ['rev-parse', 'HEAD']).catch(() => '')).trim();
+    return head === ws.mergedHead;
   }
 
   /** The board task a worktree ships, for its merge message: "MP2-8 Its title". */

@@ -206,6 +206,8 @@ export interface MergedMark {
   readonly method?: MergeHowMethod;
   /** How many of the PR's commits went in. */
   readonly commits?: number;
+  /** Push main took an already merged worktree to `into`: the Mac adds it to the merged line above, not a line of its own. */
+  readonly pushed?: true;
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
