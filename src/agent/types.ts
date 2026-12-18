@@ -830,6 +830,8 @@ export interface RoomBridge {
   sendFile(peerName: string, path: string, note?: string): Promise<string>;
   /** Tasks between Claudes (the Beluga app only; see agent/gateway-tools.ts). */
   readonly gateway?: import('./gateway-tools.js').GatewayBridge;
+  /** Moving this chat to another computer of your user's, or a factory (BLG-1536: continue_on). */
+  readonly places?: import('./continue-on-tools.js').PlacesBridge;
   /** The same tools bound to one conversation (a run's: chat, asks and their answers go there). */
   inChannel?(channel: string): RoomBridge;
 }

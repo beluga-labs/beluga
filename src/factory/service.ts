@@ -98,6 +98,7 @@ export class FactoryHere {
     },
     hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
+    arrived: (workspaceId, access) => this.setAccess({ kind: 'worktree', id: workspaceId }, access),
   };
 
   /** The asker and whether they're an admin (the factory's own terminal is). */

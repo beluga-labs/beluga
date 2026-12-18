@@ -37,7 +37,7 @@ import { ACCOUNT_HANDLERS } from './account-handlers.js';
 import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
-import { keepRunsWith } from '../factory/host.js';
+import { keepRunsWith, memberPolicyOf } from '../factory/host.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
@@ -289,7 +289,13 @@ export const HANDLERS = {
   'workspaces.movePack': (s, id, opts) => moverIn(s).packOut(id, opts),
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
   'workspaces.moveReceive': (s, token, n, total, data) => moverIn(s).receive(token, n, total, data),
-  'workspaces.moveLand': (s, token, projectId, from) => moverIn(s).landIn(token, projectId, from),
+  'workspaces.moveLand': async (s, token, projectId, from, opts) => {
+    const id = await moverIn(s).landIn(token, projectId, from);
+    // Arrived on a factory: what it runs with there, and Private when the mover picked it (BLG-1536).
+    keepRunsWith(s, id, opts?.runsWith);
+    if (opts?.access === 'private') memberPolicyOf(s)?.arrived?.(id, 'private');
+    return id;
+  },
   'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
   'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),

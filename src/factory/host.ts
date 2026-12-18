@@ -72,6 +72,8 @@ export interface MemberPolicy {
   readonly hidden: (peer: string) => ReadonlySet<string>;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
+  /** Work a member moved here (BLG-1536): made Private when they picked it (it's theirs already). */
+  readonly arrived?: (workspaceId: string, access: 'private') => void;
 }
 
 const policies = new WeakMap<object, MemberPolicy>();

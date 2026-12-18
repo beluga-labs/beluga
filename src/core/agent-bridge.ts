@@ -13,6 +13,7 @@ import type { Session } from './session.js';
 import { type ResolvedPeer, noPeerMessage, resolvePeer, sharedOwnersOutsideRoom } from './peer-resolve.js';
 import { cannotTake } from '../net/mesh/features.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
+import { placesBridge } from '../machines/continue-on-agent.js';
 
 /** Where your Claude writes reports, and how they're announced to the room. */
 export async function writeReport(session: Session, cwd: string, title: string, markdown: string): Promise<string> {
@@ -107,6 +108,7 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
       return sendToFriend(session, found, file, viaWords(note), conversation());
     },
     gateway: gatewayBridge(session, channel),
+    places: placesBridge(session, channel),
     inChannel: (c) => createRoomBridge(session, cwd, c),
   };
 }
