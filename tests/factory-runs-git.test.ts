@@ -8,14 +8,22 @@ import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { FACTORY_GIT, GitOwnerBook, cloneGitEnv, credentialHelper, ownerGitEnv } from '../src/factory/git-owner.js';
+import { GitHubSignIn } from '../src/factory/github-sign-in.js';
+import { FactoryRuns } from '../src/factory/runs-here.js';
+import { attachFactoryExtension, attachFactoryHost, factoriesOf, factoryCall } from '../src/factory/host.js';
+import { runAsAsker } from '../src/core/client-context.js';
+import { existsSync } from 'node:fs';
+import type { Live } from '../src/machines/setup.js';
+import type { Subscriptions } from '../src/core/subscriptions.js';
+import type { FactoryView } from '../src/shared/factory.js';
 import { type ReadyDeps, Readying } from '../src/machines/ready.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { waitFor } from './helpers.js';
 
-const A = 'a'.repeat(64);
-const B = 'b'.repeat(64);
+const A = 'Ada_peer_id_0000000000';
+const B = 'Bo_peer_id_00000000000';
 const TOKEN_A = 'ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const TOKEN_B = 'ghp_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const TOKEN_F = 'ghp_ffffffffffffffffffffffffffffffffffff';
@@ -153,4 +161,90 @@ describe('git and GitHub as the work’s owner', () => {
     await waitFor(() => authors.length === 2);
     expect(authors).toEqual(['Ada Lovelace <ada@example.com> / Ada Lovelace <ada@example.com>', 'Bo Diddley <bo@example.com> / Bo Diddley <bo@example.com>']);
   }, 20_000);
+
+  it('a member signs in to GitHub from their app: gh runs in a folder of its own, its token only in their file', async () => {
+    const { book: b, helper } = book();
+    b.setToken(A, undefined);
+    const ghRuns: Array<{ args: readonly string[]; env: Readonly<Record<string, string>> }> = [];
+    const spawn = (_file: string, args: readonly string[], env: Readonly<Record<string, string>>): Live => {
+      ghRuns.push({ args, env });
+      const outs: Array<(t: string) => void> = [];
+      const exits: Array<(c: number | null) => void> = [];
+      setTimeout(() => {
+        for (const o of outs) o('! First copy your one-time code: ABCD-1234\nOpen this URL to continue in your web browser: https://github.com/login/device\n');
+        setTimeout(() => exits.forEach((e) => e(0)), 5);
+      }, 5);
+      return { onOut: (l) => void outs.push(l), onExit: (l) => void exits.push(l), write: () => undefined, kill: () => undefined };
+    };
+    const asked: Array<{ args: readonly string[]; dir?: string }> = [];
+    const github = new GitHubSignIn({ book: b, gh: () => '/usr/bin/gh', spawn, run: async (_f, args, env) => (asked.push({ args, dir: env.GH_CONFIG_DIR }), { code: 0, out: `${TOKEN_A}\n` }), name: () => 'build-box', tmp: tmp() });
+    const session = {};
+    const view = { id: 'f'.repeat(64), you: { role: 'member', signIns: [] }, runners: [], queue: [], limits: { running: 4, perMember: 64 } } as unknown as FactoryView;
+    attachFactoryHost(session, { list: () => [view], call: () => undefined });
+    const store = new Store(initialState('room'));
+    const subs = { attachFactory: () => undefined, add: async () => 'sub-00000000', remove: async () => undefined, env: () => ({}), check: async () => undefined } as unknown as Subscriptions;
+    const runs = new FactoryRuns({ store, subscriptions: subs, dir: path.join(tmp(), 'factory'), name: () => 'build-box', command: () => undefined, spawn, git: { book: b, helper, github } }).attach();
+    attachFactoryExtension(session, runs);
+    const as = <T>(peer: string, fn: () => T): T => runAsAsker({ kind: 'member', id: peer, name: 'x' }, fn);
+
+    const link = await as(A, () => factoryCall(session, 'factory.github.signIn', ['f'.repeat(64)]));
+    expect(link).toEqual({ url: 'https://github.com/login/device', code: 'ABCD-1234' });
+    await waitFor(() => b.token(A) === TOKEN_A);
+    // Its own gh folder, never the Linux user's, stored in its file, then deleted.
+    const dir = ghRuns[0]!.env.GH_CONFIG_DIR!;
+    expect(dir).toMatch(/beluga-gh-/);
+    expect(ghRuns[0]!.args).toContain('--insecure-storage');
+    expect(asked[0]).toEqual({ args: ['auth', 'token', '--hostname', 'github.com'], dir });
+    await waitFor(() => !existsSync(dir));
+    // Their name and email, set from their app; nobody signs in or edits for someone else (the asker is the link's).
+    await as(A, () => factoryCall(session, 'factory.git.identity', ['f'.repeat(64), { name: 'Ada L', email: 'ada@example.com' }]));
+    expect(b.identity(A)).toEqual({ name: 'Ada L', email: 'ada@example.com' });
+    expect(b.identity(B)?.name).toBe('Bo Diddley');
+    // The factory's own, added by an admin as a runner.
+    await as(B, () => factoryCall(session, 'factory.runners.add', ['f'.repeat(64), { kind: 'github' }]));
+    await waitFor(() => b.token(FACTORY_GIT) === TOKEN_A);
+    expect(as(B, () => factoriesOf(session))[0]!.runners.map((r) => r.id)).toContain('github');
+    // Signed out: the token is gone; a member removed: their identity too.
+    await as(A, () => factoryCall(session, 'factory.github.signOut', ['f'.repeat(64)]));
+    expect(b.token(A)).toBeUndefined();
+    await runs.forgetMember(B);
+    expect([b.token(B), b.identity(B)]).toEqual([undefined, undefined]);
+  });
+
+  it('a repository neither token can read says so, with Sign In to GitHub There', async () => {
+    const { book: b, helper } = book();
+    const deps = {
+      name: () => 'build-box', home: '/home/k', platform: 'linux',
+      sh: async (command: string) => (command.includes(' clone ') ? { code: 128, out: "fatal: could not read Username for 'https://github.com': terminal prompts disabled" } : { code: 127, out: '' }),
+      isDir: () => false, mkdir: () => undefined, readFile: () => undefined, projects: () => [], origin: async () => undefined, addProject: async () => ({ id: 'p' }), workOutSetup: async () => undefined,
+      gh: async () => 'signed_in' as const, system: async () => ({ platform: 'linux' as const, pkg: 'apt' as const, sudo: false, nvm: false }),
+      cloneEnv: (asker: string | undefined) => cloneGitEnv(asker, b, helper),
+    } as unknown as ReadyDeps;
+    const r = new Readying(deps);
+    const run = r.start('https://github.com/acme/secret.git', undefined, undefined, A);
+    await waitFor(() => r.status(run.id)?.state === 'failed');
+    const step = r.status(run.id)!.steps.find((s) => s.id === 'clone')!;
+    expect(step.error).toMatch(/Neither your GitHub sign-in on build-box nor the factory’s own can read that repository/);
+    expect(step.fix).toEqual({ words: 'Sign In to GitHub There' });
+  });
+
+  it('on the factory daemon, Runs With gives each run its item owner’s git', async () => {
+    const { book: b, helper } = book();
+    b.setToken(FACTORY_GIT, TOKEN_F);
+    b.setToken(B, undefined);
+    const store = new Store(initialState('room'));
+    const ws = (id: string, by?: string) => ({ id, name: id, path: `/p/${id}`, kind: 'worktree', createdAt: 0, ...(by ? { askedBy: { kind: 'member', id: by, name: 'x' } } : {}) });
+    store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'api', root: '/p', workspaces: [ws('wt-a', A), ws('wt-b', B), ws('wt-own')] } as never] });
+    let ownerEnv: ((c: string) => Readonly<Record<string, string>> | undefined) | undefined;
+    const host = { attachFactoryQueue: () => undefined, yieldRun: () => false, dropWaiting: () => 0, attachOwnerEnv: (e: typeof ownerEnv) => void (ownerEnv = e) };
+    const subs = { attachFactory: () => undefined } as unknown as Subscriptions;
+    new FactoryRuns({ store, subscriptions: subs, host, dir: path.join(tmp(), 'factory'), name: () => 'build-box', command: () => undefined, spawn: () => ({}) as Live, git: { book: b, helper } }).attach();
+    expect(ownerEnv!('ws:wt-a')).toMatchObject({ GIT_AUTHOR_NAME: 'Ada Lovelace', GH_TOKEN: TOKEN_A });
+    // B has no token there: the factory's, with B's name on the commits.
+    expect(ownerEnv!('ws:wt-b')).toMatchObject({ GIT_AUTHOR_NAME: 'Bo Diddley', GIT_COMMITTER_EMAIL: 'bo@example.com', GH_TOKEN: TOKEN_F });
+    // The factory's own work: its token, no member's name.
+    expect(ownerEnv!('ws:wt-own')).toMatchObject({ GH_TOKEN: TOKEN_F });
+    expect(ownerEnv!('ws:wt-own')).not.toHaveProperty('GIT_AUTHOR_NAME');
+    expect(ownerEnv!('room')).toBeUndefined();
+  });
 });

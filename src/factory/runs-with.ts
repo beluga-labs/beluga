@@ -85,6 +85,7 @@ function factoryRunner(runnerId: string, ctx: RunsWithContext): Resolved {
   if (!runner) return { kind: 'wait', why: 'The factory’s runner this work was set to was removed. Choose another one.' };
   if (runner.kind === 'local') return { kind: 'local', endpoint: runner.endpoint, model: runner.model };
   if (runner.kind === 'key') return { kind: 'key', runner: runner.id, agent: runner.agent };
+  if (runner.kind === 'github') return { kind: 'wait', why: 'That’s the factory’s GitHub sign-in, not an agent: choose one of its agents.' };
   const [runtime, id] = runner.id.split(':') as [string, string];
   if (!hasSubscriptions(runtime) || !factorySubscriptions(ctx.book, ctx.settings, runtime).some((s) => s.id === id)) {
     // An admin gave it to a member since: it isn't the factory's to run on any more.

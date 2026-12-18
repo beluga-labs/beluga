@@ -58,6 +58,11 @@ export class GitOwnerBook {
     return this.token(peer) !== undefined;
   }
 
+  /** A member removed: their token and identity deleted at once. */
+  forget(peer: string): void {
+    for (const ext of ['json', 'token']) rmSync(path.join(this.dir, `${this.who(peer)}.${ext}`), { force: true });
+  }
+
   private who(peer: string): string {
     if (!WHO.test(peer)) throw new Error('Not a member of this factory.');
     return peer;

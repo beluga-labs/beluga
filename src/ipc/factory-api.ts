@@ -57,6 +57,10 @@ export const FACTORY_API = {
   'factory.signIn.start': { args: z.tuple([fid, FactoryAgent]) },
   'factory.signIn.paste': { args: z.tuple([fid, FactoryAgent, z.string().trim().min(1).max(2000)]) },
   'factory.signIn.remove': { args: z.tuple([fid, FactoryAgent]) },
+  // Your own GitHub sign-in on the factory (gh's device sign-in: → { url, code }), its removal, and your git name and email there (BLG-1568).
+  'factory.github.signIn': { args: z.tuple([fid]) },
+  'factory.github.signOut': { args: z.tuple([fid]) },
+  'factory.git.identity': { args: z.tuple([fid, z.object({ name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(200) }).strict()]) },
   // The factory's own runners (admins): a subscription, a key or a local model.
   'factory.runners.add': { args: z.tuple([fid, RunnerAdd]) },
   'factory.runners.remove': { args: z.tuple([fid, z.string().min(1).max(64)]) },

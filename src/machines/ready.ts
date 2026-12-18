@@ -205,7 +205,7 @@ export class Readying {
     const command = slug && gh === 'signed_in' && !owned ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(run.origin)} ${q(target)}`;
     const cloned = await this.deps.sh(command, { cwd: folder, timeoutMs: CLONE_MS, ...(owned ? { env: owned } : {}) });
     if (cloned.code !== 0) {
-      const trouble = cloneTrouble(cloned.out, run.computer, gh);
+      const trouble = owned ? ownedCloneTrouble(cloned.out, run.computer) : cloneTrouble(cloned.out, run.computer, gh);
       return this.fail(id, 'clone', trouble.words, trouble.fix);
     }
     const added = await this.deps.addProject(target);
@@ -529,6 +529,20 @@ const sessions = new WeakMap<Session, Readying>();
 /** This session's readiness runs (made on first use). */
 export function readyingOf(s: Session, name: () => string = () => os.hostname()): Readying {
   let r = sessions.get(s);
-  if (!r) sessions.set(s, (r = new Readying(realReadyDeps(s, name))));
+  if (!r) sessions.set(s, (r = new Readying({ ...realReadyDeps(s, name), cloneEnv: (asker) => cloneEnvs.get(s)?.(asker) })));
   return r;
+}
+
+const cloneEnvs = new WeakMap<object, (asker: string | undefined) => Readonly<Record<string, string>> | undefined>();
+
+/** On a factory (BLG-1568): clones of GitHub projects use the asking member's token, else the factory's (factory/git-owner.ts cloneGitEnv). */
+export const attachCloneEnv = (session: object, env: ((asker: string | undefined) => Readonly<Record<string, string>> | undefined) | undefined): void =>
+  void (env ? cloneEnvs.set(session, env) : cloneEnvs.delete(session));
+
+/** A clone with a member's token (or the factory's) that failed: neither can read it, said so with what to do. */
+function ownedCloneTrouble(out: string, computer: string): { readonly words: string; readonly fix?: { readonly words: string } } {
+  if (/could not read username|authentication failed|terminal prompts disabled|403|denied to|repository not found|not found/i.test(out)) {
+    return { words: `Neither your GitHub sign-in on ${computer} nor the factory’s own can read that repository. Sign in to GitHub there with an account that can, or ask an admin to give the factory’s own access.`, fix: { words: 'Sign In to GitHub There' } };
+  }
+  return cloneTrouble(out, computer, 'signed_in');
 }

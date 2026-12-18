@@ -9,6 +9,8 @@ import { askedByOf } from '../shared/asked-by.js';
 import { type FactoryAgent, type FactoryView, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith } from '../shared/factory.js';
 import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey } from '../shared/subscriptions.js';
 import type { FactoryExtension } from './host.js';
+import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
+import type { GitHubSignIn } from './github-sign-in.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
@@ -78,6 +80,8 @@ export interface FactoryRunsDeps {
   readonly host?: FactoryHostSide;
   /** Whether a member is an admin there (the member book, BLG-1522). */
   readonly isAdmin?: (peer: string) => boolean;
+  /** Members' git names, emails and GitHub tokens, and the factory's own (BLG-1568), with the credential helper's path. */
+  readonly git?: { readonly book: GitOwnerBook; readonly helper: string; readonly github?: GitHubSignIn };
 }
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
@@ -85,6 +89,7 @@ export interface FactoryHostSide {
   attachFactoryQueue(queue: FactoryQueue | undefined): void;
   yieldRun(channel: string, why: string): boolean;
   dropWaiting(channel: string, why: string): number;
+  attachOwnerEnv?(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void;
 }
 
 /** A per-member ceiling of 64 is none. */
@@ -134,7 +139,27 @@ export class FactoryRuns implements FactoryExtension {
       }),
     );
     this.deps.host?.attachFactoryQueue(this.queue);
+    this.deps.host?.attachOwnerEnv?.(this.deps.git ? (channel) => this.gitEnv(channel) : undefined);
     return this;
+  }
+
+  /**
+   * A run's git as its item's owner: their name on every commit, their GitHub token (else the
+   * factory's). The factory's own work: its token only, with the author the computer has.
+   */
+  gitEnv(channel: string): Readonly<Record<string, string>> | undefined {
+    const git = this.deps.git;
+    const owner = this.ownerOf(channel);
+    if (!git || owner === undefined) return undefined;
+    if (owner) return ownerGitEnv(owner, git.book, git.helper).env;
+    const token = git.book.token(FACTORY_GIT);
+    return token ? credentialEnv(token, git.helper) : undefined;
+  }
+
+  /** A member removed (the member book): their git token and identity go at once, and their agent sign-ins are signed out. */
+  async forgetMember(peer: string): Promise<void> {
+    this.deps.git?.book.forget(peer);
+    for (const agent of ['claude', 'codex'] as const) await this.flow.remove(peer, agent).catch(() => undefined);
   }
 
   /** The machine read every few seconds: the queue's limits move by themselves. */
@@ -146,6 +171,8 @@ export class FactoryRuns implements FactoryExtension {
   stop(): void {
     this.deps.subscriptions.attachFactory(undefined);
     this.deps.host?.attachFactoryQueue(undefined);
+    this.deps.host?.attachOwnerEnv?.(undefined);
+    this.deps.git?.github?.stop();
     this.queue?.stop();
     this.flow.stop();
   }
@@ -185,13 +212,14 @@ export class FactoryRuns implements FactoryExtension {
       factorySubscriptions(this.signIns.book(), settings, agent).map((s): Runner => ({ id: stateKey(agent, s.id), kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120) })),
     );
     const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120) }));
-    return [...subs, ...local];
+    const github: Runner[] = this.deps.git?.book.hasToken(FACTORY_GIT) ? [{ id: 'github', kind: 'github', label: 'The factory’s GitHub' }] : [];
+    return [...subs, ...local, ...github];
   }
 
   // ---- FactoryExtension
 
   handles(method: string): boolean {
-    return method.startsWith('factory.signIn.') || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.'));
+    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.'));
   }
 
   async call(method: string, args: readonly unknown[]): Promise<unknown> {
@@ -208,6 +236,12 @@ export class FactoryRuns implements FactoryExtension {
         return this.addRunner(RunnerAdd.parse(a));
       case 'factory.runners.remove':
         return this.removeRunner(String(a));
+      case 'factory.github.signIn':
+        return this.github().start(this.member(peer));
+      case 'factory.github.signOut':
+        return this.github().signOut(this.member(peer));
+      case 'factory.git.identity':
+        return this.deps.git!.book.setIdentity(this.member(peer), GitIdentity.parse(a));
       case 'factory.queue.list':
         return this.queueItems(peer);
       case 'factory.queue.move':
@@ -301,7 +335,15 @@ export class FactoryRuns implements FactoryExtension {
     return { owner, runsWith };
   }
 
-  private addRunner(add: RunnerAdd): Runner {
+  private github(): GitHubSignIn {
+    const gh = this.deps.git?.github;
+    if (!gh) throw new Error('GitHub sign-ins aren’t set up on this factory.');
+    return gh;
+  }
+
+  private addRunner(add: RunnerAdd): Runner | Promise<{ readonly url: string; readonly code?: string }> {
+    // The factory's own GitHub: the same device sign-in, kept as the factory's.
+    if (add.kind === 'github') return this.github().start(FACTORY_GIT);
     if (add.kind !== 'local') throw new Error('The factory’s own sign-in is the one its Linux user has: sign it in at the factory with its own command. Keys come later.');
     const id = `local-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
     this.runners.set({ local: [...this.runners.get().local, { id, endpoint: add.endpoint, model: add.model }] });
@@ -309,6 +351,7 @@ export class FactoryRuns implements FactoryExtension {
   }
 
   private removeRunner(id: string): void {
+    if (id === 'github') return this.github().signOut(FACTORY_GIT);
     const local = this.runners.get().local;
     if (!local.some((r) => r.id === id)) throw new Error('Only a local model is removed here; a sign-in is removed by its owner.');
     this.runners.set({ local: local.filter((r) => r.id !== id) });
@@ -324,9 +367,25 @@ interface SessionLike {
 
 /** On a factory's daemon: Runs With attached, its methods answered beside the factory's host. */
 export async function startFactoryRuns(session: SessionLike, home: string, name: () => string): Promise<FactoryRuns> {
-  const [{ signInCommand }, { realSetupDeps }, { attachFactoryExtension }, { systemPressure }] = await Promise.all([import('../agent/runtime/registry.js'), import('../machines/setup.js'), import('./host.js'), import('./pressure.js')]);
+  const [{ signInCommand }, { realSetupDeps, findProgram }, { attachFactoryExtension }, { systemPressure }, gitOwner, { GitHubSignIn }, { attachCloneEnv }, { execFile }] = await Promise.all([
+    import('../agent/runtime/registry.js'),
+    import('../machines/setup.js'),
+    import('./host.js'),
+    import('./pressure.js'),
+    import('./git-owner.js'),
+    import('./github-sign-in.js'),
+    import('../machines/ready.js'),
+    import('node:child_process'),
+  ]);
   const spawn = realSetupDeps(name).spawn;
-  const runs = new FactoryRuns({ store: session.store, subscriptions: session.subscriptions, host: session.host, dir: path.join(home, 'factory'), name, command: (runtime, env) => signInCommand(runtime, env), spawn })
+  const dir = path.join(home, 'factory');
+  const book = new gitOwner.GitOwnerBook(path.join(dir, 'git'));
+  const helper = gitOwner.credentialHelper(path.join(dir, 'bin'));
+  const run = (file: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<{ code: number; out: string }> =>
+    new Promise((resolve) => execFile(file, [...args], { env: { ...process.env, ...env }, timeout: 30_000, windowsHide: true }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout) })));
+  const github = new GitHubSignIn({ book, gh: () => findProgram('gh'), spawn, run, name });
+  attachCloneEnv(session, (asker) => gitOwner.cloneGitEnv(asker, book, helper));
+  const runs = new FactoryRuns({ store: session.store, subscriptions: session.subscriptions, host: session.host, dir, name, command: (runtime, env) => signInCommand(runtime, env), spawn, git: { book, helper, github } })
     .attach()
     .watch(systemPressure());
   attachFactoryExtension(session, runs);

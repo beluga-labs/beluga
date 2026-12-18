@@ -14,6 +14,7 @@ import { kindHere } from '../machines/kind.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
 import { readyingOf } from '../machines/ready.js';
+import { currentAsker } from '../core/client-context.js';
 import { setupWatchOf } from '../machines/setup-registry.js';
 import { runOnHere } from '../machines/run-on.js';
 import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
@@ -130,7 +131,8 @@ export const MACHINE_HANDLERS = {
   },
   'machines.devices': (s) => needMachines(s).devicesInSet(),
   'machines.forget': (s, id) => needMachines(s).forget(id),
-  'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic),
+  // On a factory the asking member's GitHub token clones it (BLG-1568): who asks comes from the link's certificate, never an argument.
+  'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
   'machines.setup.start': (s, id) => setupWatchOf(s).start(id),
@@ -192,3 +194,9 @@ export const MACHINE_HANDLERS = {
   'machines.models.useHere': notReady,
   'machines.models.stop': notReady,
 } satisfies MachineHandlers;
+
+/** The factory member asking, from their link's certificate (undefined: not a member). */
+const memberAsking = (): string | undefined => {
+  const by = currentAsker();
+  return by?.kind === 'member' ? by.id : undefined;
+};
