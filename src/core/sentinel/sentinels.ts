@@ -152,7 +152,7 @@ export interface SentinelsDeps {
 
 const TICK_MS = 30_000;
 /** A chain of sentinels running each other (after, Run another sentinel) stops this long. */
-const MAX_CHAIN = 8;
+const MAX_CHAIN = 64;
 const FIRST_TICK_MS = 10_000;
 /** A run over its runs per day says this. */
 const OVER_DAY = 'Over its runs per day';
@@ -948,19 +948,6 @@ export class Sentinels {
   /** Where the Sentinel chat's Claude runs (its own folder and session), your runs only. */
   chatPlace(channel: string, from: string): AgentPlace | undefined {
     return isSentinelChat(channel) ? this.chats.place(channel, from) : undefined;
-  }
-
-  /** What the card says when your Claude wants to delete a sentinel or a dashboard (it always asks you). */
-  confirmWords(toolName: string, input: Record<string, unknown>): { readonly title: string; readonly detail: string } | undefined {
-    if (toolName === 'mcp__beluga_sentinel__sentinel_remove') {
-      const s = this.get(String(input.id ?? ''));
-      return { title: `${this.yourAgent()} wants to delete the sentinel “${s?.name ?? String(input.id ?? 'a sentinel')}”`, detail: s ? `${scheduleSentence(s.trigger, (id) => this.get(id)?.name)} · ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}. It stops watching, a run going now stops, and its numbers go with it.` : 'There’s no such sentinel: Decline.' };
-    }
-    if (toolName === 'mcp__beluga_dashboard__dashboard_remove') {
-      const d = this.dashboards.get(String(input.dashboard ?? ''));
-      return { title: `${this.yourAgent()} wants to delete the dashboard “${d?.name ?? String(input.dashboard ?? 'a dashboard')}”`, detail: d ? `${d.tiles.length} ${d.tiles.length === 1 ? 'tile' : 'tiles'} go; the numbers stay with their sentinels.` : 'There’s no such dashboard: Decline.' };
-    }
-    return undefined;
   }
 
   /** A sentinel's last run and next one, in a few words (sentinel_list, the chat's material). */

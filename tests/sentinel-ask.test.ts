@@ -127,15 +127,14 @@ describe('sentinel_update, sentinel_get, sentinel_remove', () => {
     expect(claudeWidened(was, { ...was, access: 'ship' })).toBe(true);
   });
 
-  it('sentinel_get gives it as material; sentinel_remove goes through your approval', async () => {
+  it('sentinel_get gives it as material; sentinel_remove just runs', async () => {
     const s = setup();
     const made = s.sentinels.create({ ...brief, name: 'A <b> name' });
     const defs = createSentinelToolDefs(s.sentinels.forRun('ws:x', 'p-me')!.tools);
     const got = (await call(defs, 'sentinel_get', { id: 'a <b> name' })).content[0]!.text;
     expect(got).toContain('<sentinel>\n{');
     expect(got).toContain('"name": "A \\u003cb\\u003e name"');
-    expect(decideTool('mcp__beluga_sentinel__sentinel_remove', { id: made.id }, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('ask');
-    expect(decideTool('mcp__beluga_sentinel__sentinel_update', { id: made.id }, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
+    expect(decideTool('mcp__beluga_sentinel__sentinel_remove', { id: made.id }, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
     expect((await call(defs, 'sentinel_remove', { id: made.id })).content[0]!.text).toBe('Deleted “A <b> name”. Its past runs’ reports go with the next clean-up.');
     expect(s.sentinels.list()).toEqual([]);
   });

@@ -360,8 +360,13 @@ export interface PlanTools {
 export interface ThreadTools {
   start(input: ThreadStartInput): Promise<string>;
   status(input: { readonly id?: string; readonly waitSec?: number }): Promise<string>;
-  message(input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string;
+  /** A promise when the thread was archived: Beluga restores it first. */
+  message(input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string>;
   stop(input: { readonly id: string; readonly reason?: string }): string;
+  /** Archive a thread under this chat, with the threads under it (lossless). */
+  archive(input: { readonly id: string }): Promise<string>;
+  /** Delete a thread under this chat for good, with the threads under it. `discard`: also when that loses work. */
+  remove(input: { readonly id: string; readonly discard?: boolean }): Promise<string>;
 }
 
 export interface ThreadStartInput {
@@ -438,6 +443,10 @@ export interface BoardTools {
   note(key: string | undefined, text: string): string;
   relate(key: string | undefined, relation: 'blocked_by' | 'blocks' | 'related', other: string, remove?: boolean): string;
   attachProof(key: string | undefined, proof: { readonly kind: 'image' | 'url' | 'file' | 'graph' | 'text'; readonly title: string; readonly path?: string; readonly url?: string; readonly body?: string }): string;
+  /** To the Archive (a Done or Canceled task). Your own runs only: never a friend's, an external agent's or a sentinel run's. */
+  archive?(key: string): string;
+  /** Delete a task for good. Your own runs only, as archive. */
+  remove?(key: string): string;
 }
 
 /** What a friend's task may look at on this Mac (see agent/task-tools.ts). */
@@ -855,6 +864,10 @@ export interface ChatTools {
   read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string;
   /** The chats this run may read that say what `query` says, best first, with excerpts and positions read can start at. */
   search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
+  /** Merge a worktree of yours (a chat ref, a worktree id or name; none: this run's own) into its main folder. Your own runs only (core/chat-links/self-control.ts). */
+  merge?(ref: string | undefined, opts: { readonly push?: boolean }): Promise<string>;
+  /** Full Autopilot on or off in a chat of yours (none: this run's own). Your own runs only. */
+  autopilot?(on: boolean, ref?: string): string;
 }
 
 /** A preview checked before it's shown (preview/check.ts): whether it draws, in words, and where its picture is. */
