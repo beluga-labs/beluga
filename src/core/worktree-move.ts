@@ -7,6 +7,7 @@ import { carriable } from '../workspaces/carried.js';
 import { readPoint } from '../workspaces/plastic-pending.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
 import type { Workspace } from '../workspaces/types.js';
+import { currentAsker } from './client-context.js';
 import { MoveTransfers } from './move-transfer.js';
 import { ScratchFiles, type ScratchFile, applyWip, landScratch, packScratch, packWip } from './worktree-carry.js';
 import { type PlanBranches } from './plans/move.js';
@@ -115,9 +116,11 @@ export class WorktreeMover {
    * Packed to go: its branch sent where the other side can fetch it, its conversation, its scratch
    * folder. Changes not committed go along as they are (BLG-1413), or are committed first with `commit`.
    */
-  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string }): Promise<{ readonly token: string; readonly chunks: number }> {
+  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string; readonly snapshot?: boolean }): Promise<{ readonly token: string; readonly chunks: number }> {
     const ws = this.need(id);
-    if (this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
+    // A snapshot (run_there) copies it as it is now, its agent still at work; nothing is committed for it.
+    if (opts.snapshot && opts.commit) throw new Error('A copy to run a command on is never committed first');
+    if (!opts.snapshot && this.busy(id)) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
     if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
     const c = await this.check(id);
@@ -185,7 +188,9 @@ export class WorktreeMover {
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
     const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, ...(project.plastic?.native ? { cm: m.cm } : {}) });
     try {
-      const extra = { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) };
+      // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
+      const asker = currentAsker();
+      const extra = { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(asker ? { askedBy: asker } : {}), ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}) };
       const sent = pkg.pending ? new Map(pkg.pending.files.map((f) => [f.path, f.data ?? ''])) : undefined;
       const ws =
         pkg.pending && sent

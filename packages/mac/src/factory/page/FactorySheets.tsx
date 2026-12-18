@@ -139,7 +139,7 @@ function RunnersSheet({ factory, close }: { readonly factory: FactoryView; reado
               <div key={r.id} className={p.row} role="listitem">
                 <span className={p.rowText}>
                   <span className={p.rowTitle}>{r.label}</span>
-                  <span className={p.dim}>{r.kind === 'local' ? `${r.model} · ${r.endpoint}` : r.kind === 'key' ? `${AGENT_LABELS[r.agent]} with a key` : r.kind === 'github' ? 'GitHub, signed in: clones and work whose owner has no GitHub there' : `${AGENT_LABELS[r.agent]} subscription`}</span>
+                  <span className={p.dim}>{r.kind === 'local' ? `${r.model} · ${r.endpoint}` : r.kind === 'key' ? `${AGENT_LABELS[r.agent]} with a key` : r.kind === 'github' ? 'Clones and pushes' : `${AGENT_LABELS[r.agent]} subscription`}</span>
                 </span>
                 <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />
               </div>

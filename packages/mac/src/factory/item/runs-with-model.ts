@@ -25,7 +25,7 @@ export function runsWithChoices(view: Pick<FactoryView, 'name' | 'you' | 'runner
     const signedIn = view.you.signIns.includes(agent);
     return { key: keyOf(runsWith), label: `My ${AGENT_WORDS[agent]}`, group: 'mine', runsWith, ...(signedIn ? {} : { why: 'Not signed in there' }) };
   });
-  // A GitHub sign-in is a git sign-in, not something work runs with: never a choice.
+  // The factory's GitHub sign-in is for clones, not an agent: never a Runs With.
   const own = view.runners.flatMap((r): RunsWithChoice[] => {
     if (r.kind === 'github') return [];
     if (r.kind === 'local') {
@@ -41,4 +41,9 @@ export function runsWithChoices(view: Pick<FactoryView, 'name' | 'you' | 'runner
 /** What new work runs with when nothing was chosen: your first sign-in there, else the factory's first own. */
 export function defaultChoice(choices: readonly RunsWithChoice[]): RunsWithChoice | undefined {
   return choices.find((c) => c.group === 'mine' && !c.why) ?? choices.find((c) => c.group !== 'mine' && !c.why);
+}
+
+/** What new work on this factory runs with: the pick kept for it (one that can run), else the default. */
+export function chosenChoice(choices: readonly RunsWithChoice[], stored: string | null): RunsWithChoice | undefined {
+  return choices.find((c) => c.key === stored && !c.why) ?? defaultChoice(choices);
 }

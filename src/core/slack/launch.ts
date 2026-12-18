@@ -18,6 +18,14 @@ import { type ComputerHere, pickComputer } from './pick.js';
 import { findKeys } from '../../shared/key-detect.js';
 import { SlackTurns, answerOf, endReply, shipLine } from './report.js';
 import { type SlackNet, SlackService } from './service.js';
+import { existsSync } from 'node:fs';
+import { deviceId } from '../../companion/devices.js';
+import { currentAsker, runAsAsker } from '../client-context.js';
+import { machinesOf } from '../../machines/registry.js';
+import { attachFactoryExtension, factoriesOf } from '../../factory/host.js';
+import type { FactorySlackHere } from './factory-mentions.js';
+import type { WhereComputer, WhereFactory } from './where.js';
+import type { MentionRef } from './protocol.js';
 
 /**
  * Start the Slack bot for the daemon (docs/slack.md): its tokens from ~/.beluga/slack.json, the
@@ -67,6 +75,8 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
   };
   const projects = (): string[] => slackProjects(store.getState().projects);
   const turns = new SlackTurns(KEEP_SENT);
+  // This Beluga is a factory: its members' mentions run here (factory-mentions.ts).
+  const factory = host.demo || !existsSync(path.join(belugaHome(), 'factory', 'factory.json')) ? undefined : factorySlack(session, turns);
   const service = new SlackService({
     dispatch: (action) => store.dispatch(action),
     file: host.demo ? null : slackFile(belugaHome()),
@@ -104,9 +114,14 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
       return id !== undefined;
     },
     chatLink: (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined),
-    computer: () => computerName(),
-    kind: () => (kindHereNow()?.kind === 'macbook' ? 'laptop' : 'desktop'),
+    computer: () => (factory ? factory.name() : computerName()),
+    kind: () => (factory ? 'server' : kindHereNow()?.kind === 'macbook' ? 'laptop' : 'desktop'),
+    factories: () => memberOf(session),
+    computers: () => (mesh ? computersOf(mesh) : []),
+    handOff: (fid, m) => handOff(session, fid, m),
+    ...(factory ? { factoryHere: factory } : {}),
   });
+  if (factory) attachFactoryExtension(session, slackOnFactory(service, factory), 'slack');
 
   const onSlack = (from: string, payload: unknown): void => service.heardFriend(from, payload);
   const onOwn = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void service.heardOwn(e.from, e.channel, e.payload);
@@ -139,6 +154,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
       mesh.off('sibling', onSibling);
     }
     service.stop();
+    if (factory) attachFactoryExtension(session, undefined, 'slack');
     all.delete(session);
   };
 }
@@ -221,4 +237,63 @@ function reportBack(store: Store, selfId: () => string, service: SlackService, t
       if (words && once(`ship:${action.channel}:${words}`)) void service.report(action.channel, words);
     }
   });
+}
+
+/** The factories you're a member of, for where a mention runs (where.ts). */
+function memberOf(session: Session): WhereFactory[] {
+  return (machinesOf(session)?.factories() ?? []).map((r) => ({ id: r.cert.device, name: r.name.slice(0, 80), ...(r.lastSeen !== undefined ? { usedAt: r.lastSeen } : {}) }));
+}
+
+/** Your computers and which are on (linked now): this one by name, the others as your network knows them. */
+function computersOf(mesh: Mesh): WhereComputer[] {
+  return mesh.ownDevices().map((d) => ({ address: d.address, name: d.self ? computerName() : 'your other computer', on: d.self || d.linked }));
+}
+
+/** Hand a mention to a factory you're in, as Slack ids only, over the door. */
+async function handOff(session: Session, fid: string, m: MentionRef): Promise<void> {
+  const machines = machinesOf(session);
+  const record = machines?.factories().find((r) => r.cert.device === fid);
+  if (!machines || !record) throw new Error('You aren’t in that factory');
+  await machines.callFactory(deviceId(record.cert), 'factory.slack.take', [fid, { team: m.team, channel: m.channel, ts: m.ts, ...(m.thread ? { thread: m.thread } : {}), user: m.user }]);
+}
+
+/** The factory here, as the Slack bot sees it: its members, chats owned by them, and its queue. */
+function factorySlack(session: Session, turns: SlackTurns): FactorySlackHere {
+  const view = (): ReturnType<typeof factoriesOf>[number] | undefined => factoriesOf(session)[0];
+  return {
+    get id() {
+      return view()?.id ?? '';
+    },
+    name: () => view()?.name ?? computerName(),
+    member: (peer) => {
+      const m = view()?.members.find((x) => x.peerId === peer);
+      return m ? { id: m.peerId, name: m.name } : undefined;
+    },
+    // The member asks: the chat is theirs (askedBy), Open, and runs with their default Runs With here.
+    start: async (owner, brief, ask, msg, where) => {
+      const ctl = session.workspaces;
+      if (!ctl) throw new Error('Chats need the Beluga app');
+      const ws = await runAsAsker({ kind: 'member', id: owner.id, name: owner.name }, () => ctl.startChat(CHATS_PROJECT, brief, undefined, { quiet: true, title: ask || brief }));
+      if (ws) {
+        ctl.manager.setFromSlack(ws.id, where);
+        turns.started(`ws:${ws.id}`, msg);
+      }
+      return ws ? `ws:${ws.id}` : undefined;
+    },
+    queue: (chat) => view()?.queue.find((q) => q.id === chat && q.state === 'queued')?.position,
+  };
+}
+
+/** `factory.slack.*` on the factory here: a mention handed over (by the member the door says), disconnect, and its view. */
+function slackOnFactory(service: SlackService, factory: FactorySlackHere): import('../../factory/host.js').FactoryExtension {
+  return {
+    handles: (method) => method === 'factory.slack.take' || method === 'factory.slack.disconnect',
+    call: async (method, args) => {
+      if (method === 'factory.slack.disconnect') return service.disconnect();
+      const asker = currentAsker();
+      const result = await service.factoryTake(args[1] as MentionRef, asker?.kind === 'member' ? asker.id : undefined);
+      return { result };
+    },
+    view: (v) => (v.id === factory.id ? { ...v, slack: service.factorySlackView() } : v),
+  };
 }

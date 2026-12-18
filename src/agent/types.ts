@@ -834,6 +834,12 @@ export interface RoomBridge {
   readonly factory?: import('./factory-tools.js').FactoryReadBridge;
   /** Setting up the factories you are an admin of (BLG-1557; see agent/factory-admin-tools.ts). */
   readonly factoryAdmin?: import('./factory-admin-tools.js').FactoryAdminBridge;
+  /** Moving this chat to another computer of your user's, or a factory (BLG-1536: continue_on). */
+  readonly places?: import('./continue-on-tools.js').PlacesBridge;
+  /** Switching this chat's model, or on a factory what it runs with, by saying so (BLG-1571). */
+  readonly settings?: import('./run-settings-tools.js').RunSettingsBridge;
+  /** On a factory: this chat's owner, and the member whose message started this turn. */
+  readonly factoryTurn?: () => { readonly owner: string; readonly turnBy: string | undefined } | undefined;
   /** The same tools bound to one conversation (a run's: chat, asks and their answers go there). */
   inChannel?(channel: string): RoomBridge;
 }

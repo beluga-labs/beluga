@@ -46,6 +46,9 @@ describe('the table of what your app may do on a computer', () => {
         'machines.ssh.hosts',
         'machines.ssh.pair',
         'machines.ssh.factorySetup',
+        // Setting up ssh to a computer, and its proxy, are this Mac's own (BLG-1531): they let keys in and open streams.
+        'machines.ssh.setUp',
+        'machines.ssh.proxy',
         'machines.forget',
         'machines.update',
         'machines.appUpdate.report',

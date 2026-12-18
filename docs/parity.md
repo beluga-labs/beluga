@@ -298,18 +298,24 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh`; on the phone, its Needs You item (1.69) |
 | `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
-| `machines.desktop.start` | A factory computer's desktop on this screen: start. Not built yet: answers that it isn't ready (BLG-1521) |
-| `machines.desktop.stop` | A computer's desktop: stop. Not built yet: answers that it isn't ready (BLG-1521) |
-| `machines.desktop.status` | A computer's desktop: how it is. Not built yet: answers that it isn't ready (BLG-1521) |
-| `machines.desktop.control` | A computer's desktop: take or give back control. Not built yet: answers that it isn't ready (BLG-1521) |
-| `machines.ssh.authorize` | Let an SSH public key into a computer. Not built yet: answers that it isn't ready (BLG-1521) |
-| `machines.models.useHere` | Use a computer's local model from here, through a one-port tunnel. Not built yet: answers that it isn't ready (BLG-1521) |
-| `machines.models.stop` | Stop using a computer's local model from here. Not built yet: answers that it isn't ready (BLG-1521) |
+| `machines.desktop.start` | ✓ A Linux computer's page › Desktop tab (beside Terminal) › Start Desktop (BLG-1535) |
+| `machines.desktop.stop` | ✓ A Linux computer's page › Desktop tab › ••• › Stop Desktop (BLG-1535) |
+| `machines.desktop.status` | ✓ A Linux computer's page › Desktop tab: the picture, who controls it, Slow or Reconnecting (BLG-1535) |
+| `machines.desktop.control` | ✓ A Linux computer's page › Desktop tab › View Only / Control (BLG-1535) |
+| `machines.ssh.authorize` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command: this Mac's key (your id_ed25519.pub, or one Beluga makes) is let into ~/.ssh/authorized_keys there, named whose it is (BLG-1531) |
+| `machines.ssh.here` | ✓ the same: asked on the computer for the user Beluga runs as, its host keys and whether its SSH server answers |
+| `machines.ssh.status` | ✓ Settings › Your Computers › a computer › •••: Open SSH in Terminal once ~/.ssh/config includes Beluga's hosts, else Let ssh Use Beluga's Hosts |
+| `machines.ssh.setUp` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command / Let ssh Use Beluga's Hosts: writes ~/.ssh/beluga/config and its known_hosts; Open in Editor on any computer of yours |
+| `machines.ssh.proxy` | ✓ `beluga ssh-proxy <name>.beluga`, which ssh runs for `ssh <name>.beluga` (~/.ssh/beluga/config) |
+| `machines.models.useHere` | ✓ Settings › Your Computers › a computer › Use Its Models Here (and Settings › Claude › Local models): its Ollama through a port on this Mac, as an endpoint named after it (BLG-1532) |
+| `machines.models.stop` | ✓ the same switch, off: the endpoint goes and the port closes |
+| `machines.models.list` | ✓ the same: which computers' models are used here, with each one's address |
+| `machines.models.key` | ✓ the same › ••• › Copy Key, for your own scripts and tools |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
 | `machines.ready.install` | ✓ the same: Install Them, after what's missing there is named |
-| `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |
+| `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |; a Linux computer's Desktop tab › Set Up Desktop (BLG-1534)
 | `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
 | `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
 | `machines.setup.stop` | ✓ the same: Stop under the steps; the phone's Needs You › Stop |

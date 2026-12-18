@@ -88,6 +88,8 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     }
     case 'factory': {
       const [sub = 'status', ...rest] = cmd.positionals;
+      // The drop's own process (BLG-1565): before anything else of the factory loads.
+      if (sub === 'drop') return (await import('./factory-drop.js')).factoryDrop(rest[0]).then(() => new Promise<never>(() => undefined));
       const f = await import('./factory.js');
       if (sub === 'setup') {
         const { withDaemon } = await import('./attach.js');
@@ -122,6 +124,11 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     case 'chat': {
       const { runChat } = await import('./chat.js');
       return (await runChat(cmd.positionals)) as Exit;
+    }
+    case 'ssh-proxy': {
+      // ssh's ProxyCommand for <name>.beluga (BLG-1531): stdin and stdout are ssh's, so it ends the process itself.
+      const { sshProxy } = await import('./ssh-proxy.js');
+      process.exit(await sshProxy(cmd.positionals[0]));
     }
     case 'mcp-serve': {
       // Started by an agent's runtime with its run's token, never by hand (agent/tool-host.ts).

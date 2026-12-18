@@ -40,6 +40,8 @@ interface Runtime {
   readonly panelBack?: boolean;
   /** An Android phone is paired: the panel has its Phone tab (BLG-186). */
   readonly phone?: boolean;
+  /** A Linux computer's page is on screen: the panel has its Desktop tab (BLG-1535). */
+  readonly desktop?: boolean;
   /** The chat workspace on screen has plans of its own (chatPlans on): the panel has its Plan tab. */
   readonly planChat?: string | undefined;
   /** The chat workspace on screen with a terminal you started: its dock stays open under the Plan tab. */
@@ -91,7 +93,7 @@ export const focusWsOf = (state: PanelState): string | undefined => filesWsOf(st
 /** Uncommitted files or commits ahead of its base. */
 export const hasChanges = (ws: Workspace | undefined): boolean => (ws?.status?.changed ?? 0) + (ws?.status?.ahead ?? 0) > 0;
 
-export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone, state.view.kind === 'workspace' && runtime.planChat === state.view.id, isAskChat(state)).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
+export const tabsOf = (state: PanelState): PanelTab[] => panelTabsFor(state.view, workspaceOf(state)?.kind, runtime.phone, state.view.kind === 'workspace' && runtime.planChat === state.view.id, isAskChat(state), Boolean(runtime.desktop)).filter((t) => t !== 'scratch' || getPrefs().scratchTab);
 
 /** Your Mac's chat on screen is an Ask chat (BLG-63): it has a Sources tab. */
 const isAskChat = (state: PanelState): boolean => {
@@ -103,6 +105,11 @@ const isAskChat = (state: PanelState): boolean => {
 /** Whether a phone is paired, so the panel offers its Phone tab (set from the shared state as it changes). */
 export const setPhoneTab = (on: boolean): void => {
   if (Boolean(runtime.phone) !== on) patch({ phone: on });
+};
+
+/** Whether a Linux computer's page is on screen, so the panel offers its Desktop tab. */
+export const setDesktopTab = (on: boolean): void => {
+  if (Boolean(runtime.desktop) !== on) patch({ desktop: on });
 };
 
 /** The chat workspace with plans of its own, on screen (none: no Plan tab). */

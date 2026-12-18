@@ -77,8 +77,8 @@ export const MACHINE_API = {
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.
   'machines.ready.install': { args: z.tuple([z.string().uuid()]) },
-  // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code) and sign each in → the run, followed by the daemon.
-  'machines.setup.start': { args: z.tuple([deviceId]) },
+  // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code; with { desktop }: only a desktop's packages, BLG-1534) and sign each in → the run, followed by the daemon.
+  'machines.setup.start': { args: z.tuple([deviceId, z.object({ desktop: z.literal(true).optional() }).strict().optional()]) },
   // How Set Up on computer `id` is going: each step, and the link and code of a sign-in that waits on you (null: none).
   'machines.setup.status': { args: z.tuple([deviceId]) },
   // The code Claude's sign-in page showed you, for the sign-in waiting on computer `id`.
@@ -183,9 +183,21 @@ export const MACHINE_API = {
   'machines.desktop.stop': { args: z.tuple([deviceId]) },
   'machines.desktop.status': { args: z.tuple([deviceId]) },
   'machines.desktop.control': { args: z.tuple([deviceId, z.boolean()]) },
-  // Let an SSH public key into a computer (its ~/.ssh/authorized_keys).
+  // Let an SSH public key into a computer (its ~/.ssh/authorized_keys), on that computer; from this Mac, it's asked there → whether it was added now.
   'machines.ssh.authorize': { args: z.tuple([deviceId, z.string().trim().min(16).max(16_000).regex(/^(ssh-|ecdsa-|sk-)\S+ \S+/)]) },
+  // Real ssh through Beluga (BLG-1531). On the computer: who Beluga runs as, its host keys, whether sshd answers → SshHere.
+  'machines.ssh.here': { args: z.tuple([]) },
+  // On this Mac: Beluga's ssh hosts and whether ~/.ssh/config includes them → SshStatus.
+  'machines.ssh.status': { args: z.tuple([]) },
+  // Set Up SSH for a computer: its Host block, host keys, this Mac's key let in there; true: you said yes to the Include line → SshAccess.
+  'machines.ssh.setUp': { args: z.tuple([deviceId, z.boolean().optional()]) },
+  // For `beluga ssh-proxy`: a one-time local port that reaches the computer's port 22 → { port, token }.
+  'machines.ssh.proxy': { args: z.tuple([z.string().trim().min(1).max(120)]) },
   // Use a computer's local model from here (a port forwarded to it), or stop.
   'machines.models.useHere': { args: z.tuple([deviceId, z.string().min(1).max(200)]) },
   'machines.models.stop': { args: z.tuple([deviceId, z.string().min(1).max(200).optional()]) },
+  // The computers whose models are used here (BLG-1532): each one's endpoint and address, never its key → ModelsHereView[].
+  'machines.models.list': { args: z.tuple([]) },
+  // The key a computer's models port here asks for (Copy Key) → string.
+  'machines.models.key': { args: z.tuple([deviceId]) },
 } as const;

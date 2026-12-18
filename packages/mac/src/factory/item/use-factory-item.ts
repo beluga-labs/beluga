@@ -1,8 +1,10 @@
 import { channelOf } from '@beluga/core/store.js';
-import { type FactoryItem, type FactoryView, mayWork } from '@beluga/shared/factory.js';
+import { type FactoryItem, type FactoryView, type RunsWith, mayWork } from '@beluga/shared/factory.js';
 import { useApp, useMachine } from '../../lib/beluga.js';
 import { useFactories } from '../join/factories.js';
 import { youIn } from '../page/page-model.js';
+import { runsWithFor } from './runs-with-pick.js';
+import { type OwnerAction, ownerActionWhy } from './owner-actions.js';
 
 /**
  * The factory item on this page (BLG-1529): a chat, worktree, plan or sentinel on a factory you're in,
@@ -37,4 +39,24 @@ export function useFactoryHere(): FactoryView | undefined {
   const machine = useMachine();
   const factories = useFactories();
   return machine ? factories.find((f) => f.id.startsWith(machine)) : undefined;
+}
+
+/** On a factory's page: what work started here runs with, read when it's sent (`{}` anywhere else). */
+export function useRunsWithHere(): () => { readonly runsWith?: RunsWith } {
+  const factory = useFactoryHere();
+  return () => {
+    const runsWith = factory ? runsWithFor(factory) : undefined;
+    return runsWith ? { runsWith } : {};
+  };
+}
+
+/**
+ * On a factory item: whether you may do `action` (Stop, Archive, Merge, Move, typing in the terminal),
+ * and why not (its tooltip). Anywhere else: not on a factory, nothing to say.
+ */
+export function useOwnerWhy(action: OwnerAction): { readonly onFactory: boolean; readonly why?: string } {
+  const here = useFactoryItem();
+  if (!here) return { onFactory: false };
+  const why = ownerActionWhy({ factory: here.factory, item: here.item, you: here.you }, action);
+  return why ? { onFactory: true, why } : { onFactory: true };
 }

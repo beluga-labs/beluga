@@ -7,6 +7,7 @@ import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { openExternal } from '../lib/system.js';
 import { Group, Row, Select } from './settings-controls.js';
+import { useFactories } from '../factory/join/factories.js';
 import s from './settings.module.css';
 import k from './slack.module.css';
 
@@ -344,6 +345,7 @@ function WhereMentionsGo({ slack }: { readonly slack: SlackView }) {
   const options = projects.map((name) => ({ value: name, label: name }));
   return (
     <Group title="Where mentions go">
+      <RunMentionsOn slack={slack} />
       <Row label="Default project" detail="Suggested first to the chat for a mention in a channel with no project of its own. A mention can also name its project. The chat asks you when the project isn’t clear.">
         <Select size="small" label="Default project" value={slack.defaultProject ?? ''} placeholder="Pick a project" options={[{ value: '', label: 'None (a Beluga chat)' }, ...options]} onChange={(v) => save(slack.channels, v || null)} />
       </Row>
@@ -356,6 +358,25 @@ function WhereMentionsGo({ slack }: { readonly slack: SlackView }) {
         </Row>
       ))}
     </Group>
+  );
+}
+
+/** Run Mentions On (BLG-1540): only for someone in a factory. A mention can also say “on build-box” or “on my Mac”. */
+function RunMentionsOn({ slack }: { readonly slack: SlackView }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const factories = useFactories();
+  if (!factories.length) return null;
+  const value = slack.runOn === undefined ? 'mine' : slack.runOn === 'ask' ? 'ask' : `factory:${slack.runOn.factory}`;
+  const options = [{ value: 'mine', label: 'My computers' }, ...factories.map((f) => ({ value: `factory:${f.id}`, label: f.name })), { value: 'ask', label: 'Ask me' }];
+  const pick = (v: string): void => {
+    const runOn = v === 'mine' || v === 'ask' ? v : { factory: v.slice('factory:'.length) };
+    void api.slack.setRunMentionsOn(runOn).catch((err: unknown) => toast(client, errorText(err), 'error'));
+  };
+  return (
+    <Row label="Run mentions on" detail={`Where your mentions run. Say “on ${factories[0]!.name}” or “on my Mac” at the start of a mention to choose each time. When your computers are off, ${factories[0]!.name} runs them.`}>
+      <Select size="small" label="Run mentions on" value={value} options={options} onChange={pick} />
+    </Row>
   );
 }
 

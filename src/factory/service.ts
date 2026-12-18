@@ -11,12 +11,25 @@ import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { Access, FactoryItem, ItemRef, Waiting } from '../shared/factory.js';
-import { AccessBook, type BoardPort, FACTORY_OWNER, type TaskLike, memberRefuses } from './access.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type TaskLike, memberRefuses } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
+import { FactoryMailbox } from './mailbox.js';
+import { FactoryRelay } from './relay.js';
+import { FactoryDrop } from './drop/here.js';
+import type { DropPort } from './drop/port.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
+import { FactoryTaskLinks } from './task-link.js';
+import { FollowBook, NewsBook, recipients } from './follow.js';
+import { maySee } from '../shared/factory.js';
+import type { TaskHere } from './task-here.js';
+import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
+
+/** factory.runThere's last argument, as it reaches the factory. */
+type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number };
+import type { TaskReport } from '../shared/factory.js';
 
 /**
  * A factory here (BLG-1522): this computer is its own person, with its own identity (never a
@@ -48,6 +61,10 @@ function askerPeer(): string | undefined {
 
 export interface FactoryHereOptions {
   readonly home: string;
+  /** The member who made a sentinel here (its askedBy), for who may follow it (BLG-1539). */
+  readonly sentinelOwner?: (id: string) => string | undefined;
+  /** What run_there needs here (BLG-1538): getting the project ready, landing, running, removing. */
+  readonly runThere?: RunThereDeps;
   readonly about: () => FactoryAbout;
   readonly node: () => Promise<DHT>;
   readonly version: string;
@@ -58,6 +75,8 @@ export interface FactoryHereOptions {
   /** The factory's board (claiming a task assigns it), when it has one. */
   readonly board?: () => BoardPort | undefined;
   readonly refuseDirect?: boolean;
+  /** The drop (tests: one in-process; default: its own process). */
+  readonly dropPort?: () => DropPort;
   /** The headless relay: invites answer there too (BLG-1570). */
   readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly log?: (line: string) => void;
@@ -70,6 +89,15 @@ export class FactoryHere {
   readonly members: MemberBook;
   readonly invites: InviteBook;
   readonly access: AccessBook;
+  readonly taskLinks: FactoryTaskLinks;
+  readonly follows: FollowBook;
+  private readonly news = new NewsBook();
+  /** Members' mail while they're away (BLG-1561). */
+  readonly mail: FactoryMailbox;
+  /** Links between members who can't connect directly (BLG-1562). */
+  readonly linkRelay: FactoryRelay;
+  /** Members' boxes for their outside friends (BLG-1565). */
+  readonly drop: FactoryDrop;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -77,9 +105,18 @@ export class FactoryHere {
     this.members = new MemberBook({ file: path.join(dir, 'members.json') });
     this.invites = new InviteBook(path.join(dir, 'invites.json'));
     this.access = new AccessBook(path.join(dir, 'access.json'));
+    this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
+    this.follows = new FollowBook(path.join(dir, 'follows.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
+    this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
+    this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
+    this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, ...(opts.log ? { log: opts.log } : {}) });
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
+      this.linkRelay.membersChanged();
+      this.drop.membersChanged();
+      // A removed member's mail is deleted.
+      for (const m of this.members.all()) if (m.removedAt !== undefined && !this.members.get(m.peerId)) this.mail.drop(m.peerId);
     });
   }
 
@@ -90,6 +127,7 @@ export class FactoryHere {
     phone: (linkHex) => this.members.admitPhone(linkHex),
     refuses: (peer, method, args) => this.policy.refuses(peer, method, args),
     hidden: (peer) => this.policy.hidden(peer),
+    mail: (socket, peer, first) => this.mail.serve(socket, peer, first),
   };
 
   /** What a member may call and see (the daemon's server asks it, BLG-1523). */
@@ -100,6 +138,7 @@ export class FactoryHere {
     },
     hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
+    arrived: (workspaceId, access) => this.setAccess({ kind: 'worktree', id: workspaceId }, access),
   };
 
   /** The asker and whether they're an admin (the factory's own terminal is). */
@@ -129,6 +168,53 @@ export class FactoryHere {
     if (w.peer === FACTORY_OWNER) throw new FactoryError('Claim from your app: a claim is a member’s.');
     if (item.kind === 'task') return this.access.claimTask(this.needBoard(), { peer: w.peer, name: w.name }, w.admin, item.id);
     this.access.claim(this.opts.state(), w.peer, w.admin, item);
+  }
+
+  /**
+   * run_there (BLG-1538): a member's worktree, sent by their Mac, run in a short-lived worktree of
+   * theirs here; its output back, the worktree removed unless kept.
+   */
+  /** Follow a sentinel you can see (or stop): its results reach you (BLG-1539). */
+  follow(sentinel: string, on: boolean): void {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Follow from your app: it’s a member’s.');
+    if (!maySee(this.access.ownedById(sentinel, this.opts.sentinelOwner?.(sentinel)), w.peer)) throw new FactoryError(NOT_HERE);
+    this.follows.set(sentinel, w.peer, on);
+  }
+
+  /** A sentinel's run ended: its owner, followers (and, For the Team, everyone) who may see it hear of it. */
+  sentinelRan(s: { readonly id: string; readonly name: string; readonly askedBy?: string; readonly forTeam?: boolean }, run: { readonly id: string; readonly state: string; readonly headline?: string }, at: number): void {
+    if (run.state !== 'done' && run.state !== 'failed') return;
+    const owned = this.access.ownedById(s.id, s.askedBy);
+    const to = recipients(owned, this.members.live().map((m) => m.peerId), this.follows.followers(s.id), s.forTeam);
+    this.news.post({ id: run.id.slice(0, 120), sentinel: s.id.slice(0, 64), title: (run.state === 'failed' ? `${s.name} failed` : s.name).slice(0, 200), body: (run.headline ?? '').slice(0, 1000), ok: run.state === 'done', at }, to);
+  }
+
+  /** At start: short-lived run_there worktrees a crash left behind are removed. */
+  sweepRunThere(): Promise<number> {
+    return this.opts.runThere ? sweepShortLived(this.opts.runThere) : Promise.resolve(0);
+  }
+
+  async runThere(opts: RunThereOpts | undefined, command: string): Promise<RunThereResult> {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('run_there comes from a member’s chat.');
+    if (!opts?.sent || !this.opts.runThere) throw new FactoryError('Send the worktree from your app or chat first (run_there does it).');
+    return runThere(this.opts.runThere, { token: opts.sent.token, project: opts.sent.project, from: opts.sent.from, command, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) });
+  }
+
+  /**
+   * Do It on My Mac (BLG-1537): the task is claimed for you and noted as done on your computer
+   * (→ its key and title, for the worktree there). With a report: how it stands there (only you, who have it).
+   */
+  doTaskHere(key: string, report?: TaskReport): { readonly key: string; readonly title: string; readonly project?: string } | undefined {
+    const w = this.who();
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Do It on My Mac from your app: it’s a member’s.');
+    if (report) return void this.taskLinks.report(this.access, this.needBoard(), w.peer, key, report);
+    const done = this.taskLinks.doHere(this.access, this.needBoard(), { peer: w.peer, name: w.name }, w.admin, key, `${w.name}’s computer`);
+    // Its project's name, so their computer finds the same project there.
+    const task = this.access.issues().find((i) => i.key === key) as { readonly projectId?: string } | undefined;
+    const project = this.opts.state().projects.find((p) => p.id === task?.projectId)?.name;
+    return { ...done, ...(project ? { project } : {}) };
   }
 
   release(item: ItemRef): void {
@@ -211,10 +297,32 @@ export class FactoryHere {
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     await this.joins.start();
+    await this.linkRelay.start().catch((err: unknown) => this.opts.log?.(`factory relay: couldn't listen: ${err instanceof Error ? err.message : String(err)}`));
+    await this.drop.start().catch((err: unknown) => this.opts.log?.(`factory drop: couldn't start: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   async stop(): Promise<void> {
     await this.joins?.close();
+    await this.linkRelay.stop();
+    await this.drop.stop();
+  }
+
+  /** The admins' switch: Let Members Keep a Mailbox for Outside Friends. */
+  async setDropOn(on: boolean): Promise<void> {
+    this.admin();
+    await this.drop.setOn(on);
+  }
+
+  /** An admin gives the drop a new address: every outside friend is cut off at once. */
+  async newDropAddress(): Promise<string> {
+    this.admin();
+    return this.drop.newAddress();
+  }
+
+  /** A member's own switch: Keep My Messages on the factory While I'm Offline. */
+  async setKeepMail(on: boolean, peer = askerPeer()): Promise<void> {
+    if (!peer) throw new FactoryError('Turn your mailbox on from your app: it’s a member’s.');
+    await this.drop.setMine(peer, on);
   }
 
   /** A new invite: an admin's, or the factory's own terminal's (`beluga factory invite`). */
@@ -288,11 +396,15 @@ export class FactoryHere {
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),
       ...(role === 'admin' ? { waiting: this.waiting() } : {}),
+      ...(this.news.for(by).length ? { news: this.news.for(by) } : {}),
       runners: [],
       queue: [],
       limits: { running: 4, perMember: 2 },
       load: os.loadavg()[0]! / Math.max(1, os.cpus().length),
       slack: { connected: false },
+      ...(role === 'admin' ? { mail: { items: this.mail.total().items + this.drop.total().items, bytes: this.mail.total().bytes + this.drop.total().bytes } } : {}),
+      drop: { on: this.drop.on, ...(this.drop.on && this.drop.address ? { address: this.drop.address } : {}), mine: by ? this.drop.mine(by) : false, ...(by && this.drop.usage(by) ? { use: this.drop.usage(by)! } : {}), isolation: this.drop.isolation },
+      ...(this.linkRelay.address ? { relay: this.linkRelay.address } : {}),
     };
   }
 }
@@ -332,7 +444,17 @@ function membershipView(r: MachineRecord): FactoryView {
 }
 
 /** The `factory.*` methods on this daemon: the factory here (when it is one), and the factories this app joined. */
-export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined): FactoryHost {
+/** What this Mac does itself for factories it's in (BLG-1537, BLG-1538, BLG-1540). */
+export interface FactoryHostExtras {
+  readonly taskHere?: TaskHere;
+  /** run_there: send this worktree, then the factory runs the command. */
+  readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }) => Promise<unknown>;
+  /** The team's Slack app this Beluga is connected to, for Connect Slack on a factory. */
+  readonly teamSlack?: () => { readonly botToken: string; readonly appToken: string } | undefined;
+}
+
+export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined, extras: FactoryHostExtras = {}): FactoryHost {
+  const { taskHere, teamSlack } = extras;
   const own = (fid: unknown): FactoryHere => {
     if (here && fid === here.id) return here;
     throw new Error(here ? 'That factory isn’t this computer: open it from your app.' : FACTORY_NOT_READY);
@@ -348,6 +470,19 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
       // A factory you're in (not this computer): the call goes there as you, and its view comes back fresh.
       const membership = method !== 'factory.join' && method !== 'factory.leave' ? mine?.factories().find((x) => x.cert.device === fid) : undefined;
       if (membership && mine) {
+        // Connect Slack (an admin, BLG-1540): the team's app this Beluga is connected to goes to the factory, which keeps it in its own slack.json.
+        if (method === 'factory.slack.connect') {
+          const tokens = teamSlack?.();
+          if (!tokens) throw new Error('Connect this Beluga to your team’s Slack first (Settings › Slack), then connect the factory.');
+          const done = (await mine.callFactory(deviceId(membership.cert), 'slack.setup', [tokens.botToken, tokens.appToken])) as { ok: boolean; error?: string; team?: string };
+          if (!done.ok) throw new Error(done.error ?? 'The factory couldn’t connect to Slack');
+          void mine.refreshFactories().catch(() => undefined);
+          return { team: done.team };
+        }
+        // Do It on My Mac (BLG-1537): claimed there, then its worktree here, linked.
+        if (method === 'factory.task.doHere' && args[2] === undefined && taskHere) return taskHere.doHere(String(fid), membership.name ?? 'the factory', String(a));
+        const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number } | undefined;
+        if (method === 'factory.runThere' && !runOpts?.sent && extras.runThere) return extras.runThere(String(fid), membership.name ?? 'the factory', String(a), String(b), { ...(runOpts?.keep ? { keep: true } : {}), ...(runOpts?.timeoutSec ? { timeoutSec: runOpts.timeoutSec } : {}) });
         const value = await mine.callFactory(deviceId(membership.cert), method, args);
         void mine.refreshFactories().catch(() => undefined);
         return value;
@@ -396,6 +531,13 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
           return own(fid).claim(a as ItemRef);
         case 'factory.release':
           return own(fid).release(a as ItemRef);
+        case 'factory.follow':
+        case 'factory.unfollow':
+          return own(fid).follow(String(a), method === 'factory.follow');
+        case 'factory.runThere':
+          return own(fid).runThere(args[3] as RunThereOpts | undefined, String(b));
+        case 'factory.task.doHere':
+          return own(fid).doTaskHere(String(a), b as TaskReport | undefined);
         default:
           throw new Error(FACTORY_NOT_READY);
       }

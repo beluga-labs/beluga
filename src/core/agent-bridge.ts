@@ -15,6 +15,8 @@ import { cannotTake } from '../net/mesh/features.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
 import { factoriesOf, factoryCall } from '../factory/host.js';
 import type { ItemEnding } from '../shared/factory.js';
+import { placesBridge } from '../machines/continue-on-agent.js';
+import { factoryTurnOf, runSettingsBridge } from './run-settings.js';
 
 /** Where your Claude writes reports, and how they're announced to the room. */
 export async function writeReport(session: Session, cwd: string, title: string, markdown: string): Promise<string> {
@@ -123,6 +125,9 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
       list: () => factoriesOf(session),
       ending: async (factory, item) => ((await factoryCall(session, 'factory.item.ending', [factory, item])) ?? null) as ItemEnding | null,
     },
+    places: placesBridge(session, channel),
+    settings: runSettingsBridge(session, channel),
+    factoryTurn: () => factoryTurnOf(session, channel),
     inChannel: (c) => createRoomBridge(session, cwd, c),
   };
 }

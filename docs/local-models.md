@@ -33,6 +33,52 @@ goes into chat, reports or anything the room sees. The picker shows only an endp
 An endpoint that doesn't answer stays in the picker, greyed, saying so. Beluga looks again every
 30 seconds, and at once with **Check Again**.
 
+## A computer's models (Use Its Models Here)
+
+Ollama on one of your computers (a server, a factory) listens only on that computer's own
+`127.0.0.1:11434`. You don't need a VPN or an ssh tunnel to use it from this Mac:
+**Settings › Your Computers › the computer › ••• › Use Its Models Here**.
+
+Beluga listens on a free port on this Mac's `127.0.0.1` and carries each request to that
+computer's Ollama over Beluga's own end-to-end link (`src/machines/models-here.ts`). Nothing is
+opened on the computer. An endpoint named after it (*build-box's models*) appears in the picker
+under **Local model**, with the models it has, and `thread_status` lists them for threads. While
+the computer is offline, its models stay in the picker, greyed.
+
+The port asks for a key of its own, made on this Mac and kept with the endpoint, beside your other
+endpoints' keys. Another program or user here can't use the port without it. **Copy Models
+Address** and **Copy Models Key** (same ••• menu) give both to your own scripts and tools; send the
+key as `x-api-key` or `Authorization: Bearer`. Beluga takes the key off each request before it goes
+on. The port stays the same after a restart when it is free. Turn the switch off and the endpoint
+goes and the port closes.
+
+On a factory, every member's requests go to the same model, beside the queue. A busy model answers
+slowly.
+
+## Codex and OpenCode on a local model
+
+Codex and OpenCode can run on your endpoints too, not only Claude Code. In the agent picker, their
+models end with a **Local models** group: the same endpoints and models that **Local model** lists,
+a computer's named after it (*build-box's models · qwen3-coder*).
+
+| Endpoint | Claude Code (Local model) | Codex | OpenCode |
+| --- | --- | --- | --- |
+| Ollama (this Mac, your network, or a computer's through Use Its Models Here) | yes | yes | yes |
+| Format **OpenAI** (a gateway, vLLM, a provider's OpenAI API) | yes, through the translator | yes, when it has `/responses` | yes |
+| Anthropic's format only | yes | no | no |
+
+Beluga tells which an endpoint speaks: one set to OpenAI, or one whose `/v1/models` answers in
+OpenAI's shape (Ollama's does). An endpoint that speaks only Anthropic's format stays in the group,
+greyed: *Works with Claude Code only*.
+
+A run on one is set up for that run only (`src/agent/runtime/local-any.ts`). Codex gets a model
+provider of Beluga's with `-c` flags (Responses API; Codex has no other wire API now), and OpenCode
+gets an OpenAI-compatible provider in `OPENCODE_CONFIG_CONTENT`, merged over yours. Neither writes
+your own `~/.codex/config.toml` or OpenCode config. Both go through the translator on `127.0.0.1`,
+which passes their requests on as they are and puts the endpoint's key on there: the tool gets only
+the translator's own token. Side calls (naming a worktree, drafting a task) stay with your default
+agent.
+
 ## An OpenAI-format address
 
 Some gateways and providers only have OpenAI's `/v1/chat/completions`, not Anthropic's

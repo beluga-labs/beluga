@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, RunsWith, Upkeep } from '../shared/factory.js';
+import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -20,6 +20,8 @@ const SlackMention = z
     team: z.string().regex(/^T[A-Z0-9]{2,30}$/),
     channel: z.string().regex(/^[A-Z0-9]{2,30}$/),
     ts: z.string().regex(/^\d{1,12}\.\d{1,8}$/),
+    // The thread's first message (none: the mention starts one).
+    thread: z.string().regex(/^\d{1,12}\.\d{1,8}$/).optional(),
     user: z.string().regex(/^[UW][A-Z0-9]{2,30}$/),
   })
   .strict();
@@ -97,9 +99,25 @@ export const FACTORY_API = {
 
   // ---- work there
   // Run my worktree's command on the factory (its tests, its build): → the queue item.
-  'factory.runThere': { args: z.tuple([fid, wsId, z.string().trim().min(1).max(4000)]) },
+  // BLG-1538: from your app or agent, your daemon sends the worktree first and adds `sent` (the package's token, its project, where from).
+  'factory.runThere': {
+    args: z.tuple([
+      fid,
+      wsId,
+      z.string().trim().min(1).max(4000),
+      z
+        .object({
+          sent: z.object({ token: z.string().uuid(), project: z.object({ name: z.string().min(1).max(200), origin: z.string().max(400).optional() }).strict(), from: z.string().min(1).max(80) }).strict().optional(),
+          keep: z.boolean().optional(),
+          timeoutSec: z.number().int().min(1).max(3600).optional(),
+        })
+        .strict()
+        .optional(),
+    ]),
+  },
   // Do a board task on the factory, not here.
-  'factory.task.doHere': { args: z.tuple([fid, taskKey]) },
+  // BLG-1537: claims it for you and notes where you do it (→ { key, title }); with a report, how it stands there (only whoever has it).
+  'factory.task.doHere': { args: z.tuple([fid, taskKey, TaskReport.optional()]) },
   // Follow a factory's sentinel (its reports reach you), or stop.
   'factory.follow': { args: z.tuple([fid, sentinelId]) },
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },

@@ -29,7 +29,8 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
   const { factory, item, mine } = here;
   const call = useFactoryCall();
   const owner = nameIn(factory, item.owned.owner);
-  const knocks = mine ? factory.knocks.filter((k) => k.item.kind === item.item.kind && k.item.id === item.item.id) : [];
+  // Its owner answers knocks; so may an admin (the factory sends admins every knock: BLG-1572).
+  const knocks = mine || factory.you.role === 'admin' ? factory.knocks.filter((k) => k.item.kind === item.item.kind && k.item.id === item.item.id) : [];
   // Unattended (its owner) and Take Over (its owner, or whom they let in): one ••• (BLG-1541).
   const more = [...(mine ? nightMenu(factory, item, call) : []), ...(mine || (here.you !== undefined && item.owned.letIn.includes(here.you)) ? takeOverMenu(factory, item, call) : [])];
   const setAccess = (access: Access): void => void call('factory.access.set', [factory.id, item.item, access], access === 'private' ? 'Private now: only you see it.' : undefined);

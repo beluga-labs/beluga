@@ -54,5 +54,8 @@ export function useFactories(): readonly FactoryView[] {
   return useSyncExternalStore(subscribe, () => factories);
 }
 
+/** The factories as last heard, outside React (a start sends what its work runs with: BLG-1572). */
+export const currentFactories = (): readonly FactoryView[] => factories;
+
 /** Whether you're in any factory: the one check every factory screen asks (shared/factory.ts inFactory). */
 export const useInFactory = (): boolean => inFactory({ factories: useFactories() });

@@ -15,6 +15,7 @@ import { ItemsTab } from './ItemsTab.js';
 import { type FactoryTab, TABS, TAB_LABELS } from './page-model.js';
 import { PeopleTab } from './PeopleTab.js';
 import { QueueTab } from './QueueTab.js';
+import { slackMenuItem } from './slack.js';
 import { useFactoryCall, useYouIn } from './use-factory-call.js';
 import p from './page.module.css';
 
@@ -84,6 +85,7 @@ function FactoryMenu({ factory }: { readonly factory: FactoryView }) {
           { label: 'How Much Runs at Once…', icon: 'gauge' as const, onSelect: () => setSheet('limits') },
           { label: 'Upkeep…', icon: 'wrench' as const, onSelect: () => setSheet('upkeep') },
           { label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') },
+          slackMenuItem(factory, call),
           { label: `Update Beluga on ${factory.name}`, icon: 'download' as const, onSelect: () => void call('factory.update', [factory.id], `${factory.name} is updating.`) },
         ]
       : []),

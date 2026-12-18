@@ -42,7 +42,8 @@ export function demoUpdate(id: string, now = Date.now()): UpdateAnswer {
 type FactoryCall = Parameters<FactoryHost['call']>;
 
 /** A demo factory that answers like a real one, kept in memory for one demo run. `workspaceOf`: the demo's own chat or worktree by name. */
-export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined): FactoryHost {
+/** `onChange`: told the factories after each call, so the demo's state has them (its bell shows Mia's knock: BLG-1572). */
+export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost {
   let joined: FactoryView | undefined;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
@@ -52,6 +53,11 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
   const withItem = (view: FactoryView, ref: ItemRef, change: (owned: Owned) => Owned): FactoryView => ({
     ...view,
     items: view.items.map((it) => (sameItem(it.item, ref) ? { ...it, owned: change(it.owned) } : it)),
+  });
+  // A board task on a plan: claimed by someone, or nobody's again.
+  const withTask = (view: FactoryView, key: string, by: string | undefined): FactoryView => ({
+    ...view,
+    items: view.items.map((it) => (it.tasks?.some((t) => t.key === key) ? { ...it, tasks: it.tasks.map((t) => (t.key !== key ? t : by ? { ...t, claimedBy: by } : { key: t.key, title: t.title })) } : it)),
   });
   const renumber = (queue: readonly QueueItem[]): QueueItem[] => {
     let n = 0;
@@ -106,10 +112,10 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, access: b as Access, letIn: (c as string[] | undefined) ?? o.letIn }));
         return { ok: true };
       case 'factory.claim':
-        joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, owner: you, access: 'claimed' }));
+        joined = (a as ItemRef).kind === 'task' ? withTask(need(id), (a as ItemRef).id, you) : withItem(need(id), a as ItemRef, (o) => ({ ...o, owner: you, access: 'claimed' }));
         return { ok: true };
       case 'factory.release':
-        joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, access: 'open' }));
+        joined = (a as ItemRef).kind === 'task' ? withTask(need(id), (a as ItemRef).id, undefined) : withItem(need(id), a as ItemRef, (o) => ({ ...o, access: 'open' }));
         return { ok: true };
       case 'factory.knock':
         need(id);
@@ -139,6 +145,12 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.upkeep.set':
         joined = { ...need(id), upkeep: a as FactoryView['upkeep'] };
         return undefined;
+      case 'factory.task.doHere': {
+        // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
+        joined = withTask(need(id), String(a), you);
+        joined = { ...joined, items: joined.items.map((it) => (it.tasks ? { ...it, tasks: it.tasks.map((t) => (t.key === a ? { ...t, on: 'your Mac', state: 'in_progress' as const } : t)) } : it)) };
+        return { ok: true };
+      }
       case 'factory.queue.list':
         return need(id).queue;
       case 'factory.queue.move': {
@@ -164,5 +176,13 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
     }
   };
-  return { list: () => (joined ? [joined] : []), call };
+  const list = (): FactoryView[] => (joined ? [joined] : []);
+  return {
+    list,
+    call: (method, args) => {
+      const out = call(method, args);
+      onChange?.(list());
+      return out;
+    },
+  };
 }

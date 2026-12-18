@@ -3,6 +3,7 @@ import { likelyProjects } from './likely.js';
 import { type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
 import type { SlackMention } from './model.js';
 import { type Me, type MentionRef, type TeamApp, mentionId } from './protocol.js';
+import { withButtons } from './move.js';
 import { STARTED, WAIT_MAX_MS } from './roster.js';
 import type { SlackMessage, SlackWeb } from './web.js';
 
@@ -43,6 +44,14 @@ export interface WorkPorts {
   readonly address?: string;
   readonly names: (user: string) => Promise<string>;
   readonly channelName: (channel: string) => Promise<string>;
+  /** The bot's claim of this mention, already in the thread (a move to here): taken over, not posted again. */
+  readonly claimed?: { readonly channel: string; readonly ts: string };
+  /** The ask without its place words ("on build-box", where.ts). */
+  readonly strip?: (ask: string) => string;
+  /** The buttons the started reply carries (move it to the other side). */
+  readonly buttons?: (chat: string) => readonly Record<string, unknown>[];
+  /** Its place in the queue here, when it waits in one (a factory). */
+  readonly queue?: (chat: string) => number | undefined;
 }
 
 /** What a mention came to, for the page's list. */
@@ -136,18 +145,27 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   };
   for (const u of new Set(v.thread.map((x) => x.user).filter((u): u is string => Boolean(u)))) await nameOf(u);
   const plain = (text: string): string => plainText(text, (id) => names.get(id));
-  const ask = plain(withoutMention(v.message.text, p.app.botUser));
+  const said = plain(withoutMention(v.message.text, p.app.botUser));
+  const ask = p.strip ? p.strip(said) : said;
   const where = await p.channelName(m.channel).catch(() => m.channel);
   const line = askLine(ask);
   const who = esc(p.me.name);
   const on = esc(p.computer);
   const reply = (text: string): Promise<unknown> => p.web.post(m.channel, text, { thread }).catch(() => undefined);
   // The bot claims the mention in the thread before anything starts: another computer, a retry or the mailbox sees it and starts nothing.
-  const claim = await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: { event_type: STARTED, event_payload: { ts: m.ts } } }).catch(() => undefined);
-  // `home`: this computer now has the thread's chat, and the reply says so for the next mention (threadHome).
-  const say = (text: string, home = false): Promise<unknown> => {
+  // A move to here takes over the claim the click left (claimOf, move.ts).
+  const starting = { event_type: STARTED, event_payload: { ts: m.ts } };
+  const claim = p.claimed ? await p.web.update(p.claimed.channel, p.claimed.ts, `Starting for ${who} on ${on}…`, { metadata: starting }).then(() => p.claimed).catch(() => undefined) : await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: starting }).catch(() => undefined);
+  // `home`: this computer now has the thread's chat (`chat`), and the reply says so for the next mention (threadHome), with its buttons.
+  const say = (text: string, home?: string): Promise<unknown> => {
     const metadata = { event_type: STARTED, event_payload: { ts: m.ts, ...(home && p.address ? { on: p.address } : {}) } };
-    return claim ? p.web.update(claim.channel, claim.ts, text, { metadata }).catch(() => reply(text)) : reply(text);
+    const buttons = home && p.buttons ? p.buttons(home) : [];
+    const blocks = buttons.length ? { blocks: withButtons(text, buttons) } : {};
+    return claim ? p.web.update(claim.channel, claim.ts, text, { metadata, ...blocks }).catch(() => reply(text)) : reply(text);
+  };
+  const queued = (chat: string): string => {
+    const n = p.queue?.(chat);
+    return n !== undefined && n > 1 ? ` (${ordinal(n)} in the queue)` : '';
   };
   const open = (chat: string): string => {
     const link = p.chatLink(chat);
@@ -168,7 +186,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     const text = followBrief({ ask, asker: p.me.name, since: asLines(since), files: await filesIn([...since, v.message]) });
     if (p.follow(known.chat, text)) {
       p.remember(key, known.chat, m.ts);
-      await say(`Sent to the same chat on ${on}${open(known.chat)}.`, true);
+      await say(`Sent to the same chat on ${on}${open(known.chat)}.`, known.chat);
       return { where, text: line, state: 'followed', chat: known.chat };
     }
   }
@@ -199,8 +217,15 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   }
   p.remember(key, chat, m.ts);
   const guess = likely[0] ? `, likely \`${esc(likely[0].name)}\`` : '';
-  await say(place === 'chat' ? `On it for ${who}, in a Beluga chat on ${on}${guess}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${open(chat)}.`, true);
+  await say(place === 'chat' ? `On it for ${who}, on ${on}${queued(chat)}${guess}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${queued(chat)}${open(chat)}.`, chat);
   return { where, text: line, state: 'started', chat };
+}
+
+/** 2 → "2nd", 3 → "3rd", 11 → "11th". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+  return `${n}${suffix}`;
 }
 
 export { mentionId };

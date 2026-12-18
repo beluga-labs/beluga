@@ -29,6 +29,31 @@ import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
+import { desktopHandlers } from '../machines/desktop/handlers.js';
+import { desktopHere } from '../machines/desktop/host.js';
+import { DesktopBridge } from '../machines/desktop-bridge.js';
+import { DemoDesktops } from '../machines/desktop/demo.js';
+import { isDemoMachine } from '../machines/demo.js';
+import { installedVersion } from '../core/version.js';
+import { modelsHere } from '../machines/models-here.js';
+import { authorizeHere, openProxy, setUpSsh, sshDepsOf, sshHere, sshStatus } from '../machines/ssh-access.js';
+
+let demoKept: DemoDesktops | undefined;
+const demoDesktops = (): DemoDesktops => (demoKept ??= new DemoDesktops());
+
+const bridges = new WeakMap<object, DesktopBridge>();
+/** This screen's desktop bridge (BLG-1535): made on first use, carried over the session's Forwarder. */
+function desktopBridgeOf(s: object): DesktopBridge {
+  let b = bridges.get(s);
+  if (!b) {
+    b = new DesktopBridge({
+      open: (id, port) => needForwarder(s).openPort(id, port),
+      using: (id) => void needMachines(s).door.call(id, 'machines.desktop.status', [id]).catch(() => undefined),
+    });
+    bridges.set(s, b);
+  }
+  return b;
+}
 
 /** What isn't built yet answers in plain words. */
 const notReady = (): never => {
@@ -136,7 +161,7 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
-  'machines.setup.start': (s, id) => setupWatchOf(s).start(id),
+  'machines.setup.start': (s, id, what) => setupWatchOf(s).start(id, what),
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),
   'machines.setup.stop': (s, id) => setupWatchOf(s).stop(id),
@@ -186,14 +211,19 @@ export const MACHINE_HANDLERS = {
   'machines.copy.startFresh': (s) => startFresh(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
   'machines.keepRunning': (s) => keepRunningStatus(keepRunningDeps(s, belugaHome(), serviceEnv)),
   'machines.keepRunning.set': (s, choice) => setKeepRunning(keepRunningDeps(s, belugaHome(), serviceEnv), choice),
-  // A factory's computer (BLG-1521): its desktop, SSH keys and local models reach it through one-port tunnels (forward.ts openPort). Not built yet.
-  'machines.desktop.start': notReady,
-  'machines.desktop.stop': notReady,
-  'machines.desktop.status': notReady,
-  'machines.desktop.control': notReady,
-  'machines.ssh.authorize': notReady,
-  'machines.models.useHere': notReady,
-  'machines.models.stop': notReady,
+  // A computer's desktop (BLG-1534): Xvnc on 127.0.0.1 there, started on request; another computer's goes over your device link.
+  ...desktopHandlers({ desktop: desktopHere, bridge: desktopBridgeOf, demo: { is: isDemoMachine, desktops: demoDesktops } }),
+  // SSH keys and local models reach a computer through one-port tunnels (forward.ts openPort).
+  // On the computer itself, its own id: the key goes into its authorized_keys; from this Mac, it's asked there.
+  'machines.ssh.authorize': (s, id, key) => (id === needMachines(s).here().id ? authorizeHere(key) : needMachines(s).door.callAnyway(id, 'machines.ssh.authorize', [id, key], installedVersion()).then(Boolean)),
+  'machines.ssh.here': () => sshHere(),
+  'machines.ssh.status': (s) => sshStatus(sshDepsOf(s)),
+  'machines.ssh.setUp': (s, id, include) => setUpSsh(sshDepsOf(s), id, include === true),
+  'machines.ssh.proxy': (s, target) => openProxy(sshDepsOf(s), target),
+  'machines.models.useHere': (s, id, remote) => modelsHere(s).useHere(id, remote),
+  'machines.models.stop': (s, id) => modelsHere(s).stop(id),
+  'machines.models.list': (s) => modelsHere(s).list(),
+  'machines.models.key': (s, id) => modelsHere(s).key(id),
 } satisfies MachineHandlers;
 
 /** The factory member asking, from their link's certificate (undefined: not a member). */
