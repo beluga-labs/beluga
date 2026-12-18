@@ -784,7 +784,7 @@ async function mockFetchTile(input: AgentRunInput, sentinels: NonNullable<AgentR
 
 /**
  * The demo's Sentinel chat (docs/sentinel.md §12): it reads Sentinel as it is (sentinel_list), and
- * pauses, runs or deletes the sentinel the words name; a delete asks you first, as the real one does.
+ * pauses, runs or deletes the sentinel the words name; a delete goes through canUseTool, as the real one does.
  */
 async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRunInput['sentinelTools']>, dash: AgentRunInput['dashboardTools'], pace: number): Promise<string> {
   const said = input.prompt.toLowerCase();

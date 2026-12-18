@@ -950,19 +950,6 @@ export class Sentinels {
     return isSentinelChat(channel) ? this.chats.place(channel, from) : undefined;
   }
 
-  /** What the card says when your Claude wants to delete a sentinel or a dashboard (it always asks you). */
-  confirmWords(toolName: string, input: Record<string, unknown>): { readonly title: string; readonly detail: string } | undefined {
-    if (toolName === 'mcp__beluga_sentinel__sentinel_remove') {
-      const s = this.get(String(input.id ?? ''));
-      return { title: `${this.yourAgent()} wants to delete the sentinel “${s?.name ?? String(input.id ?? 'a sentinel')}”`, detail: s ? `${scheduleSentence(s.trigger, (id) => this.get(id)?.name)} · ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}. It stops watching, a run going now stops, and its numbers go with it.` : 'There’s no such sentinel: Decline.' };
-    }
-    if (toolName === 'mcp__beluga_dashboard__dashboard_remove') {
-      const d = this.dashboards.get(String(input.dashboard ?? ''));
-      return { title: `${this.yourAgent()} wants to delete the dashboard “${d?.name ?? String(input.dashboard ?? 'a dashboard')}”`, detail: d ? `${d.tiles.length} ${d.tiles.length === 1 ? 'tile' : 'tiles'} go; the numbers stay with their sentinels.` : 'There’s no such dashboard: Decline.' };
-    }
-    return undefined;
-  }
-
   /** A sentinel's last run and next one, in a few words (sentinel_list, the chat's material). */
   private lastLine(s: Sentinel): string {
     const last = lastRunOf(this.state(), s.id);

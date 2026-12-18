@@ -69,11 +69,13 @@ function setup() {
 }
 
 describe('the task board in a main folder’s chat', () => {
-  it('your own run there gets the board’s tools and brief', async () => {
+  it('your own run there gets the board’s tools and brief, and may change things', async () => {
     const run = await setup().ask(MAIN);
-    expect(run.place?.askOnly).toBeTruthy();
+    expect(run.place?.askOnly).toBeUndefined();
     expect(run.board).toBeDefined();
     expect(run.taskBrief).toBe(`board for ${MAIN}`);
+    // A friend's run there still only reads.
+    expect((await setup().ask(MAIN, 'friend')).place?.askOnly).toBeTruthy();
   });
 
   it('a worktree’s run still gets it', async () => {

@@ -71,11 +71,11 @@ describe('the plan’s own conversation', () => {
     await waitFor(() => t.runs.some((r) => r.prompt === 'task 5'));
   });
 
-  it('a chat that can only open a plan stays questions-only, with plan_open mounted (BLG-415)', async () => {
+  it('a chat that can only open a plan, your own, may change things, with plan_open mounted (BLG-415)', async () => {
     const t = setup();
     await t.ask('c1', 'turn this into a plan', CHAT);
     await waitFor(() => t.runs.length === 1);
-    expect(t.runs[0]!.place?.askOnly).toBeDefined();
+    expect(t.runs[0]!.place?.askOnly).toBeUndefined();
     expect(t.runs[0]!.planTools).toBeDefined();
     expect(t.runs[0]!.planBrief).toBe('open');
   });
