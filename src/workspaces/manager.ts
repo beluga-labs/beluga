@@ -2270,6 +2270,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { startedByAgent: agent });
   }
 
+  /** A Slack mention started this worktree (BLG-1512), in `where`. */
+  setFromSlack(id: string, where: string): void {
+    this.require(id);
+    this.patchRecord(id, { fromSlack: { where } });
+  }
+
   /** Where this worktree's work was asked (BLG-1172): the chat it reports back to. */
   setAskedFrom(id: string, from: AskedFrom): void {
     this.require(id);

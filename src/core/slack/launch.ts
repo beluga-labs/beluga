@@ -67,12 +67,15 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     file: host.demo ? null : slackFile(belugaHome()),
     net,
     projects,
-    start: async (project, brief, ask, msg) => {
+    start: async (project, brief, ask, msg, where) => {
       const ctl = session.workspaces;
       const p = store.getState().projects.find((x) => x.name === project);
       if (!ctl || !p) throw new Error(`${project} isn’t a project here`);
       const ws = await ctl.startWorktree(p.id, brief, (_prompt, rule, proj) => session.nameTask(ask || _prompt, rule, proj), { quiet: true, nameLater: true });
-      if (ws) turns.started(`ws:${ws.id}`, msg);
+      if (ws) {
+        ctl.manager.setFromSlack(ws.id, where);
+        turns.started(`ws:${ws.id}`, msg);
+      }
       return ws ? `ws:${ws.id}` : undefined;
     },
     follow: (chat, text, msg) => {

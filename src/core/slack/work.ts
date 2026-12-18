@@ -19,8 +19,8 @@ export interface WorkPorts {
   readonly projects: () => readonly string[];
   readonly channels: Readonly<Record<string, string>>;
   readonly defaultProject: string | null;
-  /** Start a worktree in `project` with `brief` as its first message. → its chat (`ws:<id>`). */
-  readonly start: (project: string, brief: string, ask: string) => Promise<string | undefined>;
+  /** Start a worktree in `project` with `brief` as its first message, asked in `where` ("#general"). → its chat (`ws:<id>`). */
+  readonly start: (project: string, brief: string, ask: string, where: string) => Promise<string | undefined>;
   /** Send `text` into a chat that's still here. → false: it's gone. */
   readonly follow: (chat: string, text: string) => boolean;
   /** The thread's chat, if a mention there started one. */
@@ -129,7 +129,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   });
   let chat: string | undefined;
   try {
-    chat = await p.start(project, brief, ask);
+    chat = await p.start(project, brief, ask, where);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     await say(`Couldn’t start on ${on}. Open Beluga there to see why.`);

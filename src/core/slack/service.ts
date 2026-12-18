@@ -51,8 +51,8 @@ export interface SlackDeps {
   readonly file: string | null;
   readonly net: () => SlackNet | undefined;
   readonly projects: () => readonly string[];
-  /** Start a worktree for the mention `msg`. → its chat. */
-  readonly start: (project: string, brief: string, ask: string, msg: SlackMsg) => Promise<string | undefined>;
+  /** Start a worktree for the mention `msg`, asked in `where` ("#general"). → its chat. */
+  readonly start: (project: string, brief: string, ask: string, msg: SlackMsg, where: string) => Promise<string | undefined>;
   /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
   readonly follow: (chat: string, text: string, msg: SlackMsg) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
@@ -591,7 +591,7 @@ export class SlackService {
         projects: this.deps.projects,
         channels: this.saved.channels,
         defaultProject: this.saved.defaultProject,
-        start: (project, brief, ask) => this.deps.start(project, brief, ask, msg),
+        start: (project, brief, ask, where) => this.deps.start(project, brief, ask, msg, where),
         follow: (chat, text) => this.deps.follow(chat, text, msg),
         threadChat: (key) => this.saved.threads[key]?.chat,
         remember: (key, chat) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now) }),

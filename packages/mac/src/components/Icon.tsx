@@ -56,6 +56,8 @@ const PATHS = {
   archive: 'M2.5 3.5h11v3h-11z M3.5 6.5v6h9v-6 M6.5 9h3',
   share: 'M8 2.5v8 M5 5.5l3-3 3 3 M3.5 8.5v4.5h9V8.5',
   plug: 'M6 2v3 M10 2v3 M4.5 5h7v2.2a3.5 3.5 0 0 1-7 0z M8 10.7V14',
+  /** A channel's #: work a Slack mention started. */
+  hash: 'M6.5 2.5L5 13.5 M11 2.5L9.5 13.5 M3 6h10.5 M2.5 10h10.5',
   link: 'M6.5 9.5l3-3 M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1 M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1',
   copy: 'M5.5 5.5h7v7h-7z M3.5 10.5v-7h7',
   send: 'M8 13V3.5 M4 7.5l4-4 4 4',

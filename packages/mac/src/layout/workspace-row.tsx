@@ -250,6 +250,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
                   <Icon name="plug" size={11} />
                 </span>
               ) : null}
+              {ws.fromSlack ? (
+                <span className={s.agentCount} title={`Started from Slack, in ${ws.fromSlack.where}`} aria-label="From Slack" data-from-slack="">
+                  <Icon name="hash" size={11} />
+                </span>
+              ) : null}
               {asked ? (
                 <span className={s.agentCount} title={`${asked.name} asked for this; it runs here`} aria-label={`For ${asked.name}`} data-asked-by={asked.id}>
                   <Icon name="laptop" size={11} />
