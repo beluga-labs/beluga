@@ -201,6 +201,26 @@ Cloudflare Worker (`packages/mailbox`, rules in `src/net/mailbox/handler.ts`, cl
   ids; board changes merge; a task request is known by its id).
 - **Settings.** `mailbox`: another mailbox's URL, or `"off"` (also `BELUGA_MAILBOX`); `mailboxAfterMin`.
   No default mailbox until Beluga's is deployed (`DEFAULT_MAILBOX_URL`).
+- **Direct messages (BLG-1561).** A message a friend hasn't taken goes by mail too (channel `dm`),
+  after the same wait or at once on quitting, each one once. Its receipt comes back by link, or by
+  mail when you're offline. A message that arrives by mail and by link is kept once (its id).
+
+### The factory's mailbox (BLG-1561)
+
+A factory you're a member of is a mailbox too, with nothing to set. Mail for a friend who is a
+member of the same factory goes there as well as to the HTTP mailbox, if you have one.
+
+- **The way in.** The factory has no public address, so each request goes over your own link to it:
+  a link of its own whose first frame is `{"t":"mail",…}` (`src/factory/mailbox.ts`, served by
+  Machines' `acceptMember`). The routes are `MailRoute`s in `src/net/mesh/mailbox.ts`: HTTP, or a factory.
+- **Members only.** Mail comes from the member whose link it came on, and goes to a member. A box is
+  taken or cleared only by its owner (their signature, as on the Worker). A removed member's box is deleted.
+- **What it keeps.** Sealed text under `~/.beluga/factory/mail/`: a box's folder and its files are
+  named by hashes, so no name holds a sender's id or address, and the log says only how much. Each
+  box holds 32 MB and all of them 512 MB; past that, the oldest mail goes first. Mail is kept 7 days.
+- **What admins see.** One total for all mail waiting (`FactoryView.mail`), never anything per member.
+- **When.** As above, and also when a factory you're in comes back within reach: your Beluga takes
+  your mail and leaves what waits for others.
 
 ## Presence
 

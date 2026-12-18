@@ -22,6 +22,8 @@ import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello } from './forward.js';
+import { factoryRoute, isMailHello } from '../factory/mailbox.js';
+import type { MailRoute } from '../net/mesh/mailbox.js';
 import type { MachineIcon } from '../shared/settings-schema.js';
 import { type ComputerUpdater, type Skew, type UpdateAnswer, type UpdateMode, leftBehind, skewOf, skewWords } from './versions.js';
 import { type MachineInfo, MachineSync } from './info.js';
@@ -644,6 +646,12 @@ export class Machines {
       clearTimeout(timer);
       const member = this.memberOf(cert);
       if (!member) return socket.close(4010, 'You are no longer a member of this factory');
+      // A member's mail for another member, or their own mail taken (BLG-1561): a link of its own.
+      if (isMailHello(text)) {
+        if (!this.opts.factory!.mail) return socket.close(4001, 'No mail here');
+        this.track(cert.device, socket);
+        return this.opts.factory!.mail(socket, member.member.peerId, text);
+      }
       const frame = parseSync(text);
       if (frame) {
         this.opts.factory!.takeRoster(member.member.peerId, frame.roster, frame.forgotten);
@@ -1035,6 +1043,24 @@ export class Machines {
     const r = this.book.get(id);
     if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
     return callOverLink(await this.openLink(r), this.opts.version, method, args);
+  }
+
+  /**
+   * The factories you're in, as ways to friends' mailboxes (BLG-1561): mail for a friend who is a
+   * member of one with you goes there, over a link of its own; your own mail is taken from each.
+   */
+  factoryMailRoutes(): MailRoute[] {
+    return this.factories().map((r) => {
+      const id = deviceId(r.cert);
+      return factoryRoute({
+        members: () => (this.factoryViews.get(id)?.members ?? []).map((m) => m.peerId),
+        open: async () => {
+          const record = this.book.get(id);
+          if (!record || record.kind !== 'factory') throw new Error('You aren’t in that factory');
+          return this.openLink(record);
+        },
+      });
+    });
   }
 
   /** Each factory you're in as it shows itself to you now (one that doesn't answer keeps its last view, offline). */

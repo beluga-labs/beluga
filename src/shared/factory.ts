@@ -249,6 +249,8 @@ export const FactoryView = z
     /** Load per core now (0 = idle, 1 = every core busy). */
     load: z.number().nonnegative(),
     slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional() }).strict(),
+    /** Admins (BLG-1561): the sealed mail waiting there for members, one total for all (never per member). */
+    mail: z.object({ items: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }).strict().optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;

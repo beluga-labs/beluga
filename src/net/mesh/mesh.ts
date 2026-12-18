@@ -26,7 +26,7 @@ import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
 import { GroupHub } from './groups/hub.js';
 import { InvitationBook, type InvitationRecord, newInvitation, parseTicket } from './invitations.js';
 import { type MeshKeys, meshKeys, proveOwnership } from './keys.js';
-import { type MailChannel, Mailbox, type MailboxOptions } from './mailbox.js';
+import { type MailChannel, type MailRoute, Mailbox, type MailboxOptions } from './mailbox.js';
 import { CLOSE, type MeshLink } from './link.js';
 import { type Contacts, DEFAULT_TIMING, type Endpoint, LinkManager, type LinkManagerOptions, type Timing } from './links.js';
 import { AccountSync } from './account-sync.js';
@@ -40,7 +40,7 @@ import { ONLINE, current, loadPresence, savePresence, shown } from './presence.j
 import { ACTIVITY_STORE, AUTO_AWAY, ActivitySync, IDLE_AWAY_MS, USED_SHARE_MS, idleStep } from './idle-away.js';
 import { type Entry, NameSchema, type Profile } from './schemas.js';
 import { type ChatExtras, type ChatFile, type FriendView, type GroupView, type InvitationView, type MessageView, type NetworkSummary, type OlderChatView, type Presence, dmConversation, groupConversation } from './views.js';
-import { type LinkMessage, PROTO } from './wire.js';
+import { LinkMessage, PROTO } from './wire.js';
 import { isLate } from '../patient-timer.js';
 import { blackbox } from '../../core/blackbox/recorder.js';
 import { type BudgetOptions, InboundBudget } from './inbound-budget.js';
@@ -88,6 +88,8 @@ export interface MeshOptions {
   readonly app?: string;
   /** Where frames wait for a friend you're never online with at the same time (mailbox.ts); none: only links. */
   readonly mailbox?: MailboxOptions;
+  /** More ways to a mailbox (the factories you're a member of, BLG-1561), asked each time. */
+  readonly mailRoutes?: () => readonly MailRoute[];
   /** How much of this Mac's time each person's frames may take (inbound-budget.ts; tests tune it). */
   readonly inbound?: BudgetOptions;
   /**
@@ -227,7 +229,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private byAddress = new Map<string, string>();
   private ticker: NodeJS.Timeout | undefined;
   private lastTick = Date.now();
-  private readonly mailbox: Mailbox | undefined;
+  private readonly mailbox: Mailbox;
+  private mailRoutes: (() => readonly MailRoute[]) | undefined;
+  /** Your direct messages already left in a friend's mailbox (each is mailed once). */
+  private readonly dmsMailed = new Set<string>();
   private mailCheckedAt = 0;
   /** What to mail before this Mac leaves the network (each outbox: everything still waiting). */
   private readonly leavingHooks = new Set<() => Promise<unknown>>();
@@ -430,16 +435,19 @@ export class Mesh extends EventEmitter<MeshEvents> {
       },
       onChange: () => this.emit('change'),
     });
-    this.mailbox = opts.mailbox?.url
-      ? new Mailbox(keys, opts.mailbox, {
-          cardOf: (peerId) => this.friends.get(peerId)?.card,
-          deliver: (from, t, p) => {
-            if (!this.friends.has(from)) return;
-            if (t === 'gw') this.emit('gateway', from, p);
-            else this.emit(t, from, p);
-          },
-        })
-      : undefined;
+    this.mailRoutes = opts.mailRoutes;
+    this.mailbox = new Mailbox(keys, opts.mailbox, {
+      cardOf: (peerId) => this.friends.get(peerId)?.card,
+      deliver: (from, t, p) => {
+        if (!this.friends.has(from)) return;
+        if (t === 'dm') this.mailedDm(from, p);
+        else if (t === 'gw') this.emit('gateway', from, p);
+        else this.emit(t, from, p);
+      },
+      routes: () => this.mailRoutes?.() ?? [],
+    });
+    // Leaving: your messages nobody took yet go to friends' mailboxes too.
+    this.leavingHooks.add(() => this.mailDms(true));
     this.rebuildContacts();
   }
 
@@ -473,7 +481,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     mesh.scheduleUntil();
     mesh.links.refresh();
     // What friends left while this Mac was off.
-    if (mesh.mailbox) setTimeout(() => void mesh.checkMail(), 1_000).unref();
+    if (mesh.mailbox.active) setTimeout(() => void mesh.checkMail(), 1_000).unref();
     return mesh;
   }
 
@@ -909,12 +917,17 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** A frame nobody took goes to the friend's mailbox after this long (undefined: there's no mailbox). */
   get mailAfterMs(): number | undefined {
-    return this.mailbox?.afterMs;
+    return this.mailbox.active ? this.mailbox.afterMs : undefined;
+  }
+
+  /** Ways to a mailbox beside the HTTP one (the factories you're a member of): asked each time mail goes or is taken. */
+  setMailRoutes(routes: (() => readonly MailRoute[]) | undefined): void {
+    this.mailRoutes = routes;
   }
 
   /** Leave a frame in a friend's mailbox (mailbox.ts); false when there's none or it didn't take it. */
   mail(peerId: string, t: MailChannel, payload: unknown): Promise<boolean> {
-    if (!this.mailbox || !this.friends.has(peerId) || this.closed) return Promise.resolve(false);
+    if (!this.friends.has(peerId) || this.closed || !this.mailbox.reaches(peerId)) return Promise.resolve(false);
     return this.mailbox.post(peerId, t, payload);
   }
 
@@ -930,7 +943,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
    * Their acknowledgements are in your mailbox when you're back, and clear your outbox then.
    */
   async leaving(timeoutMs = LEAVING_MS): Promise<void> {
-    if (!this.mailbox || this.closed || !this.leavingHooks.size) return;
+    if (!this.mailbox.active || this.closed || !this.leavingHooks.size) return;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.allSettled([...this.leavingHooks].map((fn) => fn())), new Promise((r) => (timer = setTimeout(r, timeoutMs)))]);
     clearTimeout(timer);
@@ -938,9 +951,65 @@ export class Mesh extends EventEmitter<MeshEvents> {
 
   /** Take what friends left in your mailbox now; how many frames it handed on. */
   checkMail(): Promise<number> {
-    if (!this.mailbox || this.closed) return Promise.resolve(0);
+    if (!this.mailbox.active || this.closed) return Promise.resolve(0);
     this.mailCheckedAt = Date.now();
     return this.mailbox.check();
+  }
+
+  /**
+   * Your direct messages a friend hasn't taken go to their mailbox (BLG-1561): those older than the
+   * mailbox's wait, or every one (`all`, when this Mac is leaving). Each goes once; their receipt
+   * comes back by link or by mail, and takes it off your outbox.
+   */
+  async mailDms(all = false): Promise<number> {
+    if (!this.mailbox.active || this.closed) return 0;
+    const now = Date.now();
+    let mailed = 0;
+    for (const f of this.friends.all()) {
+      if (this.isLinked(f.peerId) || !this.mailbox.reaches(f.peerId)) continue;
+      for (const dm of this.dms.waiting(f.peerId)) {
+        if (this.dmsMailed.has(dm.id) || (!all && now - dm.ts < this.mailbox.afterMs)) continue;
+        this.dmsMailed.add(dm.id);
+        if (await this.mailbox.post(f.peerId, 'dm', this.dmFrame(dm))) mailed++;
+        else this.dmsMailed.delete(dm.id);
+      }
+    }
+    return mailed;
+  }
+
+  /** A direct message, or its receipt, that came by mail: taken as if over the link (one copy of each, BLG-1561). */
+  private mailedDm(from: string, p: unknown): void {
+    const msg = LinkMessage.safeParse(p);
+    if (!msg.success) return;
+    if (msg.data.t === 'dm_ack') return void this.dmDelivered(from, msg.data.id);
+    if (msg.data.t !== 'dm') return;
+    if (!this.takeDm(from, msg.data)) return;
+    const ack: LinkMessage = { t: 'dm_ack', id: msg.data.id };
+    if (this.sendAll(from, ack) === 0) void this.mailbox.post(from, 'dm', ack);
+  }
+
+  /** A friend's direct message (by link or by mail): kept once, and shown. */
+  private takeDm(from: string, msg: Extract<LinkMessage, { t: 'dm' }>): boolean {
+    const x = parseExtras(msg.x);
+    if (!msg.text.trim() && !x?.files?.length && !x?.ask) return false;
+    const text = x && msg.text === wireNote(x) ? '' : msg.text;
+    const dm = { id: msg.id, from, to: this.peerId, text, ts: msg.ts, ...(x ? { x } : {}), ...(msg.sig ? { sig: msg.sig } : {}) };
+    if (this.dms.receive(dm)) {
+      this.dmChanged(from, [dm.id]);
+      this.emit('message', this.dmViewOf(from, dm));
+      this.emit('change');
+    }
+    return true;
+  }
+
+  private dmDelivered(from: string, id: string): void {
+    const dm = this.dms.delivered(from, id);
+    if (dm) {
+      this.dmsMailed.delete(id);
+      this.dmChanged(from, [dm.id]);
+      this.emit('message', this.dmViewOf(from, dm));
+      this.emit('change');
+    }
   }
 
   /** Hand a team boards frame to a friend's link; false when they're not linked now. */
@@ -1796,16 +1865,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         if (this.takePresence(from, msg.presence, msg.pat)) this.emit('change');
         return;
       case 'dm': {
-        if (!this.friends.has(from)) return;
-        const x = parseExtras(msg.x);
-        if (!msg.text.trim() && !x?.files?.length && !x?.ask) return;
-        const text = x && msg.text === wireNote(x) ? '' : msg.text;
-        const dm = { id: msg.id, from, to: this.peerId, text, ts: msg.ts, ...(x ? { x } : {}), ...(msg.sig ? { sig: msg.sig } : {}) };
-        if (this.dms.receive(dm)) {
-          this.dmChanged(from, [dm.id]);
-          this.emit('message', this.dmViewOf(from, dm));
-          this.emit('change');
-        }
+        if (!this.friends.has(from) || !this.takeDm(from, msg)) return;
         link.send({ t: 'dm_ack', id: msg.id });
         return;
       }
@@ -1909,15 +1969,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
         }
         return;
       }
-      case 'dm_ack': {
-        const dm = this.dms.delivered(from, msg.id);
-        if (dm) {
-          this.dmChanged(from, [dm.id]);
-          this.emit('message', this.dmViewOf(from, dm));
-          this.emit('change');
-        }
-        return;
-      }
+      case 'dm_ack':
+        return this.dmDelivered(from, msg.id);
       default:
     }
   }
@@ -1969,7 +2022,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // A tick much later than planned: the Mac slept. Friends may have left mail meanwhile.
     const woke = isLate(now - this.lastTick, this.timing.syncMs);
     this.lastTick = now;
-    if (this.mailbox && (woke || (now - this.mailCheckedAt >= this.mailbox.checkMs && this.friends.all().some((f) => !this.isLinked(f.peerId))))) void this.checkMail();
+    if (this.mailbox.active && (woke || (now - this.mailCheckedAt >= this.mailbox.checkMs && this.friends.all().some((f) => !this.isLinked(f.peerId))))) void this.checkMail();
+    if (this.mailbox.active) void this.mailDms();
     this.groups.tick();
     this.duties.tick();
     this.account.tick();

@@ -15,6 +15,7 @@ import { AccessBook, type BoardPort, FACTORY_OWNER, type TaskLike, memberRefuses
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
+import { FactoryMailbox } from './mailbox.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 
@@ -68,6 +69,8 @@ export class FactoryHere {
   readonly members: MemberBook;
   readonly invites: InviteBook;
   readonly access: AccessBook;
+  /** Members' mail while they're away (BLG-1561). */
+  readonly mail: FactoryMailbox;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -76,8 +79,11 @@ export class FactoryHere {
     this.invites = new InviteBook(path.join(dir, 'invites.json'));
     this.access = new AccessBook(path.join(dir, 'access.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
+    this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, ...(opts.log ? { log: opts.log } : {}) });
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
+      // A removed member's mail is deleted.
+      for (const m of this.members.all()) if (m.removedAt !== undefined && !this.members.get(m.peerId)) this.mail.drop(m.peerId);
     });
   }
 
@@ -88,6 +94,7 @@ export class FactoryHere {
     phone: (linkHex) => this.members.admitPhone(linkHex),
     refuses: (peer, method, args) => this.policy.refuses(peer, method, args),
     hidden: (peer) => this.policy.hidden(peer),
+    mail: (socket, peer, first) => this.mail.serve(socket, peer, first),
   };
 
   /** What a member may call and see (the daemon's server asks it, BLG-1523). */
@@ -285,6 +292,7 @@ export class FactoryHere {
       limits: { running: 4, perMember: 2 },
       load: os.loadavg()[0]! / Math.max(1, os.cpus().length),
       slack: { connected: false },
+      ...(role === 'admin' ? { mail: this.mail.total() } : {}),
     };
   }
 }
