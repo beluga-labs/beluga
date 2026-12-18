@@ -38,6 +38,7 @@ import { STRIPE_HANDLERS } from './stripe-handlers.js';
 import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
 import { keepRunsWith, memberPolicyOf } from '../factory/host.js';
+import { noteTurnBy } from '../factory/turns.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
 import { TELEMETRY_HANDLERS } from './telemetry-handlers.js';
@@ -117,6 +118,8 @@ export const HANDLERS = {
   // Your prompts count for your stats here, where you typed them (core/stats/counter.ts).
   'session.submit': (s, raw, opts) => {
     maybeStatsOf(s)?.prompt(opts?.channel, raw);
+    // On a factory: whose message starts the next turn here (BLG-1571: only the owner's switches its settings).
+    noteTurnBy(s, opts?.channel);
     // What you sent yourself: its run uses Claude in Chrome as usual (core/by-hand.ts).
     return byYourHand(raw, () => s.submit(raw, opts));
   },

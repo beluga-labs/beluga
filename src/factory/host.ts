@@ -1,5 +1,5 @@
 import type { Method } from '../ipc/api.js';
-import { FACTORY_NOT_READY, type FactoryView, RunsWith } from '../shared/factory.js';
+import { FACTORY_NOT_READY, type FactoryView, type Runner, RunsWith } from '../shared/factory.js';
 
 /**
  * What answers the `factory.*` methods on this daemon (BLG-1521). Until factories are built, no host
@@ -27,7 +27,16 @@ export interface FactoryExtension {
   readonly view: (view: FactoryView) => FactoryView;
   /** Keep what new work runs with (BLG-1572): a workspace id, or `sentinel:<id>`. */
   readonly keepRunsWith?: (key: string, runsWith: RunsWith) => void;
+  /** Whose a conversation is ('' the factory's own; undefined: not a factory item: BLG-1571). */
+  readonly ownerOf?: (channel: string) => string | undefined;
+  /** The factory's own runners (its subscriptions, keys, local models). */
+  readonly runnerList?: () => readonly Runner[];
+  /** What an item runs with from its next run. */
+  readonly setRunsWith?: (workspaceId: string, runsWith: RunsWith | undefined) => void;
 }
+
+/** This daemon's factory extension, when it is a factory. */
+export const factoryExtensionOf = (session: object): FactoryExtension | undefined => extensions.get(session);
 
 const extensions = new WeakMap<object, FactoryExtension>();
 
