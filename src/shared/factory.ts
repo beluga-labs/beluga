@@ -111,6 +111,12 @@ export const QueueLimits = z
   .object({
     running: z.number().int().min(1).max(64),
     perMember: z.number().int().min(1).max(64),
+    /**
+     * How `running` is meant (BLG-1567): `auto` the factory finds it (running is where it is now),
+     * `pinned` always that many, `ceiling` Auto never passes it. Left out: auto. `perMember` at 64: no
+     * per-member ceiling.
+     */
+    mode: z.enum(['auto', 'pinned', 'ceiling']).optional(),
   })
   .strict();
 export type QueueLimits = z.infer<typeof QueueLimits>;
@@ -120,6 +126,8 @@ export const Runner = z.discriminatedUnion('kind', [
   z.object({ id: z.string().min(1).max(64), kind: z.literal('subscription'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('key'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120) }).strict(),
+  // The factory's own GitHub sign-in (BLG-1568): for clones and for work whose owner has none there.
+  z.object({ id: z.literal('github'), kind: z.literal('github'), label: z.string().min(1).max(120) }).strict(),
 ]);
 export type Runner = z.infer<typeof Runner>;
 
@@ -128,6 +136,8 @@ export const RunnerAdd = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('subscription'), agent: FactoryAgent }).strict(),
   z.object({ kind: z.literal('key'), agent: FactoryAgent, key: z.string().trim().min(8).max(400) }).strict(),
   z.object({ kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200) }).strict(),
+  // The factory's own GitHub sign-in: gh's device sign-in, its link and code to the admin's app (BLG-1568).
+  z.object({ kind: z.literal('github') }).strict(),
 ]);
 export type RunnerAdd = z.infer<typeof RunnerAdd>;
 

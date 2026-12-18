@@ -31,6 +31,7 @@ import { publicWords } from './reach/public.js';
 import { tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
+import { isFactoryHome, startFactoryRuns } from '../factory/runs-here.js';
 import { runningIn, stopStaleDaemons, systemDeps } from '../core/stale-daemons.js';
 
 /** How long the daemon waits after the last screen closes before leaving the room. */
@@ -162,6 +163,8 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   });
   web = new WebAccess({ door: server, log, ...(opts.web?.root ? { root: opts.web.root } : {}) });
   attachWebAccess(core.session, web);
+  // A factory (BLG-1564): each piece of work runs with its owner's sign-in, the factory's own, or a local model.
+  if (config.mode !== 'demo' && isFactoryHome(belugaHome())) await startFactoryRuns(core.session, belugaHome(), () => core.session.store.getState().self?.name ?? 'the factory').catch((err: unknown) => log(`factory: runs with: ${errorText(err)}`));
   let webAt: string | undefined;
   if (opts.web) {
     webAt = await web.start(opts.web).catch(async (err: unknown) => {

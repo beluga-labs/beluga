@@ -669,6 +669,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.paste` | Your own sign-in on the factory: paste its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.remove` | Your own sign-in on the factory: remove it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.github.signIn` | Your own GitHub sign-in on the factory: gh's device sign-in, its link and code to your app. No screen yet (BLG-1568) |
+| `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it. No screen yet (BLG-1568) |
+| `factory.git.identity` | Your git name and email on the factory, on every commit of your work there. No screen yet (BLG-1568) |
 | `factory.runners.add` | A factory runner (admins): its subscription, a key or a local model. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.runners.remove` | Remove a factory runner (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.list` | The factory's queue. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
