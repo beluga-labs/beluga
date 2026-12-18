@@ -3,7 +3,7 @@ import type { View } from '@beluga/core/store.js';
 import { useActions } from '../../lib/actions.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { openChatBeside, viewOfRow } from './split-actions.js';
-import { type SplitState, besideable, paneKey, splittable } from './split-model.js';
+import { type SplitState, besideable, paneKey } from './split-model.js';
 import { getSplit, setSplit } from './split-store.js';
 
 /** A second click this soon after the first is a double-click (the Mac's own default is about this). */
@@ -49,7 +49,7 @@ export function useBesideClicks(): void {
       pressed = undefined;
       if (!view || !was || was.row !== channel || Date.now() - was.at > DOUBLE_MS) return;
       // Nothing to open it beside: the chat it replaced was no chat, or was this one.
-      if (!besideable(view) || !splittable(was.view) || paneKey(was.view) === paneKey(view)) return;
+      if (!besideable(view) || !besideable(was.view) || paneKey(was.view) === paneKey(view)) return;
       e.preventDefault();
       e.stopPropagation();
       // Back as it was before the first click, then beside.

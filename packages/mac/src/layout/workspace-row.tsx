@@ -37,7 +37,6 @@ import { useWorkspaceColor } from './row-color-view.js';
 import { useAskedHere } from '../machines/AskedBy.js';
 import { openChatBeside } from './split/split-actions.js';
 import { besideOffered } from './split/split-model.js';
-import { getSplit } from './split/split-store.js';
 import s from './Sidebar.module.css';
 import o from './other-worktrees.module.css';
 
@@ -52,7 +51,7 @@ export function workspaceItems(state: AppState, ws: Workspace, run: ReturnType<t
   return [
     { label: 'Open', icon: 'chevronRight', onSelect: () => run({ type: 'open_ws', id: ws.id }) },
     // Beside the chat on screen (BLG-1498); ⌥-click on the row does the same.
-    ...(besideOffered(getSplit(), state.view, ws.id) ? [{ label: 'Open Beside', icon: 'splitView' as const, keys: '⌥ Click', onSelect: () => openChatBeside(client, { run }, { kind: 'workspace', id: ws.id, tab: 'chat' }) }] : []),
+    ...(besideOffered(state.view, ws.id) ? [{ label: 'Open Beside', icon: 'splitView' as const, keys: '⌥ Click', onSelect: () => openChatBeside(client, { run }, { kind: 'workspace', id: ws.id, tab: 'chat' }) }] : []),
     // Remind Me Later (and, with the categories on, Settle and the rest).
     ...triageItems(state, `ws:${ws.id}`, run, client),
     ...(renamable(ws) && rename ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: rename }] : []),

@@ -12,7 +12,6 @@ import { cx } from '../components/ui.js';
 import type { View } from '@beluga/core/store.js';
 import { openChatBeside, viewOfRow } from './split/split-actions.js';
 import { besideOffered, paneKey } from './split/split-model.js';
-import { getSplit } from './split/split-store.js';
 import { putChips } from '../chat/draft-chips.js';
 import c from '../chat/composer.module.css';
 import { SLOP, edgeSpeed, scrollerOf } from './arrange-drag.js';
@@ -259,7 +258,7 @@ function besideAt(windowView: View, x: number, y: number, from: string): DropTar
   if (document.elementFromPoint(x, y)?.closest('[data-chat-box]')) return undefined;
   const view = viewOfRow(from);
   const center = document.querySelector<HTMLElement>('[data-region="center"]');
-  if (!view || !center || !besideOffered(getSplit(), windowView, view.kind === 'workspace' ? view.id : '') || paneKey(windowView) === paneKey(view)) return undefined;
+  if (!view || !center || !besideOffered(windowView, view.kind === 'workspace' ? view.id : '') || paneKey(windowView) === paneKey(view)) return undefined;
   const r = center.getBoundingClientRect();
   if (y < r.top || y > r.bottom || x < r.left || x > r.right) return undefined;
   const edge = Math.min(EDGE_MAX, Math.max(EDGE_MIN, r.width * EDGE_SHARE));

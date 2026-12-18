@@ -91,12 +91,23 @@ test('chats side by side: open beside, focus, type, close', async ({ page }) => 
   await panes(page).nth(1).locator('textarea:not(.xterm-helper-textarea)').first().press('Enter');
   await page.waitForTimeout(4000);
   await shot(page, '08-live');
-  // Two projects side by side: each pane wears its own.
+  // Another chat alone: the split waits (its row at the sidebar's top).
   const landing = sidebar(page).getByRole('button', { name: `Show what's in landing` }).first();
   if (await landing.isVisible()) await landing.click();
   await sidebar(page).getByText('new-hero', { exact: true }).first().click();
-  await page.waitForTimeout(800);
+  await expect(panes(page)).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await shot(page, '14-alone-split-waits');
+  // Two projects side by side: each pane wears its own; the split before waits too.
+  await sidebar(page).getByText('add-auth', { exact: true }).click({ modifiers: ['Alt'] });
+  await expect(panes(page)).toHaveCount(2);
+  await page.waitForTimeout(900);
   await shot(page, '13-two-projects');
+  // Back to a chat of the first split: the whole split again.
+  await sidebar(page).getByText('webhook-retries', { exact: true }).first().click();
+  await expect(panes(page)).toHaveCount(2);
+  await page.waitForTimeout(600);
+  await shot(page, '15-back-together');
   // The sidebar's selection: ⌘-click two rows, then Actions.
   await sidebar(page).getByText('add-auth', { exact: true }).click({ modifiers: ['Meta'] });
   await sidebar(page).getByText('How do deploys work?', { exact: true }).click({ modifiers: ['Meta'] });

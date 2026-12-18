@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { NO_SPLIT, type SplitState, savedSplit } from './split-model.js';
+import { NO_SPLIT, type SplitState, groupToSave, isSplit, savedSplit } from './split-model.js';
 
 /**
  * The window's chats side by side (split-model.ts), kept for the window and saved between
@@ -23,8 +23,8 @@ function load(): SplitState {
 
 function save(next: SplitState): void {
   try {
-    if (next.panes.length < 2) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify({ panes: next.panes.map((p) => ({ view: p.view })), focus: next.focus, sizes: next.sizes }));
+    if (!isSplit(next) && !next.others.length) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify({ ...(isSplit(next) ? (groupToSave(next) as object) : {}), others: next.others.map(groupToSave) }));
   } catch {
     // Private mode, or full: the split just isn't kept.
   }
@@ -35,7 +35,8 @@ export const getSplit = (): SplitState => state;
 export function setSplit(next: SplitState): void {
   if (next === state) return;
   const was = state;
-  state = next.panes.length < 2 ? (was.panes.length ? NO_SPLIT : was) : next;
+  // One chat left is no split on screen (the waiting ones stay).
+  state = next.panes.length < 2 && (next.panes.length || next.sizes.length || next.full) ? { ...next, panes: [], focus: 0, sizes: [], full: false } : next;
   if (state === was) return;
   save(state);
   for (const l of [...listeners]) l();

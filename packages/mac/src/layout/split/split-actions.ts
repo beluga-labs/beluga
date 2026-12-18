@@ -44,7 +44,7 @@ export function openChatBeside(home: SocketClient, actions: Pick<Actions, 'run'>
 
 /** Several chats at once, side by side (the sidebar's selection). */
 export function openSideBySide(actions: Pick<Actions, 'run'>, views: readonly View[]): void {
-  const split = openTogether(views, roomNow(), newPaneId);
+  const split = openTogether(getSplit(), views, roomNow(), newPaneId);
   if (!split) return;
   for (const p of split.panes.slice(1)) markEntering(p.id);
   setSplit(split);
