@@ -6,6 +6,8 @@ import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Group } from '../../dialogs/settings-controls.js';
 import { toast, useBeluga } from '../../lib/beluga.js';
+import { useActions } from '../../lib/actions.js';
+import { openFactoryPage } from '../page/open.js';
 import { AvatarStack } from '../../network/Avatars.js';
 import { refreshFactories, useFactories } from './factories.js';
 import { factoryLine, roleWord } from './factory-words.js';
@@ -45,7 +47,8 @@ export function FactoriesGroup() {
 }
 
 function FactoryRow({ factory }: { readonly factory: FactoryView }) {
-  const { client } = useBeluga();
+  const { client, ui } = useBeluga();
+  const actions = useActions();
   const [leaving, setLeaving] = useState(false);
   const leave = (): void => {
     setLeaving(false);
@@ -61,13 +64,18 @@ function FactoryRow({ factory }: { readonly factory: FactoryView }) {
       </span>
       <div className={c.main}>
         <div className={c.nameLine}>
-          <span className={c.name}>{factory.name}</span>
+          <span className={c.name} role="button" tabIndex={0} title={`Open ${factory.name}`} onClick={() => openFactoryPage(actions, ui, factory.id)} onKeyDown={(e) => (e.key === 'Enter' ? openFactoryPage(actions, ui, factory.id) : undefined)}>
+            {factory.name}
+          </span>
           <span className={c.kind}>{roleWord(factory.you.role)}</span>
         </div>
         <div className={c.kind}>{factoryLine(factory)}</div>
       </div>
       <div className={c.side}>
         <AvatarStack people={factory.members} size={20} />
+        <Button size="small" onClick={() => openFactoryPage(actions, ui, factory.id)}>
+          Open
+        </Button>
         <ActionsDropdown items={[{ label: `Leave ${factory.name}…`, icon: 'x', danger: true, onSelect: () => setLeaving(true) }]}>
           <IconButton icon="more" label={`More for ${factory.name}`} />
         </ActionsDropdown>

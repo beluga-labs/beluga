@@ -129,17 +129,24 @@ function SignInThere({ factory, onDone }: { readonly factory: FactoryView; reado
       </div>
       <div className={c.addTitle}>Sign In There</div>
       <div className={c.joinHint}>Work you start on {factory.name} runs with your own sign-in there. Its own subscription or a local model can run it too.</div>
-      <div className={f.signIns}>
-        {AGENT_ROWS.map((row) => (
-          <SignInRow key={row.agent} factory={factory} {...row} />
-        ))}
-      </div>
+      <SignInRows factory={factory} />
       <div className={c.addRow}>
         <span className={c.grow} />
         <Button variant="primary" onClick={onDone}>
           Done
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Your sign-ins on a factory: Claude, Codex and OpenCode, each signed in or with Sign In…. */
+export function SignInRows({ factory }: { readonly factory: FactoryView }) {
+  return (
+    <div className={f.signIns}>
+      {AGENT_ROWS.map((row) => (
+        <SignInRow key={row.agent} factory={factory} {...row} />
+      ))}
     </div>
   );
 }

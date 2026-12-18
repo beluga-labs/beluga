@@ -257,7 +257,7 @@ export function demoFactory(now = Date.now()): FactoryView {
     icon: 'server',
     online: true,
     version: '0.6.2',
-    you: { role: 'admin', signIns: ['claude'] },
+    you: { peerId: you, role: 'admin', signIns: ['claude'] },
     members: [
       { peerId: you, name: 'Kayra', role: 'admin', online: true, running: 0, queued: 1 },
       { peerId: bran, name: 'Bran', role: 'admin', online: true, running: 2, queued: 1 },
