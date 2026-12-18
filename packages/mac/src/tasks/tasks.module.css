@@ -258,19 +258,30 @@
 [data-highlighted] .pickCheck {
   color: white;
 }
-/* A row with a button at its end (Only This): the tick and the number key sit before it, in the
-   middle of the row's height like the button, 8px apart. */
+/* A row with a button at its end (Only This): at rest the tick and the number key sit at the row's
+   right edge, the tick where the button's icon will show. On hover they slide left to make room
+   for the button, in the middle of the row's height like it, 8px apart. */
 .pickOnly.pickOnly {
   padding-right: 72px;
 }
 .pickTrail {
   position: absolute;
   top: 50%;
-  right: 36px;
+  right: 12px;
   transform: translateY(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pickOnly:hover .pickTrail,
+.pickOnly[data-highlighted] .pickTrail {
+  transform: translate(-24px, -50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pickTrail {
+    transition: none;
+  }
 }
 .pickEmpty {
   padding: 8px 10px;
