@@ -1,4 +1,5 @@
 import type { WorktreeCheck } from '../core/worktree-move.js';
+import type { RunsWith } from '../shared/factory.js';
 import { MOVE_WAIT_MS, MoveAsk, type MoveCaller, type MovePlace, sendOver } from './move-plan.js';
 
 /**
@@ -26,6 +27,8 @@ export interface ContinueOnInput {
   readonly commit?: boolean;
   /** Wait for its agent's turn to end (else it's asked). */
   readonly wait?: boolean;
+  /** Going to a factory (BLG-1536): Private there if picked (else Open), and what it runs with there. */
+  readonly arrive?: { readonly access?: 'open' | 'private'; readonly runsWith?: RunsWith };
   readonly onStep?: (words: string) => void;
   /** Its agent is at work and the move waits for its turn (each time it checks). */
   readonly onWaiting?: () => void;
@@ -58,7 +61,8 @@ export async function continueOn(input: ContinueOnInput): Promise<string> {
   const packed = (await from.call('workspaces.movePack', id, { ...(input.commit ? { commit: true } : {}), to: toPlace.name })) as { token: string; chunks: number };
   await sendOver(from, to, 'workspaces', packed, say, toPlace.name);
   say(`Making the worktree on ${toPlace.name}…`);
-  const made = (await to.call('workspaces.moveLand', packed.token, projectId, fromPlace.name)) as string;
+  const arrive = input.arrive && (input.arrive.access === 'private' || input.arrive.runsWith) ? input.arrive : undefined;
+  const made = (await (arrive ? to.call('workspaces.moveLand', packed.token, projectId, fromPlace.name, arrive) : to.call('workspaces.moveLand', packed.token, projectId, fromPlace.name))) as string;
   say(`Archiving it on ${fromPlace.name}…`);
   try {
     await from.call('workspaces.moveDone', id, toPlace.name);

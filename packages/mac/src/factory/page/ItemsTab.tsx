@@ -7,13 +7,14 @@ import { type WhoFilter, accessShown, itemsFor } from './page-model.js';
 import { nameIn, useFactoryCall } from './use-factory-call.js';
 import { useOpenItem } from './open.js';
 import p from './page.module.css';
+import { TaskClaim } from '../item/TaskClaim.js';
 
 /**
  * Chats, Plans or Sentinels on a factory (BLG-1528): every member's, each with its owner and its state
  * (Open, Claimed; Private only on your own). Filter by Everyone, Mine or one person.
  */
 
-const KIND_ICON: Readonly<Record<FactoryItem['item']['kind'], IconName>> = { chat: 'chat', worktree: 'branch', plan: 'graph', sentinel: 'sentinel' };
+const KIND_ICON: Readonly<Record<FactoryItem['item']['kind'], IconName>> = { chat: 'chat', worktree: 'branch', plan: 'graph', sentinel: 'sentinel', task: 'check' };
 const NONE: Readonly<Record<'chats' | 'plans' | 'sentinels', string>> = { chats: 'No chats here yet.', plans: 'No plans here yet.', sentinels: 'No sentinels here yet.' };
 
 const whoValue = (who: WhoFilter): string => (typeof who === 'string' ? who : who.person);
@@ -81,13 +82,7 @@ function ItemRow({ factory, item, you }: { readonly factory: FactoryView; readon
             <div key={t.key} className={p.task}>
               <span className={p.dim}>{t.key}</span>
               <span className={p.grow}>{t.title}</span>
-              {t.claimedBy ? (
-                <span className={p.dim}>{t.claimedBy === you ? 'Yours' : nameIn(factory, t.claimedBy)}</span>
-              ) : (
-                <Button size="small" onClick={() => void call('factory.task.doHere', [factory.id, t.key], `${t.key} runs on ${factory.name}.`)}>
-                  Do It There
-                </Button>
-              )}
+              <TaskClaim factory={factory} task={t} you={you} />
             </div>
           ))}
         </div>

@@ -141,12 +141,18 @@ export const RunnerAdd = z.discriminatedUnion('kind', [
 ]);
 export type RunnerAdd = z.infer<typeof RunnerAdd>;
 
+/** How a factory task done on a member's Mac stands there (BLG-1537). */
+export const TASK_LINK_STATES = ['in_progress', 'in_review', 'done'] as const;
+
 /** A board task on a factory's plan that a member may claim (unclaimed: nobody has it yet). */
 export const ClaimableTask = z
   .object({
     key: z.string().min(1).max(40),
     title: z.string().min(1).max(200),
     claimedBy: PeerId.optional(),
+    /** Done on a member's own computer (BLG-1537): where ("Kayra’s MacBook"), and how it stands there. */
+    on: z.string().max(80).optional(),
+    state: z.enum(TASK_LINK_STATES).optional(),
   })
   .strict();
 export type ClaimableTask = z.infer<typeof ClaimableTask>;
@@ -198,6 +204,19 @@ export const Waiting = z
   })
   .strict();
 export type Waiting = z.infer<typeof Waiting>;
+
+/** A run of a factory sentinel you hear of (BLG-1539: yours, followed, or For the Team): its result. */
+export const FactoryNews = z
+  .object({
+    id: z.string().min(1).max(120),
+    sentinel: z.string().min(1).max(64),
+    title: z.string().min(1).max(200),
+    body: z.string().max(1000),
+    ok: z.boolean(),
+    at: z.number().int().nonnegative(),
+  })
+  .strict();
+export type FactoryNews = z.infer<typeof FactoryNews>;
 
 /** The 12-character code an invite also gives (letters and digits a person can read out). */
 export const INVITE_CODE_RE = /^[A-Z2-9]{12}$/;
@@ -253,6 +272,8 @@ export const FactoryView = z
     knocks: z.array(Knock),
     /** Admins (BLG-1569): questions and approvals in a member's item while that member has been away 15 minutes. */
     waiting: z.array(Waiting).optional(),
+    /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
+    news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),
     queue: z.array(QueueItem),
     limits: QueueLimits,
@@ -291,6 +312,16 @@ export const maySee = (item: OwnedLike, peer: string): boolean => item.access !=
 
 /** May `peer` work on an item (claimed or private: only its owner and whom they let in; the rest Knock). */
 export const mayWork = (item: OwnedLike, peer: string): boolean => item.access === 'open' || item.owner === peer || item.letIn.includes(peer);
+
+/** A factory task done on a member's Mac (BLG-1537): its state there, its pull request, and where. */
+export const TaskReport = z
+  .object({
+    state: z.enum(TASK_LINK_STATES),
+    pr: z.string().url().max(400).optional(),
+    place: z.string().trim().min(1).max(80),
+  })
+  .strict();
+export type TaskReport = z.infer<typeof TaskReport>;
 
 /** The plain answer every factory action gives until it is built (the demo answers for real). */
 export const FACTORY_NOT_READY = 'Factories aren’t ready in this version of Beluga yet.';

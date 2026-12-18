@@ -16,6 +16,8 @@ import { useFactories } from '../factory/join/factories.js';
 import { runtimeIn } from './ModelPicker.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
+import { RunsWithPicker } from '../factory/item/RunsWithChip.js';
+import { useFactoryHere } from '../factory/item/use-factory-item.js';
 
 /**
  * Where new work goes (BLG-786), as [icon] [name] beside the mode and model wherever work is made:
@@ -164,11 +166,17 @@ export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false
 /** The picker as a sheet's row, for New Plan and New Sentinel: the device alone (BLG-1441); nothing without a computer paired. */
 export function RunsOnRow({ project, className, alignClassName }: { project?: string; className?: string; /** A sheet whose rows line up behind a label column: an empty one, so the chip stays in line. */ alignClassName?: string }) {
   const { home } = useBeluga();
-  if (!useMachines(home).length) return null;
+  const runsOn = useRunsOn(project);
+  const factories = useFactories();
+  const machines = useMachines(home);
+  // On a factory (its own page, or Runs on picked it): what the work runs with there (BLG-1572).
+  const factory = useFactoryHere() ?? factories.find((f) => runsOn.value && f.id.startsWith(runsOn.value));
+  if (!machines.length && !factory) return null;
   return (
     <div className={className}>
       {alignClassName ? <span className={alignClassName} aria-hidden /> : null}
-      <RunsOnPicker {...(project ? { project } : {})} bare />
+      {machines.length ? <RunsOnPicker {...(project ? { project } : {})} bare /> : null}
+      {factory ? <RunsWithPicker factory={factory} /> : null}
     </div>
   );
 }

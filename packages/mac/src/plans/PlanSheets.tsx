@@ -18,6 +18,7 @@ import { usePlanActions, usePlanView, usePlans } from './use-plans.js';
 import p from './plans.module.css';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { AtOnceRow, usePlanDefaults, useRememberPlanDefaults } from './use-plan-defaults.js';
+import { useRunsWithHere } from '../factory/item/use-factory-item.js';
 
 const AUTONOMY_ICON: Record<Autonomy, IconName> = { step: 'hand', gated: 'flag', autopilot: 'wand' };
 
@@ -36,6 +37,7 @@ export function NewPlanSheet(props: { projectId?: string; close: () => void }) {
 
 function NewPlanForm({ projectId, close }: { projectId?: string; close: () => void }) {
   const startDeps = useStartDeps();
+  const runsWithHere = useRunsWithHere();
   const prefs = useTasksPrefs();
   const all = useApp((s) => s.projects);
   const projects = useMemo(() => all.filter((p) => p.root && !p.error), [all]);
@@ -68,7 +70,7 @@ function NewPlanForm({ projectId, close }: { projectId?: string; close: () => vo
       onSubmit={async () => {
         const agents = rolesInput(roles, runtimes, mine);
         const fullAuto = autonomy === 'autopilot' && full;
-        const input = { goal: goal.trim(), autonomy, testsAt, maxParallel: atOnce, ...agents, ...(fullAuto ? { fullAuto: true } : {}), ...(project === NEW_PROJECT ? { newProject: true } : {}) };
+        const input = { goal: goal.trim(), autonomy, testsAt, maxParallel: atOnce, ...agents, ...(fullAuto ? { fullAuto: true } : {}), ...(project === NEW_PROJECT ? { newProject: true } : {}), ...runsWithHere() };
         // Runs on one of your computers (BLG-788): the plan is made there and opens at once; held, the sheet stays.
         const sent = sendToComputer(startDeps, real ? project : undefined, (agents.planner ?? agents.agent)?.runtime, { kind: 'plan', input });
         if (sent === 'held') return;
