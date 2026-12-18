@@ -39,6 +39,8 @@ export interface WorkPorts {
   readonly chatLink: (chat: string) => string | undefined;
   /** This computer, by name ("Mia's MacBook Pro"). */
   readonly computer: string;
+  /** This computer's address on your network: the bot's reply keeps it, so a later mention finds the thread's chat here. */
+  readonly address?: string;
   readonly names: (user: string) => Promise<string>;
   readonly channelName: (channel: string) => Promise<string>;
 }
@@ -78,6 +80,20 @@ export const esc = (text: string): string => text.replace(/&/g, '&amp;').replace
 /** Whether the bot already said it started this mention (another computer, or before a restart). */
 export function alreadyStarted(v: Verified, m: MentionRef, botUser: string): boolean {
   return v.thread.some((x) => (x.user === botUser || Boolean(x.bot_id)) && x.metadata?.event_type === STARTED && x.metadata.event_payload['ts'] === m.ts);
+}
+
+/**
+ * The computer of yours that has this thread's chat (an address), from the bot's newest reply that
+ * started or followed one of your mentions here. Undefined: none yet, or an older Beluga's reply.
+ */
+export function threadHome(v: Verified, botUser: string, me: string): string | undefined {
+  const mine = new Set(v.thread.filter((x) => x.user === me).map((x) => x.ts));
+  for (const x of [...v.thread].reverse()) {
+    if (x.user !== botUser || x.metadata?.event_type !== STARTED) continue;
+    const { ts, on } = x.metadata.event_payload;
+    if (typeof on === 'string' && typeof ts === 'string' && mine.has(ts)) return on;
+  }
+  return undefined;
 }
 
 /** Which project the mention goes to: the one it names, its channel's, the default, or the only one. */
@@ -128,7 +144,11 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   const reply = (text: string): Promise<unknown> => p.web.post(m.channel, text, { thread }).catch(() => undefined);
   // The bot claims the mention in the thread before anything starts: another computer, a retry or the mailbox sees it and starts nothing.
   const claim = await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: { event_type: STARTED, event_payload: { ts: m.ts } } }).catch(() => undefined);
-  const say = (text: string): Promise<unknown> => (claim ? p.web.update(claim.channel, claim.ts, text, { metadata: { event_type: STARTED, event_payload: { ts: m.ts } } }).catch(() => reply(text)) : reply(text));
+  // `home`: this computer now has the thread's chat, and the reply says so for the next mention (threadHome).
+  const say = (text: string, home = false): Promise<unknown> => {
+    const metadata = { event_type: STARTED, event_payload: { ts: m.ts, ...(home && p.address ? { on: p.address } : {}) } };
+    return claim ? p.web.update(claim.channel, claim.ts, text, { metadata }).catch(() => reply(text)) : reply(text);
+  };
   const open = (chat: string): string => {
     const link = p.chatLink(chat);
     return link ? ` (<${link}|open in Beluga>)` : '';
@@ -148,7 +168,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     const text = followBrief({ ask, asker: p.me.name, since: asLines(since), files: await filesIn([...since, v.message]) });
     if (p.follow(known.chat, text)) {
       p.remember(key, known.chat, m.ts);
-      await say(`Sent to the same chat on ${on}${open(known.chat)}.`);
+      await say(`Sent to the same chat on ${on}${open(known.chat)}.`, true);
       return { where, text: line, state: 'followed', chat: known.chat };
     }
   }
@@ -179,7 +199,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   }
   p.remember(key, chat, m.ts);
   const guess = likely[0] ? `, likely \`${esc(likely[0].name)}\`` : '';
-  await say(place === 'chat' ? `On it for ${who}, in a Beluga chat on ${on}${guess}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${open(chat)}.`);
+  await say(place === 'chat' ? `On it for ${who}, in a Beluga chat on ${on}${guess}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${open(chat)}.`, true);
   return { where, text: line, state: 'started', chat };
 }
 

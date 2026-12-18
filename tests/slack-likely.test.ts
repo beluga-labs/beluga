@@ -45,3 +45,29 @@ describe('where a mention goes', () => {
     expect(brief).toContain('Other projects here: ratel, ratel-platform, ratel-website, beluga.');
   });
 });
+
+describe('the projects a mention can go to', () => {
+  it('leaves out Chats, which has no folder for a worktree', async () => {
+    const { slackProjects } = await import('../src/core/slack/launch.js');
+    expect(slackProjects([{ id: 'chats', name: 'Chats', root: '' }, { id: 'p1', name: 'ratel', root: '/code/ratel' }])).toEqual(['ratel']);
+  });
+});
+
+describe('a later mention in the thread', () => {
+  it('goes to the computer whose chat the bot said it started for you', async () => {
+    const { threadHome } = await import('../src/core/slack/work.js');
+    const said = (ts: string, payload: Record<string, unknown>) => ({ ts, user: 'UBOT', bot_id: 'B1', text: 'On it', metadata: { event_type: 'beluga_started', event_payload: payload } });
+    const thread = [
+      { ts: '1.0', user: 'UMIA', text: '@Beluga look' },
+      said('1.1', { ts: '1.0', on: 'mac-a' }),
+      { ts: '2.0', user: 'UBOB', text: '@Beluga mine' },
+      // Bob's chat is on his computer: never where Mia's mention goes.
+      said('2.1', { ts: '2.0', on: 'bob-mac' }),
+      // An older Beluga's reply has no computer.
+      said('2.2', { ts: '1.0' }),
+    ];
+    const v = { message: thread[0]!, thread } as unknown as Parameters<typeof threadHome>[0];
+    expect(threadHome(v, 'UBOT', 'UMIA')).toBe('mac-a');
+    expect(threadHome({ ...v, thread: thread.slice(0, 1) }, 'UBOT', 'UMIA')).toBeUndefined();
+  });
+});

@@ -9,7 +9,7 @@ import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, 
 import { SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
-import { type Outcome, alreadyStarted, projectFor, startHere, threadKey, verify } from './work.js';
+import { type Outcome, alreadyStarted, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
 
 /**
@@ -547,8 +547,10 @@ export class SlackService {
     }
     if (!v) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
     const ask = plainText(withoutMention(v.message.text, app.botUser));
-    // The computer that has the likeliest project starts it, chat or worktree.
-    const to = net?.pick(projectFor(ask, m.channel, this.saved, this.deps.projects()));
+    // A later mention goes to the computer that has the thread's chat; a new one to the one with the likeliest project.
+    const home = threadHome(v, app.botUser, me.user);
+    if (net && home && home !== net.address && net.sendOwn(TAKE, { m }, home) > 0) return;
+    const to = home === net?.address ? home : net?.pick(projectFor(ask, m.channel, this.saved, this.deps.projects()));
     if (net && to && to !== net.address && net.sendOwn(TAKE, { m }, to) > 0) return;
     await this.runHere(m);
   }
@@ -613,6 +615,7 @@ export class SlackService {
         ...(this.deps.saveImage ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
         chatLink: this.deps.chatLink,
         computer: this.deps.computer(),
+        ...(this.deps.net()?.address ? { address: this.deps.net()!.address } : {}),
         names: (u) => this.userName(u),
         channelName: (c) => this.channelName(c),
       },

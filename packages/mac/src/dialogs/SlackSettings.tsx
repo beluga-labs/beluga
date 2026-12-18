@@ -316,7 +316,7 @@ const sameNames = (a: readonly string[], b: readonly string[]): boolean => a.len
 function WhereMentionsGo({ slack }: { readonly slack: SlackView }) {
   const api = useApi();
   const { client } = useBeluga();
-  const projects = useApp((st) => [...new Set(st.projects.map((p) => p.name))].sort((a, b) => a.localeCompare(b)), sameNames);
+  const projects = useApp((st) => [...new Set(st.projects.filter((p) => p.id !== 'chats' && p.root).map((p) => p.name))].sort((a, b) => a.localeCompare(b)), sameNames);
   const [channels, setChannels] = useState<readonly Channel[] | undefined>(undefined);
   const [problem, setProblem] = useState('');
   const live = slack.link === 'listening' || slack.link === 'standby';

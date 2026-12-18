@@ -65,7 +65,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
       pick: (project) => pickHere(session, m.deviceAddress, project),
     };
   };
-  const projects = (): string[] => store.getState().projects.map((p) => p.name);
+  const projects = (): string[] => slackProjects(store.getState().projects);
   const turns = new SlackTurns(KEEP_SENT);
   const service = new SlackService({
     dispatch: (action) => store.dispatch(action),
@@ -74,7 +74,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     projects,
     start: async (project, brief, ask, msg, where) => {
       const ctl = session.workspaces;
-      const p = store.getState().projects.find((x) => x.name === project);
+      const p = store.getState().projects.find((x) => x.name === project && isRealProject(x));
       if (!ctl || !p) throw new Error(`${project} isn’t a project here`);
       const ws = await ctl.startWorktree(p.id, brief, (_prompt, rule, proj) => session.nameTask(ask || _prompt, rule, proj), { quiet: true, nameLater: true });
       if (ws) {
@@ -142,6 +142,12 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     all.delete(session);
   };
 }
+
+/** A project with a folder of its own: never Chats (the sidebar's no-project chats), which has no root for a worktree. */
+export const isRealProject = (p: { readonly id: string; readonly root: string }): boolean => p.id !== CHATS_PROJECT && Boolean(p.root);
+
+/** The projects a Slack mention can go to, by name. */
+export const slackProjects = (projects: readonly { readonly id: string; readonly name: string; readonly root: string }[]): string[] => projects.filter(isRealProject).map((p) => p.name);
 
 /** A thread's image in the attachments folder, linked so your agent gets the picture (attachments.ts linkedImages). */
 async function saveSlackImage(selfId: string, bytes: Uint8Array, ext: 'png' | 'jpg' | 'gif' | 'webp'): Promise<string> {

@@ -124,7 +124,10 @@ The Beluga a mention is for never trusts the frame that brought it (`work.ts`):
 4. It checks the thread for the bot's `beluga_started` reply, so a retry, the mailbox or a second
    computer never starts it twice (`slack.claim` tells your other computers at once). The bot
    posts that reply ("Starting for Mia…") before the work starts, then edits it.
-5. A later mention in the same thread goes to the chat that thread already has.
+5. A later mention in the same thread goes to the chat that thread already has, on the computer
+   that has it, even when you used another one since: the bot's reply keeps that computer's
+   address in its metadata (`on`). When that computer is offline, the mention starts a new chat
+   with the whole thread on the computer picked as above.
 6. It starts a Beluga chat (or a worktree, see above). Its first message is the ask, then the
    thread (`brief.ts`), then the thread's files (`thread-files.ts`). A chat's brief also lists the
    likely projects and the other projects here. The thread and its files are
