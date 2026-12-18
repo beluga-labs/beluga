@@ -305,8 +305,8 @@ function WhereMentionsGo({ slack }: { readonly slack: SlackView }) {
   const options = projects.map((name) => ({ value: name, label: name }));
   return (
     <Group title="Where mentions go">
-      <Row label="Default project" detail="For a mention in a channel with no project of its own. A mention can also name its project.">
-        <Select size="small" label="Default project" value={slack.defaultProject ?? ''} placeholder="Pick a project" options={[{ value: '', label: 'None' }, ...options]} onChange={(v) => save(slack.channels, v || null)} />
+      <Row label="Default project" detail="For a mention in a channel with no project of its own. A mention can also name its project. With none, and in a direct message, a mention starts a Beluga chat that can run tasks, sentinels and worktrees for you.">
+        <Select size="small" label="Default project" value={slack.defaultProject ?? ''} placeholder="Pick a project" options={[{ value: '', label: 'None (a Beluga chat)' }, ...options]} onChange={(v) => save(slack.channels, v || null)} />
       </Row>
       {problem ? <div className={s.note}>{problem}</div> : null}
       {!problem && channels === undefined ? <div className={s.note}>{live ? 'Looking for channels…' : 'Channels show once Beluga is connected.'}</div> : null}

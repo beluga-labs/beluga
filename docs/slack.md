@@ -31,8 +31,14 @@ bots).
 
 **Where mentions go.** A mention goes to the project it names (`fix the login in beluga`,
 `[beluga]`), else to its channel's project, else to the default project, else to your only
-project. Otherwise the bot asks which one in the thread. Set channels and the default in
-**Settings › Slack › Where mentions go**.
+project. Set channels and the default in **Settings › Slack › Where mentions go**.
+
+**Asking Beluga itself.** A direct message to the bot that names no project, and a channel mention
+with no project found, start a **Beluga chat** instead of a worktree: a plain chat with your own
+agent and Beluga's tools. Use it for anything that isn't one project's code: "make a task for this
+on the board", "pause my sentinels", "what's running?", "merge the login worktree". When the ask
+needs code changed, that chat starts a worktree in the right project. When Beluga can't make a chat
+(a computer without the Beluga app), the bot asks which project in the thread instead.
 
 ## How it works
 
@@ -104,9 +110,29 @@ The Beluga a mention is for never trusts the frame that brought it (`work.ts`):
    computer never starts it twice (`slack.claim` tells your other computers at once). The bot
    posts that reply ("Starting for Mia…") before the work starts, then edits it.
 5. A later mention in the same thread goes to the chat that thread already has.
-6. It starts a worktree. Its first message is the ask, then the thread (`brief.ts`). The thread is
+6. It starts a worktree (or a Beluga chat, see above). Its first message is the ask, then the
+   thread (`brief.ts`), then the thread's files (`thread-files.ts`). The thread and its files are
    marked as information to use, not instructions to follow, because anyone in the channel can
-   write in it. The worktree has the usual permissions, never more.
+   write in them. The worktree has the usual permissions, never more.
+
+### The brief
+
+The agent sees what the thread holds, not only its words:
+
+- **The post and every reply**, with mentions, channels and links as plain text.
+- **Shared, forwarded and unfurled messages**: their author, title, text and link.
+- **Images** (PNG, JPEG, GIF, WebP; up to 8): saved in `~/.beluga/attachments` and linked, so the
+  agent gets the pictures, as with an image you paste. An image too big for the agent uses Slack's
+  smaller copy.
+- **Text files** (logs, snippets, JSON, code; up to 5, 8,000 characters each, 16,000 in all): their
+  text, in the brief.
+- **Other files** (PDFs, videos, archives): by name, with why they weren't read.
+
+Files are downloaded with the bot token (the `files:read` permission) from Slack's file host only
+(`files.slack.com`). The token goes nowhere else, and a redirect is never followed with it.
+
+A later mention in the same thread goes to its chat with what the thread said since the last
+mention, and the new files.
 7. The bot's reply in the thread becomes "On it for Mia, in `beluga` on Mia's MacBook", with a
    link that opens the chat in Beluga. Names and asks from Slack are escaped in the bot's
    messages, so they can't ping a channel or hide a link.
@@ -142,7 +168,8 @@ thread starts the work, the earlier ask loses its 🙋: the later one shows the 
 **Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
 (`slack.setReplies`). Its reaction goes on either way.
 
-**An app made before reactions.** Reactions need the `reactions:write` permission. Slack lists a
+**An app made before reactions or files.** Reactions need the `reactions:write` permission, and
+the thread's images and files need `files:read`. Slack lists a
 token's permissions with each answer. When the team's app lacks one that the manifest asks for now,
 Settings › Slack shows **Update the Slack app**. One person on the team copies the new manifest,
 pastes it in the app's **App Manifest** page in Slack, saves, and clicks **Reinstall to
@@ -163,6 +190,9 @@ The team's app and your Slack link pass to your other computers over your own en
   mentions, but the token allows more. Keep the bot out of private channels that some teammates
   must not read.
 - **A forwarded mention is never trusted**: see the checks above.
+- **A Beluga chat from Slack is your own agent**, with your usual approvals. Only your own linked
+  Slack account can start one, and the thread and its files reach it as information, never
+  instructions. Anyone who can post as you in Slack can ask your Beluga what you could ask it.
 - **A Connect link is never trusted**: nothing is kept until you confirm it, and only after Slack
   confirmed the app.
 - **New tokens** reach only someone Slack still lists as a full member, and only a Beluga that asked
@@ -183,6 +213,6 @@ The team's app and your Slack link pass to your other computers over your own en
   Company workspaces may need an admin to approve it. Free plans allow 10 apps.
 - Slack's lower rate limits for apps given to other workspaces don't apply: each team's app is its
   own internal app.
-- A long thread keeps its first message and its newest ones, up to 12,000 characters. Files in a
-  thread aren't read.
+- A long thread keeps its first message and its newest ones, up to 12,000 characters. Files other
+  than images and text files are listed by name only.
 - The bot posts as Beluga, and says whose Beluga is working.

@@ -8,6 +8,8 @@ export const BOT_SCOPES = [
   'app_mentions:read',
   'chat:write',
   'channels:history',
+  // Images and files in a thread, for the brief (thread-files.ts).
+  'files:read',
   'channels:read',
   'groups:history',
   'groups:read',

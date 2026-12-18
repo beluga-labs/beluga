@@ -9,7 +9,7 @@ import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, 
 import { SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
-import { type Outcome, alreadyStarted, projectFor, startHere, threadKey, verify } from './work.js';
+import { type Outcome, alreadyStarted, placeFor, startHere, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
 
 /**
@@ -53,6 +53,12 @@ export interface SlackDeps {
   readonly projects: () => readonly string[];
   /** Start a worktree for the mention `msg`. → its chat. */
   readonly start: (project: string, brief: string, ask: string, msg: SlackMsg) => Promise<string | undefined>;
+  /** Start a Beluga chat (no project) for the mention `msg`. → its chat. */
+  readonly chat?: (brief: string, ask: string, msg: SlackMsg) => Promise<string | undefined>;
+  /** Keep an image from a thread where your agent sees it. → the link for the brief. */
+  readonly saveImage?: (bytes: Uint8Array, ext: 'png' | 'jpg' | 'gif' | 'webp', name: string) => Promise<string | undefined>;
+  /** The biggest image your agent takes, in bytes. */
+  readonly maxImageBytes?: number;
   /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
   readonly follow: (chat: string, text: string, msg: SlackMsg) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
@@ -535,8 +541,8 @@ export class SlackService {
     }
     if (!v) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
     const ask = plainText(withoutMention(v.message.text, app.botUser));
-    const project = projectFor(ask, m.channel, this.saved, this.deps.projects());
-    const to = net?.pick(project);
+    const place = placeFor(ask, m.channel, this.saved, this.deps.projects(), Boolean(this.deps.chat));
+    const to = net?.pick(place && place !== 'chat' ? place.project : undefined);
     if (net && to && to !== net.address && net.sendOwn(TAKE, { m }, to) > 0) return;
     await this.runHere(m);
   }
@@ -581,6 +587,7 @@ export class SlackService {
       throw e;
     }
     if (!v || alreadyStarted(v, m, app.botUser)) return;
+    const web = this.web;
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     void this.reactions.set(msg, 'heard');
     const outcome = await startHere(
@@ -592,9 +599,11 @@ export class SlackService {
         channels: this.saved.channels,
         defaultProject: this.saved.defaultProject,
         start: (project, brief, ask) => this.deps.start(project, brief, ask, msg),
+        ...(this.deps.chat ? { chat: (brief: string, ask: string) => this.deps.chat!(brief, ask, msg) } : {}),
         follow: (chat, text) => this.deps.follow(chat, text, msg),
-        threadChat: (key) => this.saved.threads[key]?.chat,
-        remember: (key, chat) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now) }),
+        threadChat: (key) => this.saved.threads[key],
+        remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
+        ...(this.deps.saveImage ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
         chatLink: this.deps.chatLink,
         computer: this.deps.computer(),
         names: (u) => this.userName(u),
