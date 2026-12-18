@@ -75,8 +75,8 @@ export const MACHINE_API = {
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.
   'machines.ready.install': { args: z.tuple([z.string().uuid()]) },
-  // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code) and sign each in → the run, followed by the daemon.
-  'machines.setup.start': { args: z.tuple([deviceId]) },
+  // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code; with { desktop }: only a desktop's packages, BLG-1534) and sign each in → the run, followed by the daemon.
+  'machines.setup.start': { args: z.tuple([deviceId, z.object({ desktop: z.literal(true).optional() }).strict().optional()]) },
   // How Set Up on computer `id` is going: each step, and the link and code of a sign-in that waits on you (null: none).
   'machines.setup.status': { args: z.tuple([deviceId]) },
   // The code Claude's sign-in page showed you, for the sign-in waiting on computer `id`.

@@ -86,6 +86,8 @@ export interface DesktopStatus {
   readonly port?: number;
   /** The VNC password for you: the full one while you control it, the view-only one otherwise. */
   readonly password?: string;
+  /** On your screen (BLG-1535): the viewer's ws:// URL on 127.0.0.1, carried over Beluga's link; good once. */
+  readonly url?: string;
   /** Whether the password above lets you click and type. */
   readonly control?: boolean;
   readonly display?: string;

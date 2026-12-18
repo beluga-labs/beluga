@@ -58,7 +58,8 @@ interface On {
   readonly viewOnly: string;
   readonly startedBy: DesktopPerson;
   readonly since: number;
-  controller: DesktopPerson;
+  /** Who clicks and types now; nobody while everyone only watches. */
+  controller: DesktopPerson | undefined;
   asking?: { readonly by: DesktopPerson; readonly passesAt: number; readonly timer: ReturnType<typeof setTimeout> };
 }
 
@@ -113,7 +114,7 @@ export class Desktop {
       display: on.display,
       session: on.sessionName,
       startedBy: on.startedBy,
-      controller: on.controller,
+      ...(on.controller ? { controller: on.controller } : {}),
       ...(on.asking ? { asking: { by: on.asking.by, passesAt: on.asking.passesAt } } : {}),
       since: on.since,
     };
@@ -127,8 +128,8 @@ export class Desktop {
     if (!take) {
       if (on.asking && samePerson(on.asking.by, by)) this.clearAsk(on);
       else if (samePerson(on.controller, by)) {
-        // Given back: whoever asked gets it now; else it stays with whoever started it.
-        const next = on.asking?.by ?? on.startedBy;
+        // View Only: whoever asked gets it now; else nobody controls it until someone takes it.
+        const next = on.asking?.by;
         this.clearAsk(on);
         on.controller = next;
       }
@@ -136,6 +137,10 @@ export class Desktop {
     }
     if (samePerson(on.controller, by) || (on.asking && samePerson(on.asking.by, by))) return this.status(by);
     this.clearAsk(on);
+    if (!on.controller) {
+      on.controller = by;
+      return this.status(by);
+    }
     const timer = setTimeout(() => {
       if (this.on !== on || !on.asking) return;
       on.controller = on.asking.by;

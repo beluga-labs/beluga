@@ -105,7 +105,10 @@ describe('one desktop per computer', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(d.status(bo)).toMatchObject({ controller: bo, control: true });
     expect(d.status(bo).asking).toBeUndefined();
-    expect(d.control(bo, false)).toMatchObject({ controller: ana });
+    // View Only: nobody controls it; the next to take it has it at once.
+    expect(d.control(bo, false)).toMatchObject({ control: false });
+    expect(d.status(bo).controller).toBeUndefined();
+    expect(d.control(ana, true)).toMatchObject({ controller: ana, control: true });
   });
 
   it('refuses to start with what is missing, and stops everything it started', async () => {
@@ -126,5 +129,38 @@ describe('one desktop per computer', () => {
     await d.start(ana);
     f.xvnc.exit();
     expect(d.status(ana)).toMatchObject({ state: 'failed' });
+  });
+});
+
+describe('the desktop bridge on this screen', () => {
+  it('listens on 127.0.0.1, takes each token once, and carries bytes both ways', async () => {
+    const { DesktopBridge } = await import('../src/machines/desktop-bridge.js');
+    const { PassThrough, Duplex } = await import('node:stream');
+    const { WebSocket } = await import('ws');
+    const toComputer = new PassThrough();
+    const fromComputer = new PassThrough();
+    const opened: Array<[string, number]> = [];
+    const bridge = new DesktopBridge({ open: async (id, port) => (opened.push([id, port]), Duplex.from({ readable: fromComputer, writable: toComputer } as never)) });
+    try {
+      const url = await bridge.url('box', 45_901);
+      expect(url).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/desktop\/[A-Za-z0-9_-]{32}$/);
+      const ws = new WebSocket(url);
+      await new Promise((r, j) => ws.once('open', r).once('error', j));
+      const got = new Promise<string>((r) => ws.once('message', (b: Buffer) => r(b.toString())));
+      fromComputer.write('RFB 003.008\n');
+      expect(await got).toBe('RFB 003.008\n');
+      const sent = new Promise<string>((r) => toComputer.once('data', (b: Buffer) => r(b.toString())));
+      ws.send(Buffer.from('RFB 003.008\n'));
+      expect(await sent).toBe('RFB 003.008\n');
+      expect(opened).toEqual([['box', 45_901]]);
+      ws.close();
+      // The same token again, or none: refused.
+      for (const bad of [url, url.replace(/[^/]+$/, 'x'.repeat(32))]) {
+        const again = new WebSocket(bad);
+        await expect(new Promise((r, j) => again.once('open', r).once('error', j))).rejects.toThrow(/403/);
+      }
+    } finally {
+      await bridge.close();
+    }
   });
 });
