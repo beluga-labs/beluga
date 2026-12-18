@@ -28,6 +28,8 @@ import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
+import { desktopHandlers } from '../machines/desktop/handlers.js';
+import { desktopHere } from '../machines/desktop/host.js';
 
 /** What isn't built yet answers in plain words. */
 const notReady = (): never => {
@@ -183,11 +185,9 @@ export const MACHINE_HANDLERS = {
   'machines.copy.startFresh': (s) => startFresh(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),
   'machines.keepRunning': (s) => keepRunningStatus(keepRunningDeps(s, belugaHome(), serviceEnv)),
   'machines.keepRunning.set': (s, choice) => setKeepRunning(keepRunningDeps(s, belugaHome(), serviceEnv), choice),
-  // A factory's computer (BLG-1521): its desktop, SSH keys and local models reach it through one-port tunnels (forward.ts openPort). Not built yet.
-  'machines.desktop.start': notReady,
-  'machines.desktop.stop': notReady,
-  'machines.desktop.status': notReady,
-  'machines.desktop.control': notReady,
+  // A computer's desktop (BLG-1534): Xvnc on 127.0.0.1 there, started on request; another computer's goes over your device link.
+  ...desktopHandlers({ desktop: desktopHere }),
+  // SSH keys and local models reach a factory's computer through one-port tunnels (forward.ts openPort). Not built yet.
   'machines.ssh.authorize': notReady,
   'machines.models.useHere': notReady,
   'machines.models.stop': notReady,
