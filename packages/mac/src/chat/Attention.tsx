@@ -230,7 +230,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
   );
 }
 
-/** The icon for each of Beluga's own choices (core/move-question.ts): this chat moving, or a project it moves into. */
+/** The icon for each of Beluga's own choices (core/move-question.ts): a worktree for this chat, or a new project. */
 const CHOICE_ICONS: Readonly<Record<string, 'branch' | 'plus'>> = { 'Work there': 'branch', 'New project': 'plus' };
 
 /**

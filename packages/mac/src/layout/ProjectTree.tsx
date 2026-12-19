@@ -173,6 +173,8 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   // A chat's threads (and the worktrees in its folder) have no row: in one, you're at the chat's.
   const holders = useApp(rowHolders);
   const here = view.kind === 'workspace' ? (holders.get(view.id) ?? view.id) : undefined;
+  // In a chat with worktrees here: its project counts as where you are.
+  const worksHere = useApp((st) => (here ? p.workspaces.some((w) => w.chat === here && !w.archived) : false));
   const onHome = view.kind === 'project' && view.id === p.id;
   const hide = useHide();
   const iconItems = useIconItems(p);
@@ -181,7 +183,8 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const colorItems: ActionItem[] = p.root ? [projectColorItem(p.id, color)] : [];
   const insideTip = tallyTip(inside);
   // Work another device asked for stays in its project here, its row marked with a laptop (BLG-1342).
-  const live = p.workspaces.filter((w) => !w.archived && !holders.has(w.id));
+  // A worktree a chat works in keeps its row here (it opens that chat), though the chat's row stands for it.
+  const live = p.workspaces.filter((w) => !w.archived && (!holders.has(w.id) || w.chat !== undefined));
   // Not the main checkout (work happens in worktrees); questions asked in its folder stay, as chats.
   // A plan is one row: its conversation and its tasks' worktrees stay off the tree (they're reached
   // from the plan). A finished plan's conversation shows only while you're in it.
@@ -196,7 +199,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const later = laterOf(putOff, live.filter((w) => w.kind !== 'main' && !isPlanOwned(state, w.id) && !planHomes.has(`ws:${w.id}`) && filter.shows(`ws:${w.id}`)));
   const inPlan = planOfPlace(plansState, board, view);
   // You're in this project: on its home page, in one of its worktrees or chats, or in one of its plans.
-  const current = onHome || (here !== undefined && p.workspaces.some((w) => w.id === here)) || plans.some((x) => x.id === inPlan);
+  const current = onHome || worksHere || (here !== undefined && p.workspaces.some((w) => w.id === here)) || plans.some((x) => x.id === inPlan);
   const main = live.find((w) => w.kind === 'main');
   const archived = p.workspaces.filter((w) => w.archived);
   const item: Target = { project: p.id };

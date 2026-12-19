@@ -842,7 +842,7 @@ export class WorkspaceManager {
     const workspaces = this.records
       .filter((r) => r.projectRoot === '')
       // A chat started in a project's main folder is questions only, like any run there.
-      .map((r): Workspace => ({ ...r, projectId: CHATS_PROJECT, external: false, ...(roots.has(real(r.path)) || r.thread?.readOnly ? { askOnly: true } : {}) }))
+      .map((r): Workspace => ({ ...r, projectId: CHATS_PROJECT, external: false, ...((roots.has(real(r.path)) && !this.worksInWorktrees(r)) || r.thread?.readOnly ? { askOnly: true } : {}) }))
       .sort(order);
     return { id: CHATS_PROJECT, name: 'Chats', root: '', base: '', workspaces };
   }
@@ -878,7 +878,7 @@ export class WorkspaceManager {
         if (rec.kind === 'chat') {
           const at = rec.turn ? this.turns.placeOf(root, rec.id) : undefined;
           const holds = at === 'holding';
-          workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+          workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
         // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
@@ -1666,6 +1666,11 @@ export class WorkspaceManager {
     this.patchRecord(chatId, { worktrees: [...(chat.worktrees ?? []), made.id] });
     await this.refresh();
     return { wt: this.require(made.id), primary };
+  }
+
+  /** A chat in a main folder that works in worktrees of its own: then it is no questions-only chat (its agent works there). */
+  private worksInWorktrees(rec: WorkspaceRecord): boolean {
+    return Boolean(rec.worktrees?.some((id) => this.records.some((r) => r.id === id && r.chat === rec.id && !r.archived)));
   }
 
   /** A chat's worktrees that are still there (not archived), its primary first. */
@@ -3278,7 +3283,7 @@ export class WorkspaceManager {
     const workspaces: Workspace[] = [{ ...main, branch: on, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
       // Chats in the main folder are questions only, as in any project: work happens in tasks.
-      if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...(real(rec.path) === real(root) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+      if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...((real(rec.path) === real(root) && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
       else if (rec.kind === 'worktree') {
         const status = rec.archived ? undefined : this.taskStatuses.get(rec.id);
         workspaces.push({ ...rec, projectId: id, external: false, ...(status ? { status } : {}) });

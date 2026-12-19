@@ -117,7 +117,7 @@ function labelOf(b: WorkspaceButton, pr: boolean): string {
     case 'fork':
       return 'Fork…';
     case 'move_project':
-      return 'Continue in a Project…';
+      return 'Work in a Project…';
     case 'archive':
       return 'Archive…';
     case 'delete':

@@ -620,3 +620,17 @@
   box-shadow: var(--glass-ring), var(--glass-drop);
   overflow: hidden;
 }
+
+/* A project a chat works in (its worktrees): a quiet chip after the chat's name. */
+.projectChip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-press);
+  color: var(--text-2);
+  font-size: 0.78em;
+  line-height: 1.5;
+  vertical-align: 1px;
+  white-space: nowrap;
+}

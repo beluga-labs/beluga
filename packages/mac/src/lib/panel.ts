@@ -3,7 +3,7 @@ import type { AppState, View } from '@beluga/core/store.js';
 
 /** What the panel needs to know about the window: what's on screen and the projects. */
 export type PanelState = Pick<AppState, 'view' | 'projects'> & { readonly assistant?: AppState['assistant'] };
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { chatWorktreesOf, findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { DEFAULT_LAYOUT, type DockTab, MAIN, PANES_DEFAULT, type PanelTab, dockOpenFor, dockOpenPatch, panelFits, panelKey, panelTabsFor, rememberShown, SLOTS, shownIn, slotOf, startGroups, terminalUnderChat, viewsOf } from './panel-model.js';
@@ -77,12 +77,16 @@ export function usePanelRuntime<T>(pick: (r: Runtime) => T): T {
   );
 }
 
-const workspaceOf = (state: PanelState): Workspace | undefined => (state.view.kind === 'workspace' ? findWorkspace(state.projects, state.view.id) : undefined);
+/** The workspace whose folder the panel shows: the one on screen, or for a chat with worktrees its working folder (primary). */
+const workspaceOf = (state: PanelState): Workspace | undefined => {
+  const ws = state.view.kind === 'workspace' ? findWorkspace(state.projects, state.view.id) : undefined;
+  return (ws?.kind === 'chat' ? chatWorktreesOf(state.projects, ws)[0] : undefined) ?? ws;
+};
 
 /** The folder the Files tab (and a file opened in full) is about: the workspace on screen, or on a project's page its main folder. */
 export function filesWsOf(state: PanelState): string | undefined {
   const { view } = state;
-  if (view.kind === 'workspace') return view.id;
+  if (view.kind === 'workspace') return workspaceOf(state)?.id ?? view.id;
   if (view.kind === 'project') return state.projects.find((p) => p.id === view.id)?.workspaces.find((w) => w.kind === 'main' && !w.archived)?.id;
   return undefined;
 }

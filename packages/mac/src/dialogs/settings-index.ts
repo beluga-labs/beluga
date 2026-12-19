@@ -424,7 +424,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Let a browser in', 'A link that works once, for 10 minutes.', 'link browser login'],
   ]),
   ...rows('claude', 'Agent threads', [
-    ['When a chat needs to change files', 'The chat moves into a new worktree, or asks you first.', 'move worktree chat change files ask'],
+    ['When a chat needs to change files', 'The chat gets a worktree of the project right away, or asks you first.', 'move worktree chat change files ask project'],
     ['Let your agents start threads', 'Child chats, each with its own agent, for parallel work.', 'threads child sub-agent family orchestrate parallel'],
   ]),
 

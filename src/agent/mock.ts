@@ -1146,7 +1146,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     const tasks = /^start tasks(?: in ([\w-]+))?: (.+)$/im.exec(input.prompt);
     if (tasks && input.board) return mockStartTasks(input, input.board, tasks[2]!, pace, tasks[1]);
     // A main folder, or a chat with no project, changes no project: the chat moves itself into a worktree first, as real Claude is told to.
-    if ((input.place?.askOnly || input.place?.movesFor) && WANTS_CHANGE.test(input.prompt)) {
+    // A chat already working in a worktree (autoEdit) makes the change there.
+    if ((input.place?.askOnly || (input.place?.movesFor && !input.place.autoEdit)) && WANTS_CHANGE.test(input.prompt)) {
       if (!input.continueInWorktree) return "This is the project's main folder, which is read-only. Ask the owner to continue in a new worktree.";
       await sleep(300 * pace, input.signal);
       input.onEvent('tool', 'work_in_project');

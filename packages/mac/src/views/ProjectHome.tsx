@@ -477,7 +477,7 @@ function HomeComposer({ project }: { project: Project }) {
             ? task
               ? "Your agent reads the code and drafts milestones and tasks with you"
               : "Write the goal in the New Plan sheet"
-            : "Start a chat: it reads the project, and moves into a worktree of its own when it needs to change files"
+            : "Start a chat: it reads the project, and gets a worktree of its own when it needs to change files"
       }
       keys={sendKeys}
     >
@@ -514,7 +514,7 @@ function HomeComposer({ project }: { project: Project }) {
               value: "ask",
               label: "New Chat",
               icon: "chat",
-              hint: "Your agent reads the project and answers. When it needs to change files, this chat moves into a worktree of its own",
+              hint: "Your agent reads the project and answers. When it needs to change files, this chat gets a worktree of its own",
             },
             {
               value: "worktree",
