@@ -13,7 +13,7 @@ export function FactoryQueuePlace() {
   if (!here) return null;
   const words = queuePlaceWords(here.factory.queue, here.item.item.id);
   if (!words) return null;
-  const open = (): void => home.store.dispatch({ type: 'view', view: { kind: 'factory', id: here.factory.id, tab: 'queue' } });
+  const open = (): void => home.store.dispatch({ type: 'view', view: { kind: 'queue', factory: here.factory.id } });
   return (
     <span data-queue-place>
       {words}{' '}

@@ -60,7 +60,7 @@ describe('the demo factory', () => {
     expect(FactoryView.parse(box)).toBeTruthy();
     expect(inFactory({ factories: [box!] })).toBe(true);
     expect(box).toMatchObject({ id: DEMO_FACTORY_ID, name: 'build-box', kind: 'Ubuntu 24.04' });
-    expect(box!.members.map((m) => `${m.name}:${m.role}`)).toEqual(['Kayra:admin', 'Bran:admin', 'Mia:member']);
+    expect(box!.members.map((m) => `${m.name}:${m.role}`)).toEqual(['Ada:admin', 'Theo:admin', 'Mia:member']);
     // Open work in the Chats tab (chats and worktrees, page-model's TAB_KINDS), from more than one member.
     const openWork = box!.items.filter((i) => (i.item.kind === 'chat' || i.item.kind === 'worktree') && i.owned.access === 'open');
     expect(openWork.map((i) => i.title)).toEqual(['How do deploys work?', 'webhook-retries', 'new-hero']);
@@ -91,6 +91,6 @@ describe('the demo factory', () => {
     expect(box!.items.find((i) => i.item.id === knock!.item.id)?.owned.letIn).toContain(DEMO_FACTORY_PEOPLE.mia);
     expect(box!.members.map((m) => m.name)).toContain('Zoe');
     expect(() => FACTORY_HANDLERS['factory.members.setRole'](s, id, DEMO_FACTORY_PEOPLE.you, 'member')).not.toThrow();
-    expect(() => FACTORY_HANDLERS['factory.members.setRole'](s, id, DEMO_FACTORY_PEOPLE.bran, 'member')).toThrow();
+    expect(() => FACTORY_HANDLERS['factory.members.setRole'](s, id, DEMO_FACTORY_PEOPLE.theo, 'member')).toThrow();
   });
 });

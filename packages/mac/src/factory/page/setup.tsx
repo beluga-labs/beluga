@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { FactoryTool, FactoryView, SetupChecklist } from '@beluga/shared/factory.js';
+import { type FactoryTool, type FactoryView, SetupChecklist } from '@beluga/shared/factory.js';
 import { Button, Dot } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
 import { useFactoryCall } from './use-factory-call.js';
@@ -18,6 +18,8 @@ const LINE_WORDS = { tools: 'Tools', signIns: 'Sign-ins', models: 'Models', proj
 
 type Installed = { readonly state: string; readonly command?: string; readonly why?: string };
 
+const isChecklist = (v: unknown): v is SetupChecklist => SetupChecklist.safeParse(v).success;
+
 export function SetupSheet({ factory, close }: { readonly factory: FactoryView; readonly close: () => void }) {
   const call = useFactoryCall();
   const admin = factory.you.role === 'admin';
@@ -25,7 +27,8 @@ export function SetupSheet({ factory, close }: { readonly factory: FactoryView; 
   const [said, setSaid] = useState<string>();
   const [url, setUrl] = useState('');
 
-  const load = useCallback(() => void call('factory.setup.status', [factory.id]).then((v) => v && setList(v as SetupChecklist)), [call, factory.id]);
+  // Only a whole checklist: an older factory (or the demo) answering something else leaves it at Checking…, never a crash.
+  const load = useCallback(() => void call('factory.setup.status', [factory.id]).then((v) => isChecklist(v) && setList(v)), [call, factory.id]);
   useEffect(load, [load]);
 
   const install = (tool: FactoryTool): void => {

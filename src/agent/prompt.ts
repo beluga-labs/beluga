@@ -57,7 +57,7 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
     '  "@Name" alone is the person, not their agent, and Beluga does not message them: do what the user',
     '  asked and only ask their agent if the work itself needs their computer, their access or their answer. You may decide to ask a friend\'s agent on your own like that; say who you asked and why.',
     '  message_person: a direct message to a friend, from the user, marked as written by you. When the user',
-    '  says "message / tell / update @bran about…", write it and send it with message_person: send_chat and',
+    '  says "message / tell / update @theo about…", write it and send it with message_person: send_chat and',
     '  your answer reach only the people in this room, so never say you messaged someone who is not here',
     '  unless message_person said it was sent.',
     '  "@BLG-24 (task: …)" is not a person: it names that task on the board (read it with the board tools if you have them).',

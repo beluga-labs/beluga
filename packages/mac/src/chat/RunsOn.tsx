@@ -1,7 +1,7 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
 import { FitContent } from '../components/SpecMenu.js';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
@@ -13,10 +13,9 @@ import { HereMark } from '../machines/HereMark.js';
 import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick } from '../machines/runs-on-model.js';
 import { useMachines } from '../machines/use-machines.js';
 import { useFactories } from '../factory/join/factories.js';
-import { runtimeIn } from './ModelPicker.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
-import { RunsWithPicker } from '../factory/item/RunsWithChip.js';
+import { type DraftPick, ModelPicker, runtimeIn } from './ModelPicker.js';
 import { useFactoryHere } from '../factory/item/use-factory-item.js';
 
 /**
@@ -171,12 +170,14 @@ export function RunsOnRow({ project, className, alignClassName }: { project?: st
   const machines = useMachines(home);
   // On a factory (its own page, or Runs on picked it): what the work runs with there (BLG-1572).
   const factory = useFactoryHere() ?? factories.find((f) => runsOn.value && f.id.startsWith(runsOn.value));
+  const [draft, setDraft] = useState<DraftPick>({});
   if (!machines.length && !factory) return null;
   return (
     <div className={className}>
       {alignClassName ? <span className={alignClassName} aria-hidden /> : null}
       {machines.length ? <RunsOnPicker {...(project ? { project } : {})} bare /> : null}
-      {factory ? <RunsWithPicker factory={factory} /> : null}
+      {/* On a factory (BLG-1589): the model selector, its account groups picking what the work runs with there. */}
+      {factory ? <ModelPicker channel="" draft={draft} onDraft={setDraft} scope={`for work on ${factory.name}`} factory={factory} /> : null}
     </div>
   );
 }

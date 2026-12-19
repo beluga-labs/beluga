@@ -23,4 +23,9 @@ test('two milestones on two builders each name theirs', async ({ page }) => {
   await expect(main(page).getByLabel(/^Built by Claude/).first()).toBeVisible();
   await expect(main(page).getByLabel(/^Built by Codex/).first()).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, 'blg-1558-milestone-builders.png') });
+  // The same in dark (BLG-1595).
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS, 'blg-1558-milestone-builders-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
 });

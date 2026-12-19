@@ -27,7 +27,7 @@ import type { Workspace, WorkspaceRecord } from '../src/workspaces/types.js';
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 const git = (dir: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, encoding: 'utf8' }).trim();
-const { you, bran, mia } = DEMO_FACTORY_PEOPLE;
+const { you, theo, mia } = DEMO_FACTORY_PEOPLE;
 const member = (id: string, name: string): AskedBy => ({ kind: 'member', id, name });
 
 /** A computer: a project, its worktrees and their conversations; `as` makes each call come from that member (a factory's door). */
@@ -125,7 +125,7 @@ describe('moving work to a factory and back', () => {
     expect(mac.workspaces.find((w) => w.id === ws.id)).toMatchObject({ archived: true, continuedOn: 'build-box' });
 
     // Another member may post to it (Open) but not move it away; its owner may.
-    await expect(move(box.as(member(bran, 'Bran')), mac.as(undefined), there, 'build-box', 'Bran’s Mac')).rejects.toThrow(/another member’s/);
+    await expect(move(box.as(member(theo, 'Theo')), mac.as(undefined), there, 'build-box', 'Theo’s Mac')).rejects.toThrow(/another member’s/);
     writeFileSync(path.join(landed.path, 'auth.ts'), 'export const auth = 3;\n');
     const back = await move(box.as(member(mia, 'Mia')), mac.as(undefined), there, 'build-box', 'Mia’s Mac');
     const home = mac.workspaces.find((w) => w.id === back)!;

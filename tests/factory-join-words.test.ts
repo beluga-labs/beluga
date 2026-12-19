@@ -4,7 +4,7 @@ import { factoryIdOfLink, factoryInviteIn, factoryLine } from '../packages/mac/s
 
 describe('a factory invite in a message (BLG-1527)', () => {
   it('finds the link inside a friend’s words, and the factory it opens', () => {
-    const said = `Bran set up build-box as our factory. Join it: ${DEMO_FACTORY_LINK} (or the code BUILDBOX2468)`;
+    const said = `Theo set up build-box as our factory. Join it: ${DEMO_FACTORY_LINK} (or the code BUILDBOX2468)`;
     expect(factoryInviteIn(said)).toBe(DEMO_FACTORY_LINK);
     expect(factoryIdOfLink(DEMO_FACTORY_LINK)).toBe(demoFactory().id);
     expect(factoryInviteIn('Join my channel: beluga://join#abc')).toBeUndefined();

@@ -29,5 +29,5 @@ export function DoItHere({ factory, task }: { readonly factory: FactoryView; rea
   );
 }
 
-/** Who does a claimed task where ("Bran on their Mac"), when it's done on a member's computer. */
+/** Who does a claimed task where ("Theo on their Mac"), when it's done on a member's computer. */
 export const doneWhere = (task: Pick<ClaimableTask, 'on'>): string | undefined => (task.on ? `on ${task.on}` : undefined);

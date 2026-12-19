@@ -1,5 +1,5 @@
 import type { FactoryView, RunsWith } from '../shared/factory.js';
-import { lockLine, maySee, mayWork } from '../shared/factory.js';
+import { AGENTS, lockLine, maySee, mayWork } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -69,15 +69,20 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
   };
 }
 
-/** What New Task may run with there: your own sign-ins, then its own runners, then its local models. Never its GitHub sign-in. */
+/**
+ * What New Task may run with there, in the model selector's groups (BLG-1589): each agent under Mine
+ * (greyed with why when you aren't signed in there) and under the factory's own subscription or key,
+ * then its local models. Never its GitHub sign-in, never another member's.
+ */
 function runsWithOf(f: FactoryView): FactoryRunsWithView[] {
-  const mine = f.you.signIns.map((agent): FactoryRunsWithView => ({ label: `My ${AGENT_NAMES[agent]}`, value: { kind: 'mine', agent } }));
-  const theirs = f.runners.flatMap((r): FactoryRunsWithView[] => {
-    if (r.kind === 'github') return [];
-    if (r.kind === 'local') return [{ label: clip(`${r.model} on ${f.name}`, 120), value: { kind: 'local', endpoint: r.endpoint, model: r.model } }];
-    return [{ label: clip(r.label, 120), value: { kind: 'factory', id: r.id } }];
+  const byAgent = AGENTS.flatMap((agent): FactoryRunsWithView[] => {
+    const name = AGENT_NAMES[agent];
+    const mine: FactoryRunsWithView = { label: `My ${name}`, group: `${name} · Mine`, value: { kind: 'mine', agent }, ...(f.you.signIns.includes(agent) ? {} : { why: clip(`Not signed in on ${f.name}: sign in on your Mac`, 200) }) };
+    const own = f.runners.flatMap((r): FactoryRunsWithView[] => ((r.kind === 'subscription' || r.kind === 'key') && r.agent === agent ? [{ label: clip(r.label, 120), group: clip(`${name} · ${r.label}`, 120), value: { kind: 'factory', id: r.id } }] : []));
+    return [mine, ...own];
   });
-  return [...mine, ...theirs].slice(0, 16);
+  const local = f.runners.flatMap((r): FactoryRunsWithView[] => (r.kind === 'local' ? [{ label: clip(`${r.model} on ${f.name}`, 120), group: clip(`On ${f.name}`, 120), value: { kind: 'local', endpoint: r.endpoint, model: r.model } }] : []));
+  return [...byAgent, ...local].slice(0, 16);
 }
 
 /** What a piece of work runs with, in words. */

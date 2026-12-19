@@ -457,7 +457,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     session.start();
     // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
     if (!demo) stopAwake = keepAwakeWhileWorking(store);
-    // The demo's factory (BLG-1521): in none until factory.join with the code Bran sent.
+    // The demo's factory (BLG-1521): in none until factory.join with the code Theo sent.
     if (demo) {
       const workspaces = () => store.getState().projects.flatMap((p) => p.workspaces);
       const host = demoFactoryHost(Date.now, (name) => workspaces().find((w) => w.name === name)?.id, (factories) => store.dispatch({ type: 'factories', factories }));

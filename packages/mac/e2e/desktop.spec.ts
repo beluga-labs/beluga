@@ -10,6 +10,14 @@ import { expect, test, type Page } from './fixtures.js';
  */
 
 const SHOTS = process.env.E2E_SHOTS ?? path.join(import.meta.dirname, '../../../.beluga/scratch');
+
+/** The same screen in dark too (BLG-1595), then light again. */
+async function inDark(page: Page, take: () => Promise<unknown>): Promise<void> {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForTimeout(300);
+  await take();
+  await page.emulateMedia({ colorScheme: 'light' });
+}
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Panel' });
 const docker = process.env.BELUGA_DESKTOP_DOCKER;
 const onBox = (script: string): string => execFileSync('docker', ['exec', '-e', 'DISPLAY=:0', docker!, 'sh', '-c', script], { encoding: 'utf8' }).trim();
@@ -31,6 +39,8 @@ test('a Linux computer’s Desktop tab offers Set Up when it has no desktop', as
   const pane = panel(page).locator('[data-desktop]').or(page.locator('[data-desktop]')).first();
   await expect(pane.getByText('build-box needs a desktop')).toBeVisible();
   await expect(pane.getByRole('button', { name: 'Set Up Desktop' })).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS, 'blg-1535-desktop-tab.png') });
+  await inDark(page, () => page.screenshot({ path: path.join(SHOTS, 'blg-1535-desktop-tab-dark.png') }));
 });
 
 test('Start Desktop shows it; Control clicks and types, View Only doesn’t', async ({ page }) => {
@@ -46,6 +56,7 @@ test('Start Desktop shows it; Control clicks and types, View Only doesn’t', as
   await expect(pane.getByRole('button', { name: 'Desktop Options' })).toBeInViewport();
   await page.waitForTimeout(1500);
   await pane.screenshot({ path: path.join(SHOTS, 'blg-1535-desktop-control.png') });
+  await inDark(page, () => pane.screenshot({ path: path.join(SHOTS, 'blg-1535-desktop-control-dark.png') }));
 
   // Control: a click moves the computer's pointer there, and typed text reaches its terminal.
   const box = (await screen.locator('canvas').boundingBox())!;
@@ -70,4 +81,5 @@ test('Start Desktop shows it; Control clicks and types, View Only doesn’t', as
   expect(pointer()).toBe(still);
   expect(onBox('cat /tmp/view.txt 2>/dev/null || echo none')).toBe('none');
   await pane.screenshot({ path: path.join(SHOTS, 'blg-1535-desktop-view-only.png') });
+  await inDark(page, () => pane.screenshot({ path: path.join(SHOTS, 'blg-1535-desktop-view-only-dark.png') }));
 });

@@ -12,19 +12,26 @@ describe('the factory on the phone (BLG-1543)', () => {
     const [f] = phoneFactories([demoFactory(NOW)]);
     expect(PhoneFactoryView.parse(f)).toBeTruthy();
     expect(f!.members.map((m) => [m.name, m.online, m.you ?? false])).toEqual([
-      ['Kayra', true, true],
-      ['Bran', true, false],
+      ['Ada', true, true],
+      ['Theo', true, false],
       ['Mia', false, false],
     ]);
     const addAuth = f!.items.find((i) => i.title === 'add-auth')!;
-    expect(addAuth).toMatchObject({ owner: 'Bran', mine: false, access: 'claimed', readOnly: true });
-    expect(f!.items.find((i) => i.title === 'webhook-retries')).toMatchObject({ readOnly: false, owner: 'Bran' });
+    expect(addAuth).toMatchObject({ owner: 'Theo', mine: false, access: 'claimed', readOnly: true });
+    expect(f!.items.find((i) => i.title === 'webhook-retries')).toMatchObject({ readOnly: false, owner: 'Theo' });
     // Mia let you in to her private one: you see it.
     expect(f!.items.some((i) => i.title === 'pricing-experiment')).toBe(true);
     expect(f!.queue.map((q) => [q.what, q.owner, q.runsWith])).toContainEqual(['Nightly build and tests', 'You', 'qwen3-coder:30b on build-box']);
-    expect(f!.runsWith.map((r) => r.label)).toEqual(['My Claude', 'build-box’s Claude Max', 'qwen3-coder:30b on build-box']);
+    // The model selector's groups (BLG-1589): each agent under Mine and the factory's own, then its local models; greyed with why.
+    expect(f!.runsWith.map((r) => [r.group, r.why ? 'greyed' : ''])).toEqual([
+      ['Claude · Mine', ''],
+      ['Claude · build-box’s Claude Max', ''],
+      ['Codex · Mine', 'greyed'],
+      ['OpenCode · Mine', 'greyed'],
+      ['On build-box', ''],
+    ]);
     // Names only: no peer id reaches the phone.
-    expect(JSON.stringify(f)).not.toContain(DEMO_FACTORY_PEOPLE.bran);
+    expect(JSON.stringify(f)).not.toContain(DEMO_FACTORY_PEOPLE.theo);
   });
 
   it('never sends another member’s private item you weren’t let in to', () => {
