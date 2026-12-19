@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { LockPolicy, hostLockPlace, lockDir, lockFile, posixTrust } from '../factory/lock.js';
+import { type DeviceReading, type Finding, HARDEN_STEPS, checkDevice, readDevice } from '../factory/lock-check.js';
 import type { Exit, Io } from './io.js';
 
 /**
@@ -244,5 +245,73 @@ export function factoryLockStatus(io: Io, host: LockHost = hostLock()): Exit {
     io.out(`PROBLEM: Beluga ignores this file: ${bad}.\n`);
     return 1;
   }
+  return 0;
+}
+
+// ---------------------------------------------------------------- the whole device (BLG-1583)
+
+export interface DeviceDeps {
+  readonly read: () => Promise<DeviceReading>;
+  /** Run one command as this process (harden is already root). */
+  readonly run: (args: readonly string[]) => Promise<{ readonly code: number; readonly out: string; readonly err: string }>;
+}
+
+const hostDevice = (): DeviceDeps => ({
+  read: () => readDevice(),
+  run: (args) =>
+    new Promise((resolve) => {
+      execFile(args[0]!, args.slice(1), { windowsHide: true, timeout: 60_000 }, (err, out, errOut) => resolve({ code: err ? 1 : 0, out: String(out ?? ''), err: String(errOut ?? '') }));
+    }),
+});
+
+function sayFindings(findings: readonly Finding[], io: Io): void {
+  if (!findings.length) {
+    io.out('Nothing listens beyond the tailnet, and the firewall keeps it that way.\n');
+    return;
+  }
+  io.out(`${findings.length} thing${findings.length === 1 ? '' : 's'} to close:\n`);
+  for (const f of findings) io.out(`\n  ${f.level === 'bad' ? '!' : '-'} ${f.what}\n    ${f.line}\n`);
+}
+
+/** Read-only: what still listens beyond the tailnet, each with its line. Changes nothing. */
+export async function factoryLockCheck(io: Io, deps: DeviceDeps = hostDevice()): Promise<Exit> {
+  const findings = checkDevice(await deps.read());
+  sayFindings(findings, io);
+  return findings.some((f) => f.level === 'bad') ? 1 : 0;
+}
+
+/**
+ * The firewall part, at the console with administrator rights: only the tailnet comes in (ufw, on
+ * Linux). It shows what it will run and asks first. It never touches the ssh server's or the model
+ * server's own settings: it says those lines.
+ */
+export async function factoryLockHarden(io: Io, ask: (q: string) => Promise<string>, host: LockHost = hostLock(), deps: DeviceDeps = hostDevice()): Promise<Exit> {
+  if (!mayChange(host, 'beluga factory lock harden', io)) return 1;
+  const before = await deps.read();
+  if (host.platform !== 'linux' || before.firewall.tool === 'none') {
+    io.out(`Beluga sets the firewall only with ufw on Linux. Here, close each of these by hand:\n`);
+    sayFindings(checkDevice(before), io);
+    return 1;
+  }
+  if (!before.tailscale) {
+    io.err('Tailscale isn’t running here: turning on the firewall now would leave nobody a way in. Start it first: sudo tailscale up\n');
+    return 1;
+  }
+  io.out(`This lets in only the tailnet (and keeps everything going out). It runs:\n\n${HARDEN_STEPS.map((s) => `  ${s.join(' ')}`).join('\n')}\n\n`);
+  const yes = (await ask('Run these now? [y/N] ')).trim().toLowerCase();
+  if (yes !== 'y' && yes !== 'yes') {
+    io.out('Nothing changed.\n');
+    return 1;
+  }
+  for (const step of HARDEN_STEPS) {
+    const r = await deps.run(step);
+    if (r.code !== 0) {
+      io.err(`\`${step.join(' ')}\` didn’t work: ${(r.err || r.out).trim() || 'no reason given'}\nNothing after it ran.\n`);
+      return 1;
+    }
+  }
+  io.out('The firewall now lets in only the tailnet.\n\n');
+  const after = checkDevice(await deps.read());
+  sayFindings(after, io);
   return 0;
 }

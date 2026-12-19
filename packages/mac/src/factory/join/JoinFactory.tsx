@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useState } from 'react';
-import { type FactoryAgent, type FactoryView, normalizeJoin } from '@beluga/shared/factory.js';
+import { type FactoryAgent, type FactoryView, joinTailnet, joinTailnetLine, normalizeJoin } from '@beluga/shared/factory.js';
 import type { IconName } from '../../components/Icon.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
@@ -93,6 +93,11 @@ export function JoinFactory({ accept, onDone, onBack }: { readonly accept?: stri
           autoFocus
         />
       </div>
+      {joinTailnet(typed) ? (
+        <div className={c.joinHint} data-join-tailnet>
+          {joinTailnetLine(joinTailnet(typed)!)}
+        </div>
+      ) : null}
       {said ? (
         <div className={c.joinHint} role="alert">
           {said}

@@ -5,6 +5,8 @@ import { dailyBackup } from './backup.js';
 import { runCleanup, type CleanupItem } from './cleanup.js';
 import type { HealthLevel, HealthPorts } from './health.js';
 import type { FactoryRuns } from './runs-here.js';
+import { lockedNow } from './lock.js';
+import { checkDevice, lockHealth, readDevice } from './lock-check.js';
 
 /**
  * The factory's upkeep on its daemon (BLG-1542): what health.ts reads (the disk where Beluga keeps
@@ -36,6 +38,8 @@ export function healthPorts(runs: FactoryRuns, home: string, notify: (text: stri
     signIns: () => runs.signInReadings(),
     hold: (scope, why) => runs.queue?.hold(scope, why),
     notify: (text, level) => notify(text, level),
+    // The device lock (BLG-1583): read-only, the same check as `beluga factory lock check`.
+    lock: async () => (lockedNow(path.join(home, 'factory')) ? lockHealth(checkDevice(await readDevice())) : undefined),
   };
 }
 

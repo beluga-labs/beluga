@@ -738,6 +738,8 @@ export const PhoneFactoryView = z.object({
   runsWith: z.array(FactoryRunsWithView).max(16),
   /** Admins: its health in one line, when it isn't fine. */
   health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
+  /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
+  lock: z.string().max(400).optional(),
 });
 export type PhoneFactoryView = z.infer<typeof PhoneFactoryView>;
 

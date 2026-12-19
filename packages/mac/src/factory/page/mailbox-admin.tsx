@@ -19,9 +19,14 @@ export function MailboxAdmin({ factory }: { readonly factory: FactoryView }) {
     <div className={p.stack}>
       <span className={p.sectionTitle}>Mailbox for outside friends</span>
       <label className={p.preset}>
-        <input type="checkbox" checked={drop?.on === true} onChange={(e) => void call('factory.drop.set', [factory.id, e.target.checked], e.target.checked ? 'Members can keep a mailbox for outside friends.' : 'The mailbox for outside friends is off.')} />
+        <input type="checkbox" checked={drop?.on === true} disabled={drop?.held !== undefined} onChange={(e) => void call('factory.drop.set', [factory.id, e.target.checked], e.target.checked ? 'Members can keep a mailbox for outside friends.' : 'The mailbox for outside friends is off.')} />
         <span>Let Members Keep a Mailbox for Outside Friends</span>
       </label>
+      {drop?.held ? (
+        <span className={p.dim} data-drop-held>
+          {drop.held}
+        </span>
+      ) : null}
       <span className={p.dim} data-drop-total>
         Waiting there for all members: {boxWords(factory.mail)}
       </span>

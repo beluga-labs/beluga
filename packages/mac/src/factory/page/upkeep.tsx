@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { type FactoryView, UPKEEP_DEFAULTS, type Upkeep } from '@beluga/shared/factory.js';
 import { Button, Dot, Tip } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
+import { LockNote } from './lock.js';
 import { MailboxAdmin } from './mailbox-admin.js';
 import { useFactoryCall } from './use-factory-call.js';
 import s from '../../dialogs/settings.module.css';
@@ -71,6 +72,7 @@ export function UpkeepSheet({ factory, close }: { readonly factory: FactoryView;
       }
     >
       <div className={p.stack}>
+        <LockNote factory={factory} />
         <span className={p.sectionTitle}>Clean up finished work</span>
         <div className={p.presets} role="radiogroup" aria-label="Clean up finished work">
           {CLEANUP_PRESETS.map((x) => (

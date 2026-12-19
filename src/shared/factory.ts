@@ -320,6 +320,17 @@ export function normalizeJoin(typed: string): { readonly link: string } | { read
   return INVITE_CODE_RE.test(code) ? { code } : undefined;
 }
 
+/** A locked factory's invite (BLG-1583): the tailnet it needs this computer on, before Join; undefined: an ordinary invite. */
+export function joinTailnet(typed: string): string | undefined {
+  const host = INVITE_LINK_RE.exec(typed.trim())?.[4]?.replace(/:\d+$/, '');
+  if (!host) return undefined;
+  const parts = host.split('.');
+  return parts.length > 2 ? parts.slice(1).join('.') : host;
+}
+
+/** What the Join sheet says before Join, for a locked factory's invite. */
+export const joinTailnetLine = (tailnet: string): string => `This factory is locked to your company’s Tailscale (${tailnet}). Turn Tailscale on here and log in with your company account before you join.`;
+
 /** Where a Slack mention of you runs: your own computers, a factory, or ask each time. */
 export const RunMentionsOn = z.union([z.literal('mine'), z.literal('ask'), z.object({ factory: FactoryId }).strict()]);
 export type RunMentionsOn = z.infer<typeof RunMentionsOn>;
@@ -346,6 +357,17 @@ export const FactoryLock = z
   })
   .strict();
 export type FactoryLock = z.infer<typeof FactoryLock>;
+
+/**
+ * The lock in one line, as every screen says it (the Mac's page, the phone): read-only, never a
+ * control. Undefined: not locked. `date`: how a day is written on this screen.
+ */
+export function lockLine(lock: FactoryLock | undefined, date: (ms: number) => string = (ms) => new Date(ms).toISOString().slice(0, 10)): string | undefined {
+  if (!lock || lock.state === 'none') return undefined;
+  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only its administrator can fix it, at the device.';
+  const who = (lock.domains ?? []).join(', ') || 'the company';
+  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} To change it, use the device itself.`;
+}
 
 /** Any method about the lock: none exists, and none may ever be callable by anyone (BLG-1581). */
 export const isLockMethod = (method: string): boolean => /^factory\.(?:lock|unlock)(?:\.|$|[A-Z])/.test(method);
