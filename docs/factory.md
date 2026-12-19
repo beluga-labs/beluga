@@ -431,6 +431,22 @@ console. Do not do them over ssh: Beluga refuses to set the lock from a remote s
 
 On macOS and Windows, `check` works the same, and `harden` gives the lines to run by hand.
 
+### From the app on the device
+
+When a screen and keyboard are plugged into the device and the Beluga app runs there, you can do
+steps 5 to 8 without typing a command:
+
+1. In the app on the device, open **Settings › Factory**.
+2. Check the company domain. Beluga suggests the one from this device's Tailscale login.
+3. Click **Lock This Factory…**. Read what changes, and click **Lock**.
+4. Type an administrator's password in your system's own prompt. Beluga never sees it.
+5. Click **Check the Device**. To turn on the firewall, click **•••** and then **Harden…**.
+
+**Remove the Lock…** is also behind **•••**. The page shows only in the app on the device itself.
+In a member's app, and on the factory's remote Desktop, the lock can't be changed: use the device's
+own screen and keyboard. A device with no screen has no page: use the command at its console, or
+plug in a screen and keyboard for the moment. On macOS and Windows the page shows the command to run.
+
 ### What members see
 
 - The factory's page and its Upkeep sheet show the lock in one line, for example: *Only through

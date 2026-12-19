@@ -78,6 +78,9 @@ export function linuxSession(cgroup: string, show: (id: string) => string | unde
     const prop = (k: string): string => new RegExp(`^${k}=(.*)$`, 'm').exec(props)?.[1]?.trim() ?? '';
     if (prop('Remote') === 'yes') return { local: false, why: `a remote login (${prop('Service') || 'remote'})` };
     if (/ssh/i.test(prop('Service'))) return { local: false, why: 'an ssh session' };
+    // The device's own screen and keyboard are a seat (seat0); a virtual screen (Xvnc, xrdp, the factory's remote Desktop) has none.
+    if (/vnc|xrdp|rdp/i.test(prop('Service'))) return { local: false, why: 'a remote desktop' };
+    if (/^Seat=/m.test(props) && !prop('Seat')) return { local: false, why: 'a virtual screen with no seat (a remote desktop)' };
     if (['tty', 'x11', 'wayland', 'mir'].includes(prop('Type'))) return { local: true, why: `the device’s console (${prop('Type')})` };
     return { local: false, why: `a session of type ${prop('Type') || 'unknown'}` };
   }
@@ -113,7 +116,7 @@ export function hostLock(): LockHost {
       const cgroup = existsSync('/proc/self/cgroup') ? readFileSync('/proc/self/cgroup', 'utf8') : '';
       return linuxSession(
         cgroup,
-        (id) => run('loginctl', ['show-session', id, '-p', 'Remote', '-p', 'Service', '-p', 'Type']),
+        (id) => run('loginctl', ['show-session', id, '-p', 'Remote', '-p', 'Service', '-p', 'Type', '-p', 'Seat']),
         () => {
           try {
             return readlinkSync('/proc/self/fd/0');
@@ -159,7 +162,7 @@ const SUDO = (platform: NodeJS.Platform, line: string): string => (platform === 
 function mayChange(host: LockHost, line: string, io: Io): boolean {
   const s = host.session();
   if (!s.local) {
-    io.err(`Refused: this is ${s.why}. The lock is changed only at the device itself, so nothing remote (or in Beluga) can loosen it.\nSit at the device’s own console (its keyboard and screen, or the server’s out-of-band console) and run there: ${host.platform === 'win32' ? '' : 'sudo '}${line}\n`);
+    io.err(`Refused: this is ${s.why}. Use the device’s own screen and keyboard: the lock is changed only at the device itself, so nothing remote (or in Beluga) can loosen it.\nSit at the device’s own console (its keyboard and screen, or the server’s out-of-band console) and run there: ${host.platform === 'win32' ? '' : 'sudo '}${line}\n`);
     return false;
   }
   if (!host.isAdmin()) {
@@ -248,6 +251,61 @@ export function factoryLockStatus(io: Io, host: LockHost = hostLock()): Exit {
   return 0;
 }
 
+/** This device on the tailnet, for the Device Lock page (read-only; the existing runner). */
+export interface TailnetHere {
+  readonly connected: boolean;
+  readonly name?: string;
+  readonly tailnet?: string;
+  readonly login?: string;
+  readonly why?: string;
+}
+
+export const tailnetHere = async (): Promise<TailnetHere> => {
+  const { TailscaleReach } = await import('../daemon/reach/tailscale.js');
+  try {
+    const self = await new TailscaleReach().self();
+    const tailnet = self.name.split('.').slice(1).join('.');
+    return { connected: true, name: self.name, ...(tailnet ? { tailnet } : {}), ...(self.login ? { login: self.login } : {}) };
+  } catch (err) {
+    return { connected: false, why: err instanceof Error ? err.message : String(err) };
+  }
+};
+
+const factoryHere = (isFactory: (home: string) => boolean, home: () => string): boolean => {
+  try {
+    return isFactory(home());
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * `beluga factory lock status --json` (BLG-1585): what the Device Lock page in the app on the device
+ * shows: the lock as its file says, whether this session is at the device (the same check lock and
+ * unlock make), and this device's Tailscale. Read-only, no administrator rights.
+ */
+export async function factoryLockStatusJson(io: Io, host: LockHost = hostLock(), tailnet: () => Promise<TailnetHere> = tailnetHere): Promise<Exit> {
+  const file = lockFile(host.platform, host.env);
+  let lock: Record<string, unknown> = { state: 'none' };
+  try {
+    const text = host.read(file);
+    if (text !== undefined) {
+      const raw = JSON.parse(text) as { require?: unknown };
+      const parsed = LockPolicy.safeParse(raw);
+      lock = raw.require === 'none' ? { state: 'none' } : parsed.success ? { state: 'locked', ...parsed.data } : { state: 'unreadable' };
+      const bad = parsed.success ? host.untrusted() : undefined;
+      if (bad) lock = { ...lock, problem: `Beluga ignores this file: ${bad}.` };
+    }
+  } catch (err) {
+    lock = { state: 'unreadable', problem: err instanceof Error ? err.message : String(err) };
+  }
+  const here = host.session();
+  const { isFactory } = await import('../factory/service.js');
+  const { belugaHome } = await import('../core/home.js');
+  io.out(`${JSON.stringify({ factory: factoryHere(isFactory, belugaHome), file, lock, here: { atDevice: here.local, why: here.why }, platform: host.platform, tailscale: await tailnet() })}\n`);
+  return 0;
+}
+
 // ---------------------------------------------------------------- the whole device (BLG-1583)
 
 export interface DeviceDeps {
@@ -274,8 +332,12 @@ function sayFindings(findings: readonly Finding[], io: Io): void {
 }
 
 /** Read-only: what still listens beyond the tailnet, each with its line. Changes nothing. */
-export async function factoryLockCheck(io: Io, deps: DeviceDeps = hostDevice()): Promise<Exit> {
+export async function factoryLockCheck(io: Io, deps: DeviceDeps = hostDevice(), json = false): Promise<Exit> {
   const findings = checkDevice(await deps.read());
+  if (json) {
+    io.out(`${JSON.stringify({ findings })}\n`);
+    return findings.some((f) => f.level === 'bad') ? 1 : 0;
+  }
   sayFindings(findings, io);
   return findings.some((f) => f.level === 'bad') ? 1 : 0;
 }
@@ -285,7 +347,7 @@ export async function factoryLockCheck(io: Io, deps: DeviceDeps = hostDevice()):
  * Linux). It shows what it will run and asks first. It never touches the ssh server's or the model
  * server's own settings: it says those lines.
  */
-export async function factoryLockHarden(io: Io, ask: (q: string) => Promise<string>, host: LockHost = hostLock(), deps: DeviceDeps = hostDevice()): Promise<Exit> {
+export async function factoryLockHarden(io: Io, ask: (q: string) => Promise<string>, host: LockHost = hostLock(), deps: DeviceDeps = hostDevice(), yes = false): Promise<Exit> {
   if (!mayChange(host, 'beluga factory lock harden', io)) return 1;
   const before = await deps.read();
   if (host.platform !== 'linux' || before.firewall.tool === 'none') {
@@ -298,8 +360,9 @@ export async function factoryLockHarden(io: Io, ask: (q: string) => Promise<stri
     return 1;
   }
   io.out(`This lets in only the tailnet (and keeps everything going out). It runs:\n\n${HARDEN_STEPS.map((s) => `  ${s.join(' ')}`).join('\n')}\n\n`);
-  const yes = (await ask('Run these now? [y/N] ')).trim().toLowerCase();
-  if (yes !== 'y' && yes !== 'yes') {
+  // --yes: the Device Lock page showed these same steps and asked first (the guards above still hold).
+  const said = yes ? 'y' : (await ask('Run these now? [y/N] ')).trim().toLowerCase();
+  if (said !== 'y' && said !== 'yes') {
     io.out('Nothing changed.\n');
     return 1;
   }

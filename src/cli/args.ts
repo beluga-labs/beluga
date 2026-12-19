@@ -28,7 +28,7 @@ export const COMMANDS = {
   factory: {
     usage: ['beluga factory setup [--name <name>] [--json]', 'beluga factory status', 'beluga factory invite', 'beluga factory members', 'beluga factory remove <name>', 'beluga factory role <name> admin|member', 'beluga factory backup <file>', 'beluga factory restore <file> [--replace]', 'sudo beluga factory lock --tailscale --domain <company.com> [--tailnet <name>]', 'beluga factory lock status', 'beluga factory lock check', 'sudo beluga factory lock harden', 'sudo beluga factory unlock'],
     summary: 'make this computer a factory: its own person that your team joins and works on together; invite people, list or remove members, change roles, back it up and restore it',
-    options: { name: { type: 'string' }, json: { type: 'boolean' }, replace: { type: 'boolean' }, tailscale: { type: 'boolean' }, domain: { type: 'string' }, tailnet: { type: 'string' }, grace: { type: 'string' } },
+    options: { name: { type: 'string' }, json: { type: 'boolean' }, replace: { type: 'boolean' }, tailscale: { type: 'boolean' }, domain: { type: 'string' }, tailnet: { type: 'string' }, grace: { type: 'string' }, yes: { type: 'boolean' } },
   },
   account: {
     usage: ['beluga account [list]', 'beluga account save <file> [--passphrase]', 'beluga account sign-in <name>', 'beluga account sign-in --file <file>', 'beluga account sign-out', 'beluga account switch <name>'],

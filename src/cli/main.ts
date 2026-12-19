@@ -94,9 +94,9 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       if (sub === 'lock' || sub === 'unlock') {
         const l = await import('./factory-lock.js');
         if (sub === 'unlock') return l.factoryUnlock(io);
-        if (rest[0] === 'status') return l.factoryLockStatus(io);
-        if (rest[0] === 'check') return l.factoryLockCheck(io);
-        if (rest[0] === 'harden') return withCtrlC((ctrlC) => l.factoryLockHarden(io, asker(ctrlC)));
+        if (rest[0] === 'status') return cmd.flags.json === true ? l.factoryLockStatusJson(io) : l.factoryLockStatus(io);
+        if (rest[0] === 'check') return l.factoryLockCheck(io, undefined, cmd.flags.json === true);
+        if (rest[0] === 'harden') return withCtrlC((ctrlC) => l.factoryLockHarden(io, asker(ctrlC), undefined, undefined, cmd.flags.yes === true));
         const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
         return l.factoryLock({ tailscale: cmd.flags.tailscale === true, ...(str(cmd.flags.domain) ? { domain: str(cmd.flags.domain)! } : {}), ...(str(cmd.flags.tailnet) ? { tailnet: str(cmd.flags.tailnet)! } : {}), ...(str(cmd.flags.grace) ? { grace: str(cmd.flags.grace)! } : {}) }, io);
       }
