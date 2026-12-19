@@ -226,6 +226,8 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if (opened && !forked) opened = { ...opened, sessionId: resume };
           if (!opened) input.onEvent('progress', 'Started a new OpenCode conversation (the last one couldn’t be opened)');
         }
+        // A conversation it couldn't open again (OpenCode files them per project: a chat that moved) goes on as a handoff, never silently fresh.
+        let lost = Boolean(resume && !forked && !opened && place?.handoff);
         opened ??= await rpc.request<SessionResponse>('session/new', { cwd, mcpServers: servers });
         sid = opened.sessionId!;
         options = opened.configOptions ?? [];
@@ -377,7 +379,11 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if (/^\/compact(\s|$)/.test(prompt.trim())) return compact(sink);
           const mapped = await mapOpenCodeSlash(prompt, cwd, claudeHome(), commands);
           const said = noted(mapped.notes, sink);
-          const text = mapped.prompt.startsWith('/') ? mapped.prompt : built(mapped.prompt);
+          const asked = mapped.prompt.startsWith('/') ? mapped.prompt : built(mapped.prompt);
+          // The handoff goes once, with the first message.
+          const note = lost && !asked.startsWith('/') ? place!.handoff!() : '';
+          const text = note ? `${note}\n\n${asked}` : asked;
+          if (!asked.startsWith('/')) lost = false;
           return said(answerOf(await runTurn(sink, promptBlocks(text, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image))), sink));
         };
 
