@@ -8,14 +8,17 @@ import { WorkspaceStore } from '../src/workspaces/store.js';
 
 /** Runs once while a refresh reads git status (after it read the workspace records). */
 let duringStatus: (() => void) | undefined;
+/** One project's git status waits on `gate` (a project read slower than the others). */
+let slowStatus: { readonly root: string; readonly gate: Promise<void> } | undefined;
 vi.mock('../src/workspaces/git.js', async (importOriginal) => {
   const git = await importOriginal<typeof import('../src/workspaces/git.js')>();
   return {
     ...git,
-    status: (...args: Parameters<typeof git.status>) => {
+    status: async (...args: Parameters<typeof git.status>) => {
       const hook = duringStatus;
       duringStatus = undefined;
       hook?.();
+      if (slowStatus && realpathSync(args[0]) === slowStatus.root) await slowStatus.gate;
       return git.status(...args);
     },
   };
@@ -63,5 +66,33 @@ describe('a refresh reading git while a workspace changes (BLG-499)', () => {
     expect(mgr.find(ws.id)).toMatchObject({ branch: 'beluga/on-codex', base: 'origin/main', kind: 'worktree', status: expect.objectContaining({ changed: 0 }) });
     expect(mgr.find(chat.id)?.agent).toBeUndefined();
     expect(mgr.find(chat.id)?.name).toBe('Renamed meanwhile');
+  });
+
+  it('never puts back a record that changed after its project was read, while another project is still read', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-ws-race-')));
+    const fast = repo(base);
+    const slowParent = path.join(base, 'other');
+    mkdirSync(slowParent);
+    const slow = repo(slowParent);
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [path.join(base, 'code')], projects: [slow], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    await mgr.refresh();
+    const project = mgr.list.find((p) => p.root === fast)!;
+    const ws = await mgr.createWorktree(project.id, 'a-thread');
+    const before = { parent: 'ws:chat-1', parentTitle: 'Chat', root: 'ws:chat-1', depth: 1, task: 'Do it', by: 'r1', startedAt: 1, owed: ['r2'] };
+    mgr.setThread(ws.id, before);
+    // The slow project's git status waits; the fast one is read in full meanwhile.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    slowStatus = { root: slow, gate };
+    const refreshing = mgr.refresh();
+    await new Promise((r) => setTimeout(r, 300));
+    // A thread's turn ends now: its result is saved after the fast project was read.
+    const after = { ...before, owed: [], outcome: { state: 'done' as const, summary: 'Round 3', at: 2, delivered: false } };
+    mgr.setThread(ws.id, after);
+    release();
+    await refreshing;
+    expect(mgr.find(ws.id)?.thread).toEqual(after);
   });
 });
