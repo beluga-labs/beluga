@@ -17,6 +17,7 @@ import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invi
 import { FactoryError, MemberBook } from './members.js';
 import { FactoryMailbox } from './mailbox.js';
 import { FactoryRelay } from './relay.js';
+import { type LockPlace, LockWatch, hostLockPlace, lockView } from './lock.js';
 import { FactoryDrop } from './drop/here.js';
 import type { DropPort } from './drop/port.js';
 import type { FactoryPort } from './port.js';
@@ -82,6 +83,8 @@ export interface FactoryHereOptions {
   readonly log?: (line: string) => void;
   /** A member left or was removed: their sign-ins and tokens go at once (runs-here.ts memberRemoved). */
   readonly onRemoved?: (peerId: string) => void;
+  /** Where the device lock is read (tests: a stand-in; default: this system's root-owned place). */
+  readonly lockPlace?: LockPlace;
 }
 
 /** The factory's side: members, invites, and the join host. */
@@ -98,6 +101,8 @@ export class FactoryHere {
   readonly linkRelay: FactoryRelay;
   /** Members' boxes for their outside friends (BLG-1565). */
   readonly drop: FactoryDrop;
+  /** The device lock (BLG-1581): read only, set at the device by its administrator. */
+  readonly lock: LockWatch;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -111,6 +116,7 @@ export class FactoryHere {
     this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
     this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, ...(opts.log ? { log: opts.log } : {}) });
+    this.lock = new LockWatch({ place: opts.lockPlace ?? hostLockPlace(), note: path.join(dir, 'lock-obeyed.json'), ...(opts.log ? { log: opts.log } : {}) });
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
       this.linkRelay.membersChanged();
@@ -278,6 +284,7 @@ export class FactoryHere {
 
   /** Listen for the open invites (after the node is up). */
   async start(): Promise<void> {
+    this.lock.start();
     this.joins = new JoinHost({
       node: this.opts.node,
       invites: this.invites,
@@ -302,6 +309,7 @@ export class FactoryHere {
   }
 
   async stop(): Promise<void> {
+    this.lock.stop();
     await this.joins?.close();
     await this.linkRelay.stop();
     await this.drop.stop();
@@ -405,6 +413,7 @@ export class FactoryHere {
       ...(role === 'admin' ? { mail: { items: this.mail.total().items + this.drop.total().items, bytes: this.mail.total().bytes + this.drop.total().bytes } } : {}),
       drop: { on: this.drop.on, ...(this.drop.on && this.drop.address ? { address: this.drop.address } : {}), mine: by ? this.drop.mine(by) : false, ...(by && this.drop.usage(by) ? { use: this.drop.usage(by)! } : {}), isolation: this.drop.isolation },
       ...(this.linkRelay.address ? { relay: this.linkRelay.address } : {}),
+      lock: lockView(this.lock.state),
     };
   }
 }

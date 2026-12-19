@@ -323,6 +323,27 @@ export type RunMentionsOn = z.infer<typeof RunMentionsOn>;
 
 export const FACTORY_KINDS = ['linux', 'mac', 'windows'] as const;
 
+/**
+ * The device lock as every member sees it (BLG-1581): read-only. It is set only at the device by
+ * its administrator; no method changes it. `closed`: its lock file can't be read, nobody gets in.
+ */
+export const FactoryLock = z
+  .object({
+    state: z.enum(['none', 'locked', 'closed']),
+    require: z.literal('tailscale').optional(),
+    domains: z.array(z.string().min(1).max(253)).max(20).optional(),
+    tailnet: z.string().max(120).optional(),
+    since: z.number().int().nonnegative().optional(),
+    /** Something the administrator should fix (a file Beluga ignores, a missing file). */
+    problem: z.string().max(400).optional(),
+  })
+  .strict();
+export type FactoryLock = z.infer<typeof FactoryLock>;
+
+/** Any method about the lock: none exists, and none may ever be callable by anyone (BLG-1581). */
+export const isLockMethod = (method: string): boolean => /^factory\.(?:lock|unlock)(?:\.|$|[A-Z])/.test(method);
+export const LOCK_REFUSED = 'The factory’s lock is set only at the device itself, by its administrator (`sudo beluga factory lock`). Nothing in Beluga can change it.';
+
 /** A factory as one member's screens see it. `requests` is only filled for admins. */
 export const FactoryView = z
   .object({
@@ -379,6 +400,8 @@ export const FactoryView = z
       })
       .strict()
       .optional(),
+    /** The device lock (BLG-1581), read-only; left out: an older factory. */
+    lock: FactoryLock.optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;

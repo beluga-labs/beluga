@@ -1,3 +1,4 @@
+import { isLockMethod } from '../shared/factory.js';
 import type { Method } from '../ipc/api.js';
 
 /**
@@ -994,4 +995,4 @@ export const PHONE: Record<Method, Side> = {
 };
 
 /** A method the phone may call (unknown names are not). */
-export const phoneMay = (method: string): method is Method => Object.hasOwn(PHONE, method) && PHONE[method as Method] === 'phone';
+export const phoneMay = (method: string): method is Method => !isLockMethod(method) && Object.hasOwn(PHONE, method) && PHONE[method as Method] === 'phone';

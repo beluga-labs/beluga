@@ -90,6 +90,14 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       const [sub = 'status', ...rest] = cmd.positionals;
       // The drop's own process (BLG-1565): before anything else of the factory loads.
       if (sub === 'drop') return (await import('./factory-drop.js')).factoryDrop(rest[0]).then(() => new Promise<never>(() => undefined));
+      // The device lock (BLG-1581): at the device only, never through the daemon.
+      if (sub === 'lock' || sub === 'unlock') {
+        const l = await import('./factory-lock.js');
+        if (sub === 'unlock') return l.factoryUnlock(io);
+        if (rest[0] === 'status') return l.factoryLockStatus(io);
+        const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+        return l.factoryLock({ tailscale: cmd.flags.tailscale === true, ...(str(cmd.flags.domain) ? { domain: str(cmd.flags.domain)! } : {}), ...(str(cmd.flags.tailnet) ? { tailnet: str(cmd.flags.tailnet)! } : {}), ...(str(cmd.flags.grace) ? { grace: str(cmd.flags.grace)! } : {}) }, io);
+      }
       const f = await import('./factory.js');
       if (sub === 'setup') {
         const { withDaemon } = await import('./attach.js');
@@ -104,7 +112,7 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       if (sub === 'members') return attached(io, (client) => f.factoryMembers(f.factoryLinkOf(client), io));
       if (sub === 'remove') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.join(' ') || undefined, undefined, io));
       if (sub === 'role') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.slice(0, -1).join(' ') || undefined, rest.at(-1), io));
-      throw new UsageError(`\`beluga factory\` can setup, status, invite, members, remove, role, backup or restore; there's no \`${sub}\`.`, 'factory');
+      throw new UsageError(`\`beluga factory\` can setup, status, invite, members, remove, role, backup, restore, lock or unlock; there's no \`${sub}\`.`, 'factory');
     }
     case 'phones': {
       const [sub, ...rest] = cmd.positionals;

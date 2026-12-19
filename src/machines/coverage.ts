@@ -1,3 +1,4 @@
+import { isLockMethod } from '../shared/factory.js';
 import type { Method } from '../ipc/api.js';
 
 /**
@@ -954,7 +955,7 @@ export const MACHINE: Record<Method, MachineSide> = {
 };
 
 /** A method a screen driving a computer may not call (unknown names are left to the API, which refuses them). */
-export const machineRefuses = (method: string): boolean => Object.hasOwn(MACHINE, method) && MACHINE[method as Method] === 'refuse';
+export const machineRefuses = (method: string): boolean => isLockMethod(method) || (Object.hasOwn(MACHINE, method) && MACHINE[method as Method] === 'refuse');
 
 /** What a refused method answers to a screen driving a computer, in plain words. */
 export const MACHINE_REFUSED = 'That is done on this computer itself, or for your devices from your app’s own Settings, not from a screen driving it';
