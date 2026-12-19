@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import type DHT from 'hyperdht';
-import type { BootstrapNode } from 'hyperdht';
+import type { BootstrapNode, KeyPair, NoiseSocket } from 'hyperdht';
 import type { Identity } from '../crypto.js';
 import { AvatarBook } from './avatars.js';
 import { type Dm, DmBook, type DmChange } from './dms.js';
@@ -186,6 +186,8 @@ export interface RelayHost {
   readonly name: string;
   /** Its members' peer ids. */
   readonly members: readonly string[];
+  /** Locked to its company's Tailscale (BLG-1586): its tailnet door, dialed instead of the DHT. */
+  readonly tailnet?: string;
 }
 
 /** How a relay host is known among your contacts: never a person's id (those are 32 characters of base64url, never this prefix). */
@@ -414,7 +416,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       byAddress: (address, door) => (door ? undefined : this.relayAt(address)?.id) ?? this.whoIsAt(address, door),
       prove: (address, list) => this.proveComputer(address, list),
       doorOf: (peerId) => (peerId === this.peerId ? undefined : this.allowed.get(peerId)?.card.address),
-      endpointsOf: (peerId) => (isRelayId(peerId) ? this.relays().filter((r) => r.id === peerId).map((r) => ({ address: r.address, door: false })) : this.endpointsOf(peerId)),
+      endpointsOf: (peerId) => (isRelayId(peerId) ? this.relays().filter((r) => r.id === peerId).map((r) => ({ address: r.address, door: false, ...(r.tailnet ? { tailnet: r.tailnet } : {}) })) : this.endpointsOf(peerId)),
       wanted: () => [...this.wantedIds(), ...this.relays().map((r) => r.id)],
       allows: (peerId) => (isRelayId(peerId) ? this.relays().some((r) => r.id === peerId) : this.allowed.has(peerId) || (peerId === this.peerId && this.devices.siblings().length > 0 && !this.devices.revoked)),
     };
@@ -429,6 +431,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       relay: opts.relay ?? true,
       ...(opts.blocked ? { blocked: opts.blocked } : {}),
       relaysFor: (peerId) => this.relaysFor(peerId),
+      openTailnet: (address, target, keyPair) => (this.tailnetDial ? this.tailnetDial(address, target, keyPair) : Promise.reject(new Error('no tailnet way here'))),
       onLink: (link) => {
         this.logLink(link, 'opened');
         if (isRelayId(link.peerId)) return this.relayUp(link);
@@ -1755,6 +1758,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   /** Factories you're in that relay between members: asked each time links are refreshed. */
+  /** How a factory's tailnet door is dialed from this computer (BLG-1586; set by the daemon, which has TCP and the dialer). */
+  setTailnetDial(dial: (address: string, target: Buffer, keyPair: KeyPair) => Promise<NoiseSocket>): void {
+    this.tailnetDial = dial;
+  }
+  private tailnetDial?: (address: string, target: Buffer, keyPair: KeyPair) => Promise<NoiseSocket>;
+
   setRelayHosts(hosts: () => readonly RelayHost[]): void {
     this.relayHosts = hosts;
     if (!this.closed) this.links.refresh();

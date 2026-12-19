@@ -123,7 +123,7 @@ export class FactoryHere {
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, held: () => (this.lock?.state.kind !== 'none' ? HELD_BY_LOCK : undefined), ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
-    this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, ...(opts.log ? { log: opts.log } : {}) });
+    this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, outsideClosed: () => this.door?.locked ?? false, ...(opts.log ? { log: opts.log } : {}) });
     this.lock = new LockWatch({ place: opts.lockPlace ?? hostLockPlace(), note: path.join(dir, 'lock-obeyed.json'), ...(opts.log ? { log: opts.log } : {}) });
     this.door = new LockDoor({
       lock: () => this.lock.state,
@@ -352,6 +352,9 @@ export class FactoryHere {
     });
     await this.joins.start();
     await this.linkRelay.start().catch((err: unknown) => this.opts.log?.(`factory relay: couldn't listen: ${err instanceof Error ? err.message : String(err)}`));
+    // Members who can't link directly link through it over the tailnet too (BLG-1586).
+    const relayRoute = this.linkRelay.route();
+    if (relayRoute) this.door.add(relayRoute);
     await this.drop.start().catch((err: unknown) => this.opts.log?.(`factory drop: couldn't start: ${err instanceof Error ? err.message : String(err)}`));
   }
 

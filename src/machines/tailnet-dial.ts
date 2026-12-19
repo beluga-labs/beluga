@@ -1,5 +1,5 @@
 import { connect } from 'node:net';
-import type { OpenLan } from '../companion/dial.js';
+import { type OpenLan, turnTailscaleOn } from '../companion/dial.js';
 import { TailscaleReach } from '../daemon/reach/tailscale.js';
 
 /** A TCP socket from this computer (the tailnet door's way, BLG-1582). */
@@ -12,8 +12,7 @@ export const onTailnetHere = (): Promise<boolean> =>
     .then(() => true)
     .catch(() => false);
 
-/** Turn Tailscale on to reach build-box: what a member's app says when a locked factory can't be reached. */
-export const turnTailscaleOn = (name: string): string => `Turn Tailscale on to reach ${name}.`;
+export { turnTailscaleOn };
 
 /** Why a locked factory's door didn't open, in plain words. */
 export async function tailnetProblem(name: string, err: unknown, onTailnet: () => Promise<boolean> = onTailnetHere): Promise<string> {

@@ -187,6 +187,27 @@ export interface DialOptions {
   readonly noP2p?: boolean;
   /** Whether the DHT itself can be reached (dhtHealth), asked when nothing worked. */
   readonly probeDht?: () => DialReport['dht'];
+  /**
+   * A factory locked to its company's Tailscale (BLG-1586): only its tailnet door is dialed (needs
+   * openLan), and when it doesn't open the error says to turn Tailscale on to reach `name`.
+   */
+  readonly tailnet?: { readonly address: string; readonly name: string };
+}
+
+/** What a member's phone or app says when a locked factory's tailnet door doesn't open. */
+export const turnTailscaleOn = (name: string): string => `Turn Tailscale on to reach ${name}.`;
+
+/** The dial choice for a locked factory: its tailnet door only, never the DHT or the relay. */
+async function dialTailnetOnly(opts: DialOptions & { readonly tailnet: { readonly address: string; readonly name: string } }): Promise<Dialed> {
+  const start = Date.now();
+  const fail = (code?: string): DialError => new DialError(turnTailscaleOn(opts.tailnet.name), { tried: [{ way: 'lan', outcome: 'unreachable', ...(code ? { code } : {}), ms: Date.now() - start }], dht: 'unknown', found: 'unknown' });
+  if (!opts.openLan) throw fail('NO_TCP');
+  try {
+    const stream = await dialTailnet(opts.tailnet.address, opts.openLan, opts.keyPair, opts.target, opts.timeoutMs ?? 15_000);
+    return { stream, path: 'lan', tried: [{ way: 'lan', outcome: 'ok', ms: Date.now() - start }] };
+  } catch (err) {
+    throw fail((err as { code?: string }).code);
+  }
 }
 
 /** Can this node reach the DHT at all: it bootstrapped and knows other nodes (UDP blocked: it knows none). */
@@ -249,6 +270,7 @@ function relayOutcome(code: number | undefined): DialAttempt['outcome'] {
 
 /** Race the ways to the Mac; the first whose Noise handshake opens with the right key wins. */
 export function dialMac(opts: DialOptions): Promise<Dialed> {
+  if (opts.tailnet) return dialTailnetOnly({ ...opts, tailnet: opts.tailnet });
   const target = opts.target;
   const tried: DialAttempt[] = [];
   const start = Date.now();

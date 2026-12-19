@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type DHT from 'hyperdht';
 import type { KeyPair } from 'hyperdht';
+import type { RelayRoute } from '../companion/relay.js';
 import { liveAddresses, deviceKeyPair, verifyDeviceList } from '../net/mesh/devices.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import type { MeshLink } from '../net/mesh/link.js';
@@ -35,6 +36,8 @@ export interface FactoryRelayOptions {
   readonly memberKey: (peerId: string) => string | undefined;
   readonly timing?: Timing;
   readonly log?: (line: string) => void;
+  /** The device lock (BLG-1586): true while nothing outside the tailnet may come in; then it doesn't listen on the DHT. */
+  readonly outsideClosed?: () => boolean;
 }
 
 /** Its seed: made once, kept 0600. */
@@ -84,8 +87,19 @@ export class FactoryRelay {
       onUnlink: () => undefined,
       onMessage: (link, msg) => this.drop(link, msg),
     });
+    if (this.opts.outsideClosed?.()) {
+      this.opts.log?.('factory relay: locked to the tailnet: members link through its tailnet door only');
+      return;
+    }
     await this.links.listen();
     this.opts.log?.('factory relay: listening for members');
+  }
+
+  /** Its route at the factory's tailnet door (BLG-1586): the same check as on the DHT, then the same links. */
+  route(): RelayRoute | undefined {
+    const links = this.links;
+    const keyPair = this.keyPair;
+    return links && keyPair ? { keyPair, accept: (stream) => void links.accept(stream) } : undefined;
   }
 
   async stop(): Promise<void> {

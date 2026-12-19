@@ -40,6 +40,9 @@ import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { lockedNow } from '../factory/lock.js';
 import type { RelayRoute } from './relay.js';
+import { dialTailnet } from './dial.js';
+import type { NoiseSocket } from 'hyperdht';
+import { nodeOpenLan } from '../machines/tailnet-dial.js';
 import { TaskHere } from '../factory/task-here.js';
 import { watchFactoryNews } from '../factory/follow.js';
 import { ShortLived } from '../factory/run-there.js';
@@ -473,6 +476,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         mesh.setMailRoutes(() => machines.factoryMailRoutes());
         // And members who can't connect directly link through it (BLG-1562).
         mesh.setRelayHosts(() => machines.factoryRelays());
+        // A locked factory's relay is dialed at its tailnet door (BLG-1586).
+        mesh.setTailnetDial((address, target, keyPair) => dialTailnet(address, nodeOpenLan, keyPair, target) as unknown as Promise<NoiseSocket>);
         // Friends who aren't members get passes to your box at a factory's drop, when you turned it on (BLG-1565).
         mesh.setDropHosts(() => machines.factoryDropHosts());
         mesh.onTakeBack = (list) => void machines.sendTakeBack(list);
