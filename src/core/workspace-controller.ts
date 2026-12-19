@@ -30,11 +30,11 @@ import { resetDraftMode } from './draft-mode.js';
 import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
 import { carriedPrompt, transcriptOf } from './agent-switch.js';
-import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, real } from '../workspaces/manager.js';
+import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, projectId, real } from '../workspaces/manager.js';
 import { defaultProjectsHome, scratchHome } from '../workspaces/new-project.js';
 import { runGh } from '../workspaces/pr.js';
 import { moveToTrash as moveFolderToTrash } from '../workspaces/trash.js';
-import { type ScratchSweepInput, makeScratchProject, scratchName, scratchSweep } from '../workspaces/scratch-projects.js';
+import { type ScratchSweepInput, insideFolder, makeScratchProject, scratchName, scratchSweep } from '../workspaces/scratch-projects.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import { familyHolds, familyIds, handmadeIn, projectFamily, restoreIds } from './threads/family.js';
 import { parentIdOf } from './threads/holder.js';
@@ -100,6 +100,11 @@ export interface ControllerDeps {
    */
   /** `shown`: the message is in the conversation already under this request id (see showAsk). */
   readonly askClaude: (prompt: string, channel: string, opts?: { readonly echo?: boolean | string; readonly shown?: string; readonly terminal?: boolean }) => void;
+  /**
+   * Beluga itself asks your agent in `channel` (Session.noticeToOwnClaude): `line` shows as a small line of
+   * Beluga's, never as your message, and the prompt says Beluga sent it. Unset: askClaude with no echo.
+   */
+  readonly noticeClaude?: (prompt: string, channel: string, line: string) => void;
   /** Generate a title from recent chat content with a separate side call. */
   readonly titleChat?: (content: string, channel?: string) => Promise<string | undefined>;
   /** Plan with Tasks in a conversation: an empty draft plan, written from what's said there next (throws where plans can't be made). */
@@ -169,6 +174,13 @@ const CONTINUE_WAIT_MS = 60_000;
 const END_RUNS_WAIT_MS = 10_000;
 /** How often unused scratch projects are looked at (sweepScratch). */
 const SCRATCH_SWEEP_EVERY_MS = 6 * 3_600_000;
+/** One line of a task for a notice in the chat. */
+const clipLine = (text: string): string => {
+  const one = text.replace(/\s+/g, ' ').trim();
+  return one.length > 200 ? `${one.slice(0, 199)}…` : one;
+};
+/** How often a new scratch project takes the next name when another chat took the one it picked. */
+const SCRATCH_NAME_TRIES = 5;
 
 /** How a conversation goes on in a new worktree (see continueInWorktree). */
 export interface ContinueOptions {
@@ -1964,7 +1976,12 @@ export class WorkspaceController {
       const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.shipped ? undefined : (place.mergedPr ?? place.mergedHere), place.plastic, place.plasticTask, place.carried).trim() : '';
       const where = place ? `Your working folder is ${place.cwd}${place.alsoEdit?.length ? `; you may also change ${place.alsoEdit.join(', ')}` : ''}.` : '';
       const first = rules ? `${prompt}\n\n<note>\nThis chat works in a worktree now: you can change files there. ${where} These rules replace the earlier ones.\n${rules}\n</note>` : prompt;
-      await this.startWhen(undefined, goesOn ? first : () => this.handedOff(fromName, channel, prompt), channel, !opts.repeat && (rules ? prompt : goesOn || prompt));
+      // Beluga goes on with the task, not you: a small line of Beluga's, never a message that looks like yours.
+      const text = goesOn ? first : this.handedOff(fromName, channel, prompt);
+      const line = `Beluga asked the agent to go on in ${project.name}: ${opts.task ? clipLine(opts.task) : 'the task so far'}`;
+      if (!this.inChannel(channel)) return;
+      if (this.deps.noticeClaude) this.deps.noticeClaude(text, channel, line);
+      else this.deps.askClaude(text, channel, { echo: false });
     })();
     return wt;
   }
@@ -2767,10 +2784,12 @@ export class WorkspaceController {
       const went = pushed?.kind === 'pushed' || pushed?.kind === 'nothing' ? pushed.upstream : undefined;
       // Heard after the push, so Merge and Push makes its task Done at once, and a merge kept here holds it In Review.
       this.emit({ kind: 'merged', id, ...(waiting && !went ? { unpushed: waiting } : {}) });
-      this.ensureLoaded(id);
+      // A worktree a chat works in has no conversation of its own: the line goes in that chat, naming it.
+      const conv = this.conversationOf(id) ?? ws;
+      this.ensureLoaded(conv.id);
       // A Plastic task's merge is on the server, into its branch: the line names that branch.
       const mark = { into: ws.plasticTask ? into : (went ?? 'the main folder') };
-      this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mergedText(mark), merged: mark });
+      this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${conv.id}`, text: conv.id === id ? mergedText(mark) : `${ws.name}: ${mergedText(mark)}`, merged: mark });
       return result;
     }
     if (result.reason === 'wrong_branch') {
@@ -3157,8 +3176,18 @@ export class WorkspaceController {
   async newScratchProject(purpose: string, words: string = purpose): Promise<Project | undefined> {
     const parent = scratchHome();
     mkdirSync(parent, { recursive: true });
-    const name = scratchName(parent, words, existsSync);
-    const dir = await this.act("Couldn't make the project", () => makeScratchProject(path.join(parent, name), name, purpose));
+    // Two chats may pick the same free name at once: the one that finds it taken takes the next.
+    const made = async (): Promise<string> => {
+      for (let tries = 0; ; tries++) {
+        const name = scratchName(parent, words, existsSync);
+        try {
+          return await makeScratchProject(path.join(parent, name), name, purpose);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries >= SCRATCH_NAME_TRIES) throw err;
+        }
+      }
+    };
+    const dir = await this.act("Couldn't make the project", made);
     if (!dir) return undefined;
     const project = await this.act("Couldn't add the project", async () => {
       this.deps.manager.addProject(dir);
@@ -3177,15 +3206,16 @@ export class WorkspaceController {
    * repository (gh is there and it has no remote yet): that step is outward-facing, so it's asked.
    */
   async keepProject(id: string): Promise<{ readonly id: string; readonly root: string; readonly offerGitHub: boolean } | undefined> {
-    const project = this.deps.manager.list.find((p) => p.id === id);
-    if (!project?.scratch) return undefined;
+    // An archived one is hidden, so not listed: found by its scratch entry.
+    const listed = this.deps.manager.list.find((p) => p.id === id && p.scratch);
+    const archived = listed ? undefined : this.deps.manager.scratchProjects.find((e) => projectId(e.root) === id);
+    const project = listed ?? (archived ? { id, root: archived.root, name: path.basename(archived.root) } : undefined);
+    if (!project) return undefined;
     const home = defaultProjectsHome();
     const to = path.join(home, scratchName(home, project.name, existsSync));
-    const done = await this.act("Couldn't move the project", async () => {
-      await this.deps.manager.moveProjectFolder(project.root, to);
-      return true;
-    });
-    if (!done) return undefined;
+    const repaired = await this.act("Couldn't move the project", () => this.deps.manager.moveProjectFolder(project.root, to));
+    if (repaired === undefined) return undefined;
+    if (!repaired) this.deps.toast(`Git couldn't find this project's worktrees again: run git worktree repair in ${tilde(to)}`, 'error');
     const now = this.deps.manager.list.find((p) => p.root === real(to));
     this.publish();
     if (!now) return undefined;
@@ -3215,19 +3245,25 @@ export class WorkspaceController {
   async sweepScratch(now = Date.now()): Promise<void> {
     if (now - this.sweptAt < SCRATCH_SWEEP_EVERY_MS) return;
     this.sweptAt = now;
+    const home = real(scratchHome());
     const facts = await Promise.all(
       this.deps.manager.scratchProjects.map(async (e): Promise<ScratchSweepInput> => {
         const project = this.deps.manager.list.find((p) => p.root === e.root);
-        const commit = Number((await tryGit(e.root, ['log', '-1', '--format=%ct']).catch(() => ''))?.trim() || 0) * 1000;
+        const live = (project?.workspaces ?? []).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path));
+        // Its newest commit on any branch: a worktree's agent commits on its own branch, not on main.
+        const commit = Number((await tryGit(e.root, ['log', '-1', '--all', '--format=%ct']).catch(() => ''))?.trim() || 0) * 1000;
         const worked = Math.max(0, ...(project?.workspaces ?? []).flatMap((w) => [w.createdAt, ...(w.chat ? [this.lastSaid(`${WS_PREFIX}${w.chat}`)] : [])]));
         const remote = Boolean((await tryGit(e.root, ['remote']).catch(() => ''))?.trim());
-        const commits = Number((await tryGit(e.root, ['rev-list', '--count', 'HEAD']).catch(() => '0'))?.trim() || 0);
-        const dirty = Boolean((await tryGit(e.root, ['status', '--porcelain']).catch(() => ''))?.trim());
-        const unpushed = remote ? Boolean((await tryGit(e.root, ['log', '--branches', '--not', '--remotes', '--oneline']).catch(() => ''))?.trim()) : commits > 1 || dirty;
-        return { root: e.root, at: e.at, lastActive: Math.max(commit, worked), ...(e.archivedAt !== undefined ? { archivedAt: e.archivedAt } : {}), hasRemote: remote, unpushed };
+        // Every branch counts (a worktree's work is on its own), and so do changes in its worktrees' folders.
+        const commits = Number((await tryGit(e.root, ['rev-list', '--count', '--all']).catch(() => '0'))?.trim() || 0);
+        const dirty = (await Promise.all([e.root, ...live.map((w) => w.path)].map(async (dir) => Boolean((await tryGit(dir, ['status', '--porcelain']).catch(() => ''))?.trim())))).some(Boolean);
+        const unpushed = (remote ? Boolean((await tryGit(e.root, ['log', '--branches', '--not', '--remotes', '--oneline']).catch(() => ''))?.trim()) : commits > 1) || dirty;
+        const work = `${commit}:${commits}:${dirty ? 'changed' : 'clean'}:${remote ? 'remote' : 'local'}:${live.length}`;
+        return { root: e.root, at: e.at, lastActive: Math.max(commit, worked), ...(e.archivedAt !== undefined ? { archivedAt: e.archivedAt } : {}), hasRemote: remote, unpushed, inUse: live.length > 0, inScratchHome: insideFolder(home, real(e.root)), work, ...(e.told ? { told: e.told } : {}) };
       }),
     );
-    for (const { root, act } of scratchSweep(facts, now)) {
+    for (const step of scratchSweep(facts, now)) {
+      const { root, act } = step;
       const project = this.deps.manager.list.find((p) => p.root === root);
       const entry = this.deps.manager.scratchProjects.find((e) => e.root === root);
       if (!entry) continue;
@@ -3240,7 +3276,11 @@ export class WorkspaceController {
         await moveFolderToTrash(root).catch(() => undefined);
         this.deps.manager.forgetHidden(root);
         this.deps.manager.setScratch(root, undefined);
-      } else this.deps.toast(`The scratch project ${path.basename(root)} has work that isn’t elsewhere: keep it, or delete it yourself`, 'info');
+      } else if (step.act === 'ask') {
+        // Said once; remembered (across restarts) so the next sweeps stay quiet until its work changes.
+        this.deps.manager.setScratch(root, { ...entry, told: { at: now, work: step.work } });
+        this.deps.toast(`The scratch project ${path.basename(root)} has work that isn’t elsewhere: keep it, or delete it yourself`, 'info');
+      }
     }
     this.publish();
   }

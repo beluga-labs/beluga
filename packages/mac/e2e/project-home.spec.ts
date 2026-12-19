@@ -32,7 +32,7 @@ test('clicking a project opens its home', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'New Chat' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('the home box has a microphone beside Create Worktree', async ({ page }) => {
+test('the home box has a microphone beside Start Chat', async ({ page }) => {
   await openHome(page);
   const section = page.getByRole('region', { name: 'Start something' });
   const mic = section.getByRole('button', { name: 'Speak instead of typing' });
@@ -40,19 +40,6 @@ test('the home box has a microphone beside Create Worktree', async ({ page }) =>
   await mic.hover();
   await expect(page.getByText(/hold ⌥Space to talk/)).toBeVisible();
   if (process.env.BELUGA_SHOTS) await section.screenshot({ path: `${process.env.BELUGA_SHOTS}/home-composer-mic.png` });
-});
-
-test('New Worktree from the home makes a worktree and starts Claude there', async ({ page }) => {
-  await openHome(page);
-  await page.getByRole('tab', { name: 'New Worktree' }).click();
-  await page.getByLabel('Task for the new worktree').fill('Add request logging');
-  await page.getByLabel('Task for the new worktree').press('Enter');
-  // The worktree opens on its conversation (the center no longer has Chat/Files/Diff/Terminal tabs).
-  await expect(page.locator('textarea:not(.xterm-helper-textarea)')).toHaveAttribute('placeholder', /Tell Claude what to do in/, { timeout: 15_000 });
-  await expect(home(page).getByText('Add request logging').first()).toBeVisible();
-  await expect(sidebar(page).getByRole('button', { name: /add-request-logging/ }).first()).toBeVisible();
-  // A worktree, not main: no questions-only banner.
-  await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0);
 });
 
 test('New Chat starts a chat in main that only reads, with the banner', async ({ page }) => {

@@ -95,4 +95,30 @@ describe('a refresh reading git while a workspace changes (BLG-499)', () => {
     await refreshing;
     expect(mgr.find(ws.id)?.thread).toEqual(after);
   });
+
+  it('keeps a chat’s worktrees, their link back, and where its session went when that changes during a refresh (#892 with #893)', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-ws-race-')));
+    const fast = repo(base);
+    const slowParent = path.join(base, 'other');
+    mkdirSync(slowParent);
+    const slow = repo(slowParent);
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [path.join(base, 'code')], projects: [slow], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    await mgr.refresh();
+    const project = mgr.list.find((p) => p.root === fast)!;
+    const chat = await mgr.createChat(project.id, 'Fix it');
+    const { wt } = await mgr.attachWorktree(chat.id, 'fix-it');
+    let release!: () => void;
+    slowStatus = { root: slow, gate: new Promise<void>((r) => (release = r)) };
+    const refreshing = mgr.refresh();
+    await new Promise((r) => setTimeout(r, 300));
+    // Its agent ran in the worktree: its session is filed there now, saved while the slow project is read.
+    mgr.rememberSession(chat.id, 'sess-1', 'claude', wt.path);
+    release();
+    await refreshing;
+    expect(mgr.find(chat.id)).toMatchObject({ worktrees: [wt.id], sessionId: 'sess-1', sessionDir: wt.path });
+    expect(mgr.find(wt.id)?.chat).toBe(chat.id);
+    expect(mgr.primaryOf(mgr.find(chat.id)!)?.id).toBe(wt.id);
+  });
 });

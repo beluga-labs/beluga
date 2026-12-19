@@ -1,13 +1,12 @@
 import { Image } from 'expo-image';
 import { ProjectMark } from '../components/ProjectMark';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowUp, ChevronDown, Folder, GitBranch, ImagePlus, Laptop, ListChecks, MessageCircleQuestion, MessageSquare, Mic, Sparkles, Square, Workflow, X } from 'lucide-react-native';
+import { ArrowUp, ChevronDown, Folder, ImagePlus, Laptop, MessageCircleQuestion, MessageSquare, Mic, Sparkles, Square, Workflow, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { AgentChoice, type PickedAgent } from '../components/AgentChoice';
 import { RunsOnRow, runsOnOptions } from '../components/Computers';
-import { FactoryRunsWithRow, factoryComputer, useFactories } from '../components/Factory';
 import { convHref } from '../components/Conv';
 import { Options } from '../components/Options';
 import { Sheet } from '../components/Sheet';
@@ -46,12 +45,11 @@ type Target = { kind: 'mac'; topic: Topic; label: string } | { kind: 'project'; 
 const ICON: Record<Target['kind'], { Icon: typeof Folder; tone: Tone }> = { mac: { Icon: Laptop, tone: 'sky' }, project: { Icon: Folder, tone: 'butter' }, conv: { Icon: MessageSquare, tone: 'sky' }, friend: { Icon: Sparkles, tone: 'lavender' } };
 const ASSISTANT: Topic = 'conv:mac:assistant';
 
-/** How a project takes your words (BLG-69). */
-type Mode = 'worktree' | 'plan' | 'question';
+/** How a project takes your words (BLG-69): a chat (its agent gets a worktree itself when it changes files), or a plan. */
+type Mode = 'plan' | 'question';
 const MODES: ReadonlyArray<{ mode: Mode; label: string; Icon: typeof Folder; tone: Tone; hint: string }> = [
   // A chat reads, and gets a worktree of its own when it needs to change files (as on the Mac).
   { mode: 'question', label: 'Chat', Icon: MessageCircleQuestion, tone: 'sky', hint: 'Fix the login redirect: it gets a worktree when it changes files' },
-  { mode: 'worktree', label: 'Worktree', Icon: GitBranch, tone: 'mint', hint: 'Fix the login redirect and add a test' },
   { mode: 'plan', label: 'Advanced plan', Icon: Workflow, tone: 'butter', hint: 'Add sign-in with passkeys: milestones and tasks to approve' },
 ];
 
@@ -67,12 +65,6 @@ export default function Ask() {
   const [choosing, setChoosing] = useState(false);
   const onComputer = computers.find((c) => c.computer.id === runsOn);
   const on = onComputer?.computer.id;
-  // On a factory (BLG-1543): what it runs with there, and Unattended.
-  const factory = useFactories().find((f) => factoryComputer(f) === on);
-  const [pickedAt, setWithAt] = useState(0);
-  // One that can't run there (greyed with why) is never sent: the first that can, instead.
-  const withAt = factory?.runsWith[pickedAt]?.why ? Math.max(0, factory.runsWith.findIndex((r) => !r.why)) : pickedAt;
-  const [unattended, setUnattended] = useState(false);
   const can = (what: Parameters<typeof store.supports>[0]): boolean => (on ? store.supportsOn(on, what) : store.supports(what));
   const work = useViewAt<WorkView>(on, 'work');
   const home = useViewAt<HomeView>(on, 'home');
@@ -90,8 +82,7 @@ export default function Ask() {
   const [photo, setPhoto] = useState<{ name: string; mime: string; b64: string; uri: string } | undefined>();
   const [picking, setPicking] = useState(false);
   const [mode, setMode] = useState<Mode>(() => MODES.find((m) => m.mode === back?.how)?.mode ?? 'question');
-  const [planFirst, setPlanFirst] = useState(false);
-  // Who works a new worktree (BLG-506) or an advanced plan's milestones and tasks (BLG-498): none is your default agent.
+  // Who works an advanced plan's milestones and tasks (BLG-498): none is your default agent.
   const [agent, setAgent] = useState<PickedAgent | undefined>();
   // Sent only to a Mac that takes it (SINCE.workAgents); an older one starts with your default.
   const picked = agent && (on ? can('workAgents') : agentPicksSupported()) ? agent : undefined;
@@ -131,11 +122,11 @@ export default function Ask() {
     setSel(keyOf(want ?? targets[0]!));
   }, [targets]);
   const target = targets.find((t) => keyOf(t) === sel);
-  /** What a project does with your words: a worktree, a plan, a question (only a question before 1.5). */
+  /** What a project does with your words: a chat or a plan (only a chat before 1.5). */
   const how: Mode = target?.kind === 'project' && modes ? mode : 'question';
-  // Photos go with a question, a message or (1.12) a new worktree; a plan starts from your words.
+  // Photos go with a chat or a message; a plan starts from your words.
   // A photo goes up through your Mac's link only (not yet to a computer's).
-  const photos = !on && target?.kind !== 'friend' && !(target?.kind === 'project' && (how === 'plan' || (how === 'worktree' && !store.supports('worktreePhotos'))));
+  const photos = !on && target?.kind !== 'friend' && !(target?.kind === 'project' && how === 'plan');
 
   const close = () => {
     setVisible(false);
@@ -160,14 +151,10 @@ export default function Ask() {
       const call =
         target.kind === 'friend'
           ? make(() => calls.askPerson(target.id, target.name, words))
-          : how === 'worktree'
-            ? make((files) => (files.length ? calls.startWorktreeWith(target.id, words, planFirst, files, picked) : calls.startWorktree(target.id, words, planFirst, picked, factory?.runsWith[withAt]?.value)))
-            : how === 'plan'
-              ? make(() => planCall(target.id, words, agent))
-              : make((files) => calls.ask(target.id, words, files));
-      const night = factory && unattended && kind === 'worktree' ? factory.id : undefined;
-      const after = night ? { after: (ws: string) => void store.call(calls.setUnattended(night, ws, true), { queue: false }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' })) } : {};
-      const id = sends.start({ kind, label: target.label, target: keyOf(target), ...(target.kind === 'project' ? { project: target.label, ...(target.icon ? { icon: target.icon } : {}) } : {}), ...(kind === 'worktree' && planFirst ? { plan: true } : {}) }, words, call, { ...opts, ...after });
+          : how === 'plan'
+            ? make(() => planCall(target.id, words, agent))
+            : make((files) => calls.ask(target.id, words, files));
+      const id = sends.start({ kind, label: target.label, target: keyOf(target), ...(target.kind === 'project' ? { project: target.label, ...(target.icon ? { icon: target.icon } : {}) } : {}) }, words, call, opts);
       href = `/starting/${id}`;
     }
     setVisible(false);
@@ -269,9 +256,8 @@ export default function Ask() {
               ) : null}
               <VoiceNote voice={voice} />
             </View>
-            {target?.kind === 'project' && modes ? <ModeChips mode={mode} onMode={setMode} planFirst={planFirst} onPlanFirst={setPlanFirst} agent={agent} onAgent={setAgent} /> : null}
+            {target?.kind === 'project' && modes ? <ModeChips mode={mode} onMode={setMode} agent={agent} onAgent={setAgent} /> : null}
             {computers.length ? <RunsOnRow on={onComputer} onPress={() => setChoosing(true)} /> : null}
-            {factory && target?.kind === 'project' && how === 'worktree' ? <FactoryRunsWithRow f={factory} at={withAt} onAt={setWithAt} unattended={unattended} onUnattended={setUnattended} /> : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 10 }}>
               <Press onPress={() => setPicking(true)} accessibilityLabel="Where it goes" style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 6, paddingRight: 12, borderRadius: 22, backgroundColor: color.sunken }}>
                 {target ? mark(target, 32) : null}
@@ -334,10 +320,11 @@ function planCall(project: string, goal: string, agent: PickedAgent | undefined)
 }
 
 /**
- * A project's three ways in, as icon chips (as the Mac's project home offers them), and Plan first beside a worktree's (wrapping on a narrow phone, so the send row keeps only where it goes, a photo, the mic and send).
- * Who works a new worktree (BLG-506) or an advanced plan (BLG-498) sits beside them the same way: Your agent unless you pick another.
+ * A project's ways in, as icon chips (as the Mac's project home offers them): a chat, or an advanced
+ * plan (wrapping on a narrow phone, so the send row keeps only where it goes, a photo, the mic and send).
+ * Who works an advanced plan (BLG-498) sits beside them the same way: Your agent unless you pick another.
  */
-function ModeChips({ mode, onMode, planFirst, onPlanFirst, agent, onAgent }: { readonly mode: Mode; readonly onMode: (m: Mode) => void; readonly planFirst: boolean; readonly onPlanFirst: (on: boolean) => void; readonly agent: PickedAgent | undefined; readonly onAgent: (a: PickedAgent | undefined) => void }) {
+function ModeChips({ mode, onMode, agent, onAgent }: { readonly mode: Mode; readonly onMode: (m: Mode) => void; readonly agent: PickedAgent | undefined; readonly onAgent: (a: PickedAgent | undefined) => void }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 10 }}>
       {MODES.map((m) => {
@@ -358,26 +345,8 @@ function ModeChips({ mode, onMode, planFirst, onPlanFirst, agent, onAgent }: { r
           </Press>
         );
       })}
-      {mode === 'worktree' ? <PlanFirst on={planFirst} onChange={onPlanFirst} /> : null}
       {mode !== 'question' && agentPicksSupported() ? <AgentChoice value={agent} onChange={onAgent} /> : null}
     </View>
   );
 }
 
-/** Plan mode for a new worktree: its Claude plans first and asks you to approve (the Mac's Plan chip). */
-function PlanFirst({ on, onChange }: { readonly on: boolean; readonly onChange: (on: boolean) => void }) {
-  return (
-    <Press
-      onPress={() => (haptic.tap(), onChange(!on))}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
-      accessibilityLabel="Plan mode: the agent plans first"
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 10, borderRadius: 17, backgroundColor: on ? toneBg('lavender') : color.sunken }}
-    >
-      <ListChecks color={on ? toneInk('lavender') : color.text2} size={15} strokeWidth={1.9} />
-      <T v="caption" c={on ? toneInk('lavender') : color.text2} style={{ fontWeight: '700' }}>
-        Plan first
-      </T>
-    </Press>
-  );
-}

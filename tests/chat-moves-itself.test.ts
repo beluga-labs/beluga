@@ -15,6 +15,8 @@ import type { Project, Workspace } from '../src/workspaces/types.js';
 import { RefTable } from '../src/companion/files.js';
 import { type ViewContext, needsYou, workView } from '../src/companion/views.js';
 import { WorkView } from '../src/companion/protocol.js';
+import { Board } from '../src/core/board/board.js';
+import { selfControlFor } from '../src/core/chat-links/self-control.js';
 
 /** A chat with no project moves itself into a worktree of a project before it changes files there. */
 
@@ -124,7 +126,44 @@ describe('a chat that works in worktrees', () => {
 
   it('settles once every worktree is merged or archived, not before', () => {
     expect(autoSettle(state([wt('wt-1'), wt('wt-2')], { 'wt-1': { number: 4, state: 'MERGED' } }), 10)).toEqual([]);
+    // One archived, the other still open: not yet.
+    expect(autoSettle(state([wt('wt-1', { archived: true }), wt('wt-2')]), 10)).toEqual([]);
     expect(autoSettle(state([wt('wt-1'), wt('wt-2', { archived: true })], { 'wt-1': { number: 4, state: 'MERGED' } }), 10)).toEqual([{ key: 'ws:chat-a1', why: 'pr_merged', pr: 4 }]);
+  });
+
+  it('each worktree’s task: merging one makes its task Done, and archiving the other touches only that one', () => {
+    const store = new Store({ ...state([wt('wt-1'), wt('wt-2')]) } as never);
+    const board = new Board({ store, dir: null, projectName: () => 'app', now: () => 1_000_000, saveDelayMs: 0 });
+    const me = { kind: 'person' as const, id: 'p-me', name: 'Kay' };
+    const one = board.create({ projectId: 'p1', title: 'Fix the header', status: 'in_progress' }, me);
+    const two = board.create({ projectId: 'p1', title: 'Fix the footer', status: 'in_progress' }, me);
+    board.linkWorktree(one.key, 'wt-1', { branch: 'beluga/wt-1', name: 'wt-1' }, me);
+    board.linkWorktree(two.key, 'wt-2', { branch: 'beluga/wt-2', name: 'wt-2' }, me);
+    board.worktreeMerged('wt-1');
+    expect(board.need(one.key).status).toBe('done');
+    expect(board.need(two.key).status).toBe('in_progress');
+    board.worktreeGone('wt-2', true, 'archived');
+    expect(board.need(two.key).worktreeGone).toBe(true);
+    expect(board.need(one.key)).toMatchObject({ status: 'done' });
+    expect(board.need(one.key).worktreeGone).toBeUndefined();
+  });
+
+  it('merge_worktree with no ref merges the chat’s only open worktree, and asks which when it has two', async () => {
+    const merged: string[] = [];
+    const tools = (wts: Workspace[]) =>
+      selfControlFor('ws:chat-a1', {
+        state: () => state(wts) as never,
+        selfId: () => 'me',
+        merge: async (id) => {
+          merged.push(id);
+          return { ok: true } as never;
+        },
+        setAutopilot: () => undefined,
+      });
+    await expect(tools([wt('wt-1'), wt('wt-2')]).merge(undefined, {})).rejects.toThrow(/wt-1.*wt-2|wt-2.*wt-1/);
+    expect(merged).toEqual([]);
+    expect(await tools([wt('wt-1', { archived: true }), wt('wt-2')]).merge(undefined, {})).toMatch(/Merged beluga\/wt-2/);
+    expect(merged).toEqual(['wt-2']);
   });
 });
 
@@ -141,7 +180,7 @@ describe('the rule for where work goes', () => {
 
 describe('unused scratch projects', () => {
   const DAY = 86_400_000;
-  const entry = (over: Partial<ScratchSweepInput>): ScratchSweepInput => ({ root: '/s/a', at: 0, lastActive: 0, hasRemote: false, unpushed: false, ...over });
+  const entry = (over: Partial<ScratchSweepInput>): ScratchSweepInput => ({ root: '/s/a', at: 0, lastActive: 0, hasRemote: false, unpushed: false, inScratchHome: true, ...over });
 
   it('archive after 30 days with nothing done, delete 30 days after that', () => {
     expect(scratchSweep([entry({ lastActive: 0 })], 29 * DAY)).toEqual([]);
@@ -151,8 +190,8 @@ describe('unused scratch projects', () => {
   });
 
   it('never deletes one with a remote or unpushed work without asking', () => {
-    expect(scratchSweep([entry({ archivedAt: 0, hasRemote: true })], 90 * DAY)).toEqual([{ root: '/s/a', act: 'ask' }]);
-    expect(scratchSweep([entry({ archivedAt: 0, unpushed: true })], 90 * DAY)).toEqual([{ root: '/s/a', act: 'ask' }]);
+    expect(scratchSweep([entry({ archivedAt: 0, hasRemote: true })], 90 * DAY)).toMatchObject([{ root: '/s/a', act: 'ask' }]);
+    expect(scratchSweep([entry({ archivedAt: 0, unpushed: true })], 90 * DAY)).toMatchObject([{ root: '/s/a', act: 'ask' }]);
   });
 });
 

@@ -16,6 +16,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout, isPlasticProject } from './discovery.js';
 import * as g from './git.js';
+import { type FolderMove, type MoveSteps, moveFolder, moveTmpOf, settleMove } from './folder-move.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
 import { mergedPrAtHead, prFromCommits } from './pr.js';
 import * as sync from './sync.js';
@@ -297,6 +298,7 @@ export class WorkspaceManager {
     // Chat titles saved with an image's link in them (#687) get readable ones, once.
     this.records = repairChatTitles(store, this.records);
     this.config = store.loadConfig();
+    this.settleMoving();
     g.setSideGits(this.config.gitDirs ?? {});
     setKeptPaths(this.config.movedTo ?? {});
     this.weights = new RepoWeights(path.join(store.home, 'repo-weights.json'), (root) => this.worktreesBase(root));
@@ -366,27 +368,46 @@ export class WorkspaceManager {
   /**
    * Move a project's main folder to `to` (a kept scratch project going to your projects folder):
    * git is told where its worktrees are again (`worktree repair`), and every record of it follows.
-   * Its worktrees' own folders stay where they are.
+   * Its worktrees' own folders stay where they are. → whether git found its worktrees again.
    */
-  async moveProjectFolder(root: string, to: string): Promise<void> {
-    if (existsSync(to)) throw new WorkspaceError(`${to} is already there`);
+  async moveProjectFolder(root: string, to: string, steps: Omit<MoveSteps, 'mark'> = {}): Promise<boolean> {
+    if (existsSync(to) || existsSync(moveTmpOf(to))) throw new WorkspaceError(`${to} is already there`);
     const worktrees = this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && !r.archived && existsSync(r.path)).map((r) => r.path);
     mkdirSync(path.dirname(to), { recursive: true });
-    try {
-      renameSync(root, to);
-    } catch (err) {
-      // Another disk: copied, then the old one goes.
-      if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-      cpSync(root, to, { recursive: true, preserveTimestamps: true });
-      rmSync(root, { recursive: true, force: true });
-    }
+    // Another disk: copied next to it first, and the original goes only once its new place is saved.
+    const move = moveFolder(root, to, { ...steps, mark: (moving) => this.markMoving(moving) });
     const moved = real(to);
-    if (worktrees.length) await g.git(moved, ['worktree', 'repair', ...worktrees]);
-    this.config = { ...this.config, projects: this.config.projects.map((r) => (r === root ? moved : r)), scratch: (this.config.scratch ?? []).filter((r) => r.root !== root) };
+    // Where it is now is saved first: the folder has moved, so a repair that fails (or a quit) must not leave the project pointing at nothing.
+    // Kept: listed where it is now (an archived one was taken off the list), never hidden at its old place.
+    this.config = { ...this.config, projects: [...new Set([...this.config.projects.filter((r) => r !== root), moved])], hidden: this.config.hidden.filter((r) => r !== root), scratch: (this.config.scratch ?? []).filter((r) => r.root !== root) };
     this.store.saveConfig(this.config);
     this.records = this.records.map((r) => (r.projectRoot === root ? { ...r, projectRoot: moved, ...(r.path === root ? { path: moved } : {}) } : r));
     this.store.saveRecords(this.records);
+    move.done();
+    const repaired = worktrees.length ? await g.git(moved, ['worktree', 'repair', ...worktrees]).then(() => true, () => false) : true;
     await this.refresh();
+    return repaired;
+  }
+
+  /** Save (or clear) the mark of a cross-disk move under way: a quit meanwhile is settled on the next start. */
+  private markMoving(moving: FolderMove | undefined): void {
+    const { moving: _was, ...rest } = this.config;
+    this.config = moving ? { ...rest, moving } : rest;
+    this.store.saveConfig(this.config);
+  }
+
+  /** A cross-disk move a quit cut short: finished when its new place was saved, else undone (folder-move.ts settleMove). */
+  private settleMoving(): void {
+    const moving = this.config.moving;
+    if (!moving) return;
+    const listed = this.config.projects.some((r) => r === moving.to || (existsSync(moving.to) && r === real(moving.to)));
+    try {
+      settleMove(moving, listed);
+    } catch {
+      // Left as it is: the next start tries again.
+      return;
+    }
+    this.markMoving(undefined);
   }
 
   /** The scratch projects there are (kept ones are none). */

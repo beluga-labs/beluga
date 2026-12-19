@@ -392,6 +392,8 @@ export interface ScratchInfo {
   readonly purpose?: string;
   readonly at: number;
   readonly archivedAt?: number;
+  /** When Beluga last said it has work that isn't elsewhere, and what that work was then (scratchSweep says it again only when it changed). */
+  readonly told?: { readonly at: number; readonly work: string };
 }
 
 export interface ScratchEntry extends ScratchInfo {
@@ -427,4 +429,6 @@ export interface ProjectsConfig {
   readonly movedTo?: Readonly<Record<string, string>>;
   /** Scratch projects: made by an agent for work that fit no project, until you keep them. */
   readonly scratch?: readonly ScratchEntry[];
+  /** A project folder moving to another disk (Keep This Project): finished or undone on the next start (folder-move.ts). */
+  readonly moving?: { readonly from: string; readonly to: string; readonly tmp: string };
 }
