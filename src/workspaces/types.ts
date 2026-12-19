@@ -180,6 +180,13 @@ export interface WorkspaceRecord {
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */
   readonly continuedFrom?: string;
+  /**
+   * It was a chat with no project that moved itself into a worktree of a project: its folder then
+   * (kept, so links in its old messages still open; it goes when the chat is deleted). It moves once.
+   */
+  readonly movedFrom?: { readonly kind: 'plain'; readonly path: string; readonly at: number };
+  /** It keeps the tools of a chat with no project (this computer's: screenshot, list_work…) after it moved. */
+  readonly macTools?: true;
   /** Another agent started this chat through the thread tools (core/threads). Its harness stays in `agent`. */
   readonly thread?: ThreadRecord;
   /** Archived because this chat (its id) was: restoring that chat restores it too. Unset: archived on its own. */

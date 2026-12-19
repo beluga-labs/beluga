@@ -1639,17 +1639,23 @@ export class WorkspaceManager {
    * Turn a chat in a project's main folder into a worktree, in place: a new branch from the latest
    * origin (or `opts.base`) and its own folder, while the conversation keeps its id, its history
    * and Claude's session. Returns the folder it ran in until now (its session is filed there).
+   * A chat with no project goes into `opts.project` (an id): it moves there once, its Scratch
+   * comes along and its old folder stays (`movedFrom`); `macTools`: it keeps this computer's tools.
    */
-  async chatToWorktree(id: string, name: string, opts: { base?: string } = {}): Promise<{ ws: Workspace; was: string }> {
+  async chatToWorktree(id: string, name: string, opts: { base?: string; project?: string; macTools?: boolean } = {}): Promise<{ ws: Workspace; was: string }> {
     const source = this.require(id);
-    if (source.kind !== 'chat' || !source.projectRoot) throw new WorkspaceError('Only a chat in a project can become a worktree');
-    const project = this.projectOf(source);
+    const plain = source.kind === 'chat' && !source.projectRoot;
+    if (source.kind !== 'chat' || (plain && (source.movedFrom || source.thread))) throw new WorkspaceError('Only a chat can become a worktree, once');
+    const project = plain ? this.projects.find((p) => p.id === opts.project && p.root) : this.projectOf(source);
+    if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat moves into');
+    const moved: Partial<WorkspaceRecord> = plain ? { projectRoot: project.root, movedFrom: { kind: 'plain', path: source.path, at: Date.now() }, ...(opts.macTools ? { macTools: true as const } : {}) } : {};
     if (project.plastic?.native) {
       // A Plastic task made the normal way; the chat's record then becomes it, so its id, history and session stay.
       const made = await this.createPlasticTask(project, name, plasticBase(opts.base === project.base ? undefined : opts.base));
       const { id: madeId, createdAt: _made, ...task } = this.records.find((r) => r.id === made.id)!;
       this.records = this.records.filter((r) => r.id !== madeId);
-      this.patchRecord(id, task);
+      this.patchRecord(id, { ...task, ...moved });
+      if (plain) await copyScratch(source.path, task.path).catch(() => false);
       const status = this.taskStatuses.get(madeId);
       if (status) this.taskStatuses.set(id, status);
       this.taskStatuses.delete(madeId);
@@ -1668,7 +1674,9 @@ export class WorkspaceManager {
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: from, envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt) });
+    // Its Scratch comes along (links in its old messages open there too); the old folder stays.
+    if (plain) await copyScratch(source.path, dir).catch(() => false);
+    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: from, envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...moved });
     await this.refresh();
     return { ws: this.require(id), was: source.path };
   }
@@ -2119,6 +2127,8 @@ export class WorkspaceManager {
     rmSync(this.carriedPack(id), { recursive: true, force: true });
     rmSync(this.pointsOf(id), { recursive: true, force: true });
     if (scratch) this.clearChatFolder(ws.path);
+    // A chat that moved into a worktree kept its old folder for its old links: it goes now (Beluga's own folders only).
+    if (ws.movedFrom) this.clearChatFolder(ws.movedFrom.path);
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
     else if (ws.kind === 'chat' && existsSync(ws.path)) await dropSent(ws.path, sentFolder(`ws:${ws.id}`, false)).catch(() => undefined);
     if (ours) {

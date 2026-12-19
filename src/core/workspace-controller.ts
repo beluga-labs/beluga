@@ -30,7 +30,7 @@ import { resetDraftMode } from './draft-mode.js';
 import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
 import { carriedPrompt, transcriptOf } from './agent-switch.js';
-import { type ArrangeTarget, type WorkspaceManager, real } from '../workspaces/manager.js';
+import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, real } from '../workspaces/manager.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import { familyHolds, familyIds, handmadeIn, projectFamily, restoreIds } from './threads/family.js';
 import { parentIdOf } from './threads/holder.js';
@@ -170,6 +170,10 @@ export interface ContinueOptions {
   readonly after?: Promise<void>;
   /** Who goes on there (BLG-506); unset: the conversation's own agent. */
   readonly agent?: AgentRef;
+  /** A chat with no project: the project it moves into (its id or name). */
+  readonly project?: string;
+  /** A chat with no project keeps this computer's tools after it moved. */
+  readonly macTools?: boolean;
 }
 
 /** The same message, ignoring spacing differences (the sheet trims and may rewrap it). */
@@ -1345,6 +1349,14 @@ export class WorkspaceController {
   }
 
   /** The name of the agent a workspace's conversation runs on ("Codex"), for what the chat says. */
+  /** A project a chat can move into, by its id or name (any case): one with a folder. */
+  projectNamed(name: string | undefined): Project | undefined {
+    const want = name?.trim().toLowerCase();
+    if (!want) return undefined;
+    const projects = this.deps.manager.list.filter((p) => p.root && p.id !== CHATS_PROJECT);
+    return projects.find((p) => p.id === name) ?? projects.find((p) => p.name.toLowerCase() === want);
+  }
+
   private nameIn(wsId: string): string {
     const ws = this.deps.manager.find(wsId);
     const agent = ws?.agent ?? this.followedAgent(wsId);
@@ -1786,21 +1798,26 @@ export class WorkspaceController {
 
   private async continueNow(id: string, nameTask: NameTask, opts: ContinueOptions): Promise<Workspace | undefined> {
     const source = this.deps.manager.find(id);
-    const project = source && this.deps.manager.list.find((p) => p.id === source.projectId && p.root);
+    const plain = source?.kind === 'chat' && source.projectId === CHATS_PROJECT;
+    const project = source && (plain ? this.projectNamed(opts.project) : this.deps.manager.list.find((p) => p.id === source.projectId && p.root));
     if (!source || !project) {
-      this.deps.toast(source ? 'Only conversations in a project can continue in a worktree' : 'That conversation no longer exists', 'warn');
+      this.deps.toast(!source ? 'That conversation no longer exists' : plain ? (opts.project ? `There is no project “${opts.project}”` : 'Pick the project this chat moves into') : 'Only conversations in a project can continue in a worktree', 'warn');
+      return undefined;
+    }
+    if (plain && (source.movedFrom || source.thread)) {
+      this.deps.toast(source.movedFrom ? 'This chat moved into a worktree already' : 'A thread can’t move into a worktree', 'warn');
       return undefined;
     }
     const from = `${WS_PREFIX}${id}`;
     const task = opts.task?.trim();
     const asked = [...this.deps.store.getState().log].reverse().find((l) => l.channel === from && l.type === 'chat' && l.from === this.deps.selfId());
     const about = task || (asked?.type === 'chat' ? asked.text : '') || source.name;
-    const proper = opts.name?.trim() ? undefined : nameTask(about, this.worktreeNameRule(source.projectId), source.projectId).catch(() => undefined);
+    const proper = opts.name?.trim() ? undefined : nameTask(about, this.worktreeNameRule(project.id), project.id).catch(() => undefined);
     const name = opts.name?.trim() || slugify(about);
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
     const repeat = Boolean(task) && asked?.type === 'chat' && sameText(asked.text, task!);
-    if (source.kind === 'chat') return this.chatToWorktree(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent });
+    if (source.kind === 'chat') return this.chatToWorktree(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, ...(plain ? { into: project.id, macTools: Boolean(opts.macTools) } : {}) });
     this.deps.store.dispatch({ type: 'system', channel: from, text: "Moving to a new worktree…" });
     this.saver.flush(); // the copy gets everything said so far
     const fromName = this.nameIn(id);
@@ -1839,12 +1856,12 @@ export class WorkspaceController {
     project: { name: string; base: string },
     name: string,
     proper: Promise<string | undefined> | undefined,
-    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined },
+    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; into?: string; macTools?: boolean },
   ): Promise<Workspace | undefined> {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: 'Making this chat a worktree…' });
     const fromName = this.nameIn(source.id);
-    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.chatToWorktree(source.id, name, { base: opts.base ?? project.base }));
+    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.chatToWorktree(source.id, name, { base: opts.base ?? project.base, ...(opts.into ? { project: opts.into } : {}), ...(opts.macTools ? { macTools: true } : {}) }));
     if (!made) return undefined;
     // Started with another agent (BLG-506): it goes on here from the next turn.
     if (opts.agent) this.deps.manager.setAgent(source.id, opts.agent);
@@ -1854,7 +1871,7 @@ export class WorkspaceController {
     const goesOn = this.remembers(ws, false);
     const who = this.nameIn(ws.id);
     const memory = goesOn ? 'Your agent remembers the conversation and can make changes.' : `${who} can’t pick up this conversation, so it starts fresh here, handed the conversation so far, and can make changes.`;
-    this.deps.store.dispatch({ type: 'system', channel, text: `This chat is now the worktree ${ws.name} (${ws.branch}), on a new branch from ${ws.base ?? project.base}. ${memory}` });
+    this.deps.store.dispatch({ type: 'system', channel, text: `Moved into worktree ${ws.name} in ${project.name}. Its branch ${ws.branch} starts from ${ws.base ?? project.base}. ${memory}` });
     this.deps.toast(goesOn ? `${ws.name} is a worktree now; your agent goes on here` : `${ws.name} is a worktree now; ${who} starts fresh here, handed the conversation so far`, 'success');
     this.created(ws, { from: source.id, about: opts.about });
     void (async () => {

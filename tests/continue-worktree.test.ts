@@ -13,7 +13,7 @@ import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { TerminalManager } from '../src/terminal/index.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { CHATS_PROJECT, WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { attach, waitFor } from './helpers.js';
 
@@ -154,7 +154,7 @@ describe('a chat in the main folder', () => {
     expect(there).toContain('How does the button work?');
     expect(there).toContain('Please make the button blue');
     expect(there).toContain('Moving to a new worktree.');
-    expect(there.some((t) => t.startsWith('This chat is now the worktree blue-button'))).toBe(true);
+    expect(there.some((t) => t.startsWith('Moved into worktree blue-button in app.'))).toBe(true);
     expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
   });
 
@@ -254,5 +254,46 @@ describe('a chat in the main folder', () => {
     const mine = () => kay.state().log.filter((l) => l.channel === `ws:${ws!.id}` && l.type === 'chat' && l.from === kay.state().self?.peerId).map((l) => ('text' in l ? l.text : ''));
     await waitFor(() => mine().includes('Fix the login bug'), 4000);
     expect(mine()).toEqual(['How does login work?', 'Fix the login bug']);
+  });
+});
+
+describe('a chat with no project', () => {
+  it('moves into a worktree of the project it names: same chat, its session and its scratch files', { timeout: 20_000 }, async () => {
+    const dir = repo();
+    const kay = await solo(dir, async (input) => {
+      input.place?.onSession('session-2');
+      return 'Answered.';
+    });
+    const claudeDir = path.join(base, 'claude');
+    process.env.CLAUDE_CONFIG_DIR = claudeDir;
+    const filed = (d: string) => path.join(claudeDir, 'projects', d.replace(/[^a-zA-Z0-9]/g, '-'), 'session-2.jsonl');
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'What does app do?');
+    await waitFor(() => kay.runs.length === 1, 4000);
+    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    expect(chat.projectId).toBe(CHATS_PROJECT);
+    await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Answered.'), 4000);
+    mkdirSync(path.dirname(filed(chat.path)), { recursive: true });
+    writeFileSync(filed(chat.path), '{}\n');
+    mkdirSync(path.join(chat.path, '.beluga', 'scratch'), { recursive: true });
+    writeFileSync(path.join(chat.path, '.beluga', 'scratch', '01-shot.png'), 'png');
+
+    // Without a project, a chat with no project has nowhere to go.
+    expect(await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'nowhere', { task: 'Add a line to the README' })).toBeUndefined();
+
+    const ws = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'readme-line', { task: 'Add a line to the README', project: 'app' });
+    expect(ws).toMatchObject({ id: chat.id, kind: 'worktree', name: 'readme-line', projectRoot: dir, movedFrom: { kind: 'plain', path: chat.path } });
+    const project = projectOf(kay.workspaces);
+    expect(project.workspaces.some((w) => w.id === chat.id)).toBe(true);
+    expect(kay.workspaces.list.find((p) => p.id === CHATS_PROJECT)?.workspaces.some((w) => w.id === chat.id)).toBe(false);
+    expect(existsSync(path.join(ws!.path, '.beluga', 'scratch', '01-shot.png'))).toBe(true);
+    // The old folder stays: links in old messages still open.
+    expect(existsSync(path.join(chat.path, '.beluga', 'scratch', '01-shot.png'))).toBe(true);
+    await waitFor(() => kay.runs.length === 2, 4000);
+    expect(kay.runs[1]!.place).toMatchObject({ cwd: ws!.path, autoEdit: true, resume: 'session-2' });
+    expect(existsSync(filed(realpathSync(ws!.path)))).toBe(true);
+    expect(said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('Moved into worktree readme-line in app.'))).toBe(true);
+
+    // One way only: it is a worktree now, never a chat with no project again.
+    await expect(kay.workspaces.chatToWorktree(chat.id, 'again', { project: project.id })).rejects.toThrow();
   });
 });

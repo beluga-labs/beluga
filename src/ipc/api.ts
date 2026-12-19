@@ -404,7 +404,7 @@ export const API = {
   'workspaces.editPrompt': args(id, id, str, z.enum(['here', 'fork'])),
   // Carry a conversation (an ask chat in a main folder, or any chat) into a new worktree and go on there → the new workspace's id.
   // `agent` (BLG-506): who goes on there; unset: the conversation's own. One that can't resume the conversation starts fresh, handed it.
-  'workspaces.continueInWorktree': args(id, opt(z.object({ task: opt(str), base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), agent: opt(AgentRef) }).strict())),
+  'workspaces.continueInWorktree': args(id, opt(z.object({ task: opt(str), base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), agent: opt(AgentRef), project: opt(z.string().min(1).max(200)) }).strict())),
   // Continue On another computer (BLG-808), as your app runs it (src/machines/move.ts). Here: its branch,
   // changes not committed (asked about), whether its agent is at work, its project → WorktreeCheck.
   'workspaces.moveCheck': args(id),
