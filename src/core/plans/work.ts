@@ -1,6 +1,7 @@
 import { type PlanChoices, type PlanDefaults, planStartWith } from '../../shared/plan-defaults.js';
 import type { ChatChain, PlanTools } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
+import { chosenAgent } from '../settings.js';
 import { agentName } from '../../shared/agent-label.js';
 import type { RuntimeChoice } from '../../shared/agent-runtimes.js';
 import type { Workspace } from '../../workspaces/types.js';
@@ -390,10 +391,20 @@ export class PlansWork {
     // The chat's project is where its tasks run unless they say otherwise; a chat in none leaves it to each task.
     const project = this.deps.store.getState().projects.find((p) => p.id === ws.projectId && p.root);
     // Picked in the mode menu (BLG-982): another agent builds it; the one in this chat plans it, as it is.
-    const builder = this.deps.store.getState().buildWith[channel];
-    if (builder) this.deps.store.dispatch({ type: 'build_with', channel });
-    const planner = builder ? this.deps.board.myClaude(channel).agent : undefined;
-    return this.plans.create(this.withDefaults({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}) }), this.me());
+    const st = this.deps.store.getState();
+    const buildWith = st.buildWith[channel];
+    if (buildWith) this.deps.store.dispatch({ type: 'build_with', channel });
+    // A chat on another agent or model than your default: that one plans it, and builds and checks it
+    // unless the chat picked a builder (BLG-1593). On your default, every part stays on your default.
+    const mine = this.deps.board.myClaude(channel).agent;
+    const picked = mine ? chatPick(mine, ws.model, chosenAgent(st.prefs, project?.name), st.prefs.model) : undefined;
+    const planner = buildWith ? (picked ?? mine) : picked;
+    const builder = buildWith ?? picked;
+    const checker = buildWith ? undefined : picked;
+    return this.plans.create(
+      this.withDefaults({ ...(project ? { projectId: project.id } : {}), home: channel, ...(autonomy ? { autonomy } : {}), ...(builder ? { agent: builder } : {}), ...(planner ? { planner } : {}), ...(checker ? { checker } : {}) }),
+      this.me(),
+    );
   }
 
   /** A new plan's settings: what it was given, else how you plan (Settings › Plans, BLG-1366), so a plan made anywhere starts the same way. */
@@ -1020,4 +1031,15 @@ export class PlansWork {
         : {}),
     };
   }
+}
+
+/**
+ * The agent a chat runs on, with its own model, when that isn't your default (agent and model):
+ * what a plan made from the chat keeps for its parts. Undefined: the chat is on your default.
+ */
+export function chatPick(agent: AgentRef, chatModel: string | undefined, yours: AgentRef, yourModel: string | undefined): AgentRef | undefined {
+  const model = chatModel ?? agent.model ?? (agent.runtime === yours.runtime ? (yours.model ?? yourModel) : undefined);
+  const theirs = yours.model ?? yourModel;
+  if (agent.runtime === yours.runtime && agent.label === yours.label && (model ?? '') === (theirs ?? '')) return undefined;
+  return { runtime: agent.runtime, label: agent.label, ...(model ? { model } : {}) };
 }

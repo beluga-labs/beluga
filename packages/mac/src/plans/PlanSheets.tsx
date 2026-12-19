@@ -2,6 +2,7 @@ import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from '
 import { AUTONOMIES, AUTONOMY_INFO, type Autonomy, DEFAULT_AUTONOMY, FULL_AUTOPILOT_INFO, TESTS_AT, TESTS_AT_INFO, type TestsAt } from '@beluga/core/plans/model.js';
 import { Field, FormSheet, Popup, TextArea } from '../components/FormSheet.js';
 import { Checkbox } from '../components/Alert.js';
+import { StandInNoteInline } from '../components/StandInNote.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
@@ -129,6 +130,7 @@ export function FullAutoBox({ checked, onChange }: { checked: boolean; onChange:
   return (
     <div className={p.fullAuto}>
       <Checkbox checked={checked} onChange={onChange} label="Never wait for me" detail="A stand-in agent answers what the plan’s agents would ask you, so it keeps going. A secret, a friend’s request or a task only you can do still waits for you." />
+      {checked ? <StandInNoteInline /> : null}
     </div>
   );
 }
