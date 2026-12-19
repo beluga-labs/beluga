@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/FormSheet.js';
 import { useApi, useApp } from '../../lib/beluga.js';
@@ -14,11 +14,18 @@ import { cmdReturn } from '../../lib/os-words.js';
  * do there (what you asked last, to start with), the branch it starts from, an optional name.
  * The conversation comes along; Claude starts right away. Agent (BLG-506): who goes on there; one
  * that can't pick the conversation up (another runtime) starts fresh, handed the conversation so far.
+ * A chat with no project picks the project it moves into first (the one you worked in last, to start with).
  */
 export function ContinueSheet({ wsId, close }: { wsId: string; close: () => void }) {
   const api = useApi();
   const ws = useApp((st) => findWorkspace(st.projects, wsId));
-  const project = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId)));
+  const home = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId)));
+  // A chat with no project moves into one of your projects: those with a folder, the one you worked in last first.
+  const plain = Boolean(home && !home.root);
+  const projects = useApp((st) => st.projects);
+  const targets = useMemo(() => (plain ? projects.filter((p) => p.root).sort((a, b) => Math.max(0, ...b.workspaces.map((w) => w.createdAt)) - Math.max(0, ...a.workspaces.map((w) => w.createdAt))) : []), [plain, projects]);
+  const [into, setInto] = useState('');
+  const project = plain ? (targets.find((p) => p.id === into) ?? targets[0]) : home;
   const asked = useApp((st) => {
     const mine = st.log.filter((l) => l.channel === `ws:${wsId}` && l.type === 'chat' && l.from === st.selfId);
     const last = mine[mine.length - 1];
@@ -36,6 +43,8 @@ export function ContinueSheet({ wsId, close }: { wsId: string; close: () => void
   useEffect(() => {
     if (!project?.id) return;
     let alive = true;
+    // Another project: its own branches, from its own default.
+    setBase('');
     api.workspaces.branches(project.id).then(
       (b) => alive && b && (setBranches(b), setBase((cur) => cur || b.base)),
       () => undefined,
@@ -52,18 +61,23 @@ export function ContinueSheet({ wsId, close }: { wsId: string; close: () => void
   const fresh = agent !== own && Boolean(ws.sessionId) && picked.runtime !== (ws.sessionRuntime ?? 'claude');
   return (
     <FormSheet
-      title="Continue in a New Worktree"
+      title={plain ? 'Continue in a Project' : 'Continue in a New Worktree'}
       icon="branch"
-      intro="This chat becomes a worktree: your agent gets its own branch and folder, keeps the conversation and starts on the task."
+      intro={plain ? 'This chat moves into a new worktree of the project: your agent gets its own branch and folder, keeps the conversation and starts on the task.' : 'This chat becomes a worktree: your agent gets its own branch and folder, keeps the conversation and starts on the task.'}
       submitLabel="Continue"
       onSubmit={() => {
         // Git fetches and makes the worktree behind the chat ("Making this chat a worktree…"); a failure comes back as a toast.
-        void api.workspaces.continueInWorktree(ws.id, { ...(task.trim() ? { task: task.trim() } : {}), ...(chosen !== project.base ? { base: chosen } : {}), ...(name.trim() ? { name: name.trim() } : {}), ...(agent !== own ? { agent: picked } : {}) }).catch(() => undefined);
+        void api.workspaces.continueInWorktree(ws.id, { ...(plain ? { project: project.id } : {}), ...(task.trim() ? { task: task.trim() } : {}), ...(chosen !== project.base ? { base: chosen } : {}), ...(name.trim() ? { name: name.trim() } : {}), ...(agent !== own ? { agent: picked } : {}) }).catch(() => undefined);
         close();
       }}
       onCancel={close}
       width={540}
     >
+      {plain ? (
+        <Field label="Project" htmlFor="continue-project" hint="The project this chat moves into. It moves once.">
+          <Popup id="continue-project" label="Project" value={project.id} options={targets.map((p) => ({ value: p.id, label: p.name }))} onChange={setInto} />
+        </Field>
+      ) : null}
       <Field label="Task" htmlFor="continue-task" hint={`Empty: your agent goes ahead with what you discussed. ${cmdReturn()} continues.`}>
         <TextArea id="continue-task" value={task} onChange={setTask} rows={4} placeholder="What should your agent change?" data-autofocus />
       </Field>

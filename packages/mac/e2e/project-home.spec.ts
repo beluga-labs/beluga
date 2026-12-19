@@ -2,8 +2,8 @@ import { expect, test, type Page } from './fixtures.js';
 import { showChats } from './helpers.js';
 
 /**
- * Never change main: clicking a project opens its home, work starts in a new worktree, and a
- * chat in the main folder is questions only (asking for a change there moves to a worktree).
+ * Never change main: clicking a project opens its home, where a new chat starts, and a chat in
+ * the main folder reads only (asking for a change there moves it into a worktree of its own).
  */
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
@@ -28,7 +28,7 @@ test('clicking a project opens its home', async ({ page }) => {
   const worktrees = page.getByRole('region', { name: 'Worktrees' });
   await expect(worktrees.getByRole('button', { name: /add-auth/ })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Questions' }).getByRole('button', { name: /How do deploys work/ })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'New Worktree' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'New Chat' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('the home box has a microphone beside Create Worktree', async ({ page }) => {
@@ -43,6 +43,7 @@ test('the home box has a microphone beside Create Worktree', async ({ page }) =>
 
 test('New Worktree from the home makes a worktree and starts Claude there', async ({ page }) => {
   await openHome(page);
+  await page.getByRole('tab', { name: 'New Worktree' }).click();
   await page.getByLabel('Task for the new worktree').fill('Add request logging');
   await page.getByLabel('Task for the new worktree').press('Enter');
   // The worktree opens on its conversation (the center no longer has Chat/Files/Diff/Terminal tabs).
@@ -53,9 +54,9 @@ test('New Worktree from the home makes a worktree and starts Claude there', asyn
   await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0);
 });
 
-test('Just Ask starts a questions-only chat in main, with the banner', async ({ page }) => {
+test('New Chat starts a chat in main that only reads, with the banner', async ({ page }) => {
   await openHome(page);
-  await page.getByRole('tab', { name: 'Just Ask' }).click();
+  await page.getByRole('tab', { name: 'New Chat' }).click();
   await page.getByLabel('Question about bob-api').fill('Where are the routes defined?');
   await page.getByLabel('Question about bob-api').press('Enter');
   const banner = page.getByRole('note', { name: 'Questions only' });
@@ -67,7 +68,7 @@ test('Just Ask starts a questions-only chat in main, with the banner', async ({ 
 
 test('Continue in New Worktree carries the conversation to a new worktree', async ({ page }) => {
   await openHome(page);
-  await page.getByRole('tab', { name: 'Just Ask' }).click();
+  await page.getByRole('tab', { name: 'New Chat' }).click();
   await page.getByLabel('Question about bob-api').fill('Explain the billing flow');
   await page.getByLabel('Question about bob-api').press('Enter');
   await expect(page.getByRole('note', { name: 'Questions only' })).toBeVisible({ timeout: 15_000 });
@@ -80,19 +81,16 @@ test('Continue in New Worktree carries the conversation to a new worktree', asyn
   // Now in the worktree: the conversation came along, Claude works on the task.
   await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0, { timeout: 15_000 });
   await expect(home(page).getByText('Explain the billing flow').first()).toBeVisible();
-  await expect(home(page).getByText(/This chat is now the worktree/)).toBeVisible();
+  await expect(home(page).getByText(/Moved into worktree .* in bob-api/)).toBeVisible();
   await expect(home(page).getByText('Add idempotency keys to billing').first()).toBeVisible();
 });
 
-test('asking for a change in a questions-only chat asks how, and Move this chat moves it to a new worktree', async ({ page }) => {
+test('asking for a change in a chat moves it into a new worktree, with no card', async ({ page }) => {
   await openHome(page);
-  await page.getByRole('tab', { name: 'Just Ask' }).click();
   await page.getByLabel('Question about bob-api').fill('Fix the typo in the README');
   await page.getByLabel('Question about bob-api').press('Enter');
-  // With Agent threads off, the first change asks: a thread, or move this chat (BLG-1252).
-  await page.getByRole('button', { name: /Move this chat/ }).click({ timeout: 20_000 });
   await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0, { timeout: 20_000 });
-  await expect(home(page).getByText(/This chat is now the worktree/)).toBeVisible();
+  await expect(home(page).getByText(/Moved into worktree .* in bob-api/)).toBeVisible();
   await expect(sidebar(page).getByRole('button', { name: /fix-typo-readme/ }).first()).toBeVisible();
 });
 

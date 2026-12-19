@@ -248,10 +248,10 @@ const errorText = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
 
 /**
- * "What do you want to do in <project>?": New Worktree (the default: Return makes a worktree
- * from the latest origin, named after the task, and Claude starts there), Just Ask (a
- * questions-only chat in the main folder) or New Plan (the text is the goal: the plan's chat
- * opens and Claude starts planning; with no text, the New Plan sheet).
+ * "What do you want to do in <project>?": New Chat (the default: a chat in the main folder that
+ * reads, and moves itself into a worktree of its own when it needs to change files), New Worktree
+ * (a worktree from the latest origin, named after the task, and Claude starts there) or New Plan
+ * (the text is the goal: the plan's chat opens and Claude starts planning; with no text, the New Plan sheet).
  */
 function HomeComposer({ project }: { project: Project }) {
   const agent = useMyAgentName();
@@ -259,7 +259,7 @@ function HomeComposer({ project }: { project: Project }) {
   const actions = useActions();
   const { client } = useBeluga();
   const prefs = usePrefs();
-  const [mode, setMode] = useState<Mode>("worktree");
+  const [mode, setMode] = useState<Mode>("ask");
   const [text, setText] = useState("");
   const [base, setBase] = useState<string>();
   const [name, setName] = useState("");
@@ -299,7 +299,7 @@ function HomeComposer({ project }: { project: Project }) {
     setLand(undefined);
     setCopy(undefined);
     setPick({});
-    setMode("worktree");
+    setMode("ask");
     setAutonomy(planDefaults.autonomy);
     ref.current?.focus();
   }, [project.id]);
@@ -477,7 +477,7 @@ function HomeComposer({ project }: { project: Project }) {
             ? task
               ? "Your agent reads the code and drafts milestones and tasks with you"
               : "Write the goal in the New Plan sheet"
-            : "Start a questions-only chat in the main folder"
+            : "Start a chat: it reads the project, and moves into a worktree of its own when it needs to change files"
       }
       keys={sendKeys}
     >
@@ -491,7 +491,7 @@ function HomeComposer({ project }: { project: Project }) {
           name={worktree ? "branch" : plan ? "flag" : "chat"}
           size={12}
         />
-        {worktree ? (turns ? "Start Task" : "Create Worktree") : plan ? `Plan with ${agent}` : "Ask"}
+        {worktree ? (turns ? "Start Task" : "Create Worktree") : plan ? `Plan with ${agent}` : "Start Chat"}
         <span className={d.createKey}>{sendKeys}</span>
       </button>
     </Tip>
@@ -511,16 +511,16 @@ function HomeComposer({ project }: { project: Project }) {
           }}
           options={[
             {
+              value: "ask",
+              label: "New Chat",
+              icon: "chat",
+              hint: "Your agent reads the project and answers. When it needs to change files, this chat moves into a worktree of its own",
+            },
+            {
               value: "worktree",
               label: turns ? "New Task" : "New Worktree",
               icon: "branch",
               hint: turns ? "Your agent works on its own branch, taking its turn in the main folder" : project.plastic?.native ? `Your agent works on its own branch and folder, made from ${fallback ?? "the worked-on branch"}` : "Your agent works on its own branch and folder, made from the latest origin",
-            },
-            {
-              value: "ask",
-              label: "Just Ask",
-              icon: "chat",
-              hint: "A question about the project: your agent reads the main folder and changes nothing",
             },
             // Plans run in the Beluga app only.
             ...(plansOn

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from './fixtures.js';
 
 /**
  * A project's home in a narrow window (#527: Beluga snapped beside another app). The way to start
- * (New Worktree / Just Ask / New Plan) stays one line per tab, nothing in the box spills out or sits
+ * (New Chat / New Worktree / New Plan) stays one line per tab, nothing in the box spills out or sits
  * on another control, and Create Worktree stays in reach.
  */
 
@@ -59,6 +59,8 @@ for (const c of cases) {
     await openHome(page);
     if (c.page) await page.addStyleTag({ content: `[aria-label="bob-api home"] { flex: 0 0 ${c.page}px !important; max-width: ${c.page}px; }` });
     const section = page.getByRole('region', { name: 'Start something' });
+    // New Chat is the default: the worktree's fields are the ones that could crowd.
+    await section.getByRole('tab', { name: 'New Worktree' }).click();
     // The demo's projects start from origin/main: the pop-up shows a longer name in its place.
     if (c.branch)
       await section.getByRole('combobox', { name: 'Based on' }).evaluate((el, name) => {
@@ -72,7 +74,7 @@ for (const c of cases) {
     const tabs = section.getByRole('tablist', { name: 'How to start' });
     await expect(tabs.getByRole('tab')).toHaveCount(3);
     expect(inside(await boxOf(tabs), composer)).toBe(true);
-    for (const name of ['New Worktree', 'Just Ask', 'New Plan']) {
+    for (const name of ['New Chat', 'New Worktree', 'New Plan']) {
       const tab = tabs.getByRole('tab', { name });
       await expect(tab).toBeVisible();
       expect(await linesOf(tab), `${name} on one line`).toBe(1);
@@ -107,8 +109,8 @@ for (const c of cases) {
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(apart(boxes[i]!, boxes[j]!), `controls ${i} and ${j} apart`).toBe(true);
     expect(inside(composer, page_)).toBe(true);
 
-    // Just Ask and New Plan's lines too: the button stays in the box.
-    for (const [tab, button] of [['Just Ask', /^Ask/], ['New Plan', /^Plan with/]] as const) {
+    // New Chat and New Plan's lines too: the button stays in the box.
+    for (const [tab, button] of [['New Chat', /^Start Chat/], ['New Plan', /^Plan with/]] as const) {
       await tabs.getByRole('tab', { name: tab }).click();
       const b = await boxOf(section.getByRole('button', { name: button }));
       expect(inside(b, box), `${tab}'s button inside the box`).toBe(true);

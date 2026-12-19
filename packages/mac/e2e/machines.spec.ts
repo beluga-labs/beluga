@@ -201,6 +201,7 @@ test('a worktree started with Runs on a computer is made there and opens tagged'
   await expect(sidebar).toBeVisible();
   await sidebar.getByText('bob-api', { exact: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'bob-api' })).toBeVisible();
+  await page.getByRole('tab', { name: 'New Worktree' }).click();
   await page.getByRole('button', { name: /^Runs on / }).click();
   await page.getByRole('menu', { name: 'Runs on' }).getByRole('menuitem', { name: /^build-box/ }).click();
   await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();
