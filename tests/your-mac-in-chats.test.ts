@@ -126,13 +126,13 @@ describe('the tools in a plain chat', () => {
     await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r1', prompt: 'hi', viaAgent: false, channel: 'ws:chat-a1', urgent: false, plan: false });
     await waitFor(() => runs.length === 1);
     expect(runs[0]!.threadTools).toBeUndefined();
-    expect(runs[0]!.macBrief).toMatch(/move this chat into a worktree of it: call mcp__beluga__continue_in_worktree/);
+    expect(runs[0]!.macBrief).toMatch(/get a worktree of it for this chat: call mcp__beluga__work_in_project/);
     store.dispatch({ type: 'prefs', prefs: { agentThreads: true } });
     await h.onAgentRequest(ME, { kind: 'agent_request', requestId: 'r2', prompt: 'hi', viaAgent: false, channel: 'ws:chat-a1', urgent: false, plan: false });
     await waitFor(() => runs.length === 2);
     expect(runs[1]!.threadTools).toBeDefined();
-    expect(runs[1]!.macBrief).toMatch(/continue_in_worktree/);
-    expect(runs[1]!.macBrief).toMatch(/thread_start\) is only for work that runs in parallel/);
+    expect(runs[1]!.macBrief).toMatch(/work_in_project/);
+    expect(runs[1]!.macBrief).toMatch(/at the same time: start a thread/);
     a.stop();
   });
 

@@ -231,7 +231,7 @@ function Question({ channel, planInChat }: { channel?: string; planInChat: boole
 }
 
 /** The icon for each of Beluga's own choices (core/move-question.ts): this chat moving, or a project it moves into. */
-const CHOICE_ICONS: Readonly<Record<string, 'branch'>> = { Move: 'branch' };
+const CHOICE_ICONS: Readonly<Record<string, 'branch' | 'plus'>> = { 'Work there': 'branch', 'New project': 'plus' };
 
 /**
  * A question Beluga asks itself, not an agent (core/move-question.ts): its own card, with Beluga's

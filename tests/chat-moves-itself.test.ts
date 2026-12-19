@@ -8,7 +8,7 @@ import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { Store, initialState } from '../src/core/store.js';
 import { autoSettle } from '../src/core/triage/auto-settle.js';
 import { rowHolders } from '../src/core/threads/holder.js';
-import { moveQuestion, movePick } from '../src/core/move-question.js';
+import { MOVE_NEW_PROJECT, moveQuestion, movePick } from '../src/core/move-question.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { RefTable } from '../src/companion/files.js';
 import { type ViewContext, needsYou, workView } from '../src/companion/views.js';
@@ -22,7 +22,7 @@ describe('a chat with no project, writing in a project', () => {
     const edit = { file_path: '/work/app/src/a.ts', old_string: 'a', new_string: 'b' };
     expect(decideTool('Edit', edit, ctx)).toBe('deny');
     expect(denyReason('Edit', edit, ctx)).toBe(MOVE_REASON);
-    expect(MOVE_REASON).toMatch(/continue_in_worktree/);
+    expect(MOVE_REASON).toMatch(/work_in_project/);
   });
 
   it('still writes in its own folder', () => {
@@ -36,7 +36,8 @@ describe('where the chat moves', () => {
     expect(q.kind).toBe('question');
     const one = q.kind === 'question' ? q.questions[0]! : undefined;
     expect(one?.question).toBe('Where do you want to work on this?');
-    expect(one?.options.map((o) => o.label)).toEqual(['app', 'web', 'api', 'Not now']);
+    expect(one?.options.map((o) => o.label)).toEqual(['app', 'web', 'api', 'New project', 'Not now']);
+    expect(movePick({ kind: 'answers', answers: { x: 'New project' } })).toBe(MOVE_NEW_PROJECT);
     expect(movePick({ kind: 'answers', answers: { x: 'web' } })).toBe('web');
     expect(movePick({ kind: 'answers', answers: { x: 'other-repo' } })).toBe('other-repo');
     expect(movePick({ kind: 'answers', answers: { x: 'Not now' } })).toBeUndefined();
@@ -60,7 +61,7 @@ describe('the Mac tools after the move', () => {
     const { a, store } = make();
     const chat = { id: 'chat-a1', projectId: 'chats', projectRoot: '', name: 'x', path: mkdtempSync(path.join(os.tmpdir(), 'beluga-chat-')), kind: 'chat', createdAt: 1, external: false, worktrees: ['wt-1'] } as unknown as Workspace;
     store.dispatch({ type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [chat] } as Project, project(moved({ id: 'wt-1', chat: 'chat-a1' }))] });
-    expect(a.forPlainChat('ws:chat-a1', ME)?.brief).toMatch(/continue_in_worktree|work_in_project/);
+    expect(a.forPlainChat('ws:chat-a1', ME)?.brief).toMatch(/work_in_project/);
     expect(a.forPlainChat('ws:wt-1', ME)).toBeUndefined();
     expect(a.forPlainChat('ws:chat-a1', 'someone-else')).toBeUndefined();
     a.stop();
@@ -116,5 +117,16 @@ describe('a chat that works in worktrees', () => {
   it('settles once every worktree is merged or archived, not before', () => {
     expect(autoSettle(state([wt('wt-1'), wt('wt-2')], { 'wt-1': { number: 4, state: 'MERGED' } }), 10)).toEqual([]);
     expect(autoSettle(state([wt('wt-1'), wt('wt-2', { archived: true })], { 'wt-1': { number: 4, state: 'MERGED' } }), 10)).toEqual([{ key: 'ws:chat-a1', why: 'pr_merged', pr: 4 }]);
+  });
+});
+
+describe('the rule for where work goes', () => {
+  it('the agent is told: linked edits in order → worktrees, separate big jobs at once → threads, no project → a scratch project', async () => {
+    const { buildThreadsAppend } = await import('../src/agent/prompt.js');
+    const rule = buildThreadsAppend({ moves: true });
+    expect(rule).toMatch(/work_in_project/);
+    expect(rule).toMatch(/1 to 3 repos/);
+    expect(rule).toMatch(/at the same time[\s\S]*thread/);
+    expect(rule).toMatch(/new_project/);
   });
 });

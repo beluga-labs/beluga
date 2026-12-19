@@ -7,7 +7,7 @@ import { hasWords } from '../shared/words.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import { currentAsker } from './client-context.js';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
 import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
 import { agentTermId, githubId, runId, setupId, shellId } from '../shared/terminal-keys.js';
@@ -31,6 +31,7 @@ import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
 import { carriedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, real } from '../workspaces/manager.js';
+import { createProject, freeProjectName, scratchHome } from '../workspaces/new-project.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import { familyHolds, familyIds, handmadeIn, projectFamily, restoreIds } from './threads/family.js';
 import { parentIdOf } from './threads/holder.js';
@@ -3136,6 +3137,30 @@ export class WorkspaceController {
       this.deps.toast(error, 'error');
       return { error };
     }
+  }
+
+  /**
+   * A scratch project for work that fits no project: a new git folder in Beluga's scratch folder
+   * (named after `name`), added and marked scratch. Keep it later (keepProject) or remove it.
+   */
+  async newScratchProject(name: string): Promise<Project | undefined> {
+    const parent = scratchHome();
+    mkdirSync(parent, { recursive: true });
+    const dir = await this.act("Couldn't make the project", () => createProject(freeProjectName(parent, name), parent));
+    if (!dir) return undefined;
+    const added = await this.addProject(dir);
+    if (!added.project) return undefined;
+    this.deps.manager.setScratch(real(dir), true);
+    this.publish();
+    return this.deps.manager.list.find((p) => p.id === added.project!.id);
+  }
+
+  /** Keep a scratch project: from now on a project like any other. */
+  async keepProject(id: string): Promise<void> {
+    const project = this.deps.manager.list.find((p) => p.id === id);
+    if (!project?.scratch) return;
+    this.deps.manager.setScratch(project.root, false);
+    this.publish();
   }
 
   async addFolder(dir: string): Promise<AddResult> {

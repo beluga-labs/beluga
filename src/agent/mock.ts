@@ -1149,11 +1149,11 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if ((input.place?.askOnly || input.place?.movesFor) && WANTS_CHANGE.test(input.prompt)) {
       if (!input.continueInWorktree) return "This is the project's main folder, which is read-only. Ask the owner to continue in a new worktree.";
       await sleep(300 * pace, input.signal);
-      input.onEvent('tool', 'continue_in_worktree');
+      input.onEvent('tool', 'work_in_project');
       // A chat with no project names the project when the request does ("… in landing").
       const project = input.place.movesFor?.map((root) => root.split(/[\\/]/).at(-1)!).find((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(input.prompt));
-      const told = await input.continueInWorktree(input.prompt.trim(), project);
-      return /^(The user chose not|There is no|Couldn)/.test(told) ? 'This chat stays as it is for now.' : 'Moving this to a new worktree; I’ll continue there.';
+      const told = await input.continueInWorktree(input.prompt.trim(), project ? { project } : {});
+      return /^(The user chose not|There is no|Couldn)/.test(told) ? 'I’ll leave the files as they are for now.' : 'Getting a worktree for this; I’ll go on there.';
     }
     // A child told to keep working (a run with thread tools): it works until someone stops it.
     if (input.threadTools && /\bkeep working$/i.test(input.prompt.trim())) await sleep(3_600_000, input.signal);

@@ -1,4 +1,5 @@
 import { familyAtWork } from '../threads/family.js';
+import { WORK_RULE } from '../../agent/prompt.js';
 import { randomBytes } from 'node:crypto';
 import { isReportChat } from '../../shared/chat-work.js';
 import { existsSync, mkdirSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -707,13 +708,14 @@ function macToolsBrief(opts: MacBriefOptions): string[] {
     '  the plans. Check it before starting anything or writing a task, and to answer "what\'s running?".',
     ...(opts.moves
       ? [
-          '- To change files in a project, move this chat into a worktree of it: call mcp__beluga__continue_in_worktree with',
-          '  the task and `project` (its name) before the first change. The conversation goes on there, the same chat.',
+          '- To change files in a project, get a worktree of it for this chat: call mcp__beluga__work_in_project with the',
+          '  task and `project` (its name) before the first change. The conversation goes on there, the same chat.',
           '  A project the owner names or tags with @ is certain: set it and do not ask. When you are certain from the',
-          '  conversation, do not ask either. Leave `project` out only when it is truly unclear: Beluga asks the owner where.',
+          '  conversation, do not ask either. No project fits: set `new_project`. Leave both out only when it is truly',
+          '  unclear: Beluga asks the owner where.',
           '- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks',
           '  for a separate worktree.',
-          ...(opts.threads ? ['  A thread (mcp__beluga_threads__thread_start) is only for work that runs in parallel to this chat.'] : []),
+          ...WORK_RULE,
         ]
       : opts.threads
       ? [

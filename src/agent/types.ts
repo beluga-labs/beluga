@@ -161,11 +161,11 @@ export interface AgentRunInput {
   /** Called once Claude Code's process for this run is up: whether it still lives, and a way to end it for sure. */
   readonly onProcess?: (proc: RunProcess) => void;
   /**
-   * In a project's main folder (ask-only), or in a chat with no project (`project`: where it goes;
-   * unset there: Beluga asks): carry this conversation into a new worktree and do `task` there
-   * (Claude's continue_in_worktree tool). Resolves with what to tell Claude.
+   * A chat gets a new worktree to work in and does `task` there (Claude's work_in_project tool):
+   * in `project` (unset: the chat's own, else Beluga asks), or in a new scratch project `newProject`.
+   * Resolves with what to tell Claude.
    */
-  readonly continueInWorktree?: (task: string, project?: string) => Promise<string>;
+  readonly continueInWorktree?: (task: string, where?: { readonly project?: string; readonly newProject?: string }) => Promise<string>;
   /** Your own runs in a worktree: the project's setup, and Claude's tool to correct it. */
   readonly setup?: SetupTools;
   /** A friend's task: the extra tools its owner allowed (the screen, device info). */

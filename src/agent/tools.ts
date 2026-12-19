@@ -131,18 +131,21 @@ export function createRoomToolDefs(bridge: RoomBridge) {
   ];
 }
 
-export const CONTINUE_TOOL = 'mcp__beluga__continue_in_worktree';
+export const WORK_IN_PROJECT_TOOL = 'mcp__beluga__work_in_project';
 
-/** For runs in a project's main folder, and chats with no project: turn the chat into a new worktree and work there. */
-export function continueInWorktreeToolDef(move: (task: string, project?: string) => Promise<string>) {
+/** For chats: get a new worktree of a project (or a new scratch project) to work in, with the same conversation. */
+export function workInProjectToolDef(work: (task: string, where?: { readonly project?: string; readonly newProject?: string }) => Promise<string>) {
   return tool(
-    'continue_in_worktree',
-    'Move this chat into a new worktree of a project, before you change any file of that project. Beluga makes the worktree from the latest origin. The conversation stays the same, and you continue the task there in your next turn. In a chat with no project, set `project` when you are certain which project: the request names it, tags it with @, or the conversation is plainly about it. Then never ask the user. Leave it out only when it is truly unclear, and Beluga asks the user where. Start a thread instead only for work that should run in parallel to this chat. After this call, end your turn with one short line.',
+    'work_in_project',
+    'Get a new worktree of a project for this chat, before you change any file of that project. Beluga makes it (its own branch, from the latest origin). This chat keeps its conversation; the first worktree becomes your working folder, later ones are extra folders you may change. Call it again for a second worktree (another project, or a separate change). ' +
+      'Set `project` when you are certain which project: the request names it, tags it with @, or the conversation is plainly about it; then the user is not asked. When no project fits, set `new_project` to a short name: Beluga makes a new scratch project. Leave both out only when it is truly unclear: Beluga asks the user. ' +
+      'After this call, end your turn with one short line: you go on there in your next turn.',
     {
-      task: z.string().min(1).max(8000).describe('The change to make, as a complete instruction (it starts the work in the new worktree)'),
-      project: z.string().min(1).max(200).optional().describe('A chat with no project: the project to work in (its name). Leave it out when you are not sure.'),
+      task: z.string().min(1).max(8000).describe('The change to make, as a complete instruction (it starts the work in the worktree)'),
+      project: z.string().min(1).max(200).optional().describe('The project to work in (its name). Leave it out when you are not sure.'),
+      new_project: z.string().min(1).max(60).optional().describe('No project fits: the name of a new scratch project to make and work in.'),
     },
-    (a) => guarded(() => move(a.task, a.project)),
+    (a) => guarded(() => work(a.task, { ...(a.project ? { project: a.project } : {}), ...(a.new_project ? { newProject: a.new_project } : {}) })),
   );
 }
 
@@ -171,7 +174,7 @@ export function setupStatusToolDef(status: (wait: boolean) => Promise<string>) {
   );
 }
 
-/** The Beluga tools for one run: the room's, plus continue_in_worktree in a main folder, plus set_project_setup in a worktree, plus end_dialogue in a dialogue's turn. */
-export function createRoomTools(bridge: RoomBridge, move?: (task: string, project?: string) => Promise<string>, setup?: SetupTools, dialogue?: DialogueTurnTools, yourRun = false) {
-  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...createFactoryToolDefs(bridge), ...(bridge.factoryAdmin?.admins().length ? createFactoryAdminToolDefs(bridge) : []), ...(bridge.places ? [continueOnToolDef(bridge.places)] : []), ...(bridge.places?.runThere ? [runThereToolDef(bridge.places)] : []), ...(bridge.settings ? createRunSettingsToolDefs(bridge.settings, () => ({ yourRun, ...(bridge.factoryTurn?.() ? { factory: bridge.factoryTurn()! } : {}) })) : []), ...(move ? [continueInWorktreeToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
+/** The Beluga tools for one run: the room's, plus work_in_project in a chat, plus set_project_setup in a worktree, plus end_dialogue in a dialogue's turn. */
+export function createRoomTools(bridge: RoomBridge, move?: (task: string, where?: { readonly project?: string; readonly newProject?: string }) => Promise<string>, setup?: SetupTools, dialogue?: DialogueTurnTools, yourRun = false) {
+  return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...createFactoryToolDefs(bridge), ...(bridge.factoryAdmin?.admins().length ? createFactoryAdminToolDefs(bridge) : []), ...(bridge.places ? [continueOnToolDef(bridge.places)] : []), ...(bridge.places?.runThere ? [runThereToolDef(bridge.places)] : []), ...(bridge.settings ? createRunSettingsToolDefs(bridge.settings, () => ({ yourRun, ...(bridge.factoryTurn?.() ? { factory: bridge.factoryTurn()! } : {}) })) : []), ...(move ? [workInProjectToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
 }

@@ -37,8 +37,8 @@ const ALWAYS_OK = new Set([
   'ToolSearch',
   // A skill only loads its instructions; every tool it then uses is gated as usual.
   'Skill',
-  // continue_in_worktree is only offered in main folders, and decides who must confirm itself.
-  ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'continue_in_worktree'].map((n) => `mcp__beluga__${n}`),
+  // work_in_project is only offered in chats, and decides who must confirm itself.
+  ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
   // set_project_setup: only your own worktree runs have it, and what it sets asks you before it first runs by itself.
   'mcp__beluga__set_project_setup',
   // end_dialogue: only a chaired dialogue's turn has it (core/dialogues); it only ends that dialogue.
@@ -206,7 +206,7 @@ export interface PolicyContext {
   readonly pastes?: ReadonlySet<string>;
   /**
    * A chat with no project: the main folders of your projects. It changes none of them: it moves
-   * itself into a worktree of one first (continue_in_worktree with project).
+   * itself a worktree of one first (work_in_project).
    */
   readonly movesFor?: readonly string[];
 }
@@ -870,9 +870,9 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
 
 /** Why a chat with no project can't change a project, and what to do instead. */
 export const MOVE_REASON =
-  "Beluga blocked this: this chat has no project, and a project's main folder is never changed directly. " +
-  'Call mcp__beluga__continue_in_worktree with the task and `project` (its name) first: this chat moves into a new worktree of that project, ' +
-  'with the whole conversation, and you make the change there in your next turn. Leave `project` out when you are not sure which one: Beluga asks the user.';
+  "Beluga blocked this: a project's main folder is never changed directly. " +
+  'Call mcp__beluga__work_in_project with the task and `project` (its name) first: this chat gets a new worktree of that project, ' +
+  'with the whole conversation, and you make the change there in your next turn. Use `new_project` when no project fits; leave both out when you are not sure: Beluga asks the user.';
 
 /** A file tool on a credential file: the file is the cause, never the folder it is in. */
 export const DENY_REASON =
@@ -916,7 +916,7 @@ export const ASK_ONLY_REASON =
   "Don't try another way to change it here. " +
   // The runs differ in their tools, and a refusal must not name one as there when it is not: hence the conditions.
   'If you are a read-only thread, start nothing: say in your report what change is necessary, and end your turn. The chat that started you gets the report. If you are not: ' +
-  'If you have mcp__beluga__continue_in_worktree, call it with the task: this chat moves into a new worktree and you make the change there. ' +
+  'If you have mcp__beluga__work_in_project, call it with the task: this chat gets a new worktree and you make the change there. ' +
   'Start a thread (mcp__beluga_threads__thread_start) instead only for work that should run in parallel to this chat. ' +
   'If you have neither tool, tell the user what change is necessary and ask them to continue in a new worktree.';
 

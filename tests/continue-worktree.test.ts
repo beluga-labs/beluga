@@ -286,7 +286,7 @@ describe('a chat with no project moves itself', () => {
   /** Like real Claude in a chat with no project: it moves before it changes the project. */
   const mover = (project?: string) => async (input: AgentRunInput): Promise<string> => {
     input.place?.onSession('session-3');
-    if (input.continueInWorktree && /README/.test(input.prompt)) return `told: ${await input.continueInWorktree('Add a line to the README', project)}`;
+    if (input.continueInWorktree && /README/.test(input.prompt)) return `told: ${await input.continueInWorktree('Add a line to the README', project ? { project } : {})}`;
     return 'Answered.';
   };
   const plainChat = async (kay: Awaited<ReturnType<typeof solo>>, first: string) => {
@@ -314,7 +314,7 @@ describe('a chat with no project moves itself', () => {
     const chat = await plainChat(kay, 'Add a line to the README');
     await waitFor(() => kay.state().questions.length === 1, 8000);
     const q = kay.state().questions[0]!;
-    expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'Where do you want to work on this?', options: [{ label: 'app' }, { label: 'Not now' }] }] });
+    expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'Where do you want to work on this?', options: [{ label: 'app' }, { label: 'New project' }, { label: 'Not now' }] }] });
     kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'app' } });
     await waitFor(() => Boolean(worktreeOf(kay, chat.id)), 15_000);
   });
@@ -331,7 +331,7 @@ describe('a chat with no project moves itself', () => {
     const chat = await plainChat(kay, 'Add a line to the README');
     await waitFor(() => kay.state().questions.length === 1, 8000);
     kay.session.questions.answer(kay.state().questions[0]!.qid, { kind: 'answers', answers: { x: 'Not now' } });
-    await waitFor(() => said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: The user chose not to move')), 8000);
+    await waitFor(() => said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: The user chose not to work')), 8000);
     expect(worktreeOf(kay, chat.id)).toBeUndefined();
   });
 
@@ -341,8 +341,53 @@ describe('a chat with no project moves itself', () => {
     const chat = await plainChat(kay, 'Add a line to the README of app');
     await waitFor(() => kay.state().questions.length === 1, 8000);
     const q = kay.state().questions[0]!;
-    expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'Move this chat into a worktree in app?' }] });
-    kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'Move' } });
+    expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'Work in a new worktree of app?' }] });
+    kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'Work there' } });
     await waitFor(() => Boolean(worktreeOf(kay, chat.id)), 15_000);
+  });
+});
+
+describe('a scratch project', () => {
+  const scratchHome = () => path.join(base, 'Beluga', 'scratch');
+  beforeEach(() => {
+    process.env.BELUGA_SCRATCH_HOME = scratchHome();
+  });
+  afterEach(() => {
+    delete process.env.BELUGA_SCRATCH_HOME;
+  });
+
+  it('when no project fits, the agent makes a new one: a git folder in Beluga’s scratch folder, marked scratch, and works in it', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), async (input) => {
+      if (input.continueInWorktree && /tool/.test(input.prompt)) return `told: ${await input.continueInWorktree('Write a small CSV tool', { newProject: 'csv tool' })}`;
+      return 'Answered.';
+    });
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch), 15_000);
+    const scratch = kay.workspaces.list.find((p) => p.scratch)!;
+    expect(scratch).toMatchObject({ name: 'csv-tool' });
+    expect(realpathSync(path.dirname(scratch.root))).toBe(realpathSync(scratchHome()));
+    expect(existsSync(path.join(scratch.root, '.git'))).toBe(true);
+    await waitFor(() => kay.workspaces.list.find((p) => p.scratch)!.workspaces.some((w) => w.kind === 'worktree' && w.chat), 15_000);
+  });
+
+  it('the Where card offers New project, and picking it makes one', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), async (input) => {
+      if (input.continueInWorktree && /tool/.test(input.prompt)) return `told: ${await input.continueInWorktree('Write a small CSV tool')}`;
+      return 'Answered.';
+    });
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
+    await waitFor(() => kay.state().questions.length === 1, 8000);
+    const q = kay.state().questions[0]!;
+    expect(q.question.kind === 'question' && q.question.questions[0]!.options.map((o) => o.label)).toEqual(['app', 'New project', 'Not now']);
+    kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'New project' } });
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat)), 15_000);
+  });
+
+  it('kept, it is a project like any other', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), async () => 'Answered.');
+    const made = await kay.session.workspaces!.newScratchProject('notes');
+    expect(made?.scratch).toBe(true);
+    await kay.session.workspaces!.keepProject(made!.id);
+    expect(kay.workspaces.list.find((p) => p.id === made!.id)?.scratch).toBeFalsy();
   });
 });

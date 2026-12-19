@@ -351,6 +351,18 @@ export class WorkspaceManager {
 
   // ---------------------------------------------------------------- projects
 
+  /** Mark a project scratch (an agent made it for work that fit no project), or not: kept, it's like any other. */
+  setScratch(root: string, on: boolean): void {
+    const others = (this.config.scratch ?? []).filter((r) => r !== root);
+    this.config = { ...this.config, scratch: on ? [...others, root] : others };
+    this.store.saveConfig(this.config);
+    this.projects = this.projects.map((p) => {
+      if (p.root !== root) return p;
+      const { scratch: _was, ...rest } = p;
+      return on ? { ...rest, scratch: true as const } : rest;
+    });
+  }
+
   addProject(dir: string): string {
     const root = path.resolve(dir);
     if (!existsSync(root)) throw new WorkspaceError(`${root} isn’t there anymore`);
@@ -895,7 +907,7 @@ export class WorkspaceManager {
       const shown = origin ? publicOrigin(origin) : undefined;
       // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line && !syncInfo?.upstream ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}), ...(this.config.scratch?.includes(root) ? { scratch: true as const } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
