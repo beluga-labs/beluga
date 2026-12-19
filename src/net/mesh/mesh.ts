@@ -454,7 +454,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
       },
       onUnlink: (peerId, link, last) => {
         if (isRelayId(peerId)) return;
-        this.logLink(link, `closed (${link.closedBecause ?? 'let go'}) after ${Math.round((Date.now() - link.openedAt) / 1000)} s`);
+        this.logLink(link, `closed (${link.closedBecause ?? 'let go'}${link.failure ? `, ${link.failure}` : ''}) after ${Math.round((Date.now() - link.openedAt) / 1000)} s`);
         if (peerId === this.peerId) return this.siblingDown(link);
         if (!last) return;
         for (const kind of REPLY_KINDS) this.lastHeard.delete(`${kind}:${peerId}`);
@@ -1920,7 +1920,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** A link opening or closing, in the blackbox (BLG-1491): a friend going on and off can be read back later. */
   private logLink(link: MeshLink, what: string): void {
     const who = link.peerId === this.peerId ? 'another computer of yours' : this.nameFor(link.peerId);
-    const how = `${link.via}${link.door ? ', at your old address' : ''}, ${link.outgoing ? 'dialed from here' : 'dialed by them'}`;
+    // Which way it went (BLG-1604): a link that dies over Tailscale and not over the LAN says so here.
+    const route = link.route ? ` over ${link.route === 'this Mac' ? 'this Mac' : `the ${link.route}`}` : '';
+    const how = `${link.via}${route}${link.door ? ', at your old address' : ''}, ${link.outgoing ? 'dialed from here' : 'dialed by them'}`;
     blackbox.record('log', `link to ${who} ${what} (${how})`);
   }
 
