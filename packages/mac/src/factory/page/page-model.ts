@@ -5,10 +5,6 @@ import type { FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/fa
  * the root's tests read it.
  */
 
-/** Its chats, worktrees, plans, sentinels and files are in the sidebar, Work, Sentinel and Files with yours (BLG-1587). */
-export const TABS = ['queue', 'people'] as const;
-export type FactoryTab = (typeof TABS)[number];
-export const TAB_LABELS: Readonly<Record<FactoryTab, string>> = { queue: 'Queue', people: 'People' };
 
 /** Your peer id there: what the factory says, else the member whose id is this Beluga's on the network. */
 export const youIn = (view: Pick<FactoryView, 'you' | 'members'>, self: string | undefined): string | undefined => view.you.peerId ?? view.members.find((m) => m.peerId === self)?.peerId;

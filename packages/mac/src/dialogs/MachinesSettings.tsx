@@ -16,6 +16,8 @@ import { copyText } from '../lib/copy.js';
 import { upFirst, thisComputer } from '../lib/os-words.js';
 import { AddDevice } from '../machines/AddDevice.js';
 import { FactoriesGroup } from '../factory/join/FactoriesGroup.js';
+import { FactorySettings } from '../factory/settings/FactorySettings.js';
+import { keepFactoryPane, useFactoryPane } from '../factory/settings/open-settings.js';
 import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
@@ -54,6 +56,14 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
  * computer keeps its asks.
  */
 export function MachinesSettings() {
+  // A factory's own pane (BLG-1588), opened from its row, its card or its mark's menu.
+  const factory = useFactoryPane();
+  // Leaving the pane (another pane, Settings closed) goes back to the list next time.
+  useEffect(() => keepFactoryPane(), []);
+  return factory ? <FactorySettings id={factory} /> : <ComputersSettings />;
+}
+
+function ComputersSettings() {
   const { client } = useBeluga();
   const runOn = useApp((st) => st.prefs.runOn);
   const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);

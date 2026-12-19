@@ -10,7 +10,9 @@ import side from '../layout/Sidebar.module.css';
 import { makeActions, useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { machineClientOf, machineUiOf } from './pane-clients.js';
-import { useApp } from '../lib/beluga.js';
+import { useApp, useBeluga } from '../lib/beluga.js';
+import { showFactoryWork } from '../factory/sidebar/show-work.js';
+import { openFactorySettings } from '../factory/settings/open-settings.js';
 import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
 import { type LocalProject, type RemoteWorkspace, type Tagged, remoteOnlyProjects, remoteChats, remoteWorkIn, shortName, whereLine } from './remote-work.js';
@@ -50,8 +52,8 @@ function useOnPage(machine: string, id: string): boolean {
  * A computer's worktree's right-click menu (BLG-795): Open, and Archive… and Delete… as on this
  * Mac's rows, asked and done there with its own screen. Offline, or a chat: Open only.
  */
-function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, open: () => void): ActionItem[] {
-  const items: ActionItem[] = [{ label: 'Open', icon: 'chevronRight', onSelect: open }];
+function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, open: () => void, factory?: ActionItem[]): ActionItem[] {
+  const items: ActionItem[] = [{ label: 'Open', icon: 'chevronRight', onSelect: open }, ...(factory ?? [])];
   const client = machineClientOf(t.machine.id);
   const ui = machineUiOf(t.machine.id);
   if (t.offline || t.item.kind !== 'worktree' || !client || !ui) return items;
@@ -79,8 +81,16 @@ export function RemoteWorkRow({ t, indent, mark }: { t: Tagged<RemoteWorkspace>;
   const quiet = signal.remindAt ? <LaterMark /> : git ? <DotMark tone={git.tone} /> : null;
   const said = signal.tip || git?.label;
   const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.id, tab: 'chat' }) });
+  const { ui } = useBeluga();
+  // The factory's mark's menu (BLG-1588): its work in the sidebar, and its settings.
+  const factory: ActionItem[] | undefined = mark
+    ? [
+        { label: 'Show Its Work', icon: 'rows', separate: true, onSelect: () => showFactoryWork(ui, mark.factory) },
+        { label: `${mark.factoryName} Settings…`, icon: 'gear', onSelect: () => openFactorySettings(ui, mark.factory) },
+      ]
+    : undefined;
   return (
-    <ActionsContext items={() => remoteItems(t, open)}>
+    <ActionsContext items={() => remoteItems(t, open, factory)}>
       <Row
         indent={indent}
         selected={here}
