@@ -68,7 +68,9 @@ export default function Ask() {
   const on = onComputer?.computer.id;
   // On a factory (BLG-1543): what it runs with there, and Unattended.
   const factory = useFactories().find((f) => factoryComputer(f) === on);
-  const [withAt, setWithAt] = useState(0);
+  const [pickedAt, setWithAt] = useState(0);
+  // One that can't run there (greyed with why) is never sent: the first that can, instead.
+  const withAt = factory?.runsWith[pickedAt]?.why ? Math.max(0, factory.runsWith.findIndex((r) => !r.why)) : pickedAt;
   const [unattended, setUnattended] = useState(false);
   const can = (what: Parameters<typeof store.supports>[0]): boolean => (on ? store.supportsOn(on, what) : store.supports(what));
   const work = useViewAt<WorkView>(on, 'work');

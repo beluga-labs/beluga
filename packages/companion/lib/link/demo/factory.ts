@@ -39,9 +39,10 @@ export function demoPhoneFactory(now: number): PhoneFactoryView {
       { id: 'q-5', what: 'Migrate the users table', owner: 'Mia', mine: false, state: 'stuck', position: 0, at: now - 7 * 60 * min, runsWith: 'Its owner’s Codex', unattended: true, why: 'The tests need a database it can’t reach.' },
     ],
     runsWith: [
-      { label: 'My Claude', value: { kind: 'mine', agent: 'claude' } },
-      { label: 'build-box’s Claude Max', value: { kind: 'factory', id: 'runner-claude' } },
-      { label: 'qwen3-coder:30b on build-box', value: { kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b' } },
+      { label: 'My Claude', group: 'Claude · Mine', value: { kind: 'mine', agent: 'claude' } },
+      { label: 'build-box’s Claude Max', group: 'Claude · build-box’s Claude Max', value: { kind: 'factory', id: 'runner-claude' } },
+      { label: 'My Codex', group: 'Codex · Mine', why: 'Not signed in on build-box: sign in on your Mac', value: { kind: 'mine', agent: 'codex' } },
+      { label: 'qwen3-coder:30b on build-box', group: 'On build-box', value: { kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b' } },
     ],
   };
 }

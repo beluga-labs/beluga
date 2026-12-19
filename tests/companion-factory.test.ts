@@ -22,7 +22,14 @@ describe('the factory on the phone (BLG-1543)', () => {
     // Mia let you in to her private one: you see it.
     expect(f!.items.some((i) => i.title === 'pricing-experiment')).toBe(true);
     expect(f!.queue.map((q) => [q.what, q.owner, q.runsWith])).toContainEqual(['Nightly build and tests', 'You', 'qwen3-coder:30b on build-box']);
-    expect(f!.runsWith.map((r) => r.label)).toEqual(['My Claude', 'build-box’s Claude Max', 'qwen3-coder:30b on build-box']);
+    // The model selector's groups (BLG-1589): each agent under Mine and the factory's own, then its local models; greyed with why.
+    expect(f!.runsWith.map((r) => [r.group, r.why ? 'greyed' : ''])).toEqual([
+      ['Claude · Mine', ''],
+      ['Claude · build-box’s Claude Max', ''],
+      ['Codex · Mine', 'greyed'],
+      ['OpenCode · Mine', 'greyed'],
+      ['On build-box', ''],
+    ]);
     // Names only: no peer id reaches the phone.
     expect(JSON.stringify(f)).not.toContain(DEMO_FACTORY_PEOPLE.bran);
   });
