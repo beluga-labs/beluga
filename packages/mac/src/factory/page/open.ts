@@ -4,11 +4,18 @@ import { useBeluga } from '../../lib/beluga.js';
 import { useMachines } from '../../machines/use-machines.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import type { FactoryTab } from './page-model.js';
+import { setPrefs } from '../../lib/prefs.js';
+import { setPlaceFilter } from '../sidebar/place-filter.js';
 
-/** Open a factory's page (BLG-1528), from the sidebar, People or Settings (which closes for it). */
+/**
+ * Open a factory (BLG-1587): its work is in the sidebar with yours, so this shows the sidebar's chats
+ * filtered to everyone's there. With a tab (its Queue, its People), that page (BLG-1528; BLG-1588 moves them).
+ */
 export function openFactoryPage(actions: Pick<Actions, 'run'>, ui: { patch: (p: { settings: undefined }) => void } | undefined, id: string, tab?: FactoryTab): void {
   ui?.patch({ settings: undefined });
-  actions.run({ type: 'view', view: { kind: 'factory', id, ...(tab ? { tab } : {}) } });
+  if (tab) return actions.run({ type: 'view', view: { kind: 'factory', id, tab } });
+  setPrefs({ sidebar: true, sidebarMode: 'chats' });
+  setPlaceFilter({ whose: 'everyone', place: id, group: 'none' });
 }
 
 /**

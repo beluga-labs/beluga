@@ -1,41 +1,17 @@
-import type { Access, FactoryItem, FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/factory.js';
+import type { FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/factory.js';
 
 /**
  * What the factory's page shows (BLG-1528), worked out from a FactoryView. Pure and browser-safe:
  * the root's tests read it.
  */
 
-export const TABS = ['chats', 'plans', 'sentinels', 'queue', 'files', 'people'] as const;
+/** Its chats, worktrees, plans, sentinels and files are in the sidebar, Work, Sentinel and Files with yours (BLG-1587). */
+export const TABS = ['queue', 'people'] as const;
 export type FactoryTab = (typeof TABS)[number];
-export const TAB_LABELS: Readonly<Record<FactoryTab, string>> = { chats: 'Chats', plans: 'Plans', sentinels: 'Sentinels', queue: 'Queue', files: 'Files', people: 'People' };
-
-/** Whose items show: yours, everyone's, or one person's (their peer id). */
-export type WhoFilter = 'mine' | 'everyone' | { readonly person: string };
-
-/** The item kinds each list tab shows (a worktree is a chat with a branch). */
-const KINDS_OF: Readonly<Record<'chats' | 'plans' | 'sentinels', ReadonlyArray<FactoryItem['item']['kind']>>> = {
-  chats: ['chat', 'worktree'],
-  plans: ['plan'],
-  sentinels: ['sentinel'],
-};
+export const TAB_LABELS: Readonly<Record<FactoryTab, string>> = { queue: 'Queue', people: 'People' };
 
 /** Your peer id there: what the factory says, else the member whose id is this Beluga's on the network. */
 export const youIn = (view: Pick<FactoryView, 'you' | 'members'>, self: string | undefined): string | undefined => view.you.peerId ?? view.members.find((m) => m.peerId === self)?.peerId;
-
-/** A tab's items for a filter: running first, then by title. */
-export function itemsFor(view: Pick<FactoryView, 'items'>, tab: 'chats' | 'plans' | 'sentinels', who: WhoFilter, you: string | undefined): FactoryItem[] {
-  const kinds = KINDS_OF[tab];
-  return view.items
-    .filter((it) => kinds.includes(it.item.kind))
-    .filter((it) => (who === 'everyone' ? true : who === 'mine' ? it.owned.owner === you : it.owned.owner === who.person))
-    .sort((a, b) => Number(b.running) - Number(a.running) || a.title.localeCompare(b.title));
-}
-
-/** The state an item's row shows: Open and Claimed for anyone's, Private only on your own. */
-export function accessShown(access: Access, mine: boolean): string | undefined {
-  if (access === 'private') return mine ? 'Private' : undefined;
-  return access === 'claimed' ? 'Claimed' : 'Open';
-}
 
 /** The queue as the page groups it: running now, waiting (in their places), finished since yesterday. */
 export function queueGroups(queue: readonly QueueItem[], now: number): { running: QueueItem[]; waiting: QueueItem[]; finished: QueueItem[] } {

@@ -11,8 +11,6 @@ import { factoryLine, roleWord } from '../join/factory-words.js';
 import { FactorySheets, type FactorySheet } from './FactorySheets.js';
 import { HealthLine } from './upkeep.js';
 import { LockNote } from './lock.js';
-import { FilesTab } from './FilesTab.js';
-import { ItemsTab } from './ItemsTab.js';
 import { type FactoryTab, TABS, TAB_LABELS } from './page-model.js';
 import { PeopleTab } from './PeopleTab.js';
 import { QueueTab } from './QueueTab.js';
@@ -21,8 +19,8 @@ import { useFactoryCall, useYouIn } from './use-factory-call.js';
 import p from './page.module.css';
 
 /**
- * A factory's page (BLG-1528): one place where the whole team sees what the factory does. Chats
- * first, then Plans, Sentinels, Queue, Files and People. Admins manage it behind •••.
+ * A factory's page (BLG-1528): its Queue and People (its chats, plans, sentinels and files are in the
+ * sidebar, Work, Sentinel and Files with yours: BLG-1587). Admins manage it behind •••.
  */
 export function FactoryPage({ id, tab }: { readonly id: string; readonly tab?: FactoryTab | undefined }) {
   const factory = useFactories().find((x) => x.id === id);
@@ -34,7 +32,7 @@ export function FactoryPage({ id, tab }: { readonly id: string; readonly tab?: F
         </div>
       </div>
     );
-  return <Page key={factory.id} factory={factory} tab={tab ?? 'chats'} />;
+  return <Page key={factory.id} factory={factory} tab={tab ?? 'queue'} />;
 }
 
 function Page({ factory, tab: first }: { readonly factory: FactoryView; readonly tab: FactoryTab }) {
@@ -65,9 +63,7 @@ function Page({ factory, tab: first }: { readonly factory: FactoryView; readonly
           onChange={setTab}
           options={TABS.map((t) => ({ value: t, label: TAB_LABELS[t], ...(t === 'queue' && waiting ? { count: waiting } : t === 'people' && factory.requests.length ? { count: factory.requests.length } : {}) }))}
         />
-        {tab === 'chats' || tab === 'plans' || tab === 'sentinels' ? <ItemsTab key={tab} factory={factory} tab={tab} you={you} /> : null}
         {tab === 'queue' ? <QueueTab factory={factory} you={you} /> : null}
-        {tab === 'files' ? <FilesTab factory={factory} /> : null}
         {tab === 'people' ? <PeopleTab factory={factory} you={you} /> : null}
       </div>
     </div>

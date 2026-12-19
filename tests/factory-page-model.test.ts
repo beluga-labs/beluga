@@ -1,25 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
 import { defaultChoice, runsWithChoices } from '../packages/mac/src/factory/item/runs-with-model.js';
-import { accessShown, itemsFor, mayManage, presetOf, queueGroups, runsWithWords } from '../packages/mac/src/factory/page/page-model.js';
+import { mayManage, presetOf, queueGroups, runsWithWords } from '../packages/mac/src/factory/page/page-model.js';
 
 const { you, bran } = DEMO_FACTORY_PEOPLE;
 
 describe('the factory page (BLG-1528)', () => {
   const view = demoFactory(1_000_000_000);
-
-  it('lists a tab’s items for Everyone, Mine or one person, running first', () => {
-    expect(itemsFor(view, 'chats', 'everyone', you).map((i) => i.title)).toEqual(['add-auth', 'webhook-retries', 'How do deploys work?', 'new-hero', 'pricing-experiment']);
-    expect(itemsFor(view, 'chats', 'mine', you).map((i) => i.title)).toEqual(['How do deploys work?']);
-    expect(itemsFor(view, 'chats', { person: bran }, you)).toHaveLength(2);
-    expect(itemsFor(view, 'sentinels', 'everyone', you)).toHaveLength(1);
-  });
-
-  it('shows Private only on your own items', () => {
-    expect(accessShown('private', false)).toBeUndefined();
-    expect(accessShown('private', true)).toBe('Private');
-    expect(accessShown('claimed', false)).toBe('Claimed');
-  });
 
   it('groups the queue, and lets its owner or an admin manage an item', () => {
     const g = queueGroups([...view.queue, { ...view.queue[0]!, id: 'old', state: 'done', at: 0 }], view.queue[0]!.at + 60_000);
