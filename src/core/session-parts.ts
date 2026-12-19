@@ -31,7 +31,7 @@ import { GuestShell } from './guest-shell.js';
 import { SharedDiff } from './shared-diff.js';
 import { EnvVars } from './env-vars.js';
 import { LocalEndpoints } from './local-endpoints.js';
-import { LOCAL_RUNTIME, localModels, localWhy } from '../shared/local-endpoints.js';
+import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy } from '../shared/local-endpoints.js';
 import { useViewEnv } from './views/sources.js';
 import { boardOf } from './board/registry.js';
 import { sentinelOf } from './sentinel/registry.js';
@@ -85,7 +85,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
     runtimeChoices((id) => {
       if (id === (opts.runtime?.agent ?? 'claude')) return session.backend ? {} : undefined;
       if (id === LOCAL_RUNTIME) return opts.runtime?.runtimes('claude') && !localWhy(local.choices()) ? { models: localModels(local.choices()) } : undefined;
-      return opts.runtime?.runtimes(id) || opts.alsoRuntimes?.some((r) => r.id === id) ? {} : undefined;
+      if (!(opts.runtime?.runtimes(id) || opts.alsoRuntimes?.some((r) => r.id === id))) return undefined;
+      // Codex and OpenCode list the local endpoints' models too (BLG-1533), kept beside their own (withRuntimeStatus).
+      const locals = LOCAL_AGENTS.includes(id) ? localAgentModels(local.choices()) : [];
+      return locals.length ? { models: locals } : {};
     }, opts.runtime?.extra?.());
   // Listed again with what each runtime last said about itself (BLG-507: a local endpoint answering never wipes Codex's sign-in state and models).
   const local = new LocalEndpoints({ endpoints: () => env.endpoints(), onChange: () => (workbench ? workbench.runtimesChanged() : opts.store.dispatch({ type: 'runtimes', runtimes: listRuntimes() })) });
@@ -123,6 +126,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       // Work another device asked for rings there (BLG-1341), and its notices say where it runs.
       ...(opts.deviceNotify ? { toDevice: opts.deviceNotify, hereName: computerName } : {}),
+      ...(opts.adminsNotify ? { toAdmins: opts.adminsNotify } : {}),
     });
     if (opts.workspaces) {
       workspaces = new WorkspaceController({

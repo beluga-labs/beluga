@@ -156,3 +156,47 @@ describe('what each side lets be opened', () => {
     expect(said.map((t) => JSON.parse(t).t)).toEqual(['close']);
   });
 });
+
+describe('one stream to a port there, for this daemon’s own use (BLG-1521)', () => {
+  /** An echo server on the computer, and the app's side of a tunnels link to it. */
+  async function setUp(): Promise<{ app: TunnelMux; port: number; serverSide: Promise<net.Socket> }> {
+    const [appEnd, computerEnd] = pair();
+    let accepted!: (s: net.Socket) => void;
+    const serverSide = new Promise<net.Socket>((r) => (accepted = r));
+    const server = net.createServer((s) => {
+      s.on('error', () => undefined);
+      s.on('data', (d) => s.write(`echo:${String(d)}`));
+      accepted(s);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    stops.push(() => server.close());
+    serveTunnels(computerEnd, { connect: (p) => net.connect(p, '127.0.0.1') });
+    const app = new TunnelMux(appEnd, { side: 'a', mayOpen: () => false });
+    return { app, port: (server.address() as net.AddressInfo).port, serverSide };
+  }
+
+  it('carries bytes both ways, and closes there when this end does', async () => {
+    const { app, port, serverSide } = await setUp();
+    const stream = app.open(port);
+    const got = new Promise<string>((resolve) => stream.once('data', (d: Buffer) => resolve(String(d))));
+    stream.write('hello');
+    expect(await got).toBe('echo:hello');
+    const there = await serverSide;
+    const closedThere = new Promise<void>((r) => there.once('close', () => r()));
+    stream.end();
+    await closedThere;
+    await vi.waitFor(() => expect(app.size).toBe(0));
+  });
+
+  it('closes here when the server there hangs up', async () => {
+    const { app, port, serverSide } = await setUp();
+    const stream = app.open(port);
+    stream.on('data', () => undefined);
+    stream.write('hi');
+    const closedHere = new Promise<void>((r) => stream.once('close', () => r()));
+    (await serverSide).end();
+    await closedHere;
+    expect(stream.destroyed).toBe(true);
+    await vi.waitFor(() => expect(app.size).toBe(0));
+  });
+});

@@ -11,6 +11,7 @@ import { type Plan, planMainMerge, planTitle, reviewState, tasksWithoutProject }
 import { firstLine, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
 import { type NeedsYou, Topic } from './protocol.js';
+import { factoryNeeds } from '../factory/needs.js';
 import { questionSteps } from './question-steps.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
@@ -675,6 +676,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...sentinelItems(state),
     ...dialogueItems(state),
     ...mainStuckItems(state),
+    ...factoryNeeds(state.factories),
   ];
 }
 

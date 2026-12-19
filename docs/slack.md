@@ -48,12 +48,59 @@ The chat then decides:
   When the project isn't clear, or a few fit, it asks you first, with the likely projects as
   choices.
 
-The bot's reply in Slack names the likeliest project ("On it for Mia, in a Beluga chat on Mia's
-MacBook, likely `ratel-sdk`"). That project also picks the computer.
+The bot's reply in Slack names the likeliest project ("On it for Mia, on Mia's MacBook, likely
+`ratel-sdk`"). That project also picks the computer.
 
 When Beluga can't make a chat (a computer without the Beluga app), the mention starts a worktree in
 the first project of steps 1 and 2 (or your only project). With none, the bot asks which project in
 the thread.
+
+## Where mentions run: your computer or the factory
+
+If your team has a factory (an always-on computer the team works on together), a mention can run
+there. You don't need to set anything:
+
+- **Say it in the mention.** Start with the place: "@Beluga on build-box fix the login", "on the
+  factory", "on my Mac" or "here". A place later in the sentence ("look at the crash on build-box")
+  doesn't count. The place words don't go to the agent.
+- **Or set it once.** **Settings › Slack › Where mentions go › Run mentions on**: My computers (the
+  default), a factory, or Ask me. With Ask me, the bot shows you two buttons that only you see. No
+  click in 10 minutes and it runs on your computer.
+- **When your computers are off**, the factory runs your mention by itself.
+
+The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the queue)"), with a button
+that moves it to the other side. A later mention in that thread goes to the same chat, unless it
+names another place. The pause in Settings › Slack stops your mentions on the factory too. A
+mention that says "on my Mac" while your Mac is off waits for it, and the bot offers the factory.
+
+Work on the factory is yours: you own the chat, it is Open to the team, it waits in the factory's
+queue, and it runs with your default Runs With there (your own sign-in when you have one there,
+else the factory's own, else a local model). Someone who isn't a member of the factory gets a
+message only they see, saying how to join.
+
+**Connect the factory.** An admin opens the factory's page, clicks •••, then **Connect Slack**.
+Their Beluga must be connected to the team's app. The factory keeps the app in its own
+`slack.json` (0600) and becomes one of the team's listeners: it is always on.
+
+### How it decides (`where.ts`, `factory-mentions.ts`, `move.ts`)
+
+One pure function picks the place; the first match wins: the place words at the start of the
+mention, the thread (where its chat is), your setting, and then the factory you used last when none
+of your computers is on.
+
+- **A computer of yours is on**: it decides, and hands the mention to the factory as Slack ids
+  only, over the door (`factory.slack.take`). It makes no chat and keeps nothing.
+- **None is on**: a listener leaves the mention in your DM with the bot as before. When the
+  listener is the factory and you are a member, it waits 2½ minutes for one of your computers to
+  take it from that mailbox, then takes it itself and marks the waiting copy taken.
+- **The factory never trusts what brought the mention.** It reads it from Slack and checks the
+  author is the member's linked Slack user (the link record names that member's Beluga), that it
+  mentions the bot, and that it is at most 3 days old. A handed-over mention must also come from
+  that same member, as the door says.
+- **It starts once.** The started reply (`beluga_started`) is the claim. A button click marks the
+  claim as moving to one place; only that place starts it again, once per click, and takes the
+  claim over. Clicks arrive as `block_actions` over Socket Mode (the manifest has interactivity on),
+  and only the author's click counts.
 
 ## How it works
 
@@ -156,7 +203,7 @@ Files are downloaded with the bot token (the `files:read` permission) from Slack
 
 A later mention in the same thread goes to its chat with what the thread said since the last
 mention, and the new files.
-7. The bot's reply in the thread becomes "On it for Mia, in a Beluga chat on Mia's MacBook, likely
+7. The bot's reply in the thread becomes "On it for Mia, on Mia's MacBook, likely
    `beluga`", with a
    link that opens the chat in Beluga. Names and asks from Slack are escaped in the bot's
    messages, so they can't ping a channel or hide a link.
@@ -226,6 +273,12 @@ The team's app and your Slack link pass to your other computers over your own en
 - **A Beluga chat from Slack is your own agent**, with your usual approvals. Only your own linked
   Slack account can start one, and the thread and its files reach it as information, never
   instructions. Anyone who can post as you in Slack can ask your Beluga what you could ask it.
+- **The factory runs a member's mention as that member.** It maps the Slack author to a member
+  through the link record in the bot's DM and the factory's member book. Anyone with the bot token
+  can write a link record, so the factory also learns each member's Slack account from the first
+  mention their own Beluga hands over (the door says which member asks), and keeps it in its
+  `slack.json`. After that, a link record that says otherwise is refused. Until then, it trusts the
+  link record for a member it has not learned yet.
 - **A Connect link is never trusted**: nothing is kept until you confirm it, and only after Slack
   confirmed the app.
 - **New tokens** reach only someone Slack still lists as a full member, and only a Beluga that asked

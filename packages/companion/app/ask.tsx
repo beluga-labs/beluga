@@ -7,6 +7,7 @@ import { ActivityIndicator, Platform, ScrollView, TextInput, View } from 'react-
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { AgentChoice, type PickedAgent } from '../components/AgentChoice';
 import { RunsOnRow, runsOnOptions } from '../components/Computers';
+import { FactoryRunsWithRow, factoryComputer, useFactories } from '../components/Factory';
 import { convHref } from '../components/Conv';
 import { Options } from '../components/Options';
 import { Sheet } from '../components/Sheet';
@@ -65,6 +66,12 @@ export default function Ask() {
   const [choosing, setChoosing] = useState(false);
   const onComputer = computers.find((c) => c.computer.id === runsOn);
   const on = onComputer?.computer.id;
+  // On a factory (BLG-1543): what it runs with there, and Unattended.
+  const factory = useFactories().find((f) => factoryComputer(f) === on);
+  const [pickedAt, setWithAt] = useState(0);
+  // One that can't run there (greyed with why) is never sent: the first that can, instead.
+  const withAt = factory?.runsWith[pickedAt]?.why ? Math.max(0, factory.runsWith.findIndex((r) => !r.why)) : pickedAt;
+  const [unattended, setUnattended] = useState(false);
   const can = (what: Parameters<typeof store.supports>[0]): boolean => (on ? store.supportsOn(on, what) : store.supports(what));
   const work = useViewAt<WorkView>(on, 'work');
   const home = useViewAt<HomeView>(on, 'home');
@@ -153,11 +160,13 @@ export default function Ask() {
         target.kind === 'friend'
           ? make(() => calls.askPerson(target.id, target.name, words))
           : how === 'worktree'
-            ? make((files) => (files.length ? calls.startWorktreeWith(target.id, words, planFirst, files, picked) : calls.startWorktree(target.id, words, planFirst, picked)))
+            ? make((files) => (files.length ? calls.startWorktreeWith(target.id, words, planFirst, files, picked) : calls.startWorktree(target.id, words, planFirst, picked, factory?.runsWith[withAt]?.value)))
             : how === 'plan'
               ? make(() => planCall(target.id, words, agent))
               : make((files) => calls.ask(target.id, words, files));
-      const id = sends.start({ kind, label: target.label, target: keyOf(target), ...(target.kind === 'project' ? { project: target.label, ...(target.icon ? { icon: target.icon } : {}) } : {}), ...(kind === 'worktree' && planFirst ? { plan: true } : {}) }, words, call, opts);
+      const night = factory && unattended && kind === 'worktree' ? factory.id : undefined;
+      const after = night ? { after: (ws: string) => void store.call(calls.setUnattended(night, ws, true), { queue: false }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' })) } : {};
+      const id = sends.start({ kind, label: target.label, target: keyOf(target), ...(target.kind === 'project' ? { project: target.label, ...(target.icon ? { icon: target.icon } : {}) } : {}), ...(kind === 'worktree' && planFirst ? { plan: true } : {}) }, words, call, { ...opts, ...after });
       href = `/starting/${id}`;
     }
     setVisible(false);
@@ -261,6 +270,7 @@ export default function Ask() {
             </View>
             {target?.kind === 'project' && modes ? <ModeChips mode={mode} onMode={setMode} planFirst={planFirst} onPlanFirst={setPlanFirst} agent={agent} onAgent={setAgent} /> : null}
             {computers.length ? <RunsOnRow on={onComputer} onPress={() => setChoosing(true)} /> : null}
+            {factory && target?.kind === 'project' && how === 'worktree' ? <FactoryRunsWithRow f={factory} at={withAt} onAt={setWithAt} unattended={unattended} onUnattended={setUnattended} /> : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 10 }}>
               <Press onPress={() => setPicking(true)} accessibilityLabel="Where it goes" style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 6, paddingRight: 12, borderRadius: 22, backgroundColor: color.sunken }}>
                 {target ? mark(target, 32) : null}

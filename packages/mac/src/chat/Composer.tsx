@@ -38,7 +38,9 @@ import { ContextMeter } from './ContextMeter.js';
 import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
-import { RunsOnLabel, RunsOnPicker } from './RunsOn.js';
+import { RunsOnLabel, RunsOnPicker, useRunsOn } from './RunsOn.js';
+import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStrip.js';
+import { useFactoryHere, useFactoryPicked, useRunsWithHere } from '../factory/item/use-factory-item.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
@@ -198,6 +200,9 @@ function sameComposer<T extends { readonly compose: object }>(a: T, b: T): boole
 /** Work another device asked for is watch-only here: its strip takes the box's place (machines/AskedBy.tsx, BLG-1342). */
 export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const asked = useAskedPage();
+  // Someone else's Claimed item on a factory (BLG-1529): watch-only, with Knock.
+  const watchOnly = useFactoryWatchOnly();
+  if (watchOnly) return <div className={s.wrap}><FactoryWatchStrip /></div>;
   return asked ? <div className={s.wrap}><AskedStrip id={asked.id} by={asked.by} /></div> : <ComposerBox autoFocus={autoFocus} />;
 }
 
@@ -368,6 +373,12 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // New work (a new chat or worktree): Runs on picks where it goes.
   const newWork = state.view.kind === 'draft_worktree' || state.view.kind === 'draft' ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
   const startDeps = useStartDeps();
+  // New work Runs on sends to a factory: its Runs With too (BLG-1544).
+  const newRunsOn = useRunsOn(newWork?.project);
+  const pickedFactory = useFactoryPicked(newWork ? newRunsOn.value : undefined);
+  const runsWithHere = useRunsWithHere(pickedFactory);
+  // On a factory (BLG-1589): the model selector picks the account too.
+  const factoryHere = useFactoryHere() ?? pickedFactory;
   // Starter prompts (BLG-1510): a new chat's or worktree's first message carries its place's (a project's by name, or Chats').
   const starterPlace = newWork && !shared ? { project: newWork.project ? state.projects.find((p) => p.id === newWork.project && p.root)?.name : undefined } : undefined;
   /** The starter prompts left on in the box, by id; the box forgets its picks once they went. */
@@ -586,7 +597,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     // Based on: picked here, else as last time in this project (BLG-1034).
     const base = baseOf(worktree, projectId);
     // Its own model and effort, picked on its page (unset: Settings').
-    const own = { ...(worktree.model ? { model: worktree.model } : {}), ...(worktree.effort ? { effort: worktree.effort } : {}) };
+    const own = { ...(worktree.model ? { model: worktree.model } : {}), ...(worktree.effort ? { effort: worktree.effort } : {}), ...runsWithHere() };
     // Instant or full copy (BLG-1051): only when picked here; else the project's setting, on whichever computer makes it.
     const opts = { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}) };
     // Runs on one of your computers (BLG-788): made there, in the same project, and opened at once.
@@ -658,7 +669,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       // Its agent, model and effort were this chat's alone (#686): the next new chat starts as Settings says.
       // On another computer (Runs on), they and the Plan mode go along: it starts there as it would here.
       const own = chatPicks.get(boxKey) ?? {};
-      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
+      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}), ...runsWithHere() };
       const plan = client.store.getState().planMode.draft === true;
       // Advanced Planning: the chat starts as the plan's home (a computer on an older Beluga plans first instead).
       const tasks = armed && canPlanTasks;
@@ -1088,7 +1099,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {builds && buildWith.builder ? <BuildWithChip builder={buildWith.builder} clear={buildWith.clear} /> : null}
           {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
-          {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
+          {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} factory={factoryHere} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
           {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : switching ? <RunsOnSwitch control={switching} busy={compose.busy} /> : <RunsOnLabel inBox />}
           {burning && effortHere === 'max' ? (

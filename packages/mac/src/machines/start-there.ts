@@ -17,6 +17,9 @@ import { currentMachines, refreshMachines } from './use-machines.js';
 import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot } from './runs-on-model.js';
 import { noteStarted } from './started.js';
 import { type Starting, failStart, hideStart, newStartId, patchStart, putStart, removeStart, startOf, startsNow, subscribeStarts } from './starts.js';
+import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
+import { currentFactories } from '../factory/join/factories.js';
+import { runsWithFor } from '../factory/item/runs-with-pick.js';
 
 /**
  * Start the work on that computer (BLG-788): Runs on picked one of your computers, so the new
@@ -31,7 +34,7 @@ export type WorkToStart =
   | { readonly kind: 'chat'; readonly text: string; readonly pick?: ChatStart }
   | { readonly kind: 'plan'; readonly input: { readonly goal: string } & Record<string, unknown> }
   /** `ask`: words its Claude fills it in from (Describe It); `then`: a recipe's second one, run after it. */
-  | { readonly kind: 'sentinel'; readonly draft: Record<string, unknown>; readonly ask?: string; readonly then?: { readonly draft: Record<string, unknown>; readonly on: string } };
+  | { readonly kind: 'sentinel'; readonly draft: Record<string, unknown>; readonly ask?: string; readonly then?: { readonly draft: Record<string, unknown>; readonly on: string }; readonly runsWith?: RunsWith };
 
 export type { Starting } from './starts.js';
 
@@ -169,6 +172,25 @@ export async function projectReadyOn(client: SocketClient, machine: MachineView,
   return run.projectId;
 }
 
+/** The factory a computer is, if it is one. */
+const factoryOf = (machine: string): FactoryView | undefined => currentFactories().find((f) => f.id.startsWith(machine));
+
+/** On a factory (BLG-1572): the work goes with your Runs With pick there, kept on the factory. */
+export function withRunsWith(what: WorkToStart, factory: Parameters<typeof runsWithFor>[0] | undefined): WorkToStart {
+  const runsWith = factory ? runsWithFor(factory) : undefined;
+  if (!runsWith) return what;
+  switch (what.kind) {
+    case 'worktree':
+      return { ...what, opts: { ...what.opts, runsWith } };
+    case 'chat':
+      return { ...what, pick: { ...what.pick, runsWith } };
+    case 'plan':
+      return { ...what, input: { ...what.input, runsWith } };
+    case 'sentinel':
+      return { ...what, runsWith };
+  }
+}
+
 /** Make it with the computer's client → its page there. Pictures pasted on this Mac go there first (carry-images.ts). */
 async function make(home: SocketClient, client: SocketClient, projectId: string | undefined, what: WorkToStart): Promise<View> {
   switch (what.kind) {
@@ -198,7 +220,8 @@ async function make(home: SocketClient, client: SocketClient, projectId: string 
       return { kind: 'plan', id: plan.id };
     }
     case 'sentinel': {
-      const made = (await client.call('sentinel.create', { ...what.draft, projectId: projectId ?? null } as never)) as { id: string } | undefined;
+      const draft = { ...what.draft, projectId: projectId ?? null } as never;
+      const made = (await (what.runsWith ? client.call('sentinel.create', draft, what.runsWith) : client.call('sentinel.create', draft))) as { id: string } | undefined;
       if (!made?.id) throw new Error('The sentinel wasn’t made there');
       if (what.then) await client.call('sentinel.create', { ...what.then.draft, projectId: projectId ?? null, trigger: { kind: 'after', sentinelId: made.id, on: what.then.on } } as never);
       if (what.ask) void client.call('sentinel.ask', made.id, what.ask).catch(() => undefined);
@@ -254,7 +277,7 @@ export async function startThere(d: StartDeps, machine: MachineView, project: { 
     patchStart(id, { client });
     const projectId = project ? await projectOn(id, client, machine, project, d) : undefined;
     patchStart(id, { phase: 'starting' });
-    const page = await make(d.home, client, projectId, what);
+    const page = await make(d.home, client, projectId, withRunsWith(what, factoryOf(machine.id)));
     if (page.kind === 'workspace') noteStarted(machine.id, `ws:${page.id}`);
     const now = startOf(id);
     const queued = now?.queued ?? [];

@@ -56,6 +56,7 @@ import { WebAccessSettings } from './WebAccessSettings.js';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import { LOCALES, type LanguagePref, languagePref, setLanguage } from '../i18n/index.js';
 import { PANES } from './settings-index.js';
+import { DeviceLockSettings, useDeviceLockOffered } from '../factory/device/DeviceLock.js';
 import { SettingsSearchField, SettingsSearchResults, useSettingsSearch } from './SettingsSearch.js';
 import { MaintainerChip } from './SupportSheets.js';
 import s from './settings.module.css';
@@ -948,6 +949,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   external: ExternalAgentsSettings,
   slack: SlackSettings,
   computers: MachinesSettings,
+  factory: DeviceLockSettings,
   voice: VoiceSettings,
   keyboard: KeyboardSettings,
   advanced: Advanced,
@@ -978,7 +980,9 @@ export function Settings() {
  */
 function SettingsWindow({ pane }: { pane: SettingsPane }) {
   const { ui } = useBeluga();
-  const panes = useMemo(() => (webServed() ? PANES.filter((p) => !APP_ONLY.has(p.id)) : PANES), []);
+  // Factory › Device Lock (BLG-1585): only in the app on a factory's own computer.
+  const deviceLock = useDeviceLockOffered();
+  const panes = useMemo(() => PANES.filter((p) => !(webServed() && APP_ONLY.has(p.id)) && (p.id !== 'factory' || deviceLock)), [deviceLock]);
   const scroll = useRef<HTMLDivElement>(null);
   const search = useSettingsSearch(panes, pane, (id) => ui.patch({ settings: id }), scroll);
   const Body = BODY[pane];

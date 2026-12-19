@@ -13,6 +13,7 @@ import { type TaskView, isFinal, targetLabel } from '@beluga/core/gateway/model.
 import { type WaitingItem, offlineNote, waitingLabel } from '@beluga/core/chat-people.js';
 import { usePrefs } from '../lib/prefs.js';
 import { Markdown } from '../chat/Markdown.js';
+import { FactoryInviteCard } from '../factory/join/FactoryInviteCard.js';
 import { plainText } from '../chat/message-menu.js';
 import { GroupAvatar, PersonAvatar } from './Avatars.js';
 import { ThreadWait } from '../threads/ThreadWait.js';
@@ -240,6 +241,8 @@ const Message = memo(function Message({ m, place, dm, last, resend, me, nameOf, 
               {m.files?.length ? <MessageFiles files={m.files} conversation={m.conversation} mine={false} /> : null}
               {reactButton('end')}
             </div>
+            {/* A friend's invite to a factory (BLG-1527): Join… opens the Join sheet with the link. */}
+            <FactoryInviteCard text={m.text} />
             {chips}
             {edited ? <div className={s.under}>{edited}</div> : null}
             {m.via ? <div className={s.under} data-sent-by={m.via.id}>Sent by {m.via.name}</div> : null}

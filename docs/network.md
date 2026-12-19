@@ -137,6 +137,20 @@ were not used: they can't be exercised on a local test network, while these tunn
 Limits: 16 tunnels per link, 64 per relay, 16 ending at you through one relay; relayed tunnels
 nothing went through for 5 minutes are dropped.
 
+**A factory relays for its members (BLG-1562).** A factory you're in is asked first for a tunnel to
+another member of it, before any shared friend. It is on the network as a relay only
+(`src/factory/relay.ts`), at an address of its own that it tells its members (`FactoryView.relay`):
+- A computer comes in only when it shows its account's signed device list, and that account is a
+  member now. The factory dials nobody, is nobody's friend and shows in no People list.
+- It carries tunnels between two members. A tunnel to anyone else finds no link and is refused.
+  When a member is first dialed at their account's old address, the tunnel goes on their link to the
+  factory, and their own handshake decides.
+- It takes no other frame. A dm, group, gateway, share or team frame is dropped at the door and
+  counted, never read or handed on. A removed member's links close at once.
+- Limits are higher than a friend's Mac: 64 tunnels per link and 512 in all.
+- Calls need no change: the call bridge rides the friends' link (Calls, below), so a call between
+  two members whose link goes through the factory works the same.
+
 ## Groups
 
 A group is a signed, append-only log kept on every member's Mac (`~/.beluga/groups/<id>.jsonl`):
@@ -212,6 +226,26 @@ Cloudflare Worker (`packages/mailbox`, rules in `src/net/mailbox/handler.ts`, cl
   ids; board changes merge; a task request is known by its id).
 - **Settings.** `mailbox`: another mailbox's URL, or `"off"` (also `BELUGA_MAILBOX`); `mailboxAfterMin`.
   No default mailbox until Beluga's is deployed (`DEFAULT_MAILBOX_URL`).
+- **Direct messages (BLG-1561).** A message a friend hasn't taken goes by mail too (channel `dm`),
+  after the same wait or at once on quitting, each one once. Its receipt comes back by link, or by
+  mail when you're offline. A message that arrives by mail and by link is kept once (its id).
+
+### The factory's mailbox (BLG-1561)
+
+A factory you're a member of is a mailbox too, with nothing to set. Mail for a friend who is a
+member of the same factory goes there as well as to the HTTP mailbox, if you have one.
+
+- **The way in.** The factory has no public address, so each request goes over your own link to it:
+  a link of its own whose first frame is `{"t":"mail",…}` (`src/factory/mailbox.ts`, served by
+  Machines' `acceptMember`). The routes are `MailRoute`s in `src/net/mesh/mailbox.ts`: HTTP, or a factory.
+- **Members only.** Mail comes from the member whose link it came on, and goes to a member. A box is
+  taken or cleared only by its owner (their signature, as on the Worker). A removed member's box is deleted.
+- **What it keeps.** Sealed text under `~/.beluga/factory/mail/`: a box's folder and its files are
+  named by hashes, so no name holds a sender's id or address, and the log says only how much. Each
+  box holds 32 MB and all of them 512 MB; past that, the oldest mail goes first. Mail is kept 7 days.
+- **What admins see.** One total for all mail waiting (`FactoryView.mail`), never anything per member.
+- **When.** As above, and also when a factory you're in comes back within reach: your Beluga takes
+  your mail and leaves what waits for others.
 
 ## Presence
 

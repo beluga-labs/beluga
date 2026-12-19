@@ -1,5 +1,6 @@
 import { channelOf } from '@beluga/core/store.js';
 import { useAskedPage } from '../machines/AskedBy.js';
+import { FactoryItemStrip } from '../factory/item/ItemStrip.js';
 import { planForHome } from '@beluga/core/plans/model.js';
 import { Attention } from '../chat/Attention.js';
 import { ChatLog } from '../chat/ChatLog.js';
@@ -159,6 +160,8 @@ export function ChatView() {
       {other ? <OtherWorktreeBanner ws={other} /> : null}
       {view.kind === 'room' ? <ConnectionStatus /> : null}
       {view.kind === 'assistant' ? <AssistantTabs /> : null}
+      {/* On a factory (BLG-1529): whose it is, and Open / Claimed / Private for its owner. */}
+      {view.kind === 'workspace' ? <FactoryItemStrip /> : null}
       {view.kind === 'workspace' ? <PlanStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <TaskStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <DrivenStrip workspaceId={view.id} /> : null}

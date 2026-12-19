@@ -1,3 +1,4 @@
+import { phoneFactories } from './factory-views.js';
 import path from 'node:path';
 import { splitStarters } from '../shared/starters.js';
 import { STILLS_DIR, STILL_SCHEME } from '../shared/preview/ref.js';
@@ -835,6 +836,8 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
       .slice(0, 200),
     ...(state.prefs.chatCategories ? { categories: true as const } : {}),
     ...(inboxNewChats ? { inboxNewChats } : {}),
+    // 1.74 (BLG-1543): the factories you're in; none, and Work looks as before.
+    ...(state.factories?.length ? { factories: phoneFactories(state.factories) } : {}),
   };
 }
 

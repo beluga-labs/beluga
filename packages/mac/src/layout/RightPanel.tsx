@@ -33,6 +33,8 @@ const SourcesTab = lazyView('layout/panel/SourcesTab', () => import('./panel/Sou
 // The Plan tab (chatPlans, off by default): not fetched early, so nothing loads while the setting is off.
 const ChatPlanPanel = lazyView('plans/ChatPlanPanel', () => import('../plans/ChatPlanPanel.js').then((m) => m.ChatPlanPanel), false);
 const PhonePanel = lazyView('phone/PhonePanel', () => import('../phone/PhoneView.js').then((m) => m.PhonePanel), false);
+// A Linux computer's desktop (BLG-1535): noVNC loads only when the tab opens.
+const DesktopPanel = lazyView('machines/desktop/DesktopPanel', () => import('../machines/desktop/DesktopView.js').then((m) => m.DesktopPanel), false);
 
 const ICONS: Record<PanelTab, IconName> = {
   changes: 'diff',
@@ -43,6 +45,7 @@ const ICONS: Record<PanelTab, IconName> = {
   scratch: 'pulse',
   background: 'play',
   phone: 'phone',
+  desktop: 'screenShare',
   sources: 'link',
   plan: 'flag',
 };
@@ -404,6 +407,8 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
     }
     case 'phone':
       return <PhonePanel />;
+    case 'desktop':
+      return <DesktopPanel />;
     case 'sources':
       return <SourcesTab />;
     case 'plan':

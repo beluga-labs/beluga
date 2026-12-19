@@ -26,6 +26,7 @@ export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; key
   { id: 'phone', label: 'Phone', icon: 'phone', keywords: 'android iphone mobile companion' },
   { id: 'external', label: 'External agents', icon: 'bot', keywords: 'mcp grokbot claude code codex pairing code token oauth remote' },
   { id: 'computers', label: 'Your Computers', icon: 'server', keywords: 'machines servers mac mini aws cloud ssh remote linux pair' },
+  { id: 'factory', label: 'Factory', icon: 'factory', keywords: 'device lock tailscale company domain firewall harden unlock' },
   { id: 'voice', label: 'Voice', icon: 'mic', keywords: 'dictation speech microphone talk transcribe' },
   { id: 'keyboard', label: 'Keyboard', icon: 'command', keywords: 'shortcuts keys hotkeys bindings' },
   { id: 'advanced', label: 'Advanced', icon: 'wrench', keywords: 'web access browser' },
@@ -355,7 +356,11 @@ export const SETTINGS: readonly Entry[] = [
     ['Mentions', 'On, or paused on all your computers for a while.', 'slack pause stop off disable temporarily resume mentions access'],
     ['You in Slack', 'Linked from your first mention or direct message.', 'slack user me link dm'],
   ]),
-  ...rows('slack', 'Where mentions go', [['Default project', 'For a mention that names no project.', 'slack channel project mention default']]),
+  ...rows('slack', 'Where mentions go', [
+    ['Default project', 'For a mention that names no project.', 'slack channel project mention default'],
+    // Only while you're in a factory (BLG-1540): your computers, the factory, or ask each time.
+    ['Run mentions on', 'Where your mentions run: your computers or a factory you’re in.', 'slack mention run on factory server computer where'],
+  ]),
   group('slack', 'Update the Slack app', 'The team’s app needs a newer manifest for reactions, images and files.', 'slack update manifest permissions scopes reinstall files reactions'),
   group('slack', 'Recent mentions', 'The last mentions this Beluga took.', 'slack mentions history recent'),
   group('slack', 'Connect to Slack?', 'Confirm a Connect link a teammate’s Beluga sent you.', 'slack connect confirm link teammate'),
@@ -368,6 +373,15 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   group('computers', 'Copied from another computer', 'A copy of Beluga stays offline as you until you choose.', 'copy copied migration assistant time machine restore backup this mac is me offline'),
   group('computers', 'When you quit Beluga', 'Keep running for your other devices and your phone, or stop fully.', 'keep running quit close background login service launchd reachable stay up'),
+  // Factory › Device Lock (BLG-1585): only in the app on a factory's own computer.
+  ...rows('factory', 'Device Lock', [
+    ['Device Lock', 'Lock this factory to your company’s Tailscale, at this device.', 'device lock tailscale company domain'],
+    ['Company domain', 'Members whose Tailscale login is at this domain get in.', 'domain company login'],
+    ['Tailscale here', 'Whether this device is on the tailnet, and as whom.', 'tailscale tailnet connected'],
+    ['Problem', 'Something the lock file on this device needs.', 'problem lock file'],
+    ['Not this screen', 'The lock changes only at the device’s own screen and keyboard.', 'remote desktop ssh screen'],
+    ['On this system', 'The command to run where the app has no administrator prompt.', 'sudo command terminal'],
+  ]),
   ...rows('computers', 'When you quit Beluga', [['Keep Running', 'On for a computer of yours; off stops Beluga fully when you quit.', 'quit background login service stop fully']]),
   group('computers', 'Env files sent without asking', 'Projects whose .env files go to your computers.', 'env dotenv secrets ask again always'),
   ...rows('computers', 'Your settings', [['Your settings on every computer', 'They follow you by themselves; a conflict is said here.', 'sync settings conflicts same everywhere secrets keep in sync']]),

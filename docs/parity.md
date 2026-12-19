@@ -274,6 +274,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.join.approve` | ✓ Settings › Your Computers › Add a Computer… › Join, after the four pictures (also `beluga computers add`'s Add? [y/N]) |
 | `machines.join.cancel` | ✓ Settings › Your Computers › Add a Computer… › Cancel (also `beluga computers add`'s no or Ctrl+C) |
 | `machines.ssh.hosts` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH…: your hosts to pick from |
+| `machines.ssh.factorySetup` | ✓ Settings › Your Computers › Add a Computer… › ••• › Set Up a Factory… › a host › Set It Up: Beluga installed there when missing, `beluga factory setup --json` run there, the admin's invite link and code shown with Join as Admin (BLG-1566) |
 | `machines.ssh.pair` | ✓ Settings › Your Computers › Add a Computer… › ••• › Add Over SSH… › Add: Beluga installed and started there when missing, the pictures checked over SSH and here (also `beluga connect you@host --pair`) |
 | `machines.update` | ✓ Settings › Your Computers › a computer on an older version › Update It, and the update sheet's Update … First |
 | `machines.appUpdate.report` | ✓ No screen of its own: the window of a device with the app reports its updater's progress when your other device asked it to update (BLG-1433) |
@@ -297,11 +298,24 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.copy.startFresh` | ✓ the copy's sheet over the window › Start Fresh; `beluga computers start-fresh`; on the phone, its Needs You item (1.69) |
 | `machines.keepRunning` | ✓ Settings › Your Computers › When You Quit Beluga: whether this Mac keeps running for your other devices, and why |
 | `machines.keepRunning.set` | ✓ Settings › Your Computers › When You Quit Beluga › Keep Running (on, off: stops fully when you quit) |
+| `machines.desktop.start` | ✓ A Linux computer's page › Desktop tab (beside Terminal) › Start Desktop (BLG-1535) |
+| `machines.desktop.stop` | ✓ A Linux computer's page › Desktop tab › ••• › Stop Desktop (BLG-1535) |
+| `machines.desktop.status` | ✓ A Linux computer's page › Desktop tab: the picture, who controls it, Slow or Reconnecting (BLG-1535) |
+| `machines.desktop.control` | ✓ A Linux computer's page › Desktop tab › View Only / Control (BLG-1535) |
+| `machines.ssh.authorize` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command: this Mac's key (your id_ed25519.pub, or one Beluga makes) is let into ~/.ssh/authorized_keys there, named whose it is (BLG-1531) |
+| `machines.ssh.here` | ✓ the same: asked on the computer for the user Beluga runs as, its host keys and whether its SSH server answers |
+| `machines.ssh.status` | ✓ Settings › Your Computers › a computer › •••: Open SSH in Terminal once ~/.ssh/config includes Beluga's hosts, else Let ssh Use Beluga's Hosts |
+| `machines.ssh.setUp` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command / Let ssh Use Beluga's Hosts: writes ~/.ssh/beluga/config and its known_hosts; Open in Editor on any computer of yours |
+| `machines.ssh.proxy` | ✓ `beluga ssh-proxy <name>.beluga`, which ssh runs for `ssh <name>.beluga` (~/.ssh/beluga/config) |
+| `machines.models.useHere` | ✓ Settings › Your Computers › a computer › Use Its Models Here (and Settings › Claude › Local models): its Ollama through a port on this Mac, as an endpoint named after it (BLG-1532) |
+| `machines.models.stop` | ✓ the same switch, off: the endpoint goes and the port closes |
+| `machines.models.list` | ✓ the same: which computers' models are used here, with each one's address |
+| `machines.models.key` | ✓ the same › ••• › Copy Key, for your own scripts and tools |
 | `machines.forget` | ✓ Settings › Your Computers › a computer › ••• › Forget (also `beluga computers forget <name>` on any of your devices) |
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
 | `machines.ready.install` | ✓ the same: Install Them, after what's missing there is named |
-| `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |
+| `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |; a Linux computer's Desktop tab › Set Up Desktop (BLG-1534)
 | `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
 | `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
 | `machines.setup.stop` | ✓ the same: Stop under the steps; the phone's Needs You › Stop |
@@ -642,6 +656,54 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.pause` | Mac only: Settings › Slack › Connected › Mentions (on, paused for an hour, until tomorrow, or until you turn it back on) |
 | `slack.channels` | Mac only: Settings › Slack › Where mentions go lists the channels Beluga is in |
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
+| `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
+| `factory.list` | The factories you are in (none: the app shows nothing new). The demo answers after `factory.join` with its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.join` | Join a factory with its link (`beluga://factory#…`) or 12-character code. The demo joins build-box. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.leave` | Leave a factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.invite` | A new invite (admins): link, code, expiry. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.requests.approve` | Let someone in who asked to join (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.requests.decline` | Turn down someone who asked to join (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.members.setRole` | Make a member an admin or a member (admins; one admin stays). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.members.remove` | Remove a member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.rename` | Rename a factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.setIcon` | A factory's icon (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.update` | Update Beluga on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.access.set` | An item's access: Open, Claimed or Private, and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.knock` | Knock on a claimed or private item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.knock.answer` | The owner lets a knock in, or not: Allow / Not Now on the knock's Needs You card (bell, phone) and the item's knock strip (BLG-1521, BLG-1543) |
+| `factory.claim` | Claim an item: others watch and Knock. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.release` | Release a claimed item: open again. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.signIn.paste` | Your own sign-in on the factory: paste its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.signIn.remove` | Your own sign-in on the factory: remove it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.github.signIn` | Your own GitHub sign-in on the factory: gh's device sign-in, its link and code to your app. No screen yet (BLG-1568) |
+| `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it. No screen yet (BLG-1568) |
+| `factory.git.identity` | Your git name and email on the factory, on every commit of your work there. No screen yet (BLG-1568) |
+| `factory.runners.add` | A factory runner (admins): its subscription, a key or a local model. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.runners.remove` | Remove a factory runner (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.list` | The factory's queue. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.move` | Move a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.cancel` | Cancel a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.queue.limits` | How much the factory runs at once, and per member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.unattended.set` | An item runs unattended overnight (and opens a draft pull request when it ends): the Unattended switch on a factory item (packages/mac/src/factory/item/night.tsx); on the phone, Work › the factory › your item's ••• › Run Unattended, and New Task's Unattended (BLG-1541, BLG-1543) |
+| `factory.takeOver` | Continue a factory item here with another account (the model selector's groups), keeping its conversation: Take Over on a factory item (packages/mac/src/factory/item/take-over.tsx); on the phone, Work › the factory › an ended item's ••• › Continue Here With… (BLG-1541, BLG-1543) |
+| `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
+| `factory.upkeep.set` | How a factory looks after itself (admins): cleanup days, backup folder, free disk, automatic updates: Upkeep in the factory's pane, Settings › Your Computers › the factory (packages/mac/src/factory/page/upkeep.tsx) (BLG-1542) |
+| `factory.setup.status` | A factory's Set Up checklist (tools, sign-ins, models, projects with variable names, history): Set Up in the factory's pane, Settings › Your Computers › the factory (packages/mac/src/factory/page/setup.tsx), read-only for members; an admin's agent's factory_setup_status (BLG-1557) |
+| `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557) |
+| `factory.setup.addProject` | Add a project to the factory by its git URL (admins): Add Project on the Set Up page; factory_add_project (BLG-1557) |
+| `factory.setup.setVariable` | A project's variable on the factory (admins), its value typed into the Set Up page's secret field, never shown again (BLG-1557) |
+| `factory.setup.importEnv` | A whole .env pasted for a project on the factory (admins): Paste a .env in a project on the Set Up page; names shown, values never (BLG-1574) |
+| `factory.drop.set` | The admins' switch, Let Members Keep a Mailbox for Outside Friends: the Upkeep sheet's Mailbox section (packages/mac/src/factory/page/mailbox-admin.tsx) (BLG-1577) |
+| `factory.drop.mine` | A member's own switch, Keep My Messages on the factory While I'm Offline: Settings › Your Computers › the factory › Mailbox (packages/mac/src/factory/page/mailbox.tsx); off takes what's there first (BLG-1577) |
+| `factory.drop.newAddress` | New Address for the mailbox for outside friends (admins): the Upkeep sheet's Mailbox section (BLG-1577) |
+| `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.slack.take` | A Slack mention handed to the factory (Slack ids only). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `revenuecat.connect` | Mac only (like `stripe.*`; nothing on the phone): the Earnings sheet's RevenueCat section checks the V2 secret key with RevenueCat, asks which project when the key sees several, and shows the apps |
 | `revenuecat.disconnect` | Mac only: the Earnings sheet's RevenueCat section › Disconnect |
 | `revenuecat.refresh` | Mac only: Refresh Now in the Earnings sheet (the daemon also looks again every 10 minutes by itself) |

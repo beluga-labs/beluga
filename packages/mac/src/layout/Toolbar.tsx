@@ -466,6 +466,8 @@ export function Toolbar() {
 
   if (view.kind === 'plans') return <Shell headerRef={headerRef} title={<span className={s.name}>Plans</span>} />;
 
+  if (view.kind === 'queue') return <Shell headerRef={headerRef} title={<span className={s.name}>Queue</span>} subtitle={<span className={s.meta}>What runs and waits on your factory</span>} />;
+
   if (view.kind === 'issues') return <Shell headerRef={headerRef} title={<span className={s.name}>Issues</span>} subtitle={<span className={s.meta}>From GitHub · your agent investigates, fixes, or writes them up as tasks</span>} />;
 
   if (view.kind === 'pulls') return <Shell headerRef={headerRef} title={<span className={s.name}>Pull Requests</span>} subtitle={<span className={s.meta}>From GitHub · anyone’s open pull requests, each one a worktree away</span>} />;

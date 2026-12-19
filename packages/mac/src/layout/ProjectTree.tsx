@@ -37,7 +37,7 @@ import { Row } from './sidebar-parts.js';
 import { WorkspaceRow } from './workspace-row.js';
 import { RemoteProjects, RemoteWorkRows } from '../machines/RemoteRows.js';
 import { StartingRows } from '../machines/StartingRows.js';
-import { useRemoteSources } from '../machines/use-remote.js';
+import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
 import { remoteWorkIn } from '../machines/remote-work.js';
 import { PlanRow } from './plan-row.js';
 import { useFilterView } from './ChatFilter.js';
@@ -223,7 +223,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   // Nothing to unfold: no arrow (its place kept, so the icons stay in line).
   const sessions = useCcSessions();
   const origins = useAgentOrigins();
-  const remote = useRemoteSources();
+  const remote = useSidebarWork().sources;
   const elsewhere = useMemo(() => remoteWorkIn(p, remote).length > 0, [p, remote]);
   const foldable = useApp((st) => plans.length > 0 || elsewhere || hasRowsInside(st, p, sessions, origins));
   return (

@@ -1138,6 +1138,19 @@ export class WorkspaceController {
   }
 
   /**
+   * Take Over on a factory (BLG-1541): the conversation goes on with another agent. Its recent
+   * conversation goes with the next message (a quiet switch, BLG-592), since the new agent can't
+   * read the old one's session. The same agent resumes its session as it is: nothing to do.
+   */
+  takeOverWith(channel: string, agent: AgentRef, from: string): boolean {
+    const ws = this.inChannel(channel);
+    if (!ws) return false;
+    this.deps.manager.setAgent(ws.id, agent);
+    this.deps.manager.setCarry(ws.id, from);
+    return true;
+  }
+
+  /**
    * A message as its run starts: after a quiet switch (BLG-592) the first run carries the recent
    * conversation the new agent can't read, once (without the message itself, `requestId`'s).
    */

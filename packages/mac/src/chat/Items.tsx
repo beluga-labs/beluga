@@ -1,4 +1,5 @@
 import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FactoryInviteCard } from '../factory/join/FactoryInviteCard.js';
 import type { LogItem, ShellItem } from '@beluga/core/store.js';
 import { HIDDEN_STEPS, isRunning } from '@beluga/ui/format.js';
 import { formatDuration } from '@beluga/shared/text.js';
@@ -62,6 +63,7 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { revealTerminal } from '../lib/panel.js';
 import { claimShell } from '../lib/ws-shells.js';
 import { globalShellId, globalShellNumber, isGlobalShell } from '@beluga/shared/terminal-keys.js';
+import { useOwnerWhy } from '../factory/item/use-factory-item.js';
 
 type AgentItem = Extract<LogItem, { type: 'agent' }>;
 type ChatItem = Extract<LogItem, { type: 'chat' }>;
@@ -298,6 +300,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                 <SentStarters starters={starters} />
               </div>
             ) : null}
+            {text ? <FactoryInviteCard text={text} /> : null}
             <ImageGrid images={images} />
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : null}
@@ -531,7 +534,9 @@ function TurnCard({
   const actions = useActions();
   const menu = useMenuContext();
   // Your own Claude, working now: it can be stopped from its card.
-  const stoppable = mine && running && item.status !== 'awaiting_approval';
+  // On a factory, Stop shows on every running turn; only its owner, whom they let in, or an admin may press it (BLG-1572).
+  const stopRule = useOwnerWhy('stop');
+  const stoppable = (mine || stopRule.onFactory) && running && item.status !== 'awaiting_approval';
   const stop = (): void => stopClaude({ client, ui, actions }, item.channel);
   // Once it has answered, its steps fold away (Settings › Chat); Show Steps opens them again.
   const prefs = usePrefs();
@@ -569,7 +574,7 @@ function TurnCard({
   const [stepIsNow, setStepIsNow] = useState(false);
   const folded = answered && prefs.doneSteps === 'fold' && !steps.shown;
   const lead: ActionItem[] = stoppable
-    ? [{ label: `Stop ${agentName(item.agent)}`, icon: 'stop', ...(shortcutKeys('conv-stop') ? { keys: shortcutKeys('conv-stop') } : {}), onSelect: stop }]
+    ? [{ label: `Stop ${agentName(item.agent)}`, icon: 'stop', ...(stopRule.why ? { disabled: true, hint: stopRule.why } : {}), ...(shortcutKeys('conv-stop') ? { keys: shortcutKeys('conv-stop') } : {}), onSelect: stop }]
     : answered && hasSteps && prefs.doneSteps === 'fold'
       ? [{ label: steps.shown ? 'Hide Steps' : 'Show Steps', icon: 'rows', onSelect: () => steps.setShown(!steps.shown) }]
       : [];
@@ -602,7 +607,7 @@ function TurnCard({
               </span>
             ) : stoppable ? (
               <span className={s.hoverActions}>
-                <Button size="small" variant="quiet" icon="stop" onClick={stop} title={`Stop ${agentName(item.agent)} here${shortcutKeys('conv-stop') ? ` (${shortcutKeys('conv-stop')})` : ''}`}>
+                <Button size="small" variant="quiet" icon="stop" onClick={stop} disabled={Boolean(stopRule.why)} title={stopRule.why ?? `Stop ${agentName(item.agent)} here${shortcutKeys('conv-stop') ? ` (${shortcutKeys('conv-stop')})` : ''}`}>
                   Stop
                 </Button>
               </span>
