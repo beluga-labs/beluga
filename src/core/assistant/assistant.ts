@@ -531,13 +531,9 @@ export class MacAssistant {
   forPlainChat(channel: string, from: string): { readonly tools: MacTools; readonly brief: string; readonly threadsBrief: string } | undefined {
     if (!this.on || from !== this.deps.selfId() || !channel.startsWith('ws:')) return undefined;
     const id = channel.slice('ws:'.length);
-    const all = this.deps.store.getState().projects.flatMap((p) => p.workspaces.map((w) => ({ w, plain: p.id === 'chats' && !p.root })));
-    const found = all.find((x) => x.w.id === id);
-    if (!found || found.w.archived) return undefined;
-    const { w: ws, plain } = found;
-    // A chat with no project that moved into a worktree keeps them there (with the worktree's own rules).
-    if (!plain) return ws.macTools && ws.kind === 'worktree' ? { tools: this.tools(channel, ws.path), brief: plainChatBrief({ moved: true }), threadsBrief: plainChatBrief({ moved: true, threads: true }) } : undefined;
-    if (ws.kind !== 'chat' || ws.askOnly || ws.thread) return undefined;
+    const ws = this.deps.store.getState().projects.find((p) => p.id === 'chats' && !p.root)?.workspaces.find((w) => w.id === id);
+    // It keeps them while it works in worktrees of projects: it is still a chat with no project.
+    if (!ws || ws.archived || ws.kind !== 'chat' || ws.askOnly || ws.thread) return undefined;
     return { tools: this.tools(channel, ws.path), brief: plainChatBrief(), threadsBrief: plainChatBrief({ threads: true }) };
   }
 
@@ -668,8 +664,6 @@ export interface MacBriefOptions {
   readonly threads?: boolean;
   /** A chat with no project: it moves itself into a worktree of a project to change files there. */
   readonly moves?: boolean;
-  /** It was one, and moved into a worktree: it works there now. */
-  readonly moved?: boolean;
 }
 
 /** What Claude is told it is, here. */
@@ -689,12 +683,10 @@ export function plainChatBrief(opts: MacBriefOptions = {}): string {
   return [
     '',
     '',
-    opts.moved
-      ? `This chat started with no project, on ${THIS_COMPUTER}, and moved into the worktree you are in now. Change this project's files here.`
-      : `This is a chat with no project, on ${THIS_COMPUTER}. The owner uses it for anything: questions, and ${THIS_COMPUTER} as a whole.`,
+    `This is a chat with no project, on ${THIS_COMPUTER}. The owner uses it for anything: questions, and ${THIS_COMPUTER} as a whole.`,
     `They may write from their phone, away from ${THE_COMPUTER}: answer short and in plain words, and send back what they asked for`,
     'rather than describing it.',
-    ...macToolsBrief({ moves: !opts.moved, ...opts }),
+    ...macToolsBrief({ moves: true, ...opts }),
   ].join('\n');
 }
 
@@ -723,8 +715,6 @@ function macToolsBrief(opts: MacBriefOptions): string[] {
           '  for a separate worktree.',
           ...(opts.threads ? ['  A thread (mcp__beluga_threads__thread_start) is only for work that runs in parallel to this chat.'] : []),
         ]
-      : opts.moved
-      ? ['- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks.']
       : opts.threads
       ? [
           '- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks',

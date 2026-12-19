@@ -127,9 +127,13 @@ export class Lander {
     const state = this.deps.store.getState();
     const prev = this.lastLog;
     this.lastLog = state.log;
-    for (const channel of turnsEnded(prev, state.log, state.selfId)) {
+    // A chat's turn is a turn in each worktree it works in.
+    const ended = turnsEnded(prev, state.log, state.selfId).flatMap((channel) => {
       const ws = this.deps.find(channel.slice(WS.length));
-      if (ws) this.deps.turnEnded?.(ws.id);
+      return ws?.kind === 'chat' && ws.worktrees?.length ? ws.worktrees.map((id) => this.deps.find(id)).filter((w): w is Workspace => w?.chat === ws.id) : ws ? [ws] : [];
+    });
+    for (const ws of ended) {
+      this.deps.turnEnded?.(ws.id);
       if (!(ws?.landOnBase || ws?.plasticTask?.pendingMode) || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
       const why = this.deps.held?.(ws.id);
       if (why) this.sayHeld(ws, why);

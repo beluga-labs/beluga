@@ -181,12 +181,15 @@ export interface WorkspaceRecord {
   /** Continued here from another computer of yours (its name). */
   readonly continuedFrom?: string;
   /**
-   * It was a chat with no project that moved itself into a worktree of a project: its folder then
-   * (kept, so links in its old messages still open; it goes when the chat is deleted). It moves once.
+   * A chat: the worktrees it works in (their ids, in the order they were added). The first that
+   * isn't archived is its primary: its agent's working folder; the others are extra folders it may
+   * edit. A chat stays a chat: each worktree has its own branch, pull request and merge.
    */
-  readonly movedFrom?: { readonly kind: 'plain'; readonly path: string; readonly at: number };
-  /** It keeps the tools of a chat with no project (this computer's: screenshot, list_work…) after it moved. */
-  readonly macTools?: true;
+  readonly worktrees?: readonly string[];
+  /** A worktree a chat works in (its id): no conversation of its own; its agent is that chat's. */
+  readonly chat?: string;
+  /** The folder this conversation's agent session last ran in: Beluga carries the session when its working folder changes. */
+  readonly sessionDir?: string;
   /** Another agent started this chat through the thread tools (core/threads). Its harness stays in `agent`. */
   readonly thread?: ThreadRecord;
   /** Archived because this chat (its id) was: restoring that chat restores it too. Unset: archived on its own. */

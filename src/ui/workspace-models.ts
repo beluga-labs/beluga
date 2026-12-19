@@ -663,7 +663,7 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
         ...(state.context[`ws:${ws.id}`] ? ([noCompact ? { label: 'Compact', action: 'compact', hint: noCompact, disabled: true } : { label: 'Compact', action: 'compact', hint: 'Shrink the conversation so your agent has room to keep going' }] as WorkspaceButton[]) : []),
         ...(ws.kind !== 'chat' && !ws.askOnly ? ([{ label: 'Fork', action: 'fork', hint: fallbackFor(runtime, 'fork') ?? 'Copy this workspace and its conversation into a new worktree' }] as WorkspaceButton[]) : []),
         // A chat with no project moves itself when it needs to change a project; this is the way to move it yourself.
-        ...(ws.kind === 'chat' && !ws.projectRoot && !ws.thread && !ws.movedFrom ? ([{ label: 'Continue in a Project', action: 'move_project', hint: 'Move this chat into a new worktree of a project; it keeps the conversation' }] as WorkspaceButton[]) : []),
+        ...(ws.kind === 'chat' && !ws.thread ? ([{ label: 'Continue in a Project', action: 'move_project', hint: 'Move this chat into a new worktree of a project; it keeps the conversation' }] as WorkspaceButton[]) : []),
         { label: FILE_MANAGER, action: 'finder', hint: `Open this folder in ${FILE_MANAGER}` },
         ...(ws.kind !== 'main' ? ([{ label: 'Archive', action: 'archive', hint: 'Put it away; keeps the branch and conversation' }] as WorkspaceButton[]) : []),
         sharedButton(state, ws.id),

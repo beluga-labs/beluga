@@ -6,6 +6,8 @@ import { MOVE_REASON, decideTool, denyReason } from '../src/agent/policy.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { Store, initialState } from '../src/core/store.js';
+import { autoSettle } from '../src/core/triage/auto-settle.js';
+import { rowHolders } from '../src/core/threads/holder.js';
 import { moveQuestion, movePick } from '../src/core/move-question.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { RefTable } from '../src/companion/files.js';
@@ -54,16 +56,17 @@ describe('the Mac tools after the move', () => {
   const moved = (over: Partial<Workspace>): Workspace => ({ id: 'chat-a1', projectId: 'p1', projectRoot: '/work/app', name: 'x', path: mkdtempSync(path.join(os.tmpdir(), 'beluga-wt-')), kind: 'worktree', createdAt: 1, external: false, ...over }) as Workspace;
   const project = (ws: Workspace): Project => ({ id: 'p1', name: 'app', root: '/work/app', base: 'origin/main', workspaces: [ws] }) as Project;
 
-  it('a chat that moved keeps them, in its worktree', () => {
+  it('a chat with no project keeps them while it works in worktrees: it is still that chat', () => {
     const { a, store } = make();
-    const ws = moved({ macTools: true, movedFrom: { kind: 'plain', path: '/chats/c1', at: 1 } });
-    store.dispatch({ type: 'projects', projects: [project(ws)] });
-    expect(a.forPlainChat('ws:chat-a1', ME)?.brief).toMatch(/worktree/);
+    const chat = { id: 'chat-a1', projectId: 'chats', projectRoot: '', name: 'x', path: mkdtempSync(path.join(os.tmpdir(), 'beluga-chat-')), kind: 'chat', createdAt: 1, external: false, worktrees: ['wt-1'] } as unknown as Workspace;
+    store.dispatch({ type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [chat] } as Project, project(moved({ id: 'wt-1', chat: 'chat-a1' }))] });
+    expect(a.forPlainChat('ws:chat-a1', ME)?.brief).toMatch(/continue_in_worktree|work_in_project/);
+    expect(a.forPlainChat('ws:wt-1', ME)).toBeUndefined();
     expect(a.forPlainChat('ws:chat-a1', 'someone-else')).toBeUndefined();
     a.stop();
   });
 
-  it('a worktree that never was a chat with no project has none', () => {
+  it('a worktree of a project has none of its own', () => {
     const { a, store } = make();
     store.dispatch({ type: 'projects', projects: [project(moved({}))] });
     expect(a.forPlainChat('ws:chat-a1', ME)).toBeUndefined();
@@ -78,13 +81,14 @@ describe('on the phone', () => {
   const app = (ws: Workspace[]): Project => ({ id: 'p1', name: 'app', root: '/work/app', base: 'origin/main', workspaces: ws }) as Project;
   const place = (store: Store) => workView(store.getState(), ctx).projects.find((p) => p.conversations.some((c) => c.topic === 'conv:ws:chat-a1'))?.name;
 
-  it('a chat that moved shows under its project, the same conversation', () => {
+  it('a chat that works in a worktree is still one conversation, in its place; the worktree has no row of its own', () => {
     const store = new Store({ ...initialState('room', 'ask'), projects: [chats([chat({})]), app([])], self: { peerId: 'me', name: 'k' } as never, selfId: 'me' });
     store.dispatch({ type: 'chat', id: 'm1', from: 'me', text: 'Fix the README', ts: 1, byAgent: false, channel: 'ws:chat-a1' });
     expect(place(store)).toBe('Chats');
-    const moved = chat({ projectId: 'p1', projectRoot: '/work/app', kind: 'worktree', path: '/work/wt/fix-readme', branch: 'beluga/fix-readme', movedFrom: { kind: 'plain', path: '/chats/chat-a1', at: 2 } });
-    store.dispatch({ type: 'projects', projects: [chats([]), app([moved])] });
-    expect(place(store)).toBe('app');
+    const wt = { id: 'wt-1', projectId: 'p1', projectRoot: '/work/app', name: 'fix-readme', path: '/work/wt/fix-readme', kind: 'worktree', branch: 'beluga/fix-readme', createdAt: 2, external: false, chat: 'chat-a1' } as Workspace;
+    store.dispatch({ type: 'projects', projects: [chats([chat({ worktrees: ['wt-1'] })]), app([wt])] });
+    expect(place(store)).toBe('Chats');
+    expect(workView(store.getState(), ctx).projects.flatMap((p) => p.conversations).map((c) => c.topic)).not.toContain('conv:ws:wt-1');
   });
 
   it('the where card reaches the phone as something that needs you', () => {
@@ -92,5 +96,25 @@ describe('on the phone', () => {
     store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'me', channel: 'ws:chat-a1', picked: {}, beluga: true, question: moveQuestion(['app', 'web']) } } as never);
     const need = needsYou(store.getState()).find((n) => n.id.includes('q1'));
     expect(need?.title).toMatch(/Where do you want to work on this\?/);
+  });
+});
+
+describe('a chat that works in worktrees', () => {
+  const chat = { id: 'chat-a1', projectId: 'chats', projectRoot: '', name: 'Fix it', path: '/chats/chat-a1', kind: 'chat', createdAt: 1, external: false, worktrees: ['wt-1', 'wt-2'] } as unknown as Workspace;
+  const wt = (id: string, over: Partial<Workspace> = {}): Workspace => ({ id, projectId: 'p1', projectRoot: '/work/app', name: id, path: `/work/wt/${id}`, kind: 'worktree', branch: `beluga/${id}`, createdAt: 2, external: false, chat: 'chat-a1', ...over }) as Workspace;
+  const state = (wts: Workspace[], prs: Record<string, unknown> = {}) => {
+    const s = initialState('room', 'ask', { chatCategories: true, settleOnMerge: true });
+    return { ...s, projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [chat] } as Project, { id: 'p1', name: 'app', root: '/work/app', base: 'origin/main', workspaces: wts } as Project], prs: prs as never, triage: { 'ws:chat-a1': { lastAt: 1 } } as never };
+  };
+
+  it('its worktrees share its row', () => {
+    const holders = rowHolders(state([wt('wt-1'), wt('wt-2')]));
+    expect(holders.get('wt-1')).toBe('chat-a1');
+    expect(holders.get('wt-2')).toBe('chat-a1');
+  });
+
+  it('settles once every worktree is merged or archived, not before', () => {
+    expect(autoSettle(state([wt('wt-1'), wt('wt-2')], { 'wt-1': { number: 4, state: 'MERGED' } }), 10)).toEqual([]);
+    expect(autoSettle(state([wt('wt-1'), wt('wt-2', { archived: true })], { 'wt-1': { number: 4, state: 'MERGED' } }), 10)).toEqual([{ key: 'ws:chat-a1', why: 'pr_merged', pr: 4 }]);
   });
 });

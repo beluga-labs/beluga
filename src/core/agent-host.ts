@@ -723,13 +723,11 @@ export class AgentHost {
       const answer = await this.ask('request', `${requesterName}'s request wants to continue in a new worktree`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined moving to a new worktree. Stay read-only here and say so.';
     }
-    // A chat with no project keeps this computer's tools where it goes.
-    const macTools = ask.plain && Boolean(this.deps.plainChatMac?.(channel, from));
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, ...(into ? { project: into } : {}), ...(macTools ? { macTools } : {}) });
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, ...(into ? { project: into } : {}) });
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything here; tell the user briefly.";
-    return `Done: this chat moved into the worktree "${ws.name}"${into ? ` in ${into}` : ''} (branch ${ws.branch}, from ${ws.base}); once this turn ends you continue the task there automatically. Do not do the work now; end your turn with one short line.`;
+    return `Done: this chat works in the worktree "${ws.name}"${into ? ` in ${into}` : ''} now (branch ${ws.branch}, from ${ws.base}); once this turn ends you continue the task there automatically, with this conversation. Do not do the work now; end your turn with one short line.`;
   }
 
   /**
@@ -1158,6 +1156,13 @@ export class AgentHost {
     return this.acceptRequest(from, this.links.received(from, body));
   }
 
+  /** A request to a worktree a chat works in, sent to that chat (where its agent is). */
+  private inConversation(body: BodyOf<'agent_request'>): BodyOf<'agent_request'> {
+    const id = body.channel.startsWith('ws:') ? body.channel.slice(3) : undefined;
+    const conv = id ? this.deps.workspaces?.conversationOf?.(id) : undefined;
+    return conv && conv.id !== id ? { ...body, channel: `ws:${conv.id}` } : body;
+  }
+
   /** Who stands behind each `ext:` requester. */
   setExternalAgents(lookup: ExternalLookup): void {
     this.externalLookup = lookup;
@@ -1275,7 +1280,9 @@ export class AgentHost {
     if (this.requestVia.size > REQUEST_VIA_KEPT) this.requestVia.delete(this.requestVia.keys().next().value!);
   }
 
-  private async acceptRequest(from: string, body: BodyOf<'agent_request'>, queueOnly = false): Promise<void> {
+  private async acceptRequest(from: string, asked: BodyOf<'agent_request'>, queueOnly = false): Promise<void> {
+    // A worktree a chat works in has no conversation of its own: what its agent is asked goes to that chat.
+    const body = this.inConversation(asked);
     // Drop replays of a request we've already seen.
     const key = `${from}:${body.requestId}`;
     if (this.seenRequests.includes(key)) return;
@@ -1837,17 +1844,18 @@ export class AgentHost {
     let ended = false;
     const finished = new Promise<void>((resolve) => (markFinished = resolve));
     // In a main folder, a change request carries the conversation into a new worktree.
-    // A chat with no project moves itself into a worktree of a project before it changes one (your own runs).
+    // A chat gets worktrees to work in before it changes a project: in its own project by default, else the one it names
+    // (or Beluga asks). In a main folder anyone's request may ask for it (you're asked first); elsewhere your own runs.
+    const ownProject = (): string | undefined => {
+      const ws = this.deps.workspaces?.inChannel(body.channel);
+      return ws && ws.projectId !== CHATS_PROJECT ? this.deps.workspaces?.projectNamed?.(ws.projectId)?.name : undefined;
+    };
+    const askOnlyMove = place?.askOnly && !place.syncMain && !place.askOnly.stays && body.channel !== 'room';
     const move =
-      place?.askOnly && !place.syncMain && !place.askOnly.stays && body.channel !== 'room'
-        ? (task: string) => {
-            // A chat with no project started in a project's folder goes into that project.
-            const plain = this.deps.workspaces?.inChannel(body.channel)?.projectId === CHATS_PROJECT;
-            return this.moveToWorktree(from, requesterName, body.channel, task, finished, { requestId: body.requestId, plain, project: place.askOnly!.project }, external ? body.via : undefined, plain ? place.askOnly!.project : undefined);
-          }
-        : place?.movesFor && from === this.selfId && !external
-          ? (task: string, project?: string) => this.moveToWorktree(from, requesterName, body.channel, task, finished, { requestId: body.requestId, plain: true }, undefined, project)
-          : undefined;
+      askOnlyMove || (place?.movesFor && from === this.selfId && !external)
+        ? (task: string, project?: string) =>
+            this.moveToWorktree(from, requesterName, body.channel, task, finished, { requestId: body.requestId, plain: true }, askOnlyMove && external ? body.via : undefined, project ?? place?.askOnly?.project ?? ownProject())
+        : undefined;
     if (body.channel !== 'room' && !place) {
       const why = isAssistant(body.channel)
         ? `${ASSISTANT_TITLE}’s assistant needs the Beluga app.`
