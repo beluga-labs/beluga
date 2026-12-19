@@ -141,7 +141,7 @@ describe('the rule for where work goes', () => {
 
 describe('unused scratch projects', () => {
   const DAY = 86_400_000;
-  const entry = (over: Partial<ScratchSweepInput>): ScratchSweepInput => ({ root: '/s/a', at: 0, lastActive: 0, hasRemote: false, unpushed: false, ...over });
+  const entry = (over: Partial<ScratchSweepInput>): ScratchSweepInput => ({ root: '/s/a', at: 0, lastActive: 0, hasRemote: false, unpushed: false, inScratchHome: true, ...over });
 
   it('archive after 30 days with nothing done, delete 30 days after that', () => {
     expect(scratchSweep([entry({ lastActive: 0 })], 29 * DAY)).toEqual([]);

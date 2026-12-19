@@ -34,7 +34,7 @@ import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, real } from '
 import { defaultProjectsHome, scratchHome } from '../workspaces/new-project.js';
 import { runGh } from '../workspaces/pr.js';
 import { moveToTrash as moveFolderToTrash } from '../workspaces/trash.js';
-import { type ScratchSweepInput, makeScratchProject, scratchName, scratchSweep } from '../workspaces/scratch-projects.js';
+import { type ScratchSweepInput, insideFolder, makeScratchProject, scratchName, scratchSweep } from '../workspaces/scratch-projects.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import { familyHolds, familyIds, handmadeIn, projectFamily, restoreIds } from './threads/family.js';
 import { parentIdOf } from './threads/holder.js';
@@ -169,6 +169,8 @@ const CONTINUE_WAIT_MS = 60_000;
 const END_RUNS_WAIT_MS = 10_000;
 /** How often unused scratch projects are looked at (sweepScratch). */
 const SCRATCH_SWEEP_EVERY_MS = 6 * 3_600_000;
+/** How often a new scratch project takes the next name when another chat took the one it picked. */
+const SCRATCH_NAME_TRIES = 5;
 
 /** How a conversation goes on in a new worktree (see continueInWorktree). */
 export interface ContinueOptions {
@@ -3157,8 +3159,18 @@ export class WorkspaceController {
   async newScratchProject(purpose: string, words: string = purpose): Promise<Project | undefined> {
     const parent = scratchHome();
     mkdirSync(parent, { recursive: true });
-    const name = scratchName(parent, words, existsSync);
-    const dir = await this.act("Couldn't make the project", () => makeScratchProject(path.join(parent, name), name, purpose));
+    // Two chats may pick the same free name at once: the one that finds it taken takes the next.
+    const made = async (): Promise<string> => {
+      for (let tries = 0; ; tries++) {
+        const name = scratchName(parent, words, existsSync);
+        try {
+          return await makeScratchProject(path.join(parent, name), name, purpose);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries >= SCRATCH_NAME_TRIES) throw err;
+        }
+      }
+    };
+    const dir = await this.act("Couldn't make the project", made);
     if (!dir) return undefined;
     const project = await this.act("Couldn't add the project", async () => {
       this.deps.manager.addProject(dir);
@@ -3181,11 +3193,9 @@ export class WorkspaceController {
     if (!project?.scratch) return undefined;
     const home = defaultProjectsHome();
     const to = path.join(home, scratchName(home, project.name, existsSync));
-    const done = await this.act("Couldn't move the project", async () => {
-      await this.deps.manager.moveProjectFolder(project.root, to);
-      return true;
-    });
-    if (!done) return undefined;
+    const repaired = await this.act("Couldn't move the project", () => this.deps.manager.moveProjectFolder(project.root, to));
+    if (repaired === undefined) return undefined;
+    if (!repaired) this.deps.toast(`Git couldn't find this project's worktrees again: run git worktree repair in ${tilde(to)}`, 'error');
     const now = this.deps.manager.list.find((p) => p.root === real(to));
     this.publish();
     if (!now) return undefined;
@@ -3215,16 +3225,20 @@ export class WorkspaceController {
   async sweepScratch(now = Date.now()): Promise<void> {
     if (now - this.sweptAt < SCRATCH_SWEEP_EVERY_MS) return;
     this.sweptAt = now;
+    const home = real(scratchHome());
     const facts = await Promise.all(
       this.deps.manager.scratchProjects.map(async (e): Promise<ScratchSweepInput> => {
         const project = this.deps.manager.list.find((p) => p.root === e.root);
-        const commit = Number((await tryGit(e.root, ['log', '-1', '--format=%ct']).catch(() => ''))?.trim() || 0) * 1000;
+        const live = (project?.workspaces ?? []).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path));
+        // Its newest commit on any branch: a worktree's agent commits on its own branch, not on main.
+        const commit = Number((await tryGit(e.root, ['log', '-1', '--all', '--format=%ct']).catch(() => ''))?.trim() || 0) * 1000;
         const worked = Math.max(0, ...(project?.workspaces ?? []).flatMap((w) => [w.createdAt, ...(w.chat ? [this.lastSaid(`${WS_PREFIX}${w.chat}`)] : [])]));
         const remote = Boolean((await tryGit(e.root, ['remote']).catch(() => ''))?.trim());
-        const commits = Number((await tryGit(e.root, ['rev-list', '--count', 'HEAD']).catch(() => '0'))?.trim() || 0);
-        const dirty = Boolean((await tryGit(e.root, ['status', '--porcelain']).catch(() => ''))?.trim());
-        const unpushed = remote ? Boolean((await tryGit(e.root, ['log', '--branches', '--not', '--remotes', '--oneline']).catch(() => ''))?.trim()) : commits > 1 || dirty;
-        return { root: e.root, at: e.at, lastActive: Math.max(commit, worked), ...(e.archivedAt !== undefined ? { archivedAt: e.archivedAt } : {}), hasRemote: remote, unpushed };
+        // Every branch counts (a worktree's work is on its own), and so do changes in its worktrees' folders.
+        const commits = Number((await tryGit(e.root, ['rev-list', '--count', '--all']).catch(() => '0'))?.trim() || 0);
+        const dirty = (await Promise.all([e.root, ...live.map((w) => w.path)].map(async (dir) => Boolean((await tryGit(dir, ['status', '--porcelain']).catch(() => ''))?.trim())))).some(Boolean);
+        const unpushed = (remote ? Boolean((await tryGit(e.root, ['log', '--branches', '--not', '--remotes', '--oneline']).catch(() => ''))?.trim()) : commits > 1) || dirty;
+        return { root: e.root, at: e.at, lastActive: Math.max(commit, worked), ...(e.archivedAt !== undefined ? { archivedAt: e.archivedAt } : {}), hasRemote: remote, unpushed, inUse: live.length > 0, inScratchHome: insideFolder(home, real(e.root)) };
       }),
     );
     for (const { root, act } of scratchSweep(facts, now)) {

@@ -75,9 +75,14 @@ async function author(dir: string): Promise<string[]> {
   return ['-c', `user.name=${me}`, '-c', `user.email=${me}@localhost`];
 }
 
-/** Make the scratch project's folder: git on main, its .gitignore and README, one commit. Nothing is left when it fails. */
+/**
+ * Make the scratch project's folder: git on main, its .gitignore and README, one commit. Nothing is
+ * left when it fails. The folder must be new: one there already (another chat took the name a moment
+ * ago) throws EEXIST before anything is touched, so a failure never deletes a folder this didn't make.
+ */
 export async function makeScratchProject(dir: string, name: string, purpose: string): Promise<string> {
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(path.dirname(dir), { recursive: true });
+  mkdirSync(dir);
   try {
     await git(dir, ['init', '--initial-branch=main']);
     writeFileSync(path.join(dir, '.gitignore'), scratchGitignore(purpose));
@@ -101,6 +106,16 @@ export interface ScratchSweepInput {
   readonly hasRemote: boolean;
   /** Commits or files not on any remote (a remote-less repository with work of its own counts). */
   readonly unpushed: boolean;
+  /** Worktrees of it that are still there (not archived): a chat may still work in them. */
+  readonly inUse?: boolean;
+  /** Its folder is inside Beluga's scratch folder. Anything else is never archived or deleted. */
+  readonly inScratchHome: boolean;
+}
+
+/** `dir` is inside `home` (both real paths), never `home` itself. */
+export function insideFolder(home: string, dir: string): boolean {
+  const rel = path.relative(home, dir);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
 /**
@@ -109,8 +124,9 @@ export interface ScratchSweepInput {
  */
 export function scratchSweep(all: readonly ScratchSweepInput[], now: number): Array<{ readonly root: string; readonly act: 'archive' | 'delete' | 'ask' }> {
   return all.flatMap((s): Array<{ readonly root: string; readonly act: 'archive' | 'delete' | 'ask' }> => {
+    if (!s.inScratchHome) return [];
     if (s.archivedAt === undefined) return now - Math.max(s.at, s.lastActive) > SCRATCH_ARCHIVE_MS ? [{ root: s.root, act: 'archive' as const }] : [];
     if (now - s.archivedAt <= SCRATCH_DELETE_MS) return [];
-    return [{ root: s.root, act: s.hasRemote || s.unpushed ? ('ask' as const) : ('delete' as const) }];
+    return [{ root: s.root, act: s.hasRemote || s.unpushed || s.inUse ? ('ask' as const) : ('delete' as const) }];
   });
 }

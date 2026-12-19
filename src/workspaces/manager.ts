@@ -366,9 +366,9 @@ export class WorkspaceManager {
   /**
    * Move a project's main folder to `to` (a kept scratch project going to your projects folder):
    * git is told where its worktrees are again (`worktree repair`), and every record of it follows.
-   * Its worktrees' own folders stay where they are.
+   * Its worktrees' own folders stay where they are. → whether git found its worktrees again.
    */
-  async moveProjectFolder(root: string, to: string): Promise<void> {
+  async moveProjectFolder(root: string, to: string): Promise<boolean> {
     if (existsSync(to)) throw new WorkspaceError(`${to} is already there`);
     const worktrees = this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && !r.archived && existsSync(r.path)).map((r) => r.path);
     mkdirSync(path.dirname(to), { recursive: true });
@@ -381,12 +381,14 @@ export class WorkspaceManager {
       rmSync(root, { recursive: true, force: true });
     }
     const moved = real(to);
-    if (worktrees.length) await g.git(moved, ['worktree', 'repair', ...worktrees]);
+    // Where it is now is saved first: the folder has moved, so a repair that fails (or a quit) must not leave the project pointing at nothing.
     this.config = { ...this.config, projects: this.config.projects.map((r) => (r === root ? moved : r)), scratch: (this.config.scratch ?? []).filter((r) => r.root !== root) };
     this.store.saveConfig(this.config);
     this.records = this.records.map((r) => (r.projectRoot === root ? { ...r, projectRoot: moved, ...(r.path === root ? { path: moved } : {}) } : r));
     this.store.saveRecords(this.records);
+    const repaired = worktrees.length ? await g.git(moved, ['worktree', 'repair', ...worktrees]).then(() => true, () => false) : true;
     await this.refresh();
+    return repaired;
   }
 
   /** The scratch projects there are (kept ones are none). */

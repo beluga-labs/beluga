@@ -720,7 +720,9 @@ export class AgentHost {
     }
     if (known && yours && this.store.getState().prefs.moveToWorktree === 'ask' && !moveConfirmed(await ask(moveConfirmQuestion(into!)))) return notNow;
     if (from !== this.selfId) {
-      const answer = await this.ask('request', `${requesterName}'s request wants a new worktree`, task, from, channel);
+      // You see where: a worktree of which project, or a new project on this Mac.
+      const where = fresh ? ' in a new project' : into ? ` of ${into}` : '';
+      const answer = await this.ask('request', `${requesterName}'s request wants a new worktree${where}`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined a new worktree. Change no project files and say so.';
     }
     if (fresh) {
