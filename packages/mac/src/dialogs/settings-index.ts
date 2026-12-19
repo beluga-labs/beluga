@@ -355,7 +355,11 @@ export const SETTINGS: readonly Entry[] = [
     ['Mentions', 'On, or paused on all your computers for a while.', 'slack pause stop off disable temporarily resume mentions access'],
     ['You in Slack', 'Linked from your first mention or direct message.', 'slack user me link dm'],
   ]),
-  ...rows('slack', 'Where mentions go', [['Default project', 'For a mention that names no project.', 'slack channel project mention default']]),
+  ...rows('slack', 'Where mentions go', [
+    ['Default project', 'For a mention that names no project.', 'slack channel project mention default'],
+    // Only while you're in a factory (BLG-1540): your computers, the factory, or ask each time.
+    ['Run mentions on', 'Where your mentions run: your computers or a factory you’re in.', 'slack mention run on factory server computer where'],
+  ]),
   group('slack', 'Update the Slack app', 'The team’s app needs a newer manifest for reactions, images and files.', 'slack update manifest permissions scopes reinstall files reactions'),
   group('slack', 'Recent mentions', 'The last mentions this Beluga took.', 'slack mentions history recent'),
   group('slack', 'Connect to Slack?', 'Confirm a Connect link a teammate’s Beluga sent you.', 'slack connect confirm link teammate'),
