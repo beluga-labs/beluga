@@ -17,8 +17,8 @@ const tmp = (): string => {
   dirs.push(d);
   return d;
 };
-const { you, bran, mia, zoe } = DEMO_FACTORY_PEOPLE;
-const members = [you, bran, mia, zoe];
+const { you, theo, mia, zoe } = DEMO_FACTORY_PEOPLE;
+const members = [you, theo, mia, zoe];
 const run = (id: string): FactoryNews => ({ id, sentinel: 'nightly', title: 'Nightly build and tests', body: '312 passed', ok: true, at: 1_000 });
 
 describe('who hears of a sentinel’s run', () => {
@@ -27,24 +27,24 @@ describe('who hears of a sentinel’s run', () => {
     follows.set('nightly', mia, true);
     follows.set('nightly', zoe, true);
     follows.set('nightly', zoe, false);
-    const open = { owner: bran, access: 'open' as const, letIn: [] };
-    expect(recipients(open, members, follows.followers('nightly')).sort()).toEqual([bran, mia].sort());
+    const open = { owner: theo, access: 'open' as const, letIn: [] };
+    expect(recipients(open, members, follows.followers('nightly')).sort()).toEqual([theo, mia].sort());
     expect(recipients(open, members, [], true).sort()).toEqual([...members].sort());
     // Someone who left the factory hears nothing.
-    expect(recipients(open, [bran], ['de30a1c0ffee9999'])).toEqual([bran]);
+    expect(recipients(open, [theo], ['de30a1c0ffee9999'])).toEqual([theo]);
   });
 
   it('never a member who can’t see a Private sentinel, followed before or not', () => {
     const access = new AccessBook(path.join(tmp(), 'access.json'));
-    const owned = { ...access.ownedById('nightly', bran), access: 'private' as const };
-    expect(recipients(owned, members, [mia, you])).toEqual([bran]);
-    expect(recipients({ ...owned, letIn: [mia] }, members, [mia, you]).sort()).toEqual([bran, mia].sort());
-    expect(recipients(owned, members, [], true)).toEqual([bran]);
+    const owned = { ...access.ownedById('nightly', theo), access: 'private' as const };
+    expect(recipients(owned, members, [mia, you])).toEqual([theo]);
+    expect(recipients({ ...owned, letIn: [mia] }, members, [mia, you]).sort()).toEqual([theo, mia].sort());
+    expect(recipients(owned, members, [], true)).toEqual([theo]);
   });
 
   it('keeps each member’s own news, and their Mac tells each new one once', () => {
     const news = new NewsBook();
-    news.post(run('r1'), [bran, mia]);
+    news.post(run('r1'), [theo, mia]);
     expect(news.for(mia).map((n) => n.id)).toEqual(['r1']);
     expect(news.for(you)).toEqual([]);
     expect(freshNews(news.for(mia), new Set(['r1']))).toEqual([]);

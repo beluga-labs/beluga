@@ -24,7 +24,7 @@ export const mayManage = (view: Pick<FactoryView, 'you'>, item: Pick<QueueItem, 
 
 const AGENT_WORDS = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' } as const;
 
-/** What a piece of work runs with, in words: "Bran’s own Claude", "build-box’s Claude Max", "qwen3-coder:30b on build-box". `whose`: "Bran’s", or "Your". */
+/** What a piece of work runs with, in words: "Theo’s own Claude", "build-box’s Claude Max", "qwen3-coder:30b on build-box". `whose`: "Theo’s", or "Your". */
 export function runsWithWords(runsWith: RunsWith, runners: readonly Runner[], whose: string, factoryName: string): string {
   switch (runsWith.kind) {
     case 'mine':

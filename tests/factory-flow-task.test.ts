@@ -18,7 +18,7 @@ const tmp = (): string => {
   dirs.push(d);
   return d;
 };
-const { bran, mia } = DEMO_FACTORY_PEOPLE;
+const { theo, mia } = DEMO_FACTORY_PEOPLE;
 
 function factory() {
   const dir = tmp();
@@ -44,11 +44,11 @@ describe('a factory task done on a member’s Mac', () => {
   it('refuses a state reported by a member who doesn’t have the task', () => {
     const f = factory();
     f.links.doHere(f.access, f.board, { peer: mia, name: 'Mia' }, false, 'BLG-902', 'Mia’s MacBook');
-    expect(() => f.links.report(f.access, f.board, bran, 'BLG-902', { state: 'done', place: 'Bran’s Mac' })).toThrow(/Only the member who has that task/);
+    expect(() => f.links.report(f.access, f.board, theo, 'BLG-902', { state: 'done', place: 'Theo’s Mac' })).toThrow(/Only the member who has that task/);
     expect(() => f.links.report(f.access, f.board, mia, 'BLG-999', { state: 'done', place: 'x' })).toThrow(/isn’t on this factory’s board/);
     expect(f.links.of('BLG-902')?.state).toBe('in_progress');
     // Someone else has it: Do It on My Mac is refused for another member too.
-    expect(() => f.links.doHere(f.access, f.board, { peer: bran, name: 'Bran' }, false, 'BLG-902', 'Bran’s Mac')).toThrow(/Someone else has that task/);
+    expect(() => f.links.doHere(f.access, f.board, { peer: theo, name: 'Theo' }, false, 'BLG-902', 'Theo’s Mac')).toThrow(/Someone else has that task/);
   });
 
   it('this Mac reads its state from the worktree’s pull request, and sends each change once', async () => {

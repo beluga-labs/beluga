@@ -4,7 +4,7 @@ import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
-import { type Access, type FactoryView, type ItemRef, type Owned, type QueueItem, type Role, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
+import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
 
 /**
@@ -37,7 +37,7 @@ export function demoUpdate(id: string, now = Date.now()): UpdateAnswer {
   return { state: 'updating', running: [], message: 'Kayra’s PC is updating; it’s back in a minute.' };
 }
 
-// ---- the demo's factory (BLG-1521): the demo starts in no factory; the code or link from Bran joins build-box.
+// ---- the demo's factory (BLG-1521): the demo starts in no factory; the code or link from Theo joins build-box.
 
 type FactoryCall = Parameters<FactoryHost['call']>;
 
@@ -184,6 +184,9 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.queue.limits':
         joined = { ...need(id), limits: a as FactoryView['limits'] };
         return { ok: true };
+      case 'factory.setup.status':
+        need(id);
+        return demoSetup(now());
       default:
         need(id);
         return { ok: true };
@@ -203,5 +206,29 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       onChange?.(list());
       return out;
     },
+  };
+}
+
+/** The demo factory's Set Up checklist (BLG-1590): most of it ready, gh missing, one project with its variable names. */
+function demoSetup(at: number): SetupChecklist {
+  return {
+    lines: [
+      { id: 'tools', state: 'missing', words: 'gh is missing: install it to open pull requests from here.' },
+      { id: 'signIns', state: 'ok', words: 'Claude Max of its own; each member can add their own sign-in.' },
+      { id: 'models', state: 'ok', words: 'qwen3-coder:30b answers on Ollama.' },
+      { id: 'projects', state: 'ok', words: 'bob-api and landing are ready.' },
+      { id: 'slack', state: 'unknown', words: 'Not connected. Optional.' },
+    ],
+    tools: [
+      { id: 'git', label: 'git', there: true },
+      { id: 'node', label: 'Node.js', there: true },
+      { id: 'gh', label: 'GitHub CLI (gh)', there: false },
+    ],
+    projects: [
+      { id: 'bob-api', name: 'bob-api', variables: ['DATABASE_URL', 'STRIPE_SECRET_KEY'] },
+      { id: 'landing', name: 'landing', variables: [] },
+    ],
+    adding: [],
+    history: [{ at: at - 2 * 3_600_000, by: 'Theo', what: 'Added bob-api' }],
   };
 }

@@ -417,3 +417,11 @@
 .alertButtons .alertDanger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--error) 88%, black);
 }
+
+/* A sheet opened from inside Settings (BLG-1588): Settings is 44/45, pop-ups 90. */
+.overSettingsBack {
+  z-index: 46;
+}
+.overSettings {
+  z-index: 47;
+}

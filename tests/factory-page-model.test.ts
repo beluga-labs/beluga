@@ -3,7 +3,7 @@ import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
 import { defaultChoice, runsWithChoices } from '../packages/mac/src/factory/item/runs-with-model.js';
 import { mayManage, presetOf, queueGroups, runsWithWords } from '../packages/mac/src/factory/page/page-model.js';
 
-const { you, bran } = DEMO_FACTORY_PEOPLE;
+const { you, theo } = DEMO_FACTORY_PEOPLE;
 
 describe('the factory page (BLG-1528)', () => {
   const view = demoFactory(1_000_000_000);
@@ -18,7 +18,7 @@ describe('the factory page (BLG-1528)', () => {
   });
 
   it('says what work runs with, and which limits preset is on', () => {
-    expect(runsWithWords(view.queue[0]!.runsWith, view.runners, 'Bran’s', 'build-box')).toBe('build-box’s Claude Max');
+    expect(runsWithWords(view.queue[0]!.runsWith, view.runners, 'Theo’s', 'build-box')).toBe('build-box’s Claude Max');
     expect(runsWithWords(view.queue[3]!.runsWith, view.runners, 'Mia’s', 'build-box')).toBe('Mia’s own Codex');
     expect(presetOf(view.limits)).toBe('balanced');
     expect(presetOf({ running: 5, perMember: 2 })).toBeUndefined();

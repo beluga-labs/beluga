@@ -35,7 +35,7 @@ describe('pulling a chat file from someone with two computers', () => {
     };
     const waiting: boolean[] = [];
     const part = path.join(mkdtempSync(path.join(os.tmpdir(), 'beluga-pull-')), 'file.part');
-    pull = new Pull(links, { sha, size: data.length, sources: ['bran'] }, part, { progress: () => undefined, waiting: (w) => waiting.push(w) });
+    pull = new Pull(links, { sha, size: data.length, sources: ['theo'] }, part, { progress: () => undefined, waiting: (w) => waiting.push(w) });
     void pull.start();
 
     expect(await pull.done).toBeUndefined();

@@ -82,7 +82,7 @@ test('a factory’s chats and worktrees in the sidebar, filtered and grouped, li
     await page.getByRole('tablist', { name: 'Work' }).getByRole('tab', { name: 'Plans' }).click();
     await expect(page.locator('main [data-factory-row]').first()).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: shot(`07-work-${scheme}`) });
-    await sidebar(page).getByRole('button', { name: 'Chats', exact: true }).last().click();
+    await sidebar(page).getByRole('button', { name: /^Chats(,|$)/ }).last().click();
     await pick(page, 'Whose', 'Mine');
   }
 });

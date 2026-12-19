@@ -13,7 +13,7 @@ import type { FactoryView } from '../src/shared/factory.js';
  * owner as a NeedsYou item, the Runs With pick is kept with the work, and board tasks get Claim.
  */
 
-const { you, bran, mia } = DEMO_FACTORY_PEOPLE;
+const { you, theo, mia } = DEMO_FACTORY_PEOPLE;
 const asMember = (view: FactoryView): FactoryView => ({ ...view, you: { ...view.you, role: 'member' } });
 const addAuth = (view: FactoryView) => view.items.find((i) => i.title === 'add-auth')!;
 
@@ -21,26 +21,26 @@ describe('owner-only actions on a factory item', () => {
   it('disables Stop, Archive, Merge, Move and typing on another member’s Claimed item, with why', () => {
     const view = asMember(demoFactory(0));
     const side = { factory: view, item: addAuth(view), you };
-    expect(ownerActionWhy(side, 'merge')).toBe('Only Bran or an admin can merge this');
-    expect(ownerActionWhy(side, 'stop')).toBe('Only Bran or an admin can stop this');
+    expect(ownerActionWhy(side, 'merge')).toBe('Only Theo or an admin can merge this');
+    expect(ownerActionWhy(side, 'stop')).toBe('Only Theo or an admin can stop this');
     expect(Object.keys(ownerActionsWhy(side)).sort()).toEqual(['archive', 'merge', 'move', 'stop', 'type']);
   });
 
   it('lets its owner, whom they let in, and an admin act', () => {
     const view = asMember(demoFactory(0));
     const item = addAuth(view);
-    expect(ownerActionsWhy({ factory: view, item, you: bran })).toEqual({});
+    expect(ownerActionsWhy({ factory: view, item, you: theo })).toEqual({});
     expect(ownerActionsWhy({ factory: view, item: { owned: { ...item.owned, letIn: [you] } }, you })).toEqual({});
     expect(ownerActionsWhy({ factory: demoFactory(0), item, you })).toEqual({});
   });
 
   it('asks the same rule the daemon enforces: posting to an Open item is any member’s, merging is not', () => {
-    const open = { owner: bran, access: 'open' as const, letIn: [] };
+    const open = { owner: theo, access: 'open' as const, letIn: [] };
     expect(mayActOn('session.submit', open, mia, false)).toBe(true);
     expect(mayActOn('workspaces.merge', open, mia, false)).toBe(false);
     expect(mayActOn('session.submit', { ...open, access: 'claimed' }, mia, false)).toBe(false);
     expect(mayActOn('workspaces.merge', open, undefined, true)).toBe(true);
-    expect(mayActOn('web.stop', open, bran, true)).toBe(false);
+    expect(mayActOn('web.stop', open, theo, true)).toBe(false);
   });
 });
 
@@ -89,9 +89,9 @@ describe('Runs With travels with the work', () => {
 describe('the queue and board tasks', () => {
   it('says a waiting item’s place in line', () => {
     const queue = [
-      { id: 'ws:wt-000000000001', what: 'a', owner: bran, runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 1, at: 0 },
-      { id: 'ws:wt-000000000003', what: 'b', owner: bran, runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 3, at: 0 },
-      { id: 'ws:wt-000000000004', what: 'c', owner: bran, runsWith: { kind: 'mine', agent: 'claude' }, state: 'running', position: 0, at: 0 },
+      { id: 'ws:wt-000000000001', what: 'a', owner: theo, runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 1, at: 0 },
+      { id: 'ws:wt-000000000003', what: 'b', owner: theo, runsWith: { kind: 'mine', agent: 'claude' }, state: 'queued', position: 3, at: 0 },
+      { id: 'ws:wt-000000000004', what: 'c', owner: theo, runsWith: { kind: 'mine', agent: 'claude' }, state: 'running', position: 0, at: 0 },
     ] as FactoryView['queue'];
     expect(queuePlaceWords(queue, 'wt-000000000001')).toBe('Next in line');
     expect(queuePlaceWords(queue, 'wt-000000000003')).toBe('3rd in line');
@@ -101,8 +101,8 @@ describe('the queue and board tasks', () => {
   it('offers Claim, then Start Here and Release; someone else’s only an admin releases', () => {
     expect(taskClaimState({}, you, false)).toBe('free');
     expect(taskClaimState({ claimedBy: you }, you, false)).toBe('yours');
-    expect(taskClaimState({ claimedBy: bran }, you, false)).toBe('held');
-    expect(taskClaimState({ claimedBy: bran }, you, true)).toBe('release');
+    expect(taskClaimState({ claimedBy: theo }, you, false)).toBe('held');
+    expect(taskClaimState({ claimedBy: theo }, you, true)).toBe('release');
   });
 
   it('claims and releases a task in the demo', () => {

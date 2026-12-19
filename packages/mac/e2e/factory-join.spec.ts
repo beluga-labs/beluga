@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * Joining a factory (BLG-1527) against the demo's factory scene (src/core/network-demo.ts: bob's DM
- * carries Bran's invite to build-box). Before joining, nothing of the factory shows in Settings; the
+ * carries Theo's invite to build-box). Before joining, nothing of the factory shows in Settings; the
  * invite card's Join… walks through to Sign In There; Settings › Your Computers then lists build-box
  * under Factories; Leave takes all of it away again.
  */

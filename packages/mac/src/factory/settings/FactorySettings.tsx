@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Group, Row, Switch } from '../../dialogs/settings-controls.js';
+import { OverSettings } from '../../dialogs/native/parts.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { useClock } from '../../lib/window-active.js';
 import { PresenceDot } from '../../network/Avatars.js';
@@ -64,6 +65,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
     { label: `Leave ${factory.name}…`, icon: 'x', danger: true, separate: true, onSelect: () => setLeaving(true) },
   ];
   return (
+    <OverSettings.Provider value>
     <div data-factory-settings={factory.id}>
       <Group>
         <div className={c.head}>
@@ -159,6 +161,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         />
       ) : null}
     </div>
+    </OverSettings.Provider>
   );
 }
 

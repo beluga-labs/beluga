@@ -11,7 +11,7 @@ import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
  * counts, and another member's subscription is never a choice, whatever the words say.
  */
 
-const { bran, mia } = DEMO_FACTORY_PEOPLE;
+const { theo, mia } = DEMO_FACTORY_PEOPLE;
 const runners = demoFactory(0).runners;
 
 /** The tools as a run gets them, on a bridge that records what it was asked. */
@@ -39,9 +39,9 @@ describe('switching by saying so', () => {
   });
 
   it('refuses a turn another member, a friend’s agent or a handed-over job started', async () => {
-    expect(refuseChange({ yourRun: true, factory: { owner: mia, turnBy: bran } })).toMatch(/another member/);
+    expect(refuseChange({ yourRun: true, factory: { owner: mia, turnBy: theo } })).toMatch(/another member/);
     expect(refuseChange({ yourRun: false })).toMatch(/started by someone else/);
-    const t = tools({ yourRun: true, factory: { owner: mia, turnBy: bran } });
+    const t = tools({ yourRun: true, factory: { owner: mia, turnBy: theo } });
     const out = await t.call('set_runs_with', { choice: 'mine:claude' });
     expect(out.isError).toBe(true);
     expect(t.did).toEqual([]);
@@ -54,7 +54,7 @@ describe('switching by saying so', () => {
 
   it('never runs on another member’s subscription, whatever the words say', async () => {
     const t = tools({ yourRun: true, factory: { owner: mia, turnBy: mia } });
-    for (const choice of ['mine:claude@bran', `factory:claude:${bran}`, 'factory:github', 'bran’s Claude Max']) {
+    for (const choice of ['mine:claude@theo', `factory:claude:${theo}`, 'factory:github', 'theo’s Claude Max']) {
       const out = await t.call('set_runs_with', { choice });
       expect(out.isError).toBe(true);
       expect(out.content[0]!.text).toMatch(/Another member’s sign-in runs only their work/);
@@ -65,8 +65,8 @@ describe('switching by saying so', () => {
 
   it('knows whose message starts the turn from the member’s link, not their words', () => {
     const session = {};
-    runAsAsker({ kind: 'member', id: bran, name: 'Mia' }, () => noteTurnBy(session, 'ws:wt-000000000001'));
-    expect(turnByOf(session, 'ws:wt-000000000001')).toBe(bran);
+    runAsAsker({ kind: 'member', id: theo, name: 'Mia' }, () => noteTurnBy(session, 'ws:wt-000000000001'));
+    expect(turnByOf(session, 'ws:wt-000000000001')).toBe(theo);
     noteTurnBy(session, 'ws:wt-000000000001');
     expect(turnByOf(session, 'ws:wt-000000000001')).toBe('');
     expect(turnByOf(session, 'ws:wt-000000000002')).toBeUndefined();

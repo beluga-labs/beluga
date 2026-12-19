@@ -82,7 +82,7 @@ test('a factory’s people and settings in Settings, its card under friends, and
     await page.getByRole('tablist', { name: 'Work' }).getByRole('tab', { name: 'Queue' }).click();
     await expect(page.locator('[data-factory-queue] [data-queue-item]').first()).toBeVisible();
     await page.screenshot({ path: shot(`06-work-queue-${scheme}`) });
-    await sidebar(page).getByRole('button', { name: 'Chats', exact: true }).last().click();
+    await sidebar(page).getByRole('button', { name: /^Chats(,|$)/ }).last().click();
   }
 
   // Open Settings from the card goes to the pane.

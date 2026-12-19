@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * A factory in Runs on and the sidebar (BLG-1530), against the demo's build-box: Runs on lists it under
- * Factory with its line, and a chat started there shows in the sidebar under the factory. Before
+ * Factory with its line, and a chat started there shows in the sidebar with the factory's mark. Before
  * joining, neither Runs on nor the sidebar says anything of a factory.
  */
 
@@ -16,7 +16,7 @@ async function newChatRunsOn(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Runs on / }).first().click();
 }
 
-test('Runs on lists build-box under Factory, and a chat started there sits under the factory', async ({ page }) => {
+test('Runs on lists build-box under Factory, and a chat started there shows with the factory’s mark', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
   await expect(sidebar(page)).toBeVisible();
@@ -27,7 +27,7 @@ test('Runs on lists build-box under Factory, and a chat started there sits under
   await expect(menu.getByRole('menuitem', { name: /^build-box: AWS/ })).toBeVisible();
   await expect(menu.getByText('Factory', { exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(sidebar(page).locator('[data-factory-side]')).toHaveCount(0);
+  await expect(sidebar(page).locator('[data-factory-row]')).toHaveCount(0);
 
   // Join with the code.
   await page.keyboard.press('ControlOrMeta+,');
@@ -40,12 +40,11 @@ test('Runs on lists build-box under Factory, and a chat started there sits under
   await page.getByRole('button', { name: 'Done' }).click();
   await page.keyboard.press('Escape');
 
-  // The sidebar: the factory, your chat there, Everyone's. People: Factories with members.
-  const side = sidebar(page).locator('[data-factory-side]');
-  await expect(side).toContainText('build-box');
-  await expect(side).toContainText('How do deploys work?');
-  await expect(side).toContainText('Everyone’s');
+  // The sidebar (BLG-1587): your chat there under its project, with the factory's mark. People: the factory's row.
+  await sidebar(page).getByRole('button', { name: 'Show what\'s in bob-api', exact: true }).first().click();
+  await expect(sidebar(page).getByRole('button', { name: 'How do deploys work?, yours, on build-box' })).toBeVisible();
   await expect(sidebar(page).locator('[data-factory-people]')).toHaveAccessibleName('build-box, 2 of 3 online');
+  const side = sidebar(page).locator('[data-factory-row]');
 
   // Runs on: build-box under Factory, with its line.
   await newChatRunsOn(page);
@@ -55,10 +54,10 @@ test('Runs on lists build-box under Factory, and a chat started there sits under
   await menu.getByRole('menuitem', { name: /^build-box/ }).click();
 
   // A chat started there shows under the factory.
-  const rowsBefore = await side.getByRole('button').count();
+  const rowsBefore = await side.count();
   const box = page.locator('main textarea:not(.xterm-helper-textarea)');
   await box.fill('Check the disk on the factory');
   await box.press('Enter');
-  await expect(side.getByRole('button')).toHaveCount(rowsBefore + 1, { timeout: 30_000 });
+  await expect(side).toHaveCount(rowsBefore + 1, { timeout: 30_000 });
   await page.screenshot({ path: shot('02-sidebar-factory') });
 });

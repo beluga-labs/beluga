@@ -74,7 +74,7 @@ the first invite. The setup stops, and changes nothing, when:
 
 ### What Set Up checks
 
-After setup, an admin opens the factory menu (the **•••** beside its name) and clicks **Set Up…**.
+After setup, an admin opens **Settings › Your Computers**, clicks the factory's row, and clicks **Set Up…**.
 This shows the Set Up checklist. Every member can read it. It has five lines:
 
 1. **Tools.** Beluga checks these: git, GitHub CLI, Node.js, Python, Docker, SSH server, Claude
@@ -127,9 +127,31 @@ do everything a member can do. They also manage the factory. A member does their
 The factory keeps at least one admin. The last admin can't be removed, can't leave, and can't be
 made a member.
 
-To change a member's role, an admin opens the factory's people list. Admins see the join
-requests there too. The admin clicks **Make Admin** or **Make Member** beside a name. To
-remove someone, the admin clicks **Remove** and confirms.
+To change a member's role, an admin opens **Settings › Your Computers**, and clicks the factory's
+row. Its pane lists **People**, and **Asking to Join** above it when someone asked. The admin
+clicks **•••** beside a name, then **Make Admin** or **Make Member**. To remove someone, the admin
+clicks **Remove…** and confirms. **Invite People…** is at the top of the pane.
+
+## Where a factory shows
+
+A factory's work is in the places your own work already is. There is no page of its own.
+
+- **The sidebar.** Your chats and worktrees on the factory are in **Chats** and under their
+  projects, with the factory's mark beside each. A project that you don't have on your Mac gets its
+  own row, as a computer's does.
+- **The filter.** The filter button beside search has **Whose** (Mine, Everyone's, or one person),
+  **Place** (This Mac, a computer or a factory) and **Group By** (nothing, place or person). The
+  default is Mine: other members' items show only when you pick Everyone's or a person. Each
+  window keeps its own choice.
+- **Marks.** Someone else's item shows their avatar at the start of its row. A hand means
+  **Claimed**, and a lock means **Private**. The word is in the tooltip.
+- **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
+  **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
+- **People.** The factory is one row under your friends. Click it to see its card: who is in it,
+  who is online, **Invite**, **Show Its Work** and **Open Settings**.
+- **Settings.** **Settings › Your Computers** › the factory's row opens its pane: its people,
+  **My Sign-Ins There**, and for admins its own sign-ins and models, how much runs at once,
+  **Upkeep**, **Set Up**, Slack and the mailbox.
 
 ## Open, Claimed, Private and Knock
 
@@ -165,28 +187,30 @@ A plan on the factory has board tasks. A task can be claimed, so one person does
   stands as it moves. Your Mac needs the project. If it doesn't have it, Beluga says so.
 
 When a task is done on a member's Mac, the factory shows where it is done, for example
-**Bran on their Mac**.
+**Theo on their Mac**.
 
-## Runs With and signing in there
+## Which account it runs with, and signing in there
 
-**Runs With** says what a piece of work runs with on the factory. It shows as a chip beside the
-model in a chat on the factory. It also shows in **New Plan** and **New Sentinel**. Your pick is
-kept for each factory on your Mac, and the last pick is your default there.
+On a factory, the model selector picks the model and the account it runs with in one click. It is
+the same selector as on your Mac, in a chat on the factory, and in **New Plan** and **New
+Sentinel**. Your pick is kept for each factory on your Mac, and the last pick is your default there.
 
-The choices are in four groups:
+Each agent's models are listed under the account they use there:
 
-1. **My Claude, My Codex, My OpenCode.** Your own sign-in on the factory. Work runs with your
-   account there. A choice you haven't signed in to is greyed out, with **Sign In…** beside it.
-2. **The factory's subscriptions.** A Claude, Codex or OpenCode sign-in the admin added for the
-   factory. Work from anyone can run with it.
-3. **The factory's keys.** An API key the admin added. The key is kept on the factory and is
-   never shown again.
-4. **Local models.** A model server on the factory, such as Ollama, with its endpoint and model
-   name.
+1. **Mine.** Your own sign-in on the factory. Work runs with your account there. If you haven't
+   signed in there, the group is greyed out, with **Sign In…** beside it.
+2. **The factory's own.** A Claude, Codex or OpenCode subscription or key the admin added for the
+   factory. Work from anyone can run with it. If the factory has none, the group is greyed out
+   and says so.
+3. **On \<factory\>.** The factory's local models, such as Ollama, in an entry of their own.
+
+The model chip shows a small mark for the account: your avatar, or the factory's mark. Another
+member's sign-in is never a choice.
 
 **To sign in on the factory:**
 
-1. Open the factory menu (**•••**), and click **My Sign-Ins There…**.
+1. Click **Sign In…** in the model selector, or open **Settings › Your Computers** › the factory's
+   row › **My Sign-Ins There**.
 2. Pick the agent, and click **Sign In There…** (or **Sign In…** on its row).
 3. Open the page that appears, and sign in there.
 4. Copy the code the page gives, paste it into Beluga in **Paste the code the page gives**, and
@@ -194,7 +218,8 @@ The choices are in four groups:
 
 **Admins add the factory's own runners:**
 
-1. Open the factory menu, and click **Its Own Sign-Ins and Models…**.
+1. Open **Settings › Your Computers** › the factory's row, and click **Add…** beside **Add a
+   Sign-In or a Local Model**.
 2. To add a subscription, pick the agent and click **Sign In There…**.
 3. To add a local model, type its **Endpoint** and **Model**, and click the add button.
 4. To remove a runner, click the **x** beside it.
@@ -204,7 +229,7 @@ work it makes for a project.
 
 ## The queue
 
-Work on a factory waits in a queue when the factory is busy. Open the **Queue** tab to see it.
+Work on a factory waits in a queue when the factory is busy. Open **Work › Queue** to see it.
 
 **Fair order.** The queue does not run first-come, first-served only. The next item comes from
 the member who has the fewest things running right now. Among that member's items, the oldest
@@ -244,7 +269,7 @@ passes. An admin can also limit how many each person runs at once.
 - **Waiting for you.** It parked a question and needs an answer.
 - **Failed.** It failed, and says why.
 
-The Queue tab also shows what finished since yesterday.
+**Work › Queue** also shows what finished since yesterday.
 
 ### Unattended runs
 
@@ -377,7 +402,7 @@ the phone.
 
 ## Updates
 
-An admin updates the factory from the factory menu. Click **Update Beluga on \<name\>**.
+An admin updates the factory from its pane in **Settings › Your Computers**. Click **•••**, then **Update Beluga on \<name\>**.
 
 An admin can also let the factory update by itself. Open **Upkeep…**, and turn on
 **Update Beluga by itself, when nothing runs**. Beluga then updates only when nothing is running.
@@ -449,7 +474,7 @@ plug in a screen and keyboard for the moment. On macOS and Windows the page show
 
 ### What members see
 
-- The factory's page and its Upkeep sheet show the lock in one line, for example: *Only through
+- The factory's pane in Settings and its Upkeep sheet show the lock in one line, for example: *Only through
   company.com's Tailscale. Set on the device on 19 Dec 2026. To change it, use the device itself.*
   There is no button for it. The phone shows the same line.
 - The health line says **Locked**, and says when a port is still open on the office network.
@@ -487,7 +512,7 @@ Only a person at the device with its administrator password can change or remove
 
 To leave a factory:
 
-1. Open the factory menu (**•••**), and click **Leave \<name\>…**.
+1. Open **Settings › Your Computers** › the factory's row, click **•••**, and click **Leave \<name\>…**.
 2. Click **Leave** to confirm.
 
 You stop seeing the factory's chats, plans and queue, and your work there stops. A teammate can
