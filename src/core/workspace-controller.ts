@@ -55,6 +55,9 @@ import type { PendingRewind } from '../workspaces/plastic-pending.js';
 import { type Conversation, isImportedItem } from '../agent/transcript.js';
 import type { Intent } from './intents.js';
 import { type OtherTools, OtherWorktrees } from './other-worktrees.js';
+import { type BroughtHistory, type LocalSource, broughtHistory, importKey, resumingAgent } from './conversation-import.js';
+import type { ExportApp, ImportSummary } from '../agent/imports/messages.js';
+import { readExport } from '../agent/imports/exports.js';
 import { MainSync } from './main-sync.js';
 import { agentWorktreesFrom, cleanupText, removeAgentWorktrees } from './agent-worktree-cleanup.js';
 import { chatCleanupText, holdsYours, removeChatWorktrees } from './chat-worktree-cleanup.js';
@@ -175,8 +178,15 @@ const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim(
 /** A folder as people read it: ~/… under your home. */
 const tilde = (dir: string): string => (dir.startsWith(`${os.homedir()}/`) ? `~${dir.slice(os.homedir().length)}` : dir);
 
-/** A Claude Code conversation from outside Beluga (BLG-321); `wsId`: the worktree it was brought into. */
+/** A conversation from outside Beluga (Claude Code's, BLG-321; Codex's or Gemini CLI's, BLG-1597); `wsId`: the worktree it was brought into. */
 export interface OutsideConversation extends FoundConversation {
+  readonly wsId?: string;
+}
+
+/** A conversation in an export file (BLG-1597); `wsId`: the chat it was brought into. */
+export interface ExportConversation extends ImportSummary {
+  /** How many messages it holds. */
+  readonly messageCount: number;
   readonly wsId?: string;
 }
 
@@ -900,22 +910,38 @@ export class WorkspaceController {
   // ---------------------------------------------------------- conversations from outside Beluga (BLG-321)
 
   /**
-   * The Claude Code conversations that ran in `dir` (else the project's folder) or in a folder
-   * inside it, newest first: those started in Terminal, an IDE or another tool. Beluga's own are
-   * left out, except one already brought in, which carries its worktree's id.
+   * The conversations `source` (Claude Code, Codex or Gemini CLI) had in `dir` (else the project's
+   * folder) or in a folder inside it, newest first: those started in Terminal, an IDE or the app.
+   * Beluga's own are left out, except one already brought in, which carries its worktree's id.
    */
-  async outsideConversations(projectId: string, dir?: string): Promise<{ dir: string; conversations: OutsideConversation[] }> {
+  async outsideConversations(projectId: string, dir?: string, source: LocalSource = 'claude'): Promise<{ dir: string; conversations: OutsideConversation[] }> {
+    const { dir: where, conversations } = await this.outsideFound(projectId, dir, source);
+    return { dir: where, conversations: conversations.map(({ file: _file, ...c }) => c) };
+  }
+
+  /** outsideConversations, with each Codex or Gemini CLI conversation's file. */
+  private async outsideFound(projectId: string, dir: string | undefined, source: LocalSource): Promise<{ dir: string; conversations: Array<OutsideConversation & { readonly file?: string }> }> {
     const project = this.deps.manager.list.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error(`That project isn’t on ${THIS_COMPUTER}`);
     const where = path.resolve(dir?.trim() || project.root);
+    const brought = this.broughtIn();
     const all = this.deps.manager.list.flatMap((p) => p.workspaces);
-    const brought = new Map(all.filter((w) => w.importedSession && !w.archived).map((w) => [w.importedSession!, w.id]));
     const ours = new Set(all.flatMap((w) => [w.sessionId, w.forkFromSession]).filter((x): x is string => Boolean(x)));
-    const found = (await this.deps.otherTools?.conversationsUnder(where).catch(() => [])) ?? [];
-    const conversations = found
-      .filter((c) => brought.has(c.sessionId) || !ours.has(c.sessionId))
-      .map((c) => (brought.has(c.sessionId) ? { ...c, wsId: brought.get(c.sessionId)! } : c));
+    const tools = this.deps.otherTools;
+    const found: ReadonlyArray<FoundConversation & { readonly file?: string }> =
+      source === 'claude' ? ((await tools?.conversationsUnder(where).catch(() => [])) ?? []) : ((await tools?.appConversationsUnder?.(source, where).catch(() => [])) ?? []);
+    const conversations = found.flatMap((c) => {
+      const wsId = brought.get(importKey(source, c.sessionId));
+      if (wsId) return [{ ...c, wsId }];
+      return ours.has(c.sessionId) ? [] : [c];
+    });
     return { dir: where, conversations };
+  }
+
+  /** The workspaces brought in from outside Beluga (not archived), by their mark. */
+  private broughtIn(): Map<string, string> {
+    const all = this.deps.manager.list.flatMap((p) => p.workspaces);
+    return new Map(all.filter((w) => w.importedSession && !w.archived).map((w) => [w.importedSession!, w.id]));
   }
 
   /**
@@ -927,7 +953,7 @@ export class WorkspaceController {
    * Given a `name`, its row shows and its page opens right away, while git makes the worktree
    * and the transcript is copied (as for a new worktree); if it can't be made, the row goes again.
    */
-  async importOutside(projectId: string, dir: string, sessionId: string, name?: string): Promise<string | undefined> {
+  async importOutside(projectId: string, dir: string, sessionId: string, name?: string, source: LocalSource = 'claude'): Promise<string | undefined> {
     const project = this.deps.manager.list.find((p) => p.id === projectId && p.root);
     const id = this.deps.manager.newWorktreeId();
     const early = project && name?.trim() ? slugify(name) : '';
@@ -936,7 +962,7 @@ export class WorkspaceController {
       this.publish();
       this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.bringIn(project, dir, sessionId, name, id);
+    const ws = await this.bringIn(project, dir, sessionId, name, id, source);
     const shown = this.ahead.making.delete(id);
     this.publish();
     this.heldAsks.release(id, ws === id);
@@ -952,8 +978,8 @@ export class WorkspaceController {
   }
 
   /** importOutside's work: the new worktree gets `id`. → its id, or that of the one brought in already. */
-  private async bringIn(project: Project | undefined, dir: string, sessionId: string, name: string | undefined, id: string): Promise<string | undefined> {
-    const listed = project ? await this.outsideConversations(project.id, dir).catch(() => undefined) : undefined;
+  private async bringIn(project: Project | undefined, dir: string, sessionId: string, name: string | undefined, id: string, source: LocalSource): Promise<string | undefined> {
+    const listed = project ? await this.outsideFound(project.id, dir, source).catch(() => undefined) : undefined;
     const found = listed?.conversations.find((c) => c.sessionId === sessionId);
     if (!project || !found) {
       this.deps.toast('That conversation isn’t in that folder any more', 'warn');
@@ -961,34 +987,183 @@ export class WorkspaceController {
     }
     if (found.wsId) return found.wsId;
     const named = name?.trim() || slugify(found.title) || 'conversation';
+    // Claude Code looks for a conversation under the folder it runs in: a copy goes there. Codex finds its thread anywhere; Gemini CLI's is carried.
+    const carry = (to: string): void => {
+      if (source === 'claude' && !carrySession(sessionId, found.cwd, to)) throw new Error('its transcript couldn’t be copied');
+    };
+    const mark = importKey(source, sessionId);
     const made = await this.act("Couldn't bring the conversation in", async () => {
       // A Plastic project: a normal new task on the worked-on branch (no commit to start from, and no git).
       if (project.plastic?.native) {
-        const ws = await this.deps.manager.plasticTaskForConversation(project.id, named, id, sessionId);
-        if (!carrySession(sessionId, found.cwd, ws.path)) throw new Error('its transcript couldn’t be copied');
+        const ws = await this.deps.manager.plasticTaskForConversation(project.id, named, id, mark);
+        carry(ws.path);
         return { ws, from: ws.base ?? project.base, plastic: true };
       }
       const head = (await git(found.cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim();
       const same = /^[0-9a-f]{40}$/.test(head) && (await git(project.root, ['cat-file', '-e', `${head}^{commit}`]).then(() => true, () => false));
       const branch = await this.deps.manager.freeBranchName(project.root, named);
       await git(project.root, ['branch', '--no-track', '--', branch, same ? head : project.base]);
-      const ws = await this.deps.manager.createWorktreeOn(project.id, named, branch, { id, importedSession: sessionId });
-      // Claude Code looks for a conversation under the folder it runs in: a copy goes there.
-      if (!carrySession(sessionId, found.cwd, ws.path)) throw new Error('its transcript couldn’t be copied');
+      const ws = await this.deps.manager.createWorktreeOn(project.id, named, branch, { id, importedSession: mark });
+      carry(ws.path);
       return { ws, from: same ? `where ${path.basename(found.cwd)} is (${head.slice(0, 7)})` : project.base, plastic: false };
     });
     if (!made) return undefined;
     const { ws } = made;
     const channel = `${WS_PREFIX}${ws.id}`;
     this.ensureLoaded(ws.id);
-    // Read where it ran: the copy is filed under the worktree, but says it ran there.
-    // Nothing in it to show (only tool calls, say): Claude still resumes it.
-    if (!(await this.importConversation(ws.id, ws.path, channel, sessionId, found.cwd))) this.deps.manager.rememberSession(ws.id, sessionId);
-    const stays = made.plastic ? 'and what it changed there and didn’t check in stays in that folder' : 'and so do that folder’s uncommitted changes';
-    this.deps.store.dispatch({ type: 'system', channel, text: `On a new branch from ${made.from}. The conversation in ${tilde(found.cwd)} stays as it was, ${stays}.` });
+    if (source === 'claude') {
+      // Read where it ran: the copy is filed under the worktree, but says it ran there.
+      // Nothing in it to show (only tool calls, say): Claude still resumes it.
+      if (!(await this.importConversation(ws.id, ws.path, channel, sessionId, found.cwd))) this.deps.manager.rememberSession(ws.id, sessionId);
+    } else await this.showBrought(ws.id, source, sessionId, found.file);
+    const left = made.plastic ? 'what it changed there and didn’t check in stays in that folder' : 'that folder’s uncommitted changes stay there';
+    const original = source === 'codex' ? `Its changes in ${tilde(found.cwd)} aren’t here: ${left}.` : `The conversation in ${tilde(found.cwd)} stays as it was, and ${left}.`;
+    this.deps.store.dispatch({ type: 'system', channel, text: `On a new branch from ${made.from}. ${original}` });
     this.deps.toast(`Continuing “${found.title}” in ${ws.name}`, 'success');
     this.created(ws, { about: found.title });
     return ws.id;
+  }
+
+  /**
+   * A Codex or Gemini CLI conversation in the workspace it was brought into: its messages shown,
+   * then Codex set to resume the same thread, or the conversation carried to your agent.
+   */
+  private async showBrought(wsId: string, source: Exclude<LocalSource, 'claude'>, sessionId: string, file: string | undefined): Promise<void> {
+    const agent = resumingAgent(source);
+    if (agent) {
+      this.deps.manager.setAgent(wsId, agent);
+      this.deps.manager.rememberSession(wsId, sessionId, agent.runtime);
+    }
+    const conv = file ? await this.deps.otherTools?.readAppConversation?.(source, file).catch(() => undefined) : undefined;
+    if (conv) this.showHistory(wsId, broughtHistory(conv, source === 'codex' ? 'codex' : 'gemini-cli', this.self()));
+  }
+
+  /** Show a conversation brought in as a workspace's earlier messages (saved with it), and carry it to its agent when that can't resume it. */
+  private showHistory(wsId: string, brought: BroughtHistory): void {
+    this.deps.store.dispatch({ type: 'history', channel: `${WS_PREFIX}${wsId}`, items: brought.items });
+    if (brought.carryFrom) this.deps.manager.setCarry(wsId, brought.carryFrom);
+    this.saver.changed();
+  }
+
+  private self(): { id: string; name: string } {
+    return { id: this.deps.selfId(), name: this.deps.store.getState().self?.name ?? 'you' };
+  }
+
+  /** What an export file from claude.ai, ChatGPT or Gemini holds (BLG-1597): its app and conversations, newest first, each brought in already with its chat. */
+  async exportConversations(file: string): Promise<{ app: ExportApp; conversations: ExportConversation[] }> {
+    const { app, conversations } = await readExport(file);
+    const brought = this.broughtIn();
+    return {
+      app,
+      conversations: conversations.map(({ messages, ...c }) => {
+        const wsId = brought.get(importKey(`export-${app}`, c.id));
+        return { ...c, messageCount: messages.length, ...(wsId ? { wsId } : {}) };
+      }),
+    };
+  }
+
+  /**
+   * Bring one conversation into a new chat (BLG-1597): one from Claude Code, Codex or Gemini CLI
+   * that ran in `where` (else the project's folder), or one of the export file `where`. A chat, not
+   * a worktree: Continue in a Worktree is there when it's time to change code. Claude branches a
+   * copy of its session, Codex resumes its thread, and the others are carried to your agent. One
+   * brought in already opens its chat. → the chat's id.
+   */
+  async importChat(projectId: string, source: LocalSource | 'export', where: string | undefined, id: string, name?: string): Promise<string | undefined> {
+    const made = source === 'export' ? await this.exportChat(projectId, where, id, name) : await this.outsideChat(projectId, source, where, id, name);
+    if (!made) return undefined;
+    if (made.fresh) this.deps.toast(`Brought in “${made.title}”`, 'success');
+    this.open(made.id);
+    return made.id;
+  }
+
+  private async exportChat(projectId: string, file: string | undefined, id: string, name?: string): Promise<{ id: string; title: string; fresh: boolean } | undefined> {
+    const read = file
+      ? await readExport(file).catch((err: unknown) => {
+          this.deps.toast(err instanceof Error ? err.message : 'That export couldn’t be read', 'warn');
+          return undefined;
+        })
+      : undefined;
+    const conv = read?.conversations.find((c) => c.id === id);
+    if (!read || !conv) {
+      if (read) this.deps.toast('That conversation isn’t in the export any more', 'warn');
+      return undefined;
+    }
+    const mark = importKey(`export-${read.app}`, conv.id);
+    const already = this.broughtIn().get(mark);
+    if (already) return { id: already, title: conv.title, fresh: false };
+    const made = await this.chatFor(projectId, name?.trim() || conv.title, mark, (chat) => this.showHistory(chat, broughtHistory(conv, read.app, this.self())));
+    return made ? { id: made, title: conv.title, fresh: true } : undefined;
+  }
+
+  private async outsideChat(projectId: string, source: LocalSource, where: string | undefined, id: string, name?: string): Promise<{ id: string; title: string; fresh: boolean } | undefined> {
+    const found = await this.outsideFound(projectId, where, source).catch(() => undefined);
+    const c = found?.conversations.find((x) => x.sessionId === id);
+    if (!c) {
+      this.deps.toast('That conversation isn’t in that folder any more', 'warn');
+      return undefined;
+    }
+    if (c.wsId) return { id: c.wsId, title: c.title, fresh: false };
+    const made = await this.chatFor(projectId, name?.trim() || c.title, importKey(source, c.sessionId), (chat) => this.settleChat(chat, source, c));
+    return made ? { id: made, title: c.title, fresh: true } : undefined;
+  }
+
+  /**
+   * Bring every conversation of `source` into the project at once, each as a chat of its main
+   * folder (no worktree each: Continue in a Worktree is one click away). `where`: the folder looked
+   * in (Claude Code, Codex, Gemini CLI), or the export file. Ones brought in already are left as they are.
+   */
+  async importAll(projectId: string, source: LocalSource | 'export', where?: string): Promise<{ brought: number; already: number; failed: number }> {
+    const tally = { brought: 0, already: 0, failed: 0 };
+    if (source === 'export') {
+      const read = where ? await readExport(where).catch((err: unknown) => void this.deps.toast(err instanceof Error ? err.message : 'That export couldn’t be read', 'warn')) : undefined;
+      if (!read) return tally;
+      const brought = this.broughtIn();
+      for (const conv of read.conversations) {
+        const mark = importKey(`export-${read.app}`, conv.id);
+        if (brought.has(mark)) tally.already++;
+        else if (await this.chatFor(projectId, conv.title, mark, (id) => this.showHistory(id, broughtHistory(conv, read.app, this.self()))).catch(() => undefined)) tally.brought++;
+        else tally.failed++;
+      }
+    } else {
+      const found = await this.outsideFound(projectId, where, source).catch(() => undefined);
+      for (const c of found?.conversations ?? []) {
+        if (c.wsId) tally.already++;
+        else if (await this.chatFor(projectId, c.title, importKey(source, c.sessionId), (id) => this.settleChat(id, source, c))) tally.brought++;
+        else tally.failed++;
+      }
+    }
+    const said = [tally.brought ? `Brought in ${tally.brought} ${tally.brought === 1 ? 'conversation' : 'conversations'}` : 'Nothing new to bring in', tally.already ? `${tally.already} already here` : '', tally.failed ? `${tally.failed} couldn’t come in` : ''].filter(Boolean);
+    this.deps.toast(said.join(' · '), tally.failed ? 'warn' : 'success');
+    return tally;
+  }
+
+  /** A new chat of the project (or one of its own: CHATS_PROJECT) marked as brought in, filled by `fill`. → its id, or undefined when it couldn't be made. */
+  private async chatFor(projectId: string, title: string, mark: string, fill: (id: string) => Promise<void> | void): Promise<string | undefined> {
+    let made: string | undefined;
+    try {
+      const chat = await this.deps.manager.createChat(projectId, title);
+      made = chat.id;
+      this.deps.manager.markImported(chat.id, mark);
+      this.ensureLoaded(chat.id);
+      await fill(chat.id);
+      this.created(chat, { about: title });
+      return chat.id;
+    } catch {
+      // Half made (its transcript couldn't be copied): it goes again, so the next try starts clean.
+      if (made) await this.deps.manager.remove(made).catch(() => undefined);
+      return undefined;
+    }
+  }
+
+  /** A chat that one outside conversation came into: Claude branches a copy of its session, Codex resumes its thread, Gemini CLI's is carried. */
+  private async settleChat(id: string, source: LocalSource, c: FoundConversation & { readonly file?: string }): Promise<void> {
+    if (source !== 'claude') return this.showBrought(id, source, c.sessionId, c.file);
+    const ws = this.deps.manager.find(id);
+    if (!ws || !carrySession(c.sessionId, c.cwd, ws.path)) throw new Error('its transcript couldn’t be copied');
+    await this.importConversation(id, ws.path, `${WS_PREFIX}${id}`, c.sessionId, c.cwd);
+    // Branched on its first run, so the conversation in Claude Code goes on as it was.
+    this.deps.manager.forkSessionFrom(id, c.sessionId);
   }
 
   /** Other worktrees' folders a worktree's Claude works in too (set by the board: an epic across repos, BLG-561). */

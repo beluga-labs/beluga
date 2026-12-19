@@ -14,6 +14,7 @@ import { EFFORT_INFO, agentEntries, modelInfo, myModel, myRuntime, setMyAgent } 
 import { HIDEABLE_BUTTONS, TUNNEL_LABELS, TUNNEL_ORDER } from '@beluga/ui/settings-menus.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot, cx } from '../components/ui.js';
+import { openSheet } from '../lib/sheets.js';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import type { RuntimeState } from '@beluga/shared/agent-runtimes.js';
 import { CopyCommand, LOCAL_MODELS_ID, useAgents } from '../onboarding/AgentsStep.js';
@@ -212,6 +213,13 @@ function General() {
               { value: 'deny', label: 'Keep it private' },
             ]}
           />
+        </Row>
+      </Group>
+      <Group title="Other AI apps">
+        <Row label="Import conversations" detail="Bring in chats from Claude Code, Codex, Gemini CLI, claude.ai, ChatGPT and Gemini. Each one becomes a chat here.">
+          <Button size="small" icon="download" onClick={() => openSheet({ kind: 'import_conversation' })}>
+            Import…
+          </Button>
         </Row>
       </Group>
       {/* A browser runs the build its server serves: the server's Beluga updates, not the page. */}

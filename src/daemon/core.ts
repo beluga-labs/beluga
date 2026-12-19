@@ -19,7 +19,7 @@ import { AUTO_MODEL } from '../agent/runtime/copilot/status.js';
 import { createAntigravityRuntime } from '../agent/runtime/antigravity/index.js';
 import { ScriptedAgy } from '../agent/runtime/antigravity/scripted.js';
 import { findConversation } from '../agent/runtime/claude/claude-sessions.js';
-import { otherTools } from '../agent/other-tools.js';
+import { otherToolsFor } from '../agent/other-tools.js';
 import { copyNative, pasteText } from '../core/clipboard.js';
 import { DEFAULT_LINK } from '../core/project-invites.js';
 import { type SessionOptions, Session } from '../core/session.js';
@@ -419,7 +419,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     ...(demo ? {} : { commandTimesFile: path.join(belugaHome(), 'command-times.json') }),
     // The demo keeps its synced folders to itself (its folders are made fresh each run).
     ...(demo ? { filesHome: demo.home } : { syncDir: path.join(belugaHome(), 'sync') }),
-    ...(readsClaude ? { findConversation, otherTools } : {}),
+    ...(readsClaude ? { findConversation, otherTools: otherToolsFor(Boolean(demo)) } : {}),
     ...(roomControl ? { room: roomControl } : {}),
   });
 

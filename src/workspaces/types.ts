@@ -148,7 +148,7 @@ export interface WorkspaceRecord {
   readonly carried?: Carried;
   /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. */
   readonly carriedAside?: Readonly<Record<string, string>>;
-  /** Brought in from a Claude Code conversation that ran outside Beluga (its session id, BLG-321). */
+  /** Brought in from a conversation outside Beluga: Claude Code's or Codex's session id (BLG-321), else "gemini-cli:<id>" or "<app>:<id>" for an export's (BLG-1597). */
   readonly importedSession?: string;
   /** Hashes of env files copied into this worktree at creation, to detect changes later. */
   readonly envSnapshot?: Readonly<Record<string, string>>;

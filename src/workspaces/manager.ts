@@ -2295,6 +2295,18 @@ export class WorkspaceManager {
   }
 
   /** After a quiet switch, the agent it came from (BLG-592); undefined once its recent conversation went along. */
+  /** Mark a workspace as brought in from another app (its conversation's key, BLG-1597): the same conversation opens it again, and its delete never touches the app's copy. */
+  markImported(id: string, key: string): void {
+    this.require(id);
+    this.patchRecord(id, { importedSession: key });
+  }
+
+  /** Its first run branches `sessionId` (a Claude Code conversation brought in, BLG-1597): the original goes on untouched. */
+  forkSessionFrom(id: string, sessionId: string): void {
+    this.require(id);
+    this.patchRecord(id, { sessionId: undefined, forkFromSession: sessionId, sessionRuntime: undefined });
+  }
+
   setCarry(id: string, from: string | undefined): void {
     this.require(id);
     this.patchRecord(id, { carryFrom: from });

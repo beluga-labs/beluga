@@ -62,6 +62,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Start Beluga when I sign in', 'Beluga starts without its window, so plans go on after a restart.', 'login startup autostart boot restart launch background'],
     ["Friends' requests for your agent", "For people you haven't picked a trust level for.", 'default policy trust sharing allow private'],
   ]),
+  ...rows('general', 'Other AI apps', [['Import conversations', 'Bring in chats from Claude Code, Codex, Gemini CLI, claude.ai, ChatGPT and Gemini.', 'import bring in migrate move conversations sessions history chatgpt openai codex gemini google takeout claude.ai export']]),
   group('general', 'Updates', 'Update automatically, check for updates.', 'update upgrade version new release'),
   ...rows('general', 'Updates', [
     ['Update automatically', 'Install new versions as they come.', 'auto update upgrade'],
