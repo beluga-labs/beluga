@@ -73,7 +73,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         const typed = normalizeJoin(String(args[0]));
         const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE : typed.link === DEMO_FACTORY_LINK);
         if (!ok) return { ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' };
-        joined ??= demoFactory(now(), workspaceOf);
+        joined ??= lockedIfAsked(demoFactory(now(), workspaceOf), now());
         return { ok: true, factory: joined };
       }
       case 'factory.leave':
@@ -232,3 +232,13 @@ function demoSetup(at: number): SetupChecklist {
     history: [{ at: at - 2 * 3_600_000, by: 'Theo', what: 'Added bob-api' }],
   };
 }
+
+/**
+ * BELUGA_DEMO_SCENE=factory-locked (BLG-1595): the same build-box, locked at the device to a company's
+ * Tailscale, so the lock's read-only line shows in its Settings pane, Upkeep and the phone.
+ */
+function lockedIfAsked(view: FactoryView, at: number): FactoryView {
+  if (belugaEnv('DEMO_SCENE') !== 'factory-locked') return view;
+  return { ...view, lock: { state: 'locked', require: 'tailscale', domains: ['example.com'], tailnet: 'example.com', since: at - 3 * 24 * 3_600_000, address: 'build-box.tail1234.ts.net:7437', tailscale: 'up' } };
+}
+

@@ -90,7 +90,7 @@ export async function startDemoNetwork(store: Store, name: string): Promise<Netw
     if (!stopped) bob.sendGroup(group.id, 'Checklist for Friday, and how checkout looks on staging.', { files: shared });
   })().catch(() => undefined);
   // BELUGA_DEMO_SCENE=factory (BLG-1521): the invite to build-box, the team's factory, waits in bob's DM (sent for Theo, who set it up).
-  if (belugaEnv('DEMO_SCENE') === 'factory') bob.sendDm(meId, `Theo set up build-box as our factory. Join it: ${DEMO_FACTORY_LINK} (or the code ${DEMO_FACTORY_CODE})`);
+  if (belugaEnv('DEMO_SCENE') === 'factory' || belugaEnv('DEMO_SCENE') === 'factory-locked') bob.sendDm(meId, `Theo set up build-box as our factory. Join it: ${DEMO_FACTORY_LINK} (or the code ${DEMO_FACTORY_CODE})`);
   bob.sendDm(meId, 'Could you look at the deploy script later?');
   // mia writes once the group has reached her (in the background: the demo doesn't wait).
   void until(() => mia.summary().groups.some((g) => g.id === group.id && g.active)).then(async (ok) => {
