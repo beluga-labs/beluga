@@ -342,7 +342,8 @@ export function Toolbar() {
               w.branch ? (
                 <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
                   <span className={s.worktreeProject}>{w.project}</span>
-                  <BranchPill wsId={w.ws.id} branch={w.branch} />
+                  {/* Several: the pill folds to its icon, so the chat's title keeps its room. */}
+                  <BranchPill wsId={w.ws.id} branch={w.branch} fold={state.worktrees.length > 1 ? 'all' : 'none'} />
                   <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
                 </span>
               ) : null,

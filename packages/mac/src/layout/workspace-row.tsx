@@ -229,13 +229,22 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         }}
         label={row.label(
           <>
-            <ExtrasName name={ws.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
-            {where ? <span className={o.where}>{where.folder}</span> : null}
-            {worksIn.map((name) => (
-              <span key={name} className={s.projectChip} data-works-in={name}>
-                {name}
+            {worksIn.length ? (
+              // The name gives way, never its projects' chips.
+              <span className={s.withChips}>
+                <ExtrasName name={ws.name} extras={extras} className={cx(s.chipName, ws.external && s.external, nameClass(signal))} />
+                {worksIn.map((name) => (
+                  <span key={name} className={s.projectChip} data-works-in={name}>
+                    {name}
+                  </span>
+                ))}
               </span>
-            ))}
+            ) : (
+              <>
+                <ExtrasName name={ws.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
+                {where ? <span className={o.where}>{where.folder}</span> : null}
+              </>
+            )}
           </>,
         )}
         second={second}
