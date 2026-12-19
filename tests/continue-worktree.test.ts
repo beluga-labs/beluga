@@ -212,7 +212,7 @@ describe('a chat in the main folder', () => {
     expect(mine.map((l) => ('text' in l ? l.text : ''))).toEqual(['Make the  login button blue']);
   });
 
-  it('still shows a different task as your message', { timeout: 20_000 }, async () => {
+  it('goes on with a different task as Beluga’s notice, never as your message', { timeout: 20_000 }, async () => {
     const dir = repo();
     const kay = await solo(dir, async () => 'Answered.');
     const project = projectOf(kay.workspaces);
@@ -223,9 +223,15 @@ describe('a chat in the main folder', () => {
     const ws = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'login-fix', { task: 'Fix the login bug' });
     await waitFor(() => kay.runs.length === 2, 4000);
     expect(ws?.chat).toBe(chat.id);
-    const mine = () => kay.state().log.filter((l) => l.channel === `ws:${chat.id}` && l.type === 'chat' && l.from === kay.state().self?.peerId).map((l) => ('text' in l ? l.text : ''));
-    await waitFor(() => mine().includes('Fix the login bug'), 4000);
-    expect(mine()).toEqual(['How does login work?', 'Fix the login bug']);
+    // The agent still gets the task, from Beluga (not you)…
+    expect(kay.runs[1]!.prompt).toMatch(/^Fix the login bug\n\n<note>/);
+    expect(kay.runs[1]!.requesterName).toMatch(/^Beluga/);
+    await waitFor(() => said(kay.state, `ws:${chat.id}`).filter((t) => t === 'Answered.').length === 2, 4000);
+    // …and the chat shows it as a small line of Beluga's, not as a message you wrote.
+    const mine = kay.state().log.filter((l) => l.channel === `ws:${chat.id}` && l.type === 'chat' && l.from === kay.state().self?.peerId).map((l) => ('text' in l ? l.text : ''));
+    expect(mine).toEqual(['How does login work?']);
+    const lines = kay.state().log.filter((l) => l.channel === `ws:${chat.id}` && l.type === 'system').map((l) => ('text' in l ? l.text : ''));
+    expect(lines.some((t) => /Fix the login bug/.test(t))).toBe(true);
   });
 });
 
@@ -279,6 +285,37 @@ describe('a chat with no project', () => {
     expect(kay.session.workspaces!.place(`ws:${chat.id}`)?.cwd).toBe(second!.path);
     // A request to a worktree's agent goes to its chat.
     expect(kay.session.workspaces!.conversationOf(second!.id)?.id).toBe(chat.id);
+  });
+
+  it('merging one of its two worktrees leaves the other working, and says so in the chat', { timeout: 30_000 }, async () => {
+    const dir = repo();
+    const kay = await solo(dir, async () => 'Answered.');
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Two changes in app');
+    await waitFor(() => kay.runs.length === 1, 4000);
+    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    const first = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'header', { task: 'Fix the header', project: 'app' });
+    await waitFor(() => kay.runs.length === 2, 4000);
+    const second = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'footer', { task: 'Fix the footer', project: 'app' });
+    await waitFor(() => kay.runs.length === 3, 4000);
+    writeFileSync(path.join(first!.path, 'header.txt'), 'header\n');
+    git(first!.path, 'add', '.');
+    git(first!.path, 'commit', '-m', 'Fix the header');
+    writeFileSync(path.join(second!.path, 'footer.txt'), 'footer\n');
+    expect((await kay.session.workspaces!.merge(first!.id))?.ok).toBe(true);
+    expect(readFileSync(path.join(dir, 'header.txt'), 'utf8')).toBe('header\n');
+    // The other one is as it was: its folder, its branch, its work not committed yet, and the chat may still change it.
+    expect(kay.workspaces.find(second!.id)).toMatchObject({ kind: 'worktree', branch: second!.branch, chat: chat.id });
+    expect(kay.workspaces.find(second!.id)?.archived).toBeFalsy();
+    expect(readFileSync(path.join(second!.path, 'footer.txt'), 'utf8')).toBe('footer\n');
+    expect(existsSync(path.join(dir, 'footer.txt'))).toBe(false);
+    const place = kay.session.workspaces!.place(`ws:${chat.id}`)!;
+    expect([place.cwd, ...(place.alsoEdit ?? [])]).toContain(second!.path);
+    // The merge's line is in the chat, where its conversation is.
+    expect(kay.state().log.some((l) => l.channel === `ws:${chat.id}` && l.type === 'system' && 'merged' in l && l.merged)).toBe(true);
+    // Archiving the merged one doesn't touch the other.
+    await kay.session.workspaces!.archive(first!.id);
+    expect(kay.session.workspaces!.place(`ws:${chat.id}`)?.cwd).toBe(second!.path);
+    expect(readFileSync(path.join(second!.path, 'footer.txt'), 'utf8')).toBe('footer\n');
   });
 });
 
@@ -406,5 +443,24 @@ describe('a scratch project', () => {
     expect(realpathSync(git(wt.path, 'rev-parse', '--git-common-dir').trim())).toBe(realpathSync(path.join(kept!.root, '.git')));
     // Outward-facing, so it is only offered: no remote yet.
     expect(kept?.offerGitHub).toBe(true);
+  });
+
+  it('kept after it was archived, it is a listed project again and its old folder leaves the hidden list', { timeout: 30_000 }, async () => {
+    const kay = await solo(repo(), maker());
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat && w.kind === 'worktree')), 15_000);
+    const made = kay.workspaces.list.find((p) => p.scratch)!;
+    // Unused for 30 days: archived (hidden).
+    kay.workspaces.setScratch(made.root, { at: 1, archivedAt: 2 });
+    kay.workspaces.hideProject(made.id);
+    await kay.workspaces.refresh();
+    expect(kay.workspaces.list.some((p) => p.id === made.id)).toBe(false);
+    const kept = await kay.session.workspaces!.keepProject(made.id);
+    expect(kept?.root).toBe(realpathSync(path.join(base, 'Projects')) + path.sep + made.name);
+    expect(kay.workspaces.list.find((p) => p.root === kept!.root)?.scratch).toBeFalsy();
+    const config = new WorkspaceStore(path.join(base, 'home')).loadConfig();
+    expect(config.hidden).not.toContain(made.root);
+    expect(config.projects).toContain(kept!.root);
+    expect(config.scratch ?? []).toEqual([]);
   });
 });

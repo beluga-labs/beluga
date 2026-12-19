@@ -110,7 +110,14 @@ export interface ScratchSweepInput {
   readonly inUse?: boolean;
   /** Its folder is inside Beluga's scratch folder. Anything else is never archived or deleted. */
   readonly inScratchHome: boolean;
+  /** What its work is now, in short (its newest commit, how many, changes not committed): a change is new work. */
+  readonly work?: string;
+  /** When it was last said that it has work that isn't elsewhere, and what that work was. */
+  readonly told?: { readonly at: number; readonly work: string };
 }
+
+/** What the sweep does with one scratch project; `ask` says it has work that isn't elsewhere (`work`: what that is, to remember). */
+export type ScratchAct = { readonly root: string; readonly act: 'archive' | 'delete' } | { readonly root: string; readonly act: 'ask'; readonly work: string };
 
 /** `dir` is inside `home` (both real paths), never `home` itself. */
 export function insideFolder(home: string, dir: string): boolean {
@@ -120,13 +127,18 @@ export function insideFolder(home: string, dir: string): boolean {
 
 /**
  * What to do with unused scratch projects now: archive one with no activity for 30 days, delete one
- * archived for 30 days more. One with a remote or unpushed work is never deleted without asking.
+ * archived for 30 days more. One with a remote, unpushed work or live worktrees is never deleted: it
+ * is said once, and again only when its work changed or 30 more days passed.
  */
-export function scratchSweep(all: readonly ScratchSweepInput[], now: number): Array<{ readonly root: string; readonly act: 'archive' | 'delete' | 'ask' }> {
-  return all.flatMap((s): Array<{ readonly root: string; readonly act: 'archive' | 'delete' | 'ask' }> => {
+export function scratchSweep(all: readonly ScratchSweepInput[], now: number): ScratchAct[] {
+  return all.flatMap((s): ScratchAct[] => {
     if (!s.inScratchHome) return [];
-    if (s.archivedAt === undefined) return now - Math.max(s.at, s.lastActive) > SCRATCH_ARCHIVE_MS ? [{ root: s.root, act: 'archive' as const }] : [];
+    if (s.archivedAt === undefined) return now - Math.max(s.at, s.lastActive) > SCRATCH_ARCHIVE_MS ? [{ root: s.root, act: 'archive' }] : [];
     if (now - s.archivedAt <= SCRATCH_DELETE_MS) return [];
-    return [{ root: s.root, act: s.hasRemote || s.unpushed || s.inUse ? ('ask' as const) : ('delete' as const) }];
+    if (!(s.hasRemote || s.unpushed || s.inUse)) return [{ root: s.root, act: 'delete' }];
+    // Said once: again only when its work changed, or it was left as it was for another 30 days.
+    const work = s.work ?? '';
+    if (s.told && s.told.work === work && now - s.told.at <= SCRATCH_DELETE_MS) return [];
+    return [{ root: s.root, act: 'ask', work }];
   });
 }

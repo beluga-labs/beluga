@@ -65,7 +65,7 @@ export class WorkspaceStore {
 
   loadConfig(): ProjectsConfig {
     const raw = readJson<Partial<ProjectsConfig>>(path.join(this.home, 'projects.json'), {});
-    return { roots: raw.roots ?? DEFAULT_ROOTS, projects: raw.projects ?? [], hidden: raw.hidden ?? [], ...(Array.isArray(raw.removed) && raw.removed.length ? { removed: raw.removed.filter((r): r is string => typeof r === 'string') } : {}), groups: raw.groups ?? [], scripts: raw.scripts ?? {}, approvedScripts: raw.approvedScripts ?? {}, ...(Array.isArray(raw.order) ? { order: raw.order.filter((k): k is string => typeof k === 'string') } : {}), ...(raw.gitDirs && typeof raw.gitDirs === 'object' ? { gitDirs: raw.gitDirs } : {}), ...(raw.movedTo && typeof raw.movedTo === 'object' ? { movedTo: raw.movedTo } : {}), ...(Array.isArray(raw.scratch) ? { scratch: scratchEntries(raw.scratch) } : {}) };
+    return { roots: raw.roots ?? DEFAULT_ROOTS, projects: raw.projects ?? [], hidden: raw.hidden ?? [], ...(Array.isArray(raw.removed) && raw.removed.length ? { removed: raw.removed.filter((r): r is string => typeof r === 'string') } : {}), groups: raw.groups ?? [], scripts: raw.scripts ?? {}, approvedScripts: raw.approvedScripts ?? {}, ...(Array.isArray(raw.order) ? { order: raw.order.filter((k): k is string => typeof k === 'string') } : {}), ...(raw.gitDirs && typeof raw.gitDirs === 'object' ? { gitDirs: raw.gitDirs } : {}), ...(raw.movedTo && typeof raw.movedTo === 'object' ? { movedTo: raw.movedTo } : {}), ...(Array.isArray(raw.scratch) ? { scratch: scratchEntries(raw.scratch) } : {}), ...(movingOf(raw.moving) ?? {}) };
   }
 
   saveConfig(config: ProjectsConfig): void {
@@ -114,6 +114,13 @@ function scratchEntries(raw: readonly unknown[]): ScratchEntry[] {
     if (typeof r === 'string') return [{ root: r, at: 0 }];
     if (!r || typeof r !== 'object' || typeof (r as ScratchEntry).root !== 'string') return [];
     const e = r as ScratchEntry;
-    return [{ root: e.root, at: typeof e.at === 'number' ? e.at : 0, ...(typeof e.purpose === 'string' ? { purpose: e.purpose.slice(0, 500) } : {}), ...(typeof e.archivedAt === 'number' ? { archivedAt: e.archivedAt } : {}) }];
+    return [{ root: e.root, at: typeof e.at === 'number' ? e.at : 0, ...(typeof e.purpose === 'string' ? { purpose: e.purpose.slice(0, 500) } : {}), ...(typeof e.archivedAt === 'number' ? { archivedAt: e.archivedAt } : {}), ...(e.told && typeof e.told.at === 'number' && typeof e.told.work === 'string' ? { told: { at: e.told.at, work: e.told.work.slice(0, 200) } } : {}) }];
   });
+}
+
+/** A cross-disk move a quit may have cut short (folder-move.ts): only when every path is there. */
+function movingOf(raw: unknown): { moving: NonNullable<ProjectsConfig['moving']> } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const m = raw as Record<string, unknown>;
+  return typeof m.from === 'string' && typeof m.to === 'string' && typeof m.tmp === 'string' ? { moving: { from: m.from, to: m.to, tmp: m.tmp } } : undefined;
 }
