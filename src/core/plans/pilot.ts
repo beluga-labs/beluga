@@ -8,7 +8,7 @@ import type { BoardWork } from '../board/work.js';
 import type { Action, Store } from '../store.js';
 import { openMilestone } from './apply.js';
 import { openMilestoneEpic } from './epics.js';
-import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, planMainMerge, planProjects, planPrs, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself, milestoneAgent, milestoneOfTask } from './model.js';
+import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, type PlanRescue, planMainMerge, planProjects, planPrs, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself, stuckLine, milestoneAgent, milestoneOfTask } from './model.js';
 import type { PlanGit } from './plan-git.js';
 import { CLOSED, type Plans } from './plans.js';
 import { agentMoves } from './agent-sync.js';
@@ -724,8 +724,11 @@ export class PlanPilot {
         this.deps.plans.note(plan.id, 'note', `${what} went quiet: ${did}`, { kind: 'beluga' });
         continue;
       }
-      rescue = { ...rescue, [unit.id]: { sig, kind: unit.kind, tries, total, at: now, tried, yours: true } };
-      const text = `Stuck on ${what}. Beluga tried: ${tried.join('; ') || 'nothing it could'}. It needs you now: open the plan's conversation${unit.m ? ', or Pass Anyway' : ''}.`;
+      const given: PlanRescue = { sig, kind: unit.kind, tries, total, at: now, tried, yours: true };
+      rescue = { ...rescue, [unit.id]: given };
+      // The same words as its page, row and NeedsYou card (stuckLine), with what was tried: said once, in its conversation too.
+      const line = stuckLine({ body: plan.body, rescue: { [unit.id]: given } });
+      const text = `${line?.text ?? `Stuck on ${what}`}. Beluga tried: ${tried.join('; ') || 'nothing it could'}. It needs you now: ${line ? line.todo.charAt(0).toLowerCase() + line.todo.slice(1) : 'open the plan’s conversation'}.`;
       this.deps.plans.note(plan.id, 'problem', text, { kind: 'beluga' });
       this.deps.system(plan.home, text);
     }
@@ -1328,6 +1331,13 @@ export class PlanPilot {
   /** Check a milestone again (a check that never came back, or work fixed since): the head Claude is asked anew. */
   recheck(planId: string, milestoneId: string): void {
     this.deps.plans.newRound(planId, milestoneId);
+    // A check you asked for again is a new start: if it goes quiet too, the ladder climbs from the bottom.
+    const rescue = this.deps.plans.need(planId).rescue;
+    if (rescue?.[milestoneId]) {
+      const { [milestoneId]: _gone, ...rest } = rescue;
+      this.deps.plans.setRescue(planId, Object.keys(rest).length ? rest : undefined);
+    }
+    this.quietSince.delete(`${planId}:${milestoneId}`);
     this.schedule();
   }
 

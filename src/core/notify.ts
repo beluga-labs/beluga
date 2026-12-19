@@ -5,7 +5,7 @@ import { dndActive } from '../shared/quiet.js';
 import { isSentinelChat } from './sentinel/model.js';
 import { loudestKind, type SoundChoice, type SoundPrefs, soundFor, volumeOf } from '../shared/notify-sound.js';
 import { type Issue, issueById, issueForWorkspace } from './board/model.js';
-import { type Plan, checkerOf, planById, planForHome, planTitle } from './plans/model.js';
+import { type Plan, checkerOf, planById, planForHome, planTitle, stuckLine } from './plans/model.js';
 import { type MilestoneView, planView } from './plans/progress.js';
 import { isDecisionQid } from './plans/decisions.js';
 import { ASSISTANT_TITLE, isAssistant } from '../shared/assistant.js';
@@ -239,8 +239,8 @@ function planNews(prev: DomainState, next: DomainState): NoticeEvent[] {
     }
     for (const [unitId, r] of Object.entries(plan.rescue ?? {})) {
       if (!r.yours || old.rescue?.[unitId]?.yours) continue;
-      const what = titleOf.get(unitId);
-      out.push({ kind: 'needsYou', tag: 'milestone', title: `${name}: stuck${what ? ` on “${what}”` : ''}`, body: r.tried.length ? `Beluga tried: ${r.tried.join('; ')}` : 'Beluga couldn’t move it on by itself', ...at, need: `plan:${plan.id}:rescue:${unitId}`, key: `plan:${plan.id}:${unitId}:rescue:${r.at}` });
+      const line = stuckLine({ body: plan.body, rescue: { [unitId]: r } });
+      out.push({ kind: 'needsYou', tag: 'milestone', title: `${name} is stuck${line ? `: ${line.what}` : ''}`, body: `${r.tried.length ? `Beluga tried: ${r.tried.join('; ')}` : 'Beluga couldn’t move it on by itself'}. ${line?.todo ?? ''}`.trim(), ...at, need: `plan:${plan.id}:rescue:${unitId}`, key: `plan:${plan.id}:${unitId}:rescue:${r.at}` });
     }
   }
   return out;
