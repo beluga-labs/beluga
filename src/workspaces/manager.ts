@@ -9,7 +9,7 @@ import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +39,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
+import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, ScratchEntry, ScratchInfo, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './github.js';
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
@@ -350,6 +350,57 @@ export class WorkspaceManager {
   }
 
   // ---------------------------------------------------------------- projects
+
+  /** Mark a project scratch (an agent made it for work that fit no project, `info`), or not (undefined): kept, it's like any other. */
+  setScratch(root: string, info: ScratchInfo | undefined): void {
+    const others = (this.config.scratch ?? []).filter((r) => r.root !== root);
+    this.config = { ...this.config, scratch: info ? [...others, { root, ...info }] : others };
+    this.store.saveConfig(this.config);
+    this.projects = this.projects.map((p) => {
+      if (p.root !== root) return p;
+      const { scratch: _was, ...rest } = p;
+      return info ? { ...rest, scratch: info } : rest;
+    });
+  }
+
+  /**
+   * Move a project's main folder to `to` (a kept scratch project going to your projects folder):
+   * git is told where its worktrees are again (`worktree repair`), and every record of it follows.
+   * Its worktrees' own folders stay where they are.
+   */
+  async moveProjectFolder(root: string, to: string): Promise<void> {
+    if (existsSync(to)) throw new WorkspaceError(`${to} is already there`);
+    const worktrees = this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && !r.archived && existsSync(r.path)).map((r) => r.path);
+    mkdirSync(path.dirname(to), { recursive: true });
+    try {
+      renameSync(root, to);
+    } catch (err) {
+      // Another disk: copied, then the old one goes.
+      if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+      cpSync(root, to, { recursive: true, preserveTimestamps: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+    const moved = real(to);
+    if (worktrees.length) await g.git(moved, ['worktree', 'repair', ...worktrees]);
+    this.config = { ...this.config, projects: this.config.projects.map((r) => (r === root ? moved : r)), scratch: (this.config.scratch ?? []).filter((r) => r.root !== root) };
+    this.store.saveConfig(this.config);
+    this.records = this.records.map((r) => (r.projectRoot === root ? { ...r, projectRoot: moved, ...(r.path === root ? { path: moved } : {}) } : r));
+    this.store.saveRecords(this.records);
+    await this.refresh();
+  }
+
+  /** The scratch projects there are (kept ones are none). */
+  get scratchProjects(): readonly ScratchEntry[] {
+    return this.config.scratch ?? [];
+  }
+
+  /** What a scratch project's record says, by its root. */
+  private scratchOf(root: string): ScratchInfo | undefined {
+    const e = this.config.scratch?.find((r) => r.root === root);
+    if (!e) return undefined;
+    const { root: _r, ...info } = e;
+    return info;
+  }
 
   addProject(dir: string): string {
     const root = path.resolve(dir);
@@ -675,6 +726,12 @@ export class WorkspaceManager {
     this.addProject(root);
   }
 
+  /** Forget a hidden project's folder (a scratch project deleted after it was archived). */
+  forgetHidden(root: string): void {
+    this.config = { ...this.config, hidden: this.config.hidden.filter((h) => h !== root) };
+    this.store.saveConfig(this.config);
+  }
+
   hideProject(id: string): void {
     const project = this.projects.find((p) => p.id === id);
     if (!project) return;
@@ -830,7 +887,7 @@ export class WorkspaceManager {
     const workspaces = this.records
       .filter((r) => r.projectRoot === '')
       // A chat started in a project's main folder is questions only, like any run there.
-      .map((r): Workspace => ({ ...r, projectId: CHATS_PROJECT, external: false, ...(roots.has(real(r.path)) || r.thread?.readOnly ? { askOnly: true } : {}) }))
+      .map((r): Workspace => ({ ...r, projectId: CHATS_PROJECT, external: false, ...((roots.has(real(r.path)) && !this.worksInWorktrees(r)) || r.thread?.readOnly ? { askOnly: true } : {}) }))
       .sort(order);
     return { id: CHATS_PROJECT, name: 'Chats', root: '', base: '', workspaces };
   }
@@ -884,7 +941,7 @@ export class WorkspaceManager {
         if (rec.kind === 'chat') {
           const at = rec.turn ? this.turns.placeOf(root, rec.id) : undefined;
           const holds = at === 'holding';
-          workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+          workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         else if (rec.archived && rec.kind === 'worktree') workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
         // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
@@ -913,7 +970,7 @@ export class WorkspaceManager {
       const shown = origin ? publicOrigin(origin) : undefined;
       // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line && !syncInfo?.upstream ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}), ...(this.scratchOf(root) ? { scratch: this.scratchOf(root)! } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -1654,41 +1711,39 @@ export class WorkspaceManager {
   }
 
   /**
-   * Turn a chat in a project's main folder into a worktree, in place: a new branch from the latest
-   * origin (or `opts.base`) and its own folder, while the conversation keeps its id, its history
-   * and Claude's session. Returns the folder it ran in until now (its session is filed there).
+   * Give a chat a worktree to work in (it stays a chat): a new worktree of `opts.project` (unset: the
+   * chat's own project), made like any other (branch from the latest origin or `opts.base`), linked
+   * both ways. The first one (none live yet) becomes its primary, its agent's working folder, and gets
+   * the chat's Scratch. A thread's chat gets none: it has its own way (core/threads).
    */
-  async chatToWorktree(id: string, name: string, opts: { base?: string } = {}): Promise<{ ws: Workspace; was: string }> {
-    const source = this.require(id);
-    if (source.kind !== 'chat' || !source.projectRoot) throw new WorkspaceError('Only a chat in a project can become a worktree');
-    const project = this.projectOf(source);
-    if (project.plastic?.native) {
-      // A Plastic task made the normal way; the chat's record then becomes it, so its id, history and session stay.
-      const made = await this.createPlasticTask(project, name, plasticBase(opts.base === project.base ? undefined : opts.base));
-      const { id: madeId, createdAt: _made, ...task } = this.records.find((r) => r.id === made.id)!;
-      this.records = this.records.filter((r) => r.id !== madeId);
-      this.patchRecord(id, task);
-      const status = this.taskStatuses.get(madeId);
-      if (status) this.taskStatuses.set(id, status);
-      this.taskStatuses.delete(madeId);
-      const left = this.envNotCopied.get(madeId);
-      if (left) this.envNotCopied.set(id, left);
-      this.envNotCopied.delete(madeId);
-      await this.refresh();
-      return { ws: this.require(id), was: source.path };
-    }
-    const s = slug(name);
-    const dir = this.freeDir(project, s);
-    const from = opts.base ?? project.base;
-    const branch = await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
-    const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: ['-b', branch, dir, from], newBranch: branch, from, source: project.root });
-    const copy = made.kind;
-    await g.excludeProjectDir(dir);
-    if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    this.patchRecord(id, { name: s, path: dir, kind: 'worktree', branch, base: from, envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt) });
+  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string } = {}): Promise<{ wt: Workspace; primary: boolean }> {
+    const chat = this.require(chatId);
+    if (chat.kind !== 'chat' || chat.thread) throw new WorkspaceError('Only a chat can work in a worktree');
+    const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
+    if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
+    const primary = !this.primaryOf(chat);
+    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base);
+    // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
+    if (primary) await copyScratch(chat.path, made.path).catch(() => false);
+    this.patchRecord(made.id, { chat: chatId });
+    this.patchRecord(chatId, { worktrees: [...(chat.worktrees ?? []), made.id] });
     await this.refresh();
-    return { ws: this.require(id), was: source.path };
+    return { wt: this.require(made.id), primary };
+  }
+
+  /** A chat in a main folder that works in worktrees of its own: then it is no questions-only chat (its agent works there). */
+  private worksInWorktrees(rec: WorkspaceRecord): boolean {
+    return Boolean(rec.worktrees?.some((id) => this.records.some((r) => r.id === id && r.chat === rec.id && !r.archived)));
+  }
+
+  /** A chat's worktrees that are still there (not archived), its primary first. */
+  liveWorktreesOf(chat: { readonly worktrees?: readonly string[] }): Workspace[] {
+    return (chat.worktrees ?? []).map((id) => this.find(id)).filter((w): w is Workspace => Boolean(w && w.kind === 'worktree' && !w.archived && !w.pending));
+  }
+
+  /** A chat's primary worktree: its agent's working folder. */
+  primaryOf(chat: { readonly worktrees?: readonly string[] }): Workspace | undefined {
+    return this.liveWorktreesOf(chat)[0];
   }
 
   /**
@@ -2882,8 +2937,13 @@ export class WorkspaceManager {
   }
 
   /** `runtime`: the one that made `sessionId` (unset: Claude). */
-  rememberSession(id: string, sessionId: string, runtime?: string): void {
-    this.patchRecord(id, { sessionId, forkFromSession: undefined, sessionRuntime: runtime && runtime !== 'claude' ? runtime : undefined });
+  rememberSession(id: string, sessionId: string, runtime?: string, dir?: string): void {
+    this.patchRecord(id, { sessionId, forkFromSession: undefined, sessionRuntime: runtime && runtime !== 'claude' ? runtime : undefined, ...(dir ? { sessionDir: dir } : {}) });
+  }
+
+  /** The folder a conversation's session is filed under now (after Beluga carried it there). */
+  sessionMovedTo(id: string, dir: string): void {
+    this.patchRecord(id, { sessionDir: dir });
   }
 
   // ------------------------------------------ local changes that came along (carried.ts, B2-57)
@@ -3286,7 +3346,7 @@ export class WorkspaceManager {
     const workspaces: Workspace[] = [{ ...main, branch: on, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
       // Chats in the main folder are questions only, as in any project: work happens in tasks.
-      if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...(real(rec.path) === real(root) || rec.thread?.readOnly ? { askOnly: true } : {}) });
+      if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...((real(rec.path) === real(root) && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
       else if (rec.kind === 'worktree') {
         const status = rec.archived ? undefined : this.taskStatuses.get(rec.id);
         workspaces.push({ ...rec, projectId: id, external: false, ...(status ? { status } : {}) });

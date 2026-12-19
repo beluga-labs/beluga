@@ -287,6 +287,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'projects.plasticToAdd': 'admin',
   'projects.plasticBranches': 'admin',
   'projects.setWorkedOn': 'admin',
+  'projects.keep': 'admin',
+  'projects.publishPrivate': 'owner',
   'projects.setPendingChanges': 'admin',
   'projects.origin': 'admin',
   'projects.copyChoice': 'admin',

@@ -30,6 +30,7 @@ export interface Zone {
 export type WorkspaceAction =
   | 'merge'
   | 'fork'
+  | 'move_project'
   | 'commit'
   | 'finder'
   | 'archive'
@@ -190,6 +191,24 @@ function activity(last: LogItem, run: Extract<LogItem, { type: 'agent' }> | unde
     last: lastText?.split('\n').find((l) => l.trim())?.replace(/[*_`#>]/g, '').trim(),
     lastTs: last.ts,
   };
+}
+
+/** The chat a worktree works for (core: chat.worktrees / worktree.chat), while that chat is there. */
+export function ownerChatOf(projects: readonly Project[], ws: Pick<Workspace, 'chat'>): Workspace | undefined {
+  const chat = ws.chat ? findWorkspace(projects, ws.chat) : undefined;
+  return chat && !chat.archived && chat.kind === 'chat' ? chat : undefined;
+}
+
+/** A chat's worktrees that are still there, its working folder (primary) first. */
+export function chatWorktreesOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Workspace[] {
+  return (chat.worktrees ?? []).map((id) => findWorkspace(projects, id)).filter((w): w is Workspace => Boolean(w && !w.archived && w.chat === chat.id));
+}
+
+/** The projects a chat works in (one per project, in the order its worktrees came), for its chips. */
+export function chatProjectsOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Array<{ readonly id: string; readonly name: string }> {
+  const seen = new Map<string, string>();
+  for (const w of chatWorktreesOf(projects, chat)) if (!seen.has(w.projectId)) seen.set(w.projectId, projects.find((p) => p.id === w.projectId)?.name ?? w.projectId);
+  return [...seen].map(([id, name]) => ({ id, name }));
 }
 
 export function findWorkspace(projects: readonly Project[], id: string): Workspace | undefined {
@@ -661,6 +680,8 @@ export function workspaceButtons(state: AppState, ws: Workspace): WorkspaceButto
           : []),
         ...(state.context[`ws:${ws.id}`] ? ([noCompact ? { label: 'Compact', action: 'compact', hint: noCompact, disabled: true } : { label: 'Compact', action: 'compact', hint: 'Shrink the conversation so your agent has room to keep going' }] as WorkspaceButton[]) : []),
         ...(ws.kind !== 'chat' && !ws.askOnly ? ([{ label: 'Fork', action: 'fork', hint: fallbackFor(runtime, 'fork') ?? 'Copy this workspace and its conversation into a new worktree' }] as WorkspaceButton[]) : []),
+        // A chat gets worktrees itself when it needs to change a project; this is the way to give it one yourself.
+        ...(ws.kind === 'chat' && !ws.thread ? ([{ label: 'Work in a Project', action: 'move_project', hint: 'Give this chat a new worktree of a project; it keeps the conversation' }] as WorkspaceButton[]) : []),
         { label: FILE_MANAGER, action: 'finder', hint: `Open this folder in ${FILE_MANAGER}` },
         ...(ws.kind !== 'main' ? ([{ label: 'Archive', action: 'archive', hint: 'Put it away; keeps the branch and conversation' }] as WorkspaceButton[]) : []),
         sharedButton(state, ws.id),

@@ -4,7 +4,7 @@ import { planForHome } from '@beluga/core/plans/model.js';
 import { ASSISTANT_TITLE, THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { agentOfWorktree, agentTitle, isAgentWorktree } from '../claude-code/subagents-model.js';
-import { activityOf, findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
+import { activityOf, chatWorktreesOf, findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
 import { describePr } from '@beluga/shared/format.js';
 import { Icon } from '../components/Icon.js';
 import { useContinueOn } from '../machines/continue-on.js';
@@ -197,6 +197,8 @@ function toolbarPick(full: AppState) {
     ws,
     sub: ws && agent ? agentOfWorktree(full.claudeCode.sessions, ws) : undefined,
     made: ws && !agent ? { st: stateOf(full, ws, 0), tools: toolbarActions(full, ws), live: Boolean(act?.running || act?.awaiting) } : undefined,
+    // A chat's worktrees: each with its own branch, pull request and merge.
+    worktrees: ws?.kind === 'chat' ? chatWorktreesOf(full.projects, ws).map((w) => ({ ws: w, project: full.projects.find((p) => p.id === w.projectId)?.name ?? '', branch: toolbarActions(full, w).branch })) : [],
     projects: full.projects,
     prs: full.prs,
     plans: full.plans,
@@ -213,9 +215,9 @@ function toolbarPick(full: AppState) {
 
 /** The slices the same objects, and what was worked out from them the same plain data. */
 function sameToolbar(a: ReturnType<typeof toolbarPick>, b: ReturnType<typeof toolbarPick>): boolean {
-  const { sub: sa, made: ma, ...ra } = a;
-  const { sub: sb, made: mb, ...rb } = b;
-  return sameFields(ra, rb) && sameDeep(sa, sb) && sameDeep(ma, mb);
+  const { sub: sa, made: ma, worktrees: wa, ...ra } = a;
+  const { sub: sb, made: mb, worktrees: wb, ...rb } = b;
+  return sameFields(ra, rb) && sameDeep(sa, sb) && sameDeep(ma, mb) && sameDeep(wa, wb);
 }
 
 export function Toolbar() {
@@ -335,8 +337,19 @@ export function Toolbar() {
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
+            {/* A chat's worktrees: each its project's name and its branch control (pull request, merge, archive). */}
+            {state.worktrees.map((w) =>
+              w.branch ? (
+                <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
+                  <span className={s.worktreeProject}>{w.project}</span>
+                  {/* Several: the pill folds to its icon, so the chat's title keeps its room. */}
+                  <BranchPill wsId={w.ws.id} branch={w.branch} fold={state.worktrees.length > 1 ? 'all' : 'none'} />
+                  <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
+                </span>
+              ) : null,
+            )}
             {/* A main folder is questions only: what it needs next is a worktree to work in. */}
-            {ws.askOnly && !ws.turn && !planForHome(state.plans, `ws:${ws.id}`) ? (
+            {ws.askOnly && !ws.turn && !state.worktrees.length && !planForHome(state.plans, `ws:${ws.id}`) ? (
               <span className={s.primaryWrap}>
                 <ContinueButton wsId={ws.id} className={s.primary} />
               </span>

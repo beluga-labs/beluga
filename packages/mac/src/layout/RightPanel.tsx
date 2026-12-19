@@ -340,7 +340,10 @@ function TabBody({ api }: IDockviewPanelProps) {
   const projects = useApp((st) => st.projects);
   const tab = useTabOf(slot);
   const visible = useTabVisible(api);
-  const wsId = view.kind === 'workspace' ? view.id : undefined;
+  const onScreen = view.kind === 'workspace' ? view.id : undefined;
+  // A chat with worktrees: its tabs show its working folder (primary worktree); its Plan tab stays the chat's.
+  const folder = useApp((st) => (view.kind === 'workspace' ? filesWsOf(st) : undefined));
+  const wsId = slot === 'plan' ? onScreen : (folder ?? onScreen);
   // On a project's page, Files is its main folder.
   const mainId = useApp((st) => (view.kind === 'project' ? filesWsOf(st) : undefined));
   const making = useMaking();

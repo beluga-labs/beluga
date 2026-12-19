@@ -5,25 +5,25 @@ import { useApp } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import s from './ask.module.css';
 
-const HINT = 'This chat becomes a worktree from the latest origin; your agent goes on in it';
+const HINT = 'This chat gets a worktree of its own, from the latest origin; your agent keeps the conversation';
 /** A Plastic task's worktree starts from Plastic, not from a git origin. */
-const PLASTIC_HINT = 'This chat becomes a worktree of its own; your agent goes on in it';
+const PLASTIC_HINT = 'This chat gets a task of its own; your agent keeps the conversation';
 
 /**
- * What asking for a change does in a main folder's chat, as it is now: a thread with Agent threads
- * on, the thread offer while you haven't picked (core/thread-offer.ts), else the chat moves.
+ * What asking for a change does in a main folder's chat, as it is now: the chat gets a
+ * worktree, at once or after asking you (Settings › Agent, core/move-question.ts).
  */
 export function useChangeWords(): string {
-  return useApp((st) => (st.prefs.agentThreads ? 'Ask for a change and a thread makes it in a worktree. This chat stays.' : st.prefs.threadOffer === 'move' ? 'Ask for a change and this chat becomes a worktree.' : 'Ask for a change and Beluga asks you how.'));
+  return useApp((st) => (st.prefs.moveToWorktree === 'ask' ? 'Ask for a change and Beluga asks you before this chat gets a worktree.' : 'Ask for a change and this chat gets a worktree of its own.'));
 }
 
-/** "Continue in New Worktree…": the way out of a questions-only chat (opens its sheet). */
+/** "Work in a Project…": a worktree for this chat, by hand (opens its sheet). */
 export function ContinueButton({ wsId, className, variant = 'primary' }: { wsId: string; className?: string; variant?: 'primary' | 'plain' }) {
   const plastic = useApp((st) => Boolean(st.projects.find((p) => p.workspaces.some((w) => w.id === wsId))?.plastic?.native));
   return (
     <Tip label={plastic ? PLASTIC_HINT : HINT}>
       <Button size="small" variant={variant} icon="branch" className={className} onClick={() => openSheet({ kind: 'continue_worktree', wsId })}>
-        Continue in New Worktree…
+        Work in a Project…
       </Button>
     </Tip>
   );

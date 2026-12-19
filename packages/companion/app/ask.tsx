@@ -49,9 +49,10 @@ const ASSISTANT: Topic = 'conv:mac:assistant';
 /** How a project takes your words (BLG-69). */
 type Mode = 'worktree' | 'plan' | 'question';
 const MODES: ReadonlyArray<{ mode: Mode; label: string; Icon: typeof Folder; tone: Tone; hint: string }> = [
+  // A chat reads, and gets a worktree of its own when it needs to change files (as on the Mac).
+  { mode: 'question', label: 'Chat', Icon: MessageCircleQuestion, tone: 'sky', hint: 'Fix the login redirect: it gets a worktree when it changes files' },
   { mode: 'worktree', label: 'Worktree', Icon: GitBranch, tone: 'mint', hint: 'Fix the login redirect and add a test' },
   { mode: 'plan', label: 'Advanced plan', Icon: Workflow, tone: 'butter', hint: 'Add sign-in with passkeys: milestones and tasks to approve' },
-  { mode: 'question', label: 'Question', Icon: MessageCircleQuestion, tone: 'sky', hint: 'How does the payment flow work?' },
 ];
 
 export default function Ask() {
@@ -88,7 +89,7 @@ export default function Ask() {
   }, []);
   const [photo, setPhoto] = useState<{ name: string; mime: string; b64: string; uri: string } | undefined>();
   const [picking, setPicking] = useState(false);
-  const [mode, setMode] = useState<Mode>(() => MODES.find((m) => m.mode === back?.how)?.mode ?? 'worktree');
+  const [mode, setMode] = useState<Mode>(() => MODES.find((m) => m.mode === back?.how)?.mode ?? 'question');
   const [planFirst, setPlanFirst] = useState(false);
   // Who works a new worktree (BLG-506) or an advanced plan's milestones and tasks (BLG-498): none is your default agent.
   const [agent, setAgent] = useState<PickedAgent | undefined>();

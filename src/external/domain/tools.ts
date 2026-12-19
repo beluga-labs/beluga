@@ -569,6 +569,7 @@ export const PARITY_TOOLS = [
   'plastic_workspace_info',
   'plastic_branches_at',
   'project_set_worked_on',
+  'project_keep',
   'project_set_tasks_use',
   'project_set_pending_changes',
   'project_dev_drive_plan',
@@ -1178,6 +1179,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   plastic_workspace_info: 'file_outside_or_shell',
   plastic_branches_at: 'file_outside_or_shell',
   project_set_worked_on: 'state_write',
+  project_keep: 'state_write',
   project_set_tasks_use: 'state_write',
   project_set_pending_changes: 'gated',
   project_dev_drive_plan: 'read',
@@ -1259,7 +1261,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
 export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>> = {
   // They act on the run or the chat they are called from, and an external agent has neither.
   send_chat: 'chat_only',
-  continue_in_worktree: 'chat_only',
+  work_in_project: 'chat_only',
   end_dialogue: 'chat_only',
   show: 'chat_only',
   // A live preview checked before the chat shows it (preview/check.ts): it draws in this Mac's window, for this Mac's chat.

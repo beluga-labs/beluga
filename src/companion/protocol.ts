@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 75 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 76 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -194,6 +194,8 @@ export const COMPANION_PROTO = { major: 1, minor: 75 } as const;
  * (Continue Here With…) and `factory.unattended.set` from the phone. An older Mac sends no factory; an older phone drops it.
  * 1.75 (BLG-1589): `FactoryRunsWithView.group` and `.why`: Runs With in the model selector's account groups (Claude · Mine,
  * Claude · build-box’s Claude Max, On build-box), one that can't run greyed with why. An older Mac sends neither; an older phone drops them.
+ * 1.76: `ConvSummary.worksIn` and `.worktreeOf`: a chat that works in worktrees, and each of them in its project. An older
+ * phone drops them: it lists the chat as before.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74 } as const;
 
@@ -628,6 +630,10 @@ export const ConvSummary = z.object({
    * its questions and approvals go to that device, until Take Over Here (`workspaces.takeOver`).
    */
   askedBy: z.string().max(64).optional(),
+  /** 1.76: a chat that works in worktrees: the projects they are in, for its chips. */
+  worksIn: z.array(z.string().max(200)).max(20).optional(),
+  /** 1.76: a worktree a chat works in, listed in its project: that chat's title. Its topic is the chat's, so it opens the chat. */
+  worktreeOf: z.string().max(300).optional(),
 });
 export type ConvSummary = z.infer<typeof ConvSummary>;
 

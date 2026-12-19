@@ -322,6 +322,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'projects.plasticToAdd': 'drive',
   'projects.plasticBranches': 'drive',
   'projects.setWorkedOn': 'drive',
+  'projects.keep': 'drive',
+  'projects.publishPrivate': 'drive',
   'projects.setPendingChanges': 'drive',
   'projects.openDevDrive': 'drive',
   'projects.devDriveChat': 'drive',

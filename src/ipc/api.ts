@@ -152,7 +152,7 @@ export const PrefsPatch = z
     heavyWork: HeavyWork,
     chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX),
     agentThreads: bool,
-    threadOffer: z.enum(['ask', 'move']),
+    moveToWorktree: z.enum(['auto', 'ask']),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
     yourMacInChats: bool,
@@ -404,7 +404,7 @@ export const API = {
   'workspaces.editPrompt': args(id, id, str, z.enum(['here', 'fork'])),
   // Carry a conversation (an ask chat in a main folder, or any chat) into a new worktree and go on there → the new workspace's id.
   // `agent` (BLG-506): who goes on there; unset: the conversation's own. One that can't resume the conversation starts fresh, handed it.
-  'workspaces.continueInWorktree': args(id, opt(z.object({ task: opt(str), base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), agent: opt(AgentRef) }).strict())),
+  'workspaces.continueInWorktree': args(id, opt(z.object({ task: opt(str), base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), agent: opt(AgentRef), project: opt(z.string().min(1).max(200)) }).strict())),
   // Continue On another computer (BLG-808), as your app runs it (src/machines/move.ts). Here: its branch,
   // changes not committed (asked about), whether its agent is at work, its project → WorktreeCheck.
   'workspaces.moveCheck': args(id),
@@ -647,6 +647,10 @@ export const API = {
   'projects.plasticBranches': args(path),
   /** A Plastic project's worked-on branch: new tasks start from it and merge into it (null: the main folder's branch). */
   'projects.setWorkedOn': args(id, z.string().min(1).max(250).nullish()),
+  /** Keep a scratch project an agent made (work that fit no project): from now on a project like any other. */
+  'projects.keep': args(id),
+  /** A kept project's private GitHub repository, its main pushed (gh repo create --private): asked first, it's outward-facing. → its address. */
+  'projects.publishPrivate': args(id),
   /** A Plastic project's new tasks keep their work as pending changes in the main folder, or get their own branch (docs/plastic.md, Pending changes). */
   'projects.setPendingChanges': args(id, bool),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).

@@ -248,7 +248,7 @@ async function filesUnder(dir: string, depth = 4): Promise<string[]> {
 }
 
 async function unzipText(file: string, entry: string): Promise<string> {
-  const { stdout } = await run('/usr/bin/unzip', ['-p', file, entry], { maxBuffer: MAX_BYTES, encoding: 'utf8' }).catch((err: unknown) => {
+  const { stdout } = await run('/usr/bin/unzip', ['-p', file, entry], { maxBuffer: MAX_BYTES, encoding: 'utf8', windowsHide: true }).catch((err: unknown) => {
     throw new ExportError((err as { code?: string }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'That export is too big to read' : 'That zip couldn’t be opened');
   });
   return stdout;
@@ -268,7 +268,7 @@ async function readExportUncached(file: string): Promise<ExportContents> {
     return conversationsIn(joined(await Promise.all(entries.map(async (e) => parseJson(await readFile(path.join(file, e), 'utf8'))))));
   }
   if (/\.zip$/i.test(file)) {
-    const { stdout } = await run('/usr/bin/unzip', ['-Z1', file], { maxBuffer: 16 * 1024 * 1024 }).catch(() => {
+    const { stdout } = await run('/usr/bin/unzip', ['-Z1', file], { maxBuffer: 16 * 1024 * 1024, windowsHide: true }).catch(() => {
       throw new ExportError('That zip couldn’t be opened');
     });
     const entries = pickExportEntries(stdout.split('\n').map((l) => l.trim()).filter(Boolean));

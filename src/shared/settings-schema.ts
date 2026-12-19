@@ -202,14 +202,14 @@ export const Settings = z.object({
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
   /** Your agents may start child threads (core/threads). Off until you turn it on. */
   agentThreads: z.boolean().default(false),
-  /** With threads off: ask how to make a change in a main folder (core/thread-offer.ts), or move the chat as before. */
-  threadOffer: z.enum(['ask', 'move']).catch('ask'),
+  /** A chat that needs to change files moves itself into a worktree: at once, or after asking you (core/move-question.ts). */
+  moveToWorktree: z.enum(['auto', 'ask']).catch('auto'),
   /** How far those threads go (shared/threads.ts). */
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   chatCategories: z.boolean().catch(false),
   /** A proposal (core/assistant): chats with no project use this computer's tools; Your Mac's chats move into Chats. */
-  yourMacInChats: z.boolean().catch(false),
+  yourMacInChats: z.boolean().catch(true),
   /** Where a chat that newly comes to the Inbox goes, with the categories on (inbox-order.ts). */
   inboxNewChats: z.enum(INBOX_NEW_CHATS).catch(INBOX_NEW_CHATS_DEFAULT),
   /** A merged PR settles its chat. */

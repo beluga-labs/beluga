@@ -424,8 +424,8 @@ export const SETTINGS: readonly Entry[] = [
     ['Let a browser in', 'A link that works once, for 10 minutes.', 'link browser login'],
   ]),
   ...rows('claude', 'Agent threads', [
-    ['Let your agents start threads', 'Child chats, each with its own agent.', 'threads child sub-agent family orchestrate'],
-    ['When a chat in a main folder needs a change', 'Ask me offers a thread; Move takes the chat to a worktree.', 'thread offer move worktree main folder change'],
+    ['When a chat needs to change files', 'The chat gets a worktree of the project right away, or asks you first.', 'move worktree chat change files ask project'],
+    ['Let your agents start threads', 'Child chats, each with its own agent, for parallel work.', 'threads child sub-agent family orchestrate parallel'],
   ]),
 
   // Experimental: one group per experiment, its switch the row (made from shared/experiments.ts).

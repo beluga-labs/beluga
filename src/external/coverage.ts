@@ -73,6 +73,7 @@ const REASONS = {
     SUBSCRIPTIONS: 'Which of your accounts pays for a run, and what they are called, is yours alone.',
     ACCOUNT: 'Your account is managed by you on this device: an agent never saves, signs out of or signs in to it.',
     GIT_IDENTITY: 'The name and email on your commits are yours to set, in the app.',
+    PUBLISH: 'Publishing your code to a new GitHub repository is yours to start, in the app.',
   },
   window: {
     WINDOW_LOAD: 'The window notes a part of itself that did not load: an agent has no window.',
@@ -100,7 +101,7 @@ const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLA
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
-const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY } = REASONS.account;
+const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY, PUBLISH } = REASONS.account;
 const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, CHAT_DROP } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
 
@@ -932,6 +933,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.plasticToAdd': 'covered',
   'projects.plasticBranches': 'covered',
   'projects.setWorkedOn': 'covered',
+  'projects.keep': 'covered',
+  'projects.publishPrivate': { refused: PUBLISH },
   'projects.setPendingChanges': 'gated',
   'projects.openDevDrive': 'ui_only',
   'projects.devDriveChat': 'gated',

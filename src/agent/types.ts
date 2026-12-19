@@ -161,10 +161,11 @@ export interface AgentRunInput {
   /** Called once Claude Code's process for this run is up: whether it still lives, and a way to end it for sure. */
   readonly onProcess?: (proc: RunProcess) => void;
   /**
-   * In a project's main folder (ask-only): carry this conversation into a new worktree and do
-   * `task` there (Claude's continue_in_worktree tool). Resolves with what to tell Claude.
+   * A chat gets a new worktree to work in and does `task` there (Claude's work_in_project tool):
+   * in `project` (unset: the chat's own, else Beluga asks), or in a new scratch project (`newProject`: Beluga names and sets it up).
+   * Resolves with what to tell Claude.
    */
-  readonly continueInWorktree?: (task: string) => Promise<string>;
+  readonly continueInWorktree?: (task: string, where?: { readonly project?: string; readonly newProject?: boolean }) => Promise<string>;
   /** Your own runs in a worktree: the project's setup, and Claude's tool to correct it. */
   readonly setup?: SetupTools;
   /** A friend's task: the extra tools its owner allowed (the screen, device info). */
@@ -606,6 +607,13 @@ export interface AgentPlace {
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
   readonly askOnly?: { readonly project: string; readonly stays?: boolean };
+  /**
+   * The conversation so far, as a handoff for an agent that can't open its session again (a runtime
+   * whose load failed, or that can't load at all): put before the prompt, so nothing is lost silently.
+   */
+  readonly handoff?: () => string;
+  /** A chat with no project: your projects' main folders, which it never changes (it moves into a worktree first; see policy.ts). */
+  readonly movesFor?: readonly string[];
   /** With askOnly, for one run: Claude brings the default branch up to date (git syncing only; see sync-main.ts). */
   readonly syncMain?: { readonly branch: string; readonly upstream: string; readonly plastic?: boolean; readonly native?: boolean };
   /** With askOnly: a hidden worktree Claude may edit to fix a conflict there (see policy.ts). */

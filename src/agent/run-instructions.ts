@@ -46,7 +46,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (input.taskBrief ?? '') +
     (input.planBrief ?? '') +
     (input.macBrief ?? '') +
-    (input.threadTools && !input.planBrief ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays) }) : '') +
+    (input.threadTools && !input.planBrief ? buildThreadsAppend({ worktree: worktree && !askOnly, readOnly: Boolean(askOnly?.stays), moves: Boolean(input.continueInWorktree) }) : '') +
     (input.orchestrateBrief ?? '') +
     (input.sharedBrief ?? '') +
     (input.phoneBrief ?? '') +
