@@ -479,6 +479,44 @@ export interface PlanRescue {
   readonly yours?: boolean;
 }
 
+/**
+ * What people decided in the plan's decision tasks (decisions.ts records "KEY decided: …" by the
+ * person who answered), oldest first: a checker is told them, so it never fails what a person settled.
+ */
+export function personDecisions(plan: Pick<Plan, 'activity'>): ReadonlyArray<{ readonly task: string; readonly text: string; readonly by: string; readonly at: number }> {
+  return plan.activity.flatMap((e) => {
+    if (e.kind !== 'finished' || e.by.kind !== 'person') return [];
+    const m = /^(\S+) decided: ([\s\S]+)$/.exec(e.text);
+    return m ? [{ task: m[1]!, text: m[2]!.trim(), by: e.by.name, at: e.at }] : [];
+  });
+}
+
+/**
+ * What a plan left to you after its rescue ladder, in one line (BLG-1598): the same words on its page,
+ * its sidebar row, and its NeedsYou card on the Mac and the phone. Undefined: nothing is left to you.
+ */
+export function stuckLine(plan: Pick<Plan, 'rescue' | 'body'>): { readonly milestone?: string; readonly what: string; readonly text: string; readonly todo: string } | undefined {
+  const given = Object.entries(plan.rescue ?? {}).find(([, r]) => r.yours);
+  if (!given) return undefined;
+  const [id, r] = given;
+  const title = plan.body?.milestones.find((m) => m.id === id)?.title;
+  const line = (what: string, todo: string, milestone?: string) => ({ ...(milestone ? { milestone } : {}), what, text: `Stuck: ${what}`, todo });
+  if (!title) return line('Beluga couldn’t move the plan on', 'Open the plan’s conversation');
+  const yours = 'Open the plan’s conversation, or Pass Anyway';
+  switch (r.kind) {
+    case 'checking':
+      return line(`nobody is checking “${title}”`, 'Check Again, or Pass Anyway', id);
+    case 'merging':
+      return line(`merging “${title}” stopped`, yours, id);
+    case 'failed':
+      return line(`nobody is fixing “${title}”`, yours, id);
+    case 'stalled':
+      return line(`the work of “${title}” keeps stopping`, yours, id);
+    default:
+      return line(`nothing of “${title}” is running`, yours, id);
+  }
+}
+
 /** A plan's epics on the board (task ids): the plan's own, and each milestone's (by milestone id). */
 export interface PlanEpics {
   readonly plan: string;
