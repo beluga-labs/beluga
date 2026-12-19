@@ -252,6 +252,11 @@ export class LockWatch {
   }
 }
 
+/** Whether this factory obeys a lock now (before its FactoryHere is made): `dir` is ~/.beluga/factory. */
+export function lockedNow(dir: string): boolean {
+  return new LockWatch({ place: hostLockPlace(), note: path.join(dir, 'lock-obeyed.json') }).state.kind !== 'none';
+}
+
 /** The one read-only field the app sees (FactoryView.lock). */
 export function lockView(state: LockState): FactoryLock {
   if (state.kind === 'none') return { state: 'none', ...(state.problem ? { problem: state.problem.slice(0, 400) } : {}) };

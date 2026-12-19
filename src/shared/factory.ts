@@ -297,8 +297,11 @@ export type FactoryNews = z.infer<typeof FactoryNews>;
 
 /** The 12-character code an invite also gives (letters and digits a person can read out). */
 export const INVITE_CODE_RE = /^[A-Z2-9]{12}$/;
-/** An invite link: beluga://factory#<factory key>.<token>, and the factory's relay (`?r=`, URL-encoded) when it has one (BLG-1570). */
-export const INVITE_LINK_RE = /^beluga:\/\/factory#([0-9a-f]{64})\.([A-Za-z0-9_-]{16,128})(?:\?r=([A-Za-z0-9%._~-]{1,600}))?$/;
+/**
+ * An invite link: beluga://factory#<factory key>.<token>, and the factory's relay (`?r=`, URL-encoded)
+ * when it has one (BLG-1570), or its tailnet door (`?t=name:port`) while it is locked (BLG-1582).
+ */
+export const INVITE_LINK_RE = /^beluga:\/\/factory#([0-9a-f]{64})\.([A-Za-z0-9_-]{16,128})(?:\?r=([A-Za-z0-9%._~-]{1,600}))?(?:[?&]t=([A-Za-z0-9.-]{1,253}:\d{1,5}))?$/;
 
 export const Invite = z
   .object({
@@ -334,8 +337,12 @@ export const FactoryLock = z
     domains: z.array(z.string().min(1).max(253)).max(20).optional(),
     tailnet: z.string().max(120).optional(),
     since: z.number().int().nonnegative().optional(),
-    /** Something the administrator should fix (a file Beluga ignores, a missing file). */
+    /** Something the administrator should fix (a file Beluga ignores, a missing file, Tailscale down). */
     problem: z.string().max(400).optional(),
+    /** Where members dial while locked: its Tailscale name and port (BLG-1582). */
+    address: z.string().max(300).optional(),
+    /** Tailscale on the factory, while locked: down means nobody gets in. */
+    tailscale: z.enum(['up', 'down']).optional(),
   })
   .strict();
 export type FactoryLock = z.infer<typeof FactoryLock>;
@@ -397,6 +404,8 @@ export const FactoryView = z
         mine: z.boolean(),
         use: z.object({ items: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }).strict().optional(),
         isolation: z.enum(['systemd', 'process']),
+        /** Forced off now whatever the switch says (the device lock, BLG-1582): the plain line. */
+        held: z.string().max(300).optional(),
       })
       .strict()
       .optional(),

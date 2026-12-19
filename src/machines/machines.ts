@@ -4,7 +4,8 @@ import type { Duplex } from 'node:stream';
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
-import { DialError, type OpenRelay, dialMac } from '../companion/dial.js';
+import { DialError, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
+import { nodeOpenLan, tailnetProblem } from './tailnet-dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
 import type { RelayRoute } from '../companion/relay.js';
@@ -49,7 +50,7 @@ import { THIS_COMPUTER } from '../shared/assistant.js';
 import { introKeyPair, standbyIdentity } from './identity-load.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import type { FactoryPort } from '../factory/port.js';
-import { type JoinResult, joinFactory } from '../factory/invites.js';
+import { type JoinResult, joinFactory, parseJoinTicket } from '../factory/invites.js';
 import { meshKeys } from '../net/mesh/keys.js';
 import type { FactoryView } from '../shared/factory.js';
 import { callOverLink } from '../factory/member-link.js';
@@ -167,6 +168,10 @@ export interface MachinesOptions {
   readonly onChange?: () => void;
   readonly keys?: DeviceKeys;
   readonly openRelay?: OpenRelay;
+  /** Opens TCP sockets (a locked factory's tailnet door, BLG-1582); tests stand it in. */
+  readonly openLan?: OpenLan;
+  /** Whether this computer is on a tailnet now (tests stand it in). */
+  readonly onTailnet?: () => Promise<boolean>;
   readonly ttlMs?: number;
   /** Tests: never dial hyperdht (the relay only), as a network that can't would. */
   readonly refuseDirect?: boolean;
@@ -709,6 +714,7 @@ export class Machines {
 
   /** A fresh end-to-end link to a device of yours (direct, LAN or relay, whichever opens first); `keyPair`: another than this install's link key. */
   async openLink(r: MachineRecord, keyPair: KeyPair = this.keys.link as KeyPair): Promise<MessageSocket> {
+    if (r.kind === 'factory' && r.tailnet) return this.openTailnetLink(r, r.tailnet, keyPair);
     const node = this.opts.refuseDirect ? undefined : await this.opts.node();
     const dialed = await dialMac({
       ...(node ? { node } : {}),
@@ -722,6 +728,20 @@ export class Machines {
     });
     if (dialed.relay && !r.relays.includes(dialed.relay)) this.book.update(deviceId(r.cert), { relays: [dialed.relay, ...r.relays].slice(0, 4) });
     const socket = fromStream(dialed.stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
+    socket.on('error', () => undefined);
+    this.track(r.cert.device, socket);
+    return socket;
+  }
+
+  /** A factory locked to its company's Tailscale: only its tailnet door; off the tailnet, say to turn Tailscale on. */
+  private async openTailnetLink(r: MachineRecord, tailnet: string, keyPair: KeyPair): Promise<MessageSocket> {
+    let stream: NoiseStream;
+    try {
+      stream = await dialTailnet(tailnet, this.opts.openLan ?? nodeOpenLan, keyPair, Buffer.from(r.address, 'hex'));
+    } catch (err) {
+      throw new Error(await tailnetProblem(r.name, err, this.opts.onTailnet));
+    }
+    const socket = fromStream(stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
     socket.on('error', () => undefined);
     this.track(r.cert.device, socket);
     return socket;
@@ -1020,12 +1040,17 @@ export class Machines {
       ...(roster ? { roster } : {}),
       typed,
       openRelay: this.opts.openRelay ?? nodeOpenRelay,
+      ...(this.opts.openLan ? { openLan: this.opts.openLan } : {}),
+      ...(this.opts.onTailnet ? { onTailnet: this.opts.onTailnet } : {}),
       ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
       ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
     });
     if (result.kind === 'joined') {
       const f = result.factory;
-      this.book.add({ cert: f.cert, address: f.address, relays: f.relays, name: f.name, pairedAt: Date.now(), kind: 'factory', role: result.role });
+      // An invite from a locked factory names its tailnet door: the app dials only there (BLG-1582).
+      const ticket = parseJoinTicket(typed);
+      const tailnet = ticket?.via === 'link' ? ticket.tailnet : undefined;
+      this.book.add({ cert: f.cert, address: f.address, relays: f.relays, name: f.name, pairedAt: Date.now(), kind: 'factory', role: result.role, ...(tailnet ? { tailnet } : {}) });
       this.opts.onChange?.();
       await this.refreshFactories().catch(() => undefined);
     }
@@ -1108,7 +1133,9 @@ export class Machines {
           const list = (await this.callFactory(id, 'factory.list', [])) as readonly FactoryView[];
           const view = list.find((v) => v.id === r.cert.device);
           if (view) this.factoryViews.set(id, view);
-          this.book.update(id, { lastSeen: Date.now(), ...(view ? { name: view.name.slice(0, 64), version: view.version } : {}) });
+          // Locked to its company's Tailscale (BLG-1582): from now on the app dials only its tailnet door.
+          const tailnet = view?.lock && view.lock.state !== 'none' ? (view.lock.address ?? r.tailnet) : undefined;
+          this.book.update(id, { lastSeen: Date.now(), ...(view ? { name: view.name.slice(0, 64), version: view.version, tailnet } : {}) });
         } catch (err) {
           const last = this.factoryViews.get(id);
           if (last) this.factoryViews.set(id, { ...last, online: false });

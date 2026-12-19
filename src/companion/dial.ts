@@ -465,10 +465,21 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
 }
 
 /**
+ * A factory locked to its company's Tailscale (BLG-1582): its one door, at its Tailscale name and
+ * port. The same way as the LAN's (the key first, then the same Noise handshake); nothing else is tried.
+ */
+export async function dialTailnet(address: string, openLan: OpenLan, keyPair: DialOptions['keyPair'], target: Bytes, timeoutMs = 15_000): Promise<NoiseStream> {
+  let won: NoiseStream | undefined;
+  const out = await dialLan([address], openLan, keyPair, target, new Set(), (s) => (won = s), () => won !== undefined, timeoutMs);
+  if (won) return won;
+  throw Object.assign(new Error(out.timedOut ? 'The factory’s tailnet door didn’t answer in time' : 'The factory’s tailnet door didn’t answer'), { code: out.code ?? (out.timedOut ? 'TIMEOUT' : 'UNREACHABLE') });
+}
+
+/**
  * Each private address at once; the first socket whose Noise handshake opens with the Mac's key
  * wins and goes to `win`. A socket that errs or stays silent past LAN_TIMEOUT_MS is dropped.
  */
-function dialLan(addrs: readonly string[], openLan: OpenLan, keyPair: DialOptions['keyPair'], target: Bytes, live: Set<NoiseStream>, win: (s: NoiseStream) => void, settled: () => boolean): Promise<{ ok: boolean; timedOut?: boolean; code?: string }> {
+function dialLan(addrs: readonly string[], openLan: OpenLan, keyPair: DialOptions['keyPair'], target: Bytes, live: Set<NoiseStream>, win: (s: NoiseStream) => void, settled: () => boolean, timeoutMs = LAN_TIMEOUT_MS): Promise<{ ok: boolean; timedOut?: boolean; code?: string }> {
   return new Promise((done) => {
     const mine = new Set<NoiseStream>();
     let left = addrs.length;
@@ -477,7 +488,7 @@ function dialLan(addrs: readonly string[], openLan: OpenLan, keyPair: DialOption
     const timer = setTimeout(() => {
       timedOut = true;
       for (const s of mine) s.destroy();
-    }, LAN_TIMEOUT_MS);
+    }, timeoutMs);
     const over = (): void => {
       if (--left > 0) return;
       clearTimeout(timer);
