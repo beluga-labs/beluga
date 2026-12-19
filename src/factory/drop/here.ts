@@ -58,6 +58,8 @@ export interface FactoryDropOptions {
   /** The drop (default: its own process). */
   readonly port?: () => DropPort;
   readonly log?: (line: string) => void;
+  /** Why it is forced off now whatever the admins' switch says (the device lock, BLG-1582), or undefined. */
+  readonly held?: () => string | undefined;
 }
 
 const refuse = (status: number, error: string): Answer => ({ status, body: { error } });
@@ -111,6 +113,11 @@ export class FactoryDrop {
     return this.state.on && this.state.members.includes(peer) && this.opts.members.get(peer) !== undefined;
   }
 
+  /** Forced off now (the device lock), whatever the switch says: the plain line where its switch is. */
+  get held(): string | undefined {
+    return this.opts.held?.();
+  }
+
   get address(): string | undefined {
     return this.port?.address;
   }
@@ -131,7 +138,7 @@ export class FactoryDrop {
 
   /** Start the drop when the admins' switch is on. */
   async start(): Promise<void> {
-    if (!this.state.on) return;
+    if (!this.state.on || this.opts.held?.()) return;
     this.port ??= this.makePort();
     await this.port.start();
     this.pushView();

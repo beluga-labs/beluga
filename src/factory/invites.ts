@@ -9,8 +9,9 @@ import { readJson, writeJson } from '../net/mesh/files.js';
 import { type Card, type MeshKeys, type Ownership, checkOwnership, proveOwnership, verifyCard } from '../net/mesh/keys.js';
 import { type MessageSocket, fromStream } from '../net/transport.js';
 import type { Duplex } from 'node:stream';
-import { DialError, type OpenRelay, dialMac } from '../companion/dial.js';
-import type { RelayRoute } from '../companion/relay.js';
+import { DialError, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
+import { nodeOpenLan, tailnetProblem } from '../machines/tailnet-dial.js';
+import { type RelayRoute, gatedLogin } from '../companion/relay.js';
 import { INVITE_LINK_RE, type Invite, Role, normalizeJoin } from '../shared/factory.js';
 
 /**
@@ -55,7 +56,7 @@ export type InviteRecord = z.infer<typeof InviteRecord>;
 
 const InviteFile = z.object({ v: z.literal(1), invites: z.array(InviteRecord).max(500).default([]) });
 
-export type JoinTicket = { readonly via: 'link'; readonly factory: string; readonly token: string; readonly relay?: string } | { readonly via: 'code'; readonly code: string };
+export type JoinTicket = { readonly via: 'link'; readonly factory: string; readonly token: string; readonly relay?: string; readonly tailnet?: string } | { readonly via: 'code'; readonly code: string };
 
 /** A link or code as typed, or undefined. */
 export function parseJoinTicket(typed: string): JoinTicket | undefined {
@@ -65,7 +66,7 @@ export function parseJoinTicket(typed: string): JoinTicket | undefined {
   const m = INVITE_LINK_RE.exec(n.link);
   if (!m) return undefined;
   const relay = m[3] ? safeDecode(m[3]) : undefined;
-  return { via: 'link', factory: m[1]!, token: m[2]!, ...(relay && RelayUrl.safeParse(relay).success ? { relay } : {}) };
+  return { via: 'link', factory: m[1]!, token: m[2]!, ...(relay && RelayUrl.safeParse(relay).success ? { relay } : {}), ...(m[4] ? { tailnet: m[4] } : {}) };
 }
 
 const safeDecode = (s: string): string | undefined => {
@@ -77,7 +78,8 @@ const safeDecode = (s: string): string | undefined => {
 };
 
 /** The link a person is given; with the factory's relay, a joiner whose network blocks the direct way reaches it there. */
-export const inviteLink = (factoryId: string, token: string, relay?: string): string => `beluga://factory#${factoryId}.${token}${relay ? `?r=${encodeURIComponent(relay)}` : ''}`;
+export const inviteLink = (factoryId: string, token: string, relay?: string, tailnet?: string): string =>
+  `beluga://factory#${factoryId}.${token}${relay ? `?r=${encodeURIComponent(relay)}` : ''}${tailnet ? `${relay ? '&' : '?'}t=${tailnet}` : ''}`;
 
 export interface JoinSecrets {
   readonly seed: Buffer;
@@ -150,8 +152,8 @@ export class InviteBook {
   }
 
   /** What a person is given: the link and the code. */
-  static shown(record: InviteRecord, factoryId: string, relay?: string): Invite {
-    return { link: inviteLink(factoryId, record.token, relay), code: record.code ?? '', expires: record.expiresAt };
+  static shown(record: InviteRecord, factoryId: string, relay?: string, tailnet?: string): Invite {
+    return { link: inviteLink(factoryId, record.token, relay, tailnet), code: record.code ?? '', expires: record.expiresAt };
   }
 
   /**
@@ -258,9 +260,13 @@ export interface JoinHostOptions {
   readonly node: () => Promise<DHT>;
   readonly invites: InviteBook;
   readonly about: () => FactoryAbout;
-  /** A hello checked out on an invite: let them in, have them wait, or refuse. */
-  readonly decide: (record: InviteRecord, hello: JoinHello) => JoinDecision;
+  /** A hello checked out on an invite: let them in, have them wait, or refuse. `login`: the Tailscale login it came in as, over the tailnet door. */
+  readonly decide: (record: InviteRecord, hello: JoinHello, login?: string) => JoinDecision;
   readonly refuseDirect?: boolean;
+  /** The device lock (BLG-1582): true while nothing outside the tailnet may come in (no DHT, no relay). */
+  readonly outsideClosed?: () => boolean;
+  /** The tailnet door: each invite's keys answer there too, behind its own checks. */
+  readonly door?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   /** The headless relay (BLG-1570): each invite's keys answer there too, behind the same check. */
   readonly relay?: { add(route: RelayRoute): void; remove(publicKey: Buffer): void };
   readonly timeoutMs?: number;
@@ -296,11 +302,15 @@ export class JoinHost {
         const secrets = await joinSecrets(ticket);
         const accept = (stream: NoiseSocket): void => this.serve(record.id, secrets.auth, stream);
         const keyPair = DHTClass.keyPair(secrets.seed) as KeyPair;
-        const server = node.createServer(this.opts.refuseDirect ? { firewall: () => true } : {}, accept);
+        keys.push(keyPair.publicKey);
+        this.opts.door?.add({ keyPair, accept });
+        // Locked to the tailnet: no DHT server and no relay for this invite at all.
+        if (this.opts.outsideClosed?.()) continue;
+        const closed = (): boolean => this.opts.outsideClosed?.() ?? false;
+        const server = node.createServer({ firewall: this.opts.refuseDirect ? () => true : closed }, accept);
         servers.push(server);
         // The relay too: a joiner whose network blocks the direct way comes in there (ciphertext only).
-        this.opts.relay?.add({ keyPair, accept });
-        keys.push(keyPair.publicKey);
+        this.opts.relay?.add({ keyPair, firewall: closed, accept });
         await server.listen(keyPair);
       }
     } catch (err) {
@@ -315,7 +325,10 @@ export class JoinHost {
     this.open.delete(id);
     this.failures.delete(id);
     clearTimeout(o.timer);
-    for (const k of o.keys) this.opts.relay?.remove(k);
+    for (const k of o.keys) {
+      this.opts.relay?.remove(k);
+      this.opts.door?.remove(k);
+    }
     await Promise.all(o.servers.map((s) => s.close().catch(() => undefined)));
   }
 
@@ -346,7 +359,8 @@ export class JoinHost {
       if ('refused' in used) return answer({ t: 'fj_refused', reason: used.refused });
       let decision: JoinDecision;
       try {
-        decision = this.opts.decide(used, checked.hello);
+        const login = gatedLogin.get(stream);
+        decision = this.opts.decide(used, checked.hello, ...(login ? [login] : []));
       } catch (err) {
         return answer({ t: 'fj_refused', reason: (err instanceof Error ? err.message : 'Something went wrong').slice(0, 300) });
       }
@@ -378,6 +392,9 @@ export interface JoinFactoryOptions {
   readonly refuseDirect?: boolean;
   readonly staggerMs?: number;
   readonly timeoutMs?: number;
+  /** Opens TCP sockets: a locked factory's tailnet door (BLG-1582). */
+  readonly openLan?: OpenLan;
+  readonly onTailnet?: () => Promise<boolean>;
 }
 
 /**
@@ -392,9 +409,16 @@ export async function joinFactory(opts: JoinFactoryOptions): Promise<JoinResult>
   const DHTClass = (await import('hyperdht')).default;
   const secrets = await joinSecrets(ticket);
   const target = DHTClass.keyPair(secrets.seed).publicKey;
-  let dialed;
+  let dialed: { readonly stream: NoiseStream };
   try {
-    dialed = await dialMac({
+    // A factory locked to its company's Tailscale: only its tailnet door (BLG-1582).
+    if (ticket.via === 'link' && ticket.tailnet) {
+      try {
+        dialed = { stream: await dialTailnet(ticket.tailnet, opts.openLan ?? nodeOpenLan, opts.keys.keyPair, target, opts.timeoutMs ?? 30_000) };
+      } catch (err) {
+        throw new Error(await tailnetProblem('the factory', err, opts.onTailnet));
+      }
+    } else dialed = await dialMac({
       ...(opts.node ? { node: opts.node } : {}),
       target,
       keyPair: opts.keys.keyPair,

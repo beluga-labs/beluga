@@ -167,3 +167,15 @@
   outline-offset: 2px;
   border-radius: 3px;
 }
+
+/* The device lock (BLG-1583): read-only, a quiet solid note, no control. */
+.lockNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  color: var(--text-2, inherit);
+  font-size: 12.5px;
+}

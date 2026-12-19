@@ -15,6 +15,7 @@ mod drag_inside;
 #[cfg(windows)]
 mod drop_paths;
 mod export;
+mod factory_lock;
 mod focus;
 mod i18n;
 mod media_access;
@@ -315,6 +316,7 @@ pub fn run() {
             native_menu::native_menu,
             daemon_endpoint,
             restart_daemon,
+            factory_lock::factory_lock,
             sign_in::start_at_sign_in,
             sign_in::set_start_at_sign_in,
             set_menu_state,

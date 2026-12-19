@@ -17,6 +17,9 @@ import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invi
 import { FactoryError, MemberBook } from './members.js';
 import { FactoryMailbox } from './mailbox.js';
 import { FactoryRelay } from './relay.js';
+import { type LockPlace, LockWatch, hostLockPlace, lockView } from './lock.js';
+import { HELD_BY_LOCK, LockDoor, MemberLogins, TAILSCALE_DOWN, type TailnetPort, memberLoginsFile, tailscalePort } from './lock-door.js';
+import { TailscaleReach } from '../daemon/reach/tailscale.js';
 import { FactoryDrop } from './drop/here.js';
 import type { DropPort } from './drop/port.js';
 import type { FactoryPort } from './port.js';
@@ -82,6 +85,12 @@ export interface FactoryHereOptions {
   readonly log?: (line: string) => void;
   /** A member left or was removed: their sign-ins and tokens go at once (runs-here.ts memberRemoved). */
   readonly onRemoved?: (peerId: string) => void;
+  /** Where the device lock is read (tests: a stand-in; default: this system's root-owned place). */
+  readonly lockPlace?: LockPlace;
+  /** Tailscale here (tests: a stand-in; default: the tailscale program). */
+  readonly tailnet?: TailnetPort;
+  /** The tailnet door's port (tests: 0). */
+  readonly lockPort?: number;
 }
 
 /** The factory's side: members, invites, and the join host. */
@@ -98,6 +107,10 @@ export class FactoryHere {
   readonly linkRelay: FactoryRelay;
   /** Members' boxes for their outside friends (BLG-1565). */
   readonly drop: FactoryDrop;
+  /** The device lock (BLG-1581): read only, set at the device by its administrator. */
+  readonly lock: LockWatch;
+  /** While locked (BLG-1582): the tailnet door and its three checks. */
+  readonly door: LockDoor;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -108,9 +121,29 @@ export class FactoryHere {
     this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
     this.follows = new FollowBook(path.join(dir, 'follows.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
-    this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
+    this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, held: () => (this.lock?.state.kind !== 'none' ? HELD_BY_LOCK : undefined), ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
-    this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, ...(opts.log ? { log: opts.log } : {}) });
+    this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, outsideClosed: () => this.door?.locked ?? false, ...(opts.log ? { log: opts.log } : {}) });
+    this.lock = new LockWatch({ place: opts.lockPlace ?? hostLockPlace(), note: path.join(dir, 'lock-obeyed.json'), ...(opts.log ? { log: opts.log } : {}) });
+    this.door = new LockDoor({
+      lock: () => this.lock.state,
+      tailnet: opts.tailnet ?? tailscalePort((args) => new TailscaleReach(opts.log ? { log: opts.log } : {}).ask(args)),
+      logins: new MemberLogins(memberLoginsFile(dir)),
+      member: (linkHex) => this.members.admit(linkHex) ?? this.members.admitPhone(linkHex),
+      liveMembers: () => this.members.live(),
+      remove: (peerId) => this.remove(peerId),
+      cutOff: (peerId) => {
+        const m = this.members.get(peerId);
+        for (const c of m ? this.members.devicesOf(m) : []) opts.cutOff(c.device);
+      },
+      tellAdmins: (title, body) => {
+        const at = Date.now();
+        this.news.post({ id: `factory-lock:${at}`, sentinel: 'factory-lock', title: title.slice(0, 200), body: body.slice(0, 1000), ok: false, at }, this.members.admins().map((m) => m.peerId));
+      },
+      ...(opts.log ? { log: opts.log } : {}),
+    });
+    // The lock changed at the device: the door, the drop and the sweep follow at once.
+    this.lock.onChange(() => void this.lockChanged());
     this.members.onChange((cut) => {
       for (const c of cut) opts.cutOff(c.device);
       this.linkRelay.membersChanged();
@@ -134,6 +167,7 @@ export class FactoryHere {
   readonly policy: MemberPolicy = {
     refuses: (peer, method, args) => {
       if (!this.members.get(peer)) return 'You are no longer a member of this factory.';
+      if (this.door.gone(peer)) return 'Your Tailscale login is no longer in the company’s tailnet.';
       return memberRefuses(this.opts.state(), this.access, { method, args, peer, admin: this.members.isAdmin(peer) });
     },
     hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
@@ -277,14 +311,34 @@ export class FactoryHere {
   }
 
   /** Listen for the open invites (after the node is up). */
+  /** The lock changed at the device: the door listens or closes, the drop stops or starts, logins are looked up. */
+  private async lockChanged(): Promise<void> {
+    try {
+      await this.door.sync(this.opts.lockPort);
+      if (this.door.locked) await this.drop.stop();
+      else await this.drop.start();
+      await this.door.sweep();
+    } catch (err) {
+      this.opts.log?.(`factory lock: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   async start(): Promise<void> {
+    this.lock.start();
+    this.door.start();
+    await this.door.sync(this.opts.lockPort);
+    void this.door.sweep().catch(() => undefined);
     this.joins = new JoinHost({
       node: this.opts.node,
       invites: this.invites,
       about: this.opts.about,
       ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
       ...(this.opts.relay ? { relay: this.opts.relay } : {}),
-      decide: (record, hello) => {
+      outsideClosed: () => this.door.locked,
+      door: this.door,
+      decide: (record, hello, login) => {
+        const refused = this.door.locked ? this.door.joined(hello.card.peerId, login) : undefined;
+        if (refused) return { kind: 'refused', reason: refused };
         if (record.kind === 'request' && !this.members.get(hello.card.peerId)) {
           this.members.request(hello.card, hello.name, hello.roster);
           this.opts.log?.(`factory: ${hello.name} asked to join; an admin approves them`);
@@ -298,10 +352,15 @@ export class FactoryHere {
     });
     await this.joins.start();
     await this.linkRelay.start().catch((err: unknown) => this.opts.log?.(`factory relay: couldn't listen: ${err instanceof Error ? err.message : String(err)}`));
+    // Members who can't link directly link through it over the tailnet too (BLG-1586).
+    const relayRoute = this.linkRelay.route();
+    if (relayRoute) this.door.add(relayRoute);
     await this.drop.start().catch((err: unknown) => this.opts.log?.(`factory drop: couldn't start: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   async stop(): Promise<void> {
+    this.lock.stop();
+    await this.door.stop();
     await this.joins?.close();
     await this.linkRelay.stop();
     await this.drop.stop();
@@ -333,7 +392,8 @@ export class FactoryHere {
     const role = this.members.admins().length === 0 ? 'admin' : (opts.role ?? 'member');
     const record = this.invites.create({ role, ...(opts.kind ? { kind: opts.kind } : {}), ...(by ? { by } : {}) });
     await this.joins?.listen(record);
-    return InviteBook.shown(record, this.id, this.opts.about().relays[0]);
+    // Locked to the tailnet (BLG-1582): the link names the tailnet door, never the public relay.
+    return this.door.locked ? InviteBook.shown(record, this.id, undefined, this.door.address) : InviteBook.shown(record, this.id, this.opts.about().relays[0]);
   }
 
   /** The asker as an admin: a member who is one, or the factory's own terminal (its owner at the box). */
@@ -378,6 +438,14 @@ export class FactoryHere {
     writeFactoryFile(this.opts.home, { ...this.file(), icon });
   }
 
+  /** The lock as every member sees it: read-only, with where to dial and whether Tailscale is up. */
+  private lockShown(): NonNullable<FactoryView['lock']> {
+    const v = lockView(this.lock.state);
+    if (v.state === 'none') return v;
+    const down = !this.door.tailscaleUp;
+    return { ...v, ...(this.door.address ? { address: this.door.address } : {}), tailscale: down ? 'down' : 'up', ...(down && !v.problem ? { problem: TAILSCALE_DOWN } : {}) };
+  }
+
   /** The factory as the asking member sees it. */
   view(): FactoryView {
     const by = askerPeer();
@@ -403,8 +471,9 @@ export class FactoryHere {
       load: os.loadavg()[0]! / Math.max(1, os.cpus().length),
       slack: { connected: false },
       ...(role === 'admin' ? { mail: { items: this.mail.total().items + this.drop.total().items, bytes: this.mail.total().bytes + this.drop.total().bytes } } : {}),
-      drop: { on: this.drop.on, ...(this.drop.on && this.drop.address ? { address: this.drop.address } : {}), mine: by ? this.drop.mine(by) : false, ...(by && this.drop.usage(by) ? { use: this.drop.usage(by)! } : {}), isolation: this.drop.isolation },
+      drop: { on: this.drop.on && !this.drop.held, ...(this.drop.on && !this.drop.held && this.drop.address ? { address: this.drop.address } : {}), mine: by ? this.drop.mine(by) : false, ...(by && this.drop.usage(by) ? { use: this.drop.usage(by)! } : {}), isolation: this.drop.isolation, ...(this.drop.held ? { held: this.drop.held } : {}) },
       ...(this.linkRelay.address ? { relay: this.linkRelay.address } : {}),
+      lock: this.lockShown(),
     };
   }
 }

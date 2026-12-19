@@ -26,6 +26,7 @@ import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
 import { findByName, listFolder, readPage } from './worktree-files.js';
 import { Reach, type RelayTunnel } from './reach.js';
+import type { RelayRoute } from './relay.js';
 import { Awake, awakeFor } from './awake.js';
 import { computersKey, namedPhones, setPhoneRecord } from '../machines/phones.js';
 import { detectNotices } from '../core/notify.js';
@@ -136,6 +137,10 @@ export interface CompanionHostOptions {
   readonly relay?: RelayTunnel;
   /** The LAN way (reach.ts, 1.68): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
   readonly lan?: boolean | (() => readonly string[]);
+  /** A factory's device lock (BLG-1582): true while nothing outside the tailnet may come in (DHT, relay, LAN all refuse). */
+  readonly outsideClosed?: () => boolean;
+  /** The factory's tailnet door: the companion key answers there too, behind the same firewall. */
+  readonly door?: { add(route: RelayRoute): void };
   /** Keeps the Mac awake while a phone is paired and Settings says so (awake.ts); tests pass their own. */
   readonly awake?: Awake;
   readonly coalesceMs?: number;
@@ -1360,12 +1365,19 @@ export class CompanionHost {
       // and the apps and computers of your set (BLG-774), each by its role: a phone never passes as one.
       // and the phones of your set, paired on another device of yours (BLG-809), as phones.
       const firewall = (remote: Buffer): boolean => !this.phoneByLink(remote.toString('hex')) && !this.opts.machines?.admit(remote.toString('hex'));
-      const server = node.createServer({ firewall: this.opts.dht?.refuseDirect ? () => true : firewall }, (stream: NoiseSocket) => this.accept(stream));
+      // Locked to the tailnet (BLG-1582): every outside way turns everyone away, whatever else says.
+      const closed = (): boolean => this.opts.outsideClosed?.() ?? false;
+      const outside = (remote: Buffer): boolean => closed() || firewall(remote);
+      const server = node.createServer({ firewall: this.opts.dht?.refuseDirect ? () => true : outside }, (stream: NoiseSocket) => this.accept(stream));
       await server.listen(keyPair);
+      // The tailnet door answers at the companion key too: its own checks first, then the same firewall.
+      this.opts.door?.add({ keyPair, firewall, accept: (stream) => this.accept(stream) });
       // The same, through the relay: the companion key answers there behind the same firewall.
-      this.reach.server.add({ keyPair, firewall, accept: (stream) => this.accept(stream, true) });
-      await this.reach.start().catch((err: unknown) => this.logLine(`no relay: ${String(err)}`));
-      this.reach.publishOn(node, () => [keyPair, ...this.pairing.keyPairs(), ...(this.opts.machines?.keyPairs() ?? [])]);
+      this.reach.server.add({ keyPair, firewall: outside, accept: (stream) => this.accept(stream, true) });
+      if (!closed()) {
+        await this.reach.start().catch((err: unknown) => this.logLine(`no relay: ${String(err)}`));
+        this.reach.publishOn(node, () => [keyPair, ...this.pairing.keyPairs(), ...(this.opts.machines?.keyPairs() ?? [])]);
+      } else this.logLine('locked to the tailnet: no relay, no tunnel and no record on the network');
       this.server = server;
       return node;
     })()

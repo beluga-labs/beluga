@@ -297,8 +297,11 @@ export type FactoryNews = z.infer<typeof FactoryNews>;
 
 /** The 12-character code an invite also gives (letters and digits a person can read out). */
 export const INVITE_CODE_RE = /^[A-Z2-9]{12}$/;
-/** An invite link: beluga://factory#<factory key>.<token>, and the factory's relay (`?r=`, URL-encoded) when it has one (BLG-1570). */
-export const INVITE_LINK_RE = /^beluga:\/\/factory#([0-9a-f]{64})\.([A-Za-z0-9_-]{16,128})(?:\?r=([A-Za-z0-9%._~-]{1,600}))?$/;
+/**
+ * An invite link: beluga://factory#<factory key>.<token>, and the factory's relay (`?r=`, URL-encoded)
+ * when it has one (BLG-1570), or its tailnet door (`?t=name:port`) while it is locked (BLG-1582).
+ */
+export const INVITE_LINK_RE = /^beluga:\/\/factory#([0-9a-f]{64})\.([A-Za-z0-9_-]{16,128})(?:\?r=([A-Za-z0-9%._~-]{1,600}))?(?:[?&]t=([A-Za-z0-9.-]{1,253}:\d{1,5}))?$/;
 
 export const Invite = z
   .object({
@@ -317,11 +320,58 @@ export function normalizeJoin(typed: string): { readonly link: string } | { read
   return INVITE_CODE_RE.test(code) ? { code } : undefined;
 }
 
+/** A locked factory's invite (BLG-1583): the tailnet it needs this computer on, before Join; undefined: an ordinary invite. */
+export function joinTailnet(typed: string): string | undefined {
+  const host = INVITE_LINK_RE.exec(typed.trim())?.[4]?.replace(/:\d+$/, '');
+  if (!host) return undefined;
+  const parts = host.split('.');
+  return parts.length > 2 ? parts.slice(1).join('.') : host;
+}
+
+/** What the Join sheet says before Join, for a locked factory's invite. */
+export const joinTailnetLine = (tailnet: string): string => `This factory is locked to your company’s Tailscale (${tailnet}). Turn Tailscale on here and log in with your company account before you join.`;
+
 /** Where a Slack mention of you runs: your own computers, a factory, or ask each time. */
 export const RunMentionsOn = z.union([z.literal('mine'), z.literal('ask'), z.object({ factory: FactoryId }).strict()]);
 export type RunMentionsOn = z.infer<typeof RunMentionsOn>;
 
 export const FACTORY_KINDS = ['linux', 'mac', 'windows'] as const;
+
+/**
+ * The device lock as every member sees it (BLG-1581): read-only. It is set only at the device by
+ * its administrator; no method changes it. `closed`: its lock file can't be read, nobody gets in.
+ */
+export const FactoryLock = z
+  .object({
+    state: z.enum(['none', 'locked', 'closed']),
+    require: z.literal('tailscale').optional(),
+    domains: z.array(z.string().min(1).max(253)).max(20).optional(),
+    tailnet: z.string().max(120).optional(),
+    since: z.number().int().nonnegative().optional(),
+    /** Something the administrator should fix (a file Beluga ignores, a missing file, Tailscale down). */
+    problem: z.string().max(400).optional(),
+    /** Where members dial while locked: its Tailscale name and port (BLG-1582). */
+    address: z.string().max(300).optional(),
+    /** Tailscale on the factory, while locked: down means nobody gets in. */
+    tailscale: z.enum(['up', 'down']).optional(),
+  })
+  .strict();
+export type FactoryLock = z.infer<typeof FactoryLock>;
+
+/**
+ * The lock in one line, as every screen says it (the Mac's page, the phone): read-only, never a
+ * control. Undefined: not locked. `date`: how a day is written on this screen.
+ */
+export function lockLine(lock: FactoryLock | undefined, date: (ms: number) => string = (ms) => new Date(ms).toISOString().slice(0, 10)): string | undefined {
+  if (!lock || lock.state === 'none') return undefined;
+  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only its administrator can fix it, at the device.';
+  const who = (lock.domains ?? []).join(', ') || 'the company';
+  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} To change it, use the device itself.`;
+}
+
+/** Any method about the lock: none exists, and none may ever be callable by anyone (BLG-1581). */
+export const isLockMethod = (method: string): boolean => /^factory\.(?:lock|unlock)(?:\.|$|[A-Z])/.test(method);
+export const LOCK_REFUSED = 'The factory’s lock is set only at the device itself, by its administrator (`sudo beluga factory lock`). Nothing in Beluga can change it.';
 
 /** A factory as one member's screens see it. `requests` is only filled for admins. */
 export const FactoryView = z
@@ -376,9 +426,13 @@ export const FactoryView = z
         mine: z.boolean(),
         use: z.object({ items: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() }).strict().optional(),
         isolation: z.enum(['systemd', 'process']),
+        /** Forced off now whatever the switch says (the device lock, BLG-1582): the plain line. */
+        held: z.string().max(300).optional(),
       })
       .strict()
       .optional(),
+    /** The device lock (BLG-1581), read-only; left out: an older factory. */
+    lock: FactoryLock.optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;

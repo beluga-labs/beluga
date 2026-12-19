@@ -10,6 +10,7 @@ import { useFactories } from '../join/factories.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { FactorySheets, type FactorySheet } from './FactorySheets.js';
 import { HealthLine } from './upkeep.js';
+import { LockNote } from './lock.js';
 import { FilesTab } from './FilesTab.js';
 import { ItemsTab } from './ItemsTab.js';
 import { type FactoryTab, TABS, TAB_LABELS } from './page-model.js';
@@ -57,6 +58,7 @@ function Page({ factory, tab: first }: { readonly factory: FactoryView; readonly
           <AvatarStack people={factory.members} size={24} />
           <FactoryMenu factory={factory} />
         </header>
+        <LockNote factory={factory} />
         <Segmented
           label="Factory"
           value={tab}

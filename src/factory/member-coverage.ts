@@ -1,3 +1,4 @@
+import { isLockMethod } from '../shared/factory.js';
 import type { Method } from '../ipc/api.js';
 
 /**
@@ -929,6 +930,6 @@ export const MEMBER: Record<Method, MemberSide> = {
 };
 
 /** What a member may do with a method on a factory; an unknown name is refused. */
-export const memberMay = (method: string): MemberSide => (Object.hasOwn(MEMBER, method) ? MEMBER[method as Method] : 'refuse');
+export const memberMay = (method: string): MemberSide => (!isLockMethod(method) && Object.hasOwn(MEMBER, method) ? MEMBER[method as Method] : 'refuse');
 
 export const MEMBER_REFUSED = 'That is done on the factory itself, not by a member.';

@@ -738,6 +738,8 @@ export const PhoneFactoryView = z.object({
   runsWith: z.array(FactoryRunsWithView).max(16),
   /** Admins: its health in one line, when it isn't fine. */
   health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
+  /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
+  lock: z.string().max(400).optional(),
 });
 export type PhoneFactoryView = z.infer<typeof PhoneFactoryView>;
 
@@ -1715,6 +1717,8 @@ export const PhoneComputer = z.object({
   lastSeen: ts.optional(),
   /** BLG-1570: a factory you're in (your team's), not a computer of yours. Additive: an older phone lists it as a computer. */
   factory: z.literal(true).optional(),
+  /** BLG-1586: a factory locked to its company's Tailscale: its tailnet door (`name:port`), the only way the phone dials it. */
+  tailnet: z.string().regex(/^[A-Za-z0-9.-]{1,253}:\d{1,5}$/).optional(),
   /**
    * BLG-796: older phones reach your friends here while your Mac is away. Since BLG-1486 every computer
    * of yours with the app runs your friends network; this names the one that tells your phones.

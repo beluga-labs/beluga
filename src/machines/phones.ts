@@ -101,6 +101,8 @@ export function phoneComputers(
         ...(opts.alwaysOn === id ? { alwaysOn: true } : {}),
         // A factory you're in (BLG-1570): your team's, not one of your computers.
         ...(opts.factories?.has(id) ? { factory: true as const } : {}),
+        // Locked to its company's Tailscale (BLG-1586): the phone dials only its tailnet door.
+        ...(opts.factories?.has(id) && r.tailnet ? { tailnet: r.tailnet } : {}),
         // BLG-1440: it may be you while your Macs and PCs sleep, so the phone reaches your friends there with this Mac away.
         ...(opts.standsIn?.includes(id) ? { standsIn: true as const } : {}),
         // 1.69: a Mac or PC of yours with the app (BLG-1352).

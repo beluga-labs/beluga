@@ -38,6 +38,11 @@ import { attachFactoryHost, attachMemberPolicy, factoryExtensionOf } from '../fa
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
+import { lockedNow } from '../factory/lock.js';
+import type { RelayRoute } from './relay.js';
+import { dialTailnet } from './dial.js';
+import type { NoiseSocket } from 'hyperdht';
+import { nodeOpenLan } from '../machines/tailnet-dial.js';
 import { TaskHere } from '../factory/task-here.js';
 import { watchFactoryNews } from '../factory/follow.js';
 import { ShortLived } from '../factory/run-there.js';
@@ -299,6 +304,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   };
   // This computer is a factory (BLG-1522): its members' apps come in by their own rosters.
   let factory: FactoryHere | undefined;
+  // Routes for the factory's tailnet door that came before the factory was made (BLG-1582).
+  const doorRoutes: RelayRoute[] = [];
   let factoriesUp = new Set<string>();
   const machines: Machines = new Machines({
     dir,
@@ -444,6 +451,14 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     machines,
     // Every computer of yours hears what friends say: one of them tells your phones (BLG-850, BLG-1486).
     tellsFriends: () => mesh?.duties.holds(PHONES_DUTY) ?? true,
+    // A factory locked to its company's Tailscale (BLG-1582): nothing outside the tailnet comes in.
+    ...(!opts.demo && isFactory(dir)
+      ? {
+          // Before the factory is made, the lock as the device says it (closed unless it says none).
+          outsideClosed: () => factory?.door.locked ?? lockedNow(path.join(dir, 'factory')),
+          door: { add: (route: RelayRoute) => (factory ? factory.door.add(route) : doorRoutes.push(route)) },
+        }
+      : {}),
   });
   // Your friends network here (BLG-1486): your account's list of computers rides every sync with your other
   // devices, a forget here reaches the network, and one computer of yours tells your phones what friends say.
@@ -461,6 +476,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         mesh.setMailRoutes(() => machines.factoryMailRoutes());
         // And members who can't connect directly link through it (BLG-1562).
         mesh.setRelayHosts(() => machines.factoryRelays());
+        // A locked factory's relay is dialed at its tailnet door (BLG-1586).
+        mesh.setTailnetDial((address, target, keyPair) => dialTailnet(address, nodeOpenLan, keyPair, target) as unknown as Promise<NoiseSocket>);
         // Friends who aren't members get passes to your box at a factory's drop, when you turned it on (BLG-1565).
         mesh.setDropHosts(() => machines.factoryDropHosts());
         mesh.onTakeBack = (list) => void machines.sendTakeBack(list);
@@ -498,6 +515,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   attachCompanion(opts.session, host);
   attachMachines(opts.session, machines);
   if (!opts.demo && isFactory(dir)) {
+    queueMicrotask(() => {
+      for (const r of doorRoutes.splice(0)) factory?.door.add(r);
+    });
     const session = opts.session;
     factory = new FactoryHere({
       home: dir,

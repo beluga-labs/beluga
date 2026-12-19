@@ -42,6 +42,8 @@ export interface HealthPorts {
   readonly hold: (scope: HoldScope, why: string | undefined) => void;
   /** Tell the admins (and a sign-in's owner, `to`) about a change. */
   readonly notify: (text: string, level: HealthLevel, to?: string) => void;
+  /** The device lock (BLG-1583): undefined when not locked; else ports still open beyond the tailnet and whether Tailscale is down. */
+  readonly lock?: () => Promise<{ readonly open: number; readonly down: boolean } | undefined>;
   readonly now?: () => number;
 }
 
@@ -118,7 +120,17 @@ export class FactoryHealth {
       }
     }
 
-    const line = problems.length ? problems.join(' · ') : disk ? `Healthy · ${gb(disk.freeBytes)} free` : 'Healthy';
+    // The device lock: members see Locked, and what is still open beyond the tailnet.
+    const lock = await this.ports.lock?.().catch(() => undefined);
+    if (lock?.down) {
+      problems.unshift('Tailscale down: nobody gets in');
+      worse('bad');
+    } else if (lock && lock.open > 0) {
+      problems.push(`${lock.open} port${lock.open === 1 ? '' : 's'} still open on the office network`);
+      worse('warn');
+    }
+    const locked = lock ? 'Locked · ' : '';
+    const line = problems.length ? `${locked}${problems.join(' · ')}` : disk ? `Healthy · ${locked}${gb(disk.freeBytes)} free` : `Healthy${lock ? ' · Locked' : ''}`;
     const report: HealthReport = { level, line, at: now, problems };
     this.last = report;
     return report;

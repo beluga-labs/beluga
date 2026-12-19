@@ -486,6 +486,64 @@ screens show only the names.
 factory's own state only: its name and key, its members, who owns what, its queue, and its
 settings. Sign-ins, GitHub tokens, invites and agent account keys are never in a backup.
 
+## The device lock (BLG-1581, BLG-1582, BLG-1583)
+
+A factory can be locked to its company's Tailscale. The steps to set it up are in
+[Factories](factory.md#lock-it-to-your-companys-tailscale). This section says how the lock works.
+
+**Where it lives.** The lock is one small file the device's administrator writes:
+`/etc/beluga/factory-lock.json` on Linux, `/Library/Application Support/Beluga/factory-lock.json`
+on macOS, and `ProgramData\Beluga\factory-lock.json` on Windows. The daemon and every agent run as
+the factory's ordinary user, so none of them can change it. The daemon obeys the file only when root
+owns it and its folder, and nobody else can write either (on Windows: only Administrators and
+SYSTEM). A file the daemon's own user could write is ignored, and the factory reports it loudly.
+
+**It can't silently go away.** The daemon keeps a note of the last lock it obeyed. When the file is
+then missing or can't be read, the factory stays locked and says why. Only `sudo beluga factory
+unlock` at the device lifts it. That command writes an explicit "unlocked" record, never a missing file.
+A trusted file that can't be read, with no lock to remember, closes the factory to everyone.
+
+**Nothing in Beluga can change it.** There is no API method for the lock. Any method whose name
+starts with `factory.lock` or `factory.unlock` is refused for every caller: a member, an admin, a
+driving app, a phone and an outside agent. An agent's tool gate refuses every write under the
+lock's folder, even where the file system would allow it. Reading the lock is fine. Backups don't
+carry the lock: a restored factory is locked only by the command on its own device.
+
+**The command.** `lock` and `unlock` need administrator rights and the device's own console. On
+Linux, Beluga asks systemd-logind which login session the command runs in: a remote session, or no
+session (the daemon's service, a Beluga terminal, an agent's shell), is refused. Without logind, only
+a real console terminal (`/dev/tty1`, `/dev/console`) is accepted. On macOS, a login from another
+host in `who` is refused. On Windows, only the Console session is accepted. A process under an ssh
+server is refused on every system.
+
+**While locked: three checks on every connection.**
+
+1. *The way in.* The factory stops listening on the public network: its key's firewall on the
+   network refuses everyone, and there is no relay, tunnel or public browser access. It listens on
+   one port (7643) bound to its Tailscale address only. Inside, the same end-to-end handshake and
+   device certificate run as before, so Tailscale never replaces Beluga's own check.
+2. *Who Tailscale says it is.* For each connection, the factory asks Tailscale on the device
+   (`tailscale whois`) who the address belongs to, before it reads a byte. It lets in only a person's
+   own device (not tagged, not shared in from another tailnet) whose key has not expired and whose
+   login is at one of the lock's domains. An answer is kept for 30 seconds only.
+3. *That it is this member.* A member's Tailscale login is recorded when they join. Later links must
+   come from that same login. A member's certificate used from another login is refused and noted. A
+   member who joined before the lock has their login recorded at their first link over the tailnet,
+   and the admins get a notice.
+
+**Gone from the company.** Every few minutes the factory reads the logins Tailscale knows. A member
+whose login is gone is refused at once, and removed with the full cleanup after the lock's grace
+(0 hours by default). When Tailscale isn't running on the factory, nobody gets in, the health line
+says so, and nothing falls back to the public way.
+
+**The rest of the device.** `beluga factory lock check` lists what still listens beyond the tailnet
+and changes nothing. `sudo beluga factory lock harden` applies only the firewall part (ufw on
+Ubuntu: allow in on `tailscale0`, allow Tailscale's own UDP port, deny everything else coming in)
+after it shows the commands and asks. It never edits the ssh server's or a model server's settings.
+
+**Who is the root of the lock.** Whoever holds the device's administrator password. Keep it with
+the people who own the company's Tailscale.
+
 ## A factory's mailbox and its drop (BLG-1561, BLG-1562, BLG-1565)
 
 A factory keeps sealed mail for its members (`src/factory/mailbox.ts`), relays links between them

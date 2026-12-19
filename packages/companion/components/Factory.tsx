@@ -79,6 +79,14 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
           </View>
         ))}
       </View>
+      {f.lock ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+          <Lock size={14} color={color.text2} />
+          <T v="caption" style={{ flex: 1 }}>
+            {f.lock}
+          </T>
+        </View>
+      ) : null}
       {f.health ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
           <Pill label={f.health.line} tone={f.health.level === 'bad' ? 'rose' : 'butter'} Icon={CircleAlert} />

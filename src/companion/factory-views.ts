@@ -1,5 +1,5 @@
 import type { FactoryView, RunsWith } from '../shared/factory.js';
-import { maySee, mayWork } from '../shared/factory.js';
+import { lockLine, maySee, mayWork } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -65,6 +65,7 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
     ),
     runsWith,
     ...(admin && f.health && f.health.level !== 'ok' ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
+    ...(lockLine(f.lock) ? { lock: clip(lockLine(f.lock)!, 400) } : {}),
   };
 }
 

@@ -20,6 +20,7 @@ import type { AskedBy } from '../shared/asked-by.js';
 import { memberPolicyOf } from '../factory/host.js';
 import { actionForMember, stateForMember } from '../factory/access.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
+import { LOCK_REFUSED, isLockMethod } from '../shared/factory.js';
 
 export interface DaemonServerOptions {
   readonly session: Session;
@@ -481,6 +482,8 @@ export class DaemonServer {
   }
 
   private async call(client: ConnectedClient, id: string, method: string, raw: readonly unknown[]): Promise<DaemonFrame> {
+    // The device lock (BLG-1581): no method about it is callable by anyone, ever.
+    if (isLockMethod(method)) return { t: 'result', id, ok: false, error: LOCK_REFUSED };
     if (!mayCall(client.kind, method)) return { t: 'result', id, ok: false, error: 'External agents are managed from the Beluga app or `beluga mcp` on the computer Beluga runs on' };
     // A browser's session can't mint, revoke or move browser sessions: a stolen cookie can't outlive its revoke.
     if (client.kind === 'web' && WEB_ADMIN.has(method)) return { t: 'result', id, ok: false, error: 'Browsers are let in and revoked from the Beluga app or `beluga web` on the computer Beluga runs on' };
