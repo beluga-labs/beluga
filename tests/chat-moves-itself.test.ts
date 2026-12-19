@@ -8,6 +8,8 @@ import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { Store, initialState } from '../src/core/store.js';
 import { moveQuestion, movePick } from '../src/core/move-question.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
+import { RefTable } from '../src/companion/files.js';
+import { type ViewContext, needsYou, workView } from '../src/companion/views.js';
 
 /** A chat with no project moves itself into a worktree of a project before it changes files there. */
 
@@ -66,5 +68,29 @@ describe('the Mac tools after the move', () => {
     store.dispatch({ type: 'projects', projects: [project(moved({}))] });
     expect(a.forPlainChat('ws:chat-a1', ME)).toBeUndefined();
     a.stop();
+  });
+});
+
+describe('on the phone', () => {
+  const ctx: ViewContext = { refs: new RefTable(() => 'ref00001'), mac: { name: 'Mac', version: '1' } };
+  const chat = (over: Partial<Workspace>): Workspace => ({ id: 'chat-a1', projectId: 'chats', projectRoot: '', name: 'Fix the README', path: '/chats/chat-a1', kind: 'chat', createdAt: 1, external: false, ...over }) as Workspace;
+  const chats = (ws: Workspace[]): Project => ({ id: 'chats', name: 'Chats', root: '', base: '', workspaces: ws }) as Project;
+  const app = (ws: Workspace[]): Project => ({ id: 'p1', name: 'app', root: '/work/app', base: 'origin/main', workspaces: ws }) as Project;
+  const place = (store: Store) => workView(store.getState(), ctx).projects.find((p) => p.conversations.some((c) => c.topic === 'conv:ws:chat-a1'))?.name;
+
+  it('a chat that moved shows under its project, the same conversation', () => {
+    const store = new Store({ ...initialState('room', 'ask'), projects: [chats([chat({})]), app([])], self: { peerId: 'me', name: 'k' } as never, selfId: 'me' });
+    store.dispatch({ type: 'chat', id: 'm1', from: 'me', text: 'Fix the README', ts: 1, byAgent: false, channel: 'ws:chat-a1' });
+    expect(place(store)).toBe('Chats');
+    const moved = chat({ projectId: 'p1', projectRoot: '/work/app', kind: 'worktree', path: '/work/wt/fix-readme', branch: 'beluga/fix-readme', movedFrom: { kind: 'plain', path: '/chats/chat-a1', at: 2 } });
+    store.dispatch({ type: 'projects', projects: [chats([]), app([moved])] });
+    expect(place(store)).toBe('app');
+  });
+
+  it('the where card reaches the phone as something that needs you', () => {
+    const store = new Store({ ...initialState('room', 'ask'), projects: [chats([chat({})])], self: { peerId: 'me', name: 'k' } as never, selfId: 'me' });
+    store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'me', channel: 'ws:chat-a1', picked: {}, beluga: true, question: moveQuestion(['app', 'web']) } } as never);
+    const need = needsYou(store.getState()).find((n) => n.id.includes('q1'));
+    expect(need?.title).toMatch(/Where do you want to work on this\?/);
   });
 });
