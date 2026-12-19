@@ -531,8 +531,13 @@ export class MacAssistant {
   forPlainChat(channel: string, from: string): { readonly tools: MacTools; readonly brief: string; readonly threadsBrief: string } | undefined {
     if (!this.on || from !== this.deps.selfId() || !channel.startsWith('ws:')) return undefined;
     const id = channel.slice('ws:'.length);
-    const ws = this.deps.store.getState().projects.find((p) => p.id === 'chats' && !p.root)?.workspaces.find((w) => w.id === id);
-    if (!ws || ws.kind !== 'chat' || ws.askOnly || ws.thread || ws.archived) return undefined;
+    const all = this.deps.store.getState().projects.flatMap((p) => p.workspaces.map((w) => ({ w, plain: p.id === 'chats' && !p.root })));
+    const found = all.find((x) => x.w.id === id);
+    if (!found || found.w.archived) return undefined;
+    const { w: ws, plain } = found;
+    // A chat with no project that moved into a worktree keeps them there (with the worktree's own rules).
+    if (!plain) return ws.macTools && ws.kind === 'worktree' ? { tools: this.tools(channel, ws.path), brief: plainChatBrief({ moved: true }), threadsBrief: plainChatBrief({ moved: true, threads: true }) } : undefined;
+    if (ws.kind !== 'chat' || ws.askOnly || ws.thread) return undefined;
     return { tools: this.tools(channel, ws.path), brief: plainChatBrief(), threadsBrief: plainChatBrief({ threads: true }) };
   }
 
@@ -661,6 +666,10 @@ export class MacAssistant {
 /** What the Mac briefs know about the run: `threads` when it has the thread tools (mcp__beluga_threads__*). */
 export interface MacBriefOptions {
   readonly threads?: boolean;
+  /** A chat with no project: it moves itself into a worktree of a project to change files there. */
+  readonly moves?: boolean;
+  /** It was one, and moved into a worktree: it works there now. */
+  readonly moved?: boolean;
 }
 
 /** What Claude is told it is, here. */
@@ -680,10 +689,12 @@ export function plainChatBrief(opts: MacBriefOptions = {}): string {
   return [
     '',
     '',
-    `This is a chat with no project, on ${THIS_COMPUTER}. The owner uses it for anything: questions, and ${THIS_COMPUTER} as a whole.`,
+    opts.moved
+      ? `This chat started with no project, on ${THIS_COMPUTER}, and moved into the worktree you are in now. Change this project's files here.`
+      : `This is a chat with no project, on ${THIS_COMPUTER}. The owner uses it for anything: questions, and ${THIS_COMPUTER} as a whole.`,
     `They may write from their phone, away from ${THE_COMPUTER}: answer short and in plain words, and send back what they asked for`,
     'rather than describing it.',
-    ...macToolsBrief(opts),
+    ...macToolsBrief({ moves: !opts.moved, ...opts }),
   ].join('\n');
 }
 
@@ -702,7 +713,18 @@ function macToolsBrief(opts: MacBriefOptions): string[] {
     '  memory right now, run a read-only command (`ps -Ao pid,pcpu,pmem,comm -r | head -15`, `top -l 1 -n 10`).',
     '- list_work: the projects (and what each is about), their worktrees and chats (ids), what agents are working on,',
     '  the plans. Check it before starting anything or writing a task, and to answer "what\'s running?".',
-    ...(opts.threads
+    ...(opts.moves
+      ? [
+          '- To change files in a project, move this chat into a worktree of it: call mcp__beluga__continue_in_worktree with',
+          '  the task and `project` (its name) before the first change. The conversation goes on there, the same chat.',
+          '  When it is not clear which project the request is for, leave `project` out: Beluga asks the owner where.',
+          '- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks',
+          '  for a separate worktree.',
+          ...(opts.threads ? ['  A thread (mcp__beluga_threads__thread_start) is only for work that runs in parallel to this chat.'] : []),
+        ]
+      : opts.moved
+      ? ['- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks.']
+      : opts.threads
       ? [
           '- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks',
           '  for a separate worktree. For project work, start a thread of this chat with mcp__beluga_threads__thread_start',

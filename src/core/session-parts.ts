@@ -311,7 +311,6 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       threads: (channel) => threadsOf(session)?.forRun(channel),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
-      threadChoice: (way) => session.setPrefs(way === 'thread' ? { agentThreads: true } : { threadOffer: 'move' }),
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
       assistant: (channel, from) => assistantOf(session)?.forRun(channel, from) ?? assistantOf(session)?.forChat(channel, from),

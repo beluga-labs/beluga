@@ -511,8 +511,8 @@ export function buildAgentScratchNote(dir: string): string {
 
 /**
  * For runs in a project's main folder: questions only. A request to change anything moves the
- * conversation to a new worktree (continue_in_worktree) instead of being refused or attempted. With
- * the thread tools, a thread does the change and this chat stays where it is, unless the person wants it moved.
+ * conversation to a new worktree (continue_in_worktree) instead of being refused or attempted. A
+ * thread is only for work that runs in parallel to this chat.
  * With the board (BLG-626), its tasks are made and changed right here: they aren't files in the folder.
  */
 export function buildAskOnlyAppend(project: string, canMove: boolean, board = false, threads = false): string {
@@ -521,22 +521,14 @@ export function buildAskOnlyAppend(project: string, canMove: boolean, board = fa
     `IMPORTANT: You're in the main folder of ${project}. It's read-only: you can read files, run read-only`,
     'commands and answer questions, but you must not change anything here: no edits or new files, no git',
     'commits, merges, resets, checkouts or pushes, no installs or builds that write. Beluga blocks those anyway.',
-    canMove && threads
-      ? [
-          'When the request asks for ANY change (edit, fix, implement, add, refactor, write tests, commit, run something',
-          'that writes), do not refuse and do not try it here. Start a thread for it with mcp__beluga_threads__thread_start',
-          '(where=worktree). This chat stays open, and the result of the thread comes back to it.',
-          'Call mcp__beluga__continue_in_worktree only when the user wants this conversation itself to move to a worktree.',
-          'Give it `task`: the request restated as a complete, self-contained instruction. Then end your turn with one short line.',
-          'Questions (explain, find, review, compare) you answer here as usual.',
-        ].join('\n')
-      : canMove
+    canMove
       ? [
           'When the request asks for ANY change (edit, fix, implement, add, refactor, write tests, commit, run something',
           'that writes), do not refuse and do not try it here: call mcp__beluga__continue_in_worktree right away, as your',
           'first action, with `task` = the request restated as a complete, self-contained instruction. Beluga turns this',
           'chat into a new worktree from the latest origin (same conversation, its own folder) and you continue the work there.',
           'After the tool returns, end your turn with one short line; do not start the work in this folder.',
+          ...(threads ? ['Start a thread (mcp__beluga_threads__thread_start) instead only for work that should run in parallel to this chat.'] : []),
           "Questions (explain, find, review, compare) you answer here as usual.",
         ].join('\n')
       : 'If a change is wanted, say so and ask the owner of this computer to continue in a new worktree.',
@@ -571,12 +563,20 @@ export function summarizeTool(name: string, input: Record<string, unknown>, cwd?
  * which Beluga shows, archives and restores with this chat. `worktree`: the run is in a worktree, so
  * its own task stays there. `readOnly`: a read-only thread, which cannot start a worktree.
  */
-export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly readOnly?: boolean } = {}): string {
+export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly readOnly?: boolean; readonly moves?: boolean } = {}): string {
   if (opts.readOnly) return '';
   return [
     '',
-    'Threads: to change files in a project, start a thread with mcp__beluga_threads__thread_start. Beluga makes a git worktree',
-    'and a branch in that project, and another agent does the task there.',
+    ...(opts.moves
+      ? [
+          'Threads are for work that runs in parallel to this chat. To change files in a project yourself, move this chat into a worktree',
+          'with mcp__beluga__continue_in_worktree. A thread (mcp__beluga_threads__thread_start) makes a git worktree and a branch in a project,',
+          'and another agent does the task there.',
+        ]
+      : [
+          'Threads: to change files in a project, start a thread with mcp__beluga_threads__thread_start. Beluga makes a git worktree',
+          'and a branch in that project, and another agent does the task there.',
+        ]),
     ...(opts.worktree ? ['You are in a git worktree. Do the task of this chat here. Use a thread to change other projects, and for parallel work.'] : []),
     '- Set `project` to the name of the project. A thread can work in each project that Beluga knows, not only in the project of this chat.',
     '- Do not run `git worktree add` by hand, and do not clone a project to change it. Beluga does not follow the work there.',

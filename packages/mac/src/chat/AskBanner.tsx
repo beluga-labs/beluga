@@ -10,11 +10,11 @@ const HINT = 'This chat becomes a worktree from the latest origin; your agent go
 const PLASTIC_HINT = 'This chat becomes a worktree of its own; your agent goes on in it';
 
 /**
- * What asking for a change does in a main folder's chat, as it is now: a thread with Agent threads
- * on, the thread offer while you haven't picked (core/thread-offer.ts), else the chat moves.
+ * What asking for a change does in a main folder's chat, as it is now: the chat moves into a
+ * worktree, at once or after asking you (Settings › Agent, core/move-question.ts).
  */
 export function useChangeWords(): string {
-  return useApp((st) => (st.prefs.agentThreads ? 'Ask for a change and a thread makes it in a worktree. This chat stays.' : st.prefs.threadOffer === 'move' ? 'Ask for a change and this chat becomes a worktree.' : 'Ask for a change and Beluga asks you how.'));
+  return useApp((st) => (st.prefs.moveToWorktree === 'ask' ? 'Ask for a change and Beluga asks you before this chat becomes a worktree.' : 'Ask for a change and this chat becomes a worktree.'));
 }
 
 /** "Continue in New Worktree…": the way out of a questions-only chat (opens its sheet). */

@@ -113,8 +113,6 @@ describe('a chat in the main folder', () => {
       }
       return 'Answered.';
     });
-    // You picked Move on the thread offer before: it moves with no card (the offer is below).
-    kay.session.setPrefs({ threadOffer: 'move' });
     // Claude Code files the conversation under the folder it ran in.
     const claudeDir = path.join(base, 'claude');
     process.env.CLAUDE_CONFIG_DIR = claudeDir;
@@ -158,48 +156,21 @@ describe('a chat in the main folder', () => {
     expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
   });
 
-  describe('with Agent threads off, the first change asks how (BLG-1252)', () => {
-    const stops: Array<() => void> = [];
-    afterEach(() => {
-      for (const stop of stops.splice(0)) stop();
-    });
-    const moveScript = async (input: AgentRunInput): Promise<string> => {
+  it('moves with no card about threads: threads are for work in parallel', { timeout: 30_000 }, async () => {
+    const kay = await solo(repo(), async (input) => {
       if (input.place?.askOnly && /blue/.test(input.prompt)) return `told: ${await input.continueInWorktree!('Make the button blue')}`;
       return 'Answered.';
-    };
-    async function asked(kay: Awaited<ReturnType<typeof solo>>) {
-      // As the daemon does: the thread service, whose tools a run gets only with Agent threads on.
-      const stop = launchThreads(kay.session);
-      stops.push(stop);
+    });
+    const stop = launchThreads(kay.session);
+    try {
       const project = projectOf(kay.workspaces);
       await kay.session.workspaces!.startChat(project.id, 'Please make the button blue');
-      await waitFor(() => kay.state().questions.length === 1, 8000);
-      const q = kay.state().questions[0]!;
       const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
-      return { q, chat };
-    }
-
-    it('Start a thread turns threads on and starts one in the project; the chat stays a chat', { timeout: 30_000 }, async () => {
-      const kay = await solo(repo(), moveScript);
-      const { q, chat } = await asked(kay);
-      expect(q.beluga).toBe(true);
-      expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'This chat can’t change the main folder of app. Where should the change happen?', options: [{ label: 'Start a thread' }, { label: 'Move this chat' }] }] });
-      kay.session.questions.answer(q.qid, { kind: 'answers', answers: { [q.question.kind === 'question' ? q.question.questions[0]!.question : '']: 'Start a thread' } });
-      await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).some((w) => w.thread?.parent === `ws:${chat.id}`), 15_000);
-      expect(kay.state().prefs.agentThreads).toBe(true);
-      const all = kay.workspaces.list.flatMap((p) => p.workspaces);
-      expect(all.find((w) => w.id === chat.id)).toMatchObject({ kind: 'chat' });
-      expect(all.find((w) => w.thread?.parent === `ws:${chat.id}`)).toMatchObject({ kind: 'worktree', thread: { task: 'Make the button blue' } });
-      await waitFor(() => said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: The user chose a thread')), 8000);
-    });
-
-    it('Move this chat moves it as before, and is remembered: no card next time', { timeout: 30_000 }, async () => {
-      const kay = await solo(repo(), moveScript);
-      const { q, chat } = await asked(kay);
-      kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'Move this chat' } });
       await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.id === chat.id)?.kind === 'worktree', 15_000);
-      expect(kay.state().prefs).toMatchObject({ agentThreads: false, threadOffer: 'move' });
-    });
+      expect(kay.state().questions).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 
   it('continues in a worktree from the button, with what you asked last when no task is given', { timeout: 20_000 }, async () => {
@@ -295,5 +266,64 @@ describe('a chat with no project', () => {
 
     // One way only: it is a worktree now, never a chat with no project again.
     await expect(kay.workspaces.chatToWorktree(chat.id, 'again', { project: project.id })).rejects.toThrow();
+  });
+});
+
+describe('a chat with no project moves itself', () => {
+  /** Like real Claude in a chat with no project: it moves before it changes the project. */
+  const mover = (project?: string) => async (input: AgentRunInput): Promise<string> => {
+    input.place?.onSession('session-3');
+    if (input.continueInWorktree && /README/.test(input.prompt)) return `told: ${await input.continueInWorktree('Add a line to the README', project)}`;
+    return 'Answered.';
+  };
+  const plainChat = async (kay: Awaited<ReturnType<typeof solo>>, first: string) => {
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, first);
+    await waitFor(() => kay.runs.length >= 1, 4000);
+    return kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+  };
+  const kindOf = (kay: Awaited<ReturnType<typeof solo>>, id: string) => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.id === id)?.kind;
+
+  it('into the project it names, with no question, and goes on there', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), mover('app'));
+    const chat = await plainChat(kay, 'Add a line to the README of app');
+    expect(kay.runs[0]!.continueInWorktree).toBeTypeOf('function');
+    expect(kay.runs[0]!.place?.movesFor?.length).toBe(1);
+    await waitFor(() => kindOf(kay, chat.id) === 'worktree', 15_000);
+    expect(kay.state().questions).toEqual([]);
+    await waitFor(() => kay.runs.length === 2, 8000);
+    const ws = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.id === chat.id)!;
+    expect(kay.runs[1]!.place).toMatchObject({ cwd: ws.path, autoEdit: true });
+    expect(kay.runs[1]!.place?.movesFor).toBeUndefined();
+    expect(said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: Done: this chat moved into the worktree'))).toBe(true);
+  });
+
+  it('asks where when the project isn’t clear, and moves where you pick', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), mover());
+    const chat = await plainChat(kay, 'Add a line to the README');
+    await waitFor(() => kay.state().questions.length === 1, 8000);
+    const q = kay.state().questions[0]!;
+    expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'Where do you want to work on this?', options: [{ label: 'app' }, { label: 'Not now' }] }] });
+    kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'app' } });
+    await waitFor(() => kindOf(kay, chat.id) === 'worktree', 15_000);
+  });
+
+  it('stays a chat when you say Not now, and its agent is told', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), mover());
+    const chat = await plainChat(kay, 'Add a line to the README');
+    await waitFor(() => kay.state().questions.length === 1, 8000);
+    kay.session.questions.answer(kay.state().questions[0]!.qid, { kind: 'answers', answers: { x: 'Not now' } });
+    await waitFor(() => said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: The user chose not to move')), 8000);
+    expect(kindOf(kay, chat.id)).toBe('chat');
+  });
+
+  it('with Move: Ask first, asks before it moves even when the project is clear', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), mover('app'));
+    kay.session.setPrefs({ moveToWorktree: 'ask' });
+    const chat = await plainChat(kay, 'Add a line to the README of app');
+    await waitFor(() => kay.state().questions.length === 1, 8000);
+    const q = kay.state().questions[0]!;
+    expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'Move this chat into a worktree in app?' }] });
+    kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'Move' } });
+    await waitFor(() => kindOf(kay, chat.id) === 'worktree', 15_000);
   });
 });

@@ -1216,6 +1216,8 @@ export class WorkspaceController {
       ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees.
       ...(ws.askOnly ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}) } } : {}),
+      // A chat with no project changes no project's main folder: it moves itself into a worktree first.
+      ...(this.movesItself(ws) ? { movesFor: this.deps.manager.list.filter((p) => p.root && p.id !== CHATS_PROJECT).map((p) => p.root) } : {}),
       // Only a session its own runtime made: another runtime's id is never fed to this one.
       ...resumeFor(ws, runtime, this.pendingResume.get(ws.id)),
       onSession: (sessionId) => this.deps.manager.rememberSession(ws.id, sessionId, runtime),
@@ -1349,6 +1351,28 @@ export class WorkspaceController {
   }
 
   /** The name of the agent a workspace's conversation runs on ("Codex"), for what the chat says. */
+  /** A chat with no project that may move itself into a worktree: not a thread's, not one in a project's folder (that one is questions only), and only once. */
+  movesItself(ws: Workspace): boolean {
+    return ws.kind === 'chat' && ws.projectId === CHATS_PROJECT && !ws.askOnly && !ws.thread && !ws.movedFrom && !ws.archived;
+  }
+
+  /**
+   * The projects a chat could move into, likely first: those named in the conversation, then the
+   * ones you worked in last. Names only.
+   */
+  likelyProjects(channel: string): string[] {
+    const said = this.deps.store.getState().log.filter((l) => l.channel === channel && l.type === 'chat').map((l) => ('text' in l ? l.text : '').toLowerCase()).join('\n');
+    const projects = this.deps.manager.list.filter((p) => p.root && p.id !== CHATS_PROJECT);
+    const named = (name: string): boolean => new RegExp(`(^|[^\\w-])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w-])`).test(said);
+    const last = (p: Project): number => Math.max(0, ...p.workspaces.map((w) => w.createdAt));
+    return [...projects].sort((a, b) => Number(named(b.name)) - Number(named(a.name)) || last(b) - last(a) || a.name.localeCompare(b.name)).map((p) => p.name);
+  }
+
+  /** The project whose main folder is `dir`, if any. */
+  private projectAt(dir: string): Project | undefined {
+    return this.deps.manager.list.find((p) => p.root && p.id !== CHATS_PROJECT && real(p.root) === real(dir));
+  }
+
   /** A project a chat can move into, by its id or name (any case): one with a folder. */
   projectNamed(name: string | undefined): Project | undefined {
     const want = name?.trim().toLowerCase();
@@ -1799,7 +1823,8 @@ export class WorkspaceController {
   private async continueNow(id: string, nameTask: NameTask, opts: ContinueOptions): Promise<Workspace | undefined> {
     const source = this.deps.manager.find(id);
     const plain = source?.kind === 'chat' && source.projectId === CHATS_PROJECT;
-    const project = source && (plain ? this.projectNamed(opts.project) : this.deps.manager.list.find((p) => p.id === source.projectId && p.root));
+    // A chat with no project goes where it's told; one started in a project's folder, into that project.
+    const project = source && (plain ? (this.projectNamed(opts.project) ?? (opts.project ? undefined : this.projectAt(source.path))) : this.deps.manager.list.find((p) => p.id === source.projectId && p.root));
     if (!source || !project) {
       this.deps.toast(!source ? 'That conversation no longer exists' : plain ? (opts.project ? `There is no project “${opts.project}”` : 'Pick the project this chat moves into') : 'Only conversations in a project can continue in a worktree', 'warn');
       return undefined;
