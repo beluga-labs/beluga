@@ -27,7 +27,7 @@ export function freeLoopbackPort(): Promise<number> {
 /** One password through `vncpasswd -f` → its 8 obfuscated bytes. */
 function obfuscate(vncpasswd: string, password: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = execFile(vncpasswd, ['-f'], { encoding: 'buffer', timeout: 10_000 }, (err, stdout) => (err ? reject(new Error(`vncpasswd failed: ${err.message}`)) : resolve(stdout)));
+    const child = execFile(vncpasswd, ['-f'], { encoding: 'buffer', timeout: 10_000, windowsHide: true }, (err, stdout) => (err ? reject(new Error(`vncpasswd failed: ${err.message}`)) : resolve(stdout)));
     child.stdin?.end(`${password}\n${password}\n`);
   });
 }
@@ -65,7 +65,7 @@ function running(child: ReturnType<typeof spawn>, display: Promise<string>): Run
 
 function startXvnc(args: readonly string[]): Running {
   const xvnc = findProgram('Xvnc') ?? 'Xvnc';
-  const child = spawn(xvnc, [...args], { stdio: ['ignore', 'ignore', 'pipe', 'pipe'], detached: ownGroup() });
+  const child = spawn(xvnc, [...args], { stdio: ['ignore', 'ignore', 'pipe', 'pipe'], detached: ownGroup(), windowsHide: true });
   let err = '';
   child.stderr?.on('data', (b: Buffer) => (err = `${err}${b.toString('utf8')}`.slice(-4000)));
   const display = new Promise<string>((resolve, reject) => {
@@ -97,7 +97,7 @@ function startSession(session: { readonly program: string; readonly args: readon
   const [file, args] = dbus ? [dbus, ['--exit-with-session', program, ...session.args]] : [program, [...session.args]];
   const env = { ...process.env, DISPLAY: display, XDG_SESSION_TYPE: 'x11' } as NodeJS.ProcessEnv;
   delete env.WAYLAND_DISPLAY;
-  const child = spawn(file, args, { stdio: 'ignore', detached: ownGroup(), env });
+  const child = spawn(file, args, { stdio: 'ignore', detached: ownGroup(), env, windowsHide: true });
   return running(child, Promise.resolve(display));
 }
 

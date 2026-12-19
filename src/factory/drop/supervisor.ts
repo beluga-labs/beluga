@@ -111,7 +111,7 @@ export function dropSpawn(opts: SpawnOptions): DropSpawn {
 /** systemd-run on this computer, when it has it (Linux). */
 export function findSystemdRun(platform: NodeJS.Platform = process.platform): string | undefined {
   if (platform !== 'linux') return undefined;
-  const found = spawnSync('sh', ['-c', 'command -v systemd-run'], { encoding: 'utf8' });
+  const found = spawnSync('sh', ['-c', 'command -v systemd-run'], { encoding: 'utf8', windowsHide: true });
   const p = found.status === 0 ? found.stdout.trim() : '';
   return p || undefined;
 }
@@ -190,11 +190,11 @@ export class DropSupervisor {
   /** Start it (once); resolves with its address. */
   start(): Promise<string> {
     this.stopped = false;
-    this.ready ??= this.spawn();
+    this.ready ??= this.launch();
     return this.ready;
   }
 
-  private spawn(): Promise<string> {
+  private launch(): Promise<string> {
     mkdirSync(this.opts.folder, { recursive: true, mode: 0o700 });
     const systemdRun = this.opts.systemdRun === false || this.systemdFailed ? undefined : (this.opts.systemdRun ?? findSystemdRun(this.opts.platform));
     const bus = { ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}), ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}) };
@@ -246,14 +246,14 @@ export class DropSupervisor {
         }
         if (!settled) {
           settled = true;
-          if (this.systemdFailed && spec.isolation === 'systemd' && !this.stopped) return void this.spawn().then(resolve, reject);
+          if (this.systemdFailed && spec.isolation === 'systemd' && !this.stopped) return void this.launch().then(resolve, reject);
           return reject(new Error(`The drop stopped before it was ready (${code})`));
         }
         if (this.stopped) return;
         const wait = RESTART_MS[Math.min(this.failures++, RESTART_MS.length - 1)]!;
         this.opts.log?.(`drop: stopped (${code}); starting it again in ${Math.round(wait / 1000)} s`);
         setTimeout(() => {
-          if (!this.stopped) this.ready = this.spawn().catch(() => '');
+          if (!this.stopped) this.ready = this.launch().catch(() => '');
         }, wait).unref();
       });
     });
