@@ -12,6 +12,7 @@ import { MOVE_NEW_PROJECT, moveQuestion, movePick } from '../src/core/move-quest
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { RefTable } from '../src/companion/files.js';
 import { type ViewContext, needsYou, workView } from '../src/companion/views.js';
+import { WorkView } from '../src/companion/protocol.js';
 
 /** A chat with no project moves itself into a worktree of a project before it changes files there. */
 
@@ -82,14 +83,19 @@ describe('on the phone', () => {
   const app = (ws: Workspace[]): Project => ({ id: 'p1', name: 'app', root: '/work/app', base: 'origin/main', workspaces: ws }) as Project;
   const place = (store: Store) => workView(store.getState(), ctx).projects.find((p) => p.conversations.some((c) => c.topic === 'conv:ws:chat-a1'))?.name;
 
-  it('a chat that works in a worktree is still one conversation, in its place; the worktree has no row of its own', () => {
+  it('a chat that works in a worktree is still one conversation, in its place; its worktree is listed in its project and opens it', () => {
     const store = new Store({ ...initialState('room', 'ask'), projects: [chats([chat({})]), app([])], self: { peerId: 'me', name: 'k' } as never, selfId: 'me' });
     store.dispatch({ type: 'chat', id: 'm1', from: 'me', text: 'Fix the README', ts: 1, byAgent: false, channel: 'ws:chat-a1' });
     expect(place(store)).toBe('Chats');
     const wt = { id: 'wt-1', projectId: 'p1', projectRoot: '/work/app', name: 'fix-readme', path: '/work/wt/fix-readme', kind: 'worktree', branch: 'beluga/fix-readme', createdAt: 2, external: false, chat: 'chat-a1' } as Workspace;
     store.dispatch({ type: 'projects', projects: [chats([chat({ worktrees: ['wt-1'] })]), app([wt])] });
     expect(place(store)).toBe('Chats');
-    expect(workView(store.getState(), ctx).projects.flatMap((p) => p.conversations).map((c) => c.topic)).not.toContain('conv:ws:wt-1');
+    const view = workView(store.getState(), ctx);
+    expect(view.projects.flatMap((p) => p.conversations).map((c) => c.topic)).not.toContain('conv:ws:wt-1');
+    // The chat wears its projects; its worktree is listed in its project and opens the chat.
+    expect(view.projects.find((p) => p.name === 'Chats')?.conversations.find((c) => c.topic === 'conv:ws:chat-a1')?.worksIn).toEqual(['app']);
+    expect(view.projects.find((p) => p.name === 'app')?.conversations).toMatchObject([{ topic: 'conv:ws:chat-a1', title: 'fix-readme', worktreeOf: 'Fix the README', project: 'app' }]);
+    expect(WorkView.safeParse(view).success).toBe(true);
   });
 
   it('the where card reaches the phone as something that needs you', () => {

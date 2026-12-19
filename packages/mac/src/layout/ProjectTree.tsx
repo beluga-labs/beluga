@@ -46,6 +46,7 @@ import { useGitHubMenuItems } from '../views/project/GitHubRow.js';
 import { TeamBadge, useTeamMenuItems } from '../team/Team.js';
 import side from './Sidebar.module.css';
 import s from './project-groups.module.css';
+import sb from './Sidebar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { useProjectsState } from '../lib/projects-state.js';
 import { ProjectsSkeleton } from './ProjectsSkeleton.js';
@@ -171,6 +172,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   }, [tallyKey]);
   const fold = useProjectFold(p.id);
   // A chat's threads (and the worktrees in its folder) have no row: in one, you're at the chat's.
+  const api = useApi();
   const holders = useApp(rowHolders);
   const here = view.kind === 'workspace' ? (holders.get(view.id) ?? view.id) : undefined;
   // In a chat with worktrees here: its project counts as where you are.
@@ -220,7 +222,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
         { label: 'Environment…', icon: 'lock', onSelect: () => openSheet({ kind: 'project_env', projectId: p.id }) },
       ]
     : [];
-  const extra: ActionItem[] = [...shareItem, ...teamItems, ...envItem, ...showArchivedItem, ...cleanUpItem, ...moveItems(entries, item, arrange), ...groupItems(p, entries, arrange), earningsMenuItem(p, earning), ...githubItems, ...iconItems, ...colorItems, { label: 'Hide Project', danger: true, separate: true, onSelect: () => hide(p) }, { label: 'Delete Project…', danger: true, onSelect: () => openSheet({ kind: 'delete_project', projectId: p.id }) }];
+  const extra: ActionItem[] = [...shareItem, ...teamItems, ...envItem, ...showArchivedItem, ...cleanUpItem, ...moveItems(entries, item, arrange), ...groupItems(p, entries, arrange), earningsMenuItem(p, earning), ...githubItems, ...iconItems, ...colorItems, ...(p.scratch ? [{ label: 'Keep This Project', separate: true, onSelect: () => void api.projects.keep(p.id) }] : []), { label: 'Hide Project', danger: true, separate: true, onSelect: () => hide(p) }, { label: 'Delete Project…', danger: true, onSelect: () => openSheet({ kind: 'delete_project', projectId: p.id }) }];
   const kids = depth + 2;
   // Nothing to unfold: no arrow (its place kept, so the icons stay in line).
   const sessions = useCcSessions();
@@ -258,8 +260,18 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
               <ProjectIcon id={p.id} name={p.name} size={16} color={color} />
             </span>
           }
-          label={p.name}
-          detail={insideTip ? `${p.name}: ${insideTip}` : p.root}
+          label={
+            p.scratch ? (
+              <>
+                {p.name}
+                {/* An agent made it for work that fit no project: Keep This Project (⋯) makes it one like any other. */}
+                <span className={sb.projectChip}>Scratch</span>
+              </>
+            ) : (
+              p.name
+            )
+          }
+          detail={insideTip ? `${p.name}: ${insideTip}` : p.scratch ? `${p.root}\nA scratch project an agent made. Keep it (⋯ › Keep This Project), or delete it.` : p.root}
           onClick={() => {
             openProjectHome(actions.run, client.store.getState(), p.id);
             fold.peek();

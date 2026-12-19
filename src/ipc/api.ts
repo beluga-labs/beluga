@@ -647,6 +647,8 @@ export const API = {
   'projects.plasticBranches': args(path),
   /** A Plastic project's worked-on branch: new tasks start from it and merge into it (null: the main folder's branch). */
   'projects.setWorkedOn': args(id, z.string().min(1).max(250).nullish()),
+  /** Keep a scratch project an agent made (work that fit no project): from now on a project like any other. */
+  'projects.keep': args(id),
   /** A Plastic project's new tasks keep their work as pending changes in the main folder, or get their own branch (docs/plastic.md, Pending changes). */
   'projects.setPendingChanges': args(id, bool),
   // A project's git origin (none: it has none), for matching it on, or cloning it to, one of your computers (BLG-788).

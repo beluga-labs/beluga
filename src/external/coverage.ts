@@ -932,6 +932,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.plasticToAdd': 'covered',
   'projects.plasticBranches': 'covered',
   'projects.setWorkedOn': 'covered',
+  'projects.keep': 'covered',
   'projects.setPendingChanges': 'gated',
   'projects.openDevDrive': 'ui_only',
   'projects.devDriveChat': 'gated',

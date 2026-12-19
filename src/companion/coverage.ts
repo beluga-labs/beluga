@@ -308,6 +308,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.plasticToAdd': 'mac',
   'projects.plasticBranches': 'mac',
   'projects.setWorkedOn': 'mac',
+  'projects.keep': 'mac',
   'projects.setPendingChanges': 'mac',
   'projects.origin': 'mac',
   'projects.addFolder': 'mac',
