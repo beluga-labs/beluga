@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures.js';
+import { newWorktreeNoChat } from './helpers.js';
 
 /**
  * Straight to main (BLG-973): both new-worktree boxes (the project's home and the sidebar's New
@@ -28,7 +29,7 @@ test('the home’s new worktree can go straight to main, and the project remembe
 
   // The sidebar's New worktree box in the same project starts the same way.
   await sidebar(page).getByRole('button', { name: 'bob-api' }).first().hover();
-  await sidebar(page).getByRole('button', { name: 'New worktree in bob-api', exact: true }).click();
+  await newWorktreeNoChat(page, 'bob-api');
   const draft = page.getByRole('group', { name: 'New worktree' });
   await expect(draft.getByRole('combobox', { name: 'When done' })).toHaveText(/Straight to main/);
   if (SHOTS) await draft.screenshot({ path: `${SHOTS}/03-draft-straight-to-main.png` });

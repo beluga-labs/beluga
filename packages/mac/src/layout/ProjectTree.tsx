@@ -294,7 +294,6 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
               <TeamBadge projectId={p.id} />
               <EarningsPill root={p.root} projectId={p.id} celebrate />
               <span className={side.hoverTools}>
-                <IconButton size="small" icon="branch" label={`New worktree in ${p.name}`} onClick={(e) => (e.stopPropagation(), actions.run({ type: 'new_worktree', projectId: p.id }))} />
                 <IconButton size="small" icon="plus" label={`New chat in ${p.name}`} onClick={(e) => (e.stopPropagation(), actions.run({ type: 'new_chat', projectId: p.id }))} />
                 <SpecDropdown menu={{ kind: 'project', id: p.id }} align="end" extra={extra} hide={ownWay}>
                   <IconButton size="small" icon="more" label={`More for ${p.name}`} onClick={(e) => e.stopPropagation()} />

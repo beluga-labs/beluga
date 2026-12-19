@@ -45,8 +45,8 @@ function Starters() {
     return (
       <EmptyActions>
         {loading ? null : project ? (
-          <Button size="small" variant="primary" icon="branch" onClick={() => actions.run({ type: 'new_worktree', projectId: project.id })}>
-            New Worktree
+          <Button size="small" variant="primary" icon="chat" onClick={() => actions.run({ type: 'new_chat', projectId: project.id })}>
+            New Chat in {project.name}
           </Button>
         ) : (
           <Button size="small" variant="primary" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>
