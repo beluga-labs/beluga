@@ -123,7 +123,7 @@ export default function Chats() {
               {startable.map((p, i) => (
                 <View key={p.id}>
                   {i ? <Hairline style={{ marginLeft: 58 }} /> : null}
-                  <Press onPress={() => router.push({ pathname: '/ask', params: { text: '', to: `project:${p.id}`, how: 'worktree' } })} accessibilityLabel={`Start a chat in ${p.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 52 }}>
+                  <Press onPress={() => router.push({ pathname: '/ask', params: { text: '', to: `project:${p.id}`, how: 'question' } })} accessibilityLabel={`Start a chat in ${p.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 52 }}>
                     <ProjectMark name={p.name} icon={p.icon} size={30} />
                     <T v="body" style={{ flex: 1, fontWeight: '500' }} numberOfLines={1}>
                       {p.name}
