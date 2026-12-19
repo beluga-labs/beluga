@@ -811,7 +811,7 @@ export class WorkspaceManager {
       (r) => !this.config.hidden.includes(r) && !this.config.removed?.includes(r) && existsSync(r),
     );
     const hosts = ghHosts(); // hosts.yml once per listing, not once per project
-    const read = await Promise.all(roots.map((root) => this.loadProject(root, hosts)));
+    const read = (await Promise.all(roots.map((root) => this.loadedNow(root, hosts)))).map((take) => take());
     // Projects added while this ran (it read the config before them) stay until the next scan finds them.
     const scanned = new Set(roots);
     const loaded = [...read, ...this.projects.filter((p) => p.root && !scanned.has(p.root) && this.wanted(p.root))];
@@ -833,6 +833,24 @@ export class WorkspaceManager {
       .map((r): Workspace => ({ ...r, projectId: CHATS_PROJECT, external: false, ...(roots.has(real(r.path)) || r.thread?.readOnly ? { askOnly: true } : {}) }))
       .sort(order);
     return { id: CHATS_PROJECT, name: 'Chats', root: '', base: '', workspaces };
+  }
+
+  /**
+   * A project read for a full listing, taken when every project is read. A record saved after this one
+   * was read and before the slowest one is (a thread's result, an agent picked) is taken as it is then,
+   * never put back as it was: a lost thread result left its parent waiting with nothing to wake it.
+   */
+  private async loadedNow(root: string, hosts: ReturnType<typeof ghHosts>): Promise<() => Project> {
+    const project = await this.loadProject(root, hosts);
+    const seen = new Map(this.records.map((r) => [r.id, r]));
+    return () => {
+      const changed = project.workspaces.some((w) => {
+        const now = this.records.find((r) => r.id === w.id);
+        return now !== undefined && now !== seen.get(w.id);
+      });
+      if (!changed) return project;
+      return { ...project, workspaces: project.workspaces.map((w) => withRecord(w, this.records.find((r) => r.id === w.id), seen.get(w.id))) };
+    };
   }
 
   private async loadProject(root: string, hosts = ghHosts()): Promise<Project> {
@@ -4108,6 +4126,24 @@ const names = (ws: readonly Pick<Workspace, 'name'>[]): string => ws.slice(0, 3)
 function stripLive(ws: Workspace): WorkspaceRecord {
   const { projectId: _p, external: _e, status: _s, askOnly: _a, turnAt: _t, inChat: _c, ...record } = ws;
   return record;
+}
+
+/** A listed workspace with its record as saved now, when that changed since `seen`: what git read (branch, status) stays. */
+function withRecord(ws: Workspace, now: WorkspaceRecord | undefined, seen: WorkspaceRecord | undefined): Workspace {
+  if (!now || now === seen) return ws;
+  const { projectId, external, status, askOnly, turnAt, inChat } = ws;
+  const branch = ws.kind === 'chat' ? (now.turn?.branch ?? now.branch) : (ws.branch ?? now.branch);
+  return {
+    ...now,
+    projectId,
+    external,
+    ...(branch ? { branch } : {}),
+    base: now.turn?.base ?? now.base ?? ws.base,
+    ...(status ? { status } : {}),
+    ...(askOnly ? { askOnly } : {}),
+    ...(turnAt !== undefined ? { turnAt } : {}),
+    ...(inChat ? { inChat } : {}),
+  };
 }
 
 /** Delete what is in a folder, and the folder, but not the folders in `keep` (their real paths) nor the way down to them. */
