@@ -41,9 +41,15 @@ export function useFactoryHere(): FactoryView | undefined {
   return machine ? factories.find((f) => f.id.startsWith(machine)) : undefined;
 }
 
-/** On a factory's page: what work started here runs with, read when it's sent (`{}` anywhere else). */
-export function useRunsWithHere(): () => { readonly runsWith?: RunsWith } {
-  const factory = useFactoryHere();
+/** The factory new work goes to when Runs on picked one (a computer's id is the start of the factory's key). */
+export function useFactoryPicked(machine: string | undefined): FactoryView | undefined {
+  const factories = useFactories();
+  return machine ? factories.find((f) => f.id.startsWith(machine)) : undefined;
+}
+
+/** On a factory's page, or for new work Runs on sends to one (`picked`): what it runs with, read when it's sent (`{}` anywhere else). */
+export function useRunsWithHere(picked?: FactoryView): () => { readonly runsWith?: RunsWith } {
+  const factory = useFactoryHere() ?? picked;
   return () => {
     const runsWith = factory ? runsWithFor(factory) : undefined;
     return runsWith ? { runsWith } : {};

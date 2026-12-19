@@ -210,7 +210,7 @@ function diskFree(dir: string): number | undefined {
 /** macOS's own memory pressure (1 normal, 2 warning, 4 critical), as a share like PSI's; undefined: it didn't say. */
 function macMemory(): number | undefined {
   try {
-    const level = Number(execFileSync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], { encoding: 'utf8', timeout: 2000 }).trim());
+    const level = Number(execFileSync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], { encoding: 'utf8', timeout: 2000, windowsHide: true }).trim());
     return level >= 4 ? 50 : level >= 2 ? 20 : 0;
   } catch {
     return undefined;

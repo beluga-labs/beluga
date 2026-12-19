@@ -40,6 +40,9 @@ const REASONS = {
     FACTORY_PEOPLE: 'Who is in a factory, and what each member may do there, is a person’s: an admin’s, in the app.',
     FACTORY_UPKEEP: 'A factory’s name, icon, updates and limits are its admins’ to set, in the app.',
     FACTORY_SLACK: 'Connecting a team’s Slack to a factory is an admin’s, in the app.',
+    // BLG-1580: the every-list decision: an outside agent acts on its person's own work there, never on the factory's set-up.
+    FACTORY_SETUP: 'A factory’s projects and how it looks after itself (cleanup, backups, disk, updates) are its admins’ to set, in the app.',
+    FACTORY_MAILBOX: 'A factory’s mailbox for outside friends, its address and each member’s own box are people’s switches, in the app.',
   },
   secret: {
     SECRET_VALUES: 'It holds or returns a secret value.',
@@ -64,6 +67,7 @@ const REASONS = {
     COMPUTER_INSTALL: 'It installs Beluga on another computer.',
     KEEP_RUNNING: 'Whether Beluga keeps running on this computer after you quit is a person\'s pick, in Settings › Your Computers.',
     COMPUTER_SETUP: 'It installs programs on another computer and signs them in: a person sets a computer up, in Settings › Your Computers.',
+    FACTORY_INSTALL: 'It installs a program on a factory: an admin does it, from the factory’s Set Up checklist.',
   },
   account: {
     SUBSCRIPTIONS: 'Which of your accounts pays for a run, and what they are called, is yours alone.',
@@ -92,10 +96,10 @@ const REASONS = {
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
 const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES } = REASONS.approval;
-const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK } = REASONS.grant;
+const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
-const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP } = REASONS.install;
+const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
 const { SUBSCRIPTIONS, ACCOUNT, GIT_IDENTITY } = REASONS.account;
 const { WINDOW_LOAD, PREVIEW, MCP_APP, SAVE_PANEL, AGENT_TERM, SCREEN_REPORT, CALL_PORT, PHONE_SCREEN, REMOTE_VIEW, CHAT_DROP } = REASONS.window;
 const { MOVE, OUTBOX } = REASONS.not_yet;
@@ -433,15 +437,15 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.unattended.set': 'gated',
   'factory.takeOver': 'gated',
   'factory.item.ending': 'gated',
-  'factory.upkeep.set': 'gated',
+  'factory.upkeep.set': { refused: FACTORY_SETUP },
   'factory.setup.status': 'gated',
-  'factory.setup.install': 'gated',
-  'factory.setup.addProject': 'gated',
+  'factory.setup.install': { refused: FACTORY_INSTALL },
+  'factory.setup.addProject': { refused: FACTORY_SETUP },
   'factory.setup.setVariable': { refused: SECRET_VALUES },
   'factory.setup.importEnv': { refused: SECRET_VALUES },
-  'factory.drop.set': 'gated',
-  'factory.drop.mine': 'gated',
-  'factory.drop.newAddress': 'gated',
+  'factory.drop.set': { refused: FACTORY_MAILBOX },
+  'factory.drop.mine': { refused: FACTORY_MAILBOX },
+  'factory.drop.newAddress': { refused: FACTORY_MAILBOX },
   'factory.runThere': 'gated',
   'factory.task.doHere': 'gated',
   'factory.follow': 'gated',

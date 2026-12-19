@@ -4,7 +4,7 @@ import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
-import { type Access, type FactoryView, type ItemRef, type Owned, type QueueItem, type Role, mayChangeRole, normalizeJoin } from '../shared/factory.js';
+import { type Access, type FactoryView, type ItemRef, type Owned, type QueueItem, type Role, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
 
 /**
@@ -43,7 +43,8 @@ type FactoryCall = Parameters<FactoryHost['call']>;
 
 /** A demo factory that answers like a real one, kept in memory for one demo run. `workspaceOf`: the demo's own chat or worktree by name. */
 /** `onChange`: told the factories after each call, so the demo's state has them (its bell shows Mia's knock: BLG-1572). */
-export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost {
+/** `started` (BLG-1544): work begun there with a Runs With joins its queue, running, as yours. */
+export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost & { readonly started: (key: string, runsWith: RunsWith, what: string) => void } {
   let joined: FactoryView | undefined;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
@@ -191,6 +192,12 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
   const list = (): FactoryView[] => (joined ? [joined] : []);
   return {
     list,
+    started: (key, runsWith, what) => {
+      if (!joined) return;
+      const item: QueueItem = { id: `q-${key}`.slice(0, 64), what: what.slice(0, 400) || 'New chat', owner: you, runsWith, state: 'running', position: 0, at: now() };
+      joined = { ...joined, queue: [item, ...joined.queue.filter((q) => q.id !== item.id)] };
+      onChange?.(list());
+    },
     call: (method, args) => {
       const out = call(method, args);
       onChange?.(list());

@@ -670,7 +670,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.update` | Update Beluga on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.access.set` | An item's access: Open, Claimed or Private, and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.knock` | Knock on a claimed or private item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.knock.answer` | The owner lets a knock in, or not. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.knock.answer` | The owner lets a knock in, or not: Allow / Not Now on the knock's Needs You card (bell, phone) and the item's knock strip (BLG-1521, BLG-1543) |
 | `factory.claim` | Claim an item: others watch and Knock. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.release` | Release a claimed item: open again. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -685,8 +685,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.queue.move` | Move a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.cancel` | Cancel a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.limits` | How much the factory runs at once, and per member (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.unattended.set` | An item runs unattended overnight (and opens a draft pull request when it ends): the Unattended switch on a factory item (packages/mac/src/factory/item/night.tsx) (BLG-1541) |
-| `factory.takeOver` | Continue a factory item here with another Runs With, keeping its conversation: Take Over on a factory item (packages/mac/src/factory/item/take-over.tsx) (BLG-1541) |
+| `factory.unattended.set` | An item runs unattended overnight (and opens a draft pull request when it ends): the Unattended switch on a factory item (packages/mac/src/factory/item/night.tsx); on the phone, Work › the factory › your item's ••• › Run Unattended, and New Task's Unattended (BLG-1541, BLG-1543) |
+| `factory.takeOver` | Continue a factory item here with another Runs With, keeping its conversation: Take Over on a factory item (packages/mac/src/factory/item/take-over.tsx); on the phone, Work › the factory › an ended item's ••• › Continue Here With… (BLG-1541, BLG-1543) |
 | `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
 | `factory.upkeep.set` | How a factory looks after itself (admins): cleanup days, backup folder, free disk, automatic updates: the Upkeep sheet behind the factory page's ••• (packages/mac/src/factory/page/upkeep.tsx) (BLG-1542) |
 | `factory.setup.status` | A factory's Set Up checklist (tools, sign-ins, models, projects with variable names, history): the Set Up page behind the factory page's ••• (packages/mac/src/factory/page/setup.tsx), read-only for members; an admin's agent's factory_setup_status (BLG-1557) |

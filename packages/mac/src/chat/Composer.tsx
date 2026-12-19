@@ -38,10 +38,10 @@ import { ContextMeter } from './ContextMeter.js';
 import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
-import { RunsOnLabel, RunsOnPicker } from './RunsOn.js';
+import { RunsOnLabel, RunsOnPicker, useRunsOn } from './RunsOn.js';
 import { FactoryRunsWith } from '../factory/item/RunsWithChip.js';
 import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStrip.js';
-import { useRunsWithHere } from '../factory/item/use-factory-item.js';
+import { useFactoryPicked, useRunsWithHere } from '../factory/item/use-factory-item.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
@@ -374,7 +374,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // New work (a new chat or worktree): Runs on picks where it goes.
   const newWork = state.view.kind === 'draft_worktree' || state.view.kind === 'draft' ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
   const startDeps = useStartDeps();
-  const runsWithHere = useRunsWithHere();
+  // New work Runs on sends to a factory: its Runs With too (BLG-1544).
+  const newRunsOn = useRunsOn(newWork?.project);
+  const pickedFactory = useFactoryPicked(newWork ? newRunsOn.value : undefined);
+  const runsWithHere = useRunsWithHere(pickedFactory);
   // Starter prompts (BLG-1510): a new chat's or worktree's first message carries its place's (a project's by name, or Chats').
   const starterPlace = newWork && !shared ? { project: newWork.project ? state.projects.find((p) => p.id === newWork.project && p.root)?.name : undefined } : undefined;
   /** The starter prompts left on in the box, by id; the box forgets its picks once they went. */
@@ -1096,7 +1099,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
           {/* On a factory (BLG-1529): what it runs with there, beside the model. */}
-          {!shared ? <FactoryRunsWith /> : null}
+          {!shared ? <FactoryRunsWith {...(pickedFactory ? { picked: pickedFactory } : {})} /> : null}
           {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
           {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : switching ? <RunsOnSwitch control={switching} busy={compose.busy} /> : <RunsOnLabel inBox />}

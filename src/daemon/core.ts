@@ -62,7 +62,7 @@ import { identitiesAtStart } from '../machines/identity-load.js';
 import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
-import { attachFactoryHost } from '../factory/host.js';
+import { attachFactoryExtension, attachFactoryHost } from '../factory/host.js';
 import { demoFactoryHost } from '../machines/demo-scene.js';
 import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoOneYou, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateIdentity, generateSecret } from '../net/crypto.js';
@@ -458,7 +458,13 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // The computer doesn't sleep while an agent works, unless Settings says so (core/awake-while-working.ts); never in the demo.
     if (!demo) stopAwake = keepAwakeWhileWorking(store);
     // The demo's factory (BLG-1521): in none until factory.join with the code Bran sent.
-    if (demo) attachFactoryHost(session, demoFactoryHost(Date.now, (name) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.name === name)?.id, (factories) => store.dispatch({ type: 'factories', factories })));
+    if (demo) {
+      const workspaces = () => store.getState().projects.flatMap((p) => p.workspaces);
+      const host = demoFactoryHost(Date.now, (name) => workspaces().find((w) => w.name === name)?.id, (factories) => store.dispatch({ type: 'factories', factories }));
+      attachFactoryHost(session, host);
+      // Work started with a Runs With joins the demo factory's queue (BLG-1544).
+      attachFactoryExtension(session, { handles: () => false, call: () => undefined, view: (v) => v, keepRunsWith: (key, runsWith) => host.started(key, runsWith, workspaces().find((w) => w.id === key)?.name ?? '') }, 'demo-queue');
+    }
     // Signed out (BLG-1345): the switch exists but starts off; signing in turns it on.
     const startNetwork = (): void => {
       // Every computer of yours runs it with the account's key (BLG-1486); an older Beluga of yours that still holds the lease keeps the account's old address.

@@ -57,7 +57,7 @@ describe('knocks and join requests as NeedsYou', () => {
 
     await alice.machines.refreshFactories();
     const need = needsYou(alice.store.getState()).find((n) => n.id.startsWith('factory-join:'));
-    expect(need).toMatchObject({ title: 'Carol asks to join build-box', actions: [{ label: 'Allow', method: 'factory.requests.approve' }, { label: 'Not Now', method: 'factory.requests.decline' }] });
+    expect(need).toMatchObject({ title: 'Carol asks to join build-box', actions: [{ label: 'Approve', method: 'factory.requests.approve' }, { label: 'Decline', method: 'factory.requests.decline' }] });
     await factoryCall(alice.session, need!.actions[0]!.method as never, need!.actions[0]!.args);
     expect(box.factory!.members.get(carol.identity.peerId)?.role).toBe('member');
     // The same link lets her in now.
