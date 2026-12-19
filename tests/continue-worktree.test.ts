@@ -307,6 +307,13 @@ describe('a chat with no project moves itself', () => {
     await waitFor(() => kindOf(kay, chat.id) === 'worktree', 15_000);
   });
 
+  it('never asks when your message names or @-tags exactly one project, even if its agent left it out', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), mover());
+    const chat = await plainChat(kay, 'Add a line to the README in @app please');
+    await waitFor(() => kindOf(kay, chat.id) === 'worktree', 15_000);
+    expect(kay.state().questions).toEqual([]);
+  });
+
   it('stays a chat when you say Not now, and its agent is told', { timeout: 20_000 }, async () => {
     const kay = await solo(repo(), mover());
     const chat = await plainChat(kay, 'Add a line to the README');

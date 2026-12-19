@@ -1370,6 +1370,21 @@ export class WorkspaceController {
     return [...projects].sort((a, b) => Number(named(b.name)) - Number(named(a.name)) || last(b) - last(a) || a.name.localeCompare(b.name)).map((p) => p.name);
   }
 
+  /**
+   * The project your last message in `channel` is sure about: the only one it tags (@name) or names
+   * as a word. Two or none: undefined (then its agent decides, or Beluga asks).
+   */
+  projectSaidIn(channel: string): string | undefined {
+    const mine = [...this.deps.store.getState().log].reverse().find((l) => l.channel === channel && l.type === 'chat' && l.from === this.deps.selfId());
+    const text = mine && 'text' in mine ? mine.text.toLowerCase() : '';
+    if (!text) return undefined;
+    const escape = (n: string): string => n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const projects = this.deps.manager.list.filter((p) => p.root && p.id !== CHATS_PROJECT);
+    const tagged = projects.filter((p) => new RegExp(`(^|\\s)@${escape(p.name)}($|[^\\w-])`).test(text));
+    const named = tagged.length ? tagged : projects.filter((p) => new RegExp(`(^|[^\\w-])${escape(p.name)}($|[^\\w-])`).test(text));
+    return named.length === 1 ? named[0]!.name : undefined;
+  }
+
   /** The project whose main folder is `dir`, if any. */
   private projectAt(dir: string): Project | undefined {
     return this.deps.manager.list.find((p) => p.root && p.id !== CHATS_PROJECT && real(p.root) === real(dir));

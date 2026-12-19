@@ -702,7 +702,8 @@ export class AgentHost {
     const yours = from === this.selfId && !via;
     let into: string | undefined;
     if (ask.plain) {
-      const known = named?.trim() ? ctl.projectNamed(named) : undefined;
+      // Your message names or @-tags exactly one project: that is sure, even when its agent left it out.
+      const known = named?.trim() ? ctl.projectNamed(named) : ctl.projectNamed(ctl.projectSaidIn(channel));
       if (named?.trim() && !known) return `There is no project named "${named}". The projects are: ${ctl.likelyProjects(channel).join(', ') || 'none'}. Call continue_in_worktree again with one of them, or leave project out and Beluga asks the user.`;
       if (known) into = known.name;
       else {

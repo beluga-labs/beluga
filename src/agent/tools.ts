@@ -137,7 +137,7 @@ export const CONTINUE_TOOL = 'mcp__beluga__continue_in_worktree';
 export function continueInWorktreeToolDef(move: (task: string, project?: string) => Promise<string>) {
   return tool(
     'continue_in_worktree',
-    'Move this chat into a new worktree of a project, before you change any file of that project. Beluga makes the worktree from the latest origin. The conversation stays the same, and you continue the task there in your next turn. In a chat with no project, set `project` when the request makes the project clear; leave it out when it is not clear, and Beluga asks the user where. Start a thread instead only for work that should run in parallel to this chat. After this call, end your turn with one short line.',
+    'Move this chat into a new worktree of a project, before you change any file of that project. Beluga makes the worktree from the latest origin. The conversation stays the same, and you continue the task there in your next turn. In a chat with no project, set `project` when you are certain which project: the request names it, tags it with @, or the conversation is plainly about it. Then never ask the user. Leave it out only when it is truly unclear, and Beluga asks the user where. Start a thread instead only for work that should run in parallel to this chat. After this call, end your turn with one short line.',
     {
       task: z.string().min(1).max(8000).describe('The change to make, as a complete instruction (it starts the work in the new worktree)'),
       project: z.string().min(1).max(200).optional().describe('A chat with no project: the project to work in (its name). Leave it out when you are not sure.'),
