@@ -82,3 +82,24 @@ test('Work in a Project… in a chat’s ⋯ gives it a worktree by hand: the pr
   await shot(page, '04-after-work-in-a-project');
   client.close();
 });
+
+test('Info lists the chat’s worktrees: project, branch, state and next step (light and dark)', async ({ page, demo }) => {
+  test.setTimeout(90_000);
+  const client = await SocketClient.connect({ url: demo.endpoint.url, token: demo.endpoint.token, kind: 'test', version: 'e2e' });
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await showChats(page);
+  await client.api.workspaces.startChat('chats', 'Fix the typo in the README of bob-api');
+  const id = await chatOf(client, 'Fix the typo in the README of bob-api');
+  await sidebar(page).getByRole('button', { name: 'Fix the typo in the README of bob-api', exact: true }).first().click();
+  await expect.poll(() => client.store.getState().projects.flatMap((p) => p.workspaces).some((w) => w.chat === id), { timeout: 30_000 }).toBe(true);
+  await page.getByRole('tab', { name: 'Info', exact: true }).click();
+  const row = page.locator('[data-worktree-row]').first();
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(row).toContainText('bob-api ·');
+  await shot(page, '05-info-worktrees-light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot(page, '05-info-worktrees-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  client.close();
+});

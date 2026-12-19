@@ -221,7 +221,16 @@ export class DemoTransport implements Transport {
     const w = this.world;
     if (topic === 'home') return this.home();
     // Your Mac isn't a project: Home and the Ask sheet have it (1.5).
-    if (topic === 'work') return { projects: w.projects.map((p) => ({ id: p.id, name: p.name, conversations: p.convs.map((t) => ({ ...this.summary(w.convs.get(t)!), ...this.triageOf(w.convs.get(t)!) })), ...(w.icons[p.id] ? { icon: w.icons[p.id]!.sum } : {}) })), categories: true, factories: [demoPhoneFactory(Date.now())] };
+    if (topic === 'work') {
+      const row = (t: string): ConvSummary => ({ ...this.summary(w.convs.get(t)!), ...this.triageOf(w.convs.get(t)!), ...(w.worksIn[t] ? { worksIn: [...w.worksIn[t]!] } : {}) });
+      // A chat's worktree in its project (1.76): the chat's row under the worktree's name, opening the chat.
+      const worktrees = (id: string): ConvSummary[] =>
+        w.worktreeRows.filter((r) => r.projectId === id).map((r) => {
+          const { worksIn: _w, ...of } = row(r.of);
+          return { ...of, title: r.title, project: w.projects.find((p) => p.id === id)?.name ?? id, projectId: id, worktreeOf: of.title };
+        });
+      return { projects: w.projects.map((p) => ({ id: p.id, name: p.name, conversations: [...p.convs.map(row), ...worktrees(p.id)], ...(w.icons[p.id] ? { icon: w.icons[p.id]!.sum } : {}) })), categories: true, factories: [demoPhoneFactory(Date.now())] };
+    }
     if (topic === 'tasks') return this.tasks();
     if (topic.startsWith('task:')) return w.tasks.find((t) => t.topic === topic);
     if (topic === 'sentinels') return sentinelsView(this.sentinels);
