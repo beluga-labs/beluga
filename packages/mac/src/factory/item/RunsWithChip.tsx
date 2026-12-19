@@ -18,8 +18,8 @@ import s from '../../chat/composer.module.css';
 
 const GROUPS: ReadonlyArray<RunsWithChoice['group']> = ['mine', 'subscription', 'key', 'local'];
 
-export function FactoryRunsWith() {
-  const factory = useFactoryHere();
+export function FactoryRunsWith({ picked }: { readonly picked?: FactoryView } = {}) {
+  const factory = useFactoryHere() ?? picked;
   return factory ? <RunsWithPicker factory={factory} /> : null;
 }
 

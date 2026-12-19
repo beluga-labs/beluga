@@ -438,6 +438,54 @@ notice signed by both keys (`net/mesh/moves.ts`, how it travels in `docs/network
   key (0600). A parked id counts as one of your own ids (`core/team/own-ids.ts`), never as a teammate.
 
 
+## Factory
+
+A factory is one always-on computer that a team works on together. Read [Factories](factory.md)
+first. This section says how it protects what it holds.
+
+**Its identity.** A factory has its own key, made on the factory when it is set up. It is never
+a member's account or device. Set-up refuses a Beluga that is someone's own computer, with their
+account on it. The factory's key, and the names and roles of its members, are kept in its own
+folder on the factory.
+
+**Invites.** An invite is a link (`beluga://factory#…`) with 128 random bits, or a 12-character
+code. Both work once, for one person, and for 24 hours. The factory keeps each invite's token and code
+in its own folder, readable only by its user, until the invite is used or expires. The joiner's
+own device must sign the connection, so a copied invite is not enough by itself. An admin can
+make a new invite at any time.
+
+**Member rosters.** The factory keeps a member book: each member's account, its role, and the
+member's device list. Each device list is signed by that member's own key. A device joins only if
+it is on a live member's current signed list. Removing a member cuts off all of that member's
+devices at once. The last admin can't be removed, can't leave, and can't be made a member.
+
+**The access check.** Every call a member makes reaches the factory's own daemon, and the daemon
+checks it there, not only in the member's app. Admin-only calls need the admin role. For a chat,
+worktree, plan, sentinel or task, the daemon checks Open, Claimed or Private. Only the owner,
+the people the owner lets in, or an admin may act on a Claimed or Private item. The access book
+is kept in the factory's folder, readable only by its user. A member's screen never gets another
+member's Private item.
+
+**Sign-in stores.** A member's own Claude, Codex or OpenCode sign-in on the factory is kept in its
+own folder there. Beluga never shows it again, and never puts it in a prompt, a log or the phone.
+Only the owner's work runs on that sign-in. The factory's book of who owns what holds peer ids and
+nothing else. A key the admin adds for the factory is kept on the factory and is never shown again.
+Every run on a factory runs as one Linux user. So a run could read a sign-in kept in another
+folder there. This is why a factory is for people who work together.
+
+**Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,
+which keeps them in its own `slack.json`, readable only by its user. A Slack mention is handed to
+the factory as Slack ids only, never its text. The factory reads the text from Slack itself.
+
+**Variables.** A project's variables are kept in a file on the factory, readable only by its user.
+A value goes only to that file. It is never in the history, a log, the checklist or an answer. The
+screens show only the names.
+
+**What never goes there.** A member's account key or device key. A member's `.ssh`, `.aws` or
+`~/.beluga` folder, or anything in them, as a variable or a file. The factory's backup holds the
+factory's own state only: its name and key, its members, who owns what, its queue, and its
+settings. Sign-ins, GitHub tokens, invites and agent account keys are never in a backup.
+
 ## A factory's mailbox and its drop (BLG-1561, BLG-1562, BLG-1565)
 
 A factory keeps sealed mail for its members (`src/factory/mailbox.ts`), relays links between them

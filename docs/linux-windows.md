@@ -37,6 +37,21 @@ Shortcuts that use ⌃ on a Mac have their own keys elsewhere: Toggle Sidebar is
 Approve / Decline / Always Allow are Alt+Shift+Y / N / A, Move Project is Alt+Shift+↑/↓, and
 Archive has no key (it's in the menu and ⌘K).
 
+## Factories
+
+A member can use a factory from any of the three systems: join it, claim work, knock, run work on
+it. A factory itself runs on Linux or macOS. Windows can't be a factory. The full guide is in
+[Factories](factory.md).
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Join a factory and work there | Yes | Yes | Yes |
+| SSH config folder for your computers | `~/.ssh/beluga` | `%USERPROFILE%\.ssh\beluga` | `~/.ssh/beluga` |
+| Start Desktop | For a factory that runs Linux | For a factory that runs Linux | For a factory that runs Linux |
+| Be a factory | Yes, as a launchd service | No | Yes, as a systemd user service |
+
+For a factory on Ubuntu, see [What the factory needs on Ubuntu](factory.md#what-the-factory-needs-on-ubuntu).
+
 ## Where the platform code lives
 
 - The daemon branches by `process.platform` where the systems differ, behind the ports that
