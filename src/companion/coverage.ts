@@ -309,6 +309,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.plasticBranches': 'mac',
   'projects.setWorkedOn': 'mac',
   'projects.keep': 'mac',
+  'projects.publishPrivate': 'mac',
   'projects.setPendingChanges': 'mac',
   'projects.origin': 'mac',
   'projects.addFolder': 'mac',

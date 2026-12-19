@@ -352,7 +352,7 @@ export interface Project {
   readonly workspaces: readonly Workspace[];
   readonly error?: string;
   /** A scratch project an agent made for work that fit no project (in Beluga's scratch folder): kept, it's a project like any other. */
-  readonly scratch?: true;
+  readonly scratch?: ScratchInfo;
   /** Setup and run commands that apply to this project. */
   readonly scripts?: ResolvedScripts;
   /** The default branch (main or master) against its remote, and fetching it (see sync.ts). */
@@ -387,6 +387,17 @@ export interface ProjectGroup {
   readonly projects: readonly string[];
 }
 
+/** A scratch project (workspaces/scratch-projects.ts): what it's for, when it was made, when it was archived (unused). */
+export interface ScratchInfo {
+  readonly purpose?: string;
+  readonly at: number;
+  readonly archivedAt?: number;
+}
+
+export interface ScratchEntry extends ScratchInfo {
+  readonly root: string;
+}
+
 export interface ProjectsConfig {
   /** Parent folders scanned for git projects. */
   readonly roots: readonly string[];
@@ -414,6 +425,6 @@ export interface ProjectsConfig {
   readonly gitDirs?: Readonly<Record<string, string>>;
   /** Projects moved onto a Dev Drive: the path each keeps (a link there) → where its files are now (manager.ts setKeptPaths). */
   readonly movedTo?: Readonly<Record<string, string>>;
-  /** Scratch projects (their roots): made by an agent for work that fit no project, until you keep them. */
-  readonly scratch?: readonly string[];
+  /** Scratch projects: made by an agent for work that fit no project, until you keep them. */
+  readonly scratch?: readonly ScratchEntry[];
 }

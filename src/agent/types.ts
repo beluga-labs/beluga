@@ -162,10 +162,10 @@ export interface AgentRunInput {
   readonly onProcess?: (proc: RunProcess) => void;
   /**
    * A chat gets a new worktree to work in and does `task` there (Claude's work_in_project tool):
-   * in `project` (unset: the chat's own, else Beluga asks), or in a new scratch project `newProject`.
+   * in `project` (unset: the chat's own, else Beluga asks), or in a new scratch project (`newProject`: Beluga names and sets it up).
    * Resolves with what to tell Claude.
    */
-  readonly continueInWorktree?: (task: string, where?: { readonly project?: string; readonly newProject?: string }) => Promise<string>;
+  readonly continueInWorktree?: (task: string, where?: { readonly project?: string; readonly newProject?: boolean }) => Promise<string>;
   /** Your own runs in a worktree: the project's setup, and Claude's tool to correct it. */
   readonly setup?: SetupTools;
   /** A friend's task: the extra tools its owner allowed (the screen, device info). */

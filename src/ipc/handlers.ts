@@ -532,6 +532,7 @@ export const HANDLERS = {
     return c.manager.plasticBranchesAt(expandHome(dir));
   },
   'projects.keep': (s, projectId) => ctl(s)?.keepProject(projectId),
+  'projects.publishPrivate': (s, projectId) => ctl(s)?.publishPrivate(projectId),
   'projects.setWorkedOn': async (s, projectId, branch) => {
     const c = ctl(s);
     if (!c) throw new Error('No such project');

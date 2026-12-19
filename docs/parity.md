@@ -576,7 +576,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `projects.plasticToAdd` | ✓ Add projects: a Plastic folder's row says Getting ready… while it's added — see [plastic.md](plastic.md) |
 | `projects.setTasksUse` | ✓ Project Settings › General: Tasks use, Plastic or Git worktrees (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.plasticBranches` | ✓ Add projects: a Plastic folder's row asks which branch its tasks work on before it's added (Current branch, or one from the server) — see [plastic.md](plastic.md) |
-| `projects.keep` | ✓ A scratch project's ⋯ › Keep This Project (its row says Scratch until then) |
+| `projects.keep` | ✓ A scratch project's ⋯ › Keep This Project (its row says Scratch until then): it moves to your projects folder |
+| `projects.publishPrivate` | ✓ After Keep This Project, when it has no remote: the question "Make a private GitHub repository and push it?" › Make It (gh repo create --private) |
 | `projects.setWorkedOn` | ✓ Project Settings › General: Worked on branch, and the Add projects row's ••• (Plastic projects only) — see [plastic.md](plastic.md) |
 | `projects.setPendingChanges` | ✓ Project Settings › General: A task's work (Its own branch, or Pending changes; Plastic projects only) — see [plastic.md](plastic.md#pending-changes-mode) |
 | `projects.origin` | ✓ new work sent to one of your computers: its project found there by origin, or cloned from it (BLG-788); a Plastic project answers its identity (`plastic:<rep>`) |

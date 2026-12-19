@@ -33,7 +33,7 @@ test('a chat with no project gets a worktree of the project it names, and stays 
   await client.api.workspaces.startChat('chats', 'Fix the typo in the README of bob-api');
   const id = await chatOf(client, 'Fix the typo in the README of bob-api');
   await sidebar(page).getByRole('button', { name: 'Fix the typo in the README of bob-api', exact: true }).first().click();
-  await expect(page.getByRole('main').getByText(/Working in worktree .* in bob-api/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 30_000 });
   // The same chat: what you asked is still there, and it is bob-api's now.
   await expect(page.getByRole('main').getByText('Fix the typo in the README of bob-api').first()).toBeVisible();
   await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 15_000 }).toBe(true);
@@ -57,7 +57,7 @@ test('when the project isn’t clear, Beluga asks where, and your pick gives it 
   await expect(page.getByRole('alertdialog', { name: 'Beluga asks' }).getByRole('button', { name: /^New project/ })).toBeVisible();
   await shot(page, '02-where-card');
   await page.getByRole('alertdialog', { name: 'Beluga asks' }).getByRole('button', { name: /^bob-api/ }).click();
-  await expect(page.getByRole('main').getByText(/Working in worktree .* in bob-api/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 15_000 }).toBe(true);
   client.close();
 });

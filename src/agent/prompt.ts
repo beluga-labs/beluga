@@ -567,7 +567,7 @@ export const WORK_RULE: readonly string[] = [
   '- Changes that belong together and are done one after another, in 1 to 3 repos: get a worktree of each repo for this chat',
   '  with mcp__beluga__work_in_project (`project`). You keep this conversation, and each worktree has its own branch and pull request.',
   '- Big separate jobs that should run at the same time: start a thread for each (mcp__beluga_threads__thread_start), when you have it.',
-  '- No project fits the work: call work_in_project with `new_project` (a short name). Beluga makes a scratch project; the user can keep it later.',
+  '- The work clearly fits no project: call work_in_project with `new_project: true`. Beluga makes and sets up a new project by itself, with no question; the user can keep it later.',
 ];
 
 /**

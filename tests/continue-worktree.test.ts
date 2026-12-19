@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -152,7 +152,7 @@ describe('a chat in the main folder', () => {
     expect(there).toContain('How does the button work?');
     expect(there).toContain('Please make the button blue');
     expect(there).toContain('Moving to a new worktree.');
-    expect(there.some((t) => t.startsWith('Working in worktree blue-button in app'))).toBe(true);
+    expect(there.some((t) => t === 'Working in app · branch blue-button')).toBe(true);
     expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
   });
 
@@ -260,7 +260,7 @@ describe('a chat with no project', () => {
     await waitFor(() => kay.runs.length === 2, 4000);
     expect(kay.runs[1]!.place).toMatchObject({ cwd: wt!.path, autoEdit: true, resume: 'session-2' });
     expect(existsSync(filed(realpathSync(wt!.path)))).toBe(true);
-    expect(said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('Working in worktree readme-line in app'))).toBe(true);
+    expect(said(kay.state, `ws:${chat.id}`).some((t) => t === 'Working in app · branch readme-line')).toBe(true);
   });
 
   it('a second worktree keeps the same agent and folder: it is an extra folder to change', { timeout: 20_000 }, async () => {
@@ -351,30 +351,36 @@ describe('a scratch project', () => {
   const scratchHome = () => path.join(base, 'Beluga', 'scratch');
   beforeEach(() => {
     process.env.BELUGA_SCRATCH_HOME = scratchHome();
+    process.env.BELUGA_PROJECTS_HOME = path.join(base, 'Projects');
   });
   afterEach(() => {
     delete process.env.BELUGA_SCRATCH_HOME;
+    delete process.env.BELUGA_PROJECTS_HOME;
   });
+  const maker = (where: { newProject?: boolean } = { newProject: true }) => async (input: AgentRunInput): Promise<string> => {
+    if (input.continueInWorktree && /tool/.test(input.prompt)) return `told: ${await input.continueInWorktree('Write a small CSV tool in TypeScript', where)}`;
+    return 'Answered.';
+  };
 
-  it('when no project fits, the agent makes a new one: a git folder in Beluga’s scratch folder, marked scratch, and works in it', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo(), async (input) => {
-      if (input.continueInWorktree && /tool/.test(input.prompt)) return `told: ${await input.continueInWorktree('Write a small CSV tool', { newProject: 'csv tool' })}`;
-      return 'Answered.';
-    });
+  it('when no project fits, the agent makes one by itself: named by Beluga, set up and committed, with no question', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), maker());
     await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
-    await waitFor(() => kay.workspaces.list.some((p) => p.scratch), 15_000);
+    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat === chat.id)), 15_000);
     const scratch = kay.workspaces.list.find((p) => p.scratch)!;
-    expect(scratch).toMatchObject({ name: 'csv-tool' });
+    expect(scratch.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    expect(scratch.scratch?.purpose).toBe('Write a small CSV tool in TypeScript');
     expect(realpathSync(path.dirname(scratch.root))).toBe(realpathSync(scratchHome()));
-    expect(existsSync(path.join(scratch.root, '.git'))).toBe(true);
-    await waitFor(() => kay.workspaces.list.find((p) => p.scratch)!.workspaces.some((w) => w.kind === 'worktree' && w.chat), 15_000);
+    expect(git(scratch.root, 'branch', '--show-current').trim()).toBe('main');
+    expect(git(scratch.root, 'log', '--oneline').trim().split('\n')).toHaveLength(1);
+    expect(readFileSync(path.join(scratch.root, '.gitignore'), 'utf8')).toMatch(/node_modules/);
+    expect(readFileSync(path.join(scratch.root, 'README.md'), 'utf8')).toMatch(/Write a small CSV tool in TypeScript/);
+    expect(kay.state().questions).toEqual([]);
+    expect(said(kay.state, `ws:${chat.id}`).some((t) => t === `Made a new project ${scratch.name} for this.`)).toBe(true);
   });
 
-  it('the Where card offers New project, and picking it makes one', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo(), async (input) => {
-      if (input.continueInWorktree && /tool/.test(input.prompt)) return `told: ${await input.continueInWorktree('Write a small CSV tool')}`;
-      return 'Answered.';
-    });
+  it('the Where card offers New project when it is unclear, and picking it makes one', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), maker({}));
     await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
     await waitFor(() => kay.state().questions.length === 1, 8000);
     const q = kay.state().questions[0]!;
@@ -383,11 +389,22 @@ describe('a scratch project', () => {
     await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat)), 15_000);
   });
 
-  it('kept, it is a project like any other', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo(), async () => 'Answered.');
-    const made = await kay.session.workspaces!.newScratchProject('notes');
-    expect(made?.scratch).toBe(true);
-    await kay.session.workspaces!.keepProject(made!.id);
-    expect(kay.workspaces.list.find((p) => p.id === made!.id)?.scratch).toBeFalsy();
+  it('kept, it moves to your projects folder and stays a project like any other; its worktrees still work', { timeout: 30_000 }, async () => {
+    const kay = await solo(repo(), maker());
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat && w.kind === 'worktree')), 15_000);
+    const made = kay.workspaces.list.find((p) => p.scratch)!;
+    const wt = made.workspaces.find((w) => w.chat)!;
+    const kept = await kay.session.workspaces!.keepProject(made.id);
+    expect(kept?.root).toBe(realpathSync(path.join(base, 'Projects')) + path.sep + made.name);
+    const now = kay.workspaces.list.find((p) => p.root === kept!.root)!;
+    expect(now.scratch).toBeFalsy();
+    expect(existsSync(made.root)).toBe(false);
+    // Its worktree is still its, and git still knows its way to the moved repository.
+    expect(now.workspaces.find((w) => w.id === wt.id)).toMatchObject({ chat: wt.chat });
+    expect(git(wt.path, 'status', '--porcelain')).toBeDefined();
+    expect(realpathSync(git(wt.path, 'rev-parse', '--git-common-dir').trim())).toBe(realpathSync(path.join(kept!.root, '.git')));
+    // Outward-facing, so it is only offered: no remote yet.
+    expect(kept?.offerGitHub).toBe(true);
   });
 });

@@ -696,7 +696,7 @@ export class AgentHost {
    * Your own requests go ahead (unless Settings › Agent says Ask me first); anyone else's ask you first.
    * Returns what Claude is told.
    */
-  private async workInProject(from: string, requesterName: string, channel: string, task: string, finished: Promise<void>, requestId: string, where: { readonly project?: string; readonly newProject?: string }, via?: MessageVia): Promise<string> {
+  private async workInProject(from: string, requesterName: string, channel: string, task: string, finished: Promise<void>, requestId: string, where: { readonly project?: string; readonly newProject?: boolean }, via?: MessageVia): Promise<string> {
     const ctl = this.deps.workspaces;
     const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
     if (!ctl || !id) return "Couldn't get a worktree from here. Tell the user to use Work in a Project… in this chat's menu.";
@@ -704,7 +704,8 @@ export class AgentHost {
     const notNow = 'The user chose not to work in a worktree now. Change no project files; say so in one short line.';
     const ask = (q: Parameters<typeof this.deps.questions.ask>[3]) => this.deps.questions.ask(from, requestId, channel, q, { beluga: true });
     let into: string | undefined;
-    let fresh = where.newProject?.trim();
+    // No project fits (the agent said so, or you have none): a new one, set up by itself.
+    let fresh = where.newProject === true || !ctl.likelyProjects(channel).length;
     // Your message names or @-tags exactly one project: that is sure, even when its agent left it out.
     const known = fresh ? undefined : where.project?.trim() ? ctl.projectNamed(where.project) : ctl.projectNamed(ctl.projectSaidIn(channel));
     if (!fresh && where.project?.trim() && !known) return `There is no project named "${where.project}". The projects are: ${ctl.likelyProjects(channel).join(', ') || 'none'}. Call work_in_project again with one of them, with new_project when none fits, or with neither and Beluga asks the user.`;
@@ -713,7 +714,7 @@ export class AgentHost {
       const pick = movePick(await ask(moveQuestion(ctl.likelyProjects(channel))));
       if (!pick) return notNow;
       // You picked it on the card: that was the yes.
-      if (pick === MOVE_NEW_PROJECT) fresh = task;
+      if (pick === MOVE_NEW_PROJECT) fresh = true;
       else if (!ctl.projectNamed(pick)) return `The user picked "${pick}", but there is no project by that name. Tell the user in one short line, and ask which project to use.`;
       else into = ctl.projectNamed(pick)!.name;
     }
@@ -723,9 +724,12 @@ export class AgentHost {
       if (answer === 'no') return 'The owner of this computer declined a new worktree. Change no project files and say so.';
     }
     if (fresh) {
-      const made = await ctl.newScratchProject(fresh);
+      // Named from the task (a small model's short name for it, else its own words).
+      const words = await (this.deps.nameTask?.(task, undefined, undefined) ?? Promise.resolve(task)).catch(() => task);
+      const made = await ctl.newScratchProject(task, words || task);
       if (!made) return "Couldn't make the new project (Beluga showed the user why). Change nothing; tell the user briefly.";
       into = made.name;
+      this.store.dispatch({ type: 'system', channel, text: `Made a new project ${made.name} for this.` });
     }
     const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, ...(into ? { project: into } : {}) });
     // An external agent's run goes on there under its own grant and label: you on another screen.
@@ -1857,7 +1861,7 @@ export class AgentHost {
     const askOnlyMove = place?.askOnly && !place.syncMain && !place.askOnly.stays && body.channel !== 'room';
     const move =
       askOnlyMove || (place?.movesFor && from === this.selfId && !external)
-        ? (task: string, where: { readonly project?: string; readonly newProject?: string } = {}) =>
+        ? (task: string, where: { readonly project?: string; readonly newProject?: boolean } = {}) =>
             this.workInProject(from, requesterName, body.channel, task, finished, body.requestId, where.project || where.newProject ? where : { ...((place?.askOnly?.project ?? ownProject()) ? { project: place?.askOnly?.project ?? ownProject() } : {}) }, askOnlyMove && external ? body.via : undefined)
         : undefined;
     if (body.channel !== 'room' && !place) {

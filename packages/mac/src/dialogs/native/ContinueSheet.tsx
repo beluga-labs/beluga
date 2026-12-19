@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/FormSheet.js';
-import { useApi, useApp } from '../../lib/beluga.js';
+import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { workInDefaults } from '@beluga/ui/work-in-project.js';
 import { Select } from '../../components/Select.js';
 import { YOUR_AGENT, useAgentEntries } from '../../components/agent-options.js';
 import { useMyAgent } from '../../lib/agent-words.js';
@@ -17,22 +18,23 @@ import { cmdReturn } from '../../lib/os-words.js';
  */
 export function ContinueSheet({ wsId, close }: { wsId: string; close: () => void }) {
   const api = useApi();
+  const { client } = useBeluga();
   const ws = useApp((st) => findWorkspace(st.projects, wsId));
   const home = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId)));
   // Any of your projects with a folder: the chat's own first, then the one you worked in last.
   const projects = useApp((st) => st.projects);
+  // What it starts with: the project the conversation is about, and what you asked last unless it was a question.
+  const [start] = useState(() => {
+    const st = client.store.getState();
+    return workInDefaults(st.projects, st.log, wsId, st.selfId);
+  });
   const targets = useMemo(() => {
     const last = (p: (typeof projects)[number]): number => Math.max(0, ...p.workspaces.map((w) => w.createdAt));
-    return projects.filter((p) => p.root).sort((a, b) => Number(b.id === home?.id) - Number(a.id === home?.id) || last(b) - last(a));
-  }, [projects, home?.id]);
+    return projects.filter((p) => p.root).sort((a, b) => Number(b.id === start.projectId) - Number(a.id === start.projectId) || Number(b.id === home?.id) - Number(a.id === home?.id) || last(b) - last(a));
+  }, [projects, home?.id, start.projectId]);
   const [into, setInto] = useState('');
   const project = targets.find((p) => p.id === into) ?? targets[0];
-  const asked = useApp((st) => {
-    const mine = st.log.filter((l) => l.channel === `ws:${wsId}` && l.type === 'chat' && l.from === st.selfId);
-    const last = mine[mine.length - 1];
-    return last?.type === 'chat' ? last.text : '';
-  });
-  const [task, setTask] = useState(asked);
+  const [task, setTask] = useState(start.task);
   const [name, setName] = useState('');
   const [branches, setBranches] = useState<{ base: string; branches: readonly string[] }>();
   const [base, setBase] = useState('');

@@ -222,7 +222,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
         { label: 'Environment…', icon: 'lock', onSelect: () => openSheet({ kind: 'project_env', projectId: p.id }) },
       ]
     : [];
-  const extra: ActionItem[] = [...shareItem, ...teamItems, ...envItem, ...showArchivedItem, ...cleanUpItem, ...moveItems(entries, item, arrange), ...groupItems(p, entries, arrange), earningsMenuItem(p, earning), ...githubItems, ...iconItems, ...colorItems, ...(p.scratch ? [{ label: 'Keep This Project', separate: true, onSelect: () => void api.projects.keep(p.id) }] : []), { label: 'Hide Project', danger: true, separate: true, onSelect: () => hide(p) }, { label: 'Delete Project…', danger: true, onSelect: () => openSheet({ kind: 'delete_project', projectId: p.id }) }];
+  const extra: ActionItem[] = [...shareItem, ...teamItems, ...envItem, ...showArchivedItem, ...cleanUpItem, ...moveItems(entries, item, arrange), ...groupItems(p, entries, arrange), earningsMenuItem(p, earning), ...githubItems, ...iconItems, ...colorItems, ...(p.scratch ? [{ label: 'Keep This Project', separate: true, onSelect: () => keepScratch(api, p.id) }] : []), { label: 'Hide Project', danger: true, separate: true, onSelect: () => hide(p) }, { label: 'Delete Project…', danger: true, onSelect: () => openSheet({ kind: 'delete_project', projectId: p.id }) }];
   const kids = depth + 2;
   // Nothing to unfold: no arrow (its place kept, so the icons stay in line).
   const sessions = useCcSessions();
@@ -542,4 +542,22 @@ export function Projects() {
       <HiddenProjects />
     </>
   );
+}
+
+/**
+ * Keep a scratch project in one click: it moves to your projects folder and stays. A private GitHub
+ * repository is outward-facing, so it is offered, never done unasked.
+ */
+function keepScratch(api: ReturnType<typeof useApi>, id: string): void {
+  void api.projects.keep(id).then((kept) => {
+    if (!kept?.offerGitHub) return;
+    openSheet({
+      kind: 'confirm',
+      title: 'Put it on GitHub?',
+      message: 'Beluga makes a private GitHub repository for it and pushes its main branch. Only you can see it.',
+      confirm: 'Make It Private on GitHub',
+      cancel: 'Not Now',
+      run: () => void api.projects.publishPrivate(kept.id).catch(() => undefined),
+    });
+  }, () => undefined);
 }

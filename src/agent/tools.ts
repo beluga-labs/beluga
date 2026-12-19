@@ -134,18 +134,18 @@ export function createRoomToolDefs(bridge: RoomBridge) {
 export const WORK_IN_PROJECT_TOOL = 'mcp__beluga__work_in_project';
 
 /** For chats: get a new worktree of a project (or a new scratch project) to work in, with the same conversation. */
-export function workInProjectToolDef(work: (task: string, where?: { readonly project?: string; readonly newProject?: string }) => Promise<string>) {
+export function workInProjectToolDef(work: (task: string, where?: { readonly project?: string; readonly newProject?: boolean }) => Promise<string>) {
   return tool(
     'work_in_project',
     'Get a new worktree of a project for this chat, before you change any file of that project. Beluga makes it (its own branch, from the latest origin). This chat keeps its conversation; the first worktree becomes your working folder, later ones are extra folders you may change. Call it again for a second worktree (another project, or a separate change). ' +
-      'Set `project` when you are certain which project: the request names it, tags it with @, or the conversation is plainly about it; then the user is not asked. When no project fits, set `new_project` to a short name: Beluga makes a new scratch project. Leave both out only when it is truly unclear: Beluga asks the user. ' +
+      'Set `project` when you are certain which project: the request names it, tags it with @, or the conversation is plainly about it; then the user is not asked. When the work clearly fits no project, set `new_project: true`: Beluga makes and sets up a new project by itself (name, git, README, .gitignore), with no question. Leave both out only when it is truly unclear (between projects, or between a project and a new one): Beluga asks the user. ' +
       'After this call, end your turn with one short line: you go on there in your next turn.',
     {
       task: z.string().min(1).max(8000).describe('The change to make, as a complete instruction (it starts the work in the worktree)'),
       project: z.string().min(1).max(200).optional().describe('The project to work in (its name). Leave it out when you are not sure.'),
-      new_project: z.string().min(1).max(60).optional().describe('No project fits: the name of a new scratch project to make and work in.'),
+      new_project: z.boolean().optional().describe('The work clearly fits no project: Beluga makes a new one for it, named from the task.'),
     },
-    (a) => guarded(() => work(a.task, { ...(a.project ? { project: a.project } : {}), ...(a.new_project ? { newProject: a.new_project } : {}) })),
+    (a) => guarded(() => work(a.task, { ...(a.project ? { project: a.project } : {}), ...(a.new_project ? { newProject: true } : {}) })),
   );
 }
 
@@ -175,6 +175,6 @@ export function setupStatusToolDef(status: (wait: boolean) => Promise<string>) {
 }
 
 /** The Beluga tools for one run: the room's, plus work_in_project in a chat, plus set_project_setup in a worktree, plus end_dialogue in a dialogue's turn. */
-export function createRoomTools(bridge: RoomBridge, move?: (task: string, where?: { readonly project?: string; readonly newProject?: string }) => Promise<string>, setup?: SetupTools, dialogue?: DialogueTurnTools, yourRun = false) {
+export function createRoomTools(bridge: RoomBridge, move?: (task: string, where?: { readonly project?: string; readonly newProject?: boolean }) => Promise<string>, setup?: SetupTools, dialogue?: DialogueTurnTools, yourRun = false) {
   return toolSuite({ name: 'beluga', version: '0.1.0', tools: [...createRoomToolDefs(bridge), ...createGatewayToolDefs(bridge), ...createFactoryToolDefs(bridge), ...(bridge.factoryAdmin?.admins().length ? createFactoryAdminToolDefs(bridge) : []), ...(bridge.places ? [continueOnToolDef(bridge.places)] : []), ...(bridge.places?.runThere ? [runThereToolDef(bridge.places)] : []), ...(bridge.settings ? createRunSettingsToolDefs(bridge.settings, () => ({ yourRun, ...(bridge.factoryTurn?.() ? { factory: bridge.factoryTurn()! } : {}) })) : []), ...(move ? [workInProjectToolDef(move)] : []), ...(setup ? [setProjectSetupToolDef(setup)] : []), ...(setup?.status ? [setupStatusToolDef((w) => setup.status!(w))] : []), ...(dialogue ? [endDialogueToolDef(dialogue)] : [])] });
 }

@@ -82,7 +82,7 @@ test('Work in a Project gives the chat a new worktree, with its conversation', a
   // Now in the worktree: the conversation came along, Claude works on the task.
   await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0, { timeout: 15_000 });
   await expect(home(page).getByText('Explain the billing flow').first()).toBeVisible();
-  await expect(home(page).getByText(/Working in worktree .* in bob-api/)).toBeVisible();
+  await expect(home(page).getByText(/Working in bob-api · branch /)).toBeVisible();
   await expect(home(page).getByText('Add idempotency keys to billing').first()).toBeVisible();
 });
 
@@ -91,7 +91,7 @@ test('asking for a change in a chat gives it a new worktree, with no card', asyn
   await page.getByLabel('Question about bob-api').fill('Fix the typo in the README');
   await page.getByLabel('Question about bob-api').press('Enter');
   await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0, { timeout: 20_000 });
-  await expect(home(page).getByText(/Working in worktree .* in bob-api/)).toBeVisible();
+  await expect(home(page).getByText(/Working in bob-api · branch /)).toBeVisible();
   await expect(sidebar(page).getByRole('button', { name: /fix-typo-readme/ }).first()).toBeVisible();
 });
 

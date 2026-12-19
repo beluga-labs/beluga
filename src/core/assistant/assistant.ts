@@ -711,7 +711,7 @@ function macToolsBrief(opts: MacBriefOptions): string[] {
           '- To change files in a project, get a worktree of it for this chat: call mcp__beluga__work_in_project with the',
           '  task and `project` (its name) before the first change. The conversation goes on there, the same chat.',
           '  A project the owner names or tags with @ is certain: set it and do not ask. When you are certain from the',
-          '  conversation, do not ask either. No project fits: set `new_project`. Leave both out only when it is truly',
+          '  conversation, do not ask either. Clearly no project fits: set `new_project: true` (Beluga makes it). Leave both out only when it is truly',
           '  unclear: Beluga asks the owner where.',
           '- start_worktree: a new worktree in a project with its own agent, in a separate chat. Use it only when the owner asks',
           '  for a separate worktree.',

@@ -872,7 +872,7 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
 export const MOVE_REASON =
   "Beluga blocked this: a project's main folder is never changed directly. " +
   'Call mcp__beluga__work_in_project with the task and `project` (its name) first: this chat gets a new worktree of that project, ' +
-  'with the whole conversation, and you make the change there in your next turn. Use `new_project` when no project fits; leave both out when you are not sure: Beluga asks the user.';
+  'with the whole conversation, and you make the change there in your next turn. Use `new_project: true` when the work clearly fits no project; leave both out when you are not sure: Beluga asks the user.';
 
 /** A file tool on a credential file: the file is the cause, never the folder it is in. */
 export const DENY_REASON =

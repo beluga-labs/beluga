@@ -9,7 +9,7 @@ import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +39,7 @@ import { addDay, dayKey } from './usage-days.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
+import type { AfterDeploy, DeleteLoss, DeletePlan, MergeWait, Project, ProjectGroup, PullHead, ProjectSync, ProjectsConfig, RenameResult, ScratchEntry, ScratchInfo, Workspace, WorkspaceRecord, WorkspaceUsage } from './types.js';
 import { type ForkOf, configOf, ghHosts, originRepo, remoteUrlIn } from './github.js';
 import { publicOrigin } from '../shared/repo-key.js';
 import { type PlasticPlace, changesetBranch } from './history-plastic.js';
@@ -351,16 +351,55 @@ export class WorkspaceManager {
 
   // ---------------------------------------------------------------- projects
 
-  /** Mark a project scratch (an agent made it for work that fit no project), or not: kept, it's like any other. */
-  setScratch(root: string, on: boolean): void {
-    const others = (this.config.scratch ?? []).filter((r) => r !== root);
-    this.config = { ...this.config, scratch: on ? [...others, root] : others };
+  /** Mark a project scratch (an agent made it for work that fit no project, `info`), or not (undefined): kept, it's like any other. */
+  setScratch(root: string, info: ScratchInfo | undefined): void {
+    const others = (this.config.scratch ?? []).filter((r) => r.root !== root);
+    this.config = { ...this.config, scratch: info ? [...others, { root, ...info }] : others };
     this.store.saveConfig(this.config);
     this.projects = this.projects.map((p) => {
       if (p.root !== root) return p;
       const { scratch: _was, ...rest } = p;
-      return on ? { ...rest, scratch: true as const } : rest;
+      return info ? { ...rest, scratch: info } : rest;
     });
+  }
+
+  /**
+   * Move a project's main folder to `to` (a kept scratch project going to your projects folder):
+   * git is told where its worktrees are again (`worktree repair`), and every record of it follows.
+   * Its worktrees' own folders stay where they are.
+   */
+  async moveProjectFolder(root: string, to: string): Promise<void> {
+    if (existsSync(to)) throw new WorkspaceError(`${to} is already there`);
+    const worktrees = this.records.filter((r) => r.projectRoot === root && r.kind === 'worktree' && !r.archived && existsSync(r.path)).map((r) => r.path);
+    mkdirSync(path.dirname(to), { recursive: true });
+    try {
+      renameSync(root, to);
+    } catch (err) {
+      // Another disk: copied, then the old one goes.
+      if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+      cpSync(root, to, { recursive: true, preserveTimestamps: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+    const moved = real(to);
+    if (worktrees.length) await g.git(moved, ['worktree', 'repair', ...worktrees]);
+    this.config = { ...this.config, projects: this.config.projects.map((r) => (r === root ? moved : r)), scratch: (this.config.scratch ?? []).filter((r) => r.root !== root) };
+    this.store.saveConfig(this.config);
+    this.records = this.records.map((r) => (r.projectRoot === root ? { ...r, projectRoot: moved, ...(r.path === root ? { path: moved } : {}) } : r));
+    this.store.saveRecords(this.records);
+    await this.refresh();
+  }
+
+  /** The scratch projects there are (kept ones are none). */
+  get scratchProjects(): readonly ScratchEntry[] {
+    return this.config.scratch ?? [];
+  }
+
+  /** What a scratch project's record says, by its root. */
+  private scratchOf(root: string): ScratchInfo | undefined {
+    const e = this.config.scratch?.find((r) => r.root === root);
+    if (!e) return undefined;
+    const { root: _r, ...info } = e;
+    return info;
   }
 
   addProject(dir: string): string {
@@ -687,6 +726,12 @@ export class WorkspaceManager {
     this.addProject(root);
   }
 
+  /** Forget a hidden project's folder (a scratch project deleted after it was archived). */
+  forgetHidden(root: string): void {
+    this.config = { ...this.config, hidden: this.config.hidden.filter((h) => h !== root) };
+    this.store.saveConfig(this.config);
+  }
+
   hideProject(id: string): void {
     const project = this.projects.find((p) => p.id === id);
     if (!project) return;
@@ -907,7 +952,7 @@ export class WorkspaceManager {
       const shown = origin ? publicOrigin(origin) : undefined;
       // A Plastic workspace: how main stands with Plastic, as cm last said, and what's to check in now.
       const plastic: PlasticLine | undefined = isPlasticWorkspace(root) && line && !syncInfo?.upstream ? { ...this.plasticState.get(root), toCheckIn: await toCheckIn(root, line.branch).catch(() => 0) } : undefined;
-      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}), ...(this.config.scratch?.includes(root) ? { scratch: true as const } : {}) };
+      return { id, name, root, base, workspaces: withStatus.map(current).sort(order), scripts: resolveScripts(root, this.config.scripts?.[root]), github: Boolean(originRepo(root, hosts)), ...(cnbRepoOf(root) ? { cnb: true } : {}), ...(azureRepoOf(root) ? { azure: true } : {}), ...(shown ? { origin: shown } : {}), ...(syncInfo ? { sync: syncInfo } : {}), ...(fork ? { fork } : {}), ...(plastic ? { plastic } : {}), ...(g.isSideGitRoot(root) ? { gitOutside: true as const } : {}), ...(this.scratchOf(root) ? { scratch: this.scratchOf(root)! } : {}) };
     } catch (err) {
       return { id, name, root, base: 'HEAD', workspaces: [], error: err instanceof Error ? err.message : String(err) };
     }

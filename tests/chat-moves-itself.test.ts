@@ -7,8 +7,10 @@ import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { Store, initialState } from '../src/core/store.js';
 import { autoSettle } from '../src/core/triage/auto-settle.js';
+import { type ScratchSweepInput, scratchGitignore, scratchReadme, scratchSweep } from '../src/workspaces/scratch-projects.js';
 import { rowHolders } from '../src/core/threads/holder.js';
 import { MOVE_NEW_PROJECT, moveQuestion, movePick } from '../src/core/move-question.js';
+import { workInDefaults } from '../src/ui/work-in-project.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { RefTable } from '../src/companion/files.js';
 import { type ViewContext, needsYou, workView } from '../src/companion/views.js';
@@ -134,5 +136,49 @@ describe('the rule for where work goes', () => {
     expect(rule).toMatch(/1 to 3 repos/);
     expect(rule).toMatch(/at the same time[\s\S]*thread/);
     expect(rule).toMatch(/new_project/);
+  });
+});
+
+describe('unused scratch projects', () => {
+  const DAY = 86_400_000;
+  const entry = (over: Partial<ScratchSweepInput>): ScratchSweepInput => ({ root: '/s/a', at: 0, lastActive: 0, hasRemote: false, unpushed: false, ...over });
+
+  it('archive after 30 days with nothing done, delete 30 days after that', () => {
+    expect(scratchSweep([entry({ lastActive: 0 })], 29 * DAY)).toEqual([]);
+    expect(scratchSweep([entry({ lastActive: 0 })], 31 * DAY)).toEqual([{ root: '/s/a', act: 'archive' }]);
+    expect(scratchSweep([entry({ lastActive: 0, archivedAt: 31 * DAY })], 60 * DAY)).toEqual([]);
+    expect(scratchSweep([entry({ lastActive: 0, archivedAt: 31 * DAY })], 62 * DAY)).toEqual([{ root: '/s/a', act: 'delete' }]);
+  });
+
+  it('never deletes one with a remote or unpushed work without asking', () => {
+    expect(scratchSweep([entry({ archivedAt: 0, hasRemote: true })], 90 * DAY)).toEqual([{ root: '/s/a', act: 'ask' }]);
+    expect(scratchSweep([entry({ archivedAt: 0, unpushed: true })], 90 * DAY)).toEqual([{ root: '/s/a', act: 'ask' }]);
+  });
+});
+
+describe('what a new project is set up with', () => {
+  it('a .gitignore for what the task builds, and a README that says what it is for', () => {
+    expect(scratchGitignore('Write a CSV tool in TypeScript')).toMatch(/node_modules/);
+    expect(scratchGitignore('A Python script that renames photos')).toMatch(/__pycache__/);
+    expect(scratchGitignore('A Rust CLI')).toMatch(/target\//);
+    expect(scratchGitignore('notes')).toMatch(/\.DS_Store/);
+    expect(scratchReadme('csv-tool', 'Write a CSV tool')).toBe('# csv-tool\n\nWrite a CSV tool\n');
+  });
+});
+
+describe('the Work in a Project sheet starts with', () => {
+  const p = (id: string, name: string, at = 1): Project => ({ id, name, root: `/w/${name}`, base: 'origin/main', workspaces: [{ id: `wt-${id}`, kind: 'worktree', createdAt: at } as Workspace] }) as Project;
+  const projects = [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [] } as unknown as Project, p('p1', 'bob-api', 9), p('p2', 'landing', 1)];
+  const said = (...texts: string[]) => texts.map((text, i) => ({ type: 'chat' as const, channel: 'ws:c1', from: 'me', text, ts: i }));
+
+  it('the project the conversation is about, not the one used last', () => {
+    expect(workInDefaults(projects, said('What is in landing?'), 'c1', 'me').projectId).toBe('p2');
+    expect(workInDefaults(projects, said('Hello there'), 'c1', 'me').projectId).toBe('p1');
+  });
+
+  it('no task when what you asked last was a question; your words when it was a task', () => {
+    expect(workInDefaults(projects, said('What is in landing?'), 'c1', 'me').task).toBe('');
+    expect(workInDefaults(projects, said('How does login work'), 'c1', 'me').task).toBe('');
+    expect(workInDefaults(projects, said('Add a footer to landing'), 'c1', 'me').task).toBe('Add a footer to landing');
   });
 });

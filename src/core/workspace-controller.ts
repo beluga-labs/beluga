@@ -31,7 +31,10 @@ import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
 import { carriedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, real } from '../workspaces/manager.js';
-import { createProject, freeProjectName, scratchHome } from '../workspaces/new-project.js';
+import { defaultProjectsHome, scratchHome } from '../workspaces/new-project.js';
+import { runGh } from '../workspaces/pr.js';
+import { moveToTrash as moveFolderToTrash } from '../workspaces/trash.js';
+import { type ScratchSweepInput, makeScratchProject, scratchName, scratchSweep } from '../workspaces/scratch-projects.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import { familyHolds, familyIds, handmadeIn, projectFamily, restoreIds } from './threads/family.js';
 import { parentIdOf } from './threads/holder.js';
@@ -121,6 +124,8 @@ export interface ControllerDeps {
   readonly onWorktreeCreated?: (ws: Workspace) => void;
   /** Before a workspace is archived or deleted: stop what runs in its folder (shell, dev server). */
   readonly onWorkspaceGoing?: (id: string) => void;
+  /** A project's folder moved (a kept scratch project): its id changed from `from` to `to` (the board keeps its notes). */
+  readonly onProjectMoved?: (from: string, to: string) => void;
   /** An archived worktree is back; `remake` makes again what the archive threw away (npm install…). */
   readonly onWorktreeRestored?: (ws: Workspace, remake: readonly string[]) => void;
   /** A project's own variables in Beluga (BLG-369): whether keys a worktree adds go back on their own, and Save in Beluga. */
@@ -158,10 +163,12 @@ const TITLE_CONTENT_MAX = 12_000;
 /** A chat whose first message has fewer words than this keeps it as its title. */
 const TITLE_FROM_WORDS = 3;
 /** What Claude starts with in a worktree you continued into without saying what to do. */
-export const CONTINUE_PROMPT = 'We moved here from the main folder so you can make changes. Go ahead with what we discussed.';
+export const CONTINUE_PROMPT = 'This chat has a worktree now, so you can change files. Go ahead with what we discussed.';
 const CONTINUE_WAIT_MS = 60_000;
 /** How long deleting or archiving waits for the Claude working there to stop before it goes on anyway. */
 const END_RUNS_WAIT_MS = 10_000;
+/** How often unused scratch projects are looked at (sweepScratch). */
+const SCRATCH_SWEEP_EVERY_MS = 6 * 3_600_000;
 
 /** How a conversation goes on in a new worktree (see continueInWorktree). */
 export interface ContinueOptions {
@@ -554,6 +561,8 @@ export class WorkspaceController {
         // And what OpenCode was never told of (B2-168): once more.
         void this.deps.manager.finishOpenCode().catch(() => undefined);
       }
+      // Unused scratch projects: archived, later deleted (at most every few hours).
+      if (this.deps.manager.scratchProjects?.length) void this.sweepScratch().catch(() => undefined);
       const members = this.deps.store.getState().members;
       for (const p of projects) {
         for (const w of p.workspaces) {
@@ -1941,9 +1950,9 @@ export class WorkspaceController {
     this.open(chat.id);
     const goesOn = this.remembers(chat, false);
     const who = this.nameIn(chat.id);
-    const memory = goesOn ? 'Your agent keeps the conversation and can change files there.' : `${who} can’t pick up this conversation there, so it starts fresh, handed the conversation so far.`;
-    const role = made.primary ? 'It is this chat’s working folder.' : 'Your agent can change files there too.';
-    this.deps.store.dispatch({ type: 'system', channel, text: `Working in worktree ${wt.name} in ${project.name}, on branch ${wt.branch ?? wt.base} from ${wt.base ?? project.base}. ${role} ${memory}` });
+    // One short line; a word on the conversation only when its agent can't pick it up there.
+    const fresh = goesOn ? '' : ` ${who} starts fresh there, handed the conversation so far.`;
+    this.deps.store.dispatch({ type: 'system', channel, text: `${made.primary ? 'Working' : 'Also working'} in ${project.name} · branch ${(wt.branch ?? wt.name).split('/').pop()}${fresh}` });
     this.deps.toast(`Working in ${wt.name} in ${project.name}`, 'success');
     this.created(wt, { from: source.id, about: opts.about });
     void (async () => {
@@ -3140,27 +3149,110 @@ export class WorkspaceController {
   }
 
   /**
-   * A scratch project for work that fits no project: a new git folder in Beluga's scratch folder
-   * (named after `name`), added and marked scratch. Keep it later (keepProject) or remove it.
+   * A scratch project for work that fits no project, set up with no questions: a git folder in
+   * Beluga's scratch folder named from `words` (the task, or a model's name for it), on main, with a
+   * .gitignore for what it builds, a README saying what it's for (`purpose`), one commit. Added and
+   * marked scratch: keep it later (keepProject), or it is archived when unused.
    */
-  async newScratchProject(name: string): Promise<Project | undefined> {
+  async newScratchProject(purpose: string, words: string = purpose): Promise<Project | undefined> {
     const parent = scratchHome();
     mkdirSync(parent, { recursive: true });
-    const dir = await this.act("Couldn't make the project", () => createProject(freeProjectName(parent, name), parent));
+    const name = scratchName(parent, words, existsSync);
+    const dir = await this.act("Couldn't make the project", () => makeScratchProject(path.join(parent, name), name, purpose));
     if (!dir) return undefined;
-    const added = await this.addProject(dir);
-    if (!added.project) return undefined;
-    this.deps.manager.setScratch(real(dir), true);
+    const project = await this.act("Couldn't add the project", async () => {
+      this.deps.manager.addProject(dir);
+      return this.deps.manager.loadAdded(dir);
+    });
+    if (!project) return undefined;
+    this.deps.manager.setScratch(real(dir), { purpose: purpose.slice(0, 500), at: Date.now() });
     this.publish();
-    return this.deps.manager.list.find((p) => p.id === added.project!.id);
+    void this.refresh().catch(() => undefined);
+    return this.deps.manager.list.find((p) => p.id === project.id);
   }
 
-  /** Keep a scratch project: from now on a project like any other. */
-  async keepProject(id: string): Promise<void> {
+  /**
+   * Keep a scratch project: it moves to your projects folder (its worktrees follow), and is a
+   * project like any other from now on. → where it is now, and whether to offer a private GitHub
+   * repository (gh is there and it has no remote yet): that step is outward-facing, so it's asked.
+   */
+  async keepProject(id: string): Promise<{ readonly id: string; readonly root: string; readonly offerGitHub: boolean } | undefined> {
     const project = this.deps.manager.list.find((p) => p.id === id);
-    if (!project?.scratch) return;
-    this.deps.manager.setScratch(project.root, false);
+    if (!project?.scratch) return undefined;
+    const home = defaultProjectsHome();
+    const to = path.join(home, scratchName(home, project.name, existsSync));
+    const done = await this.act("Couldn't move the project", async () => {
+      await this.deps.manager.moveProjectFolder(project.root, to);
+      return true;
+    });
+    if (!done) return undefined;
+    const now = this.deps.manager.list.find((p) => p.root === real(to));
     this.publish();
+    if (!now) return undefined;
+    this.deps.onProjectMoved?.(project.id, now.id);
+    this.deps.toast(`Kept ${now.name}, in ${tilde(now.root)}`, 'success');
+    const remote = await tryGit(now.root, ['remote']).catch(() => undefined);
+    return { id: now.id, root: now.root, offerGitHub: !remote?.trim() };
+  }
+
+  /** A kept project's private GitHub repository (gh repo create --private), with its main pushed. → its address. */
+  async publishPrivate(id: string): Promise<string | undefined> {
+    const project = this.deps.manager.list.find((p) => p.id === id && p.root);
+    if (!project) return undefined;
+    const made = await this.act("Couldn't make the GitHub repository", () => runGh(['repo', 'create', project.name, '--private', '--source', project.root, '--remote', 'origin', '--push'], project.root, 120_000));
+    if (made === undefined || made === null) return undefined;
+    await this.refresh().catch(() => undefined);
+    const url = made.split('\n').map((l) => l.trim()).find((l) => /^https?:\/\//.test(l));
+    this.deps.toast(url ? `On GitHub: ${url}` : 'Pushed to a new private GitHub repository', 'success');
+    return url ?? '';
+  }
+
+  /**
+   * Unused scratch projects (scratch-projects.ts scratchSweep): archived (hidden) after 30 days with
+   * no activity, deleted (to the Trash) 30 days after that. One with a remote or unpushed work is
+   * only said, never deleted. Runs at most every few hours.
+   */
+  async sweepScratch(now = Date.now()): Promise<void> {
+    if (now - this.sweptAt < SCRATCH_SWEEP_EVERY_MS) return;
+    this.sweptAt = now;
+    const facts = await Promise.all(
+      this.deps.manager.scratchProjects.map(async (e): Promise<ScratchSweepInput> => {
+        const project = this.deps.manager.list.find((p) => p.root === e.root);
+        const commit = Number((await tryGit(e.root, ['log', '-1', '--format=%ct']).catch(() => ''))?.trim() || 0) * 1000;
+        const worked = Math.max(0, ...(project?.workspaces ?? []).flatMap((w) => [w.createdAt, ...(w.chat ? [this.lastSaid(`${WS_PREFIX}${w.chat}`)] : [])]));
+        const remote = Boolean((await tryGit(e.root, ['remote']).catch(() => ''))?.trim());
+        const commits = Number((await tryGit(e.root, ['rev-list', '--count', 'HEAD']).catch(() => '0'))?.trim() || 0);
+        const dirty = Boolean((await tryGit(e.root, ['status', '--porcelain']).catch(() => ''))?.trim());
+        const unpushed = remote ? Boolean((await tryGit(e.root, ['log', '--branches', '--not', '--remotes', '--oneline']).catch(() => ''))?.trim()) : commits > 1 || dirty;
+        return { root: e.root, at: e.at, lastActive: Math.max(commit, worked), ...(e.archivedAt !== undefined ? { archivedAt: e.archivedAt } : {}), hasRemote: remote, unpushed };
+      }),
+    );
+    for (const { root, act } of scratchSweep(facts, now)) {
+      const project = this.deps.manager.list.find((p) => p.root === root);
+      const entry = this.deps.manager.scratchProjects.find((e) => e.root === root);
+      if (!entry) continue;
+      if (act === 'archive') {
+        this.deps.manager.setScratch(root, { ...(entry.purpose ? { purpose: entry.purpose } : {}), at: entry.at, archivedAt: now });
+        if (project) this.deps.manager.hideProject(project.id);
+      } else if (act === 'delete') {
+        // Archived first, so it's hidden: its folder goes to the Trash (never deleted outright).
+        if (project) await this.deps.manager.removeProject(project.id).catch(() => undefined);
+        await moveFolderToTrash(root).catch(() => undefined);
+        this.deps.manager.forgetHidden(root);
+        this.deps.manager.setScratch(root, undefined);
+      } else this.deps.toast(`The scratch project ${path.basename(root)} has work that isn’t elsewhere: keep it, or delete it yourself`, 'info');
+    }
+    this.publish();
+  }
+
+  /** When unused scratch projects were last looked at (sweepScratch). */
+  private sweptAt = 0;
+
+  /** When something was last said in a conversation (0: nothing). */
+  private lastSaid(channel: string): number {
+    const log = this.deps.store.getState().log;
+    for (let i = log.length - 1; i >= 0; i--) if (log[i]!.channel === channel) return log[i]!.ts ?? 0;
+    return 0;
   }
 
   async addFolder(dir: string): Promise<AddResult> {

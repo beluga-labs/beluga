@@ -24,6 +24,7 @@ export function freeProjectName(parent: string, name: string): string {
 const HOMES = ['Projects', 'projects', 'Developer', 'code', 'Code', 'dev', 'repos', 'GitHub'];
 
 export function defaultProjectsHome(home = os.homedir()): string {
+  if (process.env.BELUGA_PROJECTS_HOME) return process.env.BELUGA_PROJECTS_HOME;
   for (const rel of HOMES) {
     const dir = path.join(home, rel);
     try {
