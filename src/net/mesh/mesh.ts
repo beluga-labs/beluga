@@ -19,6 +19,7 @@ import { type FriendAsk, FriendAsks } from './friend-asks.js';
 import { WaitingAsks } from './waiting-asks.js';
 import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { FriendBook, type FriendRecord } from './friends.js';
+import { NetWatch, type NetWatchOptions } from './net-watch.js';
 import { MoveBeacon } from './move-beacon.js';
 import { olderChatIds } from './older-chats.js';
 import { type MoveNotice, planMove, signMove } from './moves.js';
@@ -98,7 +99,15 @@ export interface MeshOptions {
   readonly device?: { readonly seed: Uint8Array; readonly dev?: string; readonly app?: boolean };
   /** False: this computer doesn't offer to keep the account's old address open until the core says (an older Beluga of yours may still hold it, BLG-1486). */
   readonly door?: boolean;
+  /**
+   * Linking up again after a wake or a network change (net-watch.ts, BLG-1594): its timings, or false
+   * to leave it off (tests that don't test it).
+   */
+  readonly watch?: false | Partial<Pick<NetWatchOptions, 'tickMs' | 'checkAfterMs' | 'stuckMs' | 'maxStuckMs' | 'fingerprint'>>;
 }
+
+/** The watch's timings: look every 5 s; a redial gets 45 s before the node is renewed; cut off for 3 min renews, then up to every 30 min. */
+const WATCH = { tickMs: 5_000, checkAfterMs: 45_000, stuckMs: 3 * 60_000, maxStuckMs: 30 * 60_000 } as const;
 
 /** What using an invitation got you. */
 export type Accepted = { readonly kind: 'friend'; readonly peerId: string; readonly name: string } | { readonly kind: 'group'; readonly groupId: string; readonly name: string; readonly status: 'joined' | 'waiting' };
@@ -235,6 +244,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private closed = false;
   /** Old identities of yours telling their friends where you went (BLG-1477). */
   private readonly beacons: MoveBeacon[] = [];
+  /** A fresh DHT node like the first (net-watch.ts renews it, BLG-1594). */
+  private makeNode: (() => DHT) | undefined;
+  /** Notices wakes, network changes and being cut off (BLG-1594). */
+  private watch: NetWatch | undefined;
+  private renewing: Promise<void> | undefined;
   /** The moves this identity announces over its own links too, and who hasn't taken each yet. */
   private readonly told: Array<{ readonly notice: MoveNotice; readonly waiting: Set<string>; readonly done: (peerId: string) => void }> = [];
   /** Each person's share of this Mac's time for what their Mac sends (BLG-942). */
@@ -270,7 +284,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private constructor(
     private readonly opts: MeshOptions,
     private readonly keys: MeshKeys,
-    private readonly node: DHT,
+    private node: DHT,
     private readonly NoiseStream: LinkManagerOptions['NoiseStream'],
     private readonly deviceKeys: { readonly publicKey: Buffer; readonly secretKey: Buffer },
     private readonly box: ReturnType<typeof deviceBox>,
@@ -451,8 +465,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const device = await deviceKeyPair(seed);
     // Native networking code loads only when the network is turned on (as in p2p.ts).
     const [DHTClass, NoiseStream] = await Promise.all([import('hyperdht').then((m) => m.default), import('@hyperswarm/secret-stream').then((m) => m.default)]);
-    const node = new DHTClass({ keyPair: device, ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}) });
-    const mesh = new Mesh(opts, keys, node, NoiseStream, device, deviceBox(seed));
+    const makeNode = (): DHT => new DHTClass({ keyPair: device, ...(opts.bootstrap ? { bootstrap: opts.bootstrap } : {}), ...(opts.host ? { host: opts.host } : {}) });
+    const mesh = new Mesh(opts, keys, makeNode(), NoiseStream, device, deviceBox(seed));
+    mesh.makeNode = makeNode;
     try {
       mesh.devices.ensureSelf();
       mesh.rebuildContacts();
@@ -470,6 +485,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!mesh.devices.revoked && opts.door !== false) mesh.duties.offer(DOOR);
     mesh.ticker = setInterval(() => mesh.tick(), mesh.timing.syncMs);
     mesh.ticker.unref();
+    if (opts.watch !== false) mesh.startWatch(opts.watch ?? {});
     mesh.scheduleUntil();
     mesh.links.refresh();
     // What friends left while this Mac was off.
@@ -564,7 +580,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   summary(): NetworkSummary {
     return {
       enabled: true,
-      self: { peerId: this.peerId, name: this.myName, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}) },
+      self: { peerId: this.peerId, name: this.myName, presence: current(this.presence), appearOffline: current(this.presence).state === 'offline', ...(this.avatars.mine ? { avatar: this.avatars.mine } : {}), ...(this.watch?.state ? { reach: this.watch.state } : {}) },
       friends: this.friendViews(),
       groups: this.groupViews(),
       invitations: this.invitations.all().map(invitationView),
@@ -1075,6 +1091,8 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (this.closed) return;
     await this.leaving();
     this.closed = true;
+    // A renewal under way stops by itself: every part it touches is closed below.
+    this.watch?.stop();
     this.duties.close();
     this.inbound.stop();
     clearInterval(this.ticker);
@@ -1085,6 +1103,43 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // Give close frames a moment to leave, then drop the node.
     await new Promise((r) => setTimeout(r, 30));
     await this.node.destroy({ force: true }).catch(() => undefined);
+  }
+
+  /**
+   * Go on over a fresh DHT node (BLG-1594): after a wake or a network change the old one can keep a
+   * network that's gone and fail every connection. Links, the door, invitations and move beacons
+   * listen again on the new one; nothing else stops (agents, chats and outboxes carry on).
+   */
+  async renewNode(): Promise<void> {
+    if (this.closed || !this.makeNode) return;
+    this.renewing ??= (async () => {
+      const old = this.node;
+      const node = this.makeNode!();
+      this.node = node;
+      try {
+        await this.links.renew(node);
+        if (!this.closed) await this.pairing.renew(node, this.invitations.all());
+        if (!this.closed) await Promise.all(this.beacons.map((b) => b.renew(node)));
+      } finally {
+        await old.destroy({ force: true }).catch(() => undefined);
+      }
+    })().finally(() => {
+      this.renewing = undefined;
+    });
+    return this.renewing;
+  }
+
+  private startWatch(timing: Partial<Pick<NetWatchOptions, 'tickMs' | 'checkAfterMs' | 'stuckMs' | 'maxStuckMs' | 'fingerprint'>>): void {
+    this.watch = new NetWatch({
+      ...WATCH,
+      ...timing,
+      isolated: () => this.links.isolated,
+      kick: () => this.links.redialAll(),
+      renew: () => this.renewNode(),
+      onReach: () => this.emit('change'),
+      log: (line) => blackbox.record('log', line),
+    });
+    this.watch.start();
   }
 
   // ---- inside

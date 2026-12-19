@@ -84,6 +84,17 @@ to the blackbox log. A relayed link is retried directly now and then and replace
 `av_get`/`av_data` (profile pictures), `g_heads`/`g_sync`/`g_entries`, `tun_open`/`tun_in`/`tun_data`/`tun_close`, `gw` (the gateway), `share`
 (sharing with friends), `team` (team boards: friends on the same GitHub repository, see docs/tasks-and-plans.md phase 3).
 
+**After a wake or a network change** (`net-watch.ts`, BLG-1594). The DHT node keeps what it learned
+about the network it started on (its public address, whether it sits behind a firewall), and dht-rpc
+doesn't check that again after a wake or a change of network: after a VPN went away, every connection
+failed for hours while the node still announced itself. So the mesh looks every 5 s for a wake (a late
+tick), a change of the network interfaces' addresses, and nobody linked. After a wake or a change it
+redials everyone at once; if still nobody is linked 45 s later, it swaps in a fresh node (`Mesh.renewNode`:
+links, the door, invitations and move beacons listen again on it; the network service, agents and chats
+carry on). Nobody linked for 3 minutes renews too, then twice as long each time, up to every 30 minutes.
+A Mac with a link is never renewed. Meanwhile the summary's `self.reach` (`reconnecting`, `unreachable`)
+puts "Reconnecting…" or "Not connected · retrying" in the sidebar in place of your status.
+
 **Each person's share of your Mac's time** (`inbound-budget.ts`, BLG-942). The link limits count frames
 and bytes; this one counts the work they make. Every frame is handled on the daemon's one thread, the
 thread that also answers your clicks and runs your agents, and how much work comes in is up to the
