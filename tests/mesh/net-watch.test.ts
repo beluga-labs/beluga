@@ -84,7 +84,7 @@ describe('NetWatch', () => {
     vi.setSystemTime(Date.now() + 17 * 60_000);
     r.isolated = true;
     await vi.advanceTimersByTimeAsync(TICK);
-    expect(r.kicks).toEqual(['the Mac woke']);
+    expect(r.kicks).toEqual(['the computer woke']);
     r.isolated = false;
     await vi.advanceTimersByTimeAsync(CHECK * 2);
     expect(r.renews).toEqual([]);
