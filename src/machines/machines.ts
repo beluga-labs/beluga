@@ -511,8 +511,16 @@ export class Machines {
    * dials it there first: BLG-1349).
    */
   wanted(): boolean {
+    return this.relayWanted() || this.appHere();
+  }
+
+  /**
+   * Something of your set may dial in through the relay: all of `wanted` but the app alone (#891).
+   * A fresh install with nothing paired keeps its node, but opens no Cloudflare tunnel.
+   */
+  relayWanted(): boolean {
     // A factory always listens for its members' apps (BLG-1522).
-    return this.opts.factory !== undefined || this.pairing.isOpen || this.invite.info() !== undefined || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device) || this.appHere();
+    return this.opts.factory !== undefined || this.pairing.isOpen || this.invite.info() !== undefined || this.joining !== undefined || this.book.all().length > 0 || this.set.devices().some((c) => roleOf(c) !== 'phone' && c.device !== this.set.self()?.device);
   }
 
   /**

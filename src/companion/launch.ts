@@ -441,9 +441,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     watching: (channels, linked) => outputs.watch(channels, linked),
     idleMs: idleWhenWatched(() => opts.session.attention.screens),
     ...(opts.terminals ? { terminals: opts.terminals } : {}),
-    // The relay through Cloudflare, unless Remote access is set to direct only (or the network only),
-    // or it's the demo (nothing leaves the computer).
-    relay: opts.demo || ['p2p', 'none'].includes(opts.store.getState().prefs.tunnel) ? 'off' : 'cloudflared',
+    // The relay through Cloudflare, unless it's the demo (nothing leaves the computer), and only
+    // while Remote access isn't direct only (or the network only): read live, a change needs no restart (#891).
+    relay: opts.demo ? 'off' : 'cloudflared',
+    relayAllowed: () => !['p2p', 'none'].includes(opts.store.getState().prefs.tunnel),
     // The LAN way: phones on the same network dial this Mac's private addresses (a phone's hotspot,
     // where hyperdht won't). Not in the demo: nothing leaves the computer.
     lan: !opts.demo,
