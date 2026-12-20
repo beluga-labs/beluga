@@ -29,6 +29,9 @@ beforeEach(() => {
   mkdirSync(repo);
   execFileSync('git', ['init', '--bare', '-q', '-b', 'main', origin]);
   git(repo, 'init', '-q', '-b', 'main');
+  // mergeInto's squash commits as the repo says: a CI runner's user has no name of its own.
+  git(repo, 'config', 'user.email', 't@t');
+  git(repo, 'config', 'user.name', 'T');
   commitIn(repo, 'a.txt', 'one\n', 'init');
   git(repo, 'remote', 'add', 'origin', origin);
   git(repo, 'push', '-q', '-u', 'origin', 'main');
