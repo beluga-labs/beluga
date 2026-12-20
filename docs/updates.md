@@ -99,6 +99,8 @@ New Claude models (a new Opus) come with a newer Claude Code, and Beluga keeps i
 
 Setting `BELUGA_CLAUDE_CODE_UPDATES=off`, or running your own Claude Code with `BELUGA_CLAUDE_PATH`, turns this off.
 
+**Your own Claude Code from PATH (#891).** Settings › Advanced › *Use Claude Code from PATH* runs the `claude` you installed instead of Beluga's copy (`src/agent/claude-code-path.ts`). It's off until you turn it on, and it stays on this computer (not synced). Beluga first starts it once with its own SDK, the same check as above. Only one that answers is used. Beluga's copies are then removed, and nothing is downloaded or updated beside it. If it isn't found or doesn't answer, Beluga's own copy runs and a message says why. On Windows only `claude.exe` counts: npm's `claude.cmd` can't be started directly.
+
 ## Your other computers
 
 Your app and each computer you added speak the same app protocol. A computer on another version

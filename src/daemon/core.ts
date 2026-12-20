@@ -75,9 +75,9 @@ import { WorkspaceManager } from '../workspaces/manager.js';
 import { belugaHome } from '../workspaces/store.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { loadDismissedNeeds } from '../core/dismissed-needs.js';
-import { claudeCodeReady } from '../agent/claude-code.js';
 import { updateClaudeCode } from '../agent/claude-code-updates.js';
 import { claudeCodeWorks } from '../agent/runtime/claude/probe.js';
+import { followClaudeFromPath } from '../agent/claude-code-path.js';
 
 /**
  * Everything Beluga is apart from its screens: your identity, the room (hosted or joined),
@@ -303,8 +303,6 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let config = input;
   const demo = config.mode === 'demo' ? createDemoFolders() : undefined;
   if (demo) config = { ...config, tunnel: 'none', policyChosen: true, shares: [{ name: 'landing', root: demo.mine, writable: true }] };
-  // The Mac app's first launch: fetch Claude Code now, so it's usually there before the first message (BLG-384).
-  if (!demo && config.agent && !belugaEnv('CLAUDE_PATH')) void claudeCodeReady().catch(() => {});
   // Your own key, kept between runs: friends recognize you, and the trust they gave you comes back.
   // Rooms sign as your account on every computer of yours (BLG-846: its copy of the account's key, never a key of its own);
   // a sign-in or a copy's choice swaps identity.json while Beluga runs: the parts that follow it read `you`.
@@ -321,6 +319,16 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   const store = new Store(initialState(room.room, config.policy, { ...prefsFrom(saved), theme: config.theme, mouse: config.mouse, tunnel: config.tunnel, selfApproval: config.selfApproval }));
   if (room.invite) store.dispatch({ type: 'invite', invite: room.invite });
   store.dispatch({ type: 'needs_dismissed', ids: loadDismissedNeeds() });
+  // Claude Code: yours from PATH when Settings › Advanced says so and it checks out (#891), else the
+  // managed one, fetched now so it's usually there before the first message (BLG-384).
+  let saidFromPath: ((text: string) => void) | undefined;
+  if (!demo && config.agent && !belugaEnv('CLAUDE_PATH')) {
+    const fromPath = followClaudeFromPath(() => store.getState().prefs.claudeFromPath, {
+      works: (bin) => claudeCodeWorks(bin),
+      said: (outcome) => ('why' in outcome ? (console.warn(`claude code from PATH: ${outcome.why}`), saidFromPath?.(outcome.why)) : console.warn(`claude code from PATH: ${outcome.bin}`)),
+    });
+    store.subscribe(() => fromPath.changed());
+  }
 
   const client = new PeerClient({
     url: room.url,
@@ -452,6 +460,8 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let stopThreads = (): void => undefined;
   let stopCompanion = async (): Promise<void> => undefined;
   let stopExternal = async (): Promise<void> => undefined;
+  // Claude Code from PATH that didn't check out: the screen that turned it on hears why.
+  saidFromPath = (text) => session.toast(text, 'warn');
   let stopAwake = (): void => undefined;
   const start = (): void => {
     session.start();

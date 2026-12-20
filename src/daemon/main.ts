@@ -13,7 +13,7 @@ import { belugaEnv } from '../core/beluga-env.js';
 import { keepRunningDeps, watchKeepRunning } from '../machines/keep-running.js';
 import { serviceEnv } from '../cli/service.js';
 import { openWithSystem } from '../core/local.js';
-import { IPC_VERSION } from '../ipc/protocol.js';
+import { IPC_VERSION, STOPPED_REASON } from '../ipc/protocol.js';
 import { type Core, buildCore } from './core.js';
 import type { Recorder } from '../core/blackbox/recorder.js';
 import { blackbox } from '../core/blackbox/recorder.js';
@@ -149,7 +149,8 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     },
     // A preview your agent checks before it shows it: drawn off screen in the Mac window (a first build may take a while).
     drawPreview: (frame) => server.callMacCap('drawPreview', [frame], 25_000),
-    shutdown: () => void stop('Quit from a screen'),
+    // Every screen closes: the app quits too, not starting Beluga again (#891).
+    shutdown: () => void stop(STOPPED_REASON),
   }, { network: true });
   server = new DaemonServer({ session: core.session, token, version: opts.version, terminals: core.terminals, log, ...(opts.port ? { port: opts.port } : {}), ...(opts.allowedOrigins ? { allowedOrigins: opts.allowedOrigins } : {}) });
   const port = await server.listen();

@@ -95,6 +95,8 @@ export const LOCAL_SETTINGS = [
   'computerIcon',
   'mouse',
   'tunnel',
+  // Whether a Claude Code is on this computer's PATH is this computer's own (#891).
+  'claudeFromPath',
   // How heavy work takes turns: sized to this computer's memory and cores (BLG-1212).
   'heavyWork',
   'keepAwake',
