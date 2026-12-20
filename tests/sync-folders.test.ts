@@ -124,14 +124,14 @@ describe('synced folders (BLG-1313)', () => {
     expect(existsSync(path.join(ctx.ownerRoot, '..', 'escape'))).toBe(false);
   });
 
-  it('waits while the owner’s Mac is offline, then catches up', async () => {
+  it('waits while the owner’s computer is offline, then catches up', async () => {
     let online = false;
     const off = pair({ online: () => online });
     writeFileSync(path.join(off.ownerRoot, 'later.txt'), 'hi');
     await off.friendSync.link(OWNER, 'Key_and_Board', off.friendRoot);
     await off.run();
     expect(off.view()?.phase).toBe('offline');
-    expect(off.view()?.detail).toMatch(/Kayra’s Mac is offline/);
+    expect(off.view()?.detail).toMatch(/Kayra’s computer is offline/);
     online = true;
     await off.run();
     expect(off.view()?.phase).toBe('synced');
