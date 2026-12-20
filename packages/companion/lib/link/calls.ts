@@ -115,7 +115,7 @@ export const calls = {
   steerQueued: (id: string): Call => make('host.promote', [id], 'Steer now'),
   unqueue: (id: string): Call => make('host.cancelQueued', [id], 'Remove from the queue'),
   /** Bring Beluga on your Mac to the front on this (a topic, or a needs-you item without one). */
-  openOnMac: (target: { topic?: Topic; need?: string }): Call => make('companion.openOnMac', [{ ...(target.topic ? { topic: target.topic } : {}), ...(target.need ? { need: target.need } : {}) }], 'Open on your Mac'),
+  openOnMac: (target: { topic?: Topic; need?: string }): Call => make('companion.openOnMac', [{ ...(target.topic ? { topic: target.topic } : {}), ...(target.need ? { need: target.need } : {}) }], 'Open on your computer'),
   /** A project's icon, by the checksum its views carry. */
   icon: (sum: string): Call => make('companion.icon', [sum], 'Icon'),
   /** A task: a comment, or a new status (as dragging it on the Mac's board). */

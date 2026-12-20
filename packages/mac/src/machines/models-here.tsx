@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { ModelsHereView } from '@beluga/machines/models-here.js';
 import type { ActionItem } from '../components/SpecMenu.js';
+import { thisComputer } from '../lib/os-words.js';
 
 /**
  * A computer's ••• rows for its local models on this Mac (BLG-1532): Use Its Models Here, a switch
@@ -38,13 +39,13 @@ export function modelsRows(d: ModelsRowsDeps): ActionItem[] {
     void (want ? d.client.call('machines.models.useHere', d.machine.id, 'ollama') : d.client.call('machines.models.stop', d.machine.id)).then(
       (v) => {
         const view = v as ModelsHereView | undefined;
-        d.say(want && view ? `${view.name}’s Ollama models are in this Mac’s model picker now (Local model › ${d.machine.name}’s models).` : `${d.machine.name}’s models are no longer used here.`);
+        d.say(want && view ? `${view.name}’s Ollama models are in ${thisComputer()}’s model picker now (Local model › ${d.machine.name}’s models).` : `${d.machine.name}’s models are no longer used here.`);
         d.changed();
       },
       (err: unknown) => d.say(`Couldn’t ${want ? 'use' : 'stop using'} ${d.machine.name}’s models: ${errorText(err)}`),
     );
   return [
-    { label: 'Use Its Models Here', hint: 'Its Ollama, in this Mac’s model picker', icon: 'sparkles', separate: true, toggle: true, checked: Boolean(on), onSelect: () => turn(!on) },
+    { label: 'Use Its Models Here', hint: `Its Ollama, in ${thisComputer()}’s model picker`, icon: 'sparkles', separate: true, toggle: true, checked: Boolean(on), onSelect: () => turn(!on) },
     ...(on
       ? [
           { label: 'Copy Models Address', icon: 'copy' as const, onSelect: () => void copy(on.address).then(() => d.say(`Copied ${on.address}`)) },

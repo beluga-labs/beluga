@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import { useApp } from '../../lib/beluga.js';
+import { computerTitle } from '../../lib/os-words.js';
 import type { RemoteSource, Tagged } from '../../machines/remote-work.js';
 import { useRemoteSources } from '../../machines/use-remote.js';
 import { useFactories } from '../join/factories.js';
@@ -55,7 +56,7 @@ export function useSidebarWork(): SidebarWork {
       return { ...source, snapshot: { ...source.snapshot, projects } };
     });
     const places: Named[] = [
-      { id: HERE, label: 'This Mac' },
+      { id: HERE, label: `This ${computerTitle()}` },
       ...raw.filter((s) => factoryOn(factories, s.machine.id) < 0).map((s) => ({ id: s.machine.id, label: s.machine.name })),
       ...factories.map((f) => ({ id: f.id, label: f.name })),
     ];

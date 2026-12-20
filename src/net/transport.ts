@@ -35,12 +35,12 @@ export interface MessageSocket extends EventEmitter<SocketEvents> {
 }
 
 /** The kind of address a direct link reached: never the address itself (the log can go in a support report). */
-export type RouteKind = 'this Mac' | 'Tailscale' | 'LAN' | 'internet';
+export type RouteKind = 'this computer' | 'Tailscale' | 'LAN' | 'internet';
 
 /** What kind of address a link's other end is at (BLG-1604: was it over Tailscale?). */
 export function routeKind(host: string): RouteKind {
   const h = host.toLowerCase().replace(/^::ffff:/, '');
-  if (h === '::1' || h.startsWith('127.')) return 'this Mac';
+  if (h === '::1' || h.startsWith('127.')) return 'this computer';
   if (h.startsWith('fd7a:115c:a1e0:')) return 'Tailscale';
   const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
   if (v4) {

@@ -11,7 +11,7 @@ describe('routeKind (BLG-1604)', () => {
     expect(routeKind('192.168.1.4')).toBe('LAN');
     expect(routeKind('10.0.0.2')).toBe('LAN');
     expect(routeKind('fe80::1')).toBe('LAN');
-    expect(routeKind('127.0.0.1')).toBe('this Mac');
+    expect(routeKind('127.0.0.1')).toBe('this computer');
     expect(routeKind('93.45.3.243')).toBe('internet');
     expect(routeKind('2a01:4f8::1')).toBe('internet');
   });

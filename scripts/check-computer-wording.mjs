@@ -61,10 +61,13 @@ export const EXEMPT_FILES = [
   'src/core/gateway/demo.ts',
 ];
 
+/** Folders only fake data lives in: the phone's demo daemon (e2e runs and GIFs). */
+export const EXEMPT_DIRS = ['packages/companion/lib/link/demo'];
+
 /** Whether a repo-relative path holds screen code this check reads. */
 export function isChecked(rel) {
   if (!/\.(tsx?|mts)$/.test(rel) || /\.(test|spec)\.tsx?$/.test(rel) || rel.endsWith('.generated.ts') || rel.endsWith('.d.ts')) return false;
-  if (rel.split('/').includes('node_modules') || EXEMPT_FILES.includes(rel)) return false;
+  if (rel.split('/').includes('node_modules') || EXEMPT_FILES.includes(rel) || EXEMPT_DIRS.some((d) => rel.startsWith(`${d}/`))) return false;
   return CHECKED_DIRS.some((d) => rel.startsWith(`${d}/`));
 }
 

@@ -683,7 +683,7 @@ export class SlackService {
     } catch (e) {
       this.seen.delete(key);
       const name = this.deps.factories?.().find((f) => f.id === factory)?.name ?? 'the factory';
-      await this.web?.postEphemeral(m.channel, m.user, `${esc(name)} can’t be reached now, so this didn’t start. Mention me again in a minute, or say “on my Mac”.`, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
+      await this.web?.postEphemeral(m.channel, m.user, `${esc(name)} can’t be reached now, so this didn’t start. Mention me again in a minute, or say “on my computer”.`, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
       throw e;
     }
   }
