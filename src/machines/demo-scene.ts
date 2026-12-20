@@ -6,6 +6,7 @@ import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, typ
 import type { FactoryHost } from '../factory/host.js';
 import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
+import { YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
  * BELUGA_DEMO_SCENE=one-you (BLG-1351): one you on every device in the demo. Your MacBook Air is a
@@ -161,7 +162,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.task.doHere': {
         // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
         joined = withTask(need(id), String(a), you);
-        joined = { ...joined, items: joined.items.map((it) => (it.tasks ? { ...it, tasks: it.tasks.map((t) => (t.key === a ? { ...t, on: 'your Mac', state: 'in_progress' as const } : t)) } : it)) };
+        joined = { ...joined, items: joined.items.map((it) => (it.tasks ? { ...it, tasks: it.tasks.map((t) => (t.key === a ? { ...t, on: YOUR_COMPUTER, state: 'in_progress' as const } : t)) } : it)) };
         return { ok: true };
       }
       case 'factory.queue.list':

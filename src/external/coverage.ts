@@ -29,13 +29,13 @@ const REASONS = {
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
-    HOLD_UPDATES: 'Keeping a friend’s sealed updates uses this Mac’s disk for them: the person’s own call, in that friend’s conversation menu (BLG-1482).',
+    HOLD_UPDATES: 'Keeping a friend’s sealed updates uses this computer’s disk for them: the person’s own call, in that friend’s conversation menu (BLG-1482).',
   },
   grant: {
     GRANTS: 'An agent never reads or changes a grant, its own or another agent\'s.',
     CHROME: 'What may use your Chrome, with your logins, is a grant: a person gives it in Beluga itself.',
     // The Files page's own: this Mac's whole disk and synced folders are the person's, from their screens (BLG-1313).
-    LOCAL_FILES: 'Browsing and changing this Mac’s files, and linking synced folders, are the person’s own, in Beluga’s Files page.',
+    LOCAL_FILES: 'Browsing and changing this computer’s files, and linking synced folders, are the person’s own, in Beluga’s Files page.',
     // A factory (BLG-1573): who is in it, its upkeep and its Slack are its people's and admins', never an agent's.
     FACTORY_PEOPLE: 'Who is in a factory, and what each member may do there, is a person’s: an admin’s, in the app.',
     FACTORY_UPKEEP: 'A factory’s name, icon, updates and limits are its admins’ to set, in the app.',

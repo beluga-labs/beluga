@@ -105,6 +105,7 @@ export function SetUpFactory({ onBack }: { readonly onBack: () => void }) {
   return (
     <div className={c.add}>
       <div className={c.addTitle}>Set up a factory</div>
+      {/* computer-wording: mac (a factory can be a Mac) */}
       <div className={c.joinHint}>An always-on computer your team works on together: a Linux server or a Mac. Beluga sets it up over SSH, with your own keys.</div>
       <div className={c.addRow}>
         {hosts.length ? <Select label="A host from your ssh config" value={hosts.includes(host) ? host : ''} placeholder="Your hosts" onChange={setHost} options={hosts.map((h) => ({ value: h, label: h }))} /> : null}

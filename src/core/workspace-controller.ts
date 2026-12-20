@@ -2575,7 +2575,7 @@ export class WorkspaceController {
     const family = [...under.values()].flat();
     const untold = await this.untoldLosses(family, told);
     if (untold.length) {
-      this.deps.toast(`${untold.length === 1 ? 'A thread' : 'Threads'} of “${ws!.name}” would lose work that was not named: ${untold.map(lossText).join(', ')}. Beluga deleted nothing. Archive the chat, or use Delete… in the Mac app, which names this work first.`, 'warn');
+      this.deps.toast(`${untold.length === 1 ? 'A thread' : 'Threads'} of “${ws!.name}” would lose work that was not named: ${untold.map(lossText).join(', ')}. Beluga deleted nothing. Archive the chat, or use Delete… in the app, which names this work first.`, 'warn');
       return false;
     }
     const gone = await this.removeOne(id, quiet);

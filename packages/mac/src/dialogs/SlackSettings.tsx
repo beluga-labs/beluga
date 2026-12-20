@@ -374,7 +374,7 @@ function RunMentionsOn({ slack }: { readonly slack: SlackView }) {
     void api.slack.setRunMentionsOn(runOn).catch((err: unknown) => toast(client, errorText(err), 'error'));
   };
   return (
-    <Row label="Run mentions on" detail={`Where your mentions run. Say “on ${factories[0]!.name}” or “on my Mac” at the start of a mention to choose each time. When your computers are off, ${factories[0]!.name} runs them.`}>
+    <Row label="Run mentions on" detail={`Where your mentions run. Say “on ${factories[0]!.name}” or “on my computer” at the start of a mention to choose each time. When your computers are off, ${factories[0]!.name} runs them.`}>
       <Select size="small" label="Run mentions on" value={value} options={options} onChange={pick} />
     </Row>
   );

@@ -1921,7 +1921,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private logLink(link: MeshLink, what: string): void {
     const who = link.peerId === this.peerId ? 'another computer of yours' : this.nameFor(link.peerId);
     // Which way it went (BLG-1604): a link that dies over Tailscale and not over the LAN says so here.
-    const route = link.route ? ` over ${link.route === 'this Mac' ? 'this Mac' : `the ${link.route}`}` : '';
+    const route = link.route ? ` over ${link.route === 'this computer' ? 'this computer' : `the ${link.route}`}` : '';
     const how = `${link.via}${route}${link.door ? ', at your old address' : ''}, ${link.outgoing ? 'dialed from here' : 'dialed by them'}`;
     blackbox.record('log', `link to ${who} ${what} (${how})`);
   }

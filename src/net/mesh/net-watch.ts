@@ -112,7 +112,7 @@ export class NetWatch {
     const changed = print !== this.lastPrint;
     this.lastPrint = print;
     if (woke || changed) {
-      const why = woke ? 'the Mac woke' : 'the network changed';
+      const why = woke ? 'the computer woke' : 'the network changed';
       this.opts.log?.(`network: ${why}, linking up again`);
       this.opts.kick(why);
       this.checkAt = now + this.opts.checkAfterMs;

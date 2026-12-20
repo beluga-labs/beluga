@@ -77,7 +77,7 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
 function runsWithOf(f: FactoryView): FactoryRunsWithView[] {
   const byAgent = AGENTS.flatMap((agent): FactoryRunsWithView[] => {
     const name = AGENT_NAMES[agent];
-    const mine: FactoryRunsWithView = { label: `My ${name}`, group: `${name} · Mine`, value: { kind: 'mine', agent }, ...(f.you.signIns.includes(agent) ? {} : { why: clip(`Not signed in on ${f.name}: sign in on your Mac`, 200) }) };
+    const mine: FactoryRunsWithView = { label: `My ${name}`, group: `${name} · Mine`, value: { kind: 'mine', agent }, ...(f.you.signIns.includes(agent) ? {} : { why: clip(`Not signed in on ${f.name}: sign in on your computer`, 200) }) };
     const own = f.runners.flatMap((r): FactoryRunsWithView[] => ((r.kind === 'subscription' || r.kind === 'key') && r.agent === agent ? [{ label: clip(r.label, 120), group: clip(`${name} · ${r.label}`, 120), value: { kind: 'factory', id: r.id } }] : []));
     return [mine, ...own];
   });
