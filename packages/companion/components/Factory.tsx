@@ -177,7 +177,7 @@ export function itemOptions(f: PhoneFactoryView, i: FactoryItemView): Option[] {
  */
 export function FactoryRunsWithRow({ f, at, onAt, unattended, onUnattended }: { readonly f: PhoneFactoryView; readonly at: number; readonly onAt: (n: number) => void; readonly unattended: boolean; readonly onUnattended: (on: boolean) => void }) {
   const [open, setOpen] = useState(false);
-  const label = f.runsWith[at] && !f.runsWith[at].why ? (f.runsWith[at].group ?? f.runsWith[at].label) : 'Sign in there on your Mac first';
+  const label = f.runsWith[at] && !f.runsWith[at].why ? (f.runsWith[at].group ?? f.runsWith[at].label) : 'Sign in there on your computer first';
   return (
     <View style={{ flexDirection: 'row', gap: 8, marginHorizontal: 16, marginTop: 8 }}>
       <Press onPress={() => setOpen(true)} disabled={!f.runsWith.length} accessibilityRole="button" accessibilityLabel={`Runs with ${label}`} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: color.sunken }}>

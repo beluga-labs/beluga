@@ -79,7 +79,7 @@ export function syncWords(link: SyncLinkView, now: number): SyncWords {
     case 'syncing':
       return { title: link.pending ? `Syncing ${files(link.pending)}…` : 'Checking for changes…', detail: `With ${link.ownerName}’s Mac`, tone: 'info', busy: true };
     case 'offline':
-      return { title: `Waiting for ${link.ownerName}`, detail: link.detail ?? `${link.ownerName}’s Mac is offline. Changes sync when both Macs are online.`, tone: 'warn' };
+      return { title: `Waiting for ${link.ownerName}`, detail: link.detail ?? `${link.ownerName}’s computer is offline. Changes sync when you’re both online.`, tone: 'warn' };
     case 'paused':
       return { title: 'Paused', detail: 'Changes on either Mac wait until you resume.', tone: 'muted' };
     case 'error':
