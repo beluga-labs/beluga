@@ -135,6 +135,8 @@ export interface CompanionHostOptions {
   readonly dht?: { readonly bootstrap?: readonly BootstrapNode[]; readonly host?: string; /** Tests: turn away every direct connection (as a network with client isolation does). */ readonly refuseDirect?: boolean };
   /** The relay's tunnel (reach.ts): 'cloudflared' (the daemon's), a function (tests), or 'off' (the default). */
   readonly relay?: RelayTunnel;
+  /** Whether the relay's tunnel may open now (Settings › Remote access: not direct only or network only). Unset: yes. */
+  readonly relayAllowed?: () => boolean;
   /** The LAN way (reach.ts, 1.68): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
   readonly lan?: boolean | (() => readonly string[]);
   /** A factory's device lock (BLG-1582): true while nothing outside the tailnet may come in (DHT, relay, LAN all refuse). */
@@ -176,6 +178,8 @@ export interface MachinesPort {
   admit(linkHex: string): DeviceCert | undefined;
   /** Keep the node running (a computer pairing, a join, devices to keep in step). */
   wanted(): boolean;
+  /** Something of yours may dial in through the relay (another computer, a pairing, a join, a factory's members). Unset: as `wanted`. */
+  relayWanted?(): boolean;
   /** A computer pairing's temporary keys (they get a relay record too). */
   keyPairs(): readonly KeyPair[];
   accept(stream: NoiseSocket, cert: DeviceCert, overRelay: boolean): void;
@@ -558,6 +562,8 @@ export class CompanionHost {
       tunnel: opts.relay ?? 'off',
       ...(opts.lan ? { lan: opts.lan } : {}),
       ...(opts.log ? { log: opts.log } : {}),
+      // The tunnel only while something dials through it (#891): no cloudflared on a fresh install.
+      wanted: () => this.relayWanted(),
       // The relay's URL goes in the pairing link (its QR redraws) and in each welcome.
       onChange: () => this.publish(),
       // The companion key's record names the phones still paired (a removed one learns it's removed).
@@ -1109,6 +1115,8 @@ export class CompanionHost {
     this.changeTimer = setTimeout(() => {
       this.changeTimer = undefined;
       if (this.stopped) return;
+      // Remote access may have changed (Settings): the tunnel follows without a restart.
+      this.reach.refresh();
       for (const link of this.links) for (const t of link.topics.keys()) link.schedule(t);
       void this.notice();
     }, Math.min(100, this.coalesceMs));
@@ -1306,6 +1314,8 @@ export class CompanionHost {
     const wanted = this.wanted();
     if (wanted) {
       await this.ensureNode().catch((err: unknown) => this.logLine(`could not start: ${String(err)}`));
+      // A phone or pairing that just came opens the tunnel, the last one that went closes it.
+      this.reach.refresh();
       // A pairing that just opened gets its relay record too.
       void this.reach.publish();
     } else if (this.node) {
@@ -1320,6 +1330,16 @@ export class CompanionHost {
 
   private wanted(): boolean {
     return this.opts.devices.size > 0 || this.pairing.isOpen || Boolean(this.opts.machines?.wanted());
+  }
+
+  /**
+   * The relay's tunnel is used (#891): a phone, a pairing, or something of your set that may dial in.
+   * The app alone, with nothing paired, keeps its node (BLG-1349) but opens no tunnel.
+   */
+  private relayWanted(): boolean {
+    if (this.opts.relayAllowed && !this.opts.relayAllowed()) return false;
+    const machines = this.opts.machines;
+    return this.opts.devices.size > 0 || this.pairing.isOpen || Boolean(machines && (machines.relayWanted ? machines.relayWanted() : machines.wanted()));
   }
 
   /** Your device set changed (a computer pairing opened, a computer joined): run or stop the node, publish again. */
