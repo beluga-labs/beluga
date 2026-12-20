@@ -172,6 +172,8 @@ export const Settings = z.object({
   uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)).optional().catch(undefined),
   /** Run the project's setup script (e.g. npm install) in every new worktree. */
   autoSetup: z.boolean().default(true),
+  /** Run the Claude Code on PATH instead of the copy Beluga downloads (#891). Off until you turn it on. */
+  claudeFromPath: z.boolean().catch(false).default(false),
   /** Show how full each conversation's context is. */
   contextMeter: z.boolean().default(true),
   /** Compact a conversation on its own when its context is nearly full (the chat stays on screen). Off until you turn it on. */

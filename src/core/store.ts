@@ -435,6 +435,8 @@ export interface Prefs {
   /** Per-project defaults over `defaultAgent`, by project name. */
   readonly projectAgents?: Readonly<Record<string, AgentRef>>;
   readonly autoSetup: boolean;
+  /** Run the Claude Code on PATH, once it checks out, instead of the managed download (agent/claude-code-path.ts, #891). */
+  readonly claudeFromPath: boolean;
   /** What new worktrees' branches start with (`beluga/`; empty: none). */
   readonly branchPrefix: string;
   /** How pull request titles are written, for projects without a rule of their own (shared/naming.ts). */
@@ -992,6 +994,7 @@ export const DEFAULT_PREFS: Prefs = {
   notify: NotifySchema.parse({}),
   startMode: 'act',
   autoSetup: true,
+  claudeFromPath: false,
   branchPrefix: BRANCH_PREFIX_DEFAULT,
   generateChatTitles: false,
   contextMeter: true,

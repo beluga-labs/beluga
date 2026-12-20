@@ -1,7 +1,7 @@
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { belugaHome } from '../core/home.js';
-import { type ClaudeCodePin, claudeCodeBinary, claudeCodeDir, claudeCodePin, currentClaudeCode, installClaudeCode, newerVersion, recordClaudeCode, sameLine, skippedClaudeCode } from './claude-code.js';
+import { type ClaudeCodePin, claudeCodeBinary, claudeCodeDir, claudeCodeFromPath, claudeCodePin, currentClaudeCode, installClaudeCode, newerVersion, recordClaudeCode, sameLine, skippedClaudeCode } from './claude-code.js';
 
 /**
  * Claude Code kept current, quietly (BLG-873). A build pins the Claude Code it was made with; a
@@ -59,7 +59,8 @@ export function updateClaudeCode(deps: UpdateDeps): Promise<UpdateOutcome> {
 
 async function update(deps: UpdateDeps): Promise<UpdateOutcome> {
   const pin = deps.pin ?? claudeCodePin();
-  if (!pin) return 'current';
+  // Your own Claude Code from PATH is yours to update (#891): nothing is fetched beside it.
+  if (!pin || claudeCodeFromPath()) return 'current';
   const home = deps.home ?? belugaHome();
   const now = currentClaudeCode(pin, home) ?? pin;
   // A copy left from before (a pin an older build kept, a binary Windows held open) goes now.

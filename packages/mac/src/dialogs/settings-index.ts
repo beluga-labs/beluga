@@ -29,7 +29,7 @@ export const PANES: ReadonlyArray<PaneInfo<SettingsPane> & { icon: IconName; key
   { id: 'factory', label: 'Factory', icon: 'factory', keywords: 'device lock tailscale company domain firewall harden unlock' },
   { id: 'voice', label: 'Voice', icon: 'mic', keywords: 'dictation speech microphone talk transcribe' },
   { id: 'keyboard', label: 'Keyboard', icon: 'command', keywords: 'shortcuts keys hotkeys bindings' },
-  { id: 'advanced', label: 'Advanced', icon: 'wrench', keywords: 'web access browser' },
+  { id: 'advanced', label: 'Advanced', icon: 'wrench', keywords: 'web access browser claude code path' },
   { id: 'experimental', label: 'Experimental', icon: 'flask', keywords: 'labs beta early preview features try' },
   { id: 'about', label: 'About', icon: 'globe', keywords: 'version logs support' },
   { id: 'slack', label: 'Slack', icon: 'slack', keywords: 'slack bot mention team workspace channel app' },
@@ -417,6 +417,7 @@ export const SETTINGS: readonly Entry[] = [
   ]),
 
   // Advanced
+  ...rows('advanced', 'Claude Code', [['Use Claude Code from PATH', 'Run the claude you installed instead of Beluga’s copy.', 'claude code path installed own binary download disk']]),
   ...rows('advanced', 'Web access', [
     ['Open Beluga in a browser', 'Use Beluga from a browser.', 'web browser remote access'],
     ['Reached from', 'This computer, your network, or anywhere.', 'local network tunnel internet'],

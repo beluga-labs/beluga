@@ -29,6 +29,11 @@ folder (it runs the bundled Node with the engine's CLI) and adds that folder to 
 `beluga pair --computer` works in a new terminal. The uninstaller takes both away again. A user
 PATH too long for the installer to read whole is left as it is (`windows/installer-hooks.nsh`).
 
+`beluga stop` closes the app too, on every system (#891). Before, the app reconnected and started
+the engine again. The daemon's goodbye says why (`STOPPED_REASON` in `src/ipc/protocol.ts`), and the
+app quits only on that reason. *Start Beluga when I sign in* is off until you turn it on, on Windows
+too. An install where an older build turned it on keeps it.
+
 Mac only: desktop widgets, Focus, the macOS permission steps in the welcome, the Dock badge,
 sleeping only after the outbox is mailed (BLG-277), and notification sounds played from files
 (on Linux and Windows the window plays them).
