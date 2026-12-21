@@ -76,7 +76,9 @@ export function factoryPresence(factory: Pick<FactoryView, 'online' | 'members'>
 }
 
 /** The group's line under its name, and its tooltip. */
-export function presenceLine(factory: Pick<FactoryView, 'online' | 'members' | 'name'>, you: string | undefined): string {
+export function presenceLine(factory: Pick<FactoryView, 'online' | 'members' | 'name' | 'reconnecting'>, you: string | undefined): string {
+  // Its link dropped and your Beluga is linking again (BLG-1677): your actions wait for it.
+  if (!factory.online && factory.reconnecting) return `Reconnecting to ${factory.name}…`;
   if (!factory.online) return `${factory.name} is offline`;
   const { online, total } = factoryPresence(factory, you);
   return `${online} of ${total} online`;

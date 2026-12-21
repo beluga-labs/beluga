@@ -53,7 +53,7 @@ import type { FactoryPort } from '../factory/port.js';
 import { type JoinResult, joinFactory, parseJoinTicket } from '../factory/invites.js';
 import { meshKeys } from '../net/mesh/keys.js';
 import type { FactoryView } from '../shared/factory.js';
-import { FactoryLink, type FactoryLinkStats } from '../factory/member-link.js';
+import { FactoryLink, type FactoryLinkState, type FactoryLinkStats } from '../factory/member-link.js';
 import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 
 /**
@@ -184,6 +184,8 @@ export interface MachinesOptions {
   readonly nearby?: NearbyOptions;
   /** How often the app asks its computers (30 s). */
   readonly pollMs?: number;
+  /** The factory links' timings (tests: short backoff and heartbeat). */
+  readonly factoryLink?: Pick<import('../factory/member-link.js').FactoryLinkOptions, 'backoffMs' | 'heartbeatMs' | 'heartbeatMaxMs' | 'pongMs' | 'callTimeoutMs'>;
   /** Wake a sleeping computer from the same network (wake.ts wakeOnLan; tests pass their own). */
   readonly wake?: (nics: readonly WakeNic[]) => Promise<boolean>;
   /** The waits between asks after a wake (WAKE_RETRY_MS). */
@@ -1129,7 +1131,8 @@ export class Machines {
         return this.openLink(record);
       },
       version: this.opts.version,
-      onView: (view, online) => this.factoryHeard(id, view, online),
+      onView: (view, state) => this.factoryHeard(id, view, state),
+      ...(this.opts.factoryLink ?? {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     this.factoryLinks.set(id, link);
@@ -1145,13 +1148,15 @@ export class Machines {
   }
 
   /** A factory's link pushed its view (or went): kept, the book follows its name, and the screens hear at once. */
-  private factoryHeard(id: string, view: FactoryView | undefined, online: boolean): void {
+  private factoryHeard(id: string, view: FactoryView | undefined, state: FactoryLinkState): void {
     const r = this.book.get(id);
     if (!r || r.kind !== 'factory') return;
+    const online = state === 'online';
     const mine = view && view.id === r.cert.device ? view : undefined;
-    const last = this.factoryViews.get(id);
-    if (mine) this.factoryViews.set(id, online ? mine : { ...mine, online: false });
-    else if (last) this.factoryViews.set(id, { ...last, online: false });
+    const base = mine ?? this.factoryViews.get(id);
+    // Linking again after a drop: the app says Reconnecting, and actions wait for the link (BLG-1677).
+    const { reconnecting: _was, ...rest } = base ?? ({} as FactoryView);
+    if (base) this.factoryViews.set(id, online ? (rest as FactoryView) : { ...(rest as FactoryView), online: false, ...(state === 'reconnecting' ? { reconnecting: true } : {}) });
     if (online && mine) {
       // Locked to its company's Tailscale (BLG-1582): from now on the app dials only its tailnet door.
       const tailnet = mine.lock && mine.lock.state !== 'none' ? (mine.lock.address ?? r.tailnet) : undefined;

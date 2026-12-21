@@ -413,6 +413,8 @@ export const FactoryView = z
     kind: z.string().min(1).max(80),
     icon: z.string().min(1).max(40),
     online: z.boolean(),
+    /** Offline because its link dropped and your Beluga is linking again (BLG-1677): the app says Reconnecting. */
+    reconnecting: z.boolean().optional(),
     version: z.string().max(40),
     you: z
       .object({

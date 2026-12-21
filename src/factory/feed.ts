@@ -13,6 +13,8 @@ import type { AskedBy } from '../shared/asked-by.js';
 
 /** How long a burst of changes is gathered before it goes (50–100 ms in the brief). */
 export const FEED_BATCH_MS = 75;
+/** A batch with more events than this goes as one snapshot instead (BLG-1677: a cap, and cheaper by then). */
+export const MAX_EVENTS = 200;
 
 export interface FeedOptions {
   /** The factory as this member sees it now (undefined: not a factory any more). */
@@ -80,8 +82,12 @@ export class FactoryFeed {
     if (!view) return;
     if (!sub.last) return this.snapshot(sub);
     const events = diffView(sub.last, view);
+    if (!events.length) {
+      sub.last = view;
+      return;
+    }
+    if (events.length > MAX_EVENTS) return this.snapshot(sub);
     sub.last = view;
-    if (!events.length) return;
     sub.v++;
     sub.send({ t: 'factory_events', v: sub.v, events });
   }
