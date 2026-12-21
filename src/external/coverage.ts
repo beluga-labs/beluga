@@ -783,6 +783,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'triage.unsettle': 'covered',
   'triage.snooze': 'covered',
   'triage.wake': 'covered',
+  'triage.restore': 'ui_only',
   'triage.setAutoSettle': 'covered',
   'issues.openPull': 'ui_only',
   'files.version': 'gated',

@@ -40,7 +40,7 @@ import { sharedAskTarget } from './shared-guest.js';
 import { type ShareService, parseShareSpec } from './shares.js';
 import { existsSync } from 'node:fs';
 import { gitBashToWindows } from '../shared/os-path.js';
-import { type Attention, type Location, type LogItem, type MyShare, type Prefs, type Store, peerName } from './store.js';
+import { type Attention, type Location, type LogItem, type MyShare, type Prefs, type Store, type ToastUndo, peerName } from './store.js';
 import { resetDraftMode } from './draft-mode.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { QuestionBroker } from './questions.js';
@@ -656,8 +656,9 @@ export class Session {
     this.store.dispatch({ type: 'system', text, level });
   }
 
-  toast(text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info'): void {
-    this.intend({ type: 'toast', text, level });
+  /** `undo`: what Undo does, for the screen that asked (the Mac's Undo bar). */
+  toast(text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info', undo?: ToastUndo): void {
+    this.intend({ type: 'toast', text, level, ...(undo ? { undo } : {}) });
   }
 
   /** Ask the screen(s) to go somewhere, open a dialog, show a message or close a tab. */

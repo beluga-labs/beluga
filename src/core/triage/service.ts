@@ -9,7 +9,7 @@ import type { WorktreeEvent } from '../workspace-controller.js';
 import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
 import { channelsOf, handSourceOf, lastLogAt, triageFacts } from './facts.js';
-import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
+import { type ChatTriage, type TriageEvent, type TriagePlace, applyTriage, handRaisedOf, placeOf, settleRefusal, triageKey } from './model.js';
 import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
 /**
@@ -126,6 +126,12 @@ export class TriageService {
   /** Show Again Now: the snooze ends early, with no reminder. */
   wake(channel: string): void {
     this.apply(this.keyOf(channel, 'any'), { kind: 'wake', at: this.now() });
+  }
+
+  /** Undo of your settle or snooze: the chat sits where it was (`was`: its record then; none for no record). */
+  restore(channel: string, was: TriagePlace | undefined): void {
+    this.apply(this.keyOf(channel, 'any'), { kind: 'restore', was: placeOf(was) });
+    this.arm();
   }
 
   setAutoSettle(channel: string, on: boolean): void {

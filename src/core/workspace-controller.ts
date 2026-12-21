@@ -52,7 +52,7 @@ import { onPlastic } from './branch-state.js';
 import { type LandState, issueForWorkspace } from './board/model.js';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ShareService } from './shares.js';
-import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
+import { type LogItem, type Store, type ToastUndo, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
 import { Lander, landingWords } from './land-on-base.js';
 import type { LandResult } from '../workspaces/land.js';
 import type { PendingRewind } from '../workspaces/plastic-pending.js';
@@ -90,7 +90,7 @@ export interface ControllerDeps {
   readonly store: Store;
   readonly shares: ShareService;
   readonly selfId: () => string;
-  readonly toast: (text: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
+  readonly toast: (text: string, level?: 'info' | 'success' | 'warn' | 'error', undo?: ToastUndo) => void;
   /** Ask the screen to go somewhere, open a dialog or close a tab (see core/intents.ts). */
   readonly intend: (intent: Intent) => void;
   /**
@@ -2226,7 +2226,7 @@ export class WorkspaceController {
       const done = await this.archiveOne(id, opts.quiet === true);
       if (done) {
         for (const x of [...went, id]) this.keepThreads(x, this.deps.manager.find(x)?.name, (child) => !child.archived);
-        if (!opts.quiet) this.deps.toast([archivedText(done.manifest), familyText('archived', went.length), ...done.also].filter(Boolean).join(' '), 'success');
+        if (!opts.quiet) this.deps.toast([archivedText(done.manifest), familyText('archived', went.length), ...done.also].filter(Boolean).join(' '), 'success', { kind: 'restore_ws', id });
       } else for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
       return Boolean(done);
     } finally {

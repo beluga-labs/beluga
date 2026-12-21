@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { type AppState } from '@beluga/core/store.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { laterUntil, triageFacts } from '@beluga/core/triage/facts.js';
-import { type ChatCategory, categoryOf, settleRefusal, triageKey } from '@beluga/core/triage/model.js';
+import { type ChatCategory, categoryOf, placeOf, settleRefusal, triageKey } from '@beluga/core/triage/model.js';
 import { remindLabel, remindPresets } from '@beluga/shared/remind.js';
 import { Sheet } from '../dialogs/native/parts.js';
 import { customMoment, customTime, momentAt } from '../chat/schedule-model.js';
@@ -11,6 +11,7 @@ import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
 import { Button, IconButton } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useBeluga } from '../lib/beluga.js';
+import { showUndo } from '../lib/undo.js';
 import { type CategoryEntry, conversationEntries, nextActive, wakeWords } from './attention-model.js';
 import { hereOf, openEntry } from './entry-open.js';
 import { toolbarActions } from './toolbar-actions.js';
@@ -168,17 +169,34 @@ function snoozeItems(client: Client, run: Run, channel: string): ActionItem[] {
 }
 
 function settle(client: Client, run: Run, channel: string): void {
-  const next = nextIfOpen(client.store.getState(), channel);
-  void call(client, () => client.api.triage.settle(channel)).then((done) => {
-    if (done && next) openEntry(next, run, client);
-  });
+  undoably(client, run, channel, () => client.api.triage.settle(channel), (name) => `Settled ${name}`);
 }
 
 function snooze(client: Client, run: Run, channel: string, until: number): void {
-  const next = nextIfOpen(client.store.getState(), channel);
-  void call(client, () => client.api.triage.snooze(channel, until)).then((done) => {
-    if (done && next) openEntry(next, run, client);
+  undoably(client, run, channel, () => client.api.triage.snooze(channel, until), (name) => `${name}: ${remindLabel(until) || 'later'}`);
+}
+
+/**
+ * Settle or put off one chat, with Undo for a few seconds: the chat goes back where it sat (a snooze
+ * to its old time), and if you moved on from it, you're back in it.
+ */
+function undoably(client: Client, run: Run, channel: string, act: () => Promise<unknown>, said: (name: string) => string): void {
+  const state = client.store.getState();
+  const key = triageKey(state, channel);
+  const was = placeOf(key ? state.triage[key] : undefined);
+  const next = nextIfOpen(state, channel);
+  const name = conversationEntries(state).find((e) => e.channel === channel)?.name ?? 'the chat';
+  void call(client, act).then((done) => {
+    if (!done) return;
+    if (next) openEntry(next, run, client);
+    showUndo(said(name), () => void call(client, () => client.api.triage.restore(channel, was)).then((back) => back && next && reopen(client, run, channel)), { bar: true });
   });
+}
+
+/** Back in the chat you left. */
+function reopen(client: Client, run: Run, channel: string): void {
+  const entry = conversationEntries(client.store.getState()).find((e) => e.channel === channel);
+  if (entry) openEntry(entry, run, client);
 }
 
 export const wake = (client: Client, channel: string): Promise<boolean> => call(client, () => client.api.triage.wake(channel));
