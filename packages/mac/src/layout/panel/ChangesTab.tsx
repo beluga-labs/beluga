@@ -48,7 +48,10 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
   const review = useApp((st) => st.review);
   const status = useApp((st) => {
     const ws = findWorkspace(st.projects, wsId);
-    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}` : '';
+    // A pending changes task's files are read after its turn's card is done (B22-48): reload when they are, even if the count stays.
+    const own = ws?.plasticTask?.pendingMode ? JSON.stringify(ws.plasticTask.pendingMode.laid) : '';
+    // A Plastic server that answers again reloads the list, even with the same counts (B22-50).
+    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}:${own}:${ws.status.offline ?? ''}` : '';
   });
   const turn = useLastTurn(wsId);
   const reload = (): void => void api.workspaces.review(wsId);
@@ -60,14 +63,17 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
 }
 
 function Summary({ data, loading, grouped, plastic, onReload }: { data: Review; loading: boolean; grouped: boolean; plastic: boolean; onReload: () => void }) {
-  const totals = data.files.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
+  // Files that came along and are still as they came aren't its work (B22-13): counted apart, not in its numbers.
+  const own = data.files.filter((f) => f.carried !== 'local');
+  const came = data.files.length - own.length;
+  const totals = own.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
   const commitItems = useCommitItems();
   const [showCommits, setShowCommits] = useState(false);
   return (
     <div className={s.summary}>
       <div className={s.summaryRow}>
         <span className={s.summaryTitle}>
-          {data.files.length} file{data.files.length === 1 ? '' : 's'} changed
+          {own.length} file{own.length === 1 ? '' : 's'} changed{came ? ` · ${came} came along` : ''}
         </span>
         <span className={d.add}>+{totals.add}</span>
         <span className={d.del}>−{totals.del}</span>
@@ -86,6 +92,7 @@ function Summary({ data, loading, grouped, plastic, onReload }: { data: Review; 
           </button>
         ) : null}
       </div>
+      {data.note ? <div className={s.dim}>{data.note}</div> : null}
       {showCommits ? (
         <div className={s.commits}>
           {data.commits.slice(0, 20).map((c) => (
@@ -134,7 +141,7 @@ function Actions({ wsId }: { wsId: string }) {
           </Button>
         </Tip>
       ) : null}
-      {worktree && pr ? (
+      {ws.plasticTask ? null : worktree && pr ? (
         <Tip label="Open it, fix checks, or update it" keys={shortcutKeys('ws-pr')}>
           <Button size="small" icon="pr" onClick={() => run('pr')}>
             {`PR #${pr.number}`}

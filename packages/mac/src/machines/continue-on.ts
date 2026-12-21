@@ -2,8 +2,9 @@ import { type ContinueOnInput, continueOn } from '@beluga/machines/move.js';
 import { MoveAsk } from '@beluga/machines/move-plan.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { ActionItem } from '../components/SpecMenu.js';
-import { toast, useBeluga } from '../lib/beluga.js';
+import { useBeluga } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
+import { attemptStep } from '../lib/step-attempt.js';
 import { openSheet } from '../lib/sheets.js';
 import { type MoveTarget, useMoveTargets } from './move-targets.js';
 import { continueOnInput, continueRows, factoryOf } from './move-targets-model.js';
@@ -30,27 +31,30 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
   const factories = useFactories();
   // A worktree anywhere; a chat on a factory (BLG-1616 moves it, BLG-1617 brings it here), or to one you're in.
   const toFactory = where.targets.some((t) => factoryOf(t, factories));
-  const movable = ws?.kind === 'worktree' ? Boolean(ws.branch) : ws?.kind === 'chat' && (moveRule.onFactory || toFactory);
+  // A pending changes or Straight to P task has no branch of its own: its pending files go along as a shelve (docs/plastic.md › Sharing).
+  const movable = ws?.kind === 'worktree' ? Boolean(ws.branch || (ws.plasticTask && ws.base)) : ws?.kind === 'chat' && (moveRule.onFactory || toFactory);
   if (!ws || where.none || !movable || ws.archived) return undefined;
-  const name = ws.name;
 
-  const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> => {
-    toast(home, `Continuing ${name} on ${target.place.name}…`, 'info');
-    try {
-      const to = await where.clientFor(target);
-      const made = await continueOn(continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts));
-      if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
-      toast(home, `${name} continues on ${target.place.name}, with its branch, changes and conversation`, 'success');
-      const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
-      actions.run({ type: 'view', view: target.machine ? onMachine(target.machine.id, page) : page });
-    } catch (err) {
-      if (err instanceof MoveAsk) {
-        openSheet({ kind: 'confirm', title: `Continue on ${target.place.name} once its turn ends?`, message: `Its agent is at work. It continues there as soon as this turn ends.`, confirm: 'Continue Then', run: () => void go(target, { ...opts, wait: true }) });
-        return;
+  // The worktree shows busy while it moves; a failure opens the step-failed alert (the Mac draws no toasts), the new page is the success.
+  const go = (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> =>
+    attemptStep(home, ws.id, { id: 'continue_on', label: `Continue on ${target.place.name}` }, async () => {
+      try {
+        const to = await where.clientFor(target);
+        const made = await continueOn({
+          ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts),
+          hereAs: await where.hereAs(),
+          ...(opts.commit ? { commit: true } : {}),
+        });
+        if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
+        const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
+        actions.run({ type: 'view', view: target.machine ? onMachine(target.machine.id, page) : page });
+      } catch (err) {
+        if (!(err instanceof MoveAsk)) throw new Error(`${err instanceof Error ? err.message : String(err)}. It stays here as it was.`);
+        if (err.kind === 'checkin') openSheet({ kind: 'confirm', title: `Check in and continue on ${target.place.name}?`, message: err.message, confirm: 'Check In and Continue', run: () => void go(target, { ...opts, commit: true }) });
+        else openSheet({ kind: 'confirm', title: `Continue on ${target.place.name} once its turn ends?`, message: `Its agent is at work. It continues there as soon as this turn ends.`, confirm: 'Continue Then', run: () => void go(target, { ...opts, wait: true }) });
       }
-      toast(home, `Couldn’t continue ${name} on ${target.place.name}: ${err instanceof Error ? err.message : String(err)}. It stays here as it was.`, 'error');
-    }
-  };
+      return undefined;
+    });
 
   return {
     label: 'Continue On',
