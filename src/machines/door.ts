@@ -1,6 +1,7 @@
 import type { WebSocket } from 'ws';
 import { COMPUTER_CAPS, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame, parseDaemonFrame, webUrl } from '../ipc/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
+import type { BringProject } from '../shared/bring.js';
 import type { TextRange } from '../shared/text-range.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
@@ -54,6 +55,19 @@ export interface DoorOptions {
   /** Messages that wait for a computer that's offline (BLG-1333). */
   readonly outbox?: MachineOutbox;
   readonly now?: () => number;
+  /** The projects here that a message to a factory @mentions (bring-mentioned.ts); undefined: none. */
+  readonly mentioned?: (text: string) => Promise<BringProject[]> | undefined;
+}
+
+/** The calls that send words to an agent → where the words and the options are in their arguments. */
+const SAYS: Readonly<Record<string, readonly [words: number, options: number]>> = { 'session.submit': [0, 1], 'workspaces.startChat': [1, 3], 'workspaces.startWorktree': [1, 2] };
+
+/** The same call, with the projects its words need there. */
+function withBring(frame: CallFrame, bring: readonly BringProject[]): CallFrame {
+  const at = SAYS[frame.method]![1];
+  const args = Array.from({ length: Math.max(frame.args.length, at + 1) }, (_, i) => frame.args[i] ?? null);
+  args[at] = { ...(args[at] as object | null), bring };
+  return { ...frame, args };
 }
 
 export class MachineDoor {
@@ -157,6 +171,8 @@ class MachineScreen {
   /** This app's own calls (call()), by id. */
   private readonly own = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private ownSeq = 0;
+  /** A message waiting to be sent with its projects: every call after it (a Stop too) goes after it, in order. */
+  private saying?: Promise<void>;
 
   constructor(
     private readonly machines: Machines,
@@ -267,7 +283,24 @@ class MachineScreen {
       void this.readRange(frame, text, this.opts.files);
       return;
     }
+    if (frame.t === 'call' && this.say(frame, text)) return;
     this.pass(frame, text);
+  }
+
+  /** Words for a factory's agent that tag a project here: sent with its address, so the factory can get it. False: as usual. */
+  private say(frame: CallFrame, text: string): boolean {
+    const at = SAYS[frame.method];
+    const words = at && frame.args[at[0]];
+    const factory = this.machines.book.get(this.machineId)?.kind === 'factory';
+    const found = factory && typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
+    if (!found && !this.saying) return false;
+    const turn: Promise<void> = Promise.all([found?.catch(() => []), this.saying]).then(([bring]) => {
+      if (this.saying === turn) this.saying = undefined;
+      const next = bring?.length ? withBring(frame, bring) : frame;
+      this.pass(next, next === frame ? text : encodeFrame(next));
+    });
+    this.saying = turn;
+    return true;
   }
 
   /**
@@ -404,8 +437,14 @@ class MachineScreen {
     this.closed = true;
     clearTimeout(this.timer);
     this.failOwn(`${this.name} closed`);
-    this.link?.close(1000);
-    this.link = undefined;
+    const link = this.link;
+    const close = (): void => {
+      link?.close(1000);
+      this.link = undefined;
+    };
+    // A message still being put together goes first: the screen closing doesn't lose it.
+    if (this.saying) void this.saying.then(close, close);
+    else close();
     if (code !== undefined && this.ws.readyState === this.ws.OPEN) this.ws.close(code, reason?.slice(0, 120));
     this.gone();
   }
