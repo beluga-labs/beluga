@@ -579,7 +579,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     });
   }
   // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
-  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number }): Promise<unknown> => {
+  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
     if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
     const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args) };

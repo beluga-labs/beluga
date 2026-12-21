@@ -33,7 +33,7 @@ import { liveFrom } from '../core/plans/progress.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
 /** factory.runThere's last argument, as it reaches the factory. */
-type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number };
+type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] };
 import type { TaskReport } from '../shared/factory.js';
 
 /**
@@ -243,7 +243,7 @@ export class FactoryHere {
     const w = this.who();
     if (w.peer === FACTORY_OWNER) throw new FactoryError('run_there comes from a member’s chat.');
     if (!opts?.sent || !this.opts.runThere) throw new FactoryError('Send the worktree from your app or chat first (run_there does it).');
-    return runThere(this.opts.runThere, { token: opts.sent.token, project: opts.sent.project, from: opts.sent.from, command, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) });
+    return runThere(this.opts.runThere, { token: opts.sent.token, project: opts.sent.project, from: opts.sent.from, command, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}), ...(opts.artifacts?.length ? { artifacts: opts.artifacts } : {}) });
   }
 
   /**
@@ -583,7 +583,7 @@ function membershipView(r: MachineRecord): FactoryView {
 export interface FactoryHostExtras {
   readonly taskHere?: TaskHere;
   /** run_there: send this worktree, then the factory runs the command. */
-  readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }) => Promise<unknown>;
+  readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }) => Promise<unknown>;
   /** Take what waits in your mailboxes now (Mesh.checkMail), before your box at a factory's drop goes (BLG-1577). */
   readonly checkMail?: () => Promise<unknown>;
   /** Ready to pick up (BLG-1617): Continue Here moves your work from the factory to this computer, in the background. */
@@ -628,8 +628,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         }
         // Your box at its drop going off (BLG-1577): what's in it comes here first, then the factory deletes it.
         if (method === 'factory.drop.mine' && a === false) await extras.checkMail?.().catch(() => undefined);
-        const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number } | undefined;
-        if (method === 'factory.runThere' && !runOpts?.sent && extras.runThere) return extras.runThere(String(fid), membership.name ?? 'the factory', String(a), String(b), { ...(runOpts?.keep ? { keep: true } : {}), ...(runOpts?.timeoutSec ? { timeoutSec: runOpts.timeoutSec } : {}) });
+        const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number; artifacts?: readonly string[] } | undefined;
+        if (method === 'factory.runThere' && !runOpts?.sent && extras.runThere) return extras.runThere(String(fid), membership.name ?? 'the factory', String(a), String(b), { ...(runOpts?.keep ? { keep: true } : {}), ...(runOpts?.timeoutSec ? { timeoutSec: runOpts.timeoutSec } : {}), ...(runOpts?.artifacts?.length ? { artifacts: runOpts.artifacts } : {}) });
         const value = await mine.callFactory(deviceId(membership.cert), method, args);
         void mine.refreshFactories().catch(() => undefined);
         return value;

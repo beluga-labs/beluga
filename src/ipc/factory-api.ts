@@ -123,6 +123,8 @@ export const FACTORY_API = {
           sent: z.object({ token: z.string().uuid(), project: z.object({ name: z.string().min(1).max(200), origin: z.string().max(400).optional() }).strict(), from: z.string().min(1).max(80) }).strict().optional(),
           keep: z.boolean().optional(),
           timeoutSec: z.number().int().min(1).max(3600).optional(),
+          // BLG-1668: paths or globs in the worktree to bring back (test reports, a build).
+          artifacts: z.array(z.string().min(1).max(400)).max(20).optional(),
         })
         .strict()
         .optional(),

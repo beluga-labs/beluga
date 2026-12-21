@@ -23,6 +23,8 @@ import { placeFolder, walkFolder } from '../machines/upload-folders.js';
 import { editorHere } from '../machines/open.js';
 import { PREVIEW_PX, previewHere } from '../machines/previews.js';
 import { execHere } from '../machines/exec.js';
+import { runThere } from '../factory/run-there.js';
+import { localRunThereDeps } from '../machines/run-there-local.js';
 import { type AskHereDeps, askHere, askOutcome, askStop } from '../machines/ask-here.js';
 import { DEFAULT_DOWNLOAD_DIR } from '../core/downloads.js';
 import { existsSync } from 'node:fs';
@@ -177,6 +179,7 @@ export const MACHINE_HANDLERS = {
   'machines.upload.place': (_s, name, files) => placeFolder(name, files),
   'machines.download.piece': (_s, file, off) => readPieceHere(file, off),
   'machines.exec': (s, command, opts) => execHere({ command, ...(opts?.cwd ? { cwd: opts.cwd } : {}), ...(opts?.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }, { store: s.store }),
+  'machines.runThere': (s, ask) => runThere(localRunThereDeps(s), ask),
   'machines.ask': (s, ask) => askHere(ask, askDeps(s)),
   'machines.ask.wait': (s, message, waitSec) => askOutcome(message, waitSec, askDeps(s)),
   'machines.ask.stop': (s, message) => askStop(message, askDeps(s)),

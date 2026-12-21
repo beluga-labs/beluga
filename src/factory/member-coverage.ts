@@ -855,6 +855,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.download.piece': 'refuse',
   'machines.download.thumb': 'refuse',
   'machines.exec': 'refuse',
+  'machines.runThere': 'refuse',
   'machines.ask': 'refuse',
   'machines.ask.wait': 'refuse',
   'machines.ask.stop': 'refuse',

@@ -861,6 +861,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.download.fetch': { refused: MOVE },
   'machines.download.piece': { refused: MOVE },
   'machines.exec': { refused: DEVICE_LINK },
+  'machines.runThere': { refused: DEVICE_LINK },
   'machines.ask': { refused: DEVICE_LINK },
   'machines.ask.wait': { refused: DEVICE_LINK },
   'machines.ask.stop': { refused: DEVICE_LINK },

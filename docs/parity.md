@@ -331,6 +331,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.upload.check` | ✓ (no surface of its own) files dropped on a chat on a computer, checked first: an env file asks (Send Once or Don't Send, its name only), a key or a credential folder's file is refused with why (BLG-854) |
 | `machines.download.piece` | – asked by your app over a computer's link (BLG-794): a piece of a file there for Download |
 | `machines.exec` | – asked by your agent on another device of yours over its link (BLG-1414): one command run there for its run_on |
+| `machines.runThere` | – asked by your agent on another device of yours over its link (BLG-1668, run_on_place): a copy of its worktree run here in a short-lived worktree, its output and artifacts sent back, the worktree removed unless kept |
 | `machines.ask` | – asked by your agent on another device of yours over its link (BLG-1420): a chat of its own there takes its ask_person |
 | `machines.ask.wait` | – asked by your agent on another device of yours over its link (BLG-1420): that chat's answer, once it's in |
 | `machines.ask.stop` | – asked by your agent on another device of yours over its link (BLG-1420): that chat stops, because its asker cancelled |

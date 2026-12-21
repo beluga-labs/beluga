@@ -817,6 +817,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.upload.put': 'mac',
   'machines.download.piece': 'mac',
   'machines.exec': 'mac',
+  'machines.runThere': 'mac',
   'machines.ask': 'mac',
   'machines.ask.wait': 'mac',
   'machines.ask.stop': 'mac',
