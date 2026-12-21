@@ -15,4 +15,3 @@ packages/mac/src-tauri/gen
 packages/mac/test-results
 packages/mac/playwright-report
 server-out
-.scratch/
