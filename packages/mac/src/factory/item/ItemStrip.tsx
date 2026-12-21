@@ -2,8 +2,10 @@ import { useState } from 'react';
 import type { Access } from '@beluga/shared/factory.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
-import { Avatar, Button, IconButton, Segmented, Tip } from '../../components/ui.js';
+import type { IconName } from '../../components/Icon.js';
+import { Avatar, Button, IconButton, Tip } from '../../components/ui.js';
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
+import { type AccessSide, accessControl, accessMenu } from './access-menu.js';
 import { NightLine, nightMenu } from './night.js';
 import { takeOverMenu } from './take-over.js';
 import { PickUpStrip, usePickUp } from './PickUpStrip.js';
@@ -11,15 +13,12 @@ import { type FactoryItemHere, useFactoryItem } from './use-factory-item.js';
 import i from './item.module.css';
 
 /**
- * Above a chat on a factory (BLG-1529): whose it is, and for its owner Open, Claimed or Private and
- * the knocks waiting on it (Allow or Not Now). Nothing on your own computers' work.
+ * Above a chat on a factory (BLG-1529): whose it is, its Open, Claimed or Private (a menu for its
+ * owner and admins, read-only for others) and the knocks waiting on it (Allow or Not Now). Nothing
+ * on your own computers' work.
  */
 
-const ACCESS_HINT: Readonly<Record<Access, string>> = {
-  open: 'Everyone in the factory sees it and can write in it.',
-  claimed: 'Everyone sees it; only you work in it. Others knock.',
-  private: 'Only you, and whom you let in, see it.',
-};
+const ACCESS_ICON: Readonly<Record<Access, IconName>> = { open: 'globe', claimed: 'hand', private: 'lock' };
 
 export function FactoryItemStrip() {
   const here = useFactoryItem();
@@ -48,19 +47,7 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
         {mine ? 'Yours' : `${owner}’s`} on {factory.name}
       </span>
       <span className={i.grow} />
-      {mine ? (
-        <Segmented
-          label="Who may work on it"
-          size="small"
-          value={item.owned.access}
-          onChange={setAccess}
-          options={(['open', 'claimed', 'private'] as const).map((a) => ({ value: a, label: a === 'open' ? 'Open' : a === 'claimed' ? 'Claimed' : 'Private', hint: ACCESS_HINT[a] }))}
-        />
-      ) : (
-        <Tip label={ACCESS_HINT[item.owned.access]}>
-          <span className={i.badge}>{item.owned.access === 'claimed' ? 'Claimed' : item.owned.access === 'private' ? 'Private' : 'Open'}</span>
-        </Tip>
-      )}
+      <AccessControl side={{ factory, item, you: here.you }} onSet={setAccess} />
       <NightLine ended={item.ended} />
       {more.length ? (
         <ActionsDropdown items={more}>
@@ -71,6 +58,31 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
         <KnockAsk key={k.from} name={nameIn(factory, k.from)} onAnswer={(allow) => void call('factory.knock.answer', [factory.id, item.item, k.from, allow], allow ? `${nameIn(factory, k.from)} can work on it now.` : undefined)} />
       ))}
     </div>
+  );
+}
+
+/** Open, Claimed or Private: a menu of the three for its owner and admins; for anyone else a label whose tooltip says why. */
+function AccessControl({ side, onSet }: { readonly side: AccessSide; readonly onSet: (access: Access) => void }) {
+  const control = accessControl(side);
+  const icon = ACCESS_ICON[control.access];
+  if (!control.mayChange) {
+    return (
+      <Tip label={control.tip}>
+        <span className={i.badge} data-access={control.access} aria-label={`${control.label}. ${control.tip}`}>
+          {control.label}
+        </span>
+      </Tip>
+    );
+  }
+  return (
+    <ActionsDropdown items={accessMenu(control.access, onSet)}>
+      <Tip label={control.tip}>
+        <Button size="small" icon={icon} data-access={control.access} aria-label={`Who may work on it: ${control.label}`}>
+          {control.label}
+          <Icon name="chevronDown" size={10} />
+        </Button>
+      </Tip>
+    </ActionsDropdown>
   );
 }
 
