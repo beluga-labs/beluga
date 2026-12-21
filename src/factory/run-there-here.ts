@@ -18,11 +18,11 @@ export interface RunThereHereDeps {
   readonly factoryName: string;
 }
 
-export async function sendAndRunThere(deps: RunThereHereDeps, factory: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number } = {}): Promise<RunThereResult> {
+export async function sendAndRunThere(deps: RunThereHereDeps, factory: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] } = {}): Promise<RunThereResult> {
   const check = (await deps.local.call('workspaces.moveCheck', wsId)) as WorktreeCheck;
   const packed = (await deps.local.call('workspaces.movePack', wsId, { to: deps.factoryName, snapshot: true })) as { token: string; chunks: number };
   await sendOver(deps.local, deps.remote, 'workspaces', packed, () => undefined, deps.factoryName);
-  return (await deps.remote.call('factory.runThere', factory, wsId, command, { sent: { token: packed.token, project: check.project, from: deps.place }, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) })) as RunThereResult;
+  return (await deps.remote.call('factory.runThere', factory, wsId, command, { sent: { token: packed.token, project: check.project, from: deps.place }, ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}), ...(opts.artifacts?.length ? { artifacts: opts.artifacts } : {}) })) as RunThereResult;
 }
 
 /** The output as the agent reads it. */

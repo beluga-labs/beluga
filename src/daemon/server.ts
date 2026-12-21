@@ -14,10 +14,11 @@ import type { MirrorStatus, PhoneTouch, VideoPiece } from '../companion/phone-co
 import type { MessageSocket } from '../net/transport.js';
 import { MACHINE_REFUSED, machineRefuses } from '../machines/coverage.js';
 import { actionForMachine, stateForMachine } from '../machines/private-state.js';
-import type { DomainState } from '../core/store.js';
+import { type DomainState, initialState } from '../core/store.js';
 import { runAsAsker } from '../core/client-context.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import { memberPolicyOf } from '../factory/host.js';
+import { factoriesOf, memberPolicyOf, onFactoryChanged } from '../factory/host.js';
+import { FactoryFeed } from '../factory/feed.js';
 import { actionForMember, stateForMember } from '../factory/access.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
 import { LOCK_REFUSED, isLockMethod } from '../shared/factory.js';
@@ -55,6 +56,9 @@ interface TermStream {
 }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/** What a member's factory link gets as its welcome's state: nothing (it hears the factory's view as a feed, BLG-1640). */
+const NO_STATE: DomainState = initialState('');
+
 const byteLength = (raw: Buffer | ArrayBuffer | Buffer[]): number => (Array.isArray(raw) ? raw.reduce((n, b) => n + b.length, 0) : raw.byteLength);
 
 /** Who may manage external agents: the Mac app and the command line. A browser's screen may not, whatever else it may do. */
@@ -85,7 +89,13 @@ export class DaemonServer {
   // Which screens show each terminal (an owner who leaves hands over to one of them).
   private readonly termViewers = new Map<string, Set<string>>();
 
-  constructor(private readonly opts: DaemonServerOptions) {}
+  /** A factory's member links that asked for its view as a feed (BLG-1640): no domain state or actions go to them. */
+  readonly feed: FactoryFeed;
+  private readonly fed = new Set<string>();
+
+  constructor(private readonly opts: DaemonServerOptions) {
+    this.feed = new FactoryFeed({ viewFor: (asker) => runAsAsker(asker, () => factoriesOf(this.session)[0]), ...(opts.log ? { log: opts.log } : {}) });
+  }
 
   /** The frame just encoded, and its text: one going to every screen is encoded once, not once per screen (BLG-407). */
   private lastFrame?: DaemonFrame;
@@ -123,7 +133,7 @@ export class DaemonServer {
   private sendToMachines(action: Parameters<typeof actionForMachine>[0]): void {
     const forMachine = actionForMachine(action);
     for (const c of this.clients.list()) {
-      if (c.kind !== 'machine') continue;
+      if (c.kind !== 'machine' || this.fed.has(c.id)) continue;
       const peer = memberOf(c);
       if (peer === undefined) {
         this.clients.send({ t: 'action', seq: this.seq, action: forMachine }, c.id);
@@ -158,7 +168,10 @@ export class DaemonServer {
         this.seq++;
         this.clients.send({ t: 'action', seq: this.seq, action }, (kind) => kind !== 'machine');
         if (this.clients.some('machine')) this.sendToMachines(action);
+        if (this.feed.size) this.feed.changed();
       }),
+      // A factory method that changed what members see without an action (an access, a knock, a member).
+      onFactoryChanged(this.session, () => this.feed.changed()),
       this.session.intents.subscribe((intent, target) => {
         // Caused by one screen: only it hears. Otherwise everyone does.
         // A message for a screen that has since closed still reaches the others; a move doesn't.
@@ -172,6 +185,7 @@ export class DaemonServer {
 
   async close(reason = 'Beluga is shutting down'): Promise<void> {
     for (const off of this.offs.splice(0)) off();
+    this.feed.stop();
     for (const c of this.capCalls.values()) {
       clearTimeout(c.timer);
       c.reject(new Error('Closed'));
@@ -332,6 +346,13 @@ export class DaemonServer {
         // A browser from the web port is a web screen, and your app over a computer's link a machine
         // screen, whatever their hello says (neither may manage access).
         client = this.clients.add({ kind: preauthorized ?? frame.kind, version: frame.version, ...(frame.launchDir ? { launchDir: frame.launchDir } : {}), ...(preauthorized === 'machine' && device ? { device } : {}), caps: frame.caps, send });
+        // A member daemon's one link to this factory (BLG-1640): the factory's view as a feed, never the domain state.
+        if (frame.feed === 'factory' && preauthorized === 'machine' && device?.kind === 'member') {
+          this.fed.add(client.id);
+          send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: NO_STATE, seq: this.seq, clients: this.clients.size });
+          this.feed.add(client.id, device, send);
+          return;
+        }
         send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
         return;
       }
@@ -342,7 +363,10 @@ export class DaemonServer {
         case 'ping':
           return send(frame.id ? { t: 'pong', id: frame.id } : { t: 'pong' });
         case 'resync':
+          if (this.fed.has(me.id)) return this.feed.resync(me.id);
           return send({ t: 'snapshot', snapshot: this.stateFor(me), seq: this.seq });
+        case 'factory_resync':
+          return this.feed.resync(me.id);
         case 'attention':
           // The `beluga` command in a terminal shows no conversations: it doesn't count as looking.
           if (me.kind === 'cli') return;
@@ -426,6 +450,8 @@ export class DaemonServer {
       clearTimeout(helloTimer);
       detachAll();
       if (!client) return;
+      this.fed.delete(client.id);
+      this.feed.remove(client.id);
       this.session.detach(client.id);
       this.clients.remove(client.id);
       for (const term of [...this.termViewers.keys()]) this.leaveTerm(term, client.id);

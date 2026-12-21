@@ -13,9 +13,10 @@ import { runtimeIn } from '../chat/my-agent.js';
 import { carryImages } from './carry-images.js';
 import { ensureMachine, machineClientOf } from './pane-clients.js';
 import { onMachine, paneOf, sameView } from './pane-model.js';
-import { currentMachines, refreshMachines } from './use-machines.js';
-import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot, withFactories } from './runs-on-model.js';
+import { refreshMachines } from './use-machines.js';
+import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot } from './runs-on-model.js';
 import { noteStarted } from './started.js';
+import { currentPlaceMachines } from './places.js';
 import { type Starting, failStart, hideStart, newStartId, patchStart, putStart, removeStart, startOf, startsNow, subscribeStarts } from './starts.js';
 import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
 import { currentFactories } from '../factory/join/factories.js';
@@ -70,7 +71,7 @@ export interface StartDeps {
  * On. On a computer's own page (`inMachine`) the work is that computer's already: here.
  */
 /** Your computers and the factories you're in, as Runs on lists them (a member's factory isn't one of their computers). */
-const runsOnMachines = (): readonly MachineView[] => withFactories(currentMachines(), currentFactories());
+const runsOnMachines = (): readonly MachineView[] => currentPlaceMachines();
 
 export function routeFor(home: SocketClient, project: { readonly id?: string; readonly name: string; readonly origin?: string } | undefined, runtime: string): Route {
   const machines = runsOnMachines();

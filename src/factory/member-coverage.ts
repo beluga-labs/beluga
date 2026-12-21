@@ -60,6 +60,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'host.stopRun': 'owner',
   // ---- threads
   'threads.stop': 'owner',
+  'threads.turn': 'owner',
   'threads.stopAll': 'owner',
   // ---- host
   'host.cancelQueued': 'owner',
@@ -219,7 +220,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workbench.quickPr': 'owner',
   'workbench.mergeToBase': 'owner',
   'workbench.gitFix': 'owner',
-  'workbench.signInClaude': 'owner',
+  // BLG-1646: on a factory it would sign in the factory's own account; a member signs in to theirs with factory.signIn.*.
+  'workbench.signInClaude': 'refuse',
   'workbench.fixChecks': 'owner',
   'workbench.resolvePrConflicts': 'owner',
   'workbench.continueAfterMerge': 'owner',
@@ -241,7 +243,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workbench.resetPrompt': 'owner',
   'workbench.measureDisk': 'owner',
   'workbench.checkAgents': 'owner',
-  'workbench.agentSignIn': 'owner',
+  // BLG-1646: on a factory it would sign in the factory's own account; a member signs in to theirs with factory.signIn.*.
+  'workbench.agentSignIn': 'refuse',
   'workbench.search': 'all',
   'workbench.openHit': 'owner',
   // ---- terminals
@@ -293,6 +296,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'projects.origin': 'admin',
   'projects.copyChoice': 'admin',
   'projects.setCopy': 'admin',
+  'projects.setWhenDone': 'admin',
   'projects.setTasksUse': 'admin',
   'projects.openDevDrive': 'admin',
   'projects.devDriveChat': 'admin',
@@ -437,6 +441,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.follow': 'all',
   'factory.unfollow': 'all',
   'factory.slack.connect': 'admin',
+  'factory.startChat': 'all',
   'factory.slack.disconnect': 'admin',
   'factory.slack.take': 'all',
   // ---- revenuecat
@@ -545,6 +550,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'board.remove': 'owner',
   'board.setAgent': 'owner',
   'board.start': 'owner',
+  'board.moveTo': 'owner',
   'board.archive': 'owner',
   'board.archiveDone': 'owner',
   'board.unarchive': 'owner',
@@ -782,8 +788,10 @@ export const MEMBER: Record<Method, MemberSide> = {
   'companion.phone.macros': 'refuse',
   'companion.phone.macroRun': 'refuse',
   'companion.phone.macroDelete': 'refuse',
-  'companion.older': 'refuse',
-  'companion.ask': 'refuse',
+  // A member's phone on the factory (BLG-1570, BLG-1685): reading more of a chat they may see, and sending in one
+  // as its Mac app does with session.submit (posting to an Open item: any member; else its owner and whom they let in).
+  'companion.older': 'all',
+  'companion.ask': 'owner',
   'companion.post': 'refuse',
   'companion.askPerson': 'refuse',
   'companion.signOut': 'refuse',
@@ -856,6 +864,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.download.piece': 'refuse',
   'machines.download.thumb': 'refuse',
   'machines.exec': 'refuse',
+  'machines.runThere': 'refuse',
   'machines.ask': 'refuse',
   'machines.ask.wait': 'refuse',
   'machines.ask.stop': 'refuse',

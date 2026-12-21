@@ -4,6 +4,7 @@ import { isListedPlan, isPlanOwned, isQuietPlan, planConversations, planOwnerOf,
 import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
 import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
+import { nestingOf } from './nesting.js';
 import { chatsWithThreadsWorking } from '../../../../src/core/threads/model.js';
 import { channelsOf, laterUntil, quietPlanChannels, triageFacts } from '../../../../src/core/triage/facts.js';
 import { type ChatCategory, type ChatTriage, categoryOf, inboxAt, triageKey } from '../../../../src/core/triage/model.js';
@@ -103,9 +104,8 @@ export function signalOf(state: Source, channel: string, ws?: string): Signal {
 }
 
 /**
- * A conversation put off till later: what's new and what's wrong wait, and so does what your agent
- * asked before you put it off (you saw it); your agent at work still shows. Anything it asks after
- * that ends the wait (laterUntil), so it shows as usual.
+ * A conversation put off till later: what's new, what's wrong and what your agent asks you all wait
+ * for the reminder (BLG-74); your agent at work still shows.
  */
 export function laterSignal(signal: Signal, at: number, now = Date.now()): Signal {
   const label = remindLabel(at, now);
@@ -192,8 +192,14 @@ const isSnoozed = (state: QuietSource, channel: string): boolean => {
   return key !== undefined && state.triage[key]?.snoozed !== undefined && categoryOf(state.triage[key], triageFacts(state, key)) === 'snoozed';
 };
 
+/** What counts where its row is: a worktree under a chat of another project counts in that project. */
+const inListOf = (state: LaterSource, p: Project, rowsOf: (p: Project) => readonly Workspace[]): readonly Workspace[] => {
+  const { home } = nestingOf(state);
+  return state.projects.flatMap((x) => (x.id === p.id || x.workspaces.some((w) => home.get(w.id) === p.id) ? rowsOf(x).filter((w) => (home.get(w.id) ?? x.id) === p.id) : []));
+};
+
 const projectSignals = (state: QuietSource, p: Project): Signal[] => [
-  ...projectConversations(state, p)
+  ...inListOf(state, p, (x) => projectConversations(state, x))
     .filter((w) => !isSnoozed(state, `ws:${w.id}`))
     .map((w) => workspaceSignal(state, w)),
   ...projectPlans(state, p)
@@ -305,7 +311,7 @@ export function planRowSignal(state: Source, plan: Plan): PlanRowSignal {
  * live workspaces (its main folder and worktrees made outside Beluga too). Folded, its row shows it.
  * A thread's work shows on its chat's row, wherever that is.
  */
-export const projectWorking = (state: Source & LaterSource, p: Project): boolean => p.workspaces.some((w) => !w.archived && !rowHolders(state).has(w.id) && workspaceSignal(state, w).working);
+export const projectWorking = (state: Source & LaterSource, p: Project): boolean => inListOf(state, p, (x) => x.workspaces.filter((w) => !w.archived && !rowHolders(state).has(w.id))).some((w) => workspaceSignal(state, w).working);
 
 export const groupWorking = (state: Source & LaterSource, projects: readonly Project[]): boolean => projects.some((p) => projectWorking(state, p));
 
@@ -457,14 +463,6 @@ export function categoriesOf(state: CategorySource): Readonly<Record<ChatCategor
   out.snoozed.sort((a, b) => a.sortAt - b.sortAt);
   out.settled.sort((a, b) => b.sortAt - a.sortAt);
   return out;
-}
-
-/**
- * The Inbox offers "Talk to your agent about anything" while it holds no chat of yours outside a
- * project, as the Chats list did: a friend's message or a worktree there never hides the way to start one.
- */
-export function inboxOffersNewChat(inbox: readonly UnreadEntry[]): boolean {
-  return !inbox.some((e) => e.kind === 'workspace' && !e.project);
 }
 
 /** A worktree made outside Beluga that nobody talked in has no chat to sort: the Projects list has it. With news or a run it still shows. */

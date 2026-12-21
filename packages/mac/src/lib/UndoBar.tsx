@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { Icon } from '../components/Icon.js';
 import { useApp, useBeluga } from './beluga.js';
-import { showUndo, undoKey, undoNow, useUndoable } from './undo.js';
+import { followArchive } from './undo-archive.js';
+import { undoKey, undoNow, useUndoable } from './undo.js';
 import s from './UndoBar.module.css';
 
 /**
@@ -34,14 +35,9 @@ function useUndoKeys(): void {
   }, []);
 }
 
-/** The daemon's "Archived…" for an archive you asked for here: Undo restores it. */
+/** An archive you asked for in this window (another computer's: machines/pane-clients.ts). */
 function useArchiveUndo(): void {
   const { client } = useBeluga();
   const toast = useApp((st) => st.toast);
-  useEffect(() => {
-    const undo = toast?.undo;
-    if (undo?.kind !== 'restore_ws') return;
-    const name = client.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === undo.id)?.name;
-    showUndo(name ? `Archived ${name}` : 'Archived', () => void client.api.workspaces.restore(undo.id), { bar: true });
-  }, [toast, client]);
+  useEffect(() => followArchive(client, toast), [toast, client]);
 }

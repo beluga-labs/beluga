@@ -16,8 +16,8 @@ import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
 import { type LocalProject, type RemoteWorkspace, type Tagged, remoteOnlyProjects, remoteChats, remoteWorkIn, shortName, whereLine } from './remote-work.js';
 import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
-import { AccessMark, FactoryChip, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
-import { type FactoryMark, ME } from '../factory/sidebar/sidebar-model.js';
+import { AccessMark, FactoryChip, KeptMark, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
+import { type FactoryMark, ME, factoryRowName } from '../factory/sidebar/sidebar-model.js';
 import c from './machines.module.css';
 
 /**
@@ -72,7 +72,7 @@ const signalOf = (t: Tagged<RemoteWorkspace>): Signal => (t.offline ? IDLE_SIGNA
  * when it needs you, a count and a bold name for news, Claude's pulse while it works, else its git
  * dot; then the computer's mark.
  */
-export function RemoteWorkRow({ t, indent, mark }: { t: Tagged<RemoteWorkspace>; indent: number; mark?: FactoryMark | undefined }) {
+export function RemoteWorkRow({ t, indent, mark, inProject }: { t: Tagged<RemoteWorkspace>; indent: number; mark?: FactoryMark | undefined; /** The copy under one of your projects (its name names it, BLG-1680). */ inProject?: string }) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
   const signal = signalOf(t);
@@ -89,7 +89,7 @@ export function RemoteWorkRow({ t, indent, mark }: { t: Tagged<RemoteWorkspace>;
         indent={indent}
         selected={here}
         className={cx(t.offline && c.offlineRow, signalClass(signal, here))}
-        aria-label={mark ? `${t.item.name}, ${mark.owner === 'You' ? 'yours' : `${mark.owner}’s`}, on ${mark.factoryName}` : `${t.item.name} on ${t.machine.name}`}
+        aria-label={mark ? factoryRowName(t.item.name, mark, inProject) : `${t.item.name} on ${t.machine.name}`}
         data-machine-row={t.machine.id}
         data-factory-row={mark?.factory}
         data-signal-row={signal.level}
@@ -100,6 +100,7 @@ export function RemoteWorkRow({ t, indent, mark }: { t: Tagged<RemoteWorkspace>;
           <>
             <SignalMark signal={signal} fallback={quiet} working={t.item.kind === 'worktree' ? 'worktree' : 'claude'} />
             {mark ? <AccessMark mark={mark} /> : null}
+            {mark ? <KeptMark mark={mark} /> : null}
             {mark ? <FactoryChip mark={mark} offline={t.offline} /> : <MachineChip machine={t.machine} offline={t.offline} />}
           </>
         }
@@ -127,7 +128,7 @@ export function RemoteWorkRows({ project, indent, onlyHere = false, chats = fals
   return (
     <>
       {rows.map((t) => (
-        <RemoteWorkRow key={`${t.machine.id}/${t.item.id}`} t={t} indent={indent} mark={marks.get(`${t.machine.id}/${t.item.id}`)} />
+        <RemoteWorkRow key={`${t.machine.id}/${t.item.id}`} t={t} indent={indent} mark={marks.get(`${t.machine.id}/${t.item.id}`)} inProject={chats ? undefined : name} />
       ))}
     </>
   );
@@ -155,7 +156,7 @@ export function RemoteProjects({ local }: { local: readonly LocalProject[] }) {
             {t.item.workspaces
               .filter((w) => w.kind !== 'main')
               .map((w) => (
-                <RemoteWorkRow key={w.id} t={{ ...t, item: w }} indent={2} mark={marks.get(`${t.machine.id}/${w.id}`)} />
+                <RemoteWorkRow key={w.id} t={{ ...t, item: w }} indent={2} mark={marks.get(`${t.machine.id}/${w.id}`)} inProject={t.item.name} />
               ))}
           </div>
         );

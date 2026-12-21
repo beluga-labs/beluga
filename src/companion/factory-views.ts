@@ -1,5 +1,5 @@
 import type { FactoryView, RunsWith } from '../shared/factory.js';
-import { AGENTS, lockLine, maySee, mayWork } from '../shared/factory.js';
+import { AGENTS, lockLine, maySee, mayWork, meOn } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -18,7 +18,7 @@ export function phoneFactories(factories: readonly FactoryView[] | undefined): P
 
 function phoneFactory(f: FactoryView): PhoneFactoryView {
   // An older daemon leaves your peer id out: then nothing there is yours (never the factory's own, whose owner is '').
-  const me = f.you.peerId ?? '-';
+  const me = meOn(f) ?? '-';
   const admin = f.you.role === 'admin';
   const nameOf = (peer: string): string => (peer === me ? 'You' : (f.members.find((m) => m.peerId === peer)?.name ?? 'The factory'));
   const runsWith = runsWithOf(f);
@@ -58,13 +58,14 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
         position: q.position,
         at: q.at,
         ...(q.why ? { why: clip(q.why, 400) } : {}),
-        runsWith: clip(labelOf(q.runsWith, f), 120),
+        runsWith: clip(labelOf(q.runsWith, f, q.owner === me), 120),
         ...(q.unattended ? { unattended: true } : {}),
         ...(q.pr ? { pr: q.pr } : {}),
       }),
     ),
     runsWith,
-    ...(admin && f.health && f.health.level !== 'ok' ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
+    // Every member's page shows Health (BLG-1639), well or not.
+    ...(f.health ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
     ...(lockLine(f.lock) ? { lock: clip(lockLine(f.lock)!, 400) } : {}),
   };
 }
@@ -85,9 +86,17 @@ function runsWithOf(f: FactoryView): FactoryRunsWithView[] {
   return [...byAgent, ...local].slice(0, 16);
 }
 
-/** What a piece of work runs with, in words. */
-function labelOf(r: RunsWith, f: FactoryView): string {
-  if (r.kind === 'mine') return `Its owner’s ${AGENT_NAMES[r.agent]}`;
+/**
+ * What a piece of work runs with, in words, with the account by name when the factory said it
+ * (BLG-1647): "Your Claude · a•••@example.com", "The factory’s Claude · k•••@example.com". Another
+ * member's own account is never named: only whose it is.
+ */
+function labelOf(r: RunsWith, f: FactoryView, mine: boolean): string {
+  const as = (account: string | undefined): string => (account ? ` · ${account}` : '');
   if (r.kind === 'local') return `${r.model} on ${f.name}`;
-  return f.runners.find((x) => x.id === r.id)?.label ?? 'The factory’s own';
+  if (r.kind === 'mine') return mine ? `Your ${AGENT_NAMES[r.agent]}${as(f.you.accounts?.find((a) => a.agent === r.agent)?.mine?.account)}` : `Its owner’s ${AGENT_NAMES[r.agent]}`;
+  const [agent, id] = r.id.split(':');
+  const main = id === 'main' ? f.you.accounts?.find((a) => a.agent === agent)?.factory : undefined;
+  const runner = f.runners.find((x) => x.id === r.id);
+  return `${main?.label ?? runner?.label ?? 'The factory’s own'}${as(main?.account ?? (runner?.kind === 'subscription' ? runner.account : undefined))}`;
 }

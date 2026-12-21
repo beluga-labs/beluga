@@ -6,6 +6,7 @@ import { Button, Empty, IconButton, Segmented } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
+import { offerRestore } from '../../lib/undo-archive.js';
 import { outsideOf } from '../../layout/outside-model.js';
 import { batchCalls } from '../../lib/thread-family.js';
 import { type Batch, BatchAlert } from './BatchAlerts.js';
@@ -75,7 +76,10 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
       if (kind === 'archive' || kind === 'delete') {
         const calls = batchCalls(client.store.getState(), list.map((r) => r.ws.id));
         const one = (id: string) => (kind === 'archive' ? api.workspaces.archive(id) : api.workspaces.remove(id, { told }));
-        await Promise.all(list.filter((r) => calls.includes(r.ws.id)).map((r) => one(r.ws.id).catch((err: unknown) => toast(client, `${r.ws.name}: ${errorText(err)}`, 'error'))));
+        const done: string[] = [];
+        await Promise.all(list.filter((r) => calls.includes(r.ws.id)).map((r) => one(r.ws.id).then((ok) => void (ok === true && done.push(r.ws.id)), (err: unknown) => toast(client, `${r.ws.name}: ${errorText(err)}`, 'error'))));
+        // Each one offered its own Undo: one for the whole batch takes their place.
+        if (kind === 'archive' && done.length > 1) offerRestore(client, done, `Archived ${done.length} worktrees`);
         return;
       }
       for (const r of list) {

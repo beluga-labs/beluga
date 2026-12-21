@@ -40,6 +40,7 @@ const REASONS = {
     FACTORY_PEOPLE: 'Who is in a factory, and what each member may do there, is a person’s: an admin’s, in the app.',
     FACTORY_UPKEEP: 'A factory’s name, icon, updates and limits are its admins’ to set, in the app.',
     FACTORY_SLACK: 'Connecting a team’s Slack to a factory is an admin’s, in the app.',
+    FACTORY_START: 'Starting a chat on a factory from Join a Factory is the person’s own step, on their phone; an agent starts work there with Runs on (BLG-1682).',
     // BLG-1580: the every-list decision: an outside agent acts on its person's own work there, never on the factory's set-up.
     FACTORY_SETUP: 'A factory’s projects and how it looks after itself (cleanup, backups, disk, updates) are its admins’ to set, in the app.',
     FACTORY_MAILBOX: 'A factory’s mailbox for outside friends, its address and each member’s own box are people’s switches, in the app.',
@@ -98,7 +99,7 @@ const REASONS = {
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
 const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES } = REASONS.approval;
-const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX } = REASONS.grant;
+const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
@@ -441,6 +442,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.queue.limits': { refused: FACTORY_UPKEEP },
   'factory.unattended.set': 'gated',
   'factory.takeOver': 'gated',
+  'factory.startChat': { refused: FACTORY_START },
   'factory.item.ending': 'gated',
   'factory.upkeep.set': { refused: FACTORY_SETUP },
   'factory.setup.status': 'gated',
@@ -540,6 +542,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'board.remove': 'covered',
   'board.setAgent': 'covered',
   'board.start': 'covered',
+  'board.moveTo': 'ui_only',
   'board.archive': 'covered',
   'board.archiveDone': 'covered',
   'board.unarchive': 'covered',
@@ -865,6 +868,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.download.fetch': { refused: MOVE },
   'machines.download.piece': { refused: MOVE },
   'machines.exec': { refused: DEVICE_LINK },
+  'machines.runThere': { refused: DEVICE_LINK },
   'machines.ask': { refused: DEVICE_LINK },
   'machines.ask.wait': { refused: DEVICE_LINK },
   'machines.ask.stop': { refused: DEVICE_LINK },
@@ -942,6 +946,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.keep': 'covered',
   'projects.publishPrivate': { refused: PUBLISH },
   'projects.setPendingChanges': 'gated',
+  'projects.setWhenDone': 'gated',
   'projects.openDevDrive': 'ui_only',
   'projects.devDriveChat': 'gated',
   'projects.devDrivePlan': 'covered',
@@ -959,6 +964,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.movePack': { refused: MOVE },
   'sentinel.moveReceive': { refused: MOVE },
   'threads.stop': 'gated',
+  'threads.turn': { refused: DEVICE_LINK },
   'threads.stopAll': 'gated',
   'workspaces.diffAhead': 'ui_only',
   'workspaces.moveCheck': { refused: MOVE },

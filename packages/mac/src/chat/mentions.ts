@@ -41,6 +41,12 @@ export interface MentionWorld {
   readonly agents?: ReadonlyArray<{ readonly tag: string; readonly mark: AgentMark }>;
 }
 
+/** The projects "@" offers: the ones where the chat runs, and in a factory's chat this computer's too (Beluga gets one ready there when you mention it). */
+export function taggableProjects<P extends { readonly name: string; readonly root: string }>(there: readonly P[], home: readonly P[]): P[] {
+  const has = new Set(there.map((p) => lower(p.name)));
+  return [...there, ...home.filter((p) => !has.has(lower(p.name)))].filter((p) => p.root);
+}
+
 /** "@" then a name or a path; it ends at a space (trailing punctuation isn't part of it). */
 export const MENTION = /(^|[\s({"'“])@([\p{L}\p{N}_][\p{L}\p{N}_.:/+-]*)/gu;
 const TRAILING = /[.,;:!?)\]}"'”]+$/u;

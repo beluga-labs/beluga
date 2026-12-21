@@ -118,6 +118,11 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       const named = str(input.name) ? ` ${clip(str(input.name), 60)}` : '';
       return both(`Made the worktree${named}`, `Making the worktree${named}`);
     }
+    // Beluga's too: a project you @mentioned, brought here first (machines/bring-here.ts).
+    case 'get_project': {
+      const named = clip(str(input.name), 60) || 'the project';
+      return both(`Got ${named} ready here`, `Getting ${named} ready here`);
+    }
     case 'screenshot':
       return both(str(input.app) ? `Looked at ${str(input.app)}` : 'Took a screenshot', 'Taking a screenshot');
     case 'device_info':
@@ -246,6 +251,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
   check: 'task',
   cancel: 'task',
   make_worktree: 'name',
+  get_project: 'name',
   write_report: 'title',
 };
 

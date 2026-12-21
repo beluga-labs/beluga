@@ -1,6 +1,7 @@
 import { namingFor } from '../shared/naming.js';
 import { configureHeavyWork } from '../workspaces/heavy-work.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
+import { type Bringing, keepProjects, needsProjects, takeProjects } from './bring.js';
 import { takeYourHand } from './by-hand.js';
 import { TASK_RUN_ID, type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
 import { ROOM_CHANNEL } from './gateway/model.js';
@@ -248,6 +249,9 @@ export class Session {
   private readonly runtime?: AgentRuntime;
   private readonly agentWaiters = new Map<string, AgentWaiter>();
   /** Messages a screen sent with an id (a plan chat's), and the request each went as: a Retry of one that went doesn't go twice. */
+  /** Messages waiting for a project to come here, by conversation: the last one's turn, and what it waits for. */
+  private readonly bringing = new Map<string, Promise<boolean>>();
+  private readonly bringingNames = new Map<string, readonly string[]>();
   private readonly sentById = new Map<string, string>();
   private usageTimer?: NodeJS.Timeout;
   /** Your account's shares changing (here or on another computer of yours, BLG-1485). */
@@ -769,7 +773,7 @@ export class Session {
       const requestId = this.showAsk(prompt, channel);
       if (id) this.sentById.set(id, requestId);
       ctl.holdAsk(channel, {
-        go: () => void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId)),
+        go: keepProjects(() => void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId))),
         drop: () => this.toast(`${waiting.name} went before it got the main folder, so your message wasn’t sent`, 'warn'),
       });
       return true;
@@ -782,10 +786,10 @@ export class Session {
     // Seen as its terminal, the message opens that instead of a card: it just waits for the worktree.
     const step = terminal ? undefined : this.host.beforeRuns.start(channel, requestId, prompt, { tool: 'make_worktree', input: { name: ws.name } });
     ctl.holdAsk(channel, {
-      go: () => {
+      go: keepProjects(() => {
         if (step && !step.finish()) return;
         void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId));
-      },
+      }),
       drop: () => (step ? step.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.') : this.toast('The worktree couldn’t be made, so your message wasn’t sent', 'warn')),
     });
     return true;
@@ -807,12 +811,55 @@ export class Session {
     // Load the saved conversation first, so what's said now is kept with it.
     if (!shared && channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = shown ?? randomUUID();
+    const bring = shared ? undefined : takeProjects(prompt);
+    const ahead = this.bringing.get(channel);
+    if (!shared && (bring || ahead)) {
+      if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId);
+      this.askOnceBrought(prompt, channel, urgent, requestId, chain, bring, ahead);
+      return requestId;
+    }
     // How a worktree is as you send this, so editing the message later can go back to it (BLG-385).
     // Your own Claude at work here: a steer says it isn't read yet from the moment it's drawn, and anything else waits in the queue from then.
     const running = !shared && this.host.runningIn(channel);
     if (!shared && (echo || shown)) void this.workspaces?.snapshotPrompt(channel, requestId, { running });
     if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId, urgent && running, !urgent && running);
     return this.requestAgent(shared ? shared.owner : this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, actingVia(), shared ? undefined : chain);
+  }
+
+  /**
+   * A message whose project comes here first (core/bring.ts), or one written after it: its card
+   * shows at once with that as its first step, and its agent is asked when it's done, in the order
+   * they were written. A project that can't come: the card says why and what to do, and nobody is asked.
+   */
+  private askOnceBrought(prompt: string, channel: string, urgent: boolean, requestId: string, chain: ChatChain | undefined, bring: Bringing | undefined, ahead: Promise<boolean> | undefined): void {
+    const names = bring?.names ?? this.bringingNames.get(channel) ?? [];
+    this.bringingNames.set(channel, names);
+    const step = this.host.beforeRuns.start(channel, requestId, prompt, { tool: 'get_project', input: { name: names.join(', ') } });
+    const via = actingVia();
+    // → false when it couldn't go: one written after it leans on it, so that one doesn't go alone.
+    const turn: Promise<boolean> = (async () => {
+      const got = bring?.get((doing) => step.say(doing), channel);
+      // Said below, once what was written before it went.
+      got?.catch(() => undefined);
+      const went = await Promise.race([ahead ?? true, step.stopped.then(() => true)]);
+      if (!went) throw new Error('Not sent: the message before this one couldn’t go. Send both again once that’s fixed.');
+      const note = await Promise.race([got, step.stopped.then(() => undefined)]);
+      if (!step.finish()) return true;
+      if (note) this.host.noteFor(requestId, note);
+      void this.workspaces?.snapshotPrompt(channel, requestId, { running: this.host.runningIn(channel) });
+      this.requestAgent(this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, via, chain);
+      return true;
+    })()
+      .catch((err: unknown) => {
+        step.fail(err instanceof Error ? err.message : String(err));
+        return false;
+      })
+      .finally(() => {
+        if (this.bringing.get(channel) !== turn) return;
+        this.bringing.delete(channel);
+        this.bringingNames.delete(channel);
+      });
+    this.bringing.set(channel, turn);
   }
 
   /**
@@ -867,7 +914,7 @@ export class Session {
   startInTerminal(prompt: string, channel: string, shown?: string): string | undefined {
     const terms = this.agentTerms;
     const wsId = channel.slice(3);
-    if (!terms || !channel.startsWith('ws:') || !terms.canOpen(wsId) || this.sharing.sharedFor(channel) || this.host.runningIn(channel) || terms.driving(channel)) return this.askOwnClaude(prompt, channel, false, true, shown);
+    if (!terms || !channel.startsWith('ws:') || !terms.canOpen(wsId) || this.sharing.sharedFor(channel) || this.host.runningIn(channel) || terms.driving(channel) || needsProjects(prompt) || this.bringing.has(channel)) return this.askOwnClaude(prompt, channel, false, true, shown);
     this.workspaces?.ensureLoaded(wsId);
     const requestId = shown ?? randomUUID();
     if (!shown) {

@@ -68,6 +68,7 @@ export const PHONE: Record<Method, Side> = {
   'host.stopRun': 'phone',
   // Stop one child thread: like Stop, phone-sized.
   'threads.stop': 'phone',
+  'threads.turn': 'mac',
   'threads.stopAll': 'phone',
   'host.cancelQueued': 'phone',
   'host.reorderQueued': 'mac',
@@ -227,6 +228,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.setNaming': 'mac',
   'projects.copyChoice': 'mac',
   'projects.setCopy': 'mac',
+  'projects.setWhenDone': 'mac',
   'projects.setTasksUse': 'mac',
   'projects.openDevDrive': 'mac',
   'projects.devDriveChat': 'mac',
@@ -404,7 +406,7 @@ export const PHONE: Record<Method, Side> = {
   'slack.setRunMentionsOn': 'mac',
   // Factories (BLG-1521): the phone reads them and answers what waits on you (a knock, a join request); the rest is the Mac's.
   'factory.list': 'phone',
-  'factory.join': 'mac',
+  'factory.join': 'phone',
   'factory.leave': 'mac',
   'factory.invite': 'mac',
   'factory.requests.approve': 'phone',
@@ -450,6 +452,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.follow': 'mac',
   'factory.unfollow': 'mac',
   'factory.slack.connect': 'mac',
+  'factory.startChat': 'phone',
   'factory.slack.disconnect': 'mac',
   'factory.slack.take': 'mac',
   'revenuecat.connect': 'mac',
@@ -573,6 +576,7 @@ export const PHONE: Record<Method, Side> = {
   'board.remove': 'mac',
   // Start a task in a new worktree (with Claude on it), as the Mac's Start does.
   'board.start': 'phone',
+  'board.moveTo': 'mac',
   // Who works a task from its next start (BLG-498): a pick from a list, as the Mac's task page has it.
   'board.setAgent': 'phone',
   'board.settleGone': 'mac',
@@ -821,6 +825,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.upload.put': 'mac',
   'machines.download.piece': 'mac',
   'machines.exec': 'mac',
+  'machines.runThere': 'mac',
   'machines.ask': 'mac',
   'machines.ask.wait': 'mac',
   'machines.ask.stop': 'mac',

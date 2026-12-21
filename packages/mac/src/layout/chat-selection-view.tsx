@@ -9,6 +9,7 @@ import { toast, useBeluga } from '../lib/beluga.js';
 import { batchCalls } from '../lib/thread-family.js';
 import { openSheet } from '../lib/sheets.js';
 import { showUndo } from '../lib/undo.js';
+import { offerRestore } from '../lib/undo-archive.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { type BulkActionId, type ClickHow, type PickedKinds, type PickedTriage, bulkMessage, bulkTriage, chatBulkActions, chatCount, chatJoins, chatSelectionStore, joinValue, pickedWords, retainVisibleChats, visibleChatIds } from './chat-selection.js';
 import { laterTimes } from './row-triage-actions.js';
@@ -115,7 +116,7 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
     const busy = store.get().busy;
     // `targets`: the picked rows the action goes to (all of them, or those a triage action applies to).
     // `undo`: takes it back for the rows it was done to, from the Undo bar (a settle, a Remind Me Later, an archive).
-    const run = async (what: { readonly label: string; readonly done: string }, apply: (ws: Workspace) => Promise<boolean>, targets: readonly Workspace[] = picked, undo?: (id: string) => Promise<unknown>): Promise<void> => {
+    const run = async (what: { readonly label: string; readonly done: string }, apply: (ws: Workspace) => Promise<boolean>, targets: readonly Workspace[] = picked, undo?: (ids: readonly string[], text: string) => void): Promise<void> => {
       const result = await store.run(targets, async (ws) => {
         // A chat can become a worktree while the confirmation is open: it is no longer what you picked.
         const latest = client.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === ws.id);
@@ -131,12 +132,12 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
         openSheet({ kind: 'confirm', title: `${chatCount(result.failed.length, 'item')} failed`, message, confirm: 'OK', run: () => undefined });
       } else toast(client, `${what.done} ${words(targets)}.`, 'success');
       const done = result.succeeded;
-      if (undo && done.length) showUndo(`${what.done} ${words(targets.filter((ws) => done.includes(ws.id)))}`, () => void Promise.allSettled(done.map(undo)), { bar: true });
+      if (undo && done.length) undo(done, `${what.done} ${words(targets.filter((ws) => done.includes(ws.id)))}`);
     };
     // Where each picked chat sat before a settle or a Remind Me Later: Undo puts it back there.
-    const putBack = (): ((id: string) => Promise<unknown>) => {
+    const putBack = (): ((ids: readonly string[], text: string) => void) => {
       const was = new Map<string, TriagePlace>(picked.map((ws) => [ws.id, placeOf(state.triage[triageKey(state, `ws:${ws.id}`) ?? ''])]));
-      return (id) => client.api.triage.restore(`ws:${id}`, was.get(id) ?? {});
+      return (ids, text) => showUndo(text, () => void Promise.allSettled(ids.map((id) => client.api.triage.restore(`ws:${id}`, was.get(id) ?? {}))), { bar: true });
     };
     const remove = async (action: BulkActionId, ws: Workspace, told: readonly string[]): Promise<boolean> => {
       // Quiet: one message for the whole batch, not one per row.
@@ -183,12 +184,12 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
         // `own`: the picked worktrees' own losses are named too, not only their threads'.
         family: { ids: picked.map((ws) => ws.id), action: action.id, own: true },
         // A picked thread under a picked chat goes with it.
-        run: (told) => void run(action, (ws) => remove(action.id, ws, told), picked.filter((ws) => batchCalls(client.store.getState(), picked.map((c) => c.id)).includes(ws.id)), action.id === 'archive' ? (id) => client.api.workspaces.restore(id) : undefined),
+        run: (told) => void run(action, (ws) => remove(action.id, ws, told), picked.filter((ws) => batchCalls(client.store.getState(), picked.map((c) => c.id)).includes(ws.id)), action.id === 'archive' ? (ids, text) => offerRestore(client, ids, text) : undefined),
       }),
     }));
     // Chats side by side (BLG-1498): the picked ones, each in a pane, live (as many as fit).
     const together: ActionItem[] = count >= 2 ? [{ label: `Open ${pickedWords(kinds, true)} Side by Side`, icon: 'splitView', disabled: busy, onSelect: () => {
-      openSideBySide(actions, picked.map((ws) => ({ kind: 'workspace', id: ws.id, tab: 'chat' })));
+      openSideBySide(client, actions, picked.map((ws) => ({ kind: 'workspace', id: ws.id, tab: 'chat' })));
       store.clear();
     } }] : [];
     const rest = [...regenerate, ...triageItems, ...bulk];

@@ -1,6 +1,8 @@
 import type { BinarySides, KeepSides } from '../workspaces/plastic-tasks.js';
+import { keepProjects } from './bring.js';
 import { pickStarters, withStarters } from '../shared/starters.js';
 import { shortBranch } from '../shared/branch-label.js';
+import { landTarget, landsByDefault } from '../shared/when-done.js';
 import { CHAT_TITLE_MAX, chatTitleFrom, imageLinksAsWords, withoutImageLinks } from '../shared/attachment-links.js';
 import { namingFor } from '../shared/naming.js';
 import { hasWords } from '../shared/words.js';
@@ -272,6 +274,8 @@ const familyText = (did: string, n: number): string | undefined => (n ? `${n ===
 
 /** How one archive goes. */
 export interface ArchiveOptions {
+  /** You asked for it on a screen: that screen offers Undo for a few seconds. */
+  readonly offerUndo?: boolean;
   /** No toast of its own (a batch, a plan clearing away merged work). */
   readonly quiet?: boolean;
   /** Beluga archives it by itself, not a person: refused (false) while something under the chat works or needs you. */
@@ -1575,6 +1579,15 @@ export class WorkspaceController {
   /** `id`: the id it gets (from newWorktreeId), else a fresh one. */
   /** `copy`: make it a full or an instant copy (unset: the project's choice, BLG-1051). */
   /** `failed`: told why it couldn't be made (the toast says it too). */
+  /**
+   * Whether a new worktree in this project that comes with no When done pick goes Straight to main:
+   * the project's own default, else Settings' (shared/when-done.ts). A pick always wins over it.
+   */
+  landsByDefault(projectId: string): boolean {
+    const project = this.deps.manager.list.find((p) => p.id === projectId);
+    return landsByDefault(project, this.deps.store.getState().prefs.whenDone);
+  }
+
   async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; pending?: boolean; copy?: CopyKind; failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
@@ -1958,7 +1971,9 @@ export class WorkspaceController {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: `Making a worktree in ${project.name}…` });
     const fromName = this.nameIn(source.id);
-    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id }));
+    // No pick comes with a chat's move: When done is the project's default, else Settings' (shared/when-done.ts).
+    const land = this.landsByDefault(project.id);
+    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}) }));
     if (!made) return undefined;
     // Started with another agent (BLG-506): it goes on from the next turn.
     if (opts.agent) this.deps.manager.setAgent(source.id, opts.agent);
@@ -1970,8 +1985,11 @@ export class WorkspaceController {
     const who = this.nameIn(chat.id);
     // One short line; a word on the conversation only when its agent can't pick it up there.
     const fresh = goesOn ? '' : ` ${who} starts fresh there, handed the conversation so far.`;
-    this.deps.store.dispatch({ type: 'system', channel, text: `${made.primary ? 'Working' : 'Also working'} in ${project.name} · branch ${(wt.branch ?? wt.name).split('/').pop()}${fresh}` });
-    this.deps.toast(`Working in ${wt.name} in ${project.name}`, 'success');
+    // Straight to main says so, with where to change it: its work lands on main as each turn ends.
+    const into = landTarget(wt.base ?? project.base);
+    const where = wt.landOnBase ? `straight to ${into}. Each time its agent finishes, Beluga commits its work to ${into} in your main folder. The branch button changes this.` : `branch ${(wt.branch ?? wt.name).split('/').pop()}`;
+    this.deps.store.dispatch({ type: 'system', channel, text: `${made.primary ? 'Working' : 'Also working'} in ${project.name} · ${where}${fresh}` });
+    this.deps.toast(wt.landOnBase ? `Working in ${wt.name} in ${project.name}, straight to ${into}` : `Working in ${wt.name} in ${project.name}`, 'success');
     this.created(wt, { from: source.id, about: opts.about });
     void (async () => {
       if (opts.after) await Promise.race([opts.after, new Promise<void>((r) => setTimeout(r, CONTINUE_WAIT_MS).unref())]);
@@ -2226,7 +2244,7 @@ export class WorkspaceController {
       const done = await this.archiveOne(id, opts.quiet === true);
       if (done) {
         for (const x of [...went, id]) this.keepThreads(x, this.deps.manager.find(x)?.name, (child) => !child.archived);
-        if (!opts.quiet) this.deps.toast([archivedText(done.manifest), familyText('archived', went.length), ...done.also].filter(Boolean).join(' '), 'success', { kind: 'restore_ws', id });
+        if (!opts.quiet) this.deps.toast([archivedText(done.manifest), familyText('archived', went.length), ...done.also].filter(Boolean).join(' '), 'success', opts.offerUndo ? { kind: 'restore_ws', id } : undefined);
       } else for (const child of [...went].reverse()) await this.bringBack(child); // It stays, so they do.
       return Boolean(done);
     } finally {
@@ -3440,7 +3458,7 @@ export class WorkspaceController {
       const said = this.withStarters(projectId, firstMessage, opts.starters);
       const shown = this.deps.showAsk ? this.deps.showAsk(said, channel) : undefined;
       this.heldAsks.hold(ws.id, {
-        go: () => this.deps.askClaude(said, channel, shown ? { shown } : undefined),
+        go: keepProjects(() => this.deps.askClaude(said, channel, shown ? { shown } : undefined)),
         drop: () => this.deps.store.dispatch({ type: 'system', channel, text: 'Its task went before it got the main folder, so this wasn’t sent to its agent.' }),
       });
     }

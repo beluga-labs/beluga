@@ -1,3 +1,4 @@
+import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { answersHere } from '../layout/split/pane-context.js';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
@@ -60,6 +61,7 @@ import { takeComments, withComments } from '../views/diff-comments.js';
 import { MentionHighlighter } from './MentionHighlighter.js';
 import { useSuggestions } from './Suggestions.js';
 import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
+import { taggableProjects } from './mentions.js';
 import { useSkills } from './use-skills.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
@@ -217,7 +219,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
 }
 
 function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
-  const { ui, client } = useBeluga();
+  const { ui, client, home } = useBeluga();
   const api = useApi();
   const actions = useActions();
   const prefs = usePrefs();
@@ -492,7 +494,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // In the room: each agent by name, with its mark ("@codex", "@bob:codex", BLG-520).
             ...(state.view.kind === 'room' ? { agentTags: roomAgentTags(state.peers, state.selfId, runtimes) } : {}),
             friends: state.friends,
-            projects: state.projects.filter((p) => p.root),
+            projects: taggableProjects(state.projects, factoryHere ? home.store.getState().projects : []),
             ...(wsId ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${shareNameOf(wsId)}/${dir}`] } : {}),
             ...(mentionWorld.tasks ? { tasks: mentionWorld.tasks } : {}),
             chats,
@@ -503,7 +505,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
           })),
-    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint],
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 
@@ -604,8 +606,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const terminal = Boolean(text.trim()) && sendsToTerminal(client.store.getState(), getPrefs(), 'draft', worktree.agent?.runtime);
     // Started in the mode the picker shows (Act, Plan First or Plan with Tasks).
     const mode = worktreeMode({ terminal, plan: client.store.getState().planMode.draft === true, tasks: armed });
-    // Straight to main (BLG-973): picked here, else as last time in this project.
-    const land = thenOpts(worktree.land, client.store.getState().projects.find((p) => p.id === projectId));
+    // Straight to main (BLG-973): picked here, else the project's When done default, else Settings'.
+    const land = thenOpts(worktree.land, client.store.getState().projects.find((p) => p.id === projectId), client.store.getState().prefs.whenDone);
     // Based on: picked here, else as last time in this project (BLG-1034).
     const base = baseOf(worktree, projectId);
     // Its own model and effort, picked on its page (unset: Settings').
@@ -645,11 +647,13 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     const st = client.store.getState();
     const planning = armed ? { mode: 'tasks' as const } : st.planMode.draft === true ? { mode: 'plan' as const } : {};
     const base = baseOf(worktree, projectId);
+    // The When done this box shows goes with it (the board's default would stand in otherwise).
+    const land = thenOpts(worktree.land, st.projects.find((p) => p.id === projectId), st.prefs.whenDone);
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
     drafts.delete(boxKey);
-    void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
+    void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...land, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
       keepWords(text);
       setWorktree({ ...worktree, task });
       toast(client, `Couldn't start ${task}: ${errorText(err)}`, 'error');
@@ -1058,6 +1062,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             }}
             onKeyDown={onKey}
             onPaste={(e) => {
+              if (joinOnPaste(e)) return;
               keys.onPaste(e);
               att.onPaste(e);
             }}

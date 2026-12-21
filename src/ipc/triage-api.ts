@@ -12,6 +12,7 @@ const place = z
     snoozed: z.object({ at, until: at, seen: z.array(z.string().max(200)).max(500).readonly() }).strict().optional(),
     backAt: at.optional(),
     holdIdle: z.literal(true).optional(),
+    mergedHere: z.literal(true).optional(),
   })
   .strip();
 

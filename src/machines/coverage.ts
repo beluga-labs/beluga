@@ -318,6 +318,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'projects.setNaming': 'drive',
   'projects.copyChoice': 'drive',
   'projects.setCopy': 'drive',
+  'projects.setWhenDone': 'drive',
   'projects.setTasksUse': 'drive',
   'projects.plasticToAdd': 'drive',
   'projects.plasticBranches': 'drive',
@@ -463,6 +464,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.follow': 'drive',
   'factory.unfollow': 'drive',
   'factory.slack.connect': 'drive',
+  'factory.startChat': 'drive',
   'factory.slack.disconnect': 'drive',
   'factory.slack.take': 'drive',
   // ---- revenuecat
@@ -551,6 +553,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'board.remove': 'drive',
   'board.setAgent': 'drive',
   'board.start': 'drive',
+  'board.moveTo': 'drive',
   'board.archive': 'drive',
   'board.archiveDone': 'drive',
   'board.unarchive': 'drive',
@@ -859,6 +862,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.download.thumb': 'drive',
   // A command your agent on another device of yours runs here, as you (BLG-1414).
   'machines.exec': 'drive',
+  'machines.runThere': 'drive',
   // A job your agent on another device of yours hands to a chat here, and its answer (BLG-1420).
   'machines.ask': 'drive',
   'machines.ask.wait': 'drive',
@@ -931,6 +935,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'terminalImport.detect': 'drive',
   // A chat's sub-agent threads (BLG-172): stopping your own agents' work there.
   'threads.stop': 'drive',
+  'threads.turn': 'drive',
   'threads.stopAll': 'drive',
   // ---- agentTerm
   'agentTerm.open': 'drive',

@@ -1,3 +1,4 @@
+import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PullRequest } from "@beluga/core/work-store.js";
 import { describePr } from "@beluga/shared/format.js";
@@ -450,7 +451,7 @@ function HomeComposer({ project }: { project: Project }) {
             value={text}
             rows={3}
             onChange={(e) => setText(e.target.value)}
-            onPaste={att.onPaste}
+            onPaste={(e) => joinOnPaste(e) || att.onPaste(e)}
             onKeyDown={onKey}
             spellCheck
           />

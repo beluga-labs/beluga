@@ -1,6 +1,9 @@
 import { assistantOf } from '../assistant/registry.js';
 import type { Session } from '../session.js';
+import path from 'node:path';
+import { belugaHome } from '../home.js';
 import { ThreadService } from './service.js';
+import { taskPlaces } from '../../machines/task-places.js';
 
 /** Which service serves a session (the daemon's), so its runs reach the thread tools. */
 const all = new WeakMap<object, ThreadService>();
@@ -36,7 +39,8 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     projects: () => manager.list,
     find: (id) => manager.find(id),
     setThread: (id, thread) => controller.setThread(id, thread),
-    newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...o }),
+    // A thread comes with no When done pick: the project's default (shared/when-done.ts).
+    newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...(controller.landsByDefault(projectId) ? { land: true } : {}), ...o }),
     newChat: (projectId, title, o) => controller.newChat(projectId, title, undefined, { quiet: true, ...o }),
     setAgent: (id, agent) => manager.setAgent(id, agent),
     followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
@@ -66,6 +70,9 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),
+    // A thread on one of your computers or a factory (BLG-1667): the board's place path.
+    places: taskPlaces(session),
+    awayFile: path.join(belugaHome(), 'away-threads.json'),
   });
   all.set(session, service);
   // What a restart left: reports still on their way, and turns that no run finishes now.
