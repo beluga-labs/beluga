@@ -96,7 +96,7 @@ test.describe('with the setting on', () => {
     await expect(inList(page, 'Inbox', 'add-auth')).toBeVisible();
   });
 
-  test("a question moves a chat to Inbox with 'Input', from Working and from Later", async ({ page }) => {
+  test("a question moves a chat to Inbox with 'Input' from Working; in Later it waits for the reminder (BLG-74)", async ({ page }) => {
     test.setTimeout(120_000);
     await openFromInbox(page, 'new-hero');
     const asked = inList(page, 'Inbox', 'new-hero');
@@ -122,7 +122,22 @@ test.describe('with the setting on', () => {
     await inList(page, 'Working', 'new-hero').hover();
     await page.getByRole('button', { name: 'Remind me later about new-hero' }).click();
     await page.getByRole('menuitem', { name: /^In 3 Hours/ }).click();
-    await expect(inList(page, 'Later', 'new-hero')).toBeVisible();
+    const later = inList(page, 'Later', 'new-hero');
+    await unfold(page, 'Later');
+    await expect(later).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('01-later-before-ask.png') });
+    // It asks while put off: Later wins, so it stays there with no Input (open it to see the ask).
+    await later.click();
+    await expect(page.getByRole('button', { name: /Signed cookies/ })).toBeVisible({ timeout: 60_000 });
+    await expect(later).toBeVisible();
+    await expect(later.locator('[data-status="need"]')).toHaveCount(0);
+    await expect(inList(page, 'Inbox', 'new-hero')).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('02-asked-stays-in-later.png') });
+    // Its time ends (Show Again Now): it comes back to the Inbox, still asking.
+    await later.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Show Again Now/ }).click();
+    await expect(asked.locator('[data-status="need"]')).toHaveText('Input', { timeout: 15_000 });
+    await page.screenshot({ path: test.info().outputPath('03-back-in-inbox-with-input.png') });
     await answer();
   });
 
