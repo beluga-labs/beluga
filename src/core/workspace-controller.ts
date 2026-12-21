@@ -30,7 +30,7 @@ import type { Effort } from '../shared/settings-schema.js';
 import { resetDraftMode } from './draft-mode.js';
 import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
-import { carriedPrompt, transcriptOf } from './agent-switch.js';
+import { MOVED_TRANSCRIPT, carriedPrompt, movedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, projectId, real } from '../workspaces/manager.js';
 import { defaultProjectsHome, scratchHome } from '../workspaces/new-project.js';
 import { runGh } from '../workspaces/pr.js';
@@ -1376,9 +1376,12 @@ export class WorkspaceController {
   withCarry(channel: string, message: string, requestId?: string): string {
     const ws = this.inChannel(channel);
     if (!ws?.carryFrom) return message;
+    const moved = ws.movedSession;
     this.deps.manager.setCarry(ws.id, undefined);
+    // Its session came along from the other computer and the agent here resumes it: only where it is now is news.
+    if (moved && moved.session === ws.sessionId && resumeFor(ws, this.runtimeIn(ws.id)).resume) return movedPrompt(ws.continuedFrom ?? 'another computer', moved.dir, ws.sessionDir ?? ws.path, message);
     const log = this.deps.store.getState().log.filter((l) => !(requestId && l.type === 'chat' && l.request === requestId));
-    const transcript = transcriptOf(log, channel);
+    const transcript = ws.continuedFrom ? transcriptOf(log, channel, MOVED_TRANSCRIPT.items, MOVED_TRANSCRIPT.chars) : transcriptOf(log, channel);
     return transcript ? carriedPrompt(ws.carryFrom, transcript, message) : message;
   }
 

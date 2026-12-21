@@ -24,7 +24,7 @@ import { MOVE_NEW_PROJECT, moveConfirmQuestion, moveConfirmed, movePick, moveQue
 import { type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
 import { confirmPhrase, typedConfirmOk } from '../shared/transfer-policy.js';
-import { type Approval, type Store, type TransferAsk, peerName, viaName, viaRequester } from './store.js';
+import { type Approval, type LogItem, type Store, type TransferAsk, peerName, viaName, viaRequester } from './store.js';
 import { type ExternalLookup, externalRequester, isExternalRequester, requesterTrust, type RequesterTrust, trustOf, type TrustLevel } from './trust.js';
 import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
@@ -623,13 +623,44 @@ export class AgentHost {
     for (const [requestId, records] of Object.entries(steps)) if (records.length) this.steps.putAll(runKey(requestId), records);
   }
 
+  /**
+   * The steps of a conversation that moves to another computer (BLG-1694), by the book's own keys,
+   * newest runs first, up to `max` characters. `left`: runs whose steps did not fit.
+   */
+  stepsToMove(items: readonly LogItem[], max: number): { readonly steps: Readonly<Record<string, readonly StepRecord[]>>; readonly left: number } {
+    const steps: Record<string, readonly StepRecord[]> = {};
+    let room = max;
+    let left = 0;
+    for (const item of [...items].reverse()) {
+      const key = this.stepKeyOf(item, items);
+      const records = key && !steps[key] ? this.steps.records(key) : [];
+      if (!key || !records.length) continue;
+      const size = JSON.stringify(records).length;
+      if (size > room) left++;
+      else {
+        room -= size;
+        steps[key] = records;
+      }
+    }
+    return { steps, left };
+  }
+
+  /** Steps that came with a conversation; a run this computer has already keeps its own. */
+  keepMoved(steps: Readonly<Record<string, readonly StepRecord[]>>): void {
+    for (const [key, records] of Object.entries(steps)) if (/^(run|imp):/.test(key) && records.length && !this.steps.has(key)) this.steps.putAll(key, records);
+  }
+
   private stepKey(channel: string, itemId: string): string | undefined {
     const log = this.store.getState().log;
     const item = log.find((l) => l.id === itemId && l.channel === channel);
-    if (!item || item.type !== 'agent' || item.owner !== this.selfId) return undefined;
+    return item && this.stepKeyOf(item, log);
+  }
+
+  private stepKeyOf(item: LogItem, log: readonly LogItem[]): string | undefined {
+    if (item.type !== 'agent' || item.owner !== this.selfId) return undefined;
     // A turn imported from Claude Code: the conversation's note says which transcript it came from.
     if (isImportedItem(item.id)) {
-      const note = [...log].reverse().find((l) => l.channel === channel && l.id.startsWith('import-'));
+      const note = [...log].reverse().find((l) => l.channel === item.channel && l.id.startsWith('import-'));
       if (note) return importedKey(note.id.slice('import-'.length), item.id);
     }
     return runKey(item.requestId);

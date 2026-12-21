@@ -1598,6 +1598,11 @@ export class WorkspaceManager {
     return this.adopt(project, { ...record, projectId: project.id, external: false, askOnly: true });
   }
 
+  /** Whether a chat's folder is its own, made by Beluga for it alone (not a folder of yours it reads). */
+  ownsFolder(ws: Pick<Workspace, 'kind' | 'path' | 'projectRoot'>): boolean {
+    return ws.kind === 'chat' && ws.projectRoot === '' && this.isChatScratch(ws.path);
+  }
+
   /** A Claude chat with no project: its own scratch folder for anything Claude makes. */
   async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy): Promise<Workspace> {
     const id = `chat-${randomUUID().slice(0, 8)}`;
@@ -2408,7 +2413,8 @@ export class WorkspaceManager {
 
   setCarry(id: string, from: string | undefined): void {
     this.require(id);
-    this.patchRecord(id, { carryFrom: from });
+    // A switch of agent since a move: the session that came along is not the newest any more.
+    this.patchRecord(id, { carryFrom: from, movedSession: undefined });
   }
 
   /** The chat whose archive took this one along (undefined: it stands on its own again). */
@@ -2471,6 +2477,12 @@ export class WorkspaceManager {
   markContinuedFrom(id: string, from: string, carryFrom: string): void {
     this.require(id);
     this.patchRecord(id, { continuedFrom: from, carryFrom });
+  }
+
+  /** Its agent's session came with it from another computer, filed for `dir` here (BLG-1694). */
+  sessionMovedHere(id: string, session: { readonly id: string; readonly runtime: string }, dir: string, from: string): void {
+    this.rememberSession(id, session.id, session.runtime, dir);
+    this.patchRecord(id, { movedSession: { session: session.id, dir: from } });
   }
 
   /** Kept on this factory, and why (BLG-1669); undefined: not kept any more. */
