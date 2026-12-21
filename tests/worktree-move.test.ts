@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type LogItem, Store, initialState } from '../src/core/store.js';
-import type { WorkspaceController } from '../src/core/workspace-controller.js';
+import { WorkspaceController } from '../src/core/workspace-controller.js';
+import { ShareService } from '../src/core/shares.js';
+import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { WorkspaceStore } from '../src/workspaces/store.js';
 import { worktreeMover } from '../src/core/worktree-move.js';
 import { landAttachments, landFiles, landSession } from '../src/core/move-cargo.js';
 import { API } from '../src/ipc/api.js';
@@ -356,5 +359,54 @@ describe('Continue On another computer (BLG-808)', () => {
     await expect(go(a, b, ws.id)).rejects.toThrow(/moveDone failed/);
     expect(a.workspaces.find((w) => w.id === ws.id)?.archived).toBeUndefined();
     expect(b.workspaces.every((w) => w.archived)).toBe(true);
+  });
+});
+
+/** The same with the real workspaces on both ends: what the next message starts its agent with. */
+describe('the next message after a move (BLG-1694)', () => {
+  const real = async (name: string) => {
+    const home = mkdtempSync(path.join(tmpdir(), `move-real-${name}-`));
+    dirs.push(home);
+    const files = new WorkspaceStore(home);
+    files.saveConfig({ roots: [], projects: [], hidden: [] });
+    const store = new Store({ ...initialState('room'), selfId: name });
+    const c = new WorkspaceController({ manager: new WorkspaceManager(files), store, shares: new ShareService([]), selfId: () => name, toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: path.join(home, 'claude') });
+    await c.refresh();
+    const mover = worktreeMover(store, c, { attachments: path.join(home, 'attachments'), agents: { claude: path.join(home, 'claude'), codex: path.join(home, 'codex') } });
+    return { home, store, c, mover };
+  };
+
+  it('resumes the session that came along; another agent gets the conversation replayed', async () => {
+    const box = await real('box');
+    const mac = await real('mac');
+    try {
+      const land = async (): Promise<string> => {
+        const chat = (await box.c.newChat('chats', 'deploys', undefined, { quiet: true }))!;
+        const session = path.join(box.home, 'claude', 'projects', encodeProjectDir(chat.path), 'sess-9.jsonl');
+        mkdirSync(path.dirname(session), { recursive: true });
+        writeFileSync(session, '{}\n');
+        box.c.manager.rememberSession(chat.id, 'sess-9', 'claude', chat.path);
+        box.c.manager.saveHistory(chat.id, [{ id: 'h1', type: 'chat', channel: `ws:${chat.id}`, from: 'box', name: 'Kay', text: 'how do deploys work', ts: 1, byAgent: false }]);
+        const packed = await box.mover.packOut(chat.id, { to: 'mac' });
+        for (let n = 0; n < packed.chunks; n++) mac.mover.receive(packed.token, n, packed.chunks, box.mover.chunk(packed.token, n));
+        const id = await mac.mover.landIn(packed.token, 'chats', 'box');
+        mac.c.ensureLoaded(id);
+        return id;
+      };
+      const same = await land();
+      expect(mac.c.place(`ws:${same}`)).toMatchObject({ resume: 'sess-9', forkSession: false });
+      const said = mac.c.withCarry(`ws:${same}`, 'go on');
+      expect(said).toMatch(/go on$/);
+      expect(said).not.toContain('how do deploys work');
+      expect(mac.c.withCarry(`ws:${same}`, 'and then')).toBe('and then');
+
+      const other = await land();
+      mac.c.manager.setAgent(other, { runtime: 'codex' } as never);
+      expect(mac.c.place(`ws:${other}`)?.resume).toBeUndefined();
+      expect(mac.c.withCarry(`ws:${other}`, 'go on')).toContain('how do deploys work');
+    } finally {
+      box.c.stop();
+      mac.c.stop();
+    }
   });
 });
