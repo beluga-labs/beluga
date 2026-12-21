@@ -116,6 +116,9 @@ describe('a factory on a test network', () => {
     const asBob = ((await screenB.call('factory.list')) as FactoryView[])[0]!;
     expect(asAlice.you.role).toBe('admin');
     expect(asBob.you.role).toBe('member');
+    // Each is told their own peer id there (BLG-1625): the app's Mine goes by it.
+    expect(asAlice.you.peerId).toBe(alice.identity.peerId);
+    expect(asBob.you.peerId).toBe(bob.identity.peerId);
 
     // Alice's chat on the factory (made as her: the link's asker) shows live in Bob's app.
     const chat = { ...ws(WA, alice.identity.peerId, 'Alice'), name: 'Fix the login', path: '/tmp/x', projectRoot: '/tmp', createdAt: 1, projectId: 'p1', external: false };
@@ -130,7 +133,8 @@ describe('a factory on a test network', () => {
     await expect(screenB.call('workspaces.archive', WA)).rejects.toThrow(/another member/);
 
     // Alice makes it private: it leaves Bob's app, and stays out as it changes.
-    await screenA.call('factory.access.set', fid, { kind: 'chat', id: WA }, 'private');
+    // The factory answers with it as it is now, so her app shows it at once (BLG-1630), not on its next view.
+    await expect(screenA.call('factory.access.set', fid, { kind: 'chat', id: WA }, 'private')).resolves.toMatchObject({ owner: alice.identity.peerId, access: 'private' });
     box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [{ ...chat, name: 'Fix the login (2)' }] }] } as never);
     await waitFor(() => screenA.store.getDomain().projects[0]?.workspaces[0]?.name === 'Fix the login (2)', 10_000);
     await waitFor(() => inBob() === undefined, 10_000);

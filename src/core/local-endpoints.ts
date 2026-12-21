@@ -4,7 +4,7 @@
  * so the picker can grey one that isn't answering. Ollama on this Mac counts without being added
  * while you have none of your own there. A run asks `resolve` for the endpoint a model value names.
  */
-import { type EndpointChoice, type EndpointFormat, type EndpointView, OLLAMA_ID, OLLAMA_URL, openaiUrl, parseLocalAgentModel, parseLocalModel } from '../shared/local-endpoints.js';
+import { type EndpointChoice, type EndpointFormat, type EndpointTools, type EndpointView, OLLAMA_ID, OLLAMA_URL, openaiUrl, parseLocalAgentModel, parseLocalModel } from '../shared/local-endpoints.js';
 import type { Endpoint } from './env-vars.js';
 
 /** What a run on an endpoint needs: where, the key (if any) and the model's own name. */
@@ -15,6 +15,7 @@ export interface ResolvedEndpoint {
   readonly key?: string;
   readonly model: string;
   readonly format?: EndpointFormat;
+  readonly tools?: EndpointTools;
 }
 
 export interface LocalEndpointsDeps {
@@ -62,7 +63,7 @@ export class LocalEndpoints {
   views(): EndpointView[] {
     return this.all().map((e) => {
       const seen = this.seenOf(e);
-      return { id: e.id, label: e.label, baseUrl: e.baseUrl, ...(e.format === 'openai' ? { format: e.format } : {}), hasKey: Boolean(e.key), models: e.models, ...(seen ? { reachable: seen.reachable, found: seen.found } : {}), ...(e.builtIn ? { builtIn: true } : {}) };
+      return { id: e.id, label: e.label, baseUrl: e.baseUrl, ...(e.format === 'openai' ? { format: e.format } : {}), ...(e.tools === 'full' ? { tools: e.tools } : {}), hasKey: Boolean(e.key), models: e.models, ...(seen ? { reachable: seen.reachable, found: seen.found } : {}), ...(e.builtIn ? { builtIn: true } : {}) };
     });
   }
 
@@ -80,7 +81,7 @@ export class LocalEndpoints {
     const parsed = parseLocalModel(value) ?? parseLocalAgentModel(value);
     const e = parsed && this.all().find((x) => x.id === parsed.id);
     if (!parsed || !e) return undefined;
-    return { id: e.id, label: e.label, baseUrl: e.baseUrl, ...(e.key ? { key: e.key } : {}), model: parsed.model, ...(e.format === 'openai' ? { format: e.format } : {}) };
+    return { id: e.id, label: e.label, baseUrl: e.baseUrl, ...(e.key ? { key: e.key } : {}), model: parsed.model, ...(e.format === 'openai' ? { format: e.format } : {}), ...(e.tools === 'full' ? { tools: e.tools } : {}) };
   }
 
   /** Look now and every 30 seconds. */

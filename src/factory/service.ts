@@ -11,7 +11,7 @@ import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { Access, FactoryItem, ItemRef, PickUp, Waiting } from '../shared/factory.js';
-import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type TaskLike, memberRefuses } from './access.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
@@ -191,9 +191,10 @@ export class FactoryHere {
     return { peer: by.id, admin: this.members.isAdmin(by.id), name: by.name };
   }
 
-  setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): void {
+  /** Answers the item's access as it is now, so the app shows it at once (no wait for its next view). */
+  setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): OwnedItem {
     const w = this.who();
-    this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    return this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
   }
 
   knock(item: ItemRef): void {
@@ -345,7 +346,8 @@ export class FactoryHere {
           // Shown with a member as owner; the factory's own work shows its first admin's.
           const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
           if (!owner) return [];
-          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), project: p.name.slice(0, 200), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
+          // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
         }),
     );
   }
@@ -505,6 +507,7 @@ export class FactoryHere {
     const role: Role = by === undefined ? 'admin' : (this.members.get(by)?.role ?? 'member');
     const about = this.opts.about();
     const pickUp = by ? this.pickUpFor(by) : [];
+    const { askers } = this.opts.state();
     return {
       id: about.id,
       name: this.file().name,
@@ -512,8 +515,10 @@ export class FactoryHere {
       icon: this.file().icon,
       online: true,
       version: this.opts.version.slice(0, 40),
-      you: { role, signIns: [] },
-      members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: false, running: 0, queued: 0 })),
+      // Your own peer id here (BLG-1625): the app's Mine and whose each item is go by it, not by its own network id.
+      you: { ...(by ? { peerId: by } : {}), role, signIns: [] },
+      // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
+      members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
       items: this.items(by),
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),

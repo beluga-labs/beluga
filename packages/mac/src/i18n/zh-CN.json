@@ -4470,6 +4470,7 @@
  "New subscriptions this week": "本周新增订阅",
  "New tab": "新建标签页",
  "New work can run elsewhere.": "新的工作可以在别处运行。",
+ "This runs on {0}. To move it, open Continue On in the toolbar’s •••.": "它在 {0} 上运行。要移动它，请打开工具栏 ••• 中的“继续于”。",
  "New work runs on {0}.": "新工作运行于 {0}。",
  "New worktree": "新工作树",
  "New worktree in {0}": "在 {0} 中新建工作树",

@@ -413,10 +413,13 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         abortController,
         ...(input.maxTurns ? { maxTurns: input.maxTurns } : {}),
         permissionMode: launch.permissionMode,
+        // A lean run on a local endpoint leaves some of Claude Code's own tools out (agent/lean-run.ts).
+        ...(input.leaveOutTools?.length ? { disallowedTools: [...input.leaveOutTools] } : {}),
         ...(launch.allowDangerouslySkipPermissions ? { allowDangerouslySkipPermissions: true } : {}),
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
-        mcpServers: { ...(input.ownerMcp && !input.guest ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
+        mcpServers: { ...(input.ownerMcp && !input.guest && !input.lean ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {

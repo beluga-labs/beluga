@@ -14,6 +14,7 @@ import { createThreadTools } from './thread-tools.js';
 import type { ToolSuite } from './tool-kit.js';
 import { createRoomTools } from './tools.js';
 import { isYourRun } from './policy.js';
+import { LEAN_ROOM_TOOLS } from './lean-run.js';
 import type { AgentRunInput, RoomBridge } from './types.js';
 import { type ViewShelf, createViewTools } from './view-tools.js';
 
@@ -28,6 +29,11 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
   const askOnly = input.place?.askOnly;
   // A friend's task brings the tools its owner allowed (the screen, device info) as a server of their own.
   const task = input.taskTools ? createTaskTools(input.taskTools) : undefined;
+  // A lean run on a local endpoint (agent/lean-run.ts): the chat, reports and files; leanRun already left the other groups out.
+  if (input.lean) {
+    const room = createRoomTools(bridge, askOnly || input.place?.movesFor ? input.continueInWorktree : undefined, undefined, input.dialogue, isYourRun(input));
+    return { beluga: { ...room, tools: room.tools.filter((t) => LEAN_ROOM_TOOLS.has(t.name)) }, ...(task ? { beluga_task: task } : {}) };
+  }
   return {
     beluga: createRoomTools(bridge, askOnly || input.place?.movesFor ? input.continueInWorktree : undefined, askOnly ? undefined : input.setup, input.dialogue, isYourRun(input)),
     ...(task ? { beluga_task: task } : {}),

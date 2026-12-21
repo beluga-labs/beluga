@@ -4,6 +4,7 @@ import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource, groupRows, hereShows, peopleOf, placeFilterOn, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { FACTORIES_SECTION, factoryFoldKey, factoryGroupsOf, factoryPresence, othersOpen, othersOpenKey, ownListSources, presenceLine, toggled } from '../packages/mac/src/factory/sidebar/factory-groups.js';
 import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
+import { youIn } from '../packages/mac/src/factory/page/page-model.js';
 import { factoryMachineId, withFactories } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
@@ -194,5 +195,49 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
     expect(factoryPresence(stale, YOU)).toEqual({ online: 1, total: 1 });
     expect(presenceLine(stale, YOU)).toBe('1 of 1 online');
     expect(presenceLine({ ...stale, online: false }, YOU)).toBe('lucebox is offline');
+  });
+});
+
+describe('a member’s factory chats stay in the sidebar once the factory lists them', () => {
+  // At first the app knows the factory only as joined (no items): the chats come from its screen, as yours.
+  const machines = withFactories([], [{ ...factory, online: true }]);
+  const kept = new Map([[factoryMachineId(factory), { snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [{ id: 'c-mine', name: 'How do deploys work?', kind: 'chat' as const }] }] }, at: 1 }]]);
+  const [only] = sourcesOf(machines, kept, () => true);
+  const listed = { ...factory, items: factory.items.filter((it) => it.item.id === 'c-mine').map((it) => ({ ...it, project: undefined })) };
+  const mine = (f: typeof factory, self: string | undefined): boolean => {
+    const { marks } = factorySource(only!, f, youIn({ you: { role: 'member', signIns: [], ...(f === listed ? { peerId: YOU } : {}) }, members: f.members }, self));
+    return placeShows(MINE_ONLY, marks.get('c-mine')!);
+  };
+
+  it('shows it as yours before and after the factory lists it (opening a chat asks again), even when this app’s own network id differs', () => {
+    expect(mine({ ...factory, items: [] }, undefined)).toBe(true);
+    expect(mine(listed, undefined)).toBe(true);
+    expect(mine(listed, 'other-network-id-0')).toBe(true);
+  });
+});
+
+describe('a member’s factory chat as the factory really sends it (project "Chats", you.peerId set)', () => {
+  // The factory's list names a chat's project by its name there: "Chats", not the id `chats`.
+  const machines = withFactories([], [{ ...factory, online: true }]);
+  const kept = new Map([[factoryMachineId(factory), { snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [{ id: 'c-gpu', name: 'tell me your gpu model', kind: 'chat' as const }] }] }, at: 1 }]]);
+  const [only] = sourcesOf(machines, kept, () => true);
+  const sent = {
+    ...factory,
+    you: { peerId: YOU, role: 'admin' as const, signIns: [] },
+    items: [{ item: { kind: 'chat' as const, id: 'c-gpu' }, title: 'tell me your gpu model', project: 'Chats', owned: { owner: YOU, access: 'open' as const, letIn: [] }, running: true }],
+  };
+
+  it('is in Chats, yours, under Mine', () => {
+    const { source, marks } = factorySource(only!, sent, youIn(sent, 'this-macs-network-id'));
+    expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-gpu']);
+    expect(placeShows(MINE_ONLY, marks.get('c-gpu')!)).toBe(true);
+  });
+
+  it('is in the factory’s group under Mine, even before its screen has it', () => {
+    const { source, marks } = factorySource({ ...only!, snapshot: undefined }, sent, YOU);
+    const keyed = new Map([...marks].map(([id, m]) => [`${BOX}/${id}`, m]));
+    const [group] = factoryGroupsOf([{ ...sent, online: true } as unknown as FactoryView], [source], keyed, factoryMachineId);
+    expect(group!.mine.map((r) => r.item.id)).toEqual(['c-gpu']);
+    expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-gpu']);
   });
 });

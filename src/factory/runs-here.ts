@@ -19,6 +19,7 @@ import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
 import { type LocalRun, localRunOf } from './local-run.js';
+import { OwnAccounts, type OwnSignInPort } from './own-sign-ins.js';
 import { SignInFlow } from './sign-in-flow.js';
 import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
 import { type FinishPort, NOTES_FILE, type NightRun, UnattendedBook, agentOf, takeOverMode } from './unattended.js';
@@ -94,6 +95,8 @@ export interface FactoryRunsDeps {
   readonly projectEnv?: (projectId: string) => Readonly<Record<string, string>>;
   /** How an unattended run ends: its commit, draft pull request and notes (BLG-1541). */
   readonly finish?: (channel: string) => FinishPort;
+  /** The factory's own sign-ins: which account each is, and Sign Out (own-sign-ins.ts). */
+  readonly ownSignIn?: OwnSignInPort;
 }
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
@@ -136,9 +139,12 @@ export class FactoryRuns implements FactoryExtension {
   private setup?: FactorySetupHere;
   /** What each member spent today on the factory's own keys (BLG-1574). */
   readonly spend: SpendBook;
+  /** The factory's own accounts, as their CLIs last said. */
+  private readonly own: OwnAccounts;
 
   constructor(private readonly deps: FactoryRunsDeps) {
     const subs = deps.subscriptions;
+    this.own = new OwnAccounts(deps.ownSignIn, deps.now);
     this.signIns = new FactorySignIns({ add: (r, n, max, open) => subs.add(r, n, max, open), remove: (r, id) => subs.remove(r, id), settings: () => deps.store.getState().prefs.subscriptions }, new SignInBookFile(deps.dir));
     this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => subs.env(r, id), command: deps.command, spawn: deps.spawn, signedIn: () => subs.check(), name: deps.name });
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
@@ -355,9 +361,14 @@ export class FactoryRuns implements FactoryExtension {
 
   /** The factory's own ways to run work: its sign-ins (never a member's) and its local models. */
   runnerList(): Runner[] {
-    const settings = this.deps.store.getState().prefs.subscriptions;
+    const { prefs, subscriptionState } = this.deps.store.getState();
     const subs = SUBSCRIPTION_RUNTIMES.flatMap((agent) =>
-      factorySubscriptions(this.signIns.book(), settings, agent).map((s): Runner => ({ id: stateKey(agent, s.id), kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120) })),
+      factorySubscriptions(this.signIns.book(), prefs.subscriptions, agent).map((s): Runner => {
+        const id = stateKey(agent, s.id);
+        const signedIn = subscriptionState[id]?.signedIn;
+        const account = signedIn === false ? undefined : this.own.shown(id, agent, () => this.deps.subscriptions.env(agent, s.id));
+        return { id, kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120), ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
+      }),
     );
     const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120) }));
     const github: Runner[] = this.deps.git?.book.hasToken(FACTORY_GIT) ? [{ id: 'github', kind: 'github', label: 'The factory’s GitHub' }] : [];
@@ -435,7 +446,9 @@ export class FactoryRuns implements FactoryExtension {
       ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
       ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
       ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
-      runners: this.runnerList(),
+      // Whose account the factory's own sign-ins are: its admins only.
+      runners: peer === undefined || this.deps.isAdmin?.(peer) ? this.runnerList() : this.runnerList().map((r) => (r.kind === 'subscription' ? (({ account: _account, ...rest }) => rest)(r) : r)),
+      ...(q ? { members: withCounts(v.members, q.countsBy()) } : {}),
       ...(q ? { queue: this.queueItems(peer), limits: { running: q.limits().running, perMember: q.limits().perMember ?? NO_CEILING, mode: q.gates().computer.pinned !== undefined ? 'pinned' : q.gates().computer.ceiling !== undefined ? 'ceiling' : 'auto' } } : {}),
     };
   }
@@ -614,11 +627,25 @@ export class FactoryRuns implements FactoryExtension {
     return this.runnerList().find((r) => r.id === id)!;
   }
 
-  private removeRunner(id: string): void {
+  private async removeRunner(id: string): Promise<void> {
     if (id === 'github') return this.github().signOut(FACTORY_GIT);
+    const own = this.runnerList().find((r) => r.id === id && r.kind === 'subscription');
+    if (own?.kind === 'subscription' && own.agent !== 'opencode') return this.signOutOwn(own.agent, id.slice(own.agent.length + 1));
     const local = this.runners.get().local;
     if (!local.some((r) => r.id === id)) throw new Error('Only a local model is removed here; a sign-in is removed by its owner.');
     this.runners.set({ local: local.filter((r) => r.id !== id) });
+  }
+
+  /**
+   * Sign Out on one of the factory's own sign-ins (never a member's: runnerList has none): the main
+   * one is its Linux user's login, so its provider's logout runs there and it stays listed, signed
+   * out; an added one goes as Subscriptions removes it.
+   */
+  private async signOutOwn(agent: SubscriptionRuntime, sub: string): Promise<void> {
+    const subs = this.deps.subscriptions;
+    if (sub !== 'main') return subs.remove(agent, sub);
+    await this.own.signOut(stateKey(agent, sub), agent, subs.env(agent, sub));
+    await subs.check().catch(() => undefined);
   }
 }
 
@@ -694,6 +721,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     spawn,
     git: { book, helper, github },
     finish,
+    ownSignIn: await (await import('./own-sign-ins.js')).cliOwnSignIn(),
     isAdmin: (peer) => memberPolicyOf(session)?.admins().includes(peer) ?? false,
     ...(session.workspaces ? { workspaces: session.workspaces } : {}),
   })
@@ -749,3 +777,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   attachFactoryExtension(session, runs);
   return runs;
 }
+
+/** Each member's row with how much of their work runs and waits in the queue now. */
+const withCounts = (members: FactoryView['members'], by: Readonly<Record<string, { readonly running: number; readonly queued: number }>>): FactoryView['members'] =>
+  members.map((m) => ({ ...m, running: by[m.peerId]?.running ?? 0, queued: by[m.peerId]?.queued ?? 0 }));

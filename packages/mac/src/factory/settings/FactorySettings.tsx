@@ -13,6 +13,7 @@ import { factoryLine, roleWord } from '../join/factory-words.js';
 import { SignInRows } from '../join/JoinFactory.js';
 import { FactorySheets, type FactorySheet } from '../page/FactorySheets.js';
 import { InviteSheet } from '../page/InviteSheet.js';
+import { OwnSignOut, runnerLine } from '../page/own-sign-out.js';
 import { howLong } from '../page/page-model.js';
 import { slackMenuItem } from '../page/slack.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
@@ -113,7 +114,15 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
 
       {admin ? (
         <Group title={`${factory.name}’s Own Sign-Ins and Models`}>
-          {factory.runners.length ? factory.runners.map((r) => <Row key={r.id} label={r.label} detail={r.kind === 'local' ? `${r.model} · ${r.endpoint}` : r.kind === 'github' ? 'Clones and pushes' : r.kind === 'key' ? 'With a key' : 'A subscription'} />) : <Row label="None Yet" detail="Work there runs with each person’s own sign-in." />}
+          {factory.runners.length ? (
+            factory.runners.map((r) => (
+              <Row key={r.id} label={r.label} detail={runnerLine(r)}>
+                <OwnSignOut factory={factory} runner={r} />
+              </Row>
+            ))
+          ) : (
+            <Row label="None Yet" detail="Work there runs with each person’s own sign-in." />
+          )}
           <Row label="Add a Sign-In or a Local Model" detail="What anyone’s work there can run with, besides their own sign-in.">
             <Button onClick={() => setSheet('runners')}>Add…</Button>
           </Row>

@@ -216,13 +216,31 @@ member's sign-in is never a choice.
 4. Copy the code the page gives, paste it into Beluga in **Paste the code the page gives**, and
    click the button beside it.
 
+**To sign out on the factory:**
+
+1. Open **Settings › Your Computers** › the factory's row › **My Sign-Ins There**, or click
+   **Sign In…** in the model selector.
+2. Click **Sign Out…** on the agent's row.
+3. Click **Sign Out** to confirm. Your sign-in is deleted from the factory. Work there that runs
+   with it waits until you sign in again or pick another account.
+
 **Admins add the factory's own runners:**
 
 1. Open **Settings › Your Computers** › the factory's row, and click **Add…** beside **Add a
    Sign-In or a Local Model**.
 2. To add a subscription, pick the agent and click **Sign In There…**.
 3. To add a local model, type its **Endpoint** and **Model**, and click the add button.
-4. To remove a runner, click the **x** beside it.
+4. To remove a local model, click the **x** beside it.
+
+Each of the factory's own sign-ins says whether it is signed in, and as which account
+(for example, "Signed in as k•••@example.com"). Only admins see the account.
+
+**Admins sign out the factory's own Claude or Codex:**
+
+1. Open **Settings › Your Computers** › the factory's row.
+2. In **\<factory\>'s Own Sign-Ins and Models**, click **Sign Out…** on its row.
+3. Click **Sign Out** to confirm. The factory runs the provider's own logout there. Work that runs
+   with it waits until someone signs it in again or picks another account.
 
 A factory can also keep its own GitHub sign-in. The factory uses it to clone projects and to push
 work it makes for a project.
