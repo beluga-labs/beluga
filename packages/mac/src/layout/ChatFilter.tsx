@@ -59,7 +59,7 @@ export function useChatFilter(): { readonly filter: ChatFilter; readonly on: boo
 }
 
 /**
- * Whether a row that is no conversation (Activity, Requests) shows: never while a filter is on, as no
+ * Whether a row that is no conversation (Requests) shows: never while a filter is on, as no
  * filter's options match it, unless you are on its page (as the chat you're in always shows). One rule
  * for wherever the sidebar draws them: under the places, or in the categories.
  */

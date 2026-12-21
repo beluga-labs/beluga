@@ -29,7 +29,6 @@ import { Row, Section } from './sidebar-parts.js';
 import { PlanRow } from './plan-row.js';
 import { projectPlans } from './attention-model.js';
 import { SidebarSearch } from './SidebarSearch.js';
-import { ActivityRow } from '../claude-code/Live.js';
 import { FriendsSection, GroupsSection } from '../network/NetworkSidebar.js';
 import { GroupedWork } from '../factory/sidebar/GroupedWork.js';
 import { usePlaceFilter } from '../factory/sidebar/place-filter.js';
@@ -63,8 +62,8 @@ const CHATS_PROJECT = { name: 'Chats' } as const;
  * conversations: Your Mac, pinned at the top, then yours, then the Overview), Work's plans and boards,
  * Sentinel's runs, or Files' folders. The rest are a click away:
  * Search in the toolbar (⇧⌘F), Usage as an icon in the same card, the terminal in the right panel (⌘J),
- * folders friends share under Files (projects they share are in Projects); Activity and Requests show up only while there's something
- * in them, in the categories (Working, Inbox) when those are on. Everything is also in ⌘K and the Go menu (⌘1…7). The room's group chat is no place
+ * folders friends share under Files (projects they share are in Projects); Requests shows up only while there's something
+ * in it, in the Inbox when the categories are on. Activity (Claude Code outside Beluga) is in ⌘K and opens from a chat's live strip. Everything is also in ⌘K and the Go menu (⌘1…7). The room's group chat is no place
  * here (BLG-871): it's the first of Channels while someone else is in the room.
  */
 
@@ -183,18 +182,13 @@ function ChatsSidebar() {
       <SidebarSearch>
       <div className={s.scroll}>
         <section className={s.section}>
-          {/* Your Mac's chats are in Chats (the `yourMacInChats` proposal): no row of its own. Running plans, Activity and Requests stay here. */}
+          {/* Your Mac's chats are in Chats (the `yourMacInChats` proposal): no row of its own. Running plans and Requests stay here. */}
           {macInChats ? null : <AssistantNav />}
           <PlanSideRows categories={categories} />
           {/* Chats side by side (BLG-1498): each split, to come back to as one. */}
           <SplitRows />
-          {/* With the categories on, these two are in them: Activity in Working, Requests in the Inbox. */}
-          {categories ? null : (
-            <>
-              <ActivityRow />
-              <RequestsNav />
-            </>
-          )}
+          {/* With the categories on, Requests is in the Inbox. */}
+          {categories ? null : <RequestsNav />}
           {filter.none ? <NoMatchRow /> : null}
         </section>
 
