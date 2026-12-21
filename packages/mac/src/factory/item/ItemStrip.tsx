@@ -101,14 +101,17 @@ function AccessControl({ side }: { readonly side: AccessSide & { readonly factor
     );
   }
   return (
-    <ActionsDropdown items={accessMenu(control.access, set)}>
-      <Tip label={shown.pending ? `Making it ${control.label} on the factory…` : control.tip}>
-        <Button size="small" icon={icon} data-access={control.access} data-pending={shown.pending || undefined} aria-busy={shown.pending} aria-label={`Who may work on it: ${control.label}${shown.pending ? ', saving' : ''}`}>
-          {control.label}
-          <Icon name="chevronDown" size={10} />
-        </Button>
-      </Tip>
-    </ActionsDropdown>
+    // The tooltip goes around the menu, not inside it: the menu's trigger must be the button itself to open.
+    <Tip label={shown.pending ? `Making it ${control.label} on the factory…` : control.tip}>
+      <span style={{ display: 'inline-flex' }}>
+        <ActionsDropdown items={accessMenu(control.access, set)}>
+          <Button size="small" icon={icon} data-access={control.access} data-pending={shown.pending || undefined} aria-busy={shown.pending} aria-label={`Who may work on it: ${control.label}${shown.pending ? ', saving' : ''}`}>
+            {control.label}
+            <Icon name="chevronDown" size={10} />
+          </Button>
+        </ActionsDropdown>
+      </span>
+    </Tip>
   );
 }
 

@@ -14,6 +14,8 @@ const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' }
 const shot = (name: string): string => `../../.beluga/scratch/factory-sidebar/${name}.png`;
 
 async function join(page: Page): Promise<void> {
+  // One demo daemon per file: a later test in it is already in build-box.
+  if (await sidebar(page).locator('[data-factory-head]').first().waitFor({ timeout: 5_000 }).then(() => true, () => false)) return;
   await sidebar(page).getByRole('button', { name: /^bob, / }).click({ timeout: 30_000 });
   const card = page.locator('[data-factory-invite]').first();
   await expect(card).toBeVisible({ timeout: 30_000 });

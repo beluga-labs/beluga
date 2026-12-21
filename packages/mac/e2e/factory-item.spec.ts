@@ -70,7 +70,14 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await openItem(page, 'How do deploys work?');
   const own = page.locator('[data-factory-owner]');
   await expect(own).toContainText('Yours on build-box');
-  await own.getByRole('radio', { name: 'Private' }).or(own.getByRole('tab', { name: 'Private' })).click();
-  await expect(own.getByRole('radio', { name: 'Private' }).or(own.getByRole('tab', { name: 'Private' }))).toHaveAttribute('aria-selected', 'true');
+  // One button with its access now; its menu has the three (BLG-1630).
+  const priv = page.getByRole('menuitem', { name: /^Private/ }).or(page.getByRole('menuitemcheckbox', { name: /^Private/ }));
+  // The strip draws again as the factory's view refreshes: open the menu until it stays.
+  await expect(async () => {
+    if (!(await priv.isVisible())) await own.getByRole('button', { name: /^Who may work on it: Open/ }).click();
+    await expect(priv).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await priv.click();
+  await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: shot('03-own-private') });
 });

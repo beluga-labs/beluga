@@ -134,24 +134,32 @@ clicks **Remove…** and confirms. **Invite People…** is at the top of the pan
 
 ## Where a factory shows
 
-A factory's work is in the places your own work already is. There is no page of its own.
+A factory has its own section in the sidebar. It is not a friend, and there is no page of its own.
 
-- **The sidebar.** Your chats and worktrees on the factory are in **Chats** and under their
-  projects, with the factory's mark beside each. A project that you don't have on your Mac gets its
-  own row, as a computer's does.
-- **The filter.** The filter button beside search has **Whose** (Mine, Everyone's, or one person),
-  **Place** (This Mac, a computer or a factory) and **Group By** (nothing, place or person). The
-  default is Mine: other members' items show only when you pick Everyone's or a person. Each
-  window keeps its own choice.
+- **Factories.** The section is under **Projects**. Each factory you're in is one group: its mark,
+  its name and a dot for whether it is online. Hover its name for your role, who is online
+  ("2 of 3 online", you included while you reach it) and its line. Click the name to fold the group.
+- **Mine and Others'.** In each group, your own chats and worktrees there come first. **Others'**
+  holds what other members work on (Open or Claimed, and Private items you were let in to). It is
+  folded until you open it, and shows how many it holds. Each window remembers, per factory, what
+  you folded.
+- **•••.** Beside the name: **Invite People…** (admins) and **Settings…**.
+- **Your own lists.** Your Chats and Projects show only your own computers' work by default. To
+  see your factory chats and worktrees there too, turn on **Settings › Your Computers ›
+  Factories › Show factory work with my own**. Then they show with the factory's mark beside each,
+  and the filter beside search has **Whose** (Mine, Everyone's, or one person), **Place** (This
+  Mac, a computer or a factory) and **Group By** (nothing, place or person).
 - **Marks.** Someone else's item shows their avatar at the start of its row. A hand means
   **Claimed**, and a lock means **Private**. The word is in the tooltip.
+- **Runs on.** Starting work on the factory is the same: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
-- **People.** The factory is one row under your friends. Click it to see its card: who is in it,
-  who is online, **Invite**, **Show Its Work** and **Open Settings**.
 - **Settings.** **Settings › Your Computers** › the factory's row opens its pane: its people,
   **My Sign-Ins There**, and for admins its own sign-ins and models, how much runs at once,
-  **Upkeep**, **Set Up**, Slack and the mailbox.
+  **Upkeep**, **Set Up**, Slack and the mailbox. Its ••• has **Show in Sidebar**.
+- **Phone.** The phone shows a factory in **Work**, on a tab of its own: its people, its chats and
+  worktrees with their owners, and its queue. Its Chats list has only your own computers' chats, as
+  the Mac does by default.
 
 ## Open, Claimed, Private and Knock
 
