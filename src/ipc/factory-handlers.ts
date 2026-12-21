@@ -1,6 +1,9 @@
 import type { Session } from '../core/session.js';
 import { factoriesOf, factoryCall, type FactoryMethod, hostOwnsUpdate } from '../factory/host.js';
 import type { Args } from './api.js';
+import { fromPhone } from '../core/client-context.js';
+import type { FactoryView } from '../shared/factory.js';
+import { phoneJoined } from '../shared/factory-join.js';
 
 /** What each `factory.*` method does (see factory-api.ts): the host's answer, or that factories aren't ready yet. */
 
@@ -13,7 +16,12 @@ const via =
 
 export const FACTORY_HANDLERS = {
   'factory.list': (s) => factoriesOf(s),
-  'factory.join': via('factory.join'),
+  // The phone (BLG-1682) gets only what its Join a Factory shows of the factory it joined.
+  'factory.join': (s, typed) => {
+    const answer = factoryCall(s, 'factory.join', [typed]);
+    if (!fromPhone()) return answer;
+    return Promise.resolve(answer as Promise<{ ok: boolean; factory?: FactoryView; error?: string }>).then((a) => (a.ok && a.factory ? { ok: true, factory: phoneJoined(a.factory) } : a));
+  },
   'factory.leave': via('factory.leave'),
   'factory.invite': via('factory.invite'),
   'factory.requests.approve': via('factory.requests.approve'),
@@ -67,6 +75,7 @@ export const FACTORY_HANDLERS = {
   'factory.follow': via('factory.follow'),
   'factory.unfollow': via('factory.unfollow'),
   'factory.slack.connect': via('factory.slack.connect'),
+  'factory.startChat': via('factory.startChat'),
   'factory.slack.disconnect': via('factory.slack.disconnect'),
   'factory.slack.take': via('factory.slack.take'),
 } satisfies FactoryHandlers;

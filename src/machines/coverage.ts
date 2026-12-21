@@ -463,6 +463,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.follow': 'drive',
   'factory.unfollow': 'drive',
   'factory.slack.connect': 'drive',
+  'factory.startChat': 'drive',
   'factory.slack.disconnect': 'drive',
   'factory.slack.take': 'drive',
   // ---- revenuecat

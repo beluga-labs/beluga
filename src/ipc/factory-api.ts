@@ -138,6 +138,8 @@ export const FACTORY_API = {
   // ---- Slack on the factory
   // The team's Slack app runs on the factory (admins), or stops there.
   'factory.slack.connect': { args: z.tuple([fid]) },
+  // A new chat on the factory with your first message, as you (BLG-1682: the phone's Start Something There): → { topic: 'ws:<id>' }.
+  'factory.startChat': { args: z.tuple([fid, z.string().trim().min(1).max(20_000)]) },
   'factory.slack.disconnect': { args: z.tuple([fid]) },
   // A mention handed over to the factory to run (Slack ids only).
   'factory.slack.take': { args: z.tuple([fid, SlackMention]) },

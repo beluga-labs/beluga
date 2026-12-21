@@ -437,6 +437,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.follow': 'all',
   'factory.unfollow': 'all',
   'factory.slack.connect': 'admin',
+  'factory.startChat': 'all',
   'factory.slack.disconnect': 'admin',
   'factory.slack.take': 'all',
   // ---- revenuecat
