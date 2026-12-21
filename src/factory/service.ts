@@ -346,7 +346,8 @@ export class FactoryHere {
           // Shown with a member as owner; the factory's own work shows its first admin's.
           const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
           if (!owner) return [];
-          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), project: p.name.slice(0, 200), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
+          // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
         }),
     );
   }

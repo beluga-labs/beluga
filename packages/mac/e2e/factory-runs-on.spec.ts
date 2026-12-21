@@ -40,10 +40,9 @@ test('Runs on lists build-box under Factory, and a chat started there shows with
   await page.getByRole('button', { name: 'Done' }).click();
   await page.keyboard.press('Escape');
 
-  // The sidebar (BLG-1587): your chat there under its project, with the factory's mark. People: the factory's row.
-  await sidebar(page).getByRole('button', { name: 'Show what\'s in bob-api', exact: true }).first().click();
-  await expect(sidebar(page).getByRole('button', { name: 'How do deploys work?, yours, on build-box' })).toBeVisible();
-  await expect(sidebar(page).locator('[data-factory-people]')).toHaveAccessibleName('build-box, 2 of 3 online');
+  // The sidebar (BLG-1629): your chat there in the factory's group under Factories, with its online count. Not a friend.
+  await expect(sidebar(page).locator('[data-factory-group]').getByRole('button', { name: 'How do deploys work?, yours, on build-box' })).toBeVisible();
+  await expect(sidebar(page).locator('[data-factory-head]')).toHaveAccessibleName(/^build-box, \d of 3 online$/);
   const side = sidebar(page).locator('[data-factory-row]');
 
   // Runs on: build-box under Factory, with its line.

@@ -34,7 +34,7 @@ import { GroupedWork } from '../factory/sidebar/GroupedWork.js';
 import { usePlaceFilter } from '../factory/sidebar/place-filter.js';
 import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
 import { remoteChats } from '../machines/remote-work.js';
-import { FactoriesPeople } from '../factory/side/FactoriesPeople.js';
+import { FactoriesSection } from '../factory/sidebar/FactoriesSection.js';
 import { RequestsNav } from '../gateway/RequestsNav.js';
 import { PlanSideRows } from '../plans/PlansNav.js';
 import { SplitRows } from './split/SplitRows.js';
@@ -227,7 +227,7 @@ function ChatsSidebar() {
           </>
         )}
 
-        {/* A factory's work is in these lists with your own, marked (BLG-1587); grouped, the projects are in the groups. */}
+        {/* A factory's work is under Factories; with "Show factory work with my own" also here, marked (BLG-1587, BLG-1629). Grouped, the projects are in the groups. */}
         {grouped ? null : (
           <Section id="projects" title="Projects" action={<ProjectsAddMenu />}>
             <Projects />
@@ -236,11 +236,13 @@ function ChatsSidebar() {
           </Section>
         )}
 
+        {/* Each factory you're in, with its work: yours, then others' folded (BLG-1629). Not a friend. */}
+        <FactoriesSection />
+
         {/* What friends shared with you: a section each, "Ata's conversations", apart from your own. */}
         <SharedProjects />
 
         <FriendsSection />
-        <FactoriesPeople />
         <GroupsSection />
 
         {/* The Overview, out of the places bar: under Channels. */}

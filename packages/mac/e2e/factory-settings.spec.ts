@@ -13,6 +13,8 @@ const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' }
 const shot = (name: string): string => `../../.beluga/scratch/factory-settings/${name}.png`;
 
 async function join(page: Page): Promise<void> {
+  // One demo daemon per file: a later test in it is already in build-box.
+  if (await sidebar(page).locator('[data-factory-head]').first().waitFor({ timeout: 5_000 }).then(() => true, () => false)) return;
   await sidebar(page).getByRole('button', { name: /^bob, / }).click({ timeout: 30_000 });
   const card = page.locator('[data-factory-invite]').first();
   await expect(card).toBeVisible({ timeout: 30_000 });
@@ -62,13 +64,12 @@ test('a factory’s people and settings in Settings, its card under friends, and
     await page.getByRole('button', { name: 'Your Computers', exact: true }).last().click();
     await page.keyboard.press('Escape');
 
-    // The card under friends, and a friend's card beside it.
-    await sidebar(page).locator('[data-factory-people]').click();
-    const card = page.locator('[data-factory-card]');
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Open Settings' })).toBeVisible();
+    // The factory's group's ••• under Factories (BLG-1629), and a friend's card.
+    await sidebar(page).locator('[data-factory-head]').hover();
+    await sidebar(page).getByRole('button', { name: 'More for build-box' }).click();
+    await expect(page.getByRole('menuitem', { name: 'build-box Settings…' })).toBeVisible();
     await page.waitForTimeout(400);
-    await page.screenshot({ path: shot(`03-factory-card-${scheme}`) });
+    await page.screenshot({ path: shot(`03-factory-menu-${scheme}`) });
     await page.keyboard.press('Escape');
     await sidebar(page).getByRole('button', { name: 'mia’s profile' }).first().click();
     await page.waitForTimeout(400);
@@ -85,9 +86,10 @@ test('a factory’s people and settings in Settings, its card under friends, and
     await sidebar(page).getByRole('button', { name: /^Chats(,|$)/ }).last().click();
   }
 
-  // Open Settings from the card goes to the pane.
-  await sidebar(page).locator('[data-factory-people]').click();
-  await page.locator('[data-factory-card]').getByRole('button', { name: 'Open Settings' }).click();
+  // Settings… from the group's ••• goes to the pane.
+  await sidebar(page).locator('[data-factory-head]').hover();
+  await sidebar(page).getByRole('button', { name: 'More for build-box' }).click();
+  await page.getByRole('menuitem', { name: 'build-box Settings…' }).click();
   await expect(page.locator('[data-factory-settings]')).toBeVisible();
   await expect(page.locator('[data-factory-page]')).toHaveCount(0);
 });

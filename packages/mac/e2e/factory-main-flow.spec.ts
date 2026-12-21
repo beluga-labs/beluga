@@ -40,7 +40,7 @@ test('join from the invite, run a chat there on its local model, see it queued, 
   await sheet.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(sheet.getByText('You’re in build-box')).toBeVisible();
   await sheet.getByRole('button', { name: 'Done' }).click();
-  await expect(sidebar(page).locator('[data-factory-people]')).toContainText('build-box');
+  await expect(sidebar(page).locator('[data-factory-head]')).toContainText('build-box');
   await page.screenshot({ path: shot('01-joined') });
 
   // A new chat on build-box, with the factory's local model picked in Runs With.
@@ -66,12 +66,8 @@ test('join from the invite, run a chat there on its local model, see it queued, 
 
   // Theo's Claimed add-auth: watch-only; Knock asks him.
   await sidebar(page).getByRole('button', { name: /^Chats(,|$)/ }).last().click();
-  await sidebar(page).getByRole('button', { name: /^Filter chats/ }).click();
-  const menu = page.getByRole('dialog', { name: 'Filter chats' });
-  await menu.getByRole('option', { name: /^Whose/ }).click();
-  await menu.getByRole('listbox', { name: 'Whose' }).getByRole('option', { name: 'Everyone’s', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await sidebar(page).getByRole('button', { name: 'Show what\'s in bob-api', exact: true }).first().click();
+  // Others' under the factory's group in Factories (BLG-1629): every factory row in sight.
+  await sidebar(page).locator('[data-factory-others]').first().click();
   await sidebar(page).getByRole('button', { name: 'add-auth, Theo’s, on build-box' }).click();
   const strip = page.getByRole('status', { name: 'Theo is working on this' });
   await expect(strip).toBeVisible({ timeout: 20_000 });

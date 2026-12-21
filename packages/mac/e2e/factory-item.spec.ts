@@ -4,7 +4,7 @@ import { expect, test, type Page } from './fixtures.js';
  * In a chat on a factory (BLG-1529), against the demo's build-box: Theo's Claimed add-auth is
  * watch-only with Knock; his Open webhook-retries takes a message; your own chat switches to Private;
  * the model selector lists models under your sign-in and the factory's own, and its local model.
- * Items open from the sidebar, Everyone's picked in its filter (BLG-1587).
+ * Items open from the factory's group in the sidebar, Others' opened (BLG-1629).
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -24,13 +24,8 @@ async function joinAndOpen(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   await page.keyboard.press('Escape');
-  // Everyone's, and the projects unfolded: every factory row in sight.
-  await sidebar(page).getByRole('button', { name: /^Filter chats/ }).click();
-  const menu = page.getByRole('dialog', { name: 'Filter chats' });
-  await menu.getByRole('option', { name: /^Whose/ }).click();
-  await menu.getByRole('listbox', { name: 'Whose' }).getByRole('option', { name: 'Everyone’s', exact: true }).click();
-  await page.keyboard.press('Escape');
-  for (const name of ['bob-api', 'landing']) await sidebar(page).getByRole('button', { name: `Show what's in ${name}`, exact: true }).first().click();
+  // Others' under the factory's group in Factories (BLG-1629): every factory row in sight.
+  await sidebar(page).locator('[data-factory-others]').first().click();
 }
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
@@ -75,7 +70,14 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await openItem(page, 'How do deploys work?');
   const own = page.locator('[data-factory-owner]');
   await expect(own).toContainText('Yours on build-box');
-  await own.getByRole('radio', { name: 'Private' }).or(own.getByRole('tab', { name: 'Private' })).click();
-  await expect(own.getByRole('radio', { name: 'Private' }).or(own.getByRole('tab', { name: 'Private' }))).toHaveAttribute('aria-selected', 'true');
+  // One button with its access now; its menu has the three (BLG-1630).
+  const priv = page.getByRole('menuitem', { name: /^Private/ }).or(page.getByRole('menuitemcheckbox', { name: /^Private/ }));
+  // The strip draws again as the factory's view refreshes: open the menu until it stays.
+  await expect(async () => {
+    if (!(await priv.isVisible())) await own.getByRole('button', { name: /^Who may work on it: Open/ }).click();
+    await expect(priv).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await priv.click();
+  await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: shot('03-own-private') });
 });

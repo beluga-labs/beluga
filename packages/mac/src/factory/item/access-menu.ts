@@ -1,5 +1,4 @@
 import type { Access, FactoryItem, FactoryView } from '@beluga/shared/factory.js';
-import type { ActionItem } from '../../components/SpecMenu.js';
 
 /**
  * The Open / Claimed / Private control above a factory item (BLG-1529, docs/factory.md): one button
@@ -44,8 +43,16 @@ export function accessControl(side: AccessSide, shown: Access = side.item.owned.
   return { access: owned.access, label: ACCESS_LABEL[owned.access], mayChange, tip };
 }
 
+/** One of the menu's rows: a SpecMenu ActionItem, kept here so the root's typecheck doesn't read the menu's UI. */
+export interface AccessMenuItem {
+  readonly label: string;
+  readonly hint: string;
+  readonly checked: boolean;
+  readonly onSelect: () => void;
+}
+
 /** The menu's three rows: a checkmark on the one it is now; picking another calls `set`. */
-export function accessMenu(now: Access, set: (access: Access) => void): ActionItem[] {
+export function accessMenu(now: Access, set: (access: Access) => void): AccessMenuItem[] {
   return ACCESS_ORDER.map((a) => ({ label: ACCESS_LABEL[a], hint: ACCESS_HINT[a], checked: a === now, onSelect: () => (a === now ? undefined : set(a)) }));
 }
 
