@@ -3,7 +3,7 @@ import type { Actor } from '../src/core/board/model.js';
 import { isListedPlan, isLivePlan } from '../src/core/plans/owner.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { Store, initialState } from '../src/core/store.js';
-import { handSourceOf, openAsks, planRequestCount } from '../src/core/triage/facts.js';
+import { handSourceOf, openAsks, planRequestCount, quietPlanChannels } from '../src/core/triage/facts.js';
 
 /**
  * The softer ways out of a plan (BLG-75): Pause and Resume, Archive and Restore, and Clear Requests.
@@ -75,6 +75,14 @@ describe('archiving a plan', () => {
     t.plans.archive(t.id, me);
     expect(t.plans.reopen(t.id, 'm', me)).toMatchObject({ status: 'active', paused: true });
     expect(t.plans.restore(t.id, me).paused).toBe(false);
+  });
+
+  it('a closed plan’s chat is not kept quiet: it may hold a new plan', () => {
+    const t = setup();
+    t.plans.setPaused(t.id, true, me);
+    expect(quietPlanChannels(t.store.getState()).has('ws:main')).toBe(true);
+    t.plans.close(t.id, me);
+    expect(quietPlanChannels(t.store.getState()).has('ws:main')).toBe(false);
   });
 
   it('a closed plan can be archived and restored too', () => {

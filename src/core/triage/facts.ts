@@ -2,7 +2,7 @@ import { type DomainState, type LogItem, isRunning } from '../store.js';
 import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { decodeFailure } from '../../shared/run-failure.js';
 import { planById } from '../plans/model.js';
-import { isQuietPlan, planConversations } from '../plans/owner.js';
+import { isLivePlan, isQuietPlan, planConversations } from '../plans/owner.js';
 import { type HolderSource, heldIn } from '../threads/holder.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 import { type ChatTriage, type HandSource, type TriageFacts, type TriageSource, handRaisedOf, triageKey } from './model.js';
@@ -122,7 +122,8 @@ export function planRequestCount(state: Pick<FactSource, 'projects' | 'plans' | 
 
 /** The conversations of every paused or archived plan (BLG-75): what they ask waits there, quietly. */
 export function quietPlanChannels(state: HolderSource): ReadonlySet<string> {
-  return new Set(state.plans.plans.filter(isQuietPlan).flatMap((p) => channelsOf(state, `plan:${p.id}`)));
+  // Only plans still live here: a closed or moved plan's chat goes on as a chat of its own (it may hold a new plan).
+  return new Set(state.plans.plans.filter((p) => isLivePlan(p) && !p.movedTo && isQuietPlan(p)).flatMap((p) => channelsOf(state, `plan:${p.id}`)));
 }
 
 function quietPlan(state: Pick<DomainState, 'plans'>, planId: string): boolean {

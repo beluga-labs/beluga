@@ -15,7 +15,7 @@ import { ApplyError, applyDraft, planBoard, unplaced } from './apply.js';
 import { coherenceWarnings, warningsText } from './coherence.js';
 import { DraftReviewer } from './draft-review.js';
 import { dropEpics, syncEpics } from './epics.js';
-import type { BodyInput, PlanOp, TaskInput } from './edit.js';
+import { type BodyInput, type PlanOp, PlanError, type TaskInput } from './edit.js';
 import { type Autonomy, type Plan, type PlanRole, type TestsAt, activeDecisions, allTasks, autonomyOf, checkerOf, filedUnder, findMilestone, planAutonomy, planForHome, planTaskOfIssue, planTitle, plansOfHome, reviewerOf, milestoneAgent, roleAgent } from './model.js';
 import { PlanMover } from './move-work.js';
 import { PlanCarry, landCarried } from './carry.js';
@@ -23,7 +23,7 @@ import { answersTo, issueForWorkspace } from '../board/model.js';
 import { type PilotDeps, PlanPilot } from './pilot.js';
 import { type MilestoneView, liveFrom } from './progress.js';
 import { type PlanGit, planGitOf } from './plan-git.js';
-import { type Plans, UNTITLED } from './plans.js';
+import { ARCHIVED, type Plans, UNTITLED } from './plans.js';
 import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, proposedPrompt, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { currentAsker } from '../client-context.js';
@@ -427,8 +427,9 @@ export class PlansWork {
   }
 
   private approveNow(id: string, by: Actor): Plan {
-    // Closed: refused before anything reaches the board.
+    // Closed or archived (BLG-75): refused before anything reaches the board.
     const plan = this.plans.open(id);
+    if (plan.archivedAt) throw new PlanError(ARCHIVED);
     // Before a board is picked (or made) for it: each task has its repo.
     const missing = unplaced(plan.draft);
     if (missing) throw new Error(missing);
