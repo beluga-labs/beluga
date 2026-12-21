@@ -388,3 +388,17 @@ export function modelsHere(s: Session): ModelsHere {
 
 export const modelsHereFile = (belugaDir: string): string => path.join(belugaDir, 'models-here.json');
 export const hasModelsHere = (belugaDir: string): boolean => existsSync(modelsHereFile(belugaDir));
+
+/**
+ * At daemon start, after your computers are attached: listen again for the models used here before.
+ * Never throws and never rejects: a problem here is logged, and the daemon stays up.
+ */
+export function startModelsHere(s: Session, belugaDir: string, log?: (line: string) => void): void {
+  const say = (err: unknown): void => log?.(`models-here: ${err instanceof Error ? err.message : String(err)}`);
+  try {
+    if (!hasModelsHere(belugaDir)) return;
+    modelsHere(s).start().catch(say);
+  } catch (err) {
+    say(err);
+  }
+}
