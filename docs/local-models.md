@@ -70,14 +70,14 @@ model, written to read easily: `qwen3.8-flash-next` on Lucebox shows as *Lucebox
 Next*. Work on the factory can run on it, and the model selector on the factory lists it under
 **On Lucebox**.
 
-To see what the factory found, an admin opens the factory page, then **•••** › **Its Own Sign-Ins
-and Models**. **Model servers found on Lucebox** lists each port, what kind of server it is and how
-many models it has.
+To see what the factory found, an admin opens the factory's page (**Settings › Your Computers** ›
+the factory), and clicks **Add…** beside **Add a Local Model**. **Model servers found on Lucebox**
+lists each port, what kind of server it is and how many models it has.
 
 **A server that needs a key.** A server that refuses Beluga without a key shows *Needs a key*. To
 use it:
 
-1. Open **•••** › **Its Own Sign-Ins and Models** on the factory page.
+1. On the factory's page, click **Add…** beside **Add a Local Model**.
 2. Type the key into the key field of that port.
 3. Click **Save Key**.
 

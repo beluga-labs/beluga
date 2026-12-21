@@ -100,7 +100,7 @@ export default function Join() {
               </T>
               {!joined.ready ? (
                 <T v="caption" c={color.text3}>
-                  Sign in there from Beluga on your computer: the factory’s page › My Sign-Ins There.
+                  Sign in there from Beluga on your computer: the factory’s page › Accounts.
                 </T>
               ) : null}
             </Card>
