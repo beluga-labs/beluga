@@ -68,7 +68,7 @@ function provider() {
 }
 
 /** A factory daemon's own store and Subscriptions (the real folders), with two members' chats, a factory host and Runs With. */
-function factoryDaemon(ownSignIn?: OwnSignInPort, main: { in: boolean } = { in: false }) {
+function factoryDaemon(ownSignIn?: OwnSignInPort, main: { in: boolean } = { in: false }, now?: () => number) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'identity', selfId: 'factory', isHost: true });
   const ws = (id: string, by?: string) => ({ id, name: id, path: `/p/${id}`, kind: 'worktree', createdAt: 0, ...(by ? { askedBy: { kind: 'member', id: by, name: by.slice(0, 3) } } : {}) });
@@ -93,7 +93,7 @@ function factoryDaemon(ownSignIn?: OwnSignInPort, main: { in: boolean } = { in: 
   attachFactoryHost(session, { list: () => [view], call: () => 'the host' });
   const dropped: string[] = [];
   const host = { attachFactoryQueue: () => undefined, yieldRun: () => false, dropWaiting: (c: string) => (dropped.push(c), 1) };
-  const runs = new FactoryRuns({ store, subscriptions: subs, host, isAdmin: (peer) => peer === B, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn, ...(ownSignIn ? { ownSignIn } : {}) }).attach();
+  const runs = new FactoryRuns({ store, subscriptions: subs, host, isAdmin: (peer) => peer === B, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn, ...(ownSignIn ? { ownSignIn } : {}), ...(now ? { now } : {}) }).attach();
   attachFactoryExtension(session, runs);
   const as = <T>(peer: string, fn: () => T): T => runAsAsker({ kind: 'member', id: peer, name: peer.slice(0, 3) }, fn);
   /** The environment a chat's run starts with, as subscribedRuntime sets it. */
@@ -266,6 +266,40 @@ describe('signing in on a factory from a member’s app', () => {
     expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
   });
 
+  it('a failed logout of the factory’s own is an error on both ways in, and it stays signed in (BLG-1681)', async () => {
+    for (const fail of [async () => false, async () => Promise.reject(new Error('claude crashed'))]) {
+      const main = { in: true };
+      const f = factoryDaemon({ account: async () => (main.in ? 'kayra@example.com' : undefined), signOut: fail }, main);
+      await f.subs.check();
+      f.runs.setRunsWith('wt-a', { kind: 'factory', id: 'claude:main' });
+      await expect(f.as(B, () => factoryCall(f.session, 'factory.signIn.remove', [FID, 'claude', 'factory']))).rejects.toThrow();
+      await expect(f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']))).rejects.toThrow();
+      // Nothing claims it signed out: work still runs on it.
+      expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
+    }
+  });
+
+  it('the view says the factory’s own signed in or out right after it, with no time passing (BLG-1681)', async () => {
+    const main = { in: true };
+    const at = 1_000_000;
+    const f = factoryDaemon({ account: async () => (main.in ? 'kayra@example.com' : undefined), signOut: async () => ((main.in = false), true) }, main, () => at);
+    await f.subs.check();
+    const own = async () => {
+      f.as(B, () => factoriesOf(f.session));
+      await new Promise((r) => setTimeout(r, 0));
+      return f.as(B, () => factoriesOf(f.session))[0]!.you.accounts?.[0]?.factory;
+    };
+    expect(await own()).toMatchObject({ account: 'k•••@example.com' });
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.remove', [FID, 'claude', 'factory']));
+    expect(await own()).toEqual({ label: 'The factory’s Claude', signedIn: false });
+    // Signed in again by an admin: named again at once (the clock hasn't moved, so no minute's wait).
+    const ask = (await f.as(B, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude', 'factory']))) as { confirm: string };
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude', 'factory', ask.confirm]));
+    main.in = true;
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'x', 'factory']));
+    expect(await own()).toEqual({ label: 'The factory’s Claude', signedIn: true, account: 'k•••@example.com' });
+  });
+
   it('reads the account from claude auth status, and masks it', () => {
     expect(readAccountEmail('{"loggedIn":true,"email":"kayra@example.com"}')).toBe('kayra@example.com');
     expect(readAccountEmail('{"loggedIn":false,"email":"kayra@example.com"}')).toBeUndefined();
@@ -367,13 +401,19 @@ describe('two kinds of account on a factory, kept apart (BLG-1646)', () => {
     await new Promise((r) => setTimeout(r, 0));
     const forA = f.as(A, () => factoriesOf(f.session))[0]!;
     expect(forA.you.accounts).toEqual([
-      { agent: 'claude', mine: { label: 'Your Claude', signedIn: true, account: 'a•••@example.com' }, factory: { label: 'The factory’s Claude', signedIn: true, account: 'k•••@example.com' } },
+      // A member: the factory's own account (an admin's email) isn't named, only whose it is.
+      { agent: 'claude', mine: { label: 'Your Claude', signedIn: true, account: 'a•••@example.com' }, factory: { label: 'The factory’s Claude', signedIn: true } },
       // Codex isn't signed in on the factory: no account to name.
       { agent: 'codex', factory: { label: 'The factory’s Codex', signedIn: false } },
     ]);
-    // Another member sees the factory's own and none of A's.
+    // An admin (B) sees the factory's own account by name, and none of A's.
+    f.as(B, () => factoriesOf(f.session));
+    await new Promise((r) => setTimeout(r, 0));
     const forB = f.as(B, () => factoriesOf(f.session))[0]!;
     expect(forB.you.accounts?.every((a) => a.mine === undefined)).toBe(true);
+    expect(forB.you.accounts?.[0]?.factory).toEqual({ label: 'The factory’s Claude', signedIn: true, account: 'k•••@example.com' });
+    // A member's view has no email of the factory's anywhere (accounts, runners): only their own.
+    expect(JSON.stringify(forA)).not.toMatch(/k•••/);
     const text = JSON.stringify([forA, forB]);
     expect(text).not.toMatch(/ada@|kayra@|CLAUDE_CONFIG_DIR|CODEX_HOME|sub-[0-9a-f]|token/i);
   });

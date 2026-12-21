@@ -610,17 +610,18 @@ export class FactoryRuns implements FactoryExtension {
 
   /**
    * Per agent, the two accounts a run here may use, with their names (BLG-1646): yours (your first
-   * sign-in for it) and the factory's own (its main one). Masked accounts only, never a token. Every
-   * member sees the factory's own account's name: their runs on it run as that account.
+   * sign-in for it) and the factory's own (its main one). Masked accounts only, never a token. The
+   * factory's own account (an admin's email, masked) is for its admins only (BLG-1681): members see
+   * whose it is ("The factory’s Claude") and whether it's signed in.
    */
-  accountsFor(peer: string): AgentAccounts[] {
+  accountsFor(peer: string, admin = this.deps.isAdmin?.(peer) ?? false): AgentAccounts[] {
     const settings = this.deps.store.getState().prefs.subscriptions;
     const { kept } = this.context();
     const book = this.signIns.book();
-    const side = (agent: SubscriptionRuntime, id: string, label: string): AccountSide => {
+    const side = (agent: SubscriptionRuntime, id: string, label: string, named: boolean): AccountSide => {
       const key = stateKey(agent, id);
       const signedIn = kept[key]?.signedIn;
-      const account = signedIn === false ? undefined : this.own.shown(key, agent, () => this.envOf(agent, id));
+      const account = signedIn === false || !named ? undefined : this.own.shown(key, agent, () => this.envOf(agent, id));
       return { label, ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
     };
     return SUBSCRIPTION_RUNTIMES.map((agent): AgentAccounts => {
@@ -628,8 +629,8 @@ export class FactoryRuns implements FactoryExtension {
       const factory = factorySubscriptions(book, settings, agent).find((s) => s.id === MAIN_SUBSCRIPTION);
       return {
         agent,
-        ...(mine ? { mine: side(agent, mine.id, `Your ${LABEL[agent]}`) } : {}),
-        ...(factory ? { factory: side(agent, factory.id, `The factory’s ${LABEL[agent]}`) } : {}),
+        ...(mine ? { mine: side(agent, mine.id, `Your ${LABEL[agent]}`, true) } : {}),
+        ...(factory ? { factory: side(agent, factory.id, `The factory’s ${LABEL[agent]}`, admin) } : {}),
       };
     });
   }
