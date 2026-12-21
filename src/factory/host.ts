@@ -69,9 +69,16 @@ function extensionOf(session: object): FactoryExtension | undefined {
 
 export const attachFactoryHost = (session: object, host: FactoryHost): void => void hosts.set(session, host);
 
+/**
+ * The host's own views, before any extension adds to them. Extension code (its `view` and anything
+ * it calls) must read this, never `factoriesOf`: that runs the extensions' `view` again, which
+ * recursed forever on every factory (the Slack part read its id through it).
+ */
+export const hostFactoriesOf = (session: object): readonly FactoryView[] => hosts.get(session)?.list() ?? [];
+
 /** The factories this Beluga is in: none without a host. */
 export function factoriesOf(session: object): readonly FactoryView[] {
-  const views = hosts.get(session)?.list() ?? [];
+  const views = hostFactoriesOf(session);
   const ext = extensionOf(session);
   return ext && views.length ? [ext.view(views[0]!), ...views.slice(1)] : views;
 }
