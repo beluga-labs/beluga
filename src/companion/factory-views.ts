@@ -64,7 +64,8 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
       }),
     ),
     runsWith,
-    ...(admin && f.health && f.health.level !== 'ok' ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
+    // Every member's page shows Health (BLG-1639), well or not.
+    ...(f.health ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
     ...(lockLine(f.lock) ? { lock: clip(lockLine(f.lock)!, 400) } : {}),
   };
 }

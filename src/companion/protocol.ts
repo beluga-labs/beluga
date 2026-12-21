@@ -748,7 +748,7 @@ export const PhoneFactoryView = z.object({
   queue: z.array(FactoryQueueView).max(100),
   /** New Task › Runs on it › Runs With: your own sign-ins there, its runners, its local models. */
   runsWith: z.array(FactoryRunsWithView).max(16),
-  /** Admins: its health in one line, when it isn't fine. */
+  /** Its health in one line (BLG-1639: every member, well or not; older Macs: admins, only when it isn't fine). */
   health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
   /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
   lock: z.string().max(400).optional(),

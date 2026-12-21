@@ -695,7 +695,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
 | `factory.upkeep.set` | How a factory looks after itself (admins): cleanup days, backup folder, free disk, automatic updates: Upkeep in the factory's pane, Settings › Your Computers › the factory (packages/mac/src/factory/page/upkeep.tsx) (BLG-1542) |
 | `factory.setup.status` | A factory's Set Up checklist (tools, sign-ins, models, projects with variable names, history): Set Up in the factory's pane, Settings › Your Computers › the factory (packages/mac/src/factory/page/setup.tsx), read-only for members; an admin's agent's factory_setup_status (BLG-1557) |
-| `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557) |
+| `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557); its desktop with Set Up Desktop on the factory's page, Mac only (BLG-1664) |
 | `factory.setup.addProject` | Add a project to the factory by its git URL (admins): Add Project on the Set Up page; factory_add_project (BLG-1557) |
 | `factory.setup.setVariable` | A project's variable on the factory (admins), its value typed into the Set Up page's secret field, never shown again (BLG-1557) |
 | `factory.setup.importEnv` | A whole .env pasted for a project on the factory (admins): Paste a .env in a project on the Set Up page; names shown, values never (BLG-1574) |

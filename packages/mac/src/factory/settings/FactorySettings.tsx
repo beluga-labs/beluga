@@ -11,6 +11,9 @@ import { PresenceDot } from '../../network/Avatars.js';
 import { useFactories } from '../join/factories.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { FactorySheets, type FactorySheet } from '../page/FactorySheets.js';
+import { HealthGroup, ModelsGroup, NewChatOn, WorkGroup } from '../page/FactoryWork.js';
+import { FilesGroup } from '../page/files.js';
+import { DesktopGroup } from '../page/desktop.js';
 import { InviteSheet } from '../page/InviteSheet.js';
 import { FactoryAccounts } from '../page/accounts.js';
 import { runnerLine } from '../page/own-sign-out.js';
@@ -25,8 +28,9 @@ import s from '../../dialogs/settings.module.css';
 import c from '../../machines/machines.module.css';
 
 /**
- * Settings › Your Computers › a factory (BLG-1588): its own pane, built with Settings' rows and
- * groups. People (presence, role as a value, Invite People… the one main action, join requests,
+ * Settings › Your Computers › a factory (BLG-1588): its own page, built with Settings' rows and
+ * groups. New Chat on it is the one main action (BLG-1639); then Work (who made what, what runs now),
+ * People (presence, role as a value, Invite People… for admins, join requests,
  * Make Admin or Member and Remove… behind •••), My Sign-Ins There, and for admins its own sign-ins
  * and models, how much runs at once, Upkeep, Set Up, Slack, the mailbox and the lock's line.
  * The longer controls open the sheets they always had.
@@ -79,9 +83,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
             </div>
             <div>{factoryLine(factory)}</div>
           </div>
-          <Button variant="primary" icon="plus" onClick={() => setInviting(true)} disabled={!admin} title={admin ? undefined : 'Admins invite people'}>
-            Invite People…
-          </Button>
+          <NewChatOn factory={factory} />
           <ActionsDropdown items={more}>
             <IconButton icon="more" label={`More for ${factory.name}`} />
           </ActionsDropdown>
@@ -97,11 +99,28 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         </Group>
       ) : null}
 
+      <WorkGroup factory={factory} />
+
       <Group title="People">
+        {admin ? (
+          <Row label="Invite People" detail={`Anyone you invite works on ${factory.name} with you.`}>
+            <Button icon="plus" onClick={() => setInviting(true)}>
+              Invite People…
+            </Button>
+          </Row>
+        ) : null}
         {factory.members.map((m) => (
           <MemberRow key={m.peerId} factory={factory} member={m} you={you} />
         ))}
       </Group>
+
+      <HealthGroup factory={factory} />
+
+      {admin ? null : <ModelsGroup factory={factory} />}
+
+      <FilesGroup factory={factory} />
+
+      <DesktopGroup factory={factory} />
 
       <Group title="Accounts">
         <div style={{ padding: '10px 14px' }}>

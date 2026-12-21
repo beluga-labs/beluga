@@ -12,6 +12,7 @@ import { MachineMark } from './MachineMark.js';
 import { loadShownConversation, paneOf, paneViewFor, windowViewFor } from './pane-model.js';
 import { background, retryMachine, useMachinePane } from './pane-clients.js';
 import { useMachineView } from './use-machines.js';
+import { usePlaceMachines } from './places.js';
 import { setDesktopTab } from '../lib/panel.js';
 import c from './machines.module.css';
 
@@ -44,7 +45,8 @@ function MachinePanel({ machine, onMinWidth }: { machine: string; onMinWidth: (p
     if (!ready) onPanelOpen(false);
   }, [ready]);
   // A Linux computer has a Desktop tab beside its Terminal (BLG-1535); gone when you leave its page.
-  const linux = useMachineView(home, machine)?.platform === 'linux';
+  // From the place model (BLG-1664): a factory you're in is Linux even when it isn't one of your computers.
+  const linux = usePlaceMachines(home).find((m) => m.id === machine)?.platform === 'linux';
   useLayoutEffect(() => {
     setDesktopTab(linux);
     return () => setDesktopTab(false);

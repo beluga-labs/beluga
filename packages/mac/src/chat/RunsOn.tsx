@@ -54,6 +54,9 @@ const subscribe = (l: () => void): (() => void) => {
   return () => void listeners.delete(l);
 };
 
+/** Set Runs on for `project` (none: work outside a project) from elsewhere, as the chip would (the factory page's New Chat, BLG-1639). */
+export const pickRunsOn = (project: string | undefined, value: RunsOn): void => pick(projectKey(project), value);
+
 /** The project a pick is kept under: work outside a project (Your Mac's, New Sentinel's) is `mac`. */
 const projectKey = (project: string | undefined): string => project || 'mac';
 

@@ -41,11 +41,11 @@ describe('the factory on the phone (BLG-1543)', () => {
     expect(f!.items.some((i) => i.title === 'pricing-experiment')).toBe(false);
   });
 
-  it('sends a member no health line, and a Beluga in no factory nothing at all', () => {
+  it('sends every member its health line (BLG-1639), and a Beluga in no factory nothing at all', () => {
     const base = demoFactory(NOW);
     const sick: FactoryView = { ...base, health: { level: 'warn', line: 'Disk 92% full', at: NOW } };
     expect(phoneFactories([sick])[0]!.health).toEqual({ level: 'warn', line: 'Disk 92% full' });
-    expect(phoneFactories([{ ...sick, you: { ...sick.you, role: 'member' } }])[0]!.health).toBeUndefined();
+    expect(phoneFactories([{ ...sick, you: { ...sick.you, role: 'member' } }])[0]!.health).toEqual({ level: 'warn', line: 'Disk 92% full' });
     expect(phoneFactories(undefined)).toEqual([]);
     expect(WorkView.parse({ projects: [] }).factories).toBeUndefined();
   });

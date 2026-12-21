@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DomainState } from '../src/core/store.js';
 import { AccessBook, NOT_HERE, NOT_YOURS, actionForMember, memberRefuses, stateForMember } from '../src/factory/access.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
+import { NOT_A_SHARED_FOLDER } from '../src/factory/file-access.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
@@ -141,4 +142,29 @@ describe('a factory on a test network', () => {
     expect(((await screenB.call('factory.list')) as FactoryView[])[0]!.items).toEqual([]);
     await expect(screenB.call('factory.knock', fid, { kind: 'chat', id: WA })).rejects.toThrow(/isn’t on this factory/);
   }, 120_000);
+});
+
+describe('files a member may see on a factory (BLG-1664)', () => {
+  const at = (id: string, owner: string, name: string, folder: string) => ({ ...ws(id, owner, name), kind: 'worktree', path: folder });
+  const state = {
+    projects: [{ id: 'p1', name: 'app', root: '/srv/projects/app', workspaces: [at(WA, ALICE, 'alice-private', '/srv/wt/alice'), at(WB, BOB, 'bob-open', '/srv/wt/bob')] }],
+  } as unknown as DomainState;
+  const b = book();
+  b.set(state, ALICE, false, { kind: 'worktree', id: WA }, 'private');
+
+  it('can’t list or read a folder of someone else’s Private item; its owner and an admin can', () => {
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/alice'])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/alice/src'])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'files.read', ['/srv/wt/alice/.env'])).toBe(NOT_HERE);
+    expect(check(state, b, ALICE, 'files.listLocal', ['/srv/wt/alice/src'])).toBeUndefined();
+    expect(check(state, b, CAROL, 'files.listLocal', ['/srv/wt/alice'], true)).toBeUndefined();
+  });
+
+  it('lists Open items and the factory’s projects, never the rest of its disk', () => {
+    expect(check(state, b, ALICE, 'files.listLocal', ['/srv/wt/bob'])).toBeUndefined();
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/projects/app'])).toBeUndefined();
+    expect(check(state, b, BOB, 'files.listLocal', ['/etc'])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'files.searchNames', [{ root: '/home/factory' }])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/../wt/alice'])).toBe(NOT_HERE);
+  });
 });

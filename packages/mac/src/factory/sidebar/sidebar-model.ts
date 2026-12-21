@@ -166,3 +166,11 @@ export function accessTip(mark: Pick<FactoryMark, 'access' | 'owner'>): string |
   if (mark.access === 'private') return mark.owner === 'You' ? 'Private: only you and whom you let in see it' : `Private to ${mark.owner}: you were let in`;
   return undefined;
 }
+
+/**
+ * A factory row's accessible name (BLG-1680): what it is, whose, where it runs, and under which of
+ * your projects when it's the copy there ("add-auth, Theo’s, on build-box, in bob-api"). The row in
+ * the factory's own group says no project, so the two copies of one item never share a name.
+ */
+export const factoryRowName = (name: string, mark: Pick<FactoryMark, 'owner' | 'factoryName'>, inProject?: string): string =>
+  `${name}, ${mark.owner === 'You' ? 'yours' : `${mark.owner}’s`}, on ${mark.factoryName}${inProject ? `, in ${inProject}` : ''}`;

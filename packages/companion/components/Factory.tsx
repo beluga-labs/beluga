@@ -54,6 +54,8 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
   const chats = f.items.filter((i) => i.kind === 'chat' || i.kind === 'worktree');
   const mine = chats.filter((i) => i.mine);
   const others = chats.filter((i) => !i.mine);
+  // Its own runners and local models (not "My …": those are your sign-ins there).
+  const models = f.runsWith.filter((r) => r.value.kind !== 'mine').map((r) => r.label);
   return (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 10 }}>
@@ -90,11 +92,6 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
           </T>
         </View>
       ) : null}
-      {f.health ? (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-          <Pill label={f.health.line} tone={f.health.level === 'bad' ? 'rose' : 'butter'} Icon={CircleAlert} />
-        </View>
-      ) : null}
       {/* As the Mac's Factories section (BLG-1638): yours first, others' folded until you open them. */}
       <Section title="Mine">
         <Card>
@@ -113,10 +110,36 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
           {othersOpen ? <Card>{others.map((i, n) => <ItemRow key={i.id} f={f} i={i} first={n === 0} onMore={() => setMenu(i)} />)}</Card> : null}
         </Section>
       ) : null}
+      {/* The factory page's read sections (BLG-1639): Health and Models, as the Mac shows them. */}
+      <Section title="Health">
+        <View style={{ paddingHorizontal: 16 }}>
+          {!f.online ? (
+            <Pill label="Offline now" tone="plain" Icon={CircleAlert} />
+          ) : f.health ? (
+            <Pill label={f.health.line} tone={f.health.level === 'bad' ? 'rose' : f.health.level === 'warn' ? 'butter' : 'mint'} Icon={f.health.level === 'ok' ? CircleCheck : CircleAlert} />
+          ) : (
+            <Pill label="Not checked yet" tone="plain" Icon={Hourglass} />
+          )}
+        </View>
+      </Section>
+      <Section title="Models">
+        <Card>{models.length ? models.map((m, n) => <ModelRow key={m} label={m} first={n === 0} />) : <Empty text="Only each person’s own sign-in so far." />}</Card>
+      </Section>
       <Section title="Queue">
         <Card>{f.queue.length ? f.queue.map((q, n) => <QueueRow key={q.id} q={q} first={n === 0} />) : <Empty text="Nothing waits. New work starts at once." />}</Card>
       </Section>
       <Options visible={!!menu} onClose={() => setMenu(undefined)} title={menu?.title} options={menu ? itemOptions(f, menu) : []} />
+    </View>
+  );
+}
+
+function ModelRow({ label, first }: { readonly label: string; readonly first: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderTopWidth: first ? 0 : 0.5, borderTopColor: color.hairline }}>
+      <Bot size={16} color={color.text2} />
+      <T v="callout" numberOfLines={1} style={{ flex: 1 }}>
+        {label}
+      </T>
     </View>
   );
 }

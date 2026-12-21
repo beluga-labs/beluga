@@ -268,3 +268,13 @@ describe('a member’s factory chat as the factory really sends it (project "Cha
     expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-gpu']);
   });
 });
+
+describe('a factory row’s name (BLG-1680)', () => {
+  it('says whose and where, and which project for the copy under it, so the two copies differ', async () => {
+    const { factoryRowName } = await import('../packages/mac/src/factory/sidebar/sidebar-model.js');
+    const theo = { owner: 'Theo', factoryName: 'build-box' };
+    expect(factoryRowName('add-auth', theo)).toBe('add-auth, Theo’s, on build-box');
+    expect(factoryRowName('add-auth', theo, 'bob-api')).toBe('add-auth, Theo’s, on build-box, in bob-api');
+    expect(factoryRowName('How do deploys work?', { owner: 'You', factoryName: 'build-box' })).toBe('How do deploys work?, yours, on build-box');
+  });
+});
