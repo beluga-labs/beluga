@@ -123,11 +123,22 @@ export function endReply(event: 'done' | 'error', answer: string, link?: string)
   return `${toMrkdwn(closed)}\n\n${open} for the rest.`;
 }
 
-/** A merge, as the thread hears it when the owner agrees: the line, the work's short summary, and the link. */
-export function mergeReply(mark: MergedMark, answer: string, link?: string): string {
-  const line = shipLine({ merged: mark }) ?? 'Merged.';
-  const text = answer.trim();
-  return text ? `${line}\n\n${endReply('done', text, link)}` : link ? `${line} <${link}|Open in Beluga>` : line;
+/** What the summary reads at most, newest kept. */
+const TRANSCRIPT_MAX = 16_000;
+
+/**
+ * A copy of a chat's work, as a model reads it for the Slack summary: each turn's ask and answer,
+ * oldest first, across the chat and its threads (`channels`). Taken when the work ends, so a chat
+ * deleted after Send still gets its summary.
+ */
+export function chatTranscript(log: readonly LogItem[], channels: ReadonlySet<string>): string {
+  const parts: string[] = [];
+  for (const l of log) {
+    if (l.type !== 'agent' || !channels.has(l.channel)) continue;
+    if (l.prompt?.trim()) parts.push(`You: ${l.prompt.trim()}`);
+    if (l.text.trim()) parts.push(`Claude: ${l.text.trim()}`);
+  }
+  return parts.join('\n\n').slice(-TRANSCRIPT_MAX);
 }
 
 /** A pull request opened or merged, as a line for the thread (undefined: neither). */

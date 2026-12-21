@@ -1073,6 +1073,11 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       await sleep(700 * pace, req.signal ?? new AbortController().signal);
       return JSON.stringify({ approve: true, allow: true, answers: {}, why: 'It keeps to the goal you set and is what your agent recommended.' });
     },
+    slackSummary: async (content) => {
+      await new Promise((r) => setTimeout(r, 400 * pace));
+      const latest = content.split('\n\n').filter((part) => part.startsWith('Claude: ')).at(-1);
+      return latest ? latest.replace(/^Claude: /, '').slice(0, 400) : undefined;
+    },
     titleChat: async (content) => {
       await new Promise((r) => setTimeout(r, 400 * pace));
       const latest = content.split('\n\n').filter((part) => part.startsWith('User: ')).at(-1);

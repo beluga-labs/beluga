@@ -334,6 +334,8 @@ export interface Approval {
   readonly channel?: string;
   /** A 'transfer': the file, its size and tier, where it lands and the disk after. */
   readonly transfer?: TransferAsk;
+  /** The buttons' own words, for a yes or no that isn't a permission (Send / No for a Slack summary). No Always is offered. */
+  readonly words?: { readonly yes: string; readonly no: string };
 }
 
 export interface Location {

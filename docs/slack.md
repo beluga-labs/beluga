@@ -236,14 +236,18 @@ work; the thread hears only what matters:
    what they did. A failed first run says so, with the link.
 3. **Nothing else on its own.** Waiting for an approval or an answer shows only as 🙋. A pull
    request opening says nothing.
-4. **A later mention in the thread** runs in the same chat. When it ends, Beluga asks you, on the
-   chat (and in NeedsYou, and on your phone): **Reply in the Slack thread?** with the reply it
-   would post. **Allow** posts it, **Decline** keeps it in Beluga, **Allow Always** posts this
-   chat's later replies without asking (until Beluga restarts). A mention that asks for a reply in
-   words ("let me know", "reply here", "report back") gets it without the question.
-5. **A merge** in the chat, in one of its worktrees, or in one of its threads at any depth asks
-   you the same way: **Tell the Slack thread it merged?** with the merge line and a short summary.
-   Archive and delete say nothing.
+4. **A later mention in the thread** runs in the same chat. Its end moves the reaction and posts
+   nothing. A mention that asks for a reply in words ("let me know", "reply here", "report
+   back") gets its answer in the thread.
+5. **When the work ends, one question.** A merge in the chat, in one of its worktrees or in one of
+   its threads at any depth, or the chat archived or deleted, asks once: **Send a summary of this
+   chat to Slack #channel?** with **Send** and **No**. After a merge it shows in the conversation
+   you merged from; after an archive or a delete, wherever you are. It also waits in NeedsYou and
+   on your phone. A chat already asked at its merge isn't asked again when it is archived; moving
+   it to another computer isn't an end. On **Send**, Beluga copies the chat's work (each ask and
+   answer, across its threads) and a small model writes 2 to 4 plain sentences in the
+   background. The bot posts them in the thread, also when the chat was deleted meanwhile. When
+   the model can't, the thread gets the plain line ("Merged into `main` (#412).").
 6. **On a factory**, nobody there can decide for you, so the thread hears the first summary and
    nothing after: no questions, no merge line. When the factory took the mention because your
    computers were off, its "On it" reply says so.

@@ -473,6 +473,12 @@ export class SlackService {
     this.publish();
   }
 
+  /** Say something in a thread by where it is (a chat's end summary: the chat may be gone by now). */
+  async postIn(where: { readonly channel: string; readonly thread: string }, text: string): Promise<void> {
+    if (!this.web) return;
+    await this.web.post(where.channel, text, { thread: where.thread }).catch((e) => this.log(`report: ${String(e)}`));
+  }
+
   /** Say something in the thread a chat was started from (unless its replies are off). */
   async report(chat: string, text: string): Promise<void> {
     const where = this.threadOf(chat);

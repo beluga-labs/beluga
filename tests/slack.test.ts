@@ -7,7 +7,7 @@ import type { FriendFrame } from '../src/core/slack/protocol.js';
 import { LINK } from '../src/core/slack/roster.js';
 import { Reactions, missingScopes } from '../src/core/slack/reactions.js';
 import { BOT_SCOPES } from '../src/core/slack/manifest.js';
-import { SLACK_ANSWER_MAX, SlackTurns, answerOf, asksForReply, endReply, mergeReply, shipLine } from '../src/core/slack/report.js';
+import { SLACK_ANSWER_MAX, SlackTurns, answerOf, asksForReply, chatTranscript, endReply, shipLine } from '../src/core/slack/report.js';
 import { slackRootOf } from '../src/core/slack/launch.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import type { LogItem } from '../src/core/store.js';
@@ -309,6 +309,12 @@ describe('the reply when a run ends', () => {
     expect(answerOf(log('x'), 'ws:1', 'r1', '')).toBe('Roberto wrote it.');
   });
 
+  it('copies a chat and its threads for the summary, asks and answers in order', () => {
+    const card = (channel: string, prompt: string, text: string) => ({ id: prompt, type: 'agent', channel, requestId: prompt, prompt, text }) as unknown as LogItem;
+    const log = [card('ws:chat', 'fix the login', 'Started a thread.'), card('ws:other', 'unrelated', 'no'), card('ws:t1', 'Fix it', 'Fixed auth.ts.')];
+    expect(chatTranscript(log, new Set(['ws:chat', 'ws:t1']))).toBe('You: fix the login\n\nClaude: Started a thread.\n\nYou: Fix it\n\nClaude: Fixed auth.ts.');
+  });
+
   it('hears a later mention ask for its answer in the thread', () => {
     expect(asksForReply('fix the flaky test and let me know')).toBe(true);
     expect(asksForReply('reply here when it is merged')).toBe(true);
@@ -330,8 +336,6 @@ describe('the reply when a run ends', () => {
     expect(shipLine({ merged: { into: 'main', number: 12 } })).toBe('Merged into `main` (#12).');
     expect(shipLine({ merged: { into: 'main' } })).toBe('Merged into `main`.');
     expect(shipLine({})).toBeUndefined();
-    expect(mergeReply({ into: 'main', number: 12 }, 'Fixed the login.', 'beluga://c')).toBe('Merged into `main` (#12).\n\nFixed the login.');
-    expect(mergeReply({ into: 'main' }, '', 'beluga://c')).toBe('Merged into `main`. <beluga://c|Open in Beluga>');
   });
 
   it('posts the answer as mrkdwn and cuts a long one with the link', () => {
