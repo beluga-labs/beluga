@@ -26,7 +26,7 @@ import { existsSync } from 'node:fs';
 import { deviceId } from '../../companion/devices.js';
 import { currentAsker, runAsAsker } from '../client-context.js';
 import { machinesOf } from '../../machines/registry.js';
-import { attachFactoryExtension, factoriesOf } from '../../factory/host.js';
+import { attachFactoryExtension, hostFactoriesOf } from '../../factory/host.js';
 import type { FactorySlackHere } from './factory-mentions.js';
 import type { WhereComputer, WhereFactory } from './where.js';
 import type { MentionRef } from './protocol.js';
@@ -429,8 +429,9 @@ async function handOff(session: Session, fid: string, m: MentionRef): Promise<vo
 }
 
 /** The factory here, as the Slack bot sees it: its members, chats owned by them, and its queue. */
-function factorySlack(session: Session, turns: SlackTurns): FactorySlackHere {
-  const view = (): ReturnType<typeof factoriesOf>[number] | undefined => factoriesOf(session)[0];
+export function factorySlack(session: Session, turns: SlackTurns): FactorySlackHere {
+  // The host's view, never factoriesOf: that runs this extension's view, which reads `id` (BLG-1621).
+  const view = (): ReturnType<typeof hostFactoriesOf>[number] | undefined => hostFactoriesOf(session)[0];
   return {
     get id() {
       return view()?.id ?? '';
@@ -456,7 +457,7 @@ function factorySlack(session: Session, turns: SlackTurns): FactorySlackHere {
 }
 
 /** `factory.slack.*` on the factory here: a mention handed over (by the member the door says), disconnect, and its view. */
-function slackOnFactory(service: SlackService, factory: FactorySlackHere): import('../../factory/host.js').FactoryExtension {
+export function slackOnFactory(service: SlackService, factory: FactorySlackHere): import('../../factory/host.js').FactoryExtension {
   return {
     handles: (method) => method === 'factory.slack.take' || method === 'factory.slack.disconnect',
     call: async (method, args) => {
