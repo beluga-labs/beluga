@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import type { Access } from '@beluga/shared/factory.js';
+import { useEffect, useState } from 'react';
+import type { Access, FactoryItem, FactoryView } from '@beluga/shared/factory.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown } from '../../components/SpecMenu.js';
 import type { IconName } from '../../components/Icon.js';
 import { Avatar, Button, IconButton, Tip } from '../../components/ui.js';
+import { useBeluga } from '../../lib/beluga.js';
+import { refreshFactories } from '../join/factories.js';
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
-import { type AccessSide, accessControl, accessMenu } from './access-menu.js';
+import { type AccessChoice, type AccessSide, CHOICE_HOLD_MS, accessControl, accessMenu, answeredAccess, shownAccess } from './access-menu.js';
 import { NightLine, nightMenu } from './night.js';
 import { takeOverMenu } from './take-over.js';
 import { PickUpStrip, usePickUp } from './PickUpStrip.js';
@@ -39,7 +41,6 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
   const knocks = mine || factory.you.role === 'admin' ? factory.knocks.filter((k) => k.item.kind === item.item.kind && k.item.id === item.item.id) : [];
   // Unattended (its owner) and Take Over (its owner, or whom they let in): one ••• (BLG-1541).
   const more = [...(mine ? nightMenu(factory, item, call) : []), ...(mine || (here.you !== undefined && item.owned.letIn.includes(here.you)) ? takeOverMenu(factory, item, call) : [])];
-  const setAccess = (access: Access): void => void call('factory.access.set', [factory.id, item.item, access], access === 'private' ? 'Private now: only you see it.' : undefined);
   return (
     <div className={i.strip} data-factory-owner={item.owned.owner}>
       <Avatar name={owner} id={item.owned.owner} size={20} />
@@ -47,7 +48,7 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
         {mine ? 'Yours' : `${owner}’s`} on {factory.name}
       </span>
       <span className={i.grow} />
-      <AccessControl side={{ factory, item, you: here.you }} onSet={setAccess} />
+      <AccessControl side={{ factory, item, you: here.you }} />
       <NightLine ended={item.ended} />
       {more.length ? (
         <ActionsDropdown items={more}>
@@ -61,10 +62,35 @@ function Strip({ here }: { readonly here: FactoryItemHere }) {
   );
 }
 
-/** Open, Claimed or Private: a menu of the three for its owner and admins; for anyone else a label whose tooltip says why. */
-function AccessControl({ side, onSet }: { readonly side: AccessSide; readonly onSet: (access: Access) => void }) {
-  const control = accessControl(side);
+/** How soon the app asks for the factory's view again after a change (the daemon fetches it in the background). */
+const RECHECK_MS = 3_000;
+
+/**
+ * Open, Claimed or Private: a menu of the three for its owner and admins; for anyone else a label
+ * whose tooltip says why. A pick shows at once (BLG-1630), pending until the factory answers; a
+ * refusal puts it back and says why (useFactoryCall's toast).
+ */
+function AccessControl({ side }: { readonly side: AccessSide & { readonly factory: FactoryView; readonly item: FactoryItem } }) {
+  const call = useFactoryCall();
+  const { home: client } = useBeluga();
+  const [choice, setChoice] = useState<AccessChoice | undefined>(undefined);
+  const view = side.item.owned.access;
+  // The factory's view caught up: your choice has done its job.
+  useEffect(() => {
+    if (choice && !choice.pending && choice.access === view) setChoice(undefined);
+  }, [choice, view]);
+  const shown = shownAccess(view, choice, Date.now());
+  const control = accessControl(side, shown.access);
   const icon = ACCESS_ICON[control.access];
+  const set = (access: Access): void => {
+    setChoice({ access, pending: true, until: 0 });
+    void (async () => {
+      const result = await call('factory.access.set', [side.factory.id, side.item.item, access], access === 'private' ? 'Private now: only you see it.' : undefined);
+      if (result === undefined) return setChoice(undefined);
+      setChoice({ access: answeredAccess(result) ?? access, pending: false, until: Date.now() + CHOICE_HOLD_MS });
+      setTimeout(() => void refreshFactories(client), RECHECK_MS);
+    })();
+  };
   if (!control.mayChange) {
     return (
       <Tip label={control.tip}>
@@ -75,9 +101,9 @@ function AccessControl({ side, onSet }: { readonly side: AccessSide; readonly on
     );
   }
   return (
-    <ActionsDropdown items={accessMenu(control.access, onSet)}>
-      <Tip label={control.tip}>
-        <Button size="small" icon={icon} data-access={control.access} aria-label={`Who may work on it: ${control.label}`}>
+    <ActionsDropdown items={accessMenu(control.access, set)}>
+      <Tip label={shown.pending ? `Making it ${control.label} on the factory…` : control.tip}>
+        <Button size="small" icon={icon} data-access={control.access} data-pending={shown.pending || undefined} aria-busy={shown.pending} aria-label={`Who may work on it: ${control.label}${shown.pending ? ', saving' : ''}`}>
           {control.label}
           <Icon name="chevronDown" size={10} />
         </Button>

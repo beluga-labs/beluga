@@ -28,3 +28,7 @@
   gap: 6px;
   color: var(--text);
 }
+/* A pick waiting on the factory's answer (BLG-1630): shown already, a little quieter. */
+.strip button[data-pending] {
+  opacity: 0.65;
+}

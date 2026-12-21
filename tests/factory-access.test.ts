@@ -130,7 +130,8 @@ describe('a factory on a test network', () => {
     await expect(screenB.call('workspaces.archive', WA)).rejects.toThrow(/another member/);
 
     // Alice makes it private: it leaves Bob's app, and stays out as it changes.
-    await screenA.call('factory.access.set', fid, { kind: 'chat', id: WA }, 'private');
+    // The factory answers with it as it is now, so her app shows it at once (BLG-1630), not on its next view.
+    await expect(screenA.call('factory.access.set', fid, { kind: 'chat', id: WA }, 'private')).resolves.toMatchObject({ owner: alice.identity.peerId, access: 'private' });
     box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [{ ...chat, name: 'Fix the login (2)' }] }] } as never);
     await waitFor(() => screenA.store.getDomain().projects[0]?.workspaces[0]?.name === 'Fix the login (2)', 10_000);
     await waitFor(() => inBob() === undefined, 10_000);

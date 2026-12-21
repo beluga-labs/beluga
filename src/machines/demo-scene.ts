@@ -112,7 +112,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
       case 'factory.access.set':
         joined = withItem(need(id), a as ItemRef, (o) => ({ ...o, access: b as Access, letIn: (c as string[] | undefined) ?? o.letIn }));
-        return { ok: true };
+        return joined.items.find((it) => it.item.kind === (a as ItemRef).kind && it.item.id === (a as ItemRef).id)?.owned ?? { ok: true };
       case 'factory.claim':
         joined = (a as ItemRef).kind === 'task' ? withTask(need(id), (a as ItemRef).id, you) : withItem(need(id), a as ItemRef, (o) => ({ ...o, owner: you, access: 'claimed' }));
         return { ok: true };

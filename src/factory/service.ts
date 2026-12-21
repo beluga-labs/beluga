@@ -11,7 +11,7 @@ import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { Access, FactoryItem, ItemRef, PickUp, Waiting } from '../shared/factory.js';
-import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type TaskLike, memberRefuses } from './access.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
@@ -191,9 +191,10 @@ export class FactoryHere {
     return { peer: by.id, admin: this.members.isAdmin(by.id), name: by.name };
   }
 
-  setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): void {
+  /** Answers the item's access as it is now, so the app shows it at once (no wait for its next view). */
+  setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): OwnedItem {
     const w = this.who();
-    this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    return this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
   }
 
   knock(item: ItemRef): void {
