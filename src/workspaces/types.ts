@@ -139,6 +139,12 @@ export interface WorkspaceRecord {
   readonly agent?: AgentRef;
   /** Switched quietly from this agent (its name, BLG-592): the recent conversation goes with your next message, then this clears. */
   readonly carryFrom?: string;
+  /**
+   * Its agent's session came along from another computer (BLG-1694): `session` is its id, `dir` the
+   * folder it worked in there. The next message resumes it, instead of the replay `carryFrom` asks
+   * for, when the agent here can read it. Then both clear.
+   */
+  readonly movedSession?: { readonly session: string; readonly dir: string };
   /** Which of your subscriptions of its agent's provider it runs on (a stateKey, shared/subscriptions.ts; unset: the default). */
   readonly subscription?: string;
   /** Set on forks until their first run, so Claude branches the parent's conversation. */

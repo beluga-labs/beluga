@@ -24,10 +24,11 @@ import { MOVE_NEW_PROJECT, moveConfirmQuestion, moveConfirmed, movePick, moveQue
 import { type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
 import { confirmPhrase, typedConfirmOk } from '../shared/transfer-policy.js';
-import { type Approval, type Store, type TransferAsk, peerName, viaName, viaRequester } from './store.js';
+import { type Approval, type LogItem, type Store, type TransferAsk, peerName, viaName, viaRequester } from './store.js';
 import { type ExternalLookup, externalRequester, isExternalRequester, requesterTrust, type RequesterTrust, trustOf, type TrustLevel } from './trust.js';
 import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
+import { TurnMoves } from './turn-moves.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
 import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
@@ -133,6 +134,8 @@ export interface AgentHostDeps {
   readonly toast: (text: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   readonly system: (text: string, level?: 'info' | 'warn' | 'error') => void;
   readonly approvalTimeoutMs: () => number;
+  /** How long a run may go on after its chat got a worktree (tests; unset: MOVED_GRACE_MS). */
+  readonly movedGraceMs?: number;
   readonly refreshUsage: () => Promise<void>;
   /** People invited by link to edit: their Claude edits files in that folder without asking (commands still ask). */
   readonly canEditIn?: (peerId: string, channel: string) => boolean;
@@ -334,6 +337,8 @@ const DEAD_RUN_MS = 5 * 60_000;
  * message (a steer or a dead run), it's then left behind so that message can start.
  */
 const ABORT_GRACE_MS = 5_000;
+/** After work_in_project made a worktree, how long the runtime has to end its turn itself before Beluga stops the run. */
+const MOVED_GRACE_MS = 20_000;
 /** How long a run whose Claude Code exited gets to end on its own (its error, with stderr) before it's closed out. */
 export const EXIT_GRACE_MS = 3_000;
 /** How long quitting waits for stopped runs to end before the last save (see abort). */
@@ -627,13 +632,44 @@ export class AgentHost {
     for (const [requestId, records] of Object.entries(steps)) if (records.length) this.steps.putAll(runKey(requestId), records);
   }
 
+  /**
+   * The steps of a conversation that moves to another computer (BLG-1694), by the book's own keys,
+   * newest runs first, up to `max` characters. `left`: runs whose steps did not fit.
+   */
+  stepsToMove(items: readonly LogItem[], max: number): { readonly steps: Readonly<Record<string, readonly StepRecord[]>>; readonly left: number } {
+    const steps: Record<string, readonly StepRecord[]> = {};
+    let room = max;
+    let left = 0;
+    for (const item of [...items].reverse()) {
+      const key = this.stepKeyOf(item, items);
+      const records = key && !steps[key] ? this.steps.records(key) : [];
+      if (!key || !records.length) continue;
+      const size = JSON.stringify(records).length;
+      if (size > room) left++;
+      else {
+        room -= size;
+        steps[key] = records;
+      }
+    }
+    return { steps, left };
+  }
+
+  /** Steps that came with a conversation; a run this computer has already keeps its own. */
+  keepMoved(steps: Readonly<Record<string, readonly StepRecord[]>>): void {
+    for (const [key, records] of Object.entries(steps)) if (/^(run|imp):/.test(key) && records.length && !this.steps.has(key)) this.steps.putAll(key, records);
+  }
+
   private stepKey(channel: string, itemId: string): string | undefined {
     const log = this.store.getState().log;
     const item = log.find((l) => l.id === itemId && l.channel === channel);
-    if (!item || item.type !== 'agent' || item.owner !== this.selfId) return undefined;
+    return item && this.stepKeyOf(item, log);
+  }
+
+  private stepKeyOf(item: LogItem, log: readonly LogItem[]): string | undefined {
+    if (item.type !== 'agent' || item.owner !== this.selfId) return undefined;
     // A turn imported from Claude Code: the conversation's note says which transcript it came from.
     if (isImportedItem(item.id)) {
-      const note = [...log].reverse().find((l) => l.channel === channel && l.id.startsWith('import-'));
+      const note = [...log].reverse().find((l) => l.channel === item.channel && l.id.startsWith('import-'));
       if (note) return importedKey(note.id.slice('import-'.length), item.id);
     }
     return runKey(item.requestId);
@@ -715,13 +751,16 @@ export class AgentHost {
    * with the same conversation. Where: `where.project` (or the one your message names or @-tags), a new
    * scratch project `where.newProject`, else Beluga asks you (the likely projects, New project, Not now).
    * Your own requests go ahead (unless Settings › Agent says Ask me first); anyone else's ask you first.
+   * `moves`: what this turn got already; the same work again makes no second worktree.
    * Returns what Claude is told.
    */
-  private async workInProject(from: string, requesterName: string, channel: string, task: string, finished: Promise<void>, requestId: string, where: { readonly project?: string; readonly newProject?: boolean }, via?: MessageVia): Promise<string> {
+  private async workInProject(from: string, requesterName: string, channel: string, task: string, finished: Promise<void>, moves: TurnMoves, requestId: string, where: { readonly project?: string; readonly newProject?: boolean }, via?: MessageVia): Promise<string> {
     const ctl = this.deps.workspaces;
     const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
     if (!ctl || !id) return "Couldn't get a worktree from here. Tell the user to use Work in a Project… in this chat's menu.";
     const yours = from === this.selfId && !via;
+    const again = moves.repeats(task, { project: where.project?.trim() ? (ctl.projectNamed(where.project)?.name ?? where.project) : undefined, fresh: where.newProject === true });
+    if (again) return `This chat already has the worktree "${again.worktree}" for this. The work goes on there in your next turn, which Beluga starts. Stop now, and do not call work_in_project again.`;
     const notNow = 'The user chose not to work in a worktree now. Change no project files; say so in one short line.';
     const ask = (q: Parameters<typeof this.deps.questions.ask>[3]) => this.deps.questions.ask(from, requestId, channel, q, { beluga: true });
     let into: string | undefined;
@@ -758,7 +797,8 @@ export class AgentHost {
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything; tell the user briefly.";
-    return `Done: this chat works in the worktree "${ws.name}"${into ? ` of ${into}${fresh ? ' (a new scratch project)' : ''}` : ''} now (branch ${ws.branch}, from ${ws.base}). Once this turn ends you go on with the task there, with this conversation. Do not do the work now; end your turn with one short line.`;
+    moves.add({ task, project: into, fresh, worktree: ws.name });
+    return `Done: this chat works in the worktree "${ws.name}"${into ? ` of ${into}${fresh ? ' (a new scratch project)' : ''}` : ''} now (branch ${ws.branch}, from ${ws.base}). Beluga ends this turn now and starts the next one there, with this conversation: do the task then, not now. If the request also needs another worktree, ask for it in that turn.`;
   }
 
   /**
@@ -1913,10 +1953,22 @@ export class AgentHost {
       return ws && ws.projectId !== CHATS_PROJECT ? this.deps.workspaces?.projectNamed?.(ws.projectId)?.name : undefined;
     };
     const askOnlyMove = place?.askOnly && !place.syncMain && !place.askOnly.stays && body.channel !== 'room';
+    const moves = new TurnMoves();
+    let movedLate: NodeJS.Timeout | undefined;
+    /** The chat got its worktree: this turn ends, and what is sent meanwhile waits for the next one. A runtime that doesn't end it is stopped. */
+    const endMoved = (): void => {
+      if (!moves.over || movedLate) return;
+      if (lane.current === controller) {
+        lane.steer = undefined;
+        lane.followUps = undefined;
+      }
+      movedLate = setTimeout(() => controller.abort(), this.deps.movedGraceMs ?? MOVED_GRACE_MS);
+      movedLate.unref();
+    };
     const move =
       askOnlyMove || (place?.movesFor && from === this.selfId && !external)
         ? (task: string, where: { readonly project?: string; readonly newProject?: boolean } = {}) =>
-            this.workInProject(from, requesterName, body.channel, task, finished, body.requestId, where.project || where.newProject ? where : { ...((place?.askOnly?.project ?? ownProject()) ? { project: place?.askOnly?.project ?? ownProject() } : {}) }, askOnlyMove && external ? body.via : undefined)
+            moves.next(() => this.workInProject(from, requesterName, body.channel, task, finished, moves, body.requestId, where.project || where.newProject ? where : { ...((place?.askOnly?.project ?? ownProject()) ? { project: place?.askOnly?.project ?? ownProject() } : {}) }, askOnlyMove && external ? body.via : undefined)).finally(endMoved)
         : undefined;
     if (body.channel !== 'room' && !place) {
       const why = isAssistant(body.channel)
@@ -2098,6 +2150,9 @@ export class AgentHost {
         ...(board?.tools && friendBoard && friendBoard !== 'free' ? { boardAsks: friendBoard } : {}),
         signal: controller.signal,
         onEvent: (kind, text) => {
+          if (kind === 'tool') moves.noteTool();
+          // It went on after the move and was refused: what it makes of that is not the result.
+          if (kind === 'text' && moves.muted) return;
           this.compactor.observe(body.channel, kind, text);
           this.emitAgent(body.requestId, from, kind, text, body.channel);
         },
@@ -2136,7 +2191,7 @@ export class AgentHost {
         askUser: night ? async (question) => night!.question(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
-        ...(move && !planHome ? { continueInWorktree: move } : {}),
+        ...(move && !planHome ? { continueInWorktree: move, turnOver: () => moves.over } : {}),
         // Your own Claude in a worktree keeps the project's setup true for the next one.
         ...(worktree && from === this.selfId && body.channel.startsWith('ws:') ? (({ setup }) => (setup ? { setup } : {}))({ setup: this.deps.setup?.(body.channel) }) : {}),
         onProcess: (p) => {
@@ -2144,10 +2199,10 @@ export class AgentHost {
           watch(p);
         },
         onSteer: (steer) => {
-          if (lane.current === controller) lane.steer = steer;
+          if (lane.current === controller && !moves.over) lane.steer = steer;
         },
         onFollowUps: (send) => {
-          if (lane.current !== controller) return;
+          if (lane.current !== controller || moves.over) return;
           lane.followUps = send;
           if (send) release?.();
           // Anything that queued up behind this run from the same person can go in now.
@@ -2174,11 +2229,18 @@ export class AgentHost {
       })))]);
       if (controller.signal.aborted) throw new Error('aborted');
       // No answer, its last tool call cut off by something Beluga didn't do (Claude Code, the OS): said as such, never a finished turn.
-      const cut = !final?.trim() && lastTool?.status === 'error' && /\binterrupted\b/i.test(lastTool.output ?? '') ? UNKNOWN_CUT : undefined;
+      const cut = !moves.over && !final?.trim() && lastTool?.status === 'error' && /\binterrupted\b/i.test(lastTool.output ?? '') ? UNKNOWN_CUT : undefined;
       if (cut) lane.cutStep = cut;
-      this.emitAgent(body.requestId, from, cut ? 'error' : 'done', cut ? midStepStop(cut) : final || '(done)', body.channel);
+      this.emitAgent(body.requestId, from, cut ? 'error' : 'done', cut ? midStepStop(cut) : moves.answer(final) || '(done)', body.channel);
       await night?.end({ ok: !cut, ...(cut ? { why: cut } : {}) }).catch(() => undefined);
     } catch (err) {
+      // The chat has its worktree, and nobody stopped the run: the turn did its part, however it ended.
+      const moved = lane.stopping || lane.interruptedBy ? undefined : moves.over;
+      if (moved) {
+        this.emitAgent(body.requestId, from, 'done', moved, body.channel);
+        await night?.end({ ok: true }).catch(() => undefined);
+        return;
+      }
       const stopped = lane.stopping ? (from === this.selfId ? 'Stopped by you' : 'Stopped by owner') : undefined;
       const said = stopped ?? (lane.interruptedBy ? (lane.interruptNote ?? 'Interrupted by a newer message') : controller.signal.aborted ? 'Stopped by owner' : errorText(err));
       // Stopped while a tool call ran: the agent hears why next time, and the card says it stopped in the middle.
@@ -2197,6 +2259,7 @@ export class AgentHost {
       await night?.end({ ok: false, why: reason, ...(nightStuck ? { stuck: nightStuck } : {}) }).catch(() => undefined);
     } finally {
       clearInterval(nightIdle);
+      clearTimeout(movedLate);
       ended = true;
       this.remoteRequests.delete(body.requestId);
       // A later message's turn the run started and never answered (Stop during it, a crash): its card ends with the run, not "working" for ever.

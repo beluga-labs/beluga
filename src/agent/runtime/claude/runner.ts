@@ -7,7 +7,7 @@ import { runInstructions } from '../../run-instructions.js';
 import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, planFileOf } from '../../policy.js';
 import { NO_PLAN_TEXT, claudePlansDir, planText } from './plan-text.js';
 import { baseEnv } from '../../../core/peer-run.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateTool, turnOverVeto } from '../../tool-gate.js';
 import { syncProbes } from '../../sync-main.js';
 import { fromRateLimitEvent, fromUsageResponse, toMs } from './usage.js';
 import { FableLimit } from './fable-limit.js';
@@ -434,6 +434,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
                   const veto = input.vetTool?.(hookInput.tool_name, toolInput);
                   if (veto) return verdict('deny', veto);
+                  const over = turnOverVeto(hookInput.tool_name, toolInput, input, policy);
+                  if (over) return verdict('deny', over);
                   if (isChromeTool(hookInput.tool_name)) {
                     const said = await chrome(hookInput.tool_name, toolInput);
                     if (said.kind === 'deny') return verdict('deny', said.reason);
@@ -462,6 +464,22 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               ],
             },
           ],
+          // The chat got its worktree (work_in_project): Claude Code ends the turn here, as a normal end, once
+          // the calls made side by side with it are back too. The model is not asked again.
+          ...(input.turnOver
+            ? {
+                PostToolUse: [
+                  {
+                    hooks: [
+                      async () => {
+                        const line = input.turnOver?.();
+                        return line ? { continue: false, stopReason: line } : {};
+                      },
+                    ],
+                  },
+                ],
+              }
+            : {}),
           // The summary Claude keeps when it compacts, for the divider in the chat.
           PostCompact: [
             {
@@ -619,7 +637,12 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
-        if (interrupting === undefined && !background.busy && !turns.waiting) return finish();
+        // A turn that ended for a worktree waits for no background work: the next turn, there, is what goes on.
+        const over = input.turnOver?.() !== undefined;
+        if (interrupting === undefined && !turns.waiting && (over || !background.busy)) {
+          if (over && background.shells.length) input.onShellsStopped?.(background.shells);
+          return finish();
+        }
         const offered = keptOpen;
         keptOpen = true;
         armLimit();

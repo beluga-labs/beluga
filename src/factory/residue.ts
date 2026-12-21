@@ -3,7 +3,7 @@ import type { GitReading } from './cleanup.js';
 /**
  * Nothing left on a factory unless you keep it (BLG-1669). Work that ran there for you ends or
  * moves back: its worktree (and the scratch folder in it) is removed then, not after cleanup's days.
- * A worktree that moved away is removed at once (its branch, changes and scratch went with it); one
+ * A worktree or a chat that moved away is removed at once (all of it went along, or it is Kept with why); one
  * that ended there (archived) only when git says nothing would be lost. Never one with changes not
  * committed or commits not pushed: it is marked Kept, with why, for its owner to look at or Remove.
  * What you asked to keep (run_on_place keep) is marked Kept too. Short-lived run_on_place worktrees
@@ -57,7 +57,9 @@ export function planResidue(items: readonly ResidueItem[]): ResiduePlan {
     // Still at work there (not archived): it isn't left over.
     if (!it.archived) continue;
     if (it.movedAway) {
-      remove.push(it.id);
+      // Files of it that could not move are only here now (BLG-1694).
+      if (it.keptWhy) keep.push({ id: it.id, owner: it.owner, name: it.name, why: it.keptWhy });
+      else remove.push(it.id);
       continue;
     }
     const why = gitKeeps(it.git);

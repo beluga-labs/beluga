@@ -1,11 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { continueOn } from '@beluga/machines/move.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
-import { useMachine } from '../lib/beluga.js';
-import { useActions } from '../lib/actions.js';
-import { type HeldTarget, type MoveTarget, useMoveTargets } from './move-targets.js';
+import { useBeluga, useMachine } from '../lib/beluga.js';
+import { type HeldTarget, type MoveTarget, openMoved, useMoveTargets } from './move-targets.js';
 import { carryImages } from './carry-images.js';
-import { onMachine } from './pane-model.js';
 import { noteStarted } from './started.js';
 
 /**
@@ -66,8 +64,8 @@ export interface SwitchControl {
 
 /** The pick for a started worktree on this pane, and the move it makes on Send. */
 export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | undefined {
+  const { home } = useBeluga();
   const machine = useMachine();
-  const actions = useActions();
   const where = useMoveTargets();
   const key = ws ? keyOf(machine, ws.id) : '';
   const pending = useSyncExternalStore(subscribe, () => (key ? switches[key] : undefined));
@@ -106,7 +104,7 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
     if (t.machine) noteStarted(t.machine.id, `ws:${made}`);
     put(key, undefined);
     const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
-    actions.run({ type: 'view', view: t.machine ? onMachine(t.machine.id, page) : page });
+    openMoved(home, t.machine?.id, page);
     // Its agent there gets the conversation with this message (carryFrom). It moved either way:
     // a message that didn't go waits in the box there.
     // Pictures pasted where it was go with it (carry-images.ts).
