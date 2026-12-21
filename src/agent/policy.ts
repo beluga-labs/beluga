@@ -870,6 +870,15 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
   return ctx.movesFor.some((root) => within(root, target));
 }
 
+/** True when a call would change something (a write, or a shell command that is not clearly read-only). */
+export const changesSomething = (toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean =>
+  changesMain(toolName, input, { ...ctx, syncMain: undefined, fixup: undefined });
+
+/** Why nothing changes any more in a turn whose work_in_project made a worktree. */
+export const TURN_OVER_REASON =
+  'Beluga blocked this: the worktree is ready, and the work goes on there in your next turn, which Beluga starts by itself. ' +
+  'This turn is over: stop now and call no more tools. Do not call mcp__beluga__work_in_project again. Nothing failed, so do not say that it did.';
+
 /** Why a chat with no project can't change a project, and what to do instead. */
 export const MOVE_REASON =
   "Beluga blocked this: a project's main folder is never changed directly. " +

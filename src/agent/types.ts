@@ -127,6 +127,13 @@ export interface AgentRunInput {
    * capabilities and rules forbid). A reason: denied, whatever else would allow it.
    */
   readonly vetTool?: (toolName: string, input: Record<string, unknown>) => string | undefined;
+  /**
+   * Set once work_in_project got this chat a worktree: this turn is over, and the work goes on there
+   * in the next one. The line to end with. A runtime reads it as each tool call returns and then ends
+   * its turn as a normal end, whatever the model would do next; until it has, changes are refused
+   * (tool-gate.ts turnOverVeto). Not a vetTool: that marks a run as a friend's.
+   */
+  readonly turnOver?: () => string | undefined;
   /** Ask the owner whether a non-preapproved tool may run. */
   readonly canUseTool: (toolName: string, input: Record<string, unknown>) => Promise<boolean>;
   /** An external agent asked for this run, and it is your own run: never a friend's limits or a friend's sandbox. */
