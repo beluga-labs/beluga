@@ -512,7 +512,8 @@ export class FactoryHere {
       icon: this.file().icon,
       online: true,
       version: this.opts.version.slice(0, 40),
-      you: { role, signIns: [] },
+      // Your own peer id here (BLG-1625): the app's Mine and whose each item is go by it, not by its own network id.
+      you: { ...(by ? { peerId: by } : {}), role, signIns: [] },
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: false, running: 0, queued: 0 })),
       items: this.items(by),
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
