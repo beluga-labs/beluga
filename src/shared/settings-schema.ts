@@ -91,6 +91,8 @@ export const NotifySettings = z.object({
   planMilestones: z.boolean().default(true),
   /** When Claude needs you (a question, an approval, a decision, a milestone to pass): a card on top of whatever you're doing, as friends' requests get. */
   popup: z.boolean().default(true),
+  /** A chat in Later (Remind Me Later) stays quiet till its time, also when your agent asks you there: no notification, no pop-up, no phone push (BLG-74). */
+  muteLater: z.boolean().default(true),
   /** Desktop notifications only while no Beluga window is in front. */
   onlyAway: z.boolean().default(false),
   /** Do Not Disturb: no desktop notifications (the inbox still fills). Ends at `until` (ms), or when you turn it off. */
