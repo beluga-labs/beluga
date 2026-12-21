@@ -358,7 +358,8 @@ Which chats get a card (the rule the factory keeps):
    starts in it there (you, or someone you let in, wrote in it).
 
 Work the factory owns itself, or that someone else owns, never gets a card for you. Continue Here
-moves what Continue On moves. If the move can't be made, a notification says why, and the chat stays
+moves what Continue On moves: a worktree, or a chat (with its worktree's branch and changes, or
+alone as a chat). If the move can't be made, a notification says why, and the chat stays
 on the factory as it was.
 
 ## Your agent using the factory

@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { continueOn } from '@beluga/machines/move.js';
+import { continueHere } from '@beluga/machines/continue-there.js';
 import type { WorktreeCheck } from '@beluga/core/worktree-move.js';
 import { type FactoryView, type PickUp, pickUpNeedId } from '@beluga/shared/factory.js';
 import { Button } from '../../components/ui.js';
@@ -7,13 +7,12 @@ import { useActions } from '../../lib/actions.js';
 import { toast, useBeluga } from '../../lib/beluga.js';
 import { thisComputer, upFirst } from '../../lib/os-words.js';
 import { seenAgo } from '../../machines/model.js';
-import { projectHere } from '../../machines/move-targets.js';
 import c from '../../machines/machines.module.css';
 
 /**
  * Ready to pick up, inside the chat (BLG-1617): on your work a factory ran while you were away, a
  * strip in place of "Yours on …" (the RunsThere pattern: words and one main action). Continue Here
- * is the same Continue On as everywhere (machines/move.ts), from the factory to this computer; while
+ * is continueHere (machines/continue-there.ts), the same pull as the card's, from the factory here; while
  * it moves the strip says what comes along, and when it lands the chat opens here. Not Now hides
  * the card and this strip (needs.dismiss on this computer); the chat stays on the factory.
  */
@@ -50,9 +49,10 @@ export function PickUpStrip({ factory, pickUp }: { readonly factory: FactoryView
     try {
       // The factory's own daemon is this pane's client: the move goes from it to this computer.
       const check = (await client.call('workspaces.moveCheck', id)) as WorktreeCheck;
-      const sub = bringing(changedCount(check.dirty));
+      const sub = check.chat ? 'bringing the conversation' : bringing(changedCount(check.dirty));
       setMoving(sub);
-      const made = await continueOn({ from: client, to: home, workspaceId: id, fromPlace: { name: factory.name }, toPlace: { name: here }, projectThere: (project) => projectHere(home, project), wait: true });
+      // The same pull as the card's Continue Here and Slack's Move to my computer (BLG-1616).
+      const made = await continueHere({ local: home, remote: client, workspaceId: id, thereName: factory.name, hereName: here });
       toast(home, `${pickUp.title} continues on ${here}, with its branch, changes and conversation`, 'success');
       actions.run({ type: 'view', view: { kind: 'workspace', id: made, tab: 'chat' } });
     } catch (err) {

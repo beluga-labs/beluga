@@ -1,11 +1,10 @@
 import type { NoticeEvent } from '../core/notify.js';
-import { readyThere } from '../machines/continue-there.js';
-import { continueOn } from '../machines/move.js';
+import { continueHere } from '../machines/continue-there.js';
 import type { MoveCaller } from '../machines/move-plan.js';
 
 /**
- * Continue Here on a Ready to pick up card (BLG-1617), on your own computer: the same Continue On
- * the ••• menu and the agent's continue_on use (machines/move.ts), the other way round. The factory
+ * Continue Here on a Ready to pick up card (BLG-1617), on your own computer: continueHere
+ * (machines/continue-there.ts), the same pull Slack's Move to my computer makes (BLG-1616). The factory
  * is the side it comes from, this computer the side it lands on: its project got ready here first
  * (found by its origin, else cloned), then its branch, changes not committed, scratch folder and
  * conversation; the factory's copy is archived. While its agent is at work there, it waits for the
@@ -30,21 +29,11 @@ export interface PickUpHereDeps {
 /** → start(factory, its name, workspace id): the move runs in the background; a second Continue Here on the same one is refused. */
 export function pickUpHere(deps: PickUpHereDeps): (factoryId: string, factoryName: string, workspaceId: string) => void {
   const moving = new Set<string>();
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   return (factoryId, factoryName, workspaceId) => {
     if (moving.has(workspaceId)) throw new Error('It is already on its way here.');
     moving.add(workspaceId);
     const here = deps.here();
-    void continueOn({
-      from: deps.factory(factoryId),
-      to: deps.local,
-      workspaceId,
-      fromPlace: { name: factoryName },
-      toPlace: { name: here },
-      wait: true,
-      projectThere: (project) => readyThere(deps.local, here, project, sleep),
-      sleep,
-    })
+    void continueHere({ local: deps.local, remote: deps.factory(factoryId), workspaceId, thereName: factoryName, hereName: here, ...(deps.sleep ? { sleep: deps.sleep } : {}) })
       .then(
         (made) => {
           deps.open(made);
