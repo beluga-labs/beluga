@@ -2462,6 +2462,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { handedTo: to });
   }
 
+  /** A chat that came from another computer (BLG-1616): where from, and who its agent takes over from. */
+  markContinuedFrom(id: string, from: string, carryFrom: string): void {
+    this.require(id);
+    this.patchRecord(id, { continuedFrom: from, carryFrom });
+  }
+
   /** Continued on another computer of yours (BLG-808): said on it, in the Archive. */
   markContinuedOn(id: string, to: string): void {
     this.patchRecord(id, { continuedOn: to });

@@ -319,6 +319,10 @@ You can move a chat to the factory, and move it back. Its conversation and its w
 
 1. Open the chat's **Continue On ▸** menu, and pick **This Mac**.
 
+**From Slack:** the factory's "On it" reply has a **Move to my computer** button. It moves the
+same chat back to your computer, and the Slack thread follows it there. A chat that has no worktree
+moves as a chat, with its conversation and scratch folder.
+
 Beluga moves the branch, the changes you have not committed, the scratch folder, and the
 conversation. The project is made ready on the other side if it needs to be. The old copy is
 archived once the new one is there. If the agent is at work, Beluga asks if you want to continue

@@ -38,6 +38,8 @@ export interface ContinueOnInput {
 }
 
 const POLL_MS = 3_000;
+/** The sidebar's Chats (workspaces/manager.ts CHATS_PROJECT): where a chat with no worktree lands. */
+const CHATS = 'chats';
 
 /** → the new worktree's id there. */
 export async function continueOn(input: ContinueOnInput): Promise<string> {
@@ -55,9 +57,10 @@ export async function continueOn(input: ContinueOnInput): Promise<string> {
     await sleep(input.pollMs ?? POLL_MS);
     check = (await from.call('workspaces.moveCheck', id)) as WorktreeCheck;
   }
-  say(`Finding ${check.project.name} on ${toPlace.name}…`);
-  const projectId = await input.projectThere(check.project);
-  say(`Sending ${check.branch}${check.dirty.length && !input.commit ? ', its changes not committed' : ''} and its conversation…`);
+  // A chat with no worktree (BLG-1616) needs no project there: it lands as a chat.
+  if (!check.chat) say(`Finding ${check.project.name} on ${toPlace.name}…`);
+  const projectId = check.chat ? CHATS : await input.projectThere(check.project);
+  say(check.chat ? 'Sending its conversation…' : `Sending ${check.branch}${check.dirty.length && !input.commit ? ', its changes not committed' : ''} and its conversation…`);
   const packed = (await from.call('workspaces.movePack', id, { ...(input.commit ? { commit: true } : {}), to: toPlace.name })) as { token: string; chunks: number };
   await sendOver(from, to, 'workspaces', packed, say, toPlace.name);
   say(`Making the worktree on ${toPlace.name}…`);

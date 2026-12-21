@@ -170,6 +170,8 @@ export class FactoryMentions {
         ...(claim.kind === 'moving' ? { claimed: claim.msg } : {}),
         strip: (ask) => whereMention({ ask, setting: 'mine', computers: [], factories }).ask,
         buttons: () => [moveButton(m, 'mine', 'Move to my computer')],
+        // The button moves this chat itself, so the reply says which it is.
+        keepChat: true,
         ...(note ? { note } : {}),
         ...(this.p.here.queue ? { queue: this.p.here.queue } : {}),
       },

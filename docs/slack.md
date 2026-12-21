@@ -70,7 +70,14 @@ there. You don't need to set anything:
 
 The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the queue)"), with a button
 that moves it to the other side. A later mention in that thread goes to the same chat, unless it
-names another place. The pause in Settings › Slack stops your mentions on the factory too. A
+names another place.
+
+**Move to my computer** on the factory's reply moves that chat itself to your computer, as Continue
+On does: its conversation, its branch, the changes not committed and the scratch folder. If its
+agent is at work, it moves when that turn ends. The factory's copy is archived, and the thread's
+later mentions go to the chat on your computer. When all your computers are off, the reply says
+that it moves when one of them is on, and it moves then. Work that still waits in the factory's
+queue has not started: it is taken off the factory and starts new on your computer. The pause in Settings › Slack stops your mentions on the factory too. A
 mention that says "on my Mac" while your Mac is off waits for it, and the bot offers the factory.
 
 Work on the factory is yours: you own the chat, it is Open to the team, it waits in the factory's
@@ -101,6 +108,14 @@ of your computers is on.
   claim as moving to one place; only that place starts it again, once per click, and takes the
   claim over. Clicks arrive as `block_actions` over Socket Mode (the manifest has interactivity on),
   and only the author's click counts.
+- **Moving a factory's chat back (BLG-1616).** The factory's started reply keeps its chat's id
+  (`chat` in its metadata). A Move to my computer click copies it into the moving claim (`from`,
+  `chat`). The author's own Beluga reads that claim from Slack, then pulls the chat over its own
+  link to the factory with Continue On (`machines/continue-there.ts` `continueHere`). The factory
+  lets only the chat's owner, whom they let in, or an admin move it (its member policy on
+  `workspaces.move*`), whatever the claim says. The claim then says `on` your computer, and
+  `slack.json` maps the thread to the new chat. A move to your computers waits in your mailbox when
+  they are off; the factory never takes it back.
 
 ## How it works
 

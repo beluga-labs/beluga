@@ -30,6 +30,10 @@ import { attachFactoryExtension, factoriesOf } from '../../factory/host.js';
 import type { FactorySlackHere } from './factory-mentions.js';
 import type { WhereComputer, WhereFactory } from './where.js';
 import type { MentionRef } from './protocol.js';
+import type { FactoryView } from '../../shared/factory.js';
+import type { MoveCaller } from '../../machines/move-plan.js';
+import { continueHere } from '../../machines/continue-there.js';
+import { localCaller } from '../../machines/continue-on-agent.js';
 
 /**
  * Start the Slack bot for the daemon (docs/slack.md): its tokens from ~/.beluga/slack.json, the
@@ -123,6 +127,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     factories: () => memberOf(session),
     computers: () => (mesh ? computersOf(mesh) : []),
     handOff: (fid, m) => handOff(session, fid, m),
+    pull: (fid, chat) => pullFromFactory(session, fid, chat),
     ...(factory ? { factoryHere: factory } : {}),
   });
   if (factory) attachFactoryExtension(session, slackOnFactory(service, factory), 'slack');
@@ -369,6 +374,29 @@ async function handOff(session: Session, fid: string, m: MentionRef): Promise<vo
   const record = machines?.factories().find((r) => r.cert.device === fid);
   if (!machines || !record) throw new Error('You aren’t in that factory');
   await machines.callFactory(deviceId(record.cert), 'factory.slack.take', [fid, { team: m.team, channel: m.channel, ts: m.ts, ...(m.thread ? { thread: m.thread } : {}), user: m.user }]);
+}
+
+/**
+ * Move to my computer on a factory's reply (BLG-1616): your chat there comes here with Continue On,
+ * over your own link to the factory (it lets only the chat's owner move it), and the factory's copy
+ * is archived. One still queued there hasn't started: it is archived there, and starts here new.
+ * → the chat here, or undefined for one that starts new.
+ */
+async function pullFromFactory(session: Session, fid: string, chat: string): Promise<string | undefined> {
+  const machines = machinesOf(session);
+  const record = machines?.factories().find((r) => r.cert.device === fid);
+  if (!machines || !record) throw new Error('You aren’t in that factory any more');
+  const device = deviceId(record.cert);
+  const remote: MoveCaller = { call: (method, ...args) => machines.callFactory(device, method, args) };
+  const id = chat.slice('ws:'.length);
+  const views = (await remote.call('factory.list')) as readonly FactoryView[];
+  const view = views.find((v) => v.id === fid) ?? views[0];
+  if (view?.queue.some((q) => q.id === chat && q.state === 'queued')) {
+    await remote.call('workspaces.archive', id, false, { quiet: true });
+    return undefined;
+  }
+  const made = await continueHere({ local: localCaller(session), remote, workspaceId: id, thereName: record.name, hereName: computerName() });
+  return `ws:${made}`;
 }
 
 /** The factory here, as the Slack bot sees it: its members, chats owned by them, and its queue. */
