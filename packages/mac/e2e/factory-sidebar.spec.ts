@@ -177,12 +177,13 @@ test('a factory chat has its worktree under it, and the worktree opens the chat 
   await opensChat();
   await page.screenshot({ path: shot('21-one-job-under-its-project') });
 
-  // Search.
-  await leave();
-  const search = side.getByRole('textbox', { name: 'Search chats and messages' });
-  await search.fill('tidy-landing');
-  await page.getByRole('option', { name: /tidy-landing-docs.*build-box/ }).first().click();
-  await opensChat();
+  // Search, on this Mac's own copy of the job (the demo's daemon plays both): the worktree opens the chat here too.
+  await side.getByRole('textbox', { name: 'Search chats and messages' }).fill('tidy-landing');
+  await page.getByRole('option', { name: /^tidy-landing-docs/ }).first().click();
+  await expect(pane).toHaveCount(0);
+  await expect(page.locator('textarea:not(.xterm-helper-textarea)')).toHaveAttribute('placeholder', /Tidy the landing docs/);
+  const clear = side.getByRole('button', { name: 'Clear search' });
+  if (await clear.isVisible()) await clear.click();
 
   // Folded, the worktree goes and its count stays.
   await job.getByRole('button', { name: 'Fold the worktrees of Tidy the landing docs' }).click();
