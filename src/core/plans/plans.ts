@@ -72,10 +72,11 @@ const DRAFT_NOTE_MS = 3 * 60 * 1000;
  * What still changes on a closed plan: its close, and the tend of what was under way (its branch,
  * merges, pull request in each project, stalls, notes). All else is its course, and a closed plan's course is kept.
  */
-const CLOSED_KEEPS: ReadonlySet<string> = new Set(['closedAt', 'closedBy', 'merging', 'shipped', 'along', 'caughtUp', 'rescue', 'watch', 'combining', 'review', 'epics', 'branch', 'movedTo']);
+const CLOSED_KEEPS: ReadonlySet<string> = new Set(['closedAt', 'closedBy', 'merging', 'shipped', 'along', 'caughtUp', 'rescue', 'watch', 'combining', 'review', 'epics', 'branch', 'movedTo', 'archivedAt', 'archivedBy', 'archivePaused']);
 /** A milestone's run on a closed plan: its agent and checker go, and a merge says how it went. Nothing passes or is checked. */
 const CLOSED_RUN_KEEPS: ReadonlySet<string> = new Set(['agent', 'checker', 'mergeFailed', 'resumeFrom']);
 export const CLOSED = 'This plan is closed: it can’t change. Open a new plan in its chat';
+export const ARCHIVED = 'This plan is archived: restore it first';
 
 const PlansFile = z.object({ version: z.literal(1), plans: z.array(z.unknown()).default([]) });
 
@@ -123,6 +124,7 @@ const SavedPlan = z
     createdAt: z.number(),
     updatedAt: z.number(),
     closedAt: z.number().optional().catch(undefined),
+    archivedAt: z.number().optional().catch(undefined),
   })
   .passthrough();
 
@@ -324,6 +326,7 @@ export class Plans {
 
   setPaused(id: string, paused: boolean, by: Actor, why?: string): Plan {
     const plan = paused ? this.need(id) : this.open(id);
+    if (!paused && plan.archivedAt) throw new PlanError(ARCHIVED);
     if (plan.paused === paused) return plan;
     return this.change(plan, { paused }, [event(by, paused ? 'paused' : 'resumed', paused ? `paused the plan${why ? ` — ${why}` : ''}` : 'resumed the plan', this.now())]);
   }
@@ -338,6 +341,39 @@ export class Plans {
     const at = this.now();
     const pause = plan.status === 'active' && !plan.paused;
     return this.change(plan, { closedAt: at, closedBy: by, ...(pause ? { paused: true } : {}) }, [event(by, 'closed', 'closed the plan', at)]);
+  }
+
+  /**
+   * Archive the plan (BLG-75): it leaves the sidebar, the Inbox and search, and stops asking for you.
+   * An active plan is paused, so nothing new starts; Restore resumes it. Closed or done plans archive too.
+   */
+  archive(id: string, by: Actor): Plan {
+    const plan = this.need(id);
+    if (plan.archivedAt) throw new PlanError('This plan is already archived');
+    const at = this.now();
+    const pause = plan.status === 'active' && !plan.paused && !plan.closedAt;
+    return this.change(plan, { archivedAt: at, archivedBy: by, ...(pause ? { paused: true, archivePaused: true } : {}) }, [event(by, 'archived', 'archived the plan', at)]);
+  }
+
+  /** Bring an archived plan back to the lists, running again if archiving paused it. */
+  restore(id: string, by: Actor): Plan {
+    const plan = this.need(id);
+    if (!plan.archivedAt) throw new PlanError('This plan isn’t archived');
+    const resume = plan.archivePaused === true && !plan.closedAt;
+    return this.change(plan, { archivedAt: undefined, archivedBy: undefined, archivePaused: undefined, ...(resume ? { paused: false } : {}) }, [event(by, 'restored', resume ? 'restored the plan: it runs again' : 'restored the plan', this.now())]);
+  }
+
+  /**
+   * Clear Requests (BLG-75), the plan's own part: tasks that stopped and wait for you, and milestones
+   * Beluga gave up on, no longer do (a new stop raises them again). The questions and approvals in its
+   * conversations are answered by PlansWork.clearRequests.
+   */
+  clearRequests(id: string, by: Actor): Plan {
+    const plan = this.need(id);
+    const watch = Object.fromEntries(Object.entries(plan.watch ?? {}).map(([task, w]) => [task, w.needsYou ? { ...withoutNeedsYou(w), cleared: true } : w]));
+    const rescue = Object.fromEntries(Object.entries(plan.rescue ?? {}).filter(([, r]) => !r.yours));
+    const patch = { ...(plan.watch ? { watch } : {}), ...(plan.rescue ? { rescue: Object.keys(rescue).length ? rescue : undefined } : {}) };
+    return this.change(plan, patch, [event(by, 'cleared', 'cleared what the plan asked of you', this.now())], false, true);
   }
 
   setMaxParallel(id: string, n: number, by: Actor): Plan {
@@ -698,6 +734,11 @@ export class Plans {
 
 function event(by: Actor, kind: PlanEventKind, text: string, at: number): PlanEvent {
   return { id: short('e'), at, by, kind, text };
+}
+
+function withoutNeedsYou(w: TaskWatch): TaskWatch {
+  const { needsYou: _gone, ...rest } = w;
+  return rest;
 }
 
 function withRun(plan: Plan, milestone: string, patch: MilestoneRun): Record<string, MilestoneRun> {

@@ -1,6 +1,6 @@
 import { type AppState, type LogItem, isRunning } from '../../../../src/core/store.js';
 import { type Plan, planPrs, planTitle, stuckLine } from '../../../../src/core/plans/model.js';
-import { isLivePlan, isPlanOwned, planConversations, planOwnerOf, planShelf } from '../../../../src/core/plans/owner.js';
+import { isListedPlan, isPlanOwned, isQuietPlan, planConversations, planOwnerOf, planShelf } from '../../../../src/core/plans/owner.js';
 import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
 import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
@@ -182,7 +182,7 @@ const projectConversations = (state: Pick<LaterSource, 'projects' | 'plans' | 'b
   p.workspaces.filter((w) => !w.archived && w.kind !== 'main' && !isPlanOwned(state, w.id) && !rowHolders(state).has(w.id) && !isSentinelOwned(state, `ws:${w.id}`));
 
 /** The live plans whose chats are in a project, or in your chats (each one item, however many tasks and projects it runs in). */
-export const projectPlans = (state: Pick<Source, 'plans'>, p: Project): readonly Plan[] => state.plans.plans.filter((x) => planShelf(x) === p.id && isLivePlan(x) && !x.movedTo);
+export const projectPlans = (state: Pick<Source, 'plans'>, p: Project): readonly Plan[] => state.plans.plans.filter((x) => planShelf(x) === p.id && isListedPlan(x) && !x.movedTo);
 
 /** A chat put off till later adds nothing, with the categories on or off: not to a project's tally, not to the Dock. */
 type QuietSource = Source & Pick<AppState, 'triage' | 'prefs' | 'projects' | 'shared'>;
@@ -260,7 +260,9 @@ export function planSignal(state: Source, plan: Plan): Signal & { readonly at?: 
   const unread = list.reduce((n, x) => n + x.signal.unread, 0);
   const working = list.some((x) => x.signal.working);
   const news = unread ? `${unread} update${unread === 1 ? '' : 's'}` : '';
-  const waiting = list.find((x) => x.signal.need);
+  // Paused or archived (BLG-75): what it asked waits, quietly, until you resume or restore it.
+  const quiet = isQuietPlan(plan);
+  const waiting = quiet ? undefined : list.find((x) => x.signal.need);
   if (waiting) {
     const owner = planOwnerOf(state.plans, state.board, waiting.ws);
     const who = owner?.issue.key ?? 'Your agent';
@@ -269,7 +271,7 @@ export function planSignal(state: Source, plan: Plan): Signal & { readonly at?: 
     return { level: 'needs', unread, need, working, tip: [`${who} ${NEED_WORDS[need]}`, news].filter(Boolean).join(' · '), at };
   }
   // Nothing asks, but the plan gave up on something by itself: it says what, and why.
-  const stuck = stuckOf(state, plan);
+  const stuck = quiet ? undefined : stuckOf(state, plan);
   if (stuck) return { level: 'needs', unread, need: 'stuck', working, tip: [stuck.tip, news].filter(Boolean).join(' · '), ...(stuck.task && stuck.ws ? { at: { ws: stuck.ws, task: stuck.task } } : {}) };
   if (unread) return { level: 'unread', unread, working, tip: news };
   if (working) return { level: 'working', unread: 0, working, tip: 'Your agent is working' };
