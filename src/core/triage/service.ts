@@ -135,7 +135,10 @@ export class TriageService {
   }
 
   unmute(channel: string): void {
-    for (const key of this.keysToMute(channel)) this.apply(key, { kind: 'unmute' });
+    const keys = this.keysToMute(channel);
+    // Its chat's finished plans keep a record of their own: a mute left there would hush their tasks, with nowhere to end it.
+    const plans = this.state().plans.plans.filter((p) => keys.includes(p.home)).map((p) => `plan:${p.id}`);
+    for (const key of new Set([...keys, ...plans])) this.apply(key, { kind: 'unmute' });
   }
 
   private keysToMute(channel: string): readonly string[] {

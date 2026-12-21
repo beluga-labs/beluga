@@ -167,6 +167,19 @@ describe('a muted chat and its plan', () => {
     expect(mutedChat(store.getState(), CH)).toBe(false);
   });
 
+  it('Unmute after the plan is done clears the plan too: its tasks ring, and a reopened plan is not muted again', () => {
+    const store = makeStore();
+    begin(store);
+    const service = start(store);
+    service.mute(CH);
+    store.dispatch({ type: 'plan_put', plan: { ...plan, status: 'done', shipped: { at: 1, how: 'pr', number: 1 } } as Plan });
+    expect(mutedChat(store.getState(), CH)).toBe(true);
+    service.unmute(CH);
+    expect(mutedNotice(store.getState(), { channel: 'ws:w2', plan: 'p9' })).toBe(false);
+    begin(store);
+    expect(mutedChat(store.getState(), CH)).toBe(false);
+  });
+
   it('a muted plan leaves its chat muted once the plan is over', () => {
     const store = makeStore();
     begin(store);
