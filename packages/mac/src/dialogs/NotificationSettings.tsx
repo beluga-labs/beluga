@@ -52,6 +52,9 @@ export function NotificationSettings() {
         <Row label="Show on-screen popups when something needs me" detail="A question, an approval, a decision of yours in a plan, or a milestone to pass: a card in the corner of the screen, on top of other apps, as friends’ requests get. Not on Do Not Disturb.">
           <Switch label="Show on-screen popups when something needs me" on={n.popup !== false} onChange={(v) => save({ popup: v })} />
         </Row>
+        <Row label="Show the card above the message box" detail="What your agent asks in a chat: a question, a plan or an approval. Off: a small chip takes its place, and opens the card when you click it. Mute on a card does this for one chat.">
+          <Switch label="Show the card above the message box" on={n.askCard !== false} onChange={(v) => save({ askCard: v })} />
+        </Row>
         <Row label="See the pop-up" detail="A pretend friend’s request and a pretend decision, in the corner of the screen for a minute. Their buttons do nothing.">
           <Button onClick={previewRequestPopup}>Preview Pop-up</Button>
         </Row>
