@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RunsWith } from '../shared/factory.js';
+import { Bring } from '../shared/bring.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { WHEN_DONE_PICKS } from '../shared/when-done.js';
@@ -223,7 +224,7 @@ const TermSize = z.object({ cols: z.number().int().min(1).max(1000), rows: z.num
 export const API = {
   // ---- the room, chat and your preferences
   // `terminal`: the conversation is seen as its agent's terminal and hasn't had a turn yet: that opens on the message (BLG-553).
-  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool) }))),
+  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool), bring: opt(Bring) }))),
   'session.copyInvite': args(),
   'session.copyLastAnswer': args(),
   'session.copyText': args(str, z.string().max(500)),
@@ -393,13 +394,13 @@ export const API = {
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), starters: StarterPicks, runsWith: opt(RunsWith), ...OwnPick }))),
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
   // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), ...OwnPick }))),
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */

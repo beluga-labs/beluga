@@ -1,4 +1,5 @@
 import type { BinarySides, KeepSides } from '../workspaces/plastic-tasks.js';
+import { keepProjects } from './bring.js';
 import { pickStarters, withStarters } from '../shared/starters.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { landTarget, landsByDefault } from '../shared/when-done.js';
@@ -3458,7 +3459,7 @@ export class WorkspaceController {
       const said = this.withStarters(projectId, firstMessage, opts.starters);
       const shown = this.deps.showAsk ? this.deps.showAsk(said, channel) : undefined;
       this.heldAsks.hold(ws.id, {
-        go: () => this.deps.askClaude(said, channel, shown ? { shown } : undefined),
+        go: keepProjects(() => this.deps.askClaude(said, channel, shown ? { shown } : undefined)),
         drop: () => this.deps.store.dispatch({ type: 'system', channel, text: 'Its task went before it got the main folder, so this wasn’t sent to its agent.' }),
       });
     }

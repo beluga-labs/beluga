@@ -61,6 +61,7 @@ import { takeComments, withComments } from '../views/diff-comments.js';
 import { MentionHighlighter } from './MentionHighlighter.js';
 import { useSuggestions } from './Suggestions.js';
 import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
+import { taggableProjects } from './mentions.js';
 import { useSkills } from './use-skills.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
@@ -218,7 +219,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
 }
 
 function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
-  const { ui, client } = useBeluga();
+  const { ui, client, home } = useBeluga();
   const api = useApi();
   const actions = useActions();
   const prefs = usePrefs();
@@ -493,7 +494,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // In the room: each agent by name, with its mark ("@codex", "@bob:codex", BLG-520).
             ...(state.view.kind === 'room' ? { agentTags: roomAgentTags(state.peers, state.selfId, runtimes) } : {}),
             friends: state.friends,
-            projects: state.projects.filter((p) => p.root),
+            projects: taggableProjects(state.projects, factoryHere ? home.store.getState().projects : []),
             ...(wsId ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${shareNameOf(wsId)}/${dir}`] } : {}),
             ...(mentionWorld.tasks ? { tasks: mentionWorld.tasks } : {}),
             chats,
@@ -504,7 +505,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
           })),
-    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint],
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 

@@ -436,6 +436,31 @@ files to bring back too, such as a test report or a build. Beluga then deletes t
 worktree, unless you asked to keep it. A kept one shows **Kept on \<factory\>** in the sidebar, and
 you remove it from the factory's page. Your changes are not committed for you.
 
+### Mention a project
+
+Mention a project of your computer in a chat on the factory, for example "in @transkribe fix the
+readme". The chat can be a new one with no project, or a chat of another project. The project does
+not have to be on the factory.
+
+1. Beluga looks for the project on the factory by its git address. If it is there, also under another
+   name, Beluga uses that one.
+2. If it is not there, Beluga clones it with your GitHub sign-in there, or with the factory's own. It
+   then makes it ready. The chat shows the step while it runs.
+3. The agent starts when the project is there. It works on it from the same chat.
+
+Messages you write while it waits go after it, in order. **Stop** puts them back in the box.
+
+- **Work you did not push.** The factory gets what is on origin. If your main folder has changed
+  files, or commits you did not push, the chat says how many and which version the factory has.
+- **It can't be cloned.** The chat says why and what to do. The agent does not start. A project
+  with no git remote can't go to the factory this way: push it to one first.
+- **What is sent.** Only for a project you mention: its name, its git address without a password, and
+  those two counts. `.env` files and other secrets are not sent.
+- **Who sees it.** The project is then one of the factory's projects, as with any project made ready
+  there. You need to be able to write in the chat.
+
+Both your computer and the factory need a Beluga version that has this.
+
 ### Ready to pick up
 
 When your computers are off, the factory can still run work for you: a Slack mention it took, a

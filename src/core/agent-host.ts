@@ -478,6 +478,8 @@ export class AgentHost {
   private readonly requestVia = new Map<string, MessageVia>();
   /** Turns in friends' chats waiting for their answer (runChat), by request id. */
   private readonly chatWaiters = new Map<string, { resolve: (text: string) => void; reject: (err: Error) => void; onStep?: (step: string) => void }>();
+  /** What Beluga did for a message before its run (a project brought here), by request: its agent reads it with the message. */
+  private readonly notes = new Map<string, string>();
   /** Waiting for a conversation's current run to end (see idle). */
   private readonly idleWaiters = new Map<string, Array<() => void>>();
   /** Final agent events that could not be sent while disconnected. */
@@ -2351,6 +2353,12 @@ export class AgentHost {
     return { text, tokens };
   }
 
+  /** What Beluga did for a message before its run (a project brought here): its agent reads it after the message. */
+  noteFor(requestId: string, note: string): void {
+    this.notes.set(requestId, note);
+    if (this.notes.size > 200) this.notes.delete(this.notes.keys().next().value!);
+  }
+
   /** A request Beluga sends your agent itself (see Session.noticeToOwnClaude): its prompt says Beluga asks, not you. */
   markFromBeluga(requestId: string): void {
     this.belugaRequests.add(requestId);
@@ -2640,7 +2648,8 @@ export class AgentHost {
     const stopped = this.shellsStoppedNote.get(body.channel);
     this.shellsStoppedNote.delete(body.channel);
     const whole = stopped ? `[Beluga: an automatic notice. ${stopped}]\n\n${carried}` : carried;
-    return this.links.finished(body, whole);
+    const note = from === this.selfId ? this.notes.get(body.requestId) : undefined;
+    return this.links.finished(body, note ? `${whole}\n\n${note}` : whole);
   }
 
   /**

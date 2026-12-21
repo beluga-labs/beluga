@@ -1,0 +1,224 @@
+import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
+import { runAsAsker } from '../src/core/client-context.js';
+import { Session } from '../src/core/session.js';
+import { ShareService } from '../src/core/shares.js';
+import { Store, initialState } from '../src/core/store.js';
+import { AccessBook, memberRefuses } from '../src/factory/access.js';
+import { HANDLERS } from '../src/ipc/handlers.js';
+import { encodeFrame, parseClientFrame } from '../src/ipc/protocol.js';
+import { mentionedProjects } from '../src/machines/bring-mentioned.js';
+import { MachineDoor } from '../src/machines/door.js';
+import type { Machines } from '../src/machines/machines.js';
+import { attachCloneEnv, hostReadyDeps, readyingOf } from '../src/machines/ready.js';
+import { deriveKeys, generateSecret } from '../src/net/crypto.js';
+import { startHub, type Hub } from '../src/net/hub.js';
+import { PeerClient } from '../src/net/peer-client.js';
+import { type BringProject, projectsTagged } from '../src/shared/bring.js';
+import { TerminalManager } from '../src/terminal/index.js';
+import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { WorkspaceStore } from '../src/workspaces/store.js';
+import { waitFor } from './helpers.js';
+
+/**
+ * A message to a factory's agent that @mentions a project of the sender's computer: the project gets
+ * there first (a real clone, from a folder standing in for GitHub), then the agent works on it in
+ * the same chat.
+ */
+
+const ADA = 'ada-peer-id-0123456789';
+const keys = deriveKeys(generateSecret());
+const kept = { BELUGA_HOME: process.env.BELUGA_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+let hub: Hub;
+let base: string;
+let terminals: TerminalManager;
+const sessions: Session[] = [];
+
+beforeEach(async () => {
+  base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-bring-')));
+  // The factory's own home: its projects folder is made in it.
+  Object.assign(process.env, { BELUGA_HOME: path.join(base, 'beluga-home'), HOME: path.join(base, 'home'), USERPROFILE: path.join(base, 'home') });
+  mkdirSync(path.join(base, 'home'));
+  terminals = new TerminalManager();
+  hub = await startHub({ keys });
+}, 30_000);
+
+afterEach(async () => {
+  for (const s of sessions.splice(0)) await s.stop();
+  terminals.closeAll();
+  await hub?.close();
+  for (const [k, v] of Object.entries(kept)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+});
+
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
+
+/** acme/<name> on "GitHub", and a copy of it in `dir` whose origin is its GitHub address. */
+function repo(name: string, dir: string): string {
+  const remote = path.join(base, 'github', `${name}.git`);
+  mkdirSync(remote, { recursive: true });
+  git(remote, 'init', '--bare', '-q', '-b', 'main');
+  mkdirSync(dir, { recursive: true });
+  git(dir, 'init', '-q', '-b', 'main');
+  writeFileSync(path.join(dir, 'README.md'), `# ${name}\n`);
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'init');
+  git(dir, 'push', '-q', remote, 'main');
+  git(dir, 'remote', 'add', 'origin', `https://github.com/acme/${name}.git`);
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return dir;
+}
+
+/** What the sender's computer says with the words (its projects: each folder by its name). */
+const said = async (text: string, ...dirs: string[]): Promise<BringProject[]> =>
+  (await mentionedProjects(text, { projects: () => dirs.map((root) => ({ name: path.basename(root), root })), friends: () => [] })) ?? [];
+
+async function factory(projects: string[], agent?: (input: AgentRunInput) => Promise<string>) {
+  const store = new Store(initialState('test', 'auto'));
+  const wsStore = new WorkspaceStore(path.join(base, 'ws'));
+  wsStore.saveConfig({ roots: [], projects, hidden: [] });
+  const workspaces = new WorkspaceManager(wsStore);
+  await workspaces.refresh();
+  const runs: AgentRunInput[] = [];
+  const session = new Session({
+    client: new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'lucebox', shares: [], agent: true }, reconnect: false }),
+    store,
+    shares: new ShareService([]),
+    agentCwd: base,
+    workspaces,
+    terminals,
+    hasGh: async () => false,
+    findPr: async () => undefined,
+    open: () => undefined,
+    desktopNotify: () => undefined,
+    zoom: async () => ({ ok: true, message: '' }),
+    copy: async () => undefined,
+    saveSettings: () => undefined,
+    createAgent: (): AgentBackend => ({ nameTask: async () => 'tiny-change', run: async (input) => (runs.push(input), (await agent?.(input)) ?? 'Done.') }),
+  });
+  session.start();
+  sessions.push(session);
+  await waitFor(() => store.getState().self, 4000);
+  // Ada's sign-in there: her clones of github.com/acme come from the folder standing in for it.
+  attachCloneEnv(session, (asker) => (asker === ADA ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${pathToFileURL(path.join(base, 'github')).href}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/acme/' } : undefined));
+  const as = <T>(work: () => T): T => runAsAsker({ kind: 'member', id: ADA, name: 'Ada' } as never, work);
+  return {
+    session,
+    runs,
+    state: store.getState,
+    names: () => store.getState().projects.filter((p) => p.root).map((p) => p.name),
+    lines: () => store.getState().log.flatMap((l) => ('text' in l ? [l.text] : [])),
+    /** A new chat (with no project, unless one is named), as the app starts one there. */
+    newChat: (text: string, bring: BringProject[], project?: string) => as(() => HANDLERS['workspaces.startChat'](session, store.getState().projects.find((p) => p.name === project)?.id ?? 'chats', text, null, { bring })) as Promise<{ id: string }>,
+    submit: (id: string, text: string, bring: BringProject[]) => as(() => HANDLERS['session.submit'](session, text, { channel: `ws:${id}`, bring })),
+  };
+}
+
+const ASK = 'in @transkribe change a little thing in the readme';
+
+describe('a factory chat that @mentions a project of the sender’s computer', () => {
+  it('a new chat with no project: the project gets there, and the same chat works in it', { timeout: 60_000 }, async () => {
+    const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
+    writeFileSync(path.join(mine, 'notes.md'), 'not pushed');
+    const f = await factory([repo('ratel', path.join(base, 'there', 'ratel'))], async (input) => (input.place?.autoEdit && input.place.cwd.includes('transkribe') ? 'Changed it.' : ((await input.continueInWorktree?.('change the readme', { project: 'transkribe' })) ?? 'no tool')));
+    const chat = await f.newChat(ASK, await said(ASK, mine));
+    // Shown at once, with the project as its card's first step; nobody asked yet.
+    expect(f.runs).toHaveLength(0);
+    await waitFor(() => f.runs.length > 0, 30_000);
+    expect(f.names()).toContain('transkribe');
+    expect(f.runs[0]!.prompt).toContain('is the project "transkribe" here');
+    await waitFor(() => f.state().projects.find((p) => p.name === 'transkribe')?.workspaces.some((w) => w.chat === chat.id), 20_000);
+    expect(f.lines().filter((l) => l === ASK)).toHaveLength(1);
+    // Work that isn't pushed is said, not dropped quietly.
+    expect(f.lines().some((l) => l.includes('1 changed file'))).toBe(true);
+  });
+
+  it('a later turn, in another project’s chat: one that is there under another name is used, not cloned again', { timeout: 60_000 }, async () => {
+    const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
+    const there = path.join(base, 'there', 'speech');
+    execFileSync('git', ['clone', '-q', path.join(base, 'github', 'transkribe.git'), there]);
+    git(there, 'remote', 'set-url', 'origin', 'git@github.com:acme/transkribe.git');
+    const f = await factory([there, repo('ratel', path.join(base, 'there', 'ratel'))]);
+    const chat = await f.newChat('hello', [], 'ratel');
+    expect(f.state().projects.find((p) => p.name === 'ratel')?.workspaces.some((w) => w.id === chat.id)).toBe(true);
+    await waitFor(() => f.runs.length === 1, 10_000);
+    f.submit(chat.id, ASK, await said(ASK, mine));
+    // Written while it waits: goes after it.
+    f.submit(chat.id, 'and keep it short', []);
+    await waitFor(() => f.runs.length === 3, 10_000);
+    expect(f.names().sort()).toEqual(['ratel', 'speech']);
+    expect(f.runs[1]!.prompt).toContain('@transkribe is the project "speech" here');
+    expect(f.runs[2]!.prompt).toContain('and keep it short');
+  });
+
+  it('one that can’t come says why once, and the agent isn’t asked', { timeout: 60_000 }, async () => {
+    const f = await factory([]);
+    const gone = await f.newChat('look at @gone', [{ name: 'gone', origin: 'https://github.com/acme/gone.git' }]);
+    // Written while it waits, and leaning on it: it doesn't go alone.
+    f.submit(gone.id, 'and keep it short', []);
+    await f.newChat('look at @local', [{ name: 'local' }]);
+    await waitFor(() => f.lines().some((l) => l.includes('gone couldn’t be brought to')) && f.lines().some((l) => l.includes('local has no git remote')) && f.lines().some((l) => l.startsWith('Not sent:')), 30_000);
+    expect(f.runs).toHaveLength(0);
+    expect(f.names()).toEqual([]);
+  });
+
+  it('Stop while it’s on its way takes the message back, and the next one doesn’t wait for it', { timeout: 60_000 }, async () => {
+    const f = await factory([]);
+    const { sh } = hostReadyDeps();
+    let slow!: () => void;
+    const held = new Promise<void>((r) => (slow = r));
+    // The clone never gets anywhere until the test ends it.
+    Object.assign((readyingOf(f.session) as unknown as { deps: object }).deps, { sh: async (c: string, o?: object) => (c.includes(' clone ') ? (await held, { code: 1, out: 'stopped' }) : sh(c, o)) });
+    const chat = await f.newChat(ASK, [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git' }]);
+    expect(f.session.host.stopRun(`ws:${chat.id}`).returned).toEqual([ASK]);
+    f.submit(chat.id, 'never mind, say hi', []);
+    await waitFor(() => f.runs.length === 1, 10_000);
+    expect(f.runs[0]!.prompt).toContain('never mind');
+    slow();
+  });
+
+  it('a member who may not write in the chat brings nothing: the call is refused before it runs', () => {
+    const book = new AccessBook(path.join(base, 'access.json'));
+    const ws = { id: 'chat-0a1b2c3d', askedBy: { kind: 'member', id: 'bo-peer-id-0123456789', name: 'Bo' } };
+    const state = { projects: [{ id: 'chats', workspaces: [ws] }] } as never;
+    book.set(state, 'bo-peer-id-0123456789', false, { kind: 'chat', id: ws.id }, 'claimed');
+    const args = [ASK, { channel: `ws:${ws.id}`, bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git' }] }];
+    expect(memberRefuses(state, book, { method: 'session.submit', args, peer: ADA, admin: false })).toBeDefined();
+  });
+});
+
+describe('what the sender’s computer says', () => {
+  it('only projects the words tag', () => {
+    const names = ['transkribe', 'app', 'mia'];
+    expect(projectsTagged('in @Transkribe: fix it, @app.', names)).toEqual(['transkribe', 'app']);
+    expect(projectsTagged('transkribe, a@app, @app/src, @app.js, `@app`, @mia', names, ['mia'])).toEqual([]);
+  });
+
+  it('goes with the message to a factory, in order, with no password; never to another computer', async () => {
+    const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
+    git(mine, 'remote', 'set-url', 'origin', 'https://x:SECRET@github.com/acme/transkribe.git');
+    const sent = async (kind?: 'factory'): Promise<unknown[][]> => {
+      const link = Object.assign(new EventEmitter(), { isOpen: true, out: [] as string[], send(t: string) { this.out.push(t); }, close() { this.isOpen = false; } });
+      const screen = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, send() {}, close() {} });
+      const machines = { book: { get: () => ({ name: 'lucebox', ...(kind ? { kind } : {}) }) }, drives: () => true, openLink: async () => link } as unknown as Machines;
+      const door = new MachineDoor(machines, { mentioned: (t) => mentionedProjects(t, { projects: () => [{ name: 'transkribe', root: mine }], friends: () => [] }) });
+      door.open('0123456789abcdef', screen as never, { t: 'hello', token: 't', caps: [] } as never);
+      await waitFor(() => link.out.length === 1);
+      link.emit('message', encodeFrame({ t: 'welcome', clientId: 'x', version: '1', ipc: 1, snapshot: {} as never, seq: 0, clients: 1 }));
+      const say = (id: string, method: string, args: unknown[]): void => void screen.emit('message', Buffer.from(encodeFrame({ t: 'call', id, method, args } as never)), false);
+      say('1', 'workspaces.startChat', ['chats', ASK]);
+      say('2', 'session.submit', ['then this', { channel: 'ws:a' }]);
+      const calls = (): unknown[][] => link.out.map((t) => parseClientFrame(t)).flatMap((x) => (x?.t === 'call' ? [[...x.args]] : []));
+      await waitFor(() => calls().length === 2);
+      door.closeAll('done');
+      return calls();
+    };
+    expect(await sent('factory')).toEqual([['chats', ASK, null, { bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git' }] }], ['then this', { channel: 'ws:a' }]]);
+    expect(await sent()).toEqual([['chats', ASK], ['then this', { channel: 'ws:a' }]]);
+  });
+});
