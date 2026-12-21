@@ -36,6 +36,7 @@
  "— your agent won’t change anything in main.": "— 你的智能体不会改动 main 中的任何内容。",
  "Questions only: your agent reads the main folder and changes nothing there. {0}": "仅提问：你的智能体读取主文件夹，不会在那里改动任何内容。{0}",
  "Your agent reads the main folder and answers; it won’t change anything here. {0}": "你的智能体读取主文件夹并回答；它不会在这里改动任何内容。{0}",
+ "Your agent reads the main folder and answers. {0}": "你的智能体读取主文件夹并回答。{0}",
  "When a chat needs to change files": "当聊天需要修改文件时",
  "Move the chat": "移动聊天",
  "Make a change": "做一个改动",
