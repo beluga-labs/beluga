@@ -60,6 +60,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'host.stopRun': 'owner',
   // ---- threads
   'threads.stop': 'owner',
+  'threads.turn': 'owner',
   'threads.stopAll': 'owner',
   // ---- host
   'host.cancelQueued': 'owner',

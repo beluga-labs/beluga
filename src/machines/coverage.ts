@@ -929,6 +929,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'terminalImport.detect': 'drive',
   // A chat's sub-agent threads (BLG-172): stopping your own agents' work there.
   'threads.stop': 'drive',
+  'threads.turn': 'drive',
   'threads.stopAll': 'drive',
   // ---- agentTerm
   'agentTerm.open': 'drive',

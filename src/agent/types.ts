@@ -376,7 +376,8 @@ export interface ThreadTools {
   status(input: { readonly id?: string; readonly waitSec?: number }): Promise<string>;
   /** A promise when the thread was archived: Beluga restores it first. */
   message(input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string>;
-  stop(input: { readonly id: string; readonly reason?: string }): string;
+  /** A promise for a thread on another place (BLG-1683): it's stopped there. */
+  stop(input: { readonly id: string; readonly reason?: string }): string | Promise<string>;
   /** Archive a thread under this chat, with the threads under it (lossless). */
   archive(input: { readonly id: string }): Promise<string>;
   /** Delete a thread under this chat for good, with the threads under it. `discard`: also when that loses work. */

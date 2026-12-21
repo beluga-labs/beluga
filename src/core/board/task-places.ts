@@ -45,6 +45,10 @@ export interface TaskPlaces {
   moveThere(place: TaskPlace, worktree: string, runsWith?: RunsWith): Promise<string>;
   /** Its worktree there brought here (Continue On ▸ This Mac) → its id here. */
   moveHere(place: TaskPlace, worktree: string): Promise<string>;
+  /** How a chat's latest turn stands there (BLG-1683: a thread started there). */
+  turn?(place: TaskPlace, worktree: string): Promise<{ readonly running: boolean; readonly end?: { readonly at: number; readonly status: string; readonly text: string }; readonly gone?: true }>;
+  /** Stop its run there. */
+  stopRun?(place: TaskPlace, worktree: string): Promise<void>;
 }
 
 export interface TaskPlaceDeps {

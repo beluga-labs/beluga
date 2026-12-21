@@ -1,6 +1,9 @@
 import type { ThreadStartInput } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
+import { type LogItem, isRunning } from '../store.js';
 import { checkModel, needPlace, type TaskPlace, type TaskPlaces } from '../board/task-places.js';
+import type { AwayThread } from '../../shared/threads.js';
+import { randomUUID } from 'node:crypto';
 
 /**
  * A thread on another place (BLG-1667): "this thread starts on lucebox, with Qwen". It starts there
@@ -9,17 +12,7 @@ import { checkModel, needPlace, type TaskPlace, type TaskPlaces } from '../board
  * offline place or a model that isn't there is a plain error that lists what there is.
  */
 
-/** A thread started elsewhere, as this computer remembers it. */
-export interface AwayThread {
-  readonly parent: string;
-  readonly place: string;
-  readonly placeName: string;
-  /** Its worktree there. */
-  readonly worktree: string;
-  readonly title: string;
-  readonly model?: string;
-  readonly startedAt: number;
-}
+export type { AwayThread } from '../../shared/threads.js';
 
 /** The place a thread_start asks for: none or `here` → undefined (it runs here). */
 export function awayPlace(places: TaskPlaces | undefined, input: Pick<ThreadStartInput, 'place'>): TaskPlace | undefined {
@@ -32,6 +25,8 @@ export function awayPlace(places: TaskPlaces | undefined, input: Pick<ThreadStar
 
 export interface AwayStartInput {
   readonly parent: string;
+  /** The task, as the parent gave it (the record keeps it). */
+  readonly task: string;
   readonly projectId: string;
   readonly title: string;
   readonly prompt: string;
@@ -46,12 +41,31 @@ export async function startAwayThread(places: TaskPlaces, place: TaskPlace, inpu
   const runsWith = place.kind === 'factory' ? places.defaultRunsWith(place, input.agent?.model) : undefined;
   const model = checkModel(places, place, input.agent, runsWith);
   const worktree = await places.start(place, { project: input.projectId, name: input.title, prompt: input.prompt, ...(input.agent ? { agent: input.agent } : {}), ...(runsWith ? { runsWith } : {}) });
-  return { parent: input.parent, place: place.id, placeName: place.name, worktree, title: input.title, ...(model ? { model } : {}), startedAt: now };
+  return { id: `away:${randomUUID()}`, parent: input.parent, place: place.id, placeName: place.name, worktree, title: input.title, task: input.task, ...(input.agent ? { agent: input.agent.label } : {}), ...(model ? { model } : {}), startedAt: now, state: 'running' };
 }
 
 /** What thread_start says about a thread started elsewhere. */
 export const awayStartedWords = (t: AwayThread): string =>
-  `Started the thread on ${t.placeName}${t.model ? ` with ${t.model}` : ''}, in its worktree ${t.worktree} there. Its chat is on ${t.placeName}: open it there (the sidebar lists ${t.placeName}'s work). Its result does not come back into this chat by itself; thread_status lists it with its place.`;
+  `Started the thread on ${t.placeName}${t.model ? ` with ${t.model}` : ''}, in its worktree ${t.worktree} there. Its id here is "${t.id}". Its result comes back to this chat when its turn ends there, as a local thread's does. You can end your turn now.`;
 
 /** thread_status's lines for the threads started elsewhere from this chat. */
-export const awayStatusLines = (list: readonly AwayThread[]): string[] => list.map((t) => `- on ${t.placeName}: "${t.title}"${t.model ? ` (${t.model})` : ''}, worktree ${t.worktree} there`);
+export const awayStatusLines = (list: readonly AwayThread[]): string[] => list.map((t) => `- "${t.id}" on ${t.placeName}: "${t.title}"${t.model ? ` (${t.model})` : ''}, ${t.state}${t.stopped ? ', stopped' : ''}, worktree ${t.worktree} there`);
+
+/** How a chat's latest turn stands there (threads.turn), for the computer that started it (BLG-1683). */
+export interface AwayTurn {
+  /** Its agent is at work or waits for someone now. */
+  readonly running: boolean;
+  /** Its latest turn that ended: when, its event (done, error, denied) and its text. */
+  readonly end?: { readonly at: number; readonly status: string; readonly text: string };
+  /** There's no such chat there any more. */
+  readonly gone?: true;
+}
+
+/** The latest ended agent card in `channel` among `items` (newest last). */
+export function lastEnd(items: readonly LogItem[], channel: string): AwayTurn['end'] {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const l = items[i]!;
+    if (l.type === 'agent' && l.channel === channel && !isRunning(l.status)) return { at: l.endTs ?? l.ts, status: l.status, text: l.text };
+  }
+  return undefined;
+}

@@ -68,6 +68,8 @@ export function taskPlacesWith(d: TaskPlacesDeps): TaskPlaces {
       d.link(place.id, (remote) =>
         continueThere({ local: d.local, remote, workspaceId: worktree, fromName: d.hereName(), toName: place.name, ...(place.kind === 'factory' ? { arrive: { access: 'open' as const, ...(runsWith ? { runsWith } : {}) } } : {}), sleep, ...(d.pollMs ? { pollMs: d.pollMs } : {}) }),
       ),
+    turn: (place, worktree) => d.link(place.id, async (remote) => (await remote.call('threads.turn', worktree)) as Awaited<ReturnType<NonNullable<TaskPlaces['turn']>>>),
+    stopRun: (place, worktree) => d.link(place.id, async (remote) => void (await remote.call('host.stopRun', `ws:${worktree}`))),
     moveHere: (place, worktree) => d.link(place.id, (remote) => continueHere({ local: d.local, remote, workspaceId: worktree, thereName: place.name, hereName: d.hereName(), sleep, ...(d.pollMs ? { pollMs: d.pollMs } : {}) })),
   };
 }

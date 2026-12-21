@@ -16,7 +16,8 @@ import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
 import type { TaskPlaces } from '../board/task-places.js';
 import { chosenAgent } from '../settings.js';
-import { type AwayThread, awayPlace, awayStartedWords, awayStatusLines, startAwayThread } from './away.js';
+import { awayPlace, awayStartedWords, awayStatusLines, startAwayThread } from './away.js';
+import { AwayFollower } from './away-follow.js';
 import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
 
 /**
@@ -72,6 +73,10 @@ export interface ThreadServiceDeps {
   readonly wakeMs?: number;
   /** Your computers and the factories you're in, for a thread started there (BLG-1667). */
   readonly places?: TaskPlaces;
+  /** Where threads on other places are kept across restarts (BLG-1683); none: memory only. */
+  readonly awayFile?: string;
+  /** How often a thread on another place is asked how its turn stands. */
+  readonly awayPollMs?: number;
 }
 
 interface Waiter {
@@ -92,7 +97,18 @@ export class ThreadService {
   private readonly offAction: () => void;
   private readonly delivery: ThreadDelivery;
 
+  /** Threads this computer's chats started on other places (BLG-1667, BLG-1683). */
+  readonly away: AwayFollower;
+
   constructor(private readonly deps: ThreadServiceDeps) {
+    this.away = new AwayFollower({
+      store: deps.store,
+      ...(deps.places ? { places: deps.places } : {}),
+      ...(deps.awayFile ? { file: deps.awayFile } : {}),
+      busy: (parent) => this.liveMap().has(parent),
+      wake: deps.wake,
+      ...(deps.awayPollMs !== undefined ? { pollMs: deps.awayPollMs } : {}),
+    });
     this.delivery = new ThreadDelivery({
       selfId: deps.selfId,
       nodes: () => this.nodes(),
@@ -125,7 +141,12 @@ export class ThreadService {
         if (reached()) throw new Error(RUN_STOPPED);
         return this.message(channel, input);
       },
-      stop: (input) => this.stopThreads(channel, input),
+      stop: (input) => {
+        // A thread on another place (BLG-1683): stopped there, if it's this chat's.
+        const away = this.away.find(input.id);
+        if (away) return away.parent === channel ? this.away.stop(away.id, 'agent') : Promise.reject(new Error(`Thread "${input.id}" is not under this chat.`));
+        return this.stopThreads(channel, input);
+      },
       archive: (input) => this.archiveThread(channel, input),
       remove: (input) => this.removeThread(channel, input),
     };
@@ -181,9 +202,12 @@ export class ThreadService {
     }
     this.releaseLimits();
     this.delivery.recover();
+    // Threads on other places go on being followed after a restart (BLG-1683).
+    this.away.start();
   }
 
   stop(): void {
+    this.away.stopTimer();
     this.offAction();
     this.delivery.stop();
     for (const w of [...this.waiters]) w.end();
@@ -203,8 +227,6 @@ export class ThreadService {
     return job;
   }
 
-  /** Threads this computer started elsewhere (BLG-1667), by their parent chat. */
-  private readonly away: AwayThread[] = [];
 
   private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
     const from = this.parentOf(parent);
@@ -217,8 +239,8 @@ export class ThreadService {
       const base = input.agent ? { runtime: input.agent.runtime, label: input.agent.runtime } : chosenAgent(this.deps.store.getState().prefs);
       const agent = input.agent || model ? ({ ...base, ...(model ? { model } : {}) } as AgentRef) : undefined;
       const title = input.title?.trim() || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
-      const t = await startAwayThread(this.deps.places!, there, { parent, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read' });
-      this.away.push(t);
+      const t = await startAwayThread(this.deps.places!, there, { parent, task: input.task, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read' });
+      this.away.add(t);
       return awayStartedWords(t);
     }
     // `model` alone: your default agent with that model.
@@ -356,7 +378,7 @@ export class ThreadService {
     const live = this.liveMap();
     return JSON.stringify({
       threads: subtree(this.nodes(), caller).map((n) => this.view(n, claimed.has(n.id), live.get(n.channel))),
-      ...(this.away.some((t) => t.parent === caller) ? { elsewhere: awayStatusLines(this.away.filter((t) => t.parent === caller)) } : {}),
+      ...(this.away.under(caller).length ? { elsewhere: awayStatusLines(this.away.under(caller)) } : {}),
       agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id, { channel: caller }).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
       ...(waited ? { waited } : {}),
     });

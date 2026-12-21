@@ -1,5 +1,7 @@
 import { assistantOf } from '../assistant/registry.js';
 import type { Session } from '../session.js';
+import path from 'node:path';
+import { belugaHome } from '../home.js';
 import { ThreadService } from './service.js';
 import { taskPlaces } from '../../machines/task-places.js';
 
@@ -69,6 +71,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),
     // A thread on one of your computers or a factory (BLG-1667): the board's place path.
     places: taskPlaces(session),
+    awayFile: path.join(belugaHome(), 'away-threads.json'),
   });
   all.set(session, service);
   // What a restart left: reports still on their way, and turns that no run finishes now.

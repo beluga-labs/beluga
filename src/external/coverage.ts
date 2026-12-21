@@ -956,6 +956,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.movePack': { refused: MOVE },
   'sentinel.moveReceive': { refused: MOVE },
   'threads.stop': 'gated',
+  'threads.turn': { refused: DEVICE_LINK },
   'threads.stopAll': 'gated',
   'workspaces.diffAhead': 'ui_only',
   'workspaces.moveCheck': { refused: MOVE },
