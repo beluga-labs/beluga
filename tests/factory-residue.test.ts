@@ -113,7 +113,9 @@ describe('nothing left on the factory', () => {
     expect(planResidue([
       { id: 'busy', name: 'b', owner: '', archived: true, movedAway: true, keepAsked: false, busy: true },
       { id: 'active', name: 'a', owner: '', archived: false, movedAway: false, keepAsked: false, busy: false },
+      // Moved, but files of it could not: they are only here now.
+      { id: 'part', name: 'p', owner: '', archived: true, movedAway: true, keepAsked: false, busy: false, keptWhy: '1 file' },
       { id: 'copy', name: 'c', owner: '', archived: false, movedAway: false, keepAsked: false, busy: false, shortLived: true },
-    ])).toEqual({ remove: [], keep: [] });
+    ])).toEqual({ remove: [], keep: [{ id: 'part', owner: '', name: 'p', why: '1 file' }] });
   });
 });

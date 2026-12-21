@@ -111,7 +111,7 @@ const keptFirst = (s: Session, runsWith: unknown): Pick<OwnPick, 'made'> => (run
 const moverIn = (s: Session): WorktreeMover => {
   const c = ctl(s);
   if (!c) throw new Error('Worktrees need the Beluga app (its daemon)');
-  return worktreeMover(s.store, c);
+  return worktreeMover(s.store, c, { steps: s.host });
 };
 const rootOf = (s: Session, projectId: string): string | undefined => s.store.getState().projects.find((p) => p.id === projectId)?.root || undefined;
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
@@ -317,7 +317,7 @@ export const HANDLERS = {
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
   'workspaces.moveReceive': (s, token, n, total, data) => moverIn(s).receive(token, n, total, data),
   'workspaces.moveLand': async (s, token, projectId, from, opts) => {
-    const id = await moverIn(s).landIn(token, projectId, from);
+    const id = await moverIn(s).landIn(token, projectId, from, opts?.threads);
     // Arrived on a factory: what it runs with there, and Private when the mover picked it (BLG-1536).
     keepRunsWith(s, id, opts?.runsWith);
     if (opts?.access === 'private') memberPolicyOf(s)?.arrived?.(id, 'private');

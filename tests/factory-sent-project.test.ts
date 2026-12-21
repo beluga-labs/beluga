@@ -8,6 +8,7 @@ import { sendBranches, takeBranches } from '../src/core/plans/move-git.js';
 import { projectSentAs, receivedAt } from '../src/core/sent-projects.js';
 import { BringCourier, type CourierDeps } from '../src/machines/bring-courier.js';
 import { type LandDeps, type Sendable, landSent } from '../src/machines/bring-land.js';
+import { readyThere } from '../src/machines/continue-there.js';
 import { packLocal } from '../src/machines/bring-pack.js';
 import { BringReceiver } from '../src/machines/bring-receive.js';
 import type { BringNext, BringPiece } from '../src/shared/bring.js';
@@ -249,6 +250,10 @@ describe('the way back', () => {
     const projects = [{ name: 'app', root: local('x/app', 'x') }, { name: 'app', root: mine }];
     expect((await projectSentAs(projects, came.project, 'app'))?.root).toBe(mine);
     expect(await projectSentAs(projects.slice(0, 1), came.project, 'app')).toBeUndefined();
+
+    // Continue On asks this computer for it by that id: it has no address to clone it from.
+    const here = { call: async (method: string, ...args: unknown[]) => (method === 'machines.bring.mine' ? (await projectSentAs(projects, args[0] as never, args[1] as string))?.root : Promise.reject(new Error(method))) };
+    expect(await readyThere(here, 'here', { name: 'app', sent: came.project }, async () => undefined)).toBe(mine);
 
     git(mine, 'checkout', '-q', '-b', 'beluga/fix');
     const own = commit(mine, { 'own.md': 'mine' });

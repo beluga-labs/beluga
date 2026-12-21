@@ -42,6 +42,7 @@ function setup(places?: TaskPlaces) {
       store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => (p.id === projectId ? { ...p, workspaces: [...p.workspaces, w] } : p)) });
       return w;
     },
+    landsByDefault: () => false,
     manager: {},
   } as unknown as WorkspaceController;
   const real = taskPlacesWith({
