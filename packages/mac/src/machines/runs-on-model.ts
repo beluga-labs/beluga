@@ -38,6 +38,24 @@ export interface RunsOnRow {
 /** What Runs on knows of a factory: which computer it is, its name, and its line. */
 export type RunsOnFactory = Pick<FactoryView, 'id' | 'name' | 'kind' | 'members' | 'queue' | 'online' | 'limits'>;
 
+/** The id a factory's computer goes by (its pane dials it): the start of the factory's own key. */
+export const factoryMachineId = (f: Pick<FactoryView, 'id'>): string => f.id.slice(0, 16);
+
+/** A factory you're in as a computer Runs on can name: online as the factory says, nothing else known. */
+export function factoryMachine(f: Pick<FactoryView, 'id' | 'name' | 'online'>): MachineView {
+  return { id: factoryMachineId(f), name: f.name, platform: 'linux', pairedAt: 0, status: f.online ? 'online' : 'offline', skew: 'same' };
+}
+
+/**
+ * Your computers and the factories you're in (BLG-1530), for Runs on. machines.list leaves factories
+ * out (a member's factory is never one of their computers), so each one not already listed joins
+ * here: without this, a member with no computer of their own never sees Runs on, nor the factory in it.
+ */
+export function withFactories(machines: readonly MachineView[], factories: readonly Pick<FactoryView, 'id' | 'name' | 'online'>[]): readonly MachineView[] {
+  const extra = factories.filter((f) => !machines.some((m) => f.id.startsWith(m.id))).map(factoryMachine);
+  return extra.length ? [...machines, ...extra] : machines;
+}
+
 /** Best Available's line: what it does, and which computer it would pick now and why. */
 export function bestLine(machines: readonly MachineView[], hereName: string, runtime = 'claude', factories: readonly RunsOnFactory[] = []): string {
   const p = placeNewWork(BEST, machines, { name: hereName }, { runtime, factories });
@@ -78,12 +96,13 @@ export function switchPlaces(machines: readonly MachineView[], from?: string): S
 export function runsOnRows(machines: readonly MachineView[], runtime: string, hereName: string, now = Date.now(), factories: readonly RunsOnFactory[] = []): RunsOnRow[] {
   const factoryOf = (m: MachineView): RunsOnFactory | undefined => factories.find((f) => f.id.startsWith(m.id));
   const row = (m: MachineView): RunsOnRow => {
-    const why = whyNot(m, runtime, now);
     const factory = factoryOf(m);
     const label = factory?.name ?? m.name;
-    const mark = factory ? { factory: true } : {};
-    if (why && asleep(m)) return { value: m.id, label, line: `${why} · reached when you send`, disabled: false, machine: m, ...mark };
-    return { value: m.id, label, line: why ?? (factory ? factoryLine(factory) : statusLine(m)), disabled: Boolean(why), machine: m, ...mark };
+    // A factory runs with what you pick there (Runs With), not this computer's agents: only offline holds it.
+    if (factory) return { value: m.id, label, line: factoryLine(factory), disabled: !factory.online, machine: m, factory: true };
+    const why = whyNot(m, runtime, now);
+    if (why && asleep(m)) return { value: m.id, label, line: `${why} · reached when you send`, disabled: false, machine: m };
+    return { value: m.id, label, line: why ?? statusLine(m), disabled: Boolean(why), machine: m };
   };
   return [
     { value: HERE, label: hereName, line: 'The computer in front of you', disabled: false },

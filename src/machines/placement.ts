@@ -44,7 +44,8 @@ export function placeNewWork(runOn: string, machines: readonly MachineView[], he
   }
   const chosen = machines.find((m) => m.id === runOn);
   if (!chosen) return { where: 'here', why: `That computer is gone from your devices, so new work runs on ${here.name}.` };
-  const why = notReady(chosen, opts.runtime ?? 'claude');
+  // A factory you're in (BLG-1530) runs with what you pick there (Runs With), not this computer's agents: only offline holds it.
+  const why = factoryOf(chosen, opts.factories) ? (chosen.status === 'online' ? undefined : 'offline') : notReady(chosen, opts.runtime ?? 'claude');
   if (why) return { where: 'here', why: `${chosen.name} isn’t ready (${why}), so new work runs on ${here.name} for now.` };
   return { where: 'computer', id: chosen.id, name: chosen.name, why: `New work runs on ${chosen.name}.` };
 }
