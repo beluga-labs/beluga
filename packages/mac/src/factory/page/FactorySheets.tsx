@@ -3,6 +3,7 @@ import { AGENTS, type FactoryAgent, type FactoryView } from '@beluga/shared/fact
 import { Button, IconButton } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
 import { Select } from '../../dialogs/settings-controls.js';
+import { FactoryModelServers } from '../item/FactoryModels.js';
 import { SignInRows } from '../join/JoinFactory.js';
 import { LIMIT_PRESETS, presetOf } from './page-model.js';
 import { MailboxSheet } from './mailbox.js';
@@ -157,6 +158,8 @@ function RunnersSheet({ factory, close }: { readonly factory: FactoryView; reado
           <Select label="Agent" value={agent} onChange={(v) => setAgent(v as FactoryAgent)} options={AGENTS.map((a) => ({ value: a, label: AGENT_LABELS[a] }))} />
           <Button onClick={() => void call('factory.runners.add', [factory.id, { kind: 'subscription', agent }], `Sign in to ${AGENT_LABELS[agent]} on ${factory.name} to finish.`)}>Sign In There…</Button>
         </div>
+        <div className={p.sectionTitle}>Model servers found on {factory.name}</div>
+        <FactoryModelServers factory={factory} />
         <div className={p.sectionTitle}>Add a local model on {factory.name}</div>
         <div className={p.line}>
           <input className={s.text} aria-label="Endpoint" placeholder="http://127.0.0.1:11434" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />

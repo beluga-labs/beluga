@@ -674,7 +674,8 @@ export class Machines {
         const ports = this.opts.factory!.modelPorts;
         if (!ports) return socket.close(4001, 'No models here');
         this.track(cert.device, socket);
-        return void serveMemberModels(socket, () => ports(), this.opts.log ? { log: this.opts.log } : {});
+        const connect = this.opts.factory!.modelConnect;
+        return void serveMemberModels(socket, () => ports(), { ...(this.opts.log ? { log: this.opts.log } : {}), ...(connect ? { connect: (port: number) => connect(port) } : {}) });
       }
       const frame = parseSync(text);
       if (frame) {

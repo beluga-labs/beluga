@@ -207,11 +207,29 @@ export const Runner = z.discriminatedUnion('kind', [
     })
     .strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('key'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
-  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120) }).strict(),
+  // `found`: the factory found it by itself on its loopback (BLG-1642), no admin added it.
+  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional() }).strict(),
   // The factory's own GitHub sign-in (BLG-1568): for clones and for work whose owner has none there.
   z.object({ id: z.literal('github'), kind: z.literal('github'), label: z.string().min(1).max(120) }).strict(),
 ]);
 export type Runner = z.infer<typeof Runner>;
+
+/**
+ * A model server the factory found on its own loopback (BLG-1642): Ollama, or an OpenAI-compatible
+ * one. Never its key: only whether one is saved. `needsKey`: it answered 401 or 403 (with the saved
+ * key too, when there is one). `named`: an admin named its port.
+ */
+export const ModelServer = z
+  .object({
+    port: z.number().int().min(1).max(65535),
+    kind: z.enum(['ollama', 'openai']),
+    models: z.array(z.string().min(1).max(200)).max(50),
+    needsKey: z.boolean(),
+    hasKey: z.boolean(),
+    named: z.boolean().optional(),
+  })
+  .strict();
+export type ModelServer = z.infer<typeof ModelServer>;
 
 /** What an admin adds as a runner: a sign-in to start, a key (kept on the factory, never shown again), or a local model. */
 export const RunnerAdd = z.discriminatedUnion('kind', [
@@ -220,6 +238,8 @@ export const RunnerAdd = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200) }).strict(),
   // The factory's own GitHub sign-in: gh's device sign-in, its link and code to the admin's app (BLG-1568).
   z.object({ kind: z.literal('github') }).strict(),
+  // A model server on the factory's loopback (BLG-1642): a port to look at, and its key ('' removes it), kept there as a secret.
+  z.object({ kind: z.literal('server'), port: z.number().int().min(1).max(65535), key: z.string().trim().max(400).optional() }).strict(),
 ]);
 export type RunnerAdd = z.infer<typeof RunnerAdd>;
 
@@ -435,6 +455,8 @@ export const FactoryView = z
     /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
     news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),
+    /** Admins (BLG-1642): the model servers it found on its loopback, and which need a key. */
+    modelServers: z.array(ModelServer).max(30).optional(),
     queue: z.array(QueueItem),
     limits: QueueLimits,
     /** Load per core now (0 = idle, 1 = every core busy). */

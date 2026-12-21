@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net';
 import type { DeviceCert, DeviceRoster, Forget } from '../companion/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
 import type { Admitted } from './members.js';
@@ -18,6 +19,8 @@ export interface FactoryPort {
   mail?(socket: MessageSocket, peer: string, first: string): void;
   /** The loopback ports of its own local runners, the only ones a member's models link may open (BLG-1626). */
   modelPorts?(): ReadonlySet<number>;
+  /** How a member's models link connects to one of those ports (a keyed one goes through the factory's key proxy, BLG-1643). */
+  modelConnect?(port: number): Socket;
 }
 
 /** A port to a factory made after Machines (launch.ts makes Machines first): each question goes to it once it's there. */

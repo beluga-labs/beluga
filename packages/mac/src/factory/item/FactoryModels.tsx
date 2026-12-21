@@ -1,14 +1,15 @@
-import { useSyncExternalStore } from 'react';
-import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
+import { useState, useSyncExternalStore } from 'react';
+import type { FactoryView, ModelServer, RunsWith } from '@beluga/shared/factory.js';
 import type { PickerGroup } from '@beluga/shared/agent-picker.js';
 import { Icon } from '../../components/Icon.js';
-import { cx } from '../../components/ui.js';
+import { Button, IconButton, cx } from '../../components/ui.js';
 import { ModelList } from '../../chat/ModelList.js';
 import { useApp } from '../../lib/beluga.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { AGENT_OF, type AccountGroup, accountGroups, accountWords, localRows } from './account-model.js';
 import { chosenChoice, runsWithChoices } from './runs-with-model.js';
 import { keepPick, readPick, subscribePick } from './runs-with-pick.js';
+import { useFactoryCall } from '../page/use-factory-call.js';
 import s from '../../chat/picker.module.css';
 
 /**
@@ -81,7 +82,7 @@ export function FactoryLocalModels({ factory, onPicked }: { readonly factory: Fa
           </button>
         ))
       ) : (
-        <div className={s.why}>{factory.name} has no local models. Its admins add them in its settings.</div>
+        <div className={s.why}>{factory.name} has no local models. Start Ollama or a model server there: Beluga finds it by itself.</div>
       )}
     </div>
   );
@@ -101,5 +102,62 @@ export function AccountMark({ factory, runsWith }: { readonly factory: FactoryVi
     <span title={words.words} aria-label={words.words} data-account-mark={words.mine ? 'mine' : 'factory'} style={{ display: 'inline-flex' }}>
       {words.mine ? <MyMark /> : <Icon name="factory" size={11} />}
     </span>
+  );
+}
+
+/** How a found server reads in its admins' list. */
+export function serverLine(server: ModelServer): string {
+  const what = server.kind === 'ollama' ? 'Ollama' : 'OpenAI-compatible';
+  if (server.needsKey) return `${what} · ${server.hasKey ? 'Its key was refused' : 'Needs a key'}`;
+  const n = server.models.length;
+  return `${what} · ${n === 1 ? '1 model' : `${n} models`}`;
+}
+
+/**
+ * The model servers a factory found by itself on its own computer (BLG-1642), for its admins: a key
+ * field for one that needs a key (kept there as a secret, never shown again), and a port to look at.
+ */
+export function FactoryModelServers({ factory }: { readonly factory: FactoryView }) {
+  const call = useFactoryCall();
+  const [port, setPort] = useState('');
+  const servers = factory.modelServers ?? [];
+  const portNumber = Number(port);
+  const portOk = Number.isInteger(portNumber) && portNumber > 0 && portNumber < 65536;
+  return (
+    <div className={s.models} data-model-servers={factory.id}>
+      {servers.length ? (
+        servers.map((server) => <ServerRow key={server.port} factory={factory} server={server} />)
+      ) : (
+        <div className={s.why}>None found yet. Beluga looks for Ollama and model servers on {factory.name} every few minutes.</div>
+      )}
+      <div className={s.sectionHead}>
+        <input className={s.modelName} inputMode="numeric" aria-label="Port" placeholder="Another port, like 8090" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+        <Button disabled={!portOk} onClick={() => (void call('factory.runners.add', [factory.id, { kind: 'server', port: portNumber }], `${factory.name} looks at port ${portNumber} now.`), setPort(''))}>
+          Look There
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ServerRow({ factory, server }: { readonly factory: FactoryView; readonly server: ModelServer }) {
+  const call = useFactoryCall();
+  const [key, setKey] = useState('');
+  return (
+    <div className={s.section} role="group" aria-label={`Port ${server.port}`} data-server-port={server.port} data-needs-key={server.needsKey ? '' : undefined}>
+      <div className={s.sectionHead}>
+        <Icon name="factory" size={11} /> Port {server.port}
+        <span className={s.modelDesc}> · {serverLine(server)}</span>
+        {server.named || server.hasKey ? <IconButton icon="x" label={`Forget port ${server.port}`} onClick={() => void call('factory.runners.remove', [factory.id, `server-${server.port}`], `Forgot port ${server.port}.`)} /> : null}
+      </div>
+      {server.needsKey ? (
+        <div className={s.sectionHead}>
+          <input className={s.modelName} type="password" autoComplete="off" aria-label={`Key for port ${server.port}`} placeholder="Its key (kept on the factory, never shown again)" value={key} onChange={(e) => setKey(e.target.value)} />
+          <Button disabled={!key.trim()} onClick={() => (void call('factory.runners.add', [factory.id, { kind: 'server', port: server.port, key: key.trim() }], `Saved the key for port ${server.port}.`), setKey(''))}>
+            Save Key
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
