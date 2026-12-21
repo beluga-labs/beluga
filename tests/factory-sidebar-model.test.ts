@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource, groupRows, hereShows, peopleOf, placeFilterOn, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
-import { remoteChats, remoteWorkIn } from '../packages/mac/src/machines/remote-work.js';
+import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
+import { factoryMachineId, withFactories } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
  * A factory's work in the sidebar with your own (BLG-1587): which rows a filter shows, how Group By
@@ -133,5 +134,24 @@ describe('a factory’s chats and worktrees as its computer’s rows', () => {
       { id: ME, label: 'You' },
       { id: MIA, label: 'Mia' },
     ]);
+  });
+});
+
+describe('a member’s factory in the sidebar, with no computer of their own', () => {
+  // machines.list leaves the factory out: it is never a member's paired computer.
+  const machines = withFactories([], [{ ...factory, online: true }]);
+  const kept = new Map([[factoryMachineId(factory), { snapshot: src.snapshot, at: 1 }]]);
+  const [only] = sourcesOf(machines, kept, () => true);
+
+  it('gets a source, with what its screen kept', () => {
+    expect(only).toMatchObject({ machine: { id: BOX, name: 'build-box' }, live: true, at: 1 });
+  });
+
+  it('lists the chat started there and the factory’s items, marked, with and without its filter', () => {
+    const { source, marks } = factorySource(only!, factory, YOU);
+    expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-new']);
+    expect(marks.get('c-new')).toMatchObject({ person: ME, place: FACTORY, factoryName: 'build-box' });
+    expect(remoteWorkIn({ name: 'bob-api' }, [source]).map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
+    for (const filter of [MINE_ONLY, { ...MINE_ONLY, place: FACTORY }]) expect(placeShows(filter, marks.get('c-new')!)).toBe(true);
   });
 });
