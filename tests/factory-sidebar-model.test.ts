@@ -3,6 +3,7 @@ import type { MachineView } from '../src/machines/machines.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource, groupRows, hereShows, peopleOf, placeFilterOn, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
+import { youIn } from '../packages/mac/src/factory/page/page-model.js';
 import { factoryMachineId, withFactories } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
@@ -153,5 +154,23 @@ describe('a member’s factory in the sidebar, with no computer of their own', (
     expect(marks.get('c-new')).toMatchObject({ person: ME, place: FACTORY, factoryName: 'build-box' });
     expect(remoteWorkIn({ name: 'bob-api' }, [source]).map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
     for (const filter of [MINE_ONLY, { ...MINE_ONLY, place: FACTORY }]) expect(placeShows(filter, marks.get('c-new')!)).toBe(true);
+  });
+});
+
+describe('a member’s factory chats stay in the sidebar once the factory lists them', () => {
+  // At first the app knows the factory only as joined (no items): the chats come from its screen, as yours.
+  const machines = withFactories([], [{ ...factory, online: true }]);
+  const kept = new Map([[factoryMachineId(factory), { snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [{ id: 'c-mine', name: 'How do deploys work?', kind: 'chat' as const }] }] }, at: 1 }]]);
+  const [only] = sourcesOf(machines, kept, () => true);
+  const listed = { ...factory, items: factory.items.filter((it) => it.item.id === 'c-mine').map((it) => ({ ...it, project: undefined })) };
+  const mine = (f: typeof factory, self: string | undefined): boolean => {
+    const { marks } = factorySource(only!, f, youIn({ you: { role: 'member', signIns: [], ...(f === listed ? { peerId: YOU } : {}) }, members: f.members }, self));
+    return placeShows(MINE_ONLY, marks.get('c-mine')!);
+  };
+
+  it('shows it as yours before and after the factory lists it (opening a chat asks again), even when this app’s own network id differs', () => {
+    expect(mine({ ...factory, items: [] }, undefined)).toBe(true);
+    expect(mine(listed, undefined)).toBe(true);
+    expect(mine(listed, 'other-network-id-0')).toBe(true);
   });
 });
